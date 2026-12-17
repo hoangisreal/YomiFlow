@@ -90,7 +90,12 @@ def _alive(pid: int) -> bool:
         return False
     # A killed child of a dead parent can linger as a zombie until init reaps it.
     stat = Path(f"/proc/{pid}/stat")
-    return not (stat.exists() and stat.read_text().split(") ", 1)[1].startswith("Z"))
+    if not stat.exists():
+        return True
+    try:
+        return not stat.read_text().split(") ", 1)[1].startswith("Z")
+    except FileNotFoundError, ProcessLookupError:
+        return False
 
 
 def _req(model: str = "default", **kw: object) -> LLMRequest:

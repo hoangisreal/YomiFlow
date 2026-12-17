@@ -19,6 +19,7 @@ import argparse
 import importlib.metadata as md
 import json
 import re
+import shutil
 import subprocess
 import sys
 import sysconfig
@@ -345,8 +346,10 @@ def js_components(listing: dict[str, Any]) -> list[Component]:
 
 
 def pnpm_listing(app_dir: Path) -> dict[str, Any]:
+    # On Windows pnpm is a .cmd shim; CreateProcess needs the resolved path from PATH.
+    pnpm = shutil.which("pnpm") or "pnpm"
     out = subprocess.run(
-        ["pnpm", "--dir", str(app_dir), "licenses", "list", "--prod", "--json"],
+        [pnpm, "--dir", str(app_dir), "licenses", "list", "--prod", "--json"],
         check=True,
         capture_output=True,
         text=True,

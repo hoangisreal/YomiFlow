@@ -352,6 +352,10 @@ class JobManager:
         else:
             logger.info("another YomiFlow process runs jobs on this data dir; stale rows kept")
 
+    def close(self) -> None:
+        """Release the jobs.lock handle (Windows refuses to move a folder with open handles)."""
+        self._owner.close()
+
     def running(self, volume_id: int) -> int | None:
         with self._lock:
             return self._running.get(volume_id)

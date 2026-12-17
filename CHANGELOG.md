@@ -1,0 +1,84 @@
+# Changelog
+
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
+
+## [Unreleased]
+
+## [0.1.0] — 2026-12-17
+
+First public release.
+
+### Added
+- Desktop app (Tauri 2 + React) over a local Python sidecar: library with drag-and-drop import, volume stepper
+  with cost estimate before any paid step, bilingual editor with Review Desk layers (source / draft / final, with
+  restore), issue inbox, character & address bible review, settings for AI connections and key storage.
+- Import EPUB and TXT (encoding detection, chapter detection); MOBI/AZW3/DOCX/FB2 through a local Calibre.
+- Two-phase translation: Phase 1 builds a series bible (characters, glossary, directed address edges `A → B`);
+  Phase 2 translates scene by scene with prefix caching, checkpoints and a guarded refine pass.
+- QA for pronoun slips, leftover English, quotes, placeholders, glossary drift; hand edits are locked against any
+  machine write.
+- Connections: official APIs (DeepSeek, Gemini, OpenAI-compatible), local models (Ollama, LM Studio), and
+  subscription agents run through their own CLIs (`codex`, `agy` over ACP).
+- Secret storage in the OS keyring, a password vault (Argon2id + AES-256-GCM) or session-only.
+- CLI with `--json` output and stable exit codes for scripting and other agents. `yomiflow serve` starts the
+  local `/api/v1` alone, with a bearer token printed at startup (`--origin` allows a browser dev server).
+- Volume page findings: Ignore a false alarm, review a line in context (source, neighbours, quick edit), or
+  "Always keep" a name/title/English word — it goes into the notebook (`POST /api/v1/volumes/{vid}/keep`) and QA
+  stops flagging it. Leftover-English checks skip names, honorifics and romaji titles.
+- Style checks (leftover English, address, quotes, glossary…) can be switched off per series from the volume
+  page ("Choose checks"; `GET/PUT /api/v1/volumes/{vid}/qa-rules`, migration 0007); integrity checks stay on.
+- A running job's progress line (scene n of m, reading chapters, off-peak wait) follows the app language.
+- The issue inbox names each kind of problem and can retranslate every line of one kind at once (the server
+  picks the lines; hand edits are kept).
+- The sidebar folds to an icon rail for reading (button or Ctrl/⌘+B, remembered; running jobs become small
+  progress tiles), with a smooth slide that respects reduced motion. Inside a volume it lists that volume's
+  pages (overview, translation, notebook, issue inbox with its count, tools); recently opened volumes follow.
+  It folds by itself on the Translation page (Settings → Appearance can turn that off).
+- Quick search (Ctrl/⌘+K or the sidebar): jump to any volume, a page or chapter of the open volume, the shelf or
+  Settings; matching ignores case and Vietnamese diacritics.
+- "Try the first chapter": a trial job (`sample`) reads the volume ahead for names and address, translates only
+  the first chapter that reads like prose, and checks it; the full run later keeps that chapter.
+- The app refuses to export segments whose re-translation failed (`stale`) until you confirm.
+- First run without an AI key: the volume page and library point to Settings instead of asking about cost;
+  jobs whose model cannot run are refused up front (`GET /api/v1/readiness`, `ready`/`not_ready` in the plan).
+- The desktop window opens at once while the backend starts; if it fails, the page shows why (last stderr lines).
+- `yomiflow run` resumes when rerun; `run`, `refine`, `fix-pronouns`, `retranslate-lines` exit non-zero when
+  segments or Phase 1 chapters failed; a missing input file is a one-line error (exit 7).
+- Robustness: over-long chapters are read in parts by Phase 1 (no silent cut at 120k characters); a network
+  outage fails one scene instead of the chapter; editing a call name re-queues affected scenes; QA no longer
+  flags Vietnamese "to/in/me" as English; OpenAI out-of-credit errors stop at once and reasoning models get
+  `max_completion_tokens`.
+- CLI: a rejected value (blank search, malformed bible, bad option value) prints one `error:` line and
+  exits 2 instead of a traceback with exit 1 (`-v` still shows the traceback, same exit code); a `--config`
+  file that does not exist is refused; `yomiflow --model X probe` probes X; `bible-import` runs the same
+  checks as the app (duplicate ids, edges to unknown characters).
+- Robustness: a damaged EPUB is reported as such (exit 7 / HTTP 422) instead of crashing; control
+  characters pasted into a hand edit no longer break export; moving the data folder keeps covers and
+  export working; QA stays fast with large imported term sets; a timed-out or interrupted `codex` run
+  takes its whole process tree down; Sign in with ChatGPT (experimental) reports network failures as
+  retryable.
+- Desktop: unsaved edits ask before you leave the editor; a refused save in the reading view stays open
+  with its reason; the volume page and shelf update while a job runs; importing several files keeps
+  going past a bad one and leaves only the failures to retry; every job kind has a label; installers
+  carry LICENSE, THIRD_PARTY_NOTICES and the font licences.
+- Job results are structured (`outcome` code + `outcome_data` on every job row, migration 0006): the app
+  shows them in its own language instead of the sidecar's Vietnamese summary, and a job cut short by a
+  closed app says so (`interrupted`).
+- Installers carry `THIRD_PARTY_LICENSES.txt` with the licence of every bundled Python package, CPython,
+  JavaScript package and Rust crate. The version is set in one step (`desktop/scripts/set_version.py`),
+  and a test fails if the eight files that carry it disagree.
+- Small fixes: a job that ran out of retries reports at once instead of waiting once more;
+  `translate --chapters` with no such chapter is a usage error (exit 2) like `refine`; exported EPUBs
+  follow the umask (were always owner-only); the app uses English singulars ("1 line") and sets
+  `<html lang>` to the chosen language; update errors are no longer wrapped twice.
+- Data safety: the app and the CLI opening the database together right after an upgrade no longer
+  fail (one migrates and backs up, the other waits); an older YomiFlow refuses a database written
+  by a newer one instead of running on it; two sessions sharing the password vault keep each
+  other's keys instead of the last write dropping the other's.
+- Sign in with ChatGPT (experimental): a stray local request to the sign-in callback no longer ends
+  the sign-in, and tokens never appear in a `repr`.
+- Contributor and coding-agent guide: `AGENTS.md` with path-scoped rules in `.claude/rules/`, an architecture
+  overview (`docs/ARCHITECTURE.md`) and architecture decision records (`docs/adr/`) cited from the code.
+
+### Known limitations
+- Installers are not code-signed: macOS Gatekeeper and Windows SmartScreen warn on first launch (see README).

@@ -1,0 +1,239 @@
+"""Inline skeletons: turn a block's markup into text with numbered placeholders and back.
+
+The model only ever sees ``Hello <t1>world</t1><t2/>``: ``<tN>…</tN>`` wraps a paired inline
+element (its original opening tag, class and attributes are kept aside as a template), ``<tN/>``
+stands for an atomic element copied verbatim (``<br>``, images, footnote refs, ruby annotations).
+Applying a translation re-validates every placeholder before the block's DOM is touched.
+"""
+
+from __future__ import annotations
+
+import copy
+import re
+from dataclasses import dataclass, field
+
+from lxml import etree
+
+from yomiflow.epub.book import NS
+
+_WS = re.compile(r"[ \t\n\r\f]+")
+# Characters XML forbids (C0 controls but tab/newline/CR, U+FFFE/U+FFFF). Source XHTML cannot hold
+# them, but a hand edit pasted from a word processor or a model reply can.
+XML_BAD = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f" + chr(0xFFFE) + chr(0xFFFF) + "]")
+_TAG = re.compile(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>")
+EPUB_TYPE = f"{{{NS['epub']}}}type"
+
+# Elements copied whole (the model never sees inside them).
+_ATOMIC = frozenset(
+    {"br", "img", "image", "wbr", "svg", "math", "rt", "rp", "object", "video", "audio", "input"}
+    # Code, not prose: copied as is, never sent to the model (PIPELINE_VERSION 8).
+    | {"script", "style", "noscript", "template"}
+)
+
+
+class PlaceholderError(ValueError):
+    """A translation's placeholders do not match the source skeleton."""
+
+    def __init__(self, problems: list[str]) -> None:
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+@dataclass(frozen=True, slots=True)
+class Token:
+    id: int
+    void: bool
+    template: etree._Element
+    parent: int  # enclosing pair token id, 0 = the block itself
+
+
+@dataclass(slots=True)
+class Skeleton:
+    text: str
+    tokens: dict[int, Token] = field(default_factory=dict)
+
+    @property
+    def plain(self) -> str:
+        """Text without placeholders (for QA, utterance split, token estimates)."""
+        return unescape(_WS.sub(" ", _TAG.sub("", self.text))).strip()
+
+
+def local_name(el: etree._Element) -> str:
+    return etree.QName(el).localname if isinstance(el.tag, str) else ""
+
+
+def escape(text: str) -> str:
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def unescape(text: str) -> str:
+    return text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
+def _is_atomic(el: etree._Element) -> bool:
+    name = local_name(el)
+    if name in _ATOMIC:
+        return True
+    if "noteref" in (el.get(EPUB_TYPE) or "").split():
+        return True
+    text = "".join(str(t) for t in el.itertext())
+    # Elements with no words (empty anchors, bare numbers like footnote markers) carry no prose.
+    return not any(ch.isalpha() for ch in text)
+
+
+def _template(el: etree._Element, *, deep: bool) -> etree._Element:
+    tpl = copy.deepcopy(el)
+    if not deep:
+        # Keep tag, attributes and namespace declarations; drop the content.
+        for child in list(tpl):
+            tpl.remove(child)
+        tpl.text = None
+    tpl.tail = None
+    return tpl
+
+
+def build_skeleton(block: etree._Element) -> Skeleton:
+    sk = Skeleton("")
+    parts: list[str] = []
+
+    def walk(el: etree._Element, parent_id: int) -> None:
+        if el.text:
+            parts.append(escape(el.text))
+        for child in el:
+            if not isinstance(child.tag, str):  # comments / PIs inside prose are dropped
+                if child.tail:
+                    parts.append(escape(child.tail))
+                continue
+            tid = len(sk.tokens) + 1
+            if _is_atomic(child):
+                sk.tokens[tid] = Token(tid, True, _template(child, deep=True), parent_id)
+                parts.append(f"<t{tid}/>")
+            else:
+                sk.tokens[tid] = Token(tid, False, _template(child, deep=False), parent_id)
+                parts.append(f"<t{tid}>")
+                walk(child, tid)
+                parts.append(f"</t{tid}>")
+            if child.tail:
+                parts.append(escape(child.tail))
+
+    walk(block, 0)
+    sk.text = _WS.sub(" ", "".join(parts)).strip()
+    return sk
+
+
+@dataclass(frozen=True, slots=True)
+class _Node:
+    kind: str  # "text" | "open" | "close" | "void"
+    value: str
+    tid: int = 0
+
+
+def _lex(text: str) -> list[_Node]:
+    nodes: list[_Node] = []
+    pos = 0
+    for m in _TAG.finditer(text):
+        if m.start() > pos:
+            nodes.append(_Node("text", unescape(text[pos : m.start()])))
+        closing, num, selfclose = m.group(1), int(m.group(2)), m.group(3)
+        kind = "void" if selfclose else ("close" if closing else "open")
+        nodes.append(_Node(kind, m.group(0), num))
+        pos = m.end()
+    if pos < len(text):
+        nodes.append(_Node("text", unescape(text[pos:])))
+    return nodes
+
+
+def validate(skeleton: Skeleton, translated: str) -> list[_Node]:
+    """Check placeholders: all present once, right kind, well nested, same parents as source."""
+    nodes = _lex(translated)
+    problems: list[str] = []
+    seen: set[int] = set()
+    stack: list[int] = [0]
+    for node in nodes:
+        if node.kind == "text":
+            continue
+        tok = skeleton.tokens.get(node.tid)
+        if tok is None:
+            problems.append(f"unknown placeholder t{node.tid}")
+            continue
+        if node.kind in {"open", "void"}:
+            if node.tid in seen:
+                problems.append(f"duplicate placeholder t{node.tid}")
+                continue
+            seen.add(node.tid)
+            if tok.void != (node.kind == "void"):
+                want = f"<t{node.tid}/>" if tok.void else f"<t{node.tid}>…</t{node.tid}>"
+                problems.append(f"t{node.tid} must be written as {want}")
+                continue
+            if tok.parent != stack[-1]:
+                problems.append(f"t{node.tid} moved out of its enclosing placeholder")
+            if node.kind == "open":
+                stack.append(node.tid)
+        else:  # close
+            if stack[-1] != node.tid:
+                problems.append(f"</t{node.tid}> closes the wrong placeholder")
+                if node.tid in stack:
+                    while stack[-1] != node.tid:
+                        stack.pop()
+                    stack.pop()
+                continue
+            stack.pop()
+    if len(stack) > 1:
+        problems.append("unclosed " + ", ".join(f"<t{t}>" for t in stack[1:]))
+    missing = sorted(set(skeleton.tokens) - seen)
+    if missing:
+        problems.append("missing " + ", ".join(f"t{t}" for t in missing))
+    if problems:
+        raise PlaceholderError(problems)
+    return nodes
+
+
+def apply_translation(block: etree._Element, skeleton: Skeleton, translated: str) -> None:
+    """Replace the block's content by ``translated``; raises before touching the DOM if invalid."""
+    # Soft breaks (\v, \f) read as spaces; other forbidden characters go, or lxml would refuse
+    # the text after the block was already emptied.
+    clean = XML_BAD.sub("", translated.replace("\v", " ").replace("\f", " "))
+    nodes = validate(skeleton, _WS.sub(" ", clean).strip())
+    for child in list(block):
+        block.remove(child)
+    block.text = None
+    stack: list[etree._Element] = [block]
+
+    def add_text(text: str) -> None:
+        cur = stack[-1]
+        if len(cur):
+            last = cur[-1]
+            last.tail = (last.tail or "") + text
+        else:
+            cur.text = (cur.text or "") + text
+
+    for node in nodes:
+        match node.kind:
+            case "text":
+                add_text(node.value)
+            case "void":
+                stack[-1].append(copy.deepcopy(skeleton.tokens[node.tid].template))
+            case "open":
+                el = copy.deepcopy(skeleton.tokens[node.tid].template)
+                stack[-1].append(el)
+                stack.append(el)
+            case "close":
+                stack.pop()
+
+
+def skeleton_from_text(text: str) -> Skeleton:
+    """Rebuild token kinds and nesting from a stored skeleton text (validation only).
+
+    Templates are dummies: use :func:`build_skeleton` on the real block before applying.
+    """
+    sk = Skeleton(text)
+    stack = [0]
+    for node in _lex(text):
+        if node.kind == "void":
+            sk.tokens[node.tid] = Token(node.tid, True, etree.Element("t"), stack[-1])
+        elif node.kind == "open":
+            sk.tokens[node.tid] = Token(node.tid, False, etree.Element("t"), stack[-1])
+            stack.append(node.tid)
+        elif node.kind == "close" and len(stack) > 1:
+            stack.pop()
+    return sk

@@ -1,0 +1,39 @@
+// Desktop-shell features (Rust commands in desktop/src-tauri/src/main.rs). In a plain browser
+// they are absent: notifications are skipped and updates report "not available".
+
+export interface UpdateInfo {
+  enabled: boolean // false until a release carries the signing key and an endpoint
+  portable: boolean // the Windows zip: download by hand, no self-install
+  manual: boolean // cannot install itself (the portable zip, a Linux .deb): download by hand
+  current: string
+  version: string | null // newer version on offer
+  notes: string | null
+  date: string | null
+}
+
+function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> | null {
+  const tauri = window.__TAURI__
+  return tauri ? tauri.core.invoke<T>(cmd, args) : null
+}
+
+export function inDesktop(): boolean {
+  return window.__TAURI__ !== undefined
+}
+
+/** System notification; the shell shows it only while the window is in the background. */
+export async function notify(title: string, body: string): Promise<void> {
+  try {
+    await invoke<boolean>('notify', { title, body })
+  } catch (err) {
+    console.warn('notification failed', err) // never let a notification break the page
+  }
+}
+
+export async function checkUpdate(): Promise<UpdateInfo | null> {
+  return (await invoke<UpdateInfo>('update_check')) ?? null
+}
+
+/** Downloads, verifies and installs, then restarts: call only after the user agreed. */
+export async function installUpdate(): Promise<void> {
+  await invoke<null>('update_install')
+}

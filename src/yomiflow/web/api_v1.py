@@ -1,0 +1,974 @@
+"""JSON API v1 shared by the desktop sidecar and ``yomiflow serve`` (ADR-0011).
+
+Routes stay thin: every rule lives in ``services``. Secrets are write-only (ADR-0010): a
+key is accepted by ``PUT .../secret`` and never sent back, only ``{configured, source, last4}``.
+Status codes: 404 unknown id · 409 not possible in the current state · 423 vault locked ·
+403 wrong master password · 429 an unlock is already running · 503 secret store failure.
+"""
+
+import asyncio
+import os
+import sqlite3
+import tempfile
+from collections.abc import AsyncIterator, Callable
+from pathlib import Path
+from typing import Annotated, Literal
+
+from fastapi import (
+    APIRouter,
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exception_handlers import (
+    http_exception_handler,
+    request_validation_exception_handler,
+)
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from pydantic import BaseModel, Field, StringConstraints
+from starlette.datastructures import Headers
+from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from yomiflow import __version__, opener, pipeline, services
+from yomiflow.bible.model import Bible
+from yomiflow.bible.xungho import AddressStyle, Relation
+from yomiflow.config import Settings
+from yomiflow.epub.book import EpubError
+from yomiflow.epub.cover import COVER_TYPES, read_cover
+from yomiflow.errors import Param, code_of, coded
+from yomiflow.estimate import Estimate
+from yomiflow.formats.errors import FormatError
+from yomiflow.project import source_file
+from yomiflow.secrets.backend import BackendChoiceNeeded, VaultLocked
+from yomiflow.secrets.store import SecretStoreError
+from yomiflow.secrets.vault import WrongPasswordError
+from yomiflow.store import repo
+from yomiflow.store.db import open_db
+from yomiflow.store.errors import NotFoundError, StoreError
+from yomiflow.web.jobs import (
+    JobKind,
+    JobManager,
+    JobWatcher,
+    LineSelection,
+    UnknownJobError,
+    start_checked,
+)
+
+SSE_POLL_S = 0.5
+SSE_HEARTBEAT_S = 15.0
+SSE_RETRY_MS = 3000
+
+
+# No length constraints here: FastAPI's 422 body echoes the rejected ``input``, which would send
+# the key back to the WebView. Lengths are checked in services, whose errors name no value.
+class SecretBody(BaseModel):
+    value: str
+
+
+class PasswordBody(BaseModel):
+    password: str
+
+
+class SetupBody(BaseModel):
+    backend: Literal["keyring", "vault", "session"] | None = None
+    password: str | None = None
+
+
+def _http(
+    status: int,
+    err: BaseException | None,
+    detail: str | None = None,
+    code: str | None = None,
+    **params: Param,
+) -> HTTPException:
+    """An HTTP error that also names what went wrong as a stable code the app translates
+    (ADR-0011): the code ``coded`` put on ``err`` wins over the ``code``/``params`` given here."""
+    exc = HTTPException(status, detail if detail is not None else str(err))
+    found = code_of(err) if err is not None else None
+    if found is not None:
+        return coded(exc, found[0], **found[1])
+    return coded(exc, code, **params) if code else exc
+
+
+def _job_running() -> HTTPException:
+    return _http(409, None, "đang có job chạy cho tập này", "job_running")
+
+
+def _not_found(err: NotFoundError) -> HTTPException:
+    return _http(404, err, f"không tìm thấy: {err}", "not_found", what=str(err))
+
+
+class LinkBody(BaseModel):
+    url: str = Field(max_length=2048)
+
+
+def _opened(fn: Callable[[], None]) -> None:
+    try:
+        _call(fn)
+    except OSError as err:  # no xdg-open, no default browser...
+        raise _http(503, err, f"không mở được: {err}", "open_failed", reason=str(err)) from None
+
+
+def _call[T](fn: Callable[[], T]) -> T:
+    """Map typed service errors to HTTP statuses; messages name entries, never values."""
+    try:
+        return fn()
+    except NotFoundError as err:
+        raise _not_found(err) from None
+    except services.SettingsBusyError as err:
+        raise _http(409, err) from None
+    except services.SecretBusyError as err:
+        raise _http(429, err) from None
+    except services.SecretActionError as err:
+        raise _http(409, err) from None
+    except WrongPasswordError:
+        raise _http(403, None, "sai mật khẩu chủ", "wrong_master_password") from None
+    except VaultLocked as err:
+        raise _http(423, err) from None
+    except BackendChoiceNeeded as err:
+        detail = f"{err}; chọn vault hoặc session"
+        raise _http(409, err, detail, "secret_backend_choice") from None
+    except SecretStoreError as err:
+        detail = f"kho bí mật lỗi: {err}"
+        raise _http(503, err, detail, "secret_store_failed", reason=str(err)) from None
+    except ValueError as err:
+        raise _http(422, err) from None
+
+
+class JobBody(BaseModel):
+    kind: JobKind
+    scene_id: int | None = None  # kind == "scene"
+    characters: list[str] = []  # kind == "bible-retranslate": character ids whose entry changed
+    # kind == "segments": the lines to translate again — picked ids and/or every line with an
+    # open QA issue of this code; ``note`` tells the model why (default: the QA findings).
+    segment_ids: Annotated[list[int], Field(max_length=services.MAX_REDO_LINES)] = []
+    issue: str | None = None
+    note: Annotated[str, Field(max_length=500)] = ""
+    # kind == "pipeline": stop after reading ahead so the reader checks the characters first
+    review_characters: bool = False
+
+
+class StylePresetBody(BaseModel):
+    text: Annotated[str, Field(max_length=8000)]
+
+
+class PresetApplyBody(BaseModel):
+    revision: str  # from GET .../bible
+    mode: Literal["replace", "append"] = "replace"
+
+
+class ProbeBody(BaseModel):
+    model: str | None = None  # "provider:model"; default the translate model
+
+
+class ReplaceBody(BaseModel):
+    query: services.ReplaceQuery
+    segment_ids: list[int]  # lines picked from the preview
+    lock: bool = False  # write them as locked hand edits (default: they stay as they were)
+
+
+class JobStarted(BaseModel):
+    job_id: int
+    already_running: bool  # one job per volume: the running one is returned instead
+
+
+def _store_call[T](fn: Callable[[], T]) -> T:
+    try:
+        return fn()
+    except NotFoundError as err:
+        raise _not_found(err) from None
+    except UnknownJobError as err:
+        raise _http(422, err) from None
+    except StoreError as err:  # archived volume, lock held by another run
+        raise _http(409, err) from None
+
+
+class QaRuleBody(BaseModel):
+    on: bool
+
+
+class KeepBody(BaseModel):
+    phrase: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+class RouteBody(BaseModel):
+    models: list[str]  # "provider:model", first = primary, then the fallback chain in order
+
+
+def _route_call[T](fn: Callable[[], T]) -> T:
+    try:
+        return _store_call(fn)
+    except services.RouteError as err:
+        raise _http(409, err) from None
+    except ValueError as err:
+        raise _http(422, err) from None
+
+
+def _edit_call[T](fn: Callable[[], T]) -> T:
+    """Like ``_store_call``, plus 422 for text the book cannot take (broken placeholders)."""
+    try:
+        return _store_call(fn)
+    except ValueError as err:
+        raise _http(422, err) from None
+
+
+class BibleBody(BaseModel):
+    bible: Bible
+    revision: str  # from GET .../bible; 409 if the bible changed since
+
+
+class AddressBody(BaseModel):
+    key: str  # AddressRow.key
+    relation: Relation
+    revision: str  # from GET .../bible/address; 409 if the bible changed since
+
+
+class StyleBody(BaseModel):
+    address_style: AddressStyle  # modern light novel or classic novel convention
+    revision: str  # from GET .../bible; 409 if the bible changed since
+
+
+class SegmentBody(BaseModel):
+    text: str
+
+
+class ExportBody(BaseModel):
+    title: str | None = None  # Vietnamese title written into the book's metadata
+    # Stale segments (old text after a failed re-translation) refuse the export (409) unless
+    # the user confirmed shipping them.
+    allow_stale: bool = False
+
+
+MAX_UPLOAD = 512 << 20  # bytes; real light-novel EPUBs are far smaller
+
+
+def _save_upload(data_dir: Path, file: UploadFile) -> Path:
+    """Copy an upload to a temp file in the data dir, stopping at MAX_UPLOAD (413)."""
+    data_dir.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=data_dir, suffix=".upload")
+    path = Path(name)
+    copied = 0
+    try:
+        with os.fdopen(fd, "wb") as tmp:
+            while chunk := file.file.read(1 << 20):
+                copied += len(chunk)
+                if copied > MAX_UPLOAD:  # a lying Content-Length must not fill the disk
+                    break
+                tmp.write(chunk)
+    except BaseException:
+        # Closed first (Windows cannot delete an open file); a full disk keeps no partial copy.
+        path.unlink(missing_ok=True)
+        raise
+    if copied > MAX_UPLOAD:
+        path.unlink(missing_ok=True)
+        detail = f"tệp quá lớn (giới hạn {MAX_UPLOAD >> 20} MB)"
+        raise _http(413, None, detail, "file_too_large", mb=MAX_UPLOAD >> 20)
+    return path
+
+
+def _sse(event: str, data: str) -> str:
+    return f"event: {event}\ndata: {data}\n\n"
+
+
+def router(settings: Settings, manager: JobManager) -> APIRouter:
+    r = APIRouter(prefix="/api/v1", tags=["v1"])
+
+    @r.get("/volumes")
+    def volumes() -> list[services.VolumeCard]:
+        return services.library(settings)
+
+    @r.get("/volumes/removed")
+    def volumes_removed() -> list[repo.VolumeRow]:
+        """Volumes removed from the shelf that can come back (not those a reimport replaced)."""
+        return services.removed_volumes(settings)
+
+    @r.post("/volumes/{vid}/restore")
+    def volume_restore(vid: int) -> repo.VolumeRow:
+        """Bring a removed volume back; 409 (coded) when it is not removed or is replaced."""
+        return _store_call(lambda: services.restore_volume(settings, vid))
+
+    @r.get("/chapters")
+    def chapters() -> list[repo.ChapterRow]:
+        """Every active volume's chapters in one list, so quick search finds them all."""
+        return services.all_chapters(settings)
+
+    @r.post("/volumes/import", status_code=201)
+    def volume_import(
+        file: Annotated[UploadFile, File()],
+        series: Annotated[str, Form()] = "",
+        volume: Annotated[int | None, Form(ge=1, le=9999)] = None,
+        title: Annotated[str | None, Form()] = None,
+        encoding: Annotated[str | None, Form()] = None,
+    ) -> services.Imported:
+        """Add a book (EPUB, TXT; MOBI/AZW3/DOCX/FB2 via Calibre). 409 duplicate in the
+        series, 413 too large, 422 not a usable book (``detail`` says why: encoding, DRM…)."""
+        tmp = _save_upload(settings.data_dir, file)
+        try:
+            return services.import_book(
+                settings,
+                tmp,
+                series=series.strip(),
+                volume=volume,
+                title=title or None,
+                encoding=encoding or None,
+                source_name=file.filename or None,
+            )
+        except (EpubError, FormatError) as err:
+            raise _http(422, err) from None
+        except (StoreError, sqlite3.IntegrityError) as err:
+            raise _http(409, err) from None
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    @r.delete("/volumes/{vid}")
+    def volume_remove(vid: int) -> repo.VolumeRow:
+        """Archive the volume (hidden and locked; nothing is deleted); 409 while a job runs."""
+        if manager.running(vid):
+            raise _job_running()
+        return _store_call(lambda: services.remove_volume(settings, vid))
+
+    @r.get("/volumes/{vid}/estimate")
+    def volume_estimate(vid: int) -> Estimate:
+        """Cost/time guide for what is left (measured ratios, not a quote)."""
+        return _store_call(lambda: services.estimate(settings, vid))
+
+    @r.get("/volumes/{vid}/plan")
+    def volume_plan(vid: int) -> pipeline.PipelinePlan:
+        """What the one-button run will cost (a range), take and stop at; ask once from it,
+        then start job kind ``pipeline``. ``ready`` false: send the reader to Settings first."""
+        return _store_call(lambda: pipeline.plan(settings, vid))
+
+    @r.get("/volumes/{vid}/step-costs")
+    def volume_step_costs(vid: int) -> list[pipeline.StepCost]:
+        """What each step has cost this volume so far."""
+
+        def costs() -> list[pipeline.StepCost]:
+            with open_db(settings.db_path) as conn:
+                repo.get_volume(conn, vid)  # 404 for an unknown id
+            return pipeline.step_costs(settings, vid)
+
+        return _store_call(costs)
+
+    @r.get("/volumes/{vid}")
+    def volume(vid: int) -> services.VolumeSummary:
+        return _store_call(
+            lambda: services.volume_summary(settings, vid, running_job=manager.running(vid))
+        )
+
+    @r.get(
+        "/volumes/{vid}/cover",
+        response_class=Response,
+        responses={200: {"content": {t: {} for t in sorted(set(COVER_TYPES.values()))}}},
+    )
+    def volume_cover(vid: int, if_none_match: Annotated[str | None, Header()] = None) -> Response:
+        """The cover image from the volume's own EPUB (raster only, never SVG); 404 when the
+        book has none. The source hash is the ETag, so a reimported book gets a fresh cover."""
+
+        def read() -> repo.VolumeRow:
+            with open_db(settings.db_path) as conn:
+                return repo.get_volume(conn, vid)
+
+        vol = _store_call(read)
+        etag = f'"{vol.source_sha256}"'
+        headers = {"Cache-Control": "private, max-age=86400", "ETag": etag}
+        if if_none_match == etag:
+            return Response(status_code=304, headers=headers)
+        found = read_cover(source_file(vol.source_path, settings.books_dir), vol.source_sha256)
+        if found is None:
+            raise HTTPException(404, "cover")
+        data, kind = found
+        return Response(data, media_type=kind, headers=headers)
+
+    @r.post("/volumes/{vid}/jobs")
+    def job_start(vid: int, body: JobBody) -> JobStarted:
+        """409 for an archived volume or when a model the job needs is not connected yet."""
+        job_id, created = _store_call(
+            lambda: start_checked(
+                manager,
+                settings,
+                vid,
+                body.kind,
+                scene_id=body.scene_id,
+                chars=",".join(body.characters),
+                lines=LineSelection(tuple(body.segment_ids), body.issue, body.note),
+                review_characters=body.review_characters,
+            )
+        )
+        return JobStarted(job_id=job_id, already_running=not created)
+
+    @r.get("/jobs/{job_id}")
+    def job(job_id: int) -> repo.JobRow:
+        def read() -> repo.JobRow:
+            with open_db(settings.db_path) as conn:
+                return repo.get_job(conn, job_id)
+
+        return _store_call(read)
+
+    @r.post("/jobs/{job_id}/stop")
+    def job_stop(job_id: int) -> repo.JobRow:
+        """Asks the job to stop at its next checkpoint; the row turns ``cancelled`` later."""
+        row = job(job_id)
+        manager.stop(job_id)
+        return row
+
+    @r.get("/volumes/{vid}/route")
+    def route(vid: int) -> services.RouteView:
+        return _route_call(lambda: services.route_view(settings, vid))
+
+    @r.put("/volumes/{vid}/route")
+    def route_put(vid: int, body: RouteBody) -> services.RouteView:
+        """Switch the running job's models from its next scene on (ADR-0008); 409 when no
+        translate-like job of this volume runs in this process."""
+        return _route_call(lambda: services.switch_route(settings, vid, body.models))
+
+    @r.get("/volumes/{vid}/bible")
+    def bible(vid: int) -> services.BibleView:
+        return _store_call(lambda: services.bible_view(settings, vid))
+
+    @r.put("/volumes/{vid}/bible")
+    def bible_put(vid: int, body: BibleBody) -> services.BibleSaved:
+        """Replace the series bible; start a ``bible-retranslate`` job with the returned
+        ``changed_characters`` to bring already translated scenes in line. 422 for duplicate
+        ids/codes or edges to unknown characters."""
+        return _edit_call(
+            lambda: services.replace_bible(settings, vid, body.bible, revision=body.revision)
+        )
+
+    @r.get("/volumes/{vid}/bible/address")
+    def address(vid: int) -> services.AddressReview:
+        """Address edges to review: unsure ones first, then the pairs that talk most. 422 when
+        the user's xungho.toml is broken (the message says where)."""
+        return _edit_call(lambda: services.address_review(settings, vid))
+
+    @r.put("/volumes/{vid}/bible/address")
+    def address_put(vid: int, body: AddressBody) -> services.RelationSaved:
+        """Set one edge's relation; the rule table picks the words. 409 if the bible changed
+        since ``revision``, 422 for an unknown edge key."""
+        return _edit_call(
+            lambda: services.set_edge_relation(
+                settings, vid, body.key, body.relation, revision=body.revision
+            )
+        )
+
+    @r.put("/volumes/{vid}/bible/style")
+    def style_put(vid: int, body: StyleBody) -> services.StyleSaved:
+        """Switch the address convention; every rule-decided pair is re-derived. 409 if the
+        bible changed since ``revision``."""
+        return _store_call(
+            lambda: services.set_address_style(
+                settings, vid, body.address_style, revision=body.revision
+            )
+        )
+
+    @r.post("/volumes/{vid}/bible/approve")
+    def bible_approve(vid: int) -> services.BibleView:
+        """Mark the bible reviewed (also confirms this volume's proposed edges)."""
+
+        def approve() -> services.BibleView:
+            services.approve_bible(settings, vid)
+            return services.bible_view(settings, vid)
+
+        return _store_call(approve)
+
+    @r.get("/volumes/{vid}/bible/usage")
+    def bible_usage(vid: int) -> services.NotebookUsage:
+        """How many of this volume's lines mention each notebook entry, and nested names."""
+        return _store_call(lambda: services.notebook_usage(settings, vid))
+
+    @r.get("/volumes/{vid}/bible/usage/lines")
+    def bible_usage_lines(
+        vid: int,
+        kind: Literal["character", "term"],
+        key: str,
+        limit: Annotated[int, Query(ge=1, le=1000)] = 200,
+    ) -> list[services.EntryLine]:
+        """The lines mentioning one entry (``key`` = character id or glossary source)."""
+        return _store_call(lambda: services.notebook_lines(settings, vid, kind, key, limit=limit))
+
+    @r.get("/style-presets")
+    def style_presets_list() -> list[services.StylePresetView]:
+        """Style-note templates: built-in genres, then the user's own."""
+        return services.list_style_presets(settings)
+
+    @r.put("/style-presets/{name}")
+    def style_preset_put(name: str, body: StylePresetBody) -> services.StylePresetView:
+        """Save (or overwrite) one of the user's presets; built-in names are refused (422)."""
+        return _edit_call(lambda: services.save_style_preset(settings, name, body.text))
+
+    @r.delete("/style-presets/{name}", status_code=204)
+    def style_preset_delete(name: str) -> None:
+        _edit_call(lambda: services.delete_style_preset(settings, name))
+
+    @r.post("/volumes/{vid}/style-presets/{name}/apply")
+    def style_preset_apply(vid: int, name: str, body: PresetApplyBody) -> services.BibleSaved:
+        """Fill the series' style notes from a preset; 409 if the bible changed since."""
+        return _edit_call(  # BibleConflictError is a StoreError: 409
+            lambda: services.apply_style_preset(
+                settings, vid, name, revision=body.revision, mode=body.mode
+            )
+        )
+
+    @r.post("/probe")
+    def probe(body: ProbeBody) -> services.ProbeView:
+        """One real, paid call (≤ 0.05 USD) translating a fixed line with ``model`` (default:
+        the translate model): format, latency, tokens and cost. The UI asks before calling."""
+        return _edit_call(lambda: services.probe_model(settings, body.model))
+
+    @r.get("/termsets")
+    def termsets_list() -> list[services.TermsetView]:
+        """Shared CSV term sets in ``<data>/termsets/`` (``entries`` -1 = unreadable file)."""
+        return services.list_termsets(settings)
+
+    @r.post("/volumes/{vid}/termsets/{name}/import")
+    def termset_import(vid: int, name: str) -> services.TermsetImported:
+        """Add the set's entries this series lacks; entries already in the notebook are kept."""
+        return _edit_call(lambda: services.import_termset(settings, vid, name))
+
+    @r.post("/volumes/{vid}/termsets/{name}/export", status_code=201)
+    def termset_export(vid: int, name: str, overwrite: bool = False) -> services.TermsetView:
+        """Save the series glossary as a shared set; 409 if the name exists and not overwrite."""
+        try:
+            return _edit_call(
+                lambda: services.export_termset(settings, vid, name, overwrite=overwrite)
+            )
+        except FileExistsError as err:
+            raise _http(409, err) from None
+
+    @r.get("/volumes/{vid}/segments")
+    def segments(
+        vid: int,
+        chapter: int | None = None,
+        issue: str | None = None,
+        status: services.LineStatus | None = None,
+    ) -> list[services.SegmentView]:
+        """Lines of a volume or chapter; ``issue`` = open QA code, ``status`` = translation."""
+        return _store_call(
+            lambda: services.list_segment_views(
+                settings, vid, chapter_id=chapter, issue_code=issue, status=status
+            )
+        )
+
+    @r.post("/volumes/{vid}/replace/preview")
+    def replace_preview(vid: int, body: services.ReplaceQuery) -> services.ReplacePreview:
+        """Find literal text in the translations (volume or series) and show the result."""
+        return _store_call(lambda: services.find_replace(settings, vid, body))
+
+    @r.post("/volumes/{vid}/replace/apply")
+    def replace_apply(vid: int, body: ReplaceBody) -> services.ReplaceApplied:
+        """Replace in the picked lines (locked as hand edits only with ``lock``); targets are
+        recomputed from the query, the ids only narrow them. 409 while a run holds any touched
+        volume (its lock)."""
+        return _store_call(
+            lambda: services.apply_replace(
+                settings, vid, body.query, body.segment_ids, lock=body.lock
+            )
+        )
+
+    @r.put("/segments/{sid}")
+    def segment_put(sid: int, body: SegmentBody) -> services.SegmentView:
+        """A hand edit: locked (``human_locked``) so no machine run overwrites it."""
+        return _edit_call(lambda: services.edit_segment(settings, sid, body.text))
+
+    @r.post("/segments/{sid}/unlock")
+    def segment_unlock(sid: int) -> services.SegmentView:
+        return _store_call(lambda: services.unlock_segment(settings, sid))
+
+    @r.get("/segments/{sid}/attempts")
+    def segment_attempts(sid: int) -> list[repo.AttemptRow]:
+        return _store_call(lambda: services.segment_attempts(settings, sid))
+
+    @r.post("/segments/{sid}/attempts/{aid}/restore")
+    def segment_restore(sid: int, aid: int) -> services.SegmentView:
+        return _edit_call(lambda: services.restore_attempt(settings, sid, aid))
+
+    @r.get("/volumes/{vid}/issues")
+    def issues(vid: int, include_resolved: bool = False) -> list[repo.QaIssueRow]:
+        return _store_call(
+            lambda: services.list_issues(settings, vid, include_resolved=include_resolved)
+        )
+
+    @r.get("/volumes/{vid}/issues/page")
+    def issue_page(
+        vid: int,
+        code: str | None = None,
+        group: services.IssueGroup | None = None,
+        offset: Annotated[int, Query(ge=0)] = 0,
+        limit: Annotated[int, Query(ge=1, le=2000)] = 50,
+    ) -> services.IssuePage:
+        """One page of the open issues (by code or group) with their lines and the counts of
+        all of them: the inbox and the finished volume page load this, not every line."""
+        return _store_call(
+            lambda: services.issue_page(
+                settings, vid, code=code, group=group, offset=offset, limit=limit
+            )
+        )
+
+    @r.post("/volumes/{vid}/qa")
+    def qa_run(vid: int) -> list[repo.QaIssueRow]:
+        """Rerun the offline checks (no LLM call) and return the open issues."""
+        return _store_call(lambda: services.rerun_qa(settings, vid))
+
+    @r.post("/issues/{iid}/resolve")
+    def issue_resolve(iid: int) -> repo.QaIssueRow:
+        return _store_call(lambda: services.resolve_issue(settings, iid))
+
+    @r.post("/volumes/{vid}/keep")
+    def keep_phrase(vid: int, body: KeepBody) -> services.KeptPhrase:
+        """Always keep a phrase as is (notebook entry); returns the open issues re-checked."""
+        return _route_call(lambda: services.keep_phrase(settings, vid, body.phrase))
+
+    @r.get("/volumes/{vid}/qa-rules")
+    def qa_rules(vid: int) -> list[services.QaRule]:
+        """Style checks of the volume's series and whether each is on."""
+        return _store_call(lambda: services.qa_rules(settings, vid))
+
+    @r.put("/volumes/{vid}/qa-rules/{code}")
+    def set_qa_rule(vid: int, code: str, body: QaRuleBody) -> list[services.QaRule]:
+        """Switch a style check on/off for the whole series; the volume is re-checked."""
+        return _route_call(lambda: services.set_qa_rule(settings, vid, code, body.on))
+
+    @r.get("/volumes/{vid}/rules")
+    def rules_list(vid: int) -> services.RulesView:
+        """Post-translation replacement rules: global first, then this volume's series."""
+        return _store_call(lambda: services.list_rules(settings, vid))
+
+    @r.post("/volumes/{vid}/rules", status_code=201)
+    def rule_add(
+        vid: int, body: services.RuleInput, scope: Literal["global", "series"] = "series"
+    ) -> repo.RuleRow:
+        """Append a rule (``scope=global`` applies to every series); 422 for a broken regex."""
+        return _edit_call(lambda: services.add_rule(settings, vid, body, scope=scope))
+
+    @r.put("/rules/{rule_id}")
+    def rule_put(
+        rule_id: int, body: services.RuleInput, ordinal: int | None = None
+    ) -> repo.RuleRow:
+        return _edit_call(lambda: services.edit_rule(settings, rule_id, body, ordinal=ordinal))
+
+    @r.delete("/rules/{rule_id}", status_code=204)
+    def rule_delete(rule_id: int) -> Response:
+        _store_call(lambda: services.delete_rule(settings, rule_id))
+        return Response(status_code=204)
+
+    @r.post("/volumes/{vid}/rules/apply")
+    def rules_apply(vid: int, write: bool = False) -> services.RulesApplied:
+        """Preview (default) or apply the rules to existing machine text; hand edits are never
+        touched. 409 while a job of this volume runs."""
+        if write and manager.running(vid):
+            raise _job_running()
+        return _store_call(lambda: services.apply_rules(settings, vid, write=write))
+
+    @r.get("/volumes/{vid}/export")
+    def export_last(vid: int) -> services.ExportView:
+        return _store_call(lambda: services.last_export(settings, vid)[0])
+
+    @r.post("/volumes/{vid}/export")
+    def export_run(vid: int, body: ExportBody | None = None) -> services.ExportView:
+        """Build the Vietnamese EPUB into the library's out dir (runs epubcheck if installed);
+        the body is optional."""
+
+        def run() -> services.ExportView:
+            title = ((body.title if body else None) or "").strip() or None
+            allow = body.allow_stale if body else False
+            services.export(settings, vid, title=title, allow_stale=allow)
+            return services.last_export(settings, vid)[0]
+
+        return _store_call(run)
+
+    @r.get("/volumes/{vid}/export/file", response_class=FileResponse)
+    def export_file(vid: int) -> FileResponse:
+        _view, path = _store_call(lambda: services.last_export(settings, vid))
+        if path is None:
+            raise _http(404, None, "chưa có bản xuất để tải", "no_export")
+        return FileResponse(path, media_type="application/epub+zip", filename=path.name)
+
+    @r.post("/volumes/{vid}/export/save")
+    def export_save(vid: int) -> services.SavedExport:
+        """Copy the latest export into the user's Downloads folder (desktop shell: WebView
+        blob downloads are unreliable); never overwrites, the response says where it went."""
+        return _store_call(lambda: services.save_export_copy(settings, vid))
+
+    @r.get("/events", response_class=StreamingResponse)
+    async def events(
+        request: Request, limit: Annotated[int | None, Query(ge=1)] = None
+    ) -> StreamingResponse:
+        """Server-sent events: ``job`` = :class:`JobEvent` JSON on every change of a job;
+        ``route`` = :class:`RouteEvent` when a running job switches model.
+
+        The desktop client reads it with ``fetch`` + a stream reader, since ``EventSource``
+        cannot send the Authorization header and the token must stay out of URLs. ``limit``
+        ends the stream after that many events (tests, one-shot polling).
+        """
+
+        async def stream() -> AsyncIterator[str]:
+            watcher = await run_in_threadpool(JobWatcher, settings.db_path)
+
+            def poll() -> list[tuple[str, BaseModel]]:
+                jobs: list[tuple[str, BaseModel]] = [("job", e) for e in watcher.poll()]
+                return jobs + [("route", e) for e in watcher.poll_routes()]
+
+            sent, quiet = 0, 0.0
+            try:
+                yield f"retry: {SSE_RETRY_MS}\n\n"
+                while True:
+                    for name, ev in await run_in_threadpool(poll):
+                        yield _sse(name, ev.model_dump_json())
+                        sent, quiet = sent + 1, 0.0
+                        if limit is not None and sent >= limit:
+                            return
+                    if await request.is_disconnected():
+                        return
+                    await asyncio.sleep(SSE_POLL_S)
+                    quiet += SSE_POLL_S
+                    if quiet >= SSE_HEARTBEAT_S:  # keeps idle proxies/WebViews from timing out
+                        yield ": ping\n\n"
+                        quiet = 0.0
+            finally:
+                watcher.close()
+
+        return StreamingResponse(
+            stream(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
+
+    @r.get("/health")
+    def health() -> dict[str, str]:
+        return {"status": "ok", "version": __version__}
+
+    @r.get("/connections")
+    def connections() -> list[services.ConnectionView]:
+        return _call(lambda: services.list_connection_views(settings))
+
+    @r.get("/readiness")
+    def readiness() -> list[services.StageReadiness]:
+        """Can each paid step's model run here (key, store, binary)? No network call; the
+        library shows the way to Settings while one cannot."""
+        return _call(lambda: services.stage_readiness(settings))
+
+    @r.get("/connections/{conn_id}/models")
+    def connection_models(conn_id: str) -> services.ModelListView:
+        """Models the endpoint serves (``GET /models``, free); failures come back as text."""
+        return _call(lambda: services.list_provider_models(settings, conn_id))
+
+    @r.get("/chatgpt/sign-in")
+    def chatgpt_sign_in_get() -> services.ChatGptSignIn:
+        return services.chatgpt_sign_in_state()
+
+    @r.post("/chatgpt/sign-in")
+    def chatgpt_sign_in_start() -> services.ChatGptSignIn:
+        """Open the browser sign-in (experimental, ADR-0009); poll GET until it ends."""
+        return _call(services.start_chatgpt_sign_in)
+
+    @r.delete("/chatgpt/sign-in")
+    def chatgpt_sign_out() -> services.ChatGptSignIn:
+        return _call(services.chatgpt_sign_out)
+
+    @r.put("/providers/{name}")
+    def provider_put(name: str, body: services.ProviderBody) -> services.ConnectionView:
+        """Add or edit a custom OpenAI-compatible provider (saved to app-settings.json)."""
+        return _call(
+            lambda: services.upsert_custom_provider(
+                settings, name, body, guard=manager.settings_write()
+            )
+        )
+
+    @r.delete("/providers/{name}")
+    def provider_delete(name: str) -> list[services.ConnectionView]:
+        """Remove a custom provider and its key; 409 while a step still uses it."""
+
+        def run() -> list[services.ConnectionView]:
+            services.delete_custom_provider(settings, name, guard=manager.settings_write())
+            return services.list_connection_views(settings)
+
+        return _call(run)
+
+    @r.post("/open-link", status_code=204)
+    def open_link(body: LinkBody) -> None:
+        """Open an https link in the user's browser (the shell has no opener of its own)."""
+        _opened(lambda: opener.open_link(body.url))
+
+    @r.post("/open-downloads", status_code=204)
+    def open_downloads() -> None:
+        """Show the Downloads folder, where exports are saved, in the file manager."""
+        _opened(lambda: opener.open_folder(services.downloads_dir()))
+
+    @r.get("/folders")
+    def folders() -> services.FoldersView:
+        return services.folders(settings)
+
+    @r.post("/open-data-folder", status_code=204)
+    def open_data_folder() -> None:
+        """Show the library's data folder (books, database, logs) in the file manager."""
+        _opened(lambda: opener.open_folder(settings.data_dir.resolve()))
+
+    @r.get("/settings/budget")
+    def budget_get() -> services.BudgetNow | None:
+        return _call(lambda: services.budget_view(settings))
+
+    @r.put("/settings/budget")
+    def budget_put(body: services.BudgetView) -> services.BudgetView:
+        return _call(lambda: services.set_budget(settings, body, guard=manager.budget_write()))
+
+    @r.get("/stage-models")
+    def stage_models_get() -> services.StageModels:
+        return _call(lambda: services.stage_models(settings))
+
+    @r.put("/stage-models")
+    def stage_models_put(body: services.StageModels) -> services.StageModels:
+        return _call(
+            lambda: services.set_stage_models(settings, body, guard=manager.settings_write())
+        )
+
+    @r.get("/connections/{conn_id}/secret")
+    def secret_get(conn_id: str) -> services.SecretInfo:
+        return _call(lambda: services.connection_secret(settings, conn_id))
+
+    @r.put("/connections/{conn_id}/secret")
+    def secret_put(conn_id: str, body: SecretBody) -> services.SecretInfo:
+        return _call(lambda: services.set_connection_secret(settings, conn_id, body.value))
+
+    @r.delete("/connections/{conn_id}/secret")
+    def secret_delete(conn_id: str) -> services.SecretInfo:
+        return _call(lambda: services.delete_connection_secret(settings, conn_id))
+
+    @r.get("/secrets")
+    def secrets_status() -> services.SecretBackendView:
+        return _call(services.secret_backend_view)
+
+    @r.post("/secrets/setup")
+    def secrets_setup(body: SetupBody) -> services.SecretBackendView:
+        return _call(lambda: services.setup_secret_backend(body.backend, body.password))
+
+    @r.post("/secrets/unlock")
+    def secrets_unlock(body: PasswordBody) -> services.SecretBackendView:
+        return _call(lambda: services.unlock_vault(body.password))
+
+    @r.post("/secrets/lock")
+    def secrets_lock() -> services.SecretBackendView:
+        return _call(services.lock_vault)
+
+    return r
+
+
+async def _http_error(request: Request, exc: Exception) -> Response:
+    """FastAPI's body plus the error's stable ``code`` and ``params`` when it has them."""
+    assert isinstance(exc, StarletteHTTPException)
+    found = code_of(exc)
+    if found is None:
+        return await http_exception_handler(request, exc)
+    code, params = found
+    body = {"detail": exc.detail, "code": code, "params": params}
+    return JSONResponse(body, status_code=exc.status_code, headers=exc.headers)
+
+
+async def _validation_error(request: Request, exc: Exception) -> Response:
+    """FastAPI's default 422 echoes the rejected ``input`` (a key sent as text/plain, or under
+    a wrong field name); under /api/v1 only where and why is returned."""
+    assert isinstance(exc, RequestValidationError)
+    if not request.url.path.startswith("/api/v1/"):
+        return await request_validation_exception_handler(request, exc)
+    detail = [
+        {"loc": e.get("loc"), "type": e.get("type"), "msg": e.get("msg")} for e in exc.errors()
+    ]
+    # The app says this in its own language (ADR-0011); "detail" keeps its list for old clients.
+    names = [str(n) for e in exc.errors() for n in e.get("loc", ())[-1:] if isinstance(n, str)]
+    fields = ", ".join(dict.fromkeys(names)) or "body"
+    body = {"detail": detail, "code": "invalid_request", "params": {"fields": fields}}
+    return JSONResponse(body, status_code=422)
+
+
+UPLOAD_PATHS = frozenset({"/api/v1/volumes/import"})
+MAX_JSON_BODY = 8 << 20  # bytes
+
+
+async def _buffered(receive: Receive, limit: int) -> tuple[int, Receive, bool]:
+    """Read a whole request body of unknown length, up to ``limit`` bytes. Returns how much
+    was read, a receive that replays it, and whether it went past the limit."""
+    chunks: list[bytes] = []
+    size = 0
+    while True:
+        message = await receive()
+        if message["type"] != "http.request":
+            break  # the client went away: let the app see it
+        chunks.append(message.get("body", b""))
+        size += len(chunks[-1])
+        if size > limit:
+            return size, receive, True
+        if not message.get("more_body", False):
+            break
+    replayed = False
+
+    async def replay() -> Message:
+        nonlocal replayed
+        if replayed:
+            return await receive()
+        replayed = True
+        return {"type": "http.request", "body": b"".join(chunks), "more_body": False}
+
+    return size, replay, False
+
+
+class UploadLimit:
+    """Refuse an upload by its Content-Length before the body is read.
+
+    Starlette spools a multipart file part to a temp file in full before the route runs, so a
+    check in the route comes after the disk filled. No length (chunked) is refused too: the
+    WebView's ``fetch(FormData)`` always sends one. Plain ASGI so it covers both apps.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] == "http"
+            and scope["method"] in {"POST", "PUT", "PATCH"}
+            and scope["path"] not in UPLOAD_PATHS
+        ):
+            # JSON bodies (a whole notebook is a few hundred KB): refuse a huge one by its
+            # length instead of parsing it in memory.
+            length = Headers(scope=scope).get("content-length", "")
+            too_large = length.isdigit() and int(length) > MAX_JSON_BODY
+            if not length.isdigit():
+                # No length (chunked): read it here, counting, and hand the app what was read.
+                _, receive, too_large = await _buffered(receive, MAX_JSON_BODY)
+            if too_large:
+                mb = MAX_JSON_BODY >> 20
+                body = {
+                    "detail": f"dữ liệu gửi lên quá lớn (giới hạn {mb} MB)",
+                    "code": "body_too_large",
+                    "params": {"mb": mb},
+                }
+                await JSONResponse(body, status_code=413)(scope, receive, send)
+                return
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] in UPLOAD_PATHS:
+            length = Headers(scope=scope).get("content-length", "")
+            if not length.isdigit() or int(length) > MAX_UPLOAD + (64 << 10):  # + form fields
+                mb = MAX_UPLOAD >> 20
+                body = {
+                    "detail": f"tệp quá lớn (giới hạn {mb} MB)",
+                    "code": "file_too_large",
+                    "params": {"mb": mb},
+                }
+                deny = JSONResponse(body, status_code=413)
+                await deny(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+def install(app: FastAPI, settings: Settings, manager: JobManager) -> None:
+    """Mount the v1 routes and their error handling on ``serve`` or the sidecar."""
+    app.include_router(router(settings, manager))
+    app.add_exception_handler(RequestValidationError, _validation_error)
+    app.add_exception_handler(StarletteHTTPException, _http_error)
+    app.add_middleware(UploadLimit)

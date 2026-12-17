@@ -1,0 +1,102 @@
+# In a public repo standard runners are free, so every push and pull request runs pytest on
+# Linux, Windows and macOS (most users are on Windows). In a private repo macOS/Windows minutes
+# cost far more, so there Linux runs on every push and Windows/macOS only on manual dispatch.
+# Third-party actions are pinned to commit SHAs.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      os:
+        description: "Runners (JSON list)"
+        default: '["windows-latest", "macos-latest"]'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    strategy:
+      # Keep every OS running so one run lists all portability failures at once.
+      fail-fast: false
+      matrix:
+        os: >-
+          ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.os
+          || (github.event.repository.private && '["ubuntu-latest"]'
+          || '["ubuntu-latest", "windows-latest", "macos-latest"]')) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      # -rfE prints a one-line reason for each failure/error at the end: the portability report.
+      # A module that fails to import must not hide failures in the other test files.
+      - name: pytest
+        run: uv run pytest -o addopts="" -q -rfE -p no:cacheprovider --continue-on-collection-errors
+        env:
+          # Users run without UTF-8 mode; keep it off so cp1252 defaults on Windows show up here.
+          PYTHONUTF8: "0"
+      - name: ruff + mypy
+        if: runner.os == 'Linux'
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run mypy
+
+  # MOBI/AZW3/DOCX/FB2 import against the real Calibre (the main matrix only has a fake ebook-convert).
+  calibre:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends calibre
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run pytest -o addopts="" -q -rs -p no:cacheprovider tests/test_formats.py -k real_calibre
+        env:
+          QT_QPA_PLATFORM: offscreen
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      # The E2E run starts the real Python sidecar (echo provider, no paid call).
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          package_json_file: desktop/package.json
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: desktop/app/pnpm-lock.yaml
+      - run: pnpm --dir desktop/app install --frozen-lockfile
+      - run: pnpm --dir desktop/app typecheck
+      - run: pnpm --dir desktop/app lint
+      - run: pnpm --dir desktop/app test
+      - run: pnpm --dir desktop/app build
+      - run: pnpm --dir desktop/app exec playwright install --with-deps chromium
+      - run: pnpm --dir desktop/app e2e
+      - if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-traces
+          path: desktop/app/test-results/
+          retention-days: 7

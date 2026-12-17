@@ -1,0 +1,19 @@
+GTK, GLib and WebKitGTK in the Linux AppImage
+
+The AppImage carries the system libraries the desktop shell needs, copied unmodified from the
+Ubuntu 22.04 (jammy) packages of the machine that built it: GTK 3, GLib, GdkPixbuf, Pango,
+libsoup 3, WebKitGTK (webkit2gtk-4.1 with JavaScriptCore) and the libraries they load. The .deb
+package and the Windows and macOS installers do not carry them; they use the system's copies.
+
+GTK, GLib, GdkPixbuf, Pango, libsoup and the WebCore and JavaScriptCore parts of WebKitGTK are
+licensed under the GNU Lesser General Public License, version 2 or 2.1, or (at your option) any
+later version; the text of version 2.1 follows this notice. Other parts of WebKit are under the
+BSD 2-Clause licence, also below. Each other library keeps its own licence, listed in the
+copyright file of its Ubuntu package.
+
+You may replace any of these libraries with your own build: extract the AppImage with
+--appimage-extract, swap the .so files under usr/lib and start AppRun. The source of each library
+is the Ubuntu 22.04 source package of the same version (https://packages.ubuntu.com/jammy/; for
+example "apt-get source libwebkit2gtk-4.1-0"). Each release also carries those source packages,
+with a list of which library came from which, as YomiFlow_v<version>_Linux_x64_LGPL-sources.tar
+(it holds the libiconv source of the sidecar's lxml too).

@@ -1,0 +1,25 @@
+# Architecture decision records
+
+Each record states one decision that is in force, why it was made, and what follows from it. Code comments and
+rules point here (`ADR-0005`) instead of repeating the reasoning.
+
+To change a decision, edit its record first (add a dated line under **History**), then the code. Add a new record
+for a new area; never renumber.
+
+| # | Decision |
+|---|---|
+| [0001](0001-epub-as-ir.md) | The original EPUB DOM is the intermediate representation |
+| [0002](0002-input-formats.md) | Every input format becomes an EPUB before the pipeline |
+| [0003](0003-series-bible.md) | Phase 1 builds a reviewed series bible (map → reduce) |
+| [0004](0004-address-terms-by-relation.md) | Vietnamese address terms come from relation attributes and a rule table |
+| [0005](0005-phase2-translation.md) | Phase 2 translates scene by scene in cached multi-turn sessions |
+| [0006](0006-refine.md) | Refine is an optional diff-only edit that must not make QA worse |
+| [0007](0007-qa-and-export.md) | QA only reports; hand edits are inviolable; exports are re-validated |
+| [0008](0008-providers-and-routing.md) | First-party APIs by default, OpenAI-compatible profiles, model routes |
+| [0009](0009-subscriptions.md) | Subscriptions only through the vendor's own, unmodified client |
+| [0010](0010-secrets.md) | API keys live in the OS keyring or an encrypted vault, never in config |
+| [0011](0011-local-api-and-sidecar.md) | One token-guarded local API (`/api/v1` + SSE) for the app and `serve` |
+| [0012](0012-cli-for-agents.md) | The CLI is scriptable: stable exit codes and `--json` |
+| [0013](0013-desktop-app.md) | Tauri 2 + React desktop app, one-button pipeline, "Paper & Ink" UI |
+| [0014](0014-notebook-tools.md) | Notebook tools: replacement rules, term sets, style presets, model probe |
+| [0015](0015-public-repository.md) | The public tree is built from an allow-list and scanned before release |

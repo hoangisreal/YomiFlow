@@ -1,0 +1,5 @@
+# The compiler release builds use (CI installs the same one: .github/workflows/desktop.yml).
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

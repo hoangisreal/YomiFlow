@@ -1,0 +1,59 @@
+# YomiFlow config: copy to config.toml in the config folder (Linux ~/.config/yomiflow, Windows
+# %LOCALAPPDATA%\YomiFlow, macOS ~/Library/Application Support/YomiFlow) or point YOMIFLOW_CONFIG at it.
+# NEVER put an API key in this file (it is rejected). Keys come from: environment variable ->
+# api_key_cmd -> secret store (uv run yomiflow secrets setup / set NAME) -> .env.
+# Check what is picked up with: uv run yomiflow providers
+
+[models]
+# provider:model for each stage. Providers: presets (uv run yomiflow providers) or [providers.*] below.
+translate = "deepseek:deepseek-flash"
+prescan_map = "deepseek:deepseek-flash"
+prescan_reduce = "deepseek:deepseek-v4-pro"
+fallback = "gemini:gemini-3.8-flash"   # refusals only; "none" to disable; must be a different model family
+# A route instead of one model: primary first, then models to switch to when the account fails
+# (quota used up, key rejected, signed out) or a scene is refused. Lines already done are kept.
+# translate = ["agy:gemini-4-neon-medium", "deepseek:deepseek-flash"]
+
+[run]
+budget_usd = 5.0     # cap per volume; only works for models with a known price
+concurrency = 4
+
+# Keep a preset's endpoint but fetch its key from a password manager / OS keyring.
+# The command runs without a shell and must print the key on stdout.
+# [providers.deepseek]
+# api_key_cmd = ["secret-tool", "lookup", "service", "yomiflow", "provider", "deepseek"]
+# api_key_cmd = ["pass", "show", "api/deepseek"]
+# api_key_cmd = ["op", "read", "op://Private/DeepSeek/credential"]
+
+# Subscription plans through the vendors' own CLIs (signed in beforehand; costs plan quota, not money):
+# translate = "codex-cli:default" | "agy:gemini-4-neon-medium"   (in [models] above)
+# [providers.codex-cli]
+# binary = "/home/me/.local/bin/codex"    # if not on PATH
+# max_parallel = 1                        # runs at once for this account (1-4)
+# timeout_s = 900
+
+# Models on this machine (Ollama, LM Studio): set their context to 32768 tokens first, see
+# docs/LOCAL-MODELS.md. They get one request at a time and 900 s per request unless set here.
+# [providers.ollama]
+# max_parallel = 1
+# timeout_s = 1800
+
+# Any OpenAI-compatible endpoint. https is required unless it is on this machine.
+# [providers.myhost]
+# base_url = "https://llm.example.com/v1"
+# api_key_env = "MYHOST_API_KEY"
+# family = "qwen"            # refusal fallback must come from another family
+# thinking = "none"          # "deepseek" | "effort" (reasoning_effort) | "none"
+# What the models accept; json_mode = false if the endpoint rejects response_format json_object.
+# caps = { temperature = true, max_output_tokens = true, json_mode = true, prompt_cache = false, reasoning = false }
+# [providers.myhost.model_caps."qwen-max"]   # per-model exceptions, only the flags that differ
+# temperature = false
+# [providers.myhost.prices."qwen-max"]   # USD per 1M tokens; without it the budget cannot cap spending
+# input = 1.6
+# cached_input = 0.4
+# output = 6.4
+
+# Prices for a preset's model that YomiFlow does not know:
+# [providers.openrouter.prices."deepseek/deepseek-chat"]
+# input = 0.3
+# output = 1.2

@@ -1,0 +1,172 @@
+"""Lifecycle of the desktop sidecar: token on stdin, READY line, bearer auth, exit on stdin EOF."""
+
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+from fastapi import WebSocket, WebSocketDisconnect
+from fastapi.testclient import TestClient
+
+from yomiflow.sidecar import TAURI_ORIGINS, allowed_origins, create_app
+
+TOKEN = "t" * 64
+# CI points this at the frozen PyInstaller build to check the shipped binary keeps the contract.
+_FROZEN = os.environ.get("YOMIFLOW_SIDECAR_BIN")
+SIDECAR_CMD = [_FROZEN] if _FROZEN else [sys.executable, "-m", "yomiflow.sidecar"]
+
+
+def _get(port: int, path: str, token: str | None, origin: str | None = None) -> tuple[int, str]:
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}")
+    if token is not None:
+        req.add_header("Authorization", f"Bearer {token}")
+    if origin is not None:
+        req.add_header("Origin", origin)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status, resp.headers.get("access-control-allow-origin") or ""
+    except urllib.error.HTTPError as err:
+        return err.code, err.headers.get("access-control-allow-origin") or ""
+
+
+@pytest.fixture
+def sidecar() -> Iterator[tuple[subprocess.Popen[str], int]]:
+    proc = subprocess.Popen(
+        SIDECAR_CMD,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+    proc.stdin.write(TOKEN + "\n")
+    proc.stdin.flush()
+    line = proc.stdout.readline().split()
+    assert line[0] == "READY", line
+    try:
+        yield proc, int(line[1])
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait(timeout=10)
+
+
+def test_health_requires_token(sidecar: tuple[subprocess.Popen[str], int]) -> None:
+    _, port = sidecar
+    assert _get(port, "/api/v1/health", TOKEN)[0] == 200
+    assert _get(port, "/api/v1/health", None)[0] == 401
+    assert _get(port, "/api/v1/health", "wrong")[0] == 401
+    # Every path is behind the token, including unknown ones and the OpenAPI docs.
+    assert _get(port, "/docs", None)[0] == 401
+    assert _get(port, "/nope", None)[0] == 401
+
+
+def test_cors_only_for_tauri_origin(sidecar: tuple[subprocess.Popen[str], int]) -> None:
+    _, port = sidecar
+    assert _get(port, "/api/v1/health", TOKEN, "tauri://localhost")[1] == "tauri://localhost"
+    assert _get(port, "/api/v1/health", TOKEN, "http://evil.example")[1] == ""
+
+
+@pytest.mark.parametrize(
+    ("dev_origin", "extra"),
+    [
+        (None, []),
+        ("http://localhost:5173", ["http://localhost:5173"]),
+        ("http://127.0.0.1:1420", ["http://127.0.0.1:1420"]),
+        # Only a loopback page over plain http with a port: never a remote or wildcard origin.
+        ("http://evil.example:5173", []),
+        ("https://localhost:5173", []),
+        ("http://localhost", []),
+        ("*", []),
+    ],
+)
+def test_dev_origin_extends_cors_only_for_loopback(
+    dev_origin: str | None, extra: list[str]
+) -> None:
+    assert allowed_origins(dev_origin) == [*TAURI_ORIGINS, *extra]
+
+
+def test_cors_allows_the_vite_page_under_tauri_dev() -> None:
+    # `tauri dev` loads the page from devUrl, not tauri://localhost; the debug shell passes that
+    # origin in YOMIFLOW_DEV_ORIGIN, otherwise every fetch fails ("Load failed" in WebKitGTK).
+    proc = subprocess.Popen(
+        SIDECAR_CMD,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env={**os.environ, "YOMIFLOW_DEV_ORIGIN": "http://localhost:5173"},
+    )
+    assert proc.stdin is not None and proc.stdout is not None
+    try:
+        proc.stdin.write(TOKEN + "\n")
+        proc.stdin.flush()
+        port = int(proc.stdout.readline().split()[1])
+        origin = "http://localhost:5173"
+        assert _get(port, "/api/v1/health", TOKEN, origin) == (200, origin)
+    finally:
+        proc.kill()
+        proc.wait(timeout=10)
+
+
+def test_exits_when_stdin_closes(sidecar: tuple[subprocess.Popen[str], int]) -> None:
+    proc, _ = sidecar
+    assert proc.stdin is not None
+    proc.stdin.close()
+    deadline = time.monotonic() + 10
+    while proc.poll() is None and time.monotonic() < deadline:
+        time.sleep(0.1)
+    assert proc.poll() == 0
+
+
+def test_websocket_needs_the_token_too() -> None:
+    # BaseHTTPMiddleware skips websocket scopes; a future progress socket must stay guarded.
+    app = create_app(TOKEN)
+
+    @app.websocket("/api/v1/ws")
+    async def ws(sock: WebSocket) -> None:
+        await sock.accept()
+        await sock.send_text("hi")
+        await sock.close()
+
+    client = TestClient(app)
+    with (
+        pytest.raises(WebSocketDisconnect),
+        client.websocket_connect("/api/v1/ws") as conn,
+    ):
+        conn.receive_text()
+    headers = {"Authorization": f"Bearer {TOKEN}"}
+    with client.websocket_connect("/api/v1/ws", headers=headers) as conn:
+        assert conn.receive_text() == "hi"
+
+
+def test_the_token_does_not_replace_the_host_and_origin_checks(tmp_path: Path) -> None:
+    # Test report 2026-12-15: with a valid token the sidecar answered 200 to a foreign Host
+    # (DNS rebinding) and to a write from a foreign Origin, unlike README promises.
+    from yomiflow.config import Settings
+
+    app = create_app(TOKEN, settings=Settings(data_dir=tmp_path / "d"))
+    auth = {"Authorization": f"Bearer {TOKEN}"}
+    local = TestClient(app, base_url="http://127.0.0.1:5000")
+    assert local.get("/api/v1/health", headers=auth).status_code == 200
+    evil_host = TestClient(app, base_url="http://evil.example.com")
+    assert evil_host.get("/api/v1/health", headers=auth).status_code == 403
+    evil = {**auth, "Origin": "https://evil.example"}
+    assert local.post("/api/v1/jobs/1/stop", headers=evil).status_code == 403
+    webview = {**auth, "Origin": TAURI_ORIGINS[0]}
+    assert local.post("/api/v1/jobs/1/stop", headers=webview).status_code != 403
+
+
+def test_rejects_short_token() -> None:
+    proc = subprocess.run(
+        SIDECAR_CMD,
+        input="short\n",
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 2
+    assert "READY" not in proc.stdout

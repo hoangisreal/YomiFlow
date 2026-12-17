@@ -1,0 +1,38 @@
+# Python / tooling
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+
+# Desktop shell build outputs
+node_modules/
+desktop/sidecar-dist/
+desktop/sidecar-build/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+
+# Secrets: API keys live in the environment or a local .env (never committed)
+.env
+.env.*
+!.env.example
+
+# Copyrighted books and outputs: local only
+data/
+bench/out/
+*.epub
+!tests/fixtures/**/*.epub
+
+# Editors / OS (no trailing slash: inside the sandbox these appear as files, not dirs)
+.idea
+.vscode
+.DS_Store
+
+# Local Claude Code config. Path-scoped rules are shared with contributors (see AGENTS.md);
+# settings, hooks, skills, worktrees and maintainer-only rules (local-*.md) stay local.
+.claude/*
+!.claude/rules/
+.claude/rules/local-*.md

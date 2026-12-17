@@ -1,0 +1,6974 @@
+{
+ "components": {
+  "schemas": {
+   "AddressBody": {
+    "properties": {
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "relation": {
+      "$ref": "#/components/schemas/Relation"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "relation",
+     "revision"
+    ],
+    "title": "AddressBody",
+    "type": "object"
+   },
+   "AddressReview": {
+    "properties": {
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/AddressRow"
+      },
+      "title": "Rows",
+      "type": "array"
+     }
+    },
+    "required": [
+     "revision",
+     "rows"
+    ],
+    "title": "AddressReview",
+    "type": "object"
+   },
+   "AddressRow": {
+    "description": "One address edge in the review list (ADR-0004).",
+    "properties": {
+     "call_name": {
+      "title": "Call Name",
+      "type": "string"
+     },
+     "chapter": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Chapter"
+     },
+     "doubt": {
+      "title": "Doubt",
+      "type": "string"
+     },
+     "dst": {
+      "title": "Dst",
+      "type": "string"
+     },
+     "dst_name": {
+      "title": "Dst Name",
+      "type": "string"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "lines": {
+      "title": "Lines",
+      "type": "integer"
+     },
+     "needs_review": {
+      "title": "Needs Review",
+      "type": "boolean"
+     },
+     "other_term": {
+      "title": "Other Term",
+      "type": "string"
+     },
+     "relation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Relation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "relation_label": {
+      "title": "Relation Label",
+      "type": "string"
+     },
+     "self_term": {
+      "title": "Self Term",
+      "type": "string"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "src": {
+      "title": "Src",
+      "type": "string"
+     },
+     "src_name": {
+      "title": "Src Name",
+      "type": "string"
+     },
+     "status": {
+      "enum": [
+       "proposed",
+       "confirmed",
+       "pinned"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "terms_from": {
+      "title": "Terms From",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "src",
+     "dst",
+     "src_name",
+     "dst_name",
+     "self_term",
+     "other_term",
+     "call_name",
+     "chapter",
+     "relation",
+     "relation_label",
+     "terms_from",
+     "source",
+     "status",
+     "lines",
+     "needs_review",
+     "doubt"
+    ],
+    "title": "AddressRow",
+    "type": "object"
+   },
+   "Anchor": {
+    "properties": {
+     "chapter": {
+      "default": 1,
+      "title": "Chapter",
+      "type": "integer"
+     },
+     "segment": {
+      "default": 1,
+      "title": "Segment",
+      "type": "integer"
+     },
+     "volume": {
+      "default": 1,
+      "title": "Volume",
+      "type": "integer"
+     }
+    },
+    "title": "Anchor",
+    "type": "object"
+   },
+   "AttemptRow": {
+    "properties": {
+     "created_at": {
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "origin": {
+      "title": "Origin",
+      "type": "string"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "segment_id",
+     "text",
+     "origin",
+     "model",
+     "created_at"
+    ],
+    "title": "AttemptRow",
+    "type": "object"
+   },
+   "Bible": {
+    "properties": {
+     "address_style": {
+      "default": "modern",
+      "enum": [
+       "modern",
+       "classic"
+      ],
+      "title": "Address Style",
+      "type": "string"
+     },
+     "characters": {
+      "items": {
+       "$ref": "#/components/schemas/Character"
+      },
+      "title": "Characters",
+      "type": "array"
+     },
+     "edges": {
+      "items": {
+       "$ref": "#/components/schemas/Edge"
+      },
+      "title": "Edges",
+      "type": "array"
+     },
+     "glossary": {
+      "items": {
+       "$ref": "#/components/schemas/GlossaryEntry"
+      },
+      "title": "Glossary",
+      "type": "array"
+     },
+     "pov": {
+      "items": {
+       "$ref": "#/components/schemas/ScenePov"
+      },
+      "title": "Pov",
+      "type": "array"
+     },
+     "proposals": {
+      "items": {
+       "$ref": "#/components/schemas/Edge"
+      },
+      "title": "Proposals",
+      "type": "array"
+     },
+     "series": {
+      "title": "Series",
+      "type": "string"
+     },
+     "style_notes": {
+      "default": "",
+      "title": "Style Notes",
+      "type": "string"
+     }
+    },
+    "required": [
+     "series"
+    ],
+    "title": "Bible",
+    "type": "object"
+   },
+   "BibleBody": {
+    "properties": {
+     "bible": {
+      "$ref": "#/components/schemas/Bible"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "bible",
+     "revision"
+    ],
+    "title": "BibleBody",
+    "type": "object"
+   },
+   "BibleSaved": {
+    "properties": {
+     "changed_characters": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Changed Characters",
+      "type": "array"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "revision",
+     "changed_characters"
+    ],
+    "title": "BibleSaved",
+    "type": "object"
+   },
+   "BibleView": {
+    "properties": {
+     "approved": {
+      "title": "Approved",
+      "type": "boolean"
+     },
+     "bible": {
+      "$ref": "#/components/schemas/Bible"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "bible",
+     "revision",
+     "approved"
+    ],
+    "title": "BibleView",
+    "type": "object"
+   },
+   "Body_volume_import_api_v1_volumes_import_post": {
+    "properties": {
+     "encoding": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Encoding"
+     },
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "format": "binary",
+      "title": "File",
+      "type": "string"
+     },
+     "series": {
+      "default": "",
+      "title": "Series",
+      "type": "string"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "volume": {
+      "anyOf": [
+       {
+        "maximum": 9999.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Volume"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_volume_import_api_v1_volumes_import_post",
+    "type": "object"
+   },
+   "BudgetNow": {
+    "description": "The cap in force: what config.toml allows (0 included), not only what the app may set.",
+    "properties": {
+     "budget_usd": {
+      "title": "Budget Usd",
+      "type": "number"
+     }
+    },
+    "required": [
+     "budget_usd"
+    ],
+    "title": "BudgetNow",
+    "type": "object"
+   },
+   "BudgetView": {
+    "additionalProperties": false,
+    "description": "The spending cap per volume in USD, set from the app (Settings or the start question).",
+    "properties": {
+     "budget_usd": {
+      "exclusiveMinimum": 0.0,
+      "maximum": 100000.0,
+      "title": "Budget Usd",
+      "type": "number"
+     }
+    },
+    "required": [
+     "budget_usd"
+    ],
+    "title": "BudgetView",
+    "type": "object"
+   },
+   "ChapterProgress": {
+    "properties": {
+     "chapter_id": {
+      "title": "Chapter Id",
+      "type": "integer"
+     },
+     "segments": {
+      "title": "Segments",
+      "type": "integer"
+     },
+     "translated": {
+      "title": "Translated",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "chapter_id",
+     "segments",
+     "translated"
+    ],
+    "title": "ChapterProgress",
+    "type": "object"
+   },
+   "ChapterRow": {
+    "properties": {
+     "doc_path": {
+      "title": "Doc Path",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "ordinal": {
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "token_estimate": {
+      "title": "Token Estimate",
+      "type": "integer"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "volume_id",
+     "ordinal",
+     "doc_path",
+     "title",
+     "token_estimate"
+    ],
+    "title": "ChapterRow",
+    "type": "object"
+   },
+   "Character": {
+    "properties": {
+     "aliases": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Aliases",
+      "type": "array"
+     },
+     "code": {
+      "default": "",
+      "title": "Code",
+      "type": "string"
+     },
+     "descriptor": {
+      "default": "",
+      "title": "Descriptor",
+      "type": "string"
+     },
+     "gender": {
+      "default": "unknown",
+      "enum": [
+       "male",
+       "female",
+       "unknown",
+       "other"
+      ],
+      "title": "Gender",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "name_vi": {
+      "default": "",
+      "title": "Name Vi",
+      "type": "string"
+     },
+     "narrator_self": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Narrator Self"
+     },
+     "notes": {
+      "default": "",
+      "title": "Notes",
+      "type": "string"
+     },
+     "old_codes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Old Codes",
+      "type": "array"
+     },
+     "ref_in_narration": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ref In Narration"
+     },
+     "status": {
+      "default": "proposed",
+      "enum": [
+       "proposed",
+       "confirmed",
+       "pinned"
+      ],
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "Character",
+    "type": "object"
+   },
+   "ChatGptSignIn": {
+    "description": "The app's one sign-in at a time, polled by the Settings page.",
+    "properties": {
+     "code": {
+      "default": "",
+      "title": "Code",
+      "type": "string"
+     },
+     "detail": {
+      "default": "",
+      "title": "Detail",
+      "type": "string"
+     },
+     "params": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        },
+        {
+         "type": "number"
+        }
+       ]
+      },
+      "title": "Params",
+      "type": "object"
+     },
+     "state": {
+      "default": "idle",
+      "enum": [
+       "idle",
+       "waiting",
+       "done",
+       "failed"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "url": {
+      "default": "",
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "title": "ChatGptSignIn",
+    "type": "object"
+   },
+   "ConnectionView": {
+    "properties": {
+     "badge": {
+      "title": "Badge",
+      "type": "string"
+     },
+     "base_url": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Base Url"
+     },
+     "custom": {
+      "title": "Custom",
+      "type": "boolean"
+     },
+     "docs_url": {
+      "title": "Docs Url",
+      "type": "string"
+     },
+     "group": {
+      "enum": [
+       "official",
+       "gateway",
+       "local",
+       "plan",
+       "custom"
+      ],
+      "title": "Group",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "key_url": {
+      "title": "Key Url",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "note": {
+      "title": "Note",
+      "type": "string"
+     },
+     "preset": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preset"
+     },
+     "safety": {
+      "title": "Safety",
+      "type": "string"
+     },
+     "secret": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SecretInfo"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "suggested_models": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Suggested Models",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "preset",
+     "label",
+     "safety",
+     "badge",
+     "status",
+     "note",
+     "secret",
+     "group",
+     "custom",
+     "base_url",
+     "key_url",
+     "docs_url",
+     "suggested_models"
+    ],
+    "title": "ConnectionView",
+    "type": "object"
+   },
+   "CostSummary": {
+    "properties": {
+     "cache_hit_tokens": {
+      "title": "Cache Hit Tokens",
+      "type": "integer"
+     },
+     "cache_miss_tokens": {
+      "title": "Cache Miss Tokens",
+      "type": "integer"
+     },
+     "calls": {
+      "title": "Calls",
+      "type": "integer"
+     },
+     "cost_usd": {
+      "title": "Cost Usd",
+      "type": "number"
+     },
+     "input_tokens": {
+      "title": "Input Tokens",
+      "type": "integer"
+     },
+     "output_tokens": {
+      "title": "Output Tokens",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "calls",
+     "input_tokens",
+     "output_tokens",
+     "cache_hit_tokens",
+     "cache_miss_tokens",
+     "cost_usd"
+    ],
+    "title": "CostSummary",
+    "type": "object"
+   },
+   "Edge": {
+    "properties": {
+     "anchor": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Anchor"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "call_name": {
+      "default": "",
+      "title": "Call Name",
+      "type": "string"
+     },
+     "doubt": {
+      "default": "",
+      "title": "Doubt",
+      "type": "string"
+     },
+     "dst": {
+      "title": "Dst",
+      "type": "string"
+     },
+     "evidence": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Evidence",
+      "type": "array"
+     },
+     "other_term": {
+      "title": "Other Term",
+      "type": "string"
+     },
+     "relation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Relation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "self_term": {
+      "title": "Self Term",
+      "type": "string"
+     },
+     "source_volume": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Volume"
+     },
+     "src": {
+      "title": "Src",
+      "type": "string"
+     },
+     "status": {
+      "default": "proposed",
+      "enum": [
+       "proposed",
+       "confirmed",
+       "pinned"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "suggested": {
+      "anyOf": [
+       {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+         {
+          "type": "string"
+         },
+         {
+          "type": "string"
+         }
+        ],
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Suggested"
+     },
+     "terms_from": {
+      "default": "",
+      "title": "Terms From",
+      "type": "string"
+     },
+     "trigger": {
+      "default": "",
+      "title": "Trigger",
+      "type": "string"
+     }
+    },
+    "required": [
+     "src",
+     "dst",
+     "self_term",
+     "other_term"
+    ],
+    "title": "Edge",
+    "type": "object"
+   },
+   "EntryLine": {
+    "properties": {
+     "chapter_id": {
+      "title": "Chapter Id",
+      "type": "integer"
+     },
+     "ordinal": {
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Text"
+     }
+    },
+    "required": [
+     "segment_id",
+     "chapter_id",
+     "ordinal",
+     "source",
+     "text"
+    ],
+    "title": "EntryLine",
+    "type": "object"
+   },
+   "EntryUsageView": {
+    "properties": {
+     "hits": {
+      "title": "Hits",
+      "type": "integer"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "character",
+       "term"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "missing": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Missing"
+     },
+     "target": {
+      "title": "Target",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "key",
+     "label",
+     "target",
+     "hits",
+     "missing"
+    ],
+    "title": "EntryUsageView",
+    "type": "object"
+   },
+   "Estimate": {
+    "properties": {
+     "dry_run": {
+      "default": false,
+      "title": "Dry Run",
+      "type": "boolean"
+     },
+     "local": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Local",
+      "type": "array"
+     },
+     "measured_speed": {
+      "default": false,
+      "title": "Measured Speed",
+      "type": "boolean"
+     },
+     "phase1_done": {
+      "default": false,
+      "title": "Phase1 Done",
+      "type": "boolean"
+     },
+     "phase1_minutes": {
+      "title": "Phase1 Minutes",
+      "type": "number"
+     },
+     "phase1_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Phase1 Usd"
+     },
+     "phase2_minutes": {
+      "title": "Phase2 Minutes",
+      "type": "number"
+     },
+     "phase2_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Phase2 Usd"
+     },
+     "source_tokens": {
+      "title": "Source Tokens",
+      "type": "integer"
+     },
+     "unpriced": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Unpriced",
+      "type": "array"
+     },
+     "untranslated_tokens": {
+      "title": "Untranslated Tokens",
+      "type": "integer"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "volume_id",
+     "source_tokens",
+     "untranslated_tokens",
+     "phase1_usd",
+     "phase2_usd",
+     "phase1_minutes",
+     "phase2_minutes"
+    ],
+    "title": "Estimate",
+    "type": "object"
+   },
+   "ExportBody": {
+    "properties": {
+     "allow_stale": {
+      "default": false,
+      "title": "Allow Stale",
+      "type": "boolean"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     }
+    },
+    "title": "ExportBody",
+    "type": "object"
+   },
+   "ExportReport": {
+    "properties": {
+     "applied": {
+      "default": 0,
+      "title": "Applied",
+      "type": "integer"
+     },
+     "dry_run": {
+      "default": 0,
+      "title": "Dry Run",
+      "type": "integer"
+     },
+     "epubcheck": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Epubcheck"
+     },
+     "failed": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Failed",
+      "type": "array"
+     },
+     "fonts": {
+      "additionalProperties": {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      },
+      "title": "Fonts",
+      "type": "object"
+     },
+     "imported_pipeline": {
+      "default": 8,
+      "title": "Imported Pipeline",
+      "type": "integer"
+     },
+     "mismatched": {
+      "default": 0,
+      "title": "Mismatched",
+      "type": "integer"
+     },
+     "output": {
+      "title": "Output",
+      "type": "string"
+     },
+     "pipeline": {
+      "default": 8,
+      "title": "Pipeline",
+      "type": "integer"
+     },
+     "pipeline_stale": {
+      "default": false,
+      "title": "Pipeline Stale",
+      "type": "boolean"
+     },
+     "stale": {
+      "default": 0,
+      "title": "Stale",
+      "type": "integer"
+     },
+     "untranslated": {
+      "default": 0,
+      "title": "Untranslated",
+      "type": "integer"
+     },
+     "validation_warnings": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Validation Warnings",
+      "type": "array"
+     }
+    },
+    "required": [
+     "output"
+    ],
+    "title": "ExportReport",
+    "type": "object"
+   },
+   "ExportView": {
+    "properties": {
+     "downloadable": {
+      "title": "Downloadable",
+      "type": "boolean"
+     },
+     "report": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ExportReport"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "report",
+     "downloadable"
+    ],
+    "title": "ExportView",
+    "type": "object"
+   },
+   "FoldersView": {
+    "description": "Where this library keeps its files, shown in Settings.",
+    "properties": {
+     "config": {
+      "title": "Config",
+      "type": "string"
+     },
+     "data": {
+      "title": "Data",
+      "type": "string"
+     }
+    },
+    "required": [
+     "data",
+     "config"
+    ],
+    "title": "FoldersView",
+    "type": "object"
+   },
+   "GlossaryEntry": {
+    "properties": {
+     "category": {
+      "default": "term",
+      "title": "Category",
+      "type": "string"
+     },
+     "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "status": {
+      "default": "proposed",
+      "enum": [
+       "proposed",
+       "confirmed",
+       "pinned"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "target": {
+      "title": "Target",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "target"
+    ],
+    "title": "GlossaryEntry",
+    "type": "object"
+   },
+   "HTTPValidationError": {
+    "properties": {
+     "detail": {
+      "items": {
+       "$ref": "#/components/schemas/ValidationError"
+      },
+      "title": "Detail",
+      "type": "array"
+     }
+    },
+    "title": "HTTPValidationError",
+    "type": "object"
+   },
+   "Imported": {
+    "properties": {
+     "chapters": {
+      "title": "Chapters",
+      "type": "integer"
+     },
+     "segments": {
+      "title": "Segments",
+      "type": "integer"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "volume_id",
+     "chapters",
+     "segments"
+    ],
+    "title": "Imported",
+    "type": "object"
+   },
+   "IssueItem": {
+    "properties": {
+     "after": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "After"
+     },
+     "before": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Before"
+     },
+     "issue": {
+      "$ref": "#/components/schemas/QaIssueRow"
+     },
+     "line": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SegmentView"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "issue",
+     "line",
+     "before",
+     "after"
+    ],
+    "title": "IssueItem",
+    "type": "object"
+   },
+   "IssueKind": {
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "issues": {
+      "title": "Issues",
+      "type": "integer"
+     },
+     "lines": {
+      "title": "Lines",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "code",
+     "issues",
+     "lines"
+    ],
+    "title": "IssueKind",
+    "type": "object"
+   },
+   "IssuePage": {
+    "description": "One page of a volume's open issues, with the counts the inbox needs for all of them.",
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/IssueItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "kinds": {
+      "items": {
+       "$ref": "#/components/schemas/IssueKind"
+      },
+      "title": "Kinds",
+      "type": "array"
+     },
+     "segment_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Segment Ids",
+      "type": "array"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "total",
+     "kinds",
+     "segment_ids",
+     "items"
+    ],
+    "title": "IssuePage",
+    "type": "object"
+   },
+   "JobBody": {
+    "properties": {
+     "characters": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Characters",
+      "type": "array"
+     },
+     "issue": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Issue"
+     },
+     "kind": {
+      "enum": [
+       "prescan",
+       "translate",
+       "scene",
+       "bible-retranslate",
+       "qa",
+       "pronoun-fix",
+       "refine",
+       "segments",
+       "pipeline",
+       "sample"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "note": {
+      "default": "",
+      "maxLength": 500,
+      "title": "Note",
+      "type": "string"
+     },
+     "review_characters": {
+      "default": false,
+      "title": "Review Characters",
+      "type": "boolean"
+     },
+     "scene_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scene Id"
+     },
+     "segment_ids": {
+      "default": [],
+      "items": {
+       "type": "integer"
+      },
+      "maxItems": 2000,
+      "title": "Segment Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "kind"
+    ],
+    "title": "JobBody",
+    "type": "object"
+   },
+   "JobRow": {
+    "properties": {
+     "finished_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Finished At"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "message": {
+      "title": "Message",
+      "type": "string"
+     },
+     "outcome": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Outcome"
+     },
+     "outcome_data": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "string"
+        }
+       ]
+      },
+      "title": "Outcome Data",
+      "type": "object"
+     },
+     "progress": {
+      "title": "Progress",
+      "type": "number"
+     },
+     "started_at": {
+      "title": "Started At",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "volume_id",
+     "kind",
+     "status",
+     "progress",
+     "message",
+     "started_at",
+     "finished_at"
+    ],
+    "title": "JobRow",
+    "type": "object"
+   },
+   "JobStarted": {
+    "properties": {
+     "already_running": {
+      "title": "Already Running",
+      "type": "boolean"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "job_id",
+     "already_running"
+    ],
+    "title": "JobStarted",
+    "type": "object"
+   },
+   "KeepBody": {
+    "properties": {
+     "phrase": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Phrase",
+      "type": "string"
+     }
+    },
+    "required": [
+     "phrase"
+    ],
+    "title": "KeepBody",
+    "type": "object"
+   },
+   "KeptPhrase": {
+    "properties": {
+     "added": {
+      "title": "Added",
+      "type": "boolean"
+     },
+     "issues": {
+      "items": {
+       "$ref": "#/components/schemas/QaIssueRow"
+      },
+      "title": "Issues",
+      "type": "array"
+     }
+    },
+    "required": [
+     "added",
+     "issues"
+    ],
+    "title": "KeptPhrase",
+    "type": "object"
+   },
+   "LinkBody": {
+    "properties": {
+     "url": {
+      "maxLength": 2048,
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "url"
+    ],
+    "title": "LinkBody",
+    "type": "object"
+   },
+   "ModelListView": {
+    "properties": {
+     "models": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "problem": {
+      "title": "Problem",
+      "type": "string"
+     }
+    },
+    "required": [
+     "models",
+     "problem"
+    ],
+    "title": "ModelListView",
+    "type": "object"
+   },
+   "NestedNameView": {
+    "properties": {
+     "inner": {
+      "title": "Inner",
+      "type": "string"
+     },
+     "inner_entry": {
+      "title": "Inner Entry",
+      "type": "string"
+     },
+     "outer": {
+      "title": "Outer",
+      "type": "string"
+     },
+     "outer_entry": {
+      "title": "Outer Entry",
+      "type": "string"
+     }
+    },
+    "required": [
+     "inner",
+     "outer",
+     "inner_entry",
+     "outer_entry"
+    ],
+    "title": "NestedNameView",
+    "type": "object"
+   },
+   "NotebookUsage": {
+    "description": "Per-entry line counts for one volume, plus names nested inside other entries' names.",
+    "properties": {
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/EntryUsageView"
+      },
+      "title": "Entries",
+      "type": "array"
+     },
+     "nested": {
+      "items": {
+       "$ref": "#/components/schemas/NestedNameView"
+      },
+      "title": "Nested",
+      "type": "array"
+     }
+    },
+    "required": [
+     "entries",
+     "nested"
+    ],
+    "title": "NotebookUsage",
+    "type": "object"
+   },
+   "PasswordBody": {
+    "properties": {
+     "password": {
+      "title": "Password",
+      "type": "string"
+     }
+    },
+    "required": [
+     "password"
+    ],
+    "title": "PasswordBody",
+    "type": "object"
+   },
+   "PipelinePlan": {
+    "description": "What the volume page shows before the one cost question.",
+    "properties": {
+     "cap_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cap Usd"
+     },
+     "high_minutes": {
+      "title": "High Minutes",
+      "type": "number"
+     },
+     "high_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "High Usd"
+     },
+     "local": {
+      "default": false,
+      "title": "Local",
+      "type": "boolean"
+     },
+     "low_minutes": {
+      "title": "Low Minutes",
+      "type": "number"
+     },
+     "low_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Low Usd"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "needs_prescan": {
+      "title": "Needs Prescan",
+      "type": "boolean"
+     },
+     "not_ready": {
+      "items": {
+       "$ref": "#/components/schemas/StageReadiness"
+      },
+      "title": "Not Ready",
+      "type": "array"
+     },
+     "ready": {
+      "title": "Ready",
+      "type": "boolean"
+     },
+     "sample_high_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sample High Usd"
+     },
+     "sample_low_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sample Low Usd"
+     },
+     "spent_usd": {
+      "title": "Spent Usd",
+      "type": "number"
+     },
+     "step_usd": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "default": {},
+      "title": "Step Usd",
+      "type": "object"
+     },
+     "unpriced": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Unpriced",
+      "type": "array"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "volume_id",
+     "model",
+     "low_usd",
+     "high_usd",
+     "low_minutes",
+     "high_minutes",
+     "cap_usd",
+     "spent_usd",
+     "needs_prescan",
+     "unpriced",
+     "ready",
+     "not_ready"
+    ],
+    "title": "PipelinePlan",
+    "type": "object"
+   },
+   "PresetApplyBody": {
+    "properties": {
+     "mode": {
+      "default": "replace",
+      "enum": [
+       "replace",
+       "append"
+      ],
+      "title": "Mode",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "revision"
+    ],
+    "title": "PresetApplyBody",
+    "type": "object"
+   },
+   "ProbeBody": {
+    "properties": {
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     }
+    },
+    "title": "ProbeBody",
+    "type": "object"
+   },
+   "ProbeView": {
+    "description": "One real call translating a fixed line: does the model work, how fast, at what cost.",
+    "properties": {
+     "cache_hit_tokens": {
+      "title": "Cache Hit Tokens",
+      "type": "integer"
+     },
+     "cost_usd": {
+      "title": "Cost Usd",
+      "type": "number"
+     },
+     "input_tokens": {
+      "title": "Input Tokens",
+      "type": "integer"
+     },
+     "latency_ms": {
+      "title": "Latency Ms",
+      "type": "integer"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "ok": {
+      "title": "Ok",
+      "type": "boolean"
+     },
+     "output_tokens": {
+      "title": "Output Tokens",
+      "type": "integer"
+     },
+     "problem": {
+      "title": "Problem",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "model",
+     "ok",
+     "text",
+     "problem",
+     "latency_ms",
+     "input_tokens",
+     "cache_hit_tokens",
+     "output_tokens",
+     "cost_usd"
+    ],
+    "title": "ProbeView",
+    "type": "object"
+   },
+   "ProviderBody": {
+    "additionalProperties": false,
+    "description": "A custom OpenAI-compatible provider as the Settings page sends it; the name is the path.",
+    "properties": {
+     "base_url": {
+      "maxLength": 500,
+      "title": "Base Url",
+      "type": "string"
+     },
+     "headers": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "maxProperties": 8,
+      "title": "Headers",
+      "type": "object"
+     },
+     "requires_key": {
+      "default": true,
+      "title": "Requires Key",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "base_url"
+    ],
+    "title": "ProviderBody",
+    "type": "object"
+   },
+   "QaIssueRow": {
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "created_at": {
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "message": {
+      "title": "Message",
+      "type": "string"
+     },
+     "resolved": {
+      "title": "Resolved",
+      "type": "boolean"
+     },
+     "segment_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Segment Id"
+     },
+     "severity": {
+      "title": "Severity",
+      "type": "string"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "volume_id",
+     "segment_id",
+     "severity",
+     "code",
+     "message",
+     "resolved",
+     "created_at"
+    ],
+    "title": "QaIssueRow",
+    "type": "object"
+   },
+   "QaRule": {
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "code",
+     "on"
+    ],
+    "title": "QaRule",
+    "type": "object"
+   },
+   "QaRuleBody": {
+    "properties": {
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "on"
+    ],
+    "title": "QaRuleBody",
+    "type": "object"
+   },
+   "Relation": {
+    "description": "What A is to B, seen from A (one direction of a pair).",
+    "properties": {
+     "age": {
+      "default": "unknown",
+      "enum": [
+       "unknown",
+       "older",
+       "same",
+       "younger"
+      ],
+      "title": "Age",
+      "type": "string"
+     },
+     "bond": {
+      "default": "unknown",
+      "enum": [
+       "unknown",
+       "stranger",
+       "classmate",
+       "friend",
+       "childhood_friend",
+       "lovers",
+       "sibling",
+       "parent_child",
+       "senior_junior",
+       "teacher",
+       "work",
+       "rival",
+       "master_servant"
+      ],
+      "title": "Bond",
+      "type": "string"
+     },
+     "tone": {
+      "default": "unknown",
+      "enum": [
+       "unknown",
+       "polite",
+       "warm",
+       "teasing",
+       "rough",
+       "cold"
+      ],
+      "title": "Tone",
+      "type": "string"
+     }
+    },
+    "title": "Relation",
+    "type": "object"
+   },
+   "RelationSaved": {
+    "properties": {
+     "changed_characters": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Changed Characters",
+      "type": "array"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "row": {
+      "$ref": "#/components/schemas/AddressRow"
+     }
+    },
+    "required": [
+     "revision",
+     "changed_characters",
+     "row"
+    ],
+    "title": "RelationSaved",
+    "type": "object"
+   },
+   "ReplaceApplied": {
+    "properties": {
+     "applied": {
+      "title": "Applied",
+      "type": "integer"
+     },
+     "preview": {
+      "$ref": "#/components/schemas/ReplacePreview"
+     },
+     "skipped": {
+      "title": "Skipped",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "applied",
+     "skipped",
+     "preview"
+    ],
+    "title": "ReplaceApplied",
+    "type": "object"
+   },
+   "ReplaceBody": {
+    "properties": {
+     "lock": {
+      "default": false,
+      "title": "Lock",
+      "type": "boolean"
+     },
+     "query": {
+      "$ref": "#/components/schemas/ReplaceQuery"
+     },
+     "segment_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Segment Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "query",
+     "segment_ids"
+    ],
+    "title": "ReplaceBody",
+    "type": "object"
+   },
+   "ReplacePreview": {
+    "properties": {
+     "matches": {
+      "items": {
+       "$ref": "#/components/schemas/Replacement"
+      },
+      "title": "Matches",
+      "type": "array"
+     },
+     "truncated": {
+      "title": "Truncated",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "matches",
+     "truncated"
+    ],
+    "title": "ReplacePreview",
+    "type": "object"
+   },
+   "ReplaceQuery": {
+    "properties": {
+     "find": {
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Find",
+      "type": "string"
+     },
+     "ignore_case": {
+      "default": false,
+      "title": "Ignore Case",
+      "type": "boolean"
+     },
+     "replace": {
+      "default": "",
+      "title": "Replace",
+      "type": "string"
+     },
+     "scope": {
+      "default": "volume",
+      "enum": [
+       "volume",
+       "series"
+      ],
+      "title": "Scope",
+      "type": "string"
+     },
+     "whole_word": {
+      "default": false,
+      "title": "Whole Word",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "find"
+    ],
+    "title": "ReplaceQuery",
+    "type": "object"
+   },
+   "Replacement": {
+    "properties": {
+     "after": {
+      "title": "After",
+      "type": "string"
+     },
+     "before": {
+      "title": "Before",
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "ordinal": {
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "segment_id",
+     "volume_id",
+     "ordinal",
+     "before",
+     "after"
+    ],
+    "title": "Replacement",
+    "type": "object"
+   },
+   "RouteBody": {
+    "properties": {
+     "models": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Models",
+      "type": "array"
+     }
+    },
+    "required": [
+     "models"
+    ],
+    "title": "RouteBody",
+    "type": "object"
+   },
+   "RouteView": {
+    "properties": {
+     "active": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Active"
+     },
+     "models": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "pending": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pending"
+     },
+     "running": {
+      "title": "Running",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "running",
+     "models",
+     "active",
+     "pending"
+    ],
+    "title": "RouteView",
+    "type": "object"
+   },
+   "RuleChangeView": {
+    "properties": {
+     "after": {
+      "title": "After",
+      "type": "string"
+     },
+     "before": {
+      "title": "Before",
+      "type": "string"
+     },
+     "rule_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Rule Ids",
+      "type": "array"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "segment_id",
+     "before",
+     "after",
+     "rule_ids"
+    ],
+    "title": "RuleChangeView",
+    "type": "object"
+   },
+   "RuleInput": {
+    "description": "Editable fields of a post-translation replacement rule.",
+    "properties": {
+     "case_sensitive": {
+      "default": false,
+      "title": "Case Sensitive",
+      "type": "boolean"
+     },
+     "enabled": {
+      "default": true,
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "is_regex": {
+      "default": false,
+      "title": "Is Regex",
+      "type": "boolean"
+     },
+     "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+     },
+     "pattern": {
+      "title": "Pattern",
+      "type": "string"
+     },
+     "replacement": {
+      "default": "",
+      "title": "Replacement",
+      "type": "string"
+     }
+    },
+    "required": [
+     "pattern"
+    ],
+    "title": "RuleInput",
+    "type": "object"
+   },
+   "RuleRow": {
+    "description": "A post-translation replacement rule; ``series_id`` None = applies to every series.",
+    "properties": {
+     "case_sensitive": {
+      "default": false,
+      "title": "Case Sensitive",
+      "type": "boolean"
+     },
+     "enabled": {
+      "default": true,
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "is_regex": {
+      "default": false,
+      "title": "Is Regex",
+      "type": "boolean"
+     },
+     "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+     },
+     "ordinal": {
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "pattern": {
+      "title": "Pattern",
+      "type": "string"
+     },
+     "replacement": {
+      "title": "Replacement",
+      "type": "string"
+     },
+     "series_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Series Id"
+     }
+    },
+    "required": [
+     "id",
+     "series_id",
+     "ordinal",
+     "pattern",
+     "replacement"
+    ],
+    "title": "RuleRow",
+    "type": "object"
+   },
+   "RulesApplied": {
+    "properties": {
+     "changes": {
+      "items": {
+       "$ref": "#/components/schemas/RuleChangeView"
+      },
+      "title": "Changes",
+      "type": "array"
+     },
+     "written": {
+      "title": "Written",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "written",
+     "changes"
+    ],
+    "title": "RulesApplied",
+    "type": "object"
+   },
+   "RulesView": {
+    "properties": {
+     "rules": {
+      "items": {
+       "$ref": "#/components/schemas/RuleRow"
+      },
+      "title": "Rules",
+      "type": "array"
+     },
+     "series_id": {
+      "title": "Series Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "series_id",
+     "rules"
+    ],
+    "title": "RulesView",
+    "type": "object"
+   },
+   "SavedExport": {
+    "properties": {
+     "path": {
+      "title": "Path",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "title": "SavedExport",
+    "type": "object"
+   },
+   "ScenePov": {
+    "properties": {
+     "chapter": {
+      "title": "Chapter",
+      "type": "integer"
+     },
+     "character": {
+      "title": "Character",
+      "type": "string"
+     },
+     "scene": {
+      "title": "Scene",
+      "type": "integer"
+     },
+     "status": {
+      "default": "proposed",
+      "enum": [
+       "proposed",
+       "confirmed",
+       "pinned"
+      ],
+      "title": "Status",
+      "type": "string"
+     },
+     "volume": {
+      "title": "Volume",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "volume",
+     "chapter",
+     "scene",
+     "character"
+    ],
+    "title": "ScenePov",
+    "type": "object"
+   },
+   "SecretBackendView": {
+    "properties": {
+     "choice": {
+      "anyOf": [
+       {
+        "enum": [
+         "keyring",
+         "vault",
+         "session"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Choice"
+     },
+     "locked": {
+      "title": "Locked",
+      "type": "boolean"
+     },
+     "open": {
+      "title": "Open",
+      "type": "boolean"
+     },
+     "probe_backend": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Probe Backend"
+     },
+     "probe_ok": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Probe Ok"
+     },
+     "vault_exists": {
+      "title": "Vault Exists",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "choice",
+     "open",
+     "locked",
+     "vault_exists",
+     "probe_backend",
+     "probe_ok"
+    ],
+    "title": "SecretBackendView",
+    "type": "object"
+   },
+   "SecretBody": {
+    "properties": {
+     "value": {
+      "title": "Value",
+      "type": "string"
+     }
+    },
+    "required": [
+     "value"
+    ],
+    "title": "SecretBody",
+    "type": "object"
+   },
+   "SecretInfo": {
+    "properties": {
+     "backend": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Backend"
+     },
+     "configured": {
+      "title": "Configured",
+      "type": "boolean"
+     },
+     "last4": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last4"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "source": {
+      "enum": [
+       "env",
+       "api_key_cmd",
+       "store",
+       "dotenv",
+       "store_unavailable",
+       "missing"
+      ],
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "configured",
+     "source",
+     "backend",
+     "last4"
+    ],
+    "title": "SecretInfo",
+    "type": "object"
+   },
+   "SegmentBody": {
+    "properties": {
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "SegmentBody",
+    "type": "object"
+   },
+   "SegmentRow": {
+    "properties": {
+     "chapter_id": {
+      "title": "Chapter Id",
+      "type": "integer"
+     },
+     "doc_index": {
+      "title": "Doc Index",
+      "type": "integer"
+     },
+     "doc_path": {
+      "title": "Doc Path",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "ordinal": {
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "plain_text": {
+      "title": "Plain Text",
+      "type": "string"
+     },
+     "scene_id": {
+      "title": "Scene Id",
+      "type": "integer"
+     },
+     "source_hash": {
+      "title": "Source Hash",
+      "type": "string"
+     },
+     "source_text": {
+      "title": "Source Text",
+      "type": "string"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "volume_id",
+     "chapter_id",
+     "scene_id",
+     "ordinal",
+     "doc_path",
+     "doc_index",
+     "kind",
+     "source_text",
+     "plain_text",
+     "source_hash"
+    ],
+    "title": "SegmentRow",
+    "type": "object"
+   },
+   "SegmentView": {
+    "properties": {
+     "issues": {
+      "items": {
+       "$ref": "#/components/schemas/QaIssueRow"
+      },
+      "title": "Issues",
+      "type": "array"
+     },
+     "segment": {
+      "$ref": "#/components/schemas/SegmentRow"
+     },
+     "translation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TranslationRow"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "segment",
+     "translation",
+     "issues"
+    ],
+    "title": "SegmentView",
+    "type": "object"
+   },
+   "SetupBody": {
+    "properties": {
+     "backend": {
+      "anyOf": [
+       {
+        "enum": [
+         "keyring",
+         "vault",
+         "session"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Backend"
+     },
+     "password": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Password"
+     }
+    },
+    "title": "SetupBody",
+    "type": "object"
+   },
+   "StageModels": {
+    "additionalProperties": false,
+    "description": "``provider:model`` per step; the chain lists what translate may switch to, in order.",
+    "properties": {
+     "fallback": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Fallback"
+     },
+     "prescan_map": {
+      "maxLength": 200,
+      "title": "Prescan Map",
+      "type": "string"
+     },
+     "prescan_reduce": {
+      "maxLength": 200,
+      "title": "Prescan Reduce",
+      "type": "string"
+     },
+     "translate": {
+      "maxLength": 200,
+      "title": "Translate",
+      "type": "string"
+     },
+     "translate_chain": {
+      "items": {
+       "maxLength": 200,
+       "type": "string"
+      },
+      "maxItems": 8,
+      "title": "Translate Chain",
+      "type": "array"
+     }
+    },
+    "required": [
+     "translate",
+     "prescan_map",
+     "prescan_reduce",
+     "fallback"
+    ],
+    "title": "StageModels",
+    "type": "object"
+   },
+   "StageReadiness": {
+    "description": "Whether the model a paid step is routed to can run here; computed without the network.",
+    "properties": {
+     "connection": {
+      "title": "Connection",
+      "type": "string"
+     },
+     "label": {
+      "default": "",
+      "title": "Label",
+      "type": "string"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "stage": {
+      "enum": [
+       "translate",
+       "prescan_map",
+       "prescan_reduce"
+      ],
+      "title": "Stage",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     }
+    },
+    "required": [
+     "stage",
+     "model",
+     "connection",
+     "status"
+    ],
+    "title": "StageReadiness",
+    "type": "object"
+   },
+   "StepCost": {
+    "properties": {
+     "cost_usd": {
+      "title": "Cost Usd",
+      "type": "number"
+     },
+     "step": {
+      "title": "Step",
+      "type": "string"
+     }
+    },
+    "required": [
+     "step",
+     "cost_usd"
+    ],
+    "title": "StepCost",
+    "type": "object"
+   },
+   "StyleBody": {
+    "properties": {
+     "address_style": {
+      "enum": [
+       "modern",
+       "classic"
+      ],
+      "title": "Address Style",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "address_style",
+     "revision"
+    ],
+    "title": "StyleBody",
+    "type": "object"
+   },
+   "StylePresetBody": {
+    "properties": {
+     "text": {
+      "maxLength": 8000,
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "StylePresetBody",
+    "type": "object"
+   },
+   "StylePresetView": {
+    "properties": {
+     "builtin": {
+      "title": "Builtin",
+      "type": "boolean"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "label",
+     "text",
+     "builtin"
+    ],
+    "title": "StylePresetView",
+    "type": "object"
+   },
+   "StyleSaved": {
+    "properties": {
+     "address_style": {
+      "enum": [
+       "modern",
+       "classic"
+      ],
+      "title": "Address Style",
+      "type": "string"
+     },
+     "changed_characters": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Changed Characters",
+      "type": "array"
+     },
+     "changed_edges": {
+      "title": "Changed Edges",
+      "type": "integer"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "revision",
+     "address_style",
+     "changed_edges",
+     "changed_characters"
+    ],
+    "title": "StyleSaved",
+    "type": "object"
+   },
+   "TermsetImported": {
+    "properties": {
+     "added": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Added",
+      "type": "array"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "skipped": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Skipped",
+      "type": "array"
+     }
+    },
+    "required": [
+     "added",
+     "skipped",
+     "revision"
+    ],
+    "title": "TermsetImported",
+    "type": "object"
+   },
+   "TermsetView": {
+    "properties": {
+     "entries": {
+      "title": "Entries",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "entries"
+    ],
+    "title": "TermsetView",
+    "type": "object"
+   },
+   "TranslationRow": {
+    "properties": {
+     "cache_key": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cache Key"
+     },
+     "flag": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Flag"
+     },
+     "human_locked": {
+      "title": "Human Locked",
+      "type": "boolean"
+     },
+     "locked_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Locked At"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "notes": {
+      "title": "Notes",
+      "type": "string"
+     },
+     "origin": {
+      "title": "Origin",
+      "type": "string"
+     },
+     "raw_text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Raw Text"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     },
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "updated_at": {
+      "title": "Updated At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "segment_id",
+     "text",
+     "origin",
+     "model",
+     "cache_key",
+     "notes",
+     "flag",
+     "human_locked",
+     "locked_at",
+     "updated_at"
+    ],
+    "title": "TranslationRow",
+    "type": "object"
+   },
+   "ValidationError": {
+    "properties": {
+     "ctx": {
+      "title": "Context",
+      "type": "object"
+     },
+     "input": {
+      "title": "Input"
+     },
+     "loc": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "integer"
+        }
+       ]
+      },
+      "title": "Location",
+      "type": "array"
+     },
+     "msg": {
+      "title": "Message",
+      "type": "string"
+     },
+     "type": {
+      "title": "Error Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "loc",
+     "msg",
+     "type"
+    ],
+    "title": "ValidationError",
+    "type": "object"
+   },
+   "VolumeCard": {
+    "description": "One book on the desktop shelf (ADR-0013): the volume plus what its cover and chip\nshow, counted in SQL so the shelf needs no request per book.",
+    "properties": {
+     "archived_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Archived At"
+     },
+     "created_at": {
+      "title": "Created At",
+      "type": "string"
+     },
+     "exported": {
+      "title": "Exported",
+      "type": "boolean"
+     },
+     "has_cover": {
+      "title": "Has Cover",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "open_issues": {
+      "title": "Open Issues",
+      "type": "integer"
+     },
+     "ordinal": {
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "pipeline_version": {
+      "title": "Pipeline Version",
+      "type": "integer"
+     },
+     "segments": {
+      "title": "Segments",
+      "type": "integer"
+     },
+     "series_id": {
+      "title": "Series Id",
+      "type": "integer"
+     },
+     "series_name": {
+      "title": "Series Name",
+      "type": "string"
+     },
+     "source_path": {
+      "title": "Source Path",
+      "type": "string"
+     },
+     "source_sha256": {
+      "title": "Source Sha256",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "translated": {
+      "title": "Translated",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "series_id",
+     "series_name",
+     "ordinal",
+     "title",
+     "source_path",
+     "source_sha256",
+     "status",
+     "created_at",
+     "pipeline_version",
+     "segments",
+     "translated",
+     "open_issues",
+     "exported",
+     "has_cover"
+    ],
+    "title": "VolumeCard",
+    "type": "object"
+   },
+   "VolumeRow": {
+    "properties": {
+     "archived_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Archived At"
+     },
+     "created_at": {
+      "title": "Created At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "ordinal": {
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "pipeline_version": {
+      "title": "Pipeline Version",
+      "type": "integer"
+     },
+     "series_id": {
+      "title": "Series Id",
+      "type": "integer"
+     },
+     "series_name": {
+      "title": "Series Name",
+      "type": "string"
+     },
+     "source_path": {
+      "title": "Source Path",
+      "type": "string"
+     },
+     "source_sha256": {
+      "title": "Source Sha256",
+      "type": "string"
+     },
+     "status": {
+      "title": "Status",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "series_id",
+     "series_name",
+     "ordinal",
+     "title",
+     "source_path",
+     "source_sha256",
+     "status",
+     "created_at",
+     "pipeline_version"
+    ],
+    "title": "VolumeRow",
+    "type": "object"
+   },
+   "VolumeSummary": {
+    "description": "What `yomiflow status` and GET /api/v1/volumes/{id} show; counted in SQL.",
+    "properties": {
+     "chapter_progress": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/ChapterProgress"
+      },
+      "title": "Chapter Progress",
+      "type": "array"
+     },
+     "chapters": {
+      "items": {
+       "$ref": "#/components/schemas/ChapterRow"
+      },
+      "title": "Chapters",
+      "type": "array"
+     },
+     "cost": {
+      "$ref": "#/components/schemas/CostSummary"
+     },
+     "dry_run": {
+      "default": 0,
+      "title": "Dry Run",
+      "type": "integer"
+     },
+     "jobs": {
+      "items": {
+       "$ref": "#/components/schemas/JobRow"
+      },
+      "title": "Jobs",
+      "type": "array"
+     },
+     "open_issues": {
+      "title": "Open Issues",
+      "type": "integer"
+     },
+     "running_job": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Running Job"
+     },
+     "segments": {
+      "title": "Segments",
+      "type": "integer"
+     },
+     "stale": {
+      "default": 0,
+      "title": "Stale",
+      "type": "integer"
+     },
+     "translated": {
+      "title": "Translated",
+      "type": "integer"
+     },
+     "volume": {
+      "$ref": "#/components/schemas/VolumeRow"
+     }
+    },
+    "required": [
+     "volume",
+     "chapters",
+     "segments",
+     "translated",
+     "open_issues",
+     "cost",
+     "jobs",
+     "running_job"
+    ],
+    "title": "VolumeSummary",
+    "type": "object"
+   }
+  }
+ },
+ "info": {
+  "title": "YomiFlow",
+  "version": "0.1.0"
+ },
+ "openapi": "3.1.0",
+ "paths": {
+  "/api/v1/chapters": {
+   "get": {
+    "description": "Every active volume's chapters in one list, so quick search finds them all.",
+    "operationId": "chapters_api_v1_chapters_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ChapterRow"
+         },
+         "title": "Response Chapters Api V1 Chapters Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Chapters",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/chatgpt/sign-in": {
+   "delete": {
+    "operationId": "chatgpt_sign_out_api_v1_chatgpt_sign_in_delete",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChatGptSignIn"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Chatgpt Sign Out",
+    "tags": [
+     "v1"
+    ]
+   },
+   "get": {
+    "operationId": "chatgpt_sign_in_get_api_v1_chatgpt_sign_in_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChatGptSignIn"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Chatgpt Sign In Get",
+    "tags": [
+     "v1"
+    ]
+   },
+   "post": {
+    "description": "Open the browser sign-in (experimental, ADR-0009); poll GET until it ends.",
+    "operationId": "chatgpt_sign_in_start_api_v1_chatgpt_sign_in_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChatGptSignIn"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Chatgpt Sign In Start",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/connections": {
+   "get": {
+    "operationId": "connections_api_v1_connections_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ConnectionView"
+         },
+         "title": "Response Connections Api V1 Connections Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Connections",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/connections/{conn_id}/models": {
+   "get": {
+    "description": "Models the endpoint serves (``GET /models``, free); failures come back as text.",
+    "operationId": "connection_models_api_v1_connections__conn_id__models_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "conn_id",
+      "required": true,
+      "schema": {
+       "title": "Conn Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ModelListView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Connection Models",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/connections/{conn_id}/secret": {
+   "delete": {
+    "operationId": "secret_delete_api_v1_connections__conn_id__secret_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "conn_id",
+      "required": true,
+      "schema": {
+       "title": "Conn Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SecretInfo"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Secret Delete",
+    "tags": [
+     "v1"
+    ]
+   },
+   "get": {
+    "operationId": "secret_get_api_v1_connections__conn_id__secret_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "conn_id",
+      "required": true,
+      "schema": {
+       "title": "Conn Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SecretInfo"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Secret Get",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "operationId": "secret_put_api_v1_connections__conn_id__secret_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "conn_id",
+      "required": true,
+      "schema": {
+       "title": "Conn Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SecretBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SecretInfo"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Secret Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/events": {
+   "get": {
+    "description": "Server-sent events: ``job`` = :class:`JobEvent` JSON on every change of a job;\n``route`` = :class:`RouteEvent` when a running job switches model.\n\nThe desktop client reads it with ``fetch`` + a stream reader, since ``EventSource``\ncannot send the Authorization header and the token must stay out of URLs. ``limit``\nends the stream after that many events (tests, one-shot polling).",
+    "operationId": "events_api_v1_events_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Limit"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Events",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/folders": {
+   "get": {
+    "operationId": "folders_api_v1_folders_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FoldersView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Folders",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/health": {
+   "get": {
+    "operationId": "health_api_v1_health_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": {
+          "type": "string"
+         },
+         "title": "Response Health Api V1 Health Get",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Health",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/issues/{iid}/resolve": {
+   "post": {
+    "operationId": "issue_resolve_api_v1_issues__iid__resolve_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "iid",
+      "required": true,
+      "schema": {
+       "title": "Iid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/QaIssueRow"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Issue Resolve",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/jobs/{job_id}": {
+   "get": {
+    "operationId": "job_api_v1_jobs__job_id__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobRow"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Job",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/jobs/{job_id}/stop": {
+   "post": {
+    "description": "Asks the job to stop at its next checkpoint; the row turns ``cancelled`` later.",
+    "operationId": "job_stop_api_v1_jobs__job_id__stop_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobRow"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Job Stop",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/open-data-folder": {
+   "post": {
+    "description": "Show the library's data folder (books, database, logs) in the file manager.",
+    "operationId": "open_data_folder_api_v1_open_data_folder_post",
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Open Data Folder",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/open-downloads": {
+   "post": {
+    "description": "Show the Downloads folder, where exports are saved, in the file manager.",
+    "operationId": "open_downloads_api_v1_open_downloads_post",
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Open Downloads",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/open-link": {
+   "post": {
+    "description": "Open an https link in the user's browser (the shell has no opener of its own).",
+    "operationId": "open_link_api_v1_open_link_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/LinkBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Open Link",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/probe": {
+   "post": {
+    "description": "One real, paid call (≤ 0.05 USD) translating a fixed line with ``model`` (default:\nthe translate model): format, latency, tokens and cost. The UI asks before calling.",
+    "operationId": "probe_api_v1_probe_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProbeBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProbeView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Probe",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/providers/{name}": {
+   "delete": {
+    "description": "Remove a custom provider and its key; 409 while a step still uses it.",
+    "operationId": "provider_delete_api_v1_providers__name__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/ConnectionView"
+         },
+         "title": "Response Provider Delete Api V1 Providers  Name  Delete",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Provider Delete",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "description": "Add or edit a custom OpenAI-compatible provider (saved to app-settings.json).",
+    "operationId": "provider_put_api_v1_providers__name__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ProviderBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ConnectionView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Provider Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/readiness": {
+   "get": {
+    "description": "Can each paid step's model run here (key, store, binary)? No network call; the\nlibrary shows the way to Settings while one cannot.",
+    "operationId": "readiness_api_v1_readiness_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/StageReadiness"
+         },
+         "title": "Response Readiness Api V1 Readiness Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Readiness",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/rules/{rule_id}": {
+   "delete": {
+    "operationId": "rule_delete_api_v1_rules__rule_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "rule_id",
+      "required": true,
+      "schema": {
+       "title": "Rule Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Delete",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "operationId": "rule_put_api_v1_rules__rule_id__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "rule_id",
+      "required": true,
+      "schema": {
+       "title": "Rule Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "ordinal",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Ordinal"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RuleInput"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RuleRow"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/secrets": {
+   "get": {
+    "operationId": "secrets_status_api_v1_secrets_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SecretBackendView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Secrets Status",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/secrets/lock": {
+   "post": {
+    "operationId": "secrets_lock_api_v1_secrets_lock_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SecretBackendView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Secrets Lock",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/secrets/setup": {
+   "post": {
+    "operationId": "secrets_setup_api_v1_secrets_setup_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SetupBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SecretBackendView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Secrets Setup",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/secrets/unlock": {
+   "post": {
+    "operationId": "secrets_unlock_api_v1_secrets_unlock_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PasswordBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SecretBackendView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Secrets Unlock",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/segments/{sid}": {
+   "put": {
+    "description": "A hand edit: locked (``human_locked``) so no machine run overwrites it.",
+    "operationId": "segment_put_api_v1_segments__sid__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "title": "Sid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SegmentBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SegmentView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Segment Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/segments/{sid}/attempts": {
+   "get": {
+    "operationId": "segment_attempts_api_v1_segments__sid__attempts_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "title": "Sid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/AttemptRow"
+         },
+         "title": "Response Segment Attempts Api V1 Segments  Sid  Attempts Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Segment Attempts",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/segments/{sid}/attempts/{aid}/restore": {
+   "post": {
+    "operationId": "segment_restore_api_v1_segments__sid__attempts__aid__restore_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "title": "Sid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "aid",
+      "required": true,
+      "schema": {
+       "title": "Aid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SegmentView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Segment Restore",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/segments/{sid}/unlock": {
+   "post": {
+    "operationId": "segment_unlock_api_v1_segments__sid__unlock_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "title": "Sid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SegmentView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Segment Unlock",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/settings/budget": {
+   "get": {
+    "operationId": "budget_get_api_v1_settings_budget_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/BudgetNow"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Response Budget Get Api V1 Settings Budget Get"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Budget Get",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "operationId": "budget_put_api_v1_settings_budget_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BudgetView"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BudgetView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Budget Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/stage-models": {
+   "get": {
+    "operationId": "stage_models_get_api_v1_stage_models_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StageModels"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Stage Models Get",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "operationId": "stage_models_put_api_v1_stage_models_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StageModels"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StageModels"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Stage Models Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/style-presets": {
+   "get": {
+    "description": "Style-note templates: built-in genres, then the user's own.",
+    "operationId": "style_presets_list_api_v1_style_presets_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/StylePresetView"
+         },
+         "title": "Response Style Presets List Api V1 Style Presets Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Style Presets List",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/style-presets/{name}": {
+   "delete": {
+    "operationId": "style_preset_delete_api_v1_style_presets__name__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Style Preset Delete",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "description": "Save (or overwrite) one of the user's presets; built-in names are refused (422).",
+    "operationId": "style_preset_put_api_v1_style_presets__name__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StylePresetBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StylePresetView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Style Preset Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/termsets": {
+   "get": {
+    "description": "Shared CSV term sets in ``<data>/termsets/`` (``entries`` -1 = unreadable file).",
+    "operationId": "termsets_list_api_v1_termsets_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/TermsetView"
+         },
+         "title": "Response Termsets List Api V1 Termsets Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Termsets List",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes": {
+   "get": {
+    "operationId": "volumes_api_v1_volumes_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/VolumeCard"
+         },
+         "title": "Response Volumes Api V1 Volumes Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Volumes",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/import": {
+   "post": {
+    "description": "Add a book (EPUB, TXT; MOBI/AZW3/DOCX/FB2 via Calibre). 409 duplicate in the\nseries, 413 too large, 422 not a usable book (``detail`` says why: encoding, DRM…).",
+    "operationId": "volume_import_api_v1_volumes_import_post",
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_volume_import_api_v1_volumes_import_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Imported"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Volume Import",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/removed": {
+   "get": {
+    "description": "Volumes removed from the shelf that can come back (not those a reimport replaced).",
+    "operationId": "volumes_removed_api_v1_volumes_removed_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/VolumeRow"
+         },
+         "title": "Response Volumes Removed Api V1 Volumes Removed Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Volumes Removed",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}": {
+   "delete": {
+    "description": "Archive the volume (hidden and locked; nothing is deleted); 409 while a job runs.",
+    "operationId": "volume_remove_api_v1_volumes__vid__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VolumeRow"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Volume Remove",
+    "tags": [
+     "v1"
+    ]
+   },
+   "get": {
+    "operationId": "volume_api_v1_volumes__vid__get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VolumeSummary"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Volume",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible": {
+   "get": {
+    "operationId": "bible_api_v1_volumes__vid__bible_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BibleView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "description": "Replace the series bible; start a ``bible-retranslate`` job with the returned\n``changed_characters`` to bring already translated scenes in line. 422 for duplicate\nids/codes or edges to unknown characters.",
+    "operationId": "bible_put_api_v1_volumes__vid__bible_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/BibleBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BibleSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/address": {
+   "get": {
+    "description": "Address edges to review: unsure ones first, then the pairs that talk most. 422 when\nthe user's xungho.toml is broken (the message says where).",
+    "operationId": "address_api_v1_volumes__vid__bible_address_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AddressReview"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Address",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "description": "Set one edge's relation; the rule table picks the words. 409 if the bible changed\nsince ``revision``, 422 for an unknown edge key.",
+    "operationId": "address_put_api_v1_volumes__vid__bible_address_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AddressBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RelationSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Address Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/approve": {
+   "post": {
+    "description": "Mark the bible reviewed (also confirms this volume's proposed edges).",
+    "operationId": "bible_approve_api_v1_volumes__vid__bible_approve_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BibleView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Approve",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/style": {
+   "put": {
+    "description": "Switch the address convention; every rule-decided pair is re-derived. 409 if the\nbible changed since ``revision``.",
+    "operationId": "style_put_api_v1_volumes__vid__bible_style_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/StyleBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/StyleSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Style Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/usage": {
+   "get": {
+    "description": "How many of this volume's lines mention each notebook entry, and nested names.",
+    "operationId": "bible_usage_api_v1_volumes__vid__bible_usage_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/NotebookUsage"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Usage",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/usage/lines": {
+   "get": {
+    "description": "The lines mentioning one entry (``key`` = character id or glossary source).",
+    "operationId": "bible_usage_lines_api_v1_volumes__vid__bible_usage_lines_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": true,
+      "schema": {
+       "enum": [
+        "character",
+        "term"
+       ],
+       "title": "Kind",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "key",
+      "required": true,
+      "schema": {
+       "title": "Key",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 200,
+       "maximum": 1000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/EntryLine"
+         },
+         "title": "Response Bible Usage Lines Api V1 Volumes  Vid  Bible Usage Lines Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Usage Lines",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/cover": {
+   "get": {
+    "description": "The cover image from the volume's own EPUB (raster only, never SVG); 404 when the\nbook has none. The source hash is the ETag, so a reimported book gets a fresh cover.",
+    "operationId": "volume_cover_api_v1_volumes__vid__cover_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "header",
+      "name": "if-none-match",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "If-None-Match"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "image/gif": {},
+       "image/jpeg": {},
+       "image/png": {},
+       "image/webp": {}
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Volume Cover",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/estimate": {
+   "get": {
+    "description": "Cost/time guide for what is left (measured ratios, not a quote).",
+    "operationId": "volume_estimate_api_v1_volumes__vid__estimate_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Estimate"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Volume Estimate",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/export": {
+   "get": {
+    "operationId": "export_last_api_v1_volumes__vid__export_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExportView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Export Last",
+    "tags": [
+     "v1"
+    ]
+   },
+   "post": {
+    "description": "Build the Vietnamese EPUB into the library's out dir (runs epubcheck if installed);\nthe body is optional.",
+    "operationId": "export_run_api_v1_volumes__vid__export_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ExportBody"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExportView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Export Run",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/export/file": {
+   "get": {
+    "operationId": "export_file_api_v1_volumes__vid__export_file_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Export File",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/export/save": {
+   "post": {
+    "description": "Copy the latest export into the user's Downloads folder (desktop shell: WebView\nblob downloads are unreliable); never overwrites, the response says where it went.",
+    "operationId": "export_save_api_v1_volumes__vid__export_save_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SavedExport"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Export Save",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/issues": {
+   "get": {
+    "operationId": "issues_api_v1_volumes__vid__issues_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "include_resolved",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Include Resolved",
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/QaIssueRow"
+         },
+         "title": "Response Issues Api V1 Volumes  Vid  Issues Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Issues",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/issues/page": {
+   "get": {
+    "description": "One page of the open issues (by code or group) with their lines and the counts of\nall of them: the inbox and the finished volume page load this, not every line.",
+    "operationId": "issue_page_api_v1_volumes__vid__issues_page_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "code",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Code"
+      }
+     },
+     {
+      "in": "query",
+      "name": "group",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "certain",
+          "notebook",
+          "guess"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Group"
+      }
+     },
+     {
+      "in": "query",
+      "name": "offset",
+      "required": false,
+      "schema": {
+       "default": 0,
+       "minimum": 0,
+       "title": "Offset",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 2000,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IssuePage"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Issue Page",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/jobs": {
+   "post": {
+    "description": "409 for an archived volume or when a model the job needs is not connected yet.",
+    "operationId": "job_start_api_v1_volumes__vid__jobs_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/JobBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobStarted"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Job Start",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/keep": {
+   "post": {
+    "description": "Always keep a phrase as is (notebook entry); returns the open issues re-checked.",
+    "operationId": "keep_phrase_api_v1_volumes__vid__keep_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/KeepBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/KeptPhrase"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Keep Phrase",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/plan": {
+   "get": {
+    "description": "What the one-button run will cost (a range), take and stop at; ask once from it,\nthen start job kind ``pipeline``. ``ready`` false: send the reader to Settings first.",
+    "operationId": "volume_plan_api_v1_volumes__vid__plan_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/PipelinePlan"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Volume Plan",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/qa": {
+   "post": {
+    "description": "Rerun the offline checks (no LLM call) and return the open issues.",
+    "operationId": "qa_run_api_v1_volumes__vid__qa_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/QaIssueRow"
+         },
+         "title": "Response Qa Run Api V1 Volumes  Vid  Qa Post",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Qa Run",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/qa-rules": {
+   "get": {
+    "description": "Style checks of the volume's series and whether each is on.",
+    "operationId": "qa_rules_api_v1_volumes__vid__qa_rules_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/QaRule"
+         },
+         "title": "Response Qa Rules Api V1 Volumes  Vid  Qa Rules Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Qa Rules",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/qa-rules/{code}": {
+   "put": {
+    "description": "Switch a style check on/off for the whole series; the volume is re-checked.",
+    "operationId": "set_qa_rule_api_v1_volumes__vid__qa_rules__code__put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "code",
+      "required": true,
+      "schema": {
+       "title": "Code",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/QaRuleBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/QaRule"
+         },
+         "title": "Response Set Qa Rule Api V1 Volumes  Vid  Qa Rules  Code  Put",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Set Qa Rule",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/replace/apply": {
+   "post": {
+    "description": "Replace in the picked lines (locked as hand edits only with ``lock``); targets are\nrecomputed from the query, the ids only narrow them. 409 while a run holds any touched\nvolume (its lock).",
+    "operationId": "replace_apply_api_v1_volumes__vid__replace_apply_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReplaceBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReplaceApplied"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Replace Apply",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/replace/preview": {
+   "post": {
+    "description": "Find literal text in the translations (volume or series) and show the result.",
+    "operationId": "replace_preview_api_v1_volumes__vid__replace_preview_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReplaceQuery"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReplacePreview"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Replace Preview",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/restore": {
+   "post": {
+    "description": "Bring a removed volume back; 409 (coded) when it is not removed or is replaced.",
+    "operationId": "volume_restore_api_v1_volumes__vid__restore_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VolumeRow"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Volume Restore",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/route": {
+   "get": {
+    "operationId": "route_api_v1_volumes__vid__route_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RouteView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Route",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "description": "Switch the running job's models from its next scene on (ADR-0008); 409 when no\ntranslate-like job of this volume runs in this process.",
+    "operationId": "route_put_api_v1_volumes__vid__route_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RouteBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RouteView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Route Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/rules": {
+   "get": {
+    "description": "Post-translation replacement rules: global first, then this volume's series.",
+    "operationId": "rules_list_api_v1_volumes__vid__rules_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RulesView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rules List",
+    "tags": [
+     "v1"
+    ]
+   },
+   "post": {
+    "description": "Append a rule (``scope=global`` applies to every series); 422 for a broken regex.",
+    "operationId": "rule_add_api_v1_volumes__vid__rules_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "scope",
+      "required": false,
+      "schema": {
+       "default": "series",
+       "enum": [
+        "global",
+        "series"
+       ],
+       "title": "Scope",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RuleInput"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RuleRow"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Add",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/rules/apply": {
+   "post": {
+    "description": "Preview (default) or apply the rules to existing machine text; hand edits are never\ntouched. 409 while a job of this volume runs.",
+    "operationId": "rules_apply_api_v1_volumes__vid__rules_apply_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "write",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Write",
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RulesApplied"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rules Apply",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/segments": {
+   "get": {
+    "description": "Lines of a volume or chapter; ``issue`` = open QA code, ``status`` = translation.",
+    "operationId": "segments_api_v1_volumes__vid__segments_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "chapter",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Chapter"
+      }
+     },
+     {
+      "in": "query",
+      "name": "issue",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Issue"
+      }
+     },
+     {
+      "in": "query",
+      "name": "status",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "untranslated",
+          "machine",
+          "hand"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Status"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/SegmentView"
+         },
+         "title": "Response Segments Api V1 Volumes  Vid  Segments Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Segments",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/step-costs": {
+   "get": {
+    "description": "What each step has cost this volume so far.",
+    "operationId": "volume_step_costs_api_v1_volumes__vid__step_costs_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/StepCost"
+         },
+         "title": "Response Volume Step Costs Api V1 Volumes  Vid  Step Costs Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Volume Step Costs",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/style-presets/{name}/apply": {
+   "post": {
+    "description": "Fill the series' style notes from a preset; 409 if the bible changed since.",
+    "operationId": "style_preset_apply_api_v1_volumes__vid__style_presets__name__apply_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PresetApplyBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BibleSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Style Preset Apply",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/termsets/{name}/export": {
+   "post": {
+    "description": "Save the series glossary as a shared set; 409 if the name exists and not overwrite.",
+    "operationId": "termset_export_api_v1_volumes__vid__termsets__name__export_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "overwrite",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Overwrite",
+       "type": "boolean"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TermsetView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Termset Export",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/termsets/{name}/import": {
+   "post": {
+    "description": "Add the set's entries this series lacks; entries already in the notebook are kept.",
+    "operationId": "termset_import_api_v1_volumes__vid__termsets__name__import_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "name",
+      "required": true,
+      "schema": {
+       "title": "Name",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TermsetImported"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Termset Import",
+    "tags": [
+     "v1"
+    ]
+   }
+  }
+ }
+}

@@ -1,0 +1,324 @@
+# Bảng quy tắc xưng hô mặc định của YomiFlow (docs/adr/0004-address-terms-by-relation.md).
+#
+# Mỗi [[rule]] đổi quan hệ của A với B thành cặp từ: terms = [A tự xưng, A gọi B].
+# Điều kiện: bond (quan hệ), age (vai vế của A so với B: tuổi, khóa, hoặc địa vị), tone (sắc thái), a_gender / b_gender.
+# Bỏ trống một điều kiện = mọi giá trị. Quy tắc khớp ĐẦU TIÊN thắng, nên trường hợp riêng đứng trước.
+# Không quy tắc nào khớp → giữ cặp từ model gợi ý và đưa cặp đó lên đầu danh sách duyệt.
+#
+# style: văn phong xưng hô của sổ tay ("modern" = light novel hiện đại, "classic" = tiểu thuyết cổ điển). Bỏ trống =
+# chỉ "modern". Sổ tay "classic" chỉ dùng quy tắc ghi "classic"; cặp không quy tắc nào khớp giữ từ model gợi ý.
+#
+# Muốn đổi gu: chép quy tắc sang <thư mục cấu hình>/xungho.toml, GIỮ NGUYÊN id, sửa terms.
+# Quy tắc mới (id mới) trong file đó được xét trước các quy tắc mặc định.
+#
+# Căn cứ: quy ước dịch light novel học đường tiếng Việt, đối chiếu một bản dịch người làm (2026-12-09).
+
+# ---------------------------------------------------------------- gia đình
+[[rule]]
+id = "sibling_older_m"
+label = "Anh ruột nói với em"
+style = ["modern", "classic"]
+bond = ["sibling"]
+age = ["older"]
+a_gender = ["male"]
+terms = ["anh", "em"]
+
+[[rule]]
+id = "sibling_older_f"
+label = "Chị ruột nói với em"
+style = ["modern", "classic"]
+bond = ["sibling"]
+age = ["older"]
+a_gender = ["female"]
+terms = ["chị", "em"]
+
+[[rule]]
+id = "sibling_younger_m"
+label = "Em nói với anh ruột"
+style = ["modern", "classic"]
+bond = ["sibling"]
+age = ["younger"]
+b_gender = ["male"]
+terms = ["em", "anh"]
+
+[[rule]]
+id = "sibling_younger_f"
+label = "Em nói với chị ruột"
+style = ["modern", "classic"]
+bond = ["sibling"]
+age = ["younger"]
+b_gender = ["female"]
+terms = ["em", "chị"]
+
+[[rule]]
+id = "parent_m"
+label = "Bố nói với con"
+style = ["modern", "classic"]
+bond = ["parent_child"]
+age = ["older"]
+a_gender = ["male"]
+terms = ["bố", "con"]
+
+[[rule]]
+id = "parent_f"
+label = "Mẹ nói với con"
+style = ["modern", "classic"]
+bond = ["parent_child"]
+age = ["older"]
+a_gender = ["female"]
+terms = ["mẹ", "con"]
+
+[[rule]]
+id = "child_to_father"
+label = "Con nói với bố"
+style = ["modern", "classic"]
+bond = ["parent_child"]
+age = ["younger"]
+b_gender = ["male"]
+terms = ["con", "bố"]
+
+[[rule]]
+id = "child_to_mother"
+label = "Con nói với mẹ"
+style = ["modern", "classic"]
+bond = ["parent_child"]
+age = ["younger"]
+b_gender = ["female"]
+terms = ["con", "mẹ"]
+
+# ---------------------------------------------------------------- cổ điển: ngoài gia đình
+# Văn học dịch: người ngang hàng giữ "tôi" + anh/cô. Cặp lệch tuổi (ông, bà, ngài…) và vợ chồng / người yêu không
+# có quy tắc: model tự chọn theo ngữ cảnh đúng hơn bảng (docs/BENCHMARK.md).
+[[rule]]
+id = "classic_peer_to_m"
+label = "Cổ điển: nói với nam ngang hàng"
+style = ["classic"]
+bond = ["stranger", "classmate", "friend", "childhood_friend", "work", "rival", "senior_junior"]
+age = ["same", "unknown"]
+b_gender = ["male"]
+terms = ["tôi", "anh"]
+
+[[rule]]
+id = "classic_peer_to_f"
+label = "Cổ điển: nói với nữ ngang hàng"
+style = ["classic"]
+bond = ["stranger", "classmate", "friend", "childhood_friend", "work", "rival", "senior_junior"]
+age = ["same", "unknown"]
+b_gender = ["female"]
+terms = ["tôi", "cô"]
+
+# ---------------------------------------------------------------- thầy cô
+[[rule]]
+id = "teacher_m"
+label = "Thầy nói với học trò"
+bond = ["teacher"]
+age = ["older"]
+a_gender = ["male"]
+terms = ["thầy", "em"]
+
+[[rule]]
+id = "teacher_f"
+label = "Cô nói với học trò"
+bond = ["teacher"]
+age = ["older"]
+a_gender = ["female"]
+terms = ["cô", "em"]
+
+[[rule]]
+id = "student_to_teacher_m"
+label = "Học trò nói với thầy"
+bond = ["teacher"]
+age = ["younger"]
+b_gender = ["male"]
+terms = ["em", "thầy"]
+
+[[rule]]
+id = "student_to_teacher_f"
+label = "Học trò nói với cô"
+bond = ["teacher"]
+age = ["younger"]
+b_gender = ["female"]
+terms = ["em", "cô"]
+
+# ---------------------------------------------------------------- người yêu
+# Cặp cùng tuổi hay cà khịa nhau vẫn giữ giọng bạn thân: tôi/ông, tôi/bà.
+[[rule]]
+id = "lovers_bicker_m"
+label = "Người yêu cùng tuổi hay cà khịa — gọi bạn nam"
+bond = ["lovers"]
+age = ["same", "unknown"]
+tone = ["teasing"]
+b_gender = ["male"]
+terms = ["tôi", "ông"]
+
+[[rule]]
+id = "lovers_bicker_f"
+label = "Người yêu cùng tuổi hay cà khịa — gọi bạn nữ"
+bond = ["lovers"]
+age = ["same", "unknown"]
+tone = ["teasing"]
+b_gender = ["female"]
+terms = ["tôi", "bà"]
+
+[[rule]]
+id = "lovers_m"
+label = "Người yêu — A là nam"
+bond = ["lovers"]
+a_gender = ["male"]
+terms = ["anh", "em"]
+
+[[rule]]
+id = "lovers_f"
+label = "Người yêu — A là nữ"
+bond = ["lovers"]
+a_gender = ["female"]
+terms = ["em", "anh"]
+
+# ---------------------------------------------------------------- chủ – tớ, bề trên – bề dưới
+# age = vai vế: older = A là chủ / bề trên. Khảo sát 202 bộ truyện dịch tiếng Việt (2026-12-12): tớ → chủ "tôi/ngài" phổ biến nhất,
+# chủ → tớ tự xưng "ta", gọi "ngươi". Chủ thân thiện / lịch sự (ta/cô, tôi/cô, ta/nàng…) và danh xưng riêng
+# (tiểu thư, bệ hạ, chủ nhân) tùy truyện: không có quy tắc, model gợi ý theo ngữ cảnh rồi đưa lên danh sách duyệt.
+[[rule]]
+id = "servant_to_master"
+label = "Người hầu / bề dưới nói với chủ, bề trên"
+style = ["modern", "classic"]
+bond = ["master_servant"]
+age = ["younger"]
+terms = ["tôi", "ngài"]
+
+[[rule]]
+id = "master_to_servant"
+label = "Chủ / bề trên nói với người hầu, bề dưới (lạnh, suồng sã hoặc chưa rõ)"
+style = ["modern", "classic"]
+bond = ["master_servant"]
+age = ["older"]
+tone = ["cold", "rough", "unknown"]
+terms = ["ta", "ngươi"]
+
+# ---------------------------------------------------------------- người lạ
+# Người lạ lạnh nhạt / lịch sự / chưa rõ sắc thái giữ khoảng cách: anh/em, chị/em là thân mật, chỉ dành cho người
+# lạ thân thiện. Cùng tuổi đi tiếp xuống peers_cold (tôi/cậu). Số đo: ADR-0004.
+[[rule]]
+id = "stranger_to_older_f"
+label = "Người lạ (nhỏ hơn) nói lịch sự với nữ lớn hơn"
+bond = ["stranger"]
+age = ["younger"]
+tone = ["cold", "polite", "unknown"]
+b_gender = ["female"]
+terms = ["tôi", "chị"]
+
+[[rule]]
+id = "stranger_to_m"
+label = "Người lạ nói lịch sự với nam lớn hơn"
+bond = ["stranger"]
+age = ["younger"]
+tone = ["cold", "polite", "unknown"]
+b_gender = ["male"]
+terms = ["tôi", "anh"]
+
+[[rule]]
+id = "stranger_to_younger_f"
+label = "Người lạ (lớn hơn) nói lịch sự với nữ nhỏ hơn"
+bond = ["stranger"]
+age = ["older"]
+tone = ["cold", "polite", "unknown"]
+b_gender = ["female"]
+terms = ["tôi", "cô"]
+
+[[rule]]
+id = "stranger_to_younger_m"
+label = "Người lạ (lớn hơn) nói lịch sự với nam nhỏ hơn"
+bond = ["stranger"]
+age = ["older"]
+tone = ["cold", "polite", "unknown"]
+b_gender = ["male"]
+terms = ["tôi", "cậu"]
+
+# ---------------------------------------------------------------- lớn hơn / nhỏ hơn
+[[rule]]
+id = "senior_m"
+label = "Tiền bối / người lớn hơn (nam) nói với người nhỏ hơn"
+bond = ["senior_junior", "friend", "childhood_friend", "stranger"]
+age = ["older"]
+a_gender = ["male"]
+terms = ["anh", "em"]
+
+[[rule]]
+id = "senior_f"
+label = "Tiền bối / người lớn hơn (nữ) nói với người nhỏ hơn"
+bond = ["senior_junior", "friend", "childhood_friend", "stranger"]
+age = ["older"]
+a_gender = ["female"]
+terms = ["chị", "em"]
+
+[[rule]]
+id = "junior_to_m"
+label = "Hậu bối / người nhỏ hơn nói với người lớn hơn (nam)"
+bond = ["senior_junior", "friend", "childhood_friend", "stranger"]
+age = ["younger"]
+b_gender = ["male"]
+terms = ["em", "anh"]
+
+[[rule]]
+id = "junior_to_f"
+label = "Hậu bối / người nhỏ hơn nói với người lớn hơn (nữ)"
+bond = ["senior_junior", "friend", "childhood_friend", "stranger"]
+age = ["younger"]
+b_gender = ["female"]
+terms = ["em", "chị"]
+
+# ---------------------------------------------------------------- cùng tuổi
+[[rule]]
+id = "childhood_bicker_m"
+label = "Bạn thuở nhỏ hay cà khịa — gọi bạn nam"
+bond = ["childhood_friend"]
+age = ["same", "unknown"]
+tone = ["teasing"]
+b_gender = ["male"]
+terms = ["tôi", "ông"]
+
+[[rule]]
+id = "childhood_bicker_f"
+label = "Bạn thuở nhỏ hay cà khịa — gọi bạn nữ"
+bond = ["childhood_friend"]
+age = ["same", "unknown"]
+tone = ["teasing"]
+b_gender = ["female"]
+terms = ["tôi", "bà"]
+
+[[rule]]
+id = "peers_rough"
+label = "Bạn cùng tuổi suồng sã, mày-tao"
+bond = ["classmate", "friend", "childhood_friend", "rival"]
+age = ["same", "unknown"]
+tone = ["rough"]
+terms = ["tao", "mày"]
+
+[[rule]]
+id = "peers_cold"
+label = "Bạn cùng tuổi giữ khoảng cách, lạnh nhạt"
+bond = ["classmate", "friend", "childhood_friend", "rival", "stranger"]
+age = ["same", "unknown"]
+tone = ["cold"]
+terms = ["tôi", "cậu"]
+
+[[rule]]
+id = "rivals"
+label = "Đối thủ cùng tuổi"
+bond = ["rival"]
+age = ["same", "unknown"]
+terms = ["tôi", "cậu"]
+
+[[rule]]
+id = "classmates"
+label = "Bạn cùng lớp / bạn bè cùng tuổi"
+bond = ["classmate", "friend", "childhood_friend"]
+age = ["same", "unknown"]
+terms = ["tớ", "cậu"]
+
+[[rule]]
+id = "strangers"
+label = "Người lạ cùng tuổi"
+bond = ["stranger"]
+age = ["same", "unknown"]
+terms = ["tôi", "cậu"]

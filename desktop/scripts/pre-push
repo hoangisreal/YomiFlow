@@ -1,0 +1,22 @@
+#!/bin/sh
+# Maintainer's pre-push hook for the public repo (ADR-0015): refuse a push when any commit it
+# would publish holds a key-shaped string, a book/database file or a word from the private list
+# (data/deny-words.txt, never committed). Install: cp desktop/scripts/pre-push .git/hooks/
+# Git passes "<local ref> <local sha> <remote ref> <remote sha>" lines on stdin.
+set -eu
+zero=0000000000000000000000000000000000000000
+revs=""
+while read -r _local_ref local_sha _remote_ref remote_sha; do
+    [ "$local_sha" = "$zero" ] && continue  # deleting a remote branch publishes nothing
+    if [ "$remote_sha" = "$zero" ]; then
+        new=$(git rev-list "$local_sha" --not --remotes)  # a new branch: commits no remote has
+    else
+        new=$(git rev-list "$remote_sha..$local_sha")
+    fi
+    for sha in $new; do
+        revs="$revs --rev $sha"
+    done
+done
+[ -z "$revs" ] && exit 0
+# shellcheck disable=SC2086  # $revs is a list of "--rev <sha>" words on purpose
+exec uv run --quiet python desktop/scripts/public_snapshot.py --scan-only $revs

@@ -1,0 +1,285 @@
+"""One-button pipeline: plan, ordered steps, stop for character review."""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+from pathlib import Path
+
+import pytest
+from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+
+from yomiflow import pipeline, services
+from yomiflow.config import Settings
+from yomiflow.project import import_epub
+from yomiflow.store import repo
+from yomiflow.store.db import open_db
+from yomiflow.translate.engine import Cancelled
+
+
+def _volume(tmp_path: Path) -> tuple[Settings, int]:
+    settings = Settings(data_dir=tmp_path / "d").all_on("echo")
+    settings.ensure_dirs()
+    epub = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", SCENE_BREAK_BODY)])
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+    return settings, vid
+
+
+def _every_line_written(conn: sqlite3.Connection, vid: int) -> bool:
+    """Every line holds text; with the echo double it is not "translated" (status)."""
+    ids = [s.id for s in repo.list_segments(conn, volume_id=vid)]
+    return bool(ids) and len(repo.get_translations(conn, ids)) == len(ids)
+
+
+def test_plan_then_run_every_step_in_order(tmp_path: Path) -> None:
+    settings, vid = _volume(tmp_path)
+    plan = pipeline.plan(settings, vid)
+    assert plan.needs_prescan and plan.spent_usd == 0 and plan.model.startswith("echo:")
+    assert plan.low_minutes <= plan.high_minutes
+    seen: list[str] = []
+    result = pipeline.run(settings, vid, progress=lambda _f, msg: seen.append(msg))
+    assert result.steps_done == list(pipeline.STEPS) and not result.stopped_for_review
+    # "n/total Step: detail" lets the page draw the step list from the job message.
+    steps = [m.split(":")[0] for m in seen if m.endswith("bắt đầu")]
+    assert steps == [
+        "1/5 Đọc trước",
+        "2/5 Dịch",
+        "3/5 Soát xưng hô",
+        "4/5 Biên tập lại",
+        "5/5 Soát lỗi",
+    ]
+    with open_db(settings.db_path) as conn:
+        assert _every_line_written(conn, vid) and repo.bible_approved(conn, vid)
+    assert not pipeline.plan(settings, vid).needs_prescan
+    costs = {c.step for c in pipeline.step_costs(settings, vid)}
+    assert {"prescan", "translate", "refine"} <= costs <= {*pipeline.STEPS, "redo"}
+
+
+def _calls(settings: Settings) -> int:
+    with open_db(settings.db_path) as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM llm_call").fetchone()[0])
+
+
+def test_a_second_run_pays_for_nothing(tmp_path: Path) -> None:
+    settings, vid = _volume(tmp_path)
+    pipeline.run(settings, vid)
+    before = _calls(settings)
+    pipeline.run(settings, vid)
+    assert _calls(settings) == before
+
+
+def test_stop_between_steps_is_a_cancel_not_done(tmp_path: Path) -> None:
+    settings, vid = _volume(tmp_path)
+    cancel = threading.Event()
+
+    def progress(_f: float, msg: str) -> None:
+        if msg.startswith("2/5") and msg.endswith("xong"):
+            cancel.set()  # pressed while step 2 finished its last check
+
+    with pytest.raises(Cancelled):
+        pipeline.run(settings, vid, progress=progress, cancel=cancel)
+
+
+def test_plan_prices_fix_and_refine_on_a_translated_volume(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vid = _volume(tmp_path)
+    services.translate(settings, vid)
+    services.prescan(settings, vid)
+    # echo has no price: give the per-token cost a value to see what is counted.
+    monkeypatch.setattr(pipeline, "phase2_cost", lambda _m, tokens, **_k: tokens / 1000)
+    est = services.estimate(settings, vid)
+    monkeypatch.setattr(
+        services, "estimate", lambda _s, _v: est.model_copy(update={"phase2_usd": 0.0})
+    )
+    plan = pipeline.plan(settings, vid)
+    assert not plan.needs_prescan
+    whole = est.source_tokens / 1000 * pipeline.FIX_REFINE_RATIO
+    assert plan.low_usd == round(whole * pipeline.RANGE[0], 2) and plan.high_usd
+
+
+def test_a_plan_on_a_local_model_is_free_and_says_where_it_runs(tmp_path: Path) -> None:
+    # Ollama's plan showed "no price known" instead of nothing to pay.
+    settings, vid = _volume(tmp_path)
+    local = settings.all_on("ollama", "qwen3:8b")
+    plan = pipeline.plan(local, vid)
+    assert plan.local and plan.low_usd == 0 and plan.high_usd == 0 and plan.unpriced == []
+    assert not pipeline.plan(settings, vid).local  # echo is a dry run, not a local model
+
+
+def test_api_plan_job_and_step_costs(tmp_path: Path) -> None:
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from yomiflow.web.app import create_app
+
+    settings, vid = _volume(tmp_path)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    plan = client.get(f"/api/v1/volumes/{vid}/plan").json()
+    assert plan["needs_prescan"] and plan["volume_id"] == vid
+    assert client.get("/api/v1/volumes/999/plan").status_code == 404
+    assert client.get("/api/v1/volumes/999/step-costs").status_code == 404
+    job = client.post(
+        f"/api/v1/volumes/{vid}/jobs", json={"kind": "pipeline", "review_characters": True}
+    ).json()["job_id"]
+    for _ in range(300):
+        row = client.get(f"/api/v1/jobs/{job}").json()
+        if row["status"] not in ("queued", "running"):
+            break
+        time.sleep(0.02)
+    assert row["status"] == "done" and "chờ xem nhân vật" in row["message"]
+    assert row["outcome"] == "pipeline_review" and row["outcome_data"] == {}
+    steps = [c["step"] for c in client.get(f"/api/v1/volumes/{vid}/step-costs").json()]
+    assert steps == ["prescan"]
+
+
+def test_flagged_pairs_stop_the_run_even_unasked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vid = _volume(tmp_path)
+    monkeypatch.setattr(services, "flagged_pairs", lambda _s, _v: 1)
+    first = pipeline.run(settings, vid)
+    assert first.stopped_for_review and first.steps_done == ["prescan"]
+    services.approve_bible(settings, vid)  # the user looked: the run goes on
+    assert pipeline.run(settings, vid).steps_done == list(pipeline.STEPS)
+
+
+def test_review_characters_stops_after_reading_ahead_then_resumes(tmp_path: Path) -> None:
+    settings, vid = _volume(tmp_path)
+    first = pipeline.run(settings, vid, review_characters=True)
+    assert first.stopped_for_review and first.steps_done == ["prescan"]
+    with open_db(settings.db_path) as conn:
+        assert repo.volume_progress(conn, vid)[1] == 0  # nothing translated, nothing paid
+    from yomiflow import services
+
+    services.approve_bible(settings, vid)
+    second = pipeline.run(settings, vid, review_characters=True)
+    assert second.steps_done == list(pipeline.STEPS)
+
+
+CONTENTS = "<h1>Contents</h1>" + "".join(f"<p>Chapter {n}</p>" for n in range(1, 7))
+
+
+def _book(tmp_path: Path) -> tuple[Settings, int]:
+    """A contents page, then two real chapters: the sample must skip the contents."""
+    settings = Settings(data_dir=tmp_path / "d").all_on("echo")
+    settings.ensure_dirs()
+    chapters = [
+        Chapter("toc.xhtml", "Contents", CONTENTS),
+        Chapter("c1.xhtml", "Chapter One", SCENE_BREAK_BODY + SCENE_BREAK_BODY),
+        Chapter("c2.xhtml", "Chapter Two", SCENE_BREAK_BODY),
+    ]
+    epub = build_epub(tmp_path / "b.epub", chapters)
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+    return settings, vid
+
+
+def test_a_sample_reads_ahead_then_translates_only_the_first_real_chapter(
+    tmp_path: Path,
+) -> None:
+    settings, vid = _book(tmp_path)
+    with open_db(settings.db_path) as conn:
+        toc, one, two = (c.id for c in repo.list_chapters(conn, vid))
+    pick = services.sample_chapter(settings, vid)
+    assert (pick.chapter_id, pick.title) == (one, "Chapter One") and 0.5 < pick.share < 1
+    seen: list[float] = []
+    result = pipeline.run(settings, vid, chapter_ids=[one], progress=lambda f, _m: seen.append(f))
+    assert result.steps_done == ["prescan", "translate", "qa"] and not result.stopped_for_review
+    assert seen[-1] == pytest.approx(1.0)  # three steps still fill the bar
+    with open_db(settings.db_path) as conn:
+        done = repo.get_translations(conn, [s.id for s in repo.list_segments(conn, volume_id=vid)])
+        by_chapter = {
+            c: {s.id in done for s in repo.list_segments(conn, chapter_id=c)}
+            for c in (toc, one, two)
+        }
+        # The trial's cost question covered only the trial: the notebook is not approved.
+        assert not repo.bible_approved(conn, vid)
+    assert by_chapter == {toc: {False}, one: {True}, two: {False}}
+    trial = _scene_calls(settings)
+    # The full run afterwards translates only the rest: trial + rest = one full run.
+    pipeline.run(settings, vid)
+    with open_db(settings.db_path) as conn:
+        assert _every_line_written(conn, vid)
+    fresh, fresh_vid = _book(tmp_path / "fresh")
+    pipeline.run(fresh, fresh_vid)
+    assert _scene_calls(settings) == _scene_calls(fresh) and trial < _scene_calls(fresh)
+
+
+def _scene_calls(settings: Settings) -> int:
+    with open_db(settings.db_path) as conn:
+        query = "SELECT COUNT(*) FROM llm_call WHERE purpose = 'translate.scene'"
+        return int(conn.execute(query).fetchone()[0])
+
+
+def test_a_trial_leaves_the_character_review_to_the_reader(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    one = services.sample_chapter(settings, vid).chapter_id
+    pipeline.run(settings, vid, chapter_ids=[one])
+    later = pipeline.run(settings, vid, review_characters=True)
+    assert later.stopped_for_review and later.steps_done == ["prescan"]
+    with pytest.raises(ValueError):
+        pipeline.run(settings, vid, chapter_ids=[])  # never "every chapter" by accident
+
+
+def test_a_trial_with_failed_lines_reports_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow.translate.engine import RunStats
+    from yomiflow.web.jobs import job_fn
+
+    settings, vid = _book(tmp_path)
+    monkeypatch.setattr(
+        services, "translate", lambda *_a, **_k: RunStats(segments_written=3, segments_failed=2)
+    )
+    out = job_fn(settings, vid, "sample")(lambda _f, _m: None, threading.Event())
+    assert out.code == "sample"
+    assert out.data == {"chapter": "Chapter One", "written": 3, "failed": 2}
+
+
+def test_the_plan_prices_the_trial_below_the_whole_run(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path / "d")  # default models are priced; nothing is called
+    settings.ensure_dirs()
+    epub = build_epub(
+        tmp_path / "b.epub",
+        [
+            Chapter("toc.xhtml", "Contents", CONTENTS),
+            Chapter("c1.xhtml", "Chapter One", SCENE_BREAK_BODY + SCENE_BREAK_BODY),
+            Chapter("c2.xhtml", "Chapter Two", SCENE_BREAK_BODY),
+        ],
+    )
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+    p = pipeline.plan(settings, vid)
+    assert p.sample_low_usd is not None and p.low_usd is not None
+    assert p.sample_high_usd is not None and p.high_usd is not None
+    # Reading ahead is most of a tiny book's bill, so the two can round to the same cents.
+    assert 0 < p.sample_low_usd <= p.sample_high_usd <= p.high_usd
+    # Each paid button quotes its own step; together they make the run.
+    steps = p.step_usd
+    assert set(steps) == {"prescan", "translate", "pronoun-fix", "refine"}
+    priced = [v for v in steps.values() if v is not None]
+    assert len(priced) == 4 and all(v > 0 for v in priced)
+    assert p.low_usd <= round(sum(priced), 2) <= p.high_usd
+
+
+def test_a_sample_job_reports_its_chapter(tmp_path: Path) -> None:
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from yomiflow.web.app import create_app
+
+    settings, vid = _book(tmp_path)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    job = client.post(f"/api/v1/volumes/{vid}/jobs", json={"kind": "sample"}).json()["job_id"]
+    for _ in range(300):
+        row = client.get(f"/api/v1/jobs/{job}").json()
+        if row["status"] not in ("queued", "running"):
+            break
+        time.sleep(0.02)
+    assert row["status"] == "done" and row["outcome"] == "sample"
+    assert row["outcome_data"]["chapter"] == "Chapter One" and row["outcome_data"]["failed"] == 0
+    assert row["outcome_data"]["written"] > 0

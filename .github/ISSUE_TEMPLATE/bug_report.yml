@@ -1,0 +1,46 @@
+name: Bug report / Báo lỗi
+description: Something does not work as expected.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do **not** paste copyrighted book text or API keys. Security problems: use "Report a vulnerability"
+        on the Security tab instead.
+        Đừng dán văn bản sách có bản quyền hay API key.
+  - type: input
+    id: version
+    attributes:
+      label: YomiFlow version
+      placeholder: "0.1.0 (yomiflow --version)"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: OS
+      options: [Windows, macOS, Linux]
+    validations:
+      required: true
+  - type: input
+    id: connection
+    attributes:
+      label: AI connection / model
+      placeholder: "deepseek:deepseek-flash"
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / Các bước tái hiện
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. actual / Mong đợi và thực tế
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Log excerpt (keys are already redacted)
+      render: text

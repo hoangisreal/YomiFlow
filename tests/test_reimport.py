@@ -1,0 +1,295 @@
+"""Reimport a volume (its source or a Sigil-fixed EPUB), keeping translations, locks."""
+
+import sqlite3
+from pathlib import Path
+
+import pytest
+from epub_builder import Chapter, build_epub
+from yf_helpers import translator_responder
+
+from yomiflow.llm.mock import MockProvider
+from yomiflow.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.project import export_volume, file_sha256, import_epub, reimport_volume
+from yomiflow.segment.structure import PIPELINE_VERSION
+from yomiflow.store import repo
+from yomiflow.store.db import connect
+from yomiflow.translate.engine import Translator
+
+P = [f"Paragraph number {i} walks along the river with a steady pace." for i in range(6)]
+
+
+def _book(path: Path, paras: list[str], css: str = "p { margin: 0 }") -> Path:
+    body1 = "<h1>One</h1>" + "".join(f"<p>{t}</p>" for t in paras[:3])
+    body2 = "<h1>Two</h1>" + "".join(f"<p>{t}</p>" for t in paras[3:])
+    return build_epub(
+        path, [Chapter("c1.xhtml", "One", body1), Chapter("c2.xhtml", "Two", body2)], css=css
+    )
+
+
+def _translate_all(conn: sqlite3.Connection, vol: int) -> None:
+    for s in repo.list_segments(conn, volume_id=vol):
+        repo.write_machine_translation(
+            conn,
+            segment_id=s.id,
+            text="VI " + s.source_text,
+            origin="llm",
+            model="m",
+            cache_key=None,
+            notes=f"⟦{s.ordinal}#1|ri>to⟧",
+        )
+
+
+def _texts(conn: sqlite3.Connection, vol: int) -> dict[str, repo.TranslationRow]:
+    segs = repo.list_segments(conn, volume_id=vol)
+    trs = repo.get_translations(conn, [s.id for s in segs])
+    return {s.plain_text: trs[s.id] for s in segs if s.id in trs}
+
+
+def test_reimport_from_a_sigil_edit_keeps_unchanged_translations_and_locks(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "s.db")
+    old = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, old)
+    seg2 = next(s for s in repo.list_segments(conn, volume_id=old) if s.plain_text == P[2])
+    repo.set_human_translation(conn, segment_id=seg2.id, text="Đoạn hai, sửa tay.")
+    conn.execute(
+        "INSERT INTO llm_call (volume_id, purpose, provider, model, cost_usd) "
+        "VALUES (?, 't', 'p', 'm', 0.5)",
+        (old,),
+    )
+    # Sigil: a new first paragraph, paragraph 1 reworded, paragraph 4 deleted
+    edited = [
+        "A brand new opening line nobody translated yet.",
+        P[0],
+        P[1] + " Fixed.",
+        P[2],
+        P[3],
+        P[5],
+    ]
+    report = reimport_volume(
+        conn, old, _book(tmp_path / "fixed.epub", edited), books_dir=tmp_path / "b"
+    )
+    new = report.volume_id
+    assert new != old
+    assert [v.id for v in repo.list_volumes(conn)] == [new]  # the old one is archived, intact
+    assert repo.get_volume(conn, old).archived_at is not None
+    assert repo.get_volume(conn, new).ordinal == 1
+    texts = _texts(conn, new)
+    assert texts[P[0]].text == "VI " + P[0]
+    assert texts[P[2]].text == "Đoạn hai, sửa tay." and texts[P[2]].human_locked
+    assert P[1] + " Fixed." not in texts and edited[0] not in texts
+    # notes follow the new segment numbers
+    seg0 = next(s for s in repo.list_segments(conn, volume_id=new) if s.plain_text == P[0])
+    assert texts[P[0]].notes == f"⟦{seg0.ordinal}#1|ri>to⟧"
+    assert (report.kept, report.locked_kept, report.lost) == (6, 1, 2)
+    assert report.untranslated == 2  # the new line and the reworded one
+    assert repo.volume_cost(conn, new).cost_usd == pytest.approx(0.5)  # budget keeps counting
+    assert repo.get_volume(conn, new).pipeline_version == PIPELINE_VERSION
+    out = export_volume(conn, new, tmp_path / "vi.epub", run_epubcheck=False)
+    assert (out.mismatched, out.applied, out.untranslated) == (0, 6, 2)
+
+
+def test_translated_scenes_are_not_paid_for_again(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "s.db")
+    old = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, old)
+    edited = [*P[:5], P[5] + " More."]  # only chapter two's last paragraph changes
+    new = reimport_volume(
+        conn, old, _book(tmp_path / "fixed.epub", edited), books_dir=tmp_path / "b"
+    ).volume_id
+    mock = MockProvider(responder=translator_responder)
+    runner = LLMRunner(mock, retry=RetryPolicy(sleep=lambda _: None))
+    stats = Translator(tmp_path / "s.db", runner=runner, model="m").translate_volume(new)
+    assert stats.scenes_reused == 1  # chapter one replayed from the rebuilt turn
+    assert all("# One" not in c.messages[1].content for c in mock.calls)  # never sent again
+    # Only the changed line of chapter two: its carried-over neighbours are not paid again.
+    assert stats.segments_written == 1 and stats.segments_locked == 0
+
+
+def test_reimport_after_a_span_rule_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Why reimport exists: change a cleanup rule, reimport; unchanged segments keep text and locks.
+    import yomiflow.epub.css as css_mod
+
+    css = "p { margin: 0 }\n@media screen { .m { font-style: italic } }"
+    paras = [*P[:5], f'Here is an <span class="m">important</span> word in {P[5]}']
+    original = css_mod._media_applies
+    monkeypatch.setattr(css_mod, "_media_applies", lambda _p: False)  # the "old" pipeline
+    conn = connect(tmp_path / "s.db")
+    src = _book(tmp_path / "a.epub", paras, css)
+    old = import_epub(conn, src, books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, old)
+    segs = repo.list_segments(conn, volume_id=old)
+    span_seg = next(s for s in segs if "important" in s.plain_text)
+    other = next(s for s in segs if s.plain_text == P[1])
+    repo.set_human_translation(conn, segment_id=other.id, text="Tay.")
+    monkeypatch.setattr(css_mod, "_media_applies", original)  # the rule changes
+    report = reimport_volume(conn, old, None, books_dir=tmp_path / "b")  # from its own source
+    texts = _texts(conn, report.volume_id)
+    assert texts[P[1]].text == "Tay." and texts[P[1]].human_locked
+    assert all(texts[t].text == "VI " + t for t in (P[0], P[2], P[3], P[4]))
+    # the span is a placeholder now: the old machine text has no <t1>, so it is dropped
+    assert span_seg.plain_text not in texts and report.dropped == 1
+    assert report.locked_tag_mismatch == []
+
+
+def test_reimport_keeps_reading_ahead_and_its_approval(tmp_path: Path) -> None:
+    # Release audit: the new volume had no prescan.done, approval or map checkpoints, so the
+    # next run read the whole book ahead again (paid) and asked for review again.
+    conn = connect(tmp_path / "s.db")
+    old = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
+    one, two = repo.list_chapters(conn, old)[-2:]
+    repo.put_prescan(conn, volume_id=old, stage="cast@x", data="{}")
+    for ch in (one, two):
+        repo.put_prescan(conn, volume_id=old, stage="map@x", chapter_id=ch.id, data=ch.title)
+    repo.add_event(conn, volume_id=old, kind="prescan.done", payload={"map_failed": []})
+    assert repo.approve_bible(conn, old)
+    edited = [*P[:5], P[5] + " More."]  # chapter two changes, chapter one does not
+    new = reimport_volume(
+        conn, old, _book(tmp_path / "f.epub", edited), books_dir=tmp_path / "b"
+    ).volume_id
+    assert repo.prescan_done(conn, new, dry_run=False) == {"map_failed": []}
+    assert repo.bible_approved(conn, new)
+    new_one, new_two = repo.list_chapters(conn, new)[-2:]
+    assert repo.get_prescan(conn, volume_id=new, stage="cast@x") == "{}"
+    assert repo.get_prescan(conn, volume_id=new, stage="map@x", chapter_id=new_one.id) == "One"
+    # The changed chapter's facts no longer match its text: a rerun maps it again.
+    assert repo.get_prescan(conn, volume_id=new, stage="map@x", chapter_id=new_two.id) is None
+
+
+def test_a_hand_edit_on_a_repeated_line_stays_nearest_and_is_listed(tmp_path: Path) -> None:
+    # Release audit: repeated paragraphs were matched first come, first served, so deleting the
+    # first one handed the hand edit's place to the machine text of the other.
+    same = "Yes, she said quietly, and nothing more than that."
+
+    def one_chapter(path: Path, paras: list[str]) -> Path:
+        body = "<h1>One</h1>" + "".join(f"<p>{t}</p>" for t in paras)
+        return build_epub(path, [Chapter("c1.xhtml", "One", body)])
+
+    conn = connect(tmp_path / "s.db")
+    paras = [P[0], same, P[1], P[2], same, P[3]]
+    old = import_epub(conn, one_chapter(tmp_path / "a.epub", paras), books_dir=tmp_path / "b")
+    _translate_all(conn, old)
+    second = [s for s in repo.list_segments(conn, volume_id=old) if s.plain_text == same][1]
+    repo.set_human_translation(conn, segment_id=second.id, text="Ừ, cô nói khẽ.")
+    edited = [P[0], P[1], P[2], same, P[3], P[4]]  # the first repeat is gone
+    report = reimport_volume(
+        conn, old, one_chapter(tmp_path / "f.epub", edited), books_dir=tmp_path / "b"
+    )
+    moved = next(
+        s for s in repo.list_segments(conn, volume_id=report.volume_id) if s.plain_text == same
+    )
+    tr = repo.get_translations(conn, [moved.id])[moved.id]
+    assert tr.text == "Ừ, cô nói khẽ." and tr.human_locked
+    assert report.locked_lost == [] and report.locked_moved == [moved.id]
+
+
+def test_a_repeat_found_by_text_stays_in_its_chapter(tmp_path: Path) -> None:
+    # Review: the text fallback compared chapter-local positions, so a short repeat could take
+    # the hand edit of the same line in another chapter.
+    same = "Yes."  # short: no series-wide override fills it in anyway
+
+    def book(path: Path, docs: tuple[str, str], one: list[str], two: list[str]) -> Path:
+        return build_epub(
+            path,
+            [
+                Chapter(docs[0], "One", "<h1>One</h1>" + "".join(f"<p>{t}</p>" for t in one)),
+                Chapter(docs[1], "Two", "<h1>Two</h1>" + "".join(f"<p>{t}</p>" for t in two)),
+            ],
+        )
+
+    conn = connect(tmp_path / "s.db")
+    old_book = book(
+        tmp_path / "a.epub", ("c1.xhtml", "c2.xhtml"), [P[0], P[1], same], [P[2], same, P[3]]
+    )
+    old = import_epub(conn, old_book, books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, old)
+    two = repo.list_chapters(conn, old)[-1]
+    mine = next(s for s in repo.list_segments(conn, chapter_id=two.id) if s.plain_text == same)
+    repo.set_human_translation(conn, segment_id=mine.id, text="Ừ.")
+    # Files renamed (no match by document): only the text fallback can pair the lines.
+    new_book = book(
+        tmp_path / "f.epub", ("d1.xhtml", "d2.xhtml"), [P[0], same, P[1]], [P[2], same, P[3]]
+    )
+    new = reimport_volume(conn, old, new_book, books_dir=tmp_path / "b").volume_id
+    new_two = repo.list_chapters(conn, new)[-1]
+    seg = next(s for s in repo.list_segments(conn, chapter_id=new_two.id) if s.plain_text == same)
+    tr = repo.get_translations(conn, [seg.id])[seg.id]
+    assert tr.text == "Ừ." and tr.human_locked
+
+
+def test_reworded_hand_edit_is_listed_not_silently_lost(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "s.db")
+    old = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
+    seg1 = next(s for s in repo.list_segments(conn, volume_id=old) if s.plain_text == P[1])
+    repo.set_human_translation(conn, segment_id=seg1.id, text="Tay.")
+    edited = [P[0], P[1] + " Fixed.", *P[2:]]
+    report = reimport_volume(
+        conn, old, _book(tmp_path / "f.epub", edited), books_dir=tmp_path / "b"
+    )
+    assert [(x.segment_id, x.text) for x in report.locked_lost] == [(seg1.id, "Tay.")]
+
+
+def test_locked_text_with_stale_tags_is_kept_and_listed(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "s.db")
+    paras = [*P[:5], f"Some <i>slanted</i> words in {P[5]}"]
+    old = import_epub(conn, _book(tmp_path / "a.epub", paras), books_dir=tmp_path / "b", series="S")
+    seg = next(s for s in repo.list_segments(conn, volume_id=old) if "slanted" in s.plain_text)
+    repo.set_human_translation(conn, segment_id=seg.id, text="Vài chữ <t1>nghiêng</t1>.")
+    plain = [*P[:5], f"Some slanted words in {P[5]}"]  # Sigil removed the italics
+    report = reimport_volume(conn, old, _book(tmp_path / "f.epub", plain), books_dir=tmp_path / "b")
+    new_seg = next(
+        s for s in repo.list_segments(conn, volume_id=report.volume_id) if "slanted" in s.plain_text
+    )
+    assert report.locked_tag_mismatch == [new_seg.id]
+    assert repo.get_translations(conn, [new_seg.id])[new_seg.id].human_locked
+
+
+def test_archived_volume_refuses_work_and_points_to_its_replacement(tmp_path: Path) -> None:
+    from yomiflow.store.errors import StoreError
+
+    conn = connect(tmp_path / "s.db")
+    old = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, old)
+    report = reimport_volume(conn, old, None, books_dir=tmp_path / "b")
+    with pytest.raises(StoreError, match=f"tập {report.volume_id}"):
+        reimport_volume(conn, old, None, books_dir=tmp_path / "b")
+    with pytest.raises(StoreError, match="thay bằng"):
+        repo.require_active(conn, old)
+    # Every line was carried: the new volume says so instead of copying the old status.
+    assert repo.get_volume(conn, report.volume_id).status == "translated"
+
+
+def test_qa_dismissals_follow_carried_text(tmp_path: Path) -> None:
+    from yomiflow.qa.checks import run_qa
+
+    conn = connect(tmp_path / "s.db")
+    old = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, old)
+    seg = repo.list_segments(conn, volume_id=old)[1]
+    repo.write_machine_translation(
+        conn,
+        segment_id=seg.id,
+        text="lặp lặp lặp lặp lặp lặp",
+        origin="llm",
+        model="m",
+        cache_key=None,
+    )
+    run_qa(conn, old)
+    issue = next(i for i in repo.list_qa_issues(conn, volume_id=old) if i.segment_id == seg.id)
+    repo.resolve_qa_issue(conn, issue.id)
+    new = reimport_volume(conn, old, None, books_dir=tmp_path / "b").volume_id
+    run_qa(conn, new)
+    assert all(i.code != issue.code for i in repo.list_qa_issues(conn, volume_id=new))
+
+
+def test_a_cut_short_library_copy_is_copied_again(tmp_path: Path) -> None:
+    # A crash or full disk mid-copy left a partial file under the book's final name: importing
+    # again must not open (and keep) that file forever.
+    src = _book(tmp_path / "b.epub", P)
+    books = tmp_path / "books"
+    books.mkdir()
+    stored = books / f"{file_sha256(src)[:16]}.epub"
+    stored.write_bytes(src.read_bytes()[:200])
+    conn = connect(tmp_path / "y.db")
+    import_epub(conn, src, books_dir=books, series="S")
+    assert stored.read_bytes() == src.read_bytes()
+    assert [p.name for p in books.iterdir()] == [stored.name]  # no temp file left behind

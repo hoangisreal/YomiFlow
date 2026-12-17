@@ -1,0 +1,508 @@
+// Bookshelf ("Tủ sách"): one shelf per series, each volume a cover.
+// Drop books anywhere in the window (or press "Add book") and a side sheet takes the details.
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from 'react'
+import { useTranslation } from 'react-i18next'
+import { api, unwrap, upload, type Schemas } from '../api/client'
+import { BookCover } from '../components/BookCover'
+import { PlusIcon, SearchIcon, XIcon } from '../components/icons'
+import { NotConnected } from '../components/NotConnected'
+import { Button, ErrorBox, INPUT, Page, StatusChip } from '../components/ui'
+import { useVolumeJob } from '../lib/jobs'
+import { notReady, useReadiness } from '../lib/readiness'
+import { byRecent, useRecent } from '../lib/recent'
+import { matches } from '../lib/search'
+import { volumeStatus } from '../lib/status'
+
+const ACCEPT = '.epub,.txt,.mobi,.azw3,.docx,.fb2,.odt,.rtf'
+type Volume = Schemas['VolumeCard']
+
+export function Library() {
+  const { t } = useTranslation()
+  const [query, setQuery] = useState('')
+  const [files, setFiles] = useState<File[]>([])
+  const [sheet, setSheet] = useState(false)
+  const [added, setAdded] = useState<number | null>(null)
+  const picker = useRef<HTMLInputElement>(null)
+  const volumes = useQuery({
+    queryKey: ['volumes'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes')),
+  })
+  // A first run lands here: say before the first book that translating needs a key.
+  const missing = notReady(useReadiness().data)
+
+  const openWith = (picked: File[]) => {
+    setFiles(picked)
+    setSheet(true)
+  }
+  const dragging = useWindowDrop(openWith)
+
+  const all = volumes.data ?? []
+  // Same matching as quick search: "ban dich" finds "Bản dịch".
+  const shown = query.trim() ? all.filter((v) => matches(`${v.title} ${v.series_name}`, query)) : all
+  const bySeries = new Map<string, Volume[]>()
+  for (const v of shown) bySeries.set(v.series_name, [...(bySeries.get(v.series_name) ?? []), v])
+  // The series opened last comes first (§4.6); the rest by name.
+  const shelves = byRecent([...bySeries.entries()], useRecent())
+  const seriesCount = new Set(all.map((v) => v.series_name)).size
+
+  return (
+    <Page>
+      <header className="mb-8 flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
+        <div className="min-w-0">
+          <h1 className="text-display">{t('library.title')}</h1>
+          <p className="mt-1 text-sm text-ink-muted">
+            {all.length > 0
+              ? t('library.subtitle', { volumes: all.length, series: seriesCount })
+              : t('library.dropHint')}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-3">
+          {all.length > 0 && (
+            <label className="relative block">
+              <span className="sr-only">{t('library.search')}</span>
+              <SearchIcon className="pointer-events-none absolute top-1/2 left-4 size-4 -translate-y-1/2 text-ink-muted" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t('library.search')}
+                className="h-11 w-64 rounded-full border border-line bg-paper-raised pr-4 pl-10 text-sm text-ink placeholder:text-ink-muted/70 focus:border-moss focus:outline-none focus-visible:outline-2 focus-visible:outline-focus"
+              />
+            </label>
+          )}
+          <Button onClick={() => picker.current?.click()}>
+            <PlusIcon />
+            {t('library.import')}
+          </Button>
+          <input
+            ref={picker}
+            type="file"
+            multiple
+            className="sr-only"
+            tabIndex={-1}
+            aria-label={t('library.file')}
+            accept={ACCEPT}
+            onChange={(e) => {
+              const picked = Array.from(e.target.files ?? [])
+              e.target.value = '' // picking the same file again must fire onChange again
+              if (picked.length) openWith(picked)
+            }}
+          />
+        </div>
+      </header>
+
+      {missing.length > 0 && (
+        <div className="mb-6">
+          <NotConnected rows={missing} />
+        </div>
+      )}
+      {volumes.isPending && <ShelvesSkeleton />}
+      {volumes.isError && <ErrorBox error={volumes.error} onRetry={() => void volumes.refetch()} />}
+      {volumes.data?.length === 0 && <EmptyLibrary onAdd={() => picker.current?.click()} />}
+      {all.length > 0 && shown.length === 0 && (
+        <div className="flex flex-wrap items-center gap-3 py-10 text-ink-muted">
+          <p>{t('library.noMatch', { q: query.trim() })}</p>
+          <Button variant="quiet" onClick={() => setQuery('')}>
+            {t('library.clearSearch')}
+          </Button>
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-start gap-x-14 gap-y-8">
+        {shelves.map(([series, vols], i) => (
+          <Shelf key={series} series={series} volumes={vols} index={i} added={added} />
+        ))}
+      </div>
+
+      <Removed />
+
+      {/* Never blocks the keyboard: pointer-events none, and "Add book" is always there. */}
+      {dragging && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex animate-fade-fast items-center justify-center bg-paper/90 p-8">
+          <div className="flex size-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-moss text-moss">
+            <PlusIcon className="size-10" />
+            <p className="text-heading">{t('library.dropHere')}</p>
+          </div>
+        </div>
+      )}
+
+      <ImportSheet
+        open={sheet}
+        files={files}
+        onFiles={setFiles}
+        onClose={() => setSheet(false)}
+        onImported={(id) => {
+          setSheet(false)
+          setFiles([])
+          setAdded(id)
+        }}
+      />
+    </Page>
+  )
+}
+
+/** "Đã gỡ": removed volumes (nothing was deleted), each with a Restore button. Hidden when empty. */
+function Removed() {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const [open, setOpen] = useState(false)
+  const removed = useQuery({
+    queryKey: ['volumes', 'removed'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes/removed')),
+  })
+  const restore = useMutation({
+    mutationFn: async (vid: number) =>
+      unwrap(await (await api()).POST('/api/v1/volumes/{vid}/restore', { params: { path: { vid } } })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volumes'] }),
+  })
+  const rows = removed.data ?? []
+  if (rows.length === 0) return null
+  return (
+    <section className="mt-12 border-t border-line pt-4">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex min-h-11 items-center gap-2 text-sm font-medium text-ink-muted hover:text-ink"
+      >
+        {t('library.removed', { count: rows.length })} {open ? '−' : '+'}
+      </button>
+      {open && (
+        <ul className="mt-2 divide-y divide-line text-sm">
+          {rows.map((v) => (
+            <li key={v.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
+              <span>
+                <span className="font-medium">{v.series_name}</span> · T{v.ordinal} · {v.title}
+              </span>
+              <Button size="sm" variant="ghost" disabled={restore.isPending} onClick={() => restore.mutate(v.id)}>
+                {t('library.restore')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {restore.isError && <ErrorBox error={restore.error} />}
+    </section>
+  )
+}
+
+function Shelf({ series, volumes, index, added }: { series: string; volumes: Volume[]; index: number; added: number | null }) {
+  const { t } = useTranslation()
+  return (
+    <section aria-label={series} className={`animate-rise stagger-${Math.min(index, 7)} max-w-full min-w-0`}>
+      <header className="mb-4 flex items-baseline gap-3 px-2">
+        <h2 className="text-heading">{series}</h2>
+        <span className="text-xs text-ink-muted">{t('library.count', { count: volumes.length })}</span>
+      </header>
+      <ul className="flex flex-wrap gap-7 border-b-[3px] border-shelf px-2 pb-3.5 shadow-shelf">
+        {[...volumes]
+          .sort((a, b) => a.ordinal - b.ordinal)
+          .map((v) => (
+            <li key={v.id}>
+              <ShelfBook vol={v} fresh={v.id === added} />
+            </li>
+          ))}
+      </ul>
+    </section>
+  )
+}
+
+function ShelfBook({ vol, fresh }: { vol: Volume; fresh: boolean }) {
+  const { t } = useTranslation()
+  const job = useVolumeJob(vol.id)
+  const status = volumeStatus(vol, job, t)
+  const ref = useRef<HTMLAnchorElement>(null)
+  useEffect(() => {
+    if (fresh) ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [fresh])
+  // Only the clicked cover carries the shared view-transition name (one per page at a time),
+  // so it is the one that grows into the volume page's hero cover (§7).
+  const onClick = (e: MouseEvent<HTMLAnchorElement>) =>
+    e.currentTarget.querySelector('[data-cover]')?.classList.add('vt-cover')
+
+  return (
+    <Link
+      ref={ref}
+      to="/v/$vid"
+      params={{ vid: String(vol.id) }}
+      onClick={onClick}
+      className={`group block w-[104px] rounded-md outline-offset-4 md:w-[120px] ${fresh ? 'animate-rise' : ''}`}
+    >
+      <div
+        data-cover
+        className="transition duration-250 ease-out-soft group-hover:-translate-y-1.5 group-hover:-rotate-[1.5deg] group-focus-visible:-translate-y-1.5 group-focus-visible:-rotate-[1.5deg] [&>div]:transition-shadow [&>div]:duration-250 group-hover:[&>div]:shadow-cover-lift group-focus-visible:[&>div]:shadow-cover-lift"
+      >
+        <BookCover volumeId={vol.id} seriesName={vol.series_name} ordinal={vol.ordinal} hasCover={vol.has_cover} size="shelf" />
+      </div>
+      {/* Accessible name: "{title}, {volume}, {status}" (§4.6). */}
+      <p className="mt-2.5 line-clamp-2 text-[13px] leading-[18px] font-medium">{vol.title}</p>
+      <span className="sr-only">, {t('cover.volume', { n: vol.ordinal })}, </span>
+      <StatusChip tone={status.tone} plain className="mt-0.5">
+        {status.label}
+      </StatusChip>
+    </Link>
+  )
+}
+
+function ShelvesSkeleton() {
+  return (
+    <div className="flex flex-wrap gap-x-14 gap-y-8" aria-hidden>
+      {[0, 1].map((s) => (
+        <div key={s}>
+          <div className="shimmer mb-4 ml-2 h-6 w-40 rounded" />
+          <div className="flex gap-7 border-b-[3px] border-shelf px-2 pb-3.5">
+            {[0, 1, 2].map((b) => (
+              <div key={b} className="shimmer cover-radius aspect-[2/3] w-[104px] md:w-[120px]" />
+            ))}
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function EmptyLibrary({ onAdd }: { onAdd: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <div className="flex flex-col items-center gap-5 py-16 text-center">
+      <svg viewBox="0 0 160 110" className="w-40 text-shelf" aria-hidden>
+        <rect x="34" y="22" width="22" height="78" rx="2" fill="#3E4A63" transform="rotate(-6 45 100)" />
+        <rect x="62" y="16" width="20" height="84" rx="2" fill="#2F5550" />
+        <rect x="86" y="26" width="24" height="74" rx="2" fill="#A35A5A" transform="rotate(8 98 100)" />
+        <rect x="14" y="100" width="132" height="4" rx="2" fill="currentColor" />
+      </svg>
+      <div>
+        <p className="text-heading">{t('library.emptyTitle')}</p>
+        <p className="mt-2 max-w-sm text-ink-muted">{t('library.empty')}</p>
+      </div>
+      <Button onClick={onAdd}>
+        <PlusIcon />
+        {t('library.import')}
+      </Button>
+    </div>
+  )
+}
+
+/** True while files are dragged over the window; calls onDrop with the dropped files. */
+function useWindowDrop(onDrop: (files: File[]) => void): boolean {
+  const [over, setOver] = useState(false)
+  const latest = useRef(onDrop)
+  useEffect(() => {
+    latest.current = onDrop
+  })
+  useEffect(() => {
+    let depth = 0 // dragenter/leave fire for every child crossed
+    const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer?.types.includes('Files'))
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth += 1
+      setOver(true)
+    }
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setOver(false)
+    }
+    const overFn = (e: DragEvent) => {
+      if (hasFiles(e)) e.preventDefault() // allows the drop; otherwise the WebView opens the file
+    }
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth = 0
+      setOver(false)
+      const dropped = Array.from(e.dataTransfer?.files ?? [])
+      if (dropped.length) latest.current(dropped)
+    }
+    window.addEventListener('dragenter', enter)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('dragover', overFn)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragenter', enter)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('dragover', overFn)
+      window.removeEventListener('drop', drop)
+    }
+  }, [])
+  return over
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  inputMode,
+}: {
+  label: string
+  value: string
+  onChange: (v: string) => void
+  inputMode?: 'numeric' | 'text'
+}) {
+  return (
+    <label className="block text-sm">
+      <span className="mb-1.5 block font-medium">{label}</span>
+      <input inputMode={inputMode} value={value} onChange={(e) => onChange(e.target.value)} className={INPUT} />
+    </label>
+  )
+}
+
+/** The import side sheet. One file: series, volume and (advanced) encoding. Several
+ * files: each is imported in turn with its series guessed from the book. */
+function ImportSheet({
+  open,
+  files,
+  onFiles,
+  onClose,
+  onImported,
+}: {
+  open: boolean
+  files: File[]
+  onFiles: (f: File[]) => void
+  onClose: () => void
+  onImported: (volumeId: number) => void
+}) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const dialog = useRef<HTMLDialogElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
+  const [series, setSeries] = useState('')
+  const [volume, setVolume] = useState('')
+  const [encoding, setEncoding] = useState('')
+  const [done, setDone] = useState(0)
+  const single = files.length <= 1
+  const mutation = useMutation({
+    mutationFn: async () => {
+      if (!files.length) throw new Error(t('library.noFile'))
+      let last = 0
+      setDone(0)
+      const failed: { file: File; why: string }[] = []
+      for (const file of files) {
+        const form = new FormData()
+        form.set('file', file, file.name)
+        form.set('series', single ? series : '') // empty: guessed from the book
+        if (single && volume) form.set('volume', volume)
+        if (encoding) form.set('encoding', encoding)
+        // One bad file does not stop the others. Only the failures stay in the list: retrying
+        // the whole list would stop at the first book, now "already imported".
+        try {
+          last = (await upload<Schemas['Imported']>('/api/v1/volumes/import', form)).volume_id
+        } catch (err) {
+          failed.push({ file, why: err instanceof Error ? err.message : String(err) })
+        }
+        setDone((n) => n + 1)
+      }
+      if (failed.length) {
+        onFiles(failed.map((f) => f.file))
+        throw new Error(failed.map((f) => `${f.file.name}: ${f.why}`).join('\n'))
+      }
+      return last
+    },
+    onSuccess: (last) => {
+      setSeries('')
+      setVolume('')
+      setEncoding('')
+      onImported(last)
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['volumes'] }),
+  })
+
+  const reset = mutation.reset // stable, so only the open flag drives the dialog
+  useEffect(() => {
+    const d = dialog.current
+    if (!d) return
+    if (open && !d.open) {
+      reset()
+      d.showModal()
+    } else if (!open && d.open) {
+      d.close()
+    }
+  }, [open, reset])
+
+  function onSubmit(e: FormEvent) {
+    e.preventDefault()
+    mutation.mutate()
+  }
+
+  return (
+    <dialog
+      ref={dialog}
+      aria-labelledby="import-title"
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+      className="m-0 ml-auto h-dvh max-h-none w-[420px] max-w-full animate-sheet border-l border-line bg-paper-raised p-0 text-ink"
+    >
+      <form onSubmit={onSubmit} className="flex h-full flex-col">
+        <header className="flex items-center justify-between border-b border-line px-6 py-4">
+          <h2 id="import-title" className="text-heading">
+            {t('library.import')}
+          </h2>
+          <Button variant="quiet" size="icon" aria-label={t('common.close')} onClick={onClose}>
+            <XIcon />
+          </Button>
+        </header>
+        <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          <div className="flex items-center gap-3 rounded-[10px] border border-dashed border-line bg-paper p-4">
+            <p className="min-w-0 flex-1 truncate text-sm font-medium" title={files.map((f) => f.name).join('\n')}>
+              {files.length === 0
+                ? t('library.noFile')
+                : single
+                  ? files[0]?.name
+                  : t('library.files', { count: files.length })}
+            </p>
+            <Button variant="ghost" size="sm" onClick={() => picker.current?.click()}>
+              {t('library.chooseFile')}
+            </Button>
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              className="sr-only"
+              tabIndex={-1}
+              aria-hidden
+              accept={ACCEPT}
+              onChange={(e) => {
+                onFiles(Array.from(e.target.files ?? []))
+                e.target.value = ''
+              }}
+            />
+          </div>
+          <p className="-mt-3 text-xs text-ink-muted">{t('library.file')}</p>
+          {single ? (
+            <>
+              <Field label={t('library.series')} value={series} onChange={setSeries} />
+              <Field label={t('library.volume')} value={volume} onChange={setVolume} inputMode="numeric" />
+            </>
+          ) : (
+            <p className="text-sm text-ink-muted">{t('library.manyHint')}</p>
+          )}
+          <details className="text-sm">
+            <summary className="cursor-pointer py-1 text-ink-muted hover:text-ink">{t('library.advanced')}</summary>
+            <div className="pt-3">
+              <Field label={t('library.encoding')} value={encoding} onChange={setEncoding} />
+            </div>
+          </details>
+          {mutation.isPending && !single && (
+            <p role="status" className="text-sm text-ink-muted">
+              {t('library.progress', { done, total: files.length })}
+            </p>
+          )}
+          {mutation.isError && <ErrorBox error={mutation.error} />}
+        </div>
+        <footer className="flex justify-end gap-2 border-t border-line px-6 py-4">
+          <Button variant="ghost" onClick={onClose}>
+            {t('common.cancel')}
+          </Button>
+          <Button type="submit" disabled={!files.length || mutation.isPending} pending={mutation.isPending}>
+            {mutation.isPending ? t('library.importing') : t('library.import')}
+          </Button>
+        </footer>
+      </form>
+    </dialog>
+  )
+}

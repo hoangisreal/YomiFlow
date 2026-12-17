@@ -1,0 +1,37 @@
+// How a job ended, in the app's language. The sidecar sends a stable `outcome` code with its
+// numbers (ADR-0011); `message` is its Vietnamese text, kept for running jobs (progress) and for
+// codes this app does not know yet.
+import type { TFunction } from 'i18next'
+import { errorText } from './errors'
+import { progressText } from './progress'
+
+export interface JobOutcome {
+  outcome?: string | null
+  outcome_data?: Record<string, number | string>
+  message: string
+}
+
+export function jobMessage(job: JobOutcome, t: TFunction): string {
+  if (!job.outcome) return progressText(job.message, t)
+  const data = job.outcome_data ?? {}
+  // A failed job names its error by code too: say it in the app's language, not the sidecar's.
+  const detail = errorText(data.error_code, data, String(data.detail ?? ''))
+  return t(`jobs.outcome.${job.outcome}`, { ...data, detail, defaultValue: job.message })
+}
+
+// A job finished before the sidecar recorded outcomes has only its Vietnamese summary; these
+// were the words its pipeline runs started with.
+const LEGACY_REVIEW = 'chờ xem'
+const LEGACY_STOPPED = 'dừng sau bước dịch'
+
+/** The run stopped so the user can check the characters or flagged address pairs. */
+export function needsReview(job: JobOutcome): boolean {
+  if (!job.outcome) return job.message.startsWith(LEGACY_REVIEW)
+  return job.outcome === 'pipeline_review' || job.outcome === 'pipeline_review_pairs'
+}
+
+/** The run stopped after translating because some segments failed. */
+export function stoppedOnErrors(job: JobOutcome): boolean {
+  if (!job.outcome) return job.message.startsWith(LEGACY_STOPPED)
+  return job.outcome === 'pipeline_failed'
+}

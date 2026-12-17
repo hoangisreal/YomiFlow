@@ -1,0 +1,43 @@
+# ADR-0011: One token-guarded local API (`/api/v1` + SSE) for the app and `serve`
+
+**Status:** accepted (2026-12-09; HTMX web UI removed 2026-12-13)
+
+## Context
+Loopback binding, Origin checks and CORS cannot tell processes on the same machine apart, so a local server
+without authentication is reachable by any local program and by DNS-rebinding pages. The earlier HTMX UI had
+drifted from `/api/v1` guards and was one more attack surface.
+
+## Decision
+- One JSON API, `/api/v1/*` (pydantic), with thin routes over `services.py`. OpenAPI is snapshotted and generates
+  the TypeScript client. There are no server-rendered pages.
+- **Sidecar:** the Tauri shell picks a random token and passes it on **stdin** (never argv); the sidecar binds port
+  0, prints `READY <port>` and exits when stdin closes; the shell waits for `/api/v1/health` and kills the process
+  group on exit. The WebView keeps the token in memory only.
+- **`yomiflow serve`** listens on loopback only, mints and prints a token, and accepts dev origins (`--origin`) that
+  must be loopback URLs.
+- Every request needs the bearer token. `web/app.py` also rejects unknown Host headers and cross-origin writes, and
+  sends `default-src 'none'; frame-ancestors 'none'`.
+- **SSE** `GET /api/v1/events` reads the `job` table every 0.5 s (so it also sees CLI jobs) and emits full job states
+  with volume cost; each (re)connect gets a snapshot (running jobs + latest 20). The client reads it with `fetch` +
+  a stream reader because `EventSource` cannot send an `Authorization` header; the token is never in a URL.
+- Only the first `JobManager` holding `<data>/jobs.lock` marks stale `running` jobs as failed, so serve and the
+  sidecar can share a database. One job per volume.
+- A finished job carries a stable `outcome` code plus `outcome_data` numbers (e.g. `pipeline_review`,
+  `{"pairs": 2}`; stale rows get `interrupted`). Clients branch and translate on these; `message` stays the
+  Vietnamese text for the CLI, for running-job progress and for codes a client does not know yet.
+- User-facing errors carry a stable code too (`yomiflow.errors.coded`, added 2026-12-15): an API error body is
+  `{"detail", "code", "params"}` and a failed job adds `error_code` plus the same params to `outcome_data`. The
+  app says `errors.<code>` in its own language and falls back to the Vietnamese `detail` for unknown codes, so
+  the CLI keeps its Vietnamese messages and older apps keep working. A model error without a code gets one by
+  its kind (`llm_unavailable`, `llm_rate_limited`…, never a class name), and a 422 body adds
+  `code=invalid_request` with the field names while keeping FastAPI's `detail` list (2026-12-16).
+- The shell has no opener: `POST /open-link` (https only) and `POST /open-downloads` let the sidecar launch the
+  system browser / file manager; the page never names a path (2026-12-16).
+- `PUT .../bible {bible, revision}` requires `revision` (= `Bible.digest()` at GET) and returns 409 if the bible
+  changed meanwhile; duplicate ids or dangling references → 422. Hand edits lock; broken placeholders → 422; edits
+  on archived volumes → 409. Downloads are served only from the library's `out/` folder.
+- Destructive bulk actions recompute their targets server-side from the filter parameters.
+- A `flock` per volume guards every paid use case; `backup` uses the SQLite backup API and runs before migrations.
+
+## Consequences
+Browser-mode use goes through the desktop frontend's dev server with `VITE_API_BASE`/`VITE_API_TOKEN`.

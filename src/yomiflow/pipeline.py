@@ -1,0 +1,347 @@
+"""One button, one cost question: read ahead → translate → fix pronouns → edit → check.
+
+The desktop app's main flow (ADR-0013): the reader confirms the cost once and the steps run in
+the background. Each step is the existing use case with its own volume lock and
+``volume_budget``, so the spend cap holds across the whole run and a step that is already done
+costs nothing (Phase 1 checkpoints, the translation cache, refine's per-scene tags). Progress
+messages read
+``"<n>/<total> <step>: <detail>"`` so the page can show the step list without a new column.
+
+Known limits: each step takes the volume lock on its own (a CLI run can slip in between and
+the next step then fails, at no cost); repair/fallback calls made inside a later step are
+counted under "translate" in :func:`step_costs`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import threading
+from collections.abc import Callable
+from typing import Literal
+
+from pydantic import BaseModel
+
+from yomiflow import services
+from yomiflow.config import Settings
+from yomiflow.errors import coded
+from yomiflow.estimate import SECONDS_PER_KTOK, is_local, phase2_cost
+from yomiflow.llm.profiles import vendor_of
+from yomiflow.store import repo
+from yomiflow.store.db import open_db, transaction
+from yomiflow.store.errors import StoreError
+from yomiflow.translate.engine import Cancelled
+
+
+class PipelineError(StoreError):
+    """The run stopped on purpose (a partial bible); the message says what to do."""
+
+
+Step = Literal["prescan", "translate", "pronoun-fix", "refine", "qa"]
+STEPS: tuple[Step, ...] = ("prescan", "translate", "pronoun-fix", "refine", "qa")
+SAMPLE_STEPS: tuple[Step, ...] = ("prescan", "translate", "qa")  # a trial chapter (run())
+LABELS: dict[Step, str] = {
+    "prescan": "Đọc trước",
+    "translate": "Dịch",
+    "pronoun-fix": "Soát xưng hô",
+    "refine": "Biên tập lại",
+    "qa": "Soát lỗi",
+}
+# Share of the progress bar per step, from measured run times (docs/BENCHMARK.md).
+_WEIGHT: dict[Step, float] = {
+    "prescan": 0.12,
+    "translate": 0.6,
+    "pronoun-fix": 0.08,
+    "refine": 0.17,
+    "qa": 0.03,
+}
+# fix-pronouns + refine session cost ≈ 0.65 times the translation itself (BENCHMARK: $0.033 vs
+# $0.051 on benchmark ch.1, $0.023 vs $0.036 on ch.3); the range covers book-to-book spread.
+# Of the 0.65: refine reads and rewrites more than the pronoun fix (BENCHMARK $0.036 vs $0.023).
+FIX_RATIO = 0.25
+REFINE_RATIO = 0.40
+FIX_REFINE_RATIO = FIX_RATIO + REFINE_RATIO
+RANGE = (0.85, 1.3)
+
+Progress = Callable[[float, str], None]
+
+
+class PipelinePlan(BaseModel):
+    """What the volume page shows before the one cost question."""
+
+    volume_id: int
+    model: str  # translate model, provider:model
+    low_usd: float | None  # None: a model without a known price (subscription or unpriced)
+    high_usd: float | None
+    low_minutes: float
+    high_minutes: float
+    cap_usd: float | None  # the run stops before spending past it (config budget_usd)
+    spent_usd: float  # already spent on this volume (counted against the cap)
+    needs_prescan: bool
+    unpriced: list[str]
+    # Every model the run needs can start here (key present, binary installed); when not,
+    # the page shows the way to Settings instead of a cost question for a run that cannot start.
+    ready: bool
+    not_ready: list[services.StageReadiness]
+    # "Try the first chapter": reading ahead (when needed) plus that chapter's translation.
+    local: bool = False  # every model it needs runs on this machine: no money at all
+    sample_low_usd: float | None = None
+    sample_high_usd: float | None = None
+    # What each paid button costs on its own (middle of the range; None: no known price), so the
+    # buttons can say it: prescan, translate, pronoun-fix, refine.
+    step_usd: dict[str, float | None] = {}
+
+
+class StepCost(BaseModel):
+    step: str  # prescan | translate | pronoun-fix | refine | redo
+    cost_usd: float
+
+
+class PipelineResult(BaseModel):
+    steps_done: list[Step]
+    stopped_for_review: bool  # stopped after reading ahead so the reader checks characters
+    written: int
+    failed: int
+
+
+def _needs_prescan(settings: Settings, volume_id: int) -> bool:
+    """No Phase 1 yet, or chapters whose map failed: a rerun retries only those."""
+    with open_db(settings.db_path) as conn:
+        dry = settings.prescan_map.provider == repo.DRY_RUN_MODEL
+        none = repo.prescan_done(conn, volume_id, dry_run=dry) is None
+    return none or bool(services.prescan_map_failures(settings, volume_id))
+
+
+def _stages(needs_prescan: bool) -> tuple[services.PaidStage, ...]:
+    # Reading ahead's two models matter only while it still has work to do.
+    return ("translate", *(services.PRESCAN_STAGES if needs_prescan else ()))
+
+
+def paid_stages(settings: Settings, volume_id: int) -> tuple[services.PaidStage, ...]:
+    """The models a run of this volume needs (pronoun fix and refine use the translate one)."""
+    return _stages(_needs_prescan(settings, volume_id))
+
+
+def plan(settings: Settings, volume_id: int) -> PipelinePlan:
+    est = services.estimate(settings, volume_id)
+    with open_db(settings.db_path) as conn:
+        spent = repo.volume_cost(conn, volume_id).cost_usd
+    needs_prescan = _needs_prescan(settings, volume_id)
+    p1 = est.phase1_usd if needs_prescan else 0.0
+    # Pronoun fix and refine read the whole volume, not only what is left to translate: price
+    # them on every source token (an already refined scene is skipped, so this errs high).
+    profile = settings.providers.get(settings.translate.provider)
+    on_machine = is_local(settings, settings.translate)
+    whole = (
+        0.0
+        if on_machine
+        else phase2_cost(
+            settings.translate.model,
+            est.source_tokens,
+            extra=profile.prices if profile is not None else None,
+            vendor=vendor_of(profile),
+        )
+    )
+    total = (
+        None
+        if p1 is None or est.phase2_usd is None or whole is None
+        else p1 + est.phase2_usd + whole * FIX_REFINE_RATIO
+    )
+    # Fix + refine take ~0.3 of a full translation's time (BENCHMARK: ~1 vs ~5.5 min/chapter).
+    whole_minutes = (
+        est.phase2_minutes * est.source_tokens / est.untranslated_tokens
+        if est.untranslated_tokens
+        else est.source_tokens / 1000 * SECONDS_PER_KTOK / max(1, settings.concurrency) / 60
+    )
+    minutes = (
+        (est.phase1_minutes if needs_prescan else 0.0) + est.phase2_minutes + whole_minutes * 0.3
+    )
+    readiness = services.stage_readiness(settings, _stages(needs_prescan))
+    not_ready = [r for r in readiness if r.status != "ready"]
+    try:
+        share = services.sample_chapter(settings, volume_id).share
+    except ValueError:  # no text at all
+        share = 0.0
+    trial = None if p1 is None or whole is None else p1 + whole * share
+    return PipelinePlan(
+        volume_id=volume_id,
+        model=str(settings.translate),
+        low_usd=None if total is None else round(total * RANGE[0], 2),
+        high_usd=None if total is None else round(total * RANGE[1], 2),
+        low_minutes=round(minutes * RANGE[0], 1),
+        high_minutes=round(minutes * RANGE[1], 1),
+        cap_usd=settings.budget_usd,
+        spent_usd=round(spent, 4),
+        needs_prescan=needs_prescan,
+        unpriced=est.unpriced,
+        local=on_machine
+        and (
+            not needs_prescan
+            or all(is_local(settings, c) for c in (settings.prescan_map, settings.prescan_reduce))
+        ),
+        ready=not not_ready,
+        not_ready=not_ready,
+        sample_low_usd=None if trial is None else round(trial * RANGE[0], 2),
+        sample_high_usd=None if trial is None else round(trial * RANGE[1], 2),
+        step_usd={
+            "prescan": _usd(est.phase1_usd),
+            "translate": _usd(est.phase2_usd),
+            "pronoun-fix": None if whole is None else _usd(whole * FIX_RATIO),
+            "refine": None if whole is None else _usd(whole * REFINE_RATIO),
+        },
+    )
+
+
+def _usd(value: float | None) -> float | None:
+    return None if value is None else round(value, 4)
+
+
+def step_costs(settings: Settings, volume_id: int) -> list[StepCost]:
+    """What each step has cost this volume (the finished page's breakdown), from ``llm_call``."""
+    with open_db(settings.db_path) as conn:
+        by_purpose = repo.cost_by_purpose(conn, volume_id)
+    out: dict[str, float] = {}
+    for purpose, usd in by_purpose.items():
+        step = (
+            "prescan"
+            if purpose.startswith("prescan.")
+            else "pronoun-fix"
+            if purpose == "translate.pronoun_fix"
+            else "refine"
+            if purpose in {"translate.refine", "translate.review"}
+            else "redo"
+            if purpose == "translate.redo"
+            else "translate"
+        )
+        out[step] = out.get(step, 0.0) + usd
+    order = [*STEPS, "redo"]
+    return [StepCost(step=s, cost_usd=round(out[s], 4)) for s in order if s in out]
+
+
+def run(
+    settings: Settings,
+    volume_id: int,
+    *,
+    review_characters: bool = False,
+    chapter_ids: list[int] | None = None,
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+) -> PipelineResult:
+    """Run the steps in order; ``review_characters`` stops after reading ahead.
+
+    ``chapter_ids`` is a trial run: read ahead over the whole volume as usual (names and address
+    need it), translate only those chapters, then check them. Fixing pronouns and editing wait for
+    the full run, which keeps the lines already translated.
+    """
+    if chapter_ids is not None and not chapter_ids:
+        raise ValueError("a trial run needs at least one chapter")
+    steps = SAMPLE_STEPS if chapter_ids else STEPS
+    total = len(steps)
+    done: list[Step] = []
+    base = 0.0
+    written = failed = 0
+    scale = sum(_WEIGHT[s] for s in steps)  # a trial run's fewer steps still fill the bar
+
+    def stepper(i: int, step: Step) -> Progress:
+        def report(frac: float, detail: str) -> None:
+            if progress is not None:
+                share = _WEIGHT[step] / scale
+                progress(min(1.0, base + share * frac), f"{i}/{total} {LABELS[step]}: {detail}")
+
+        return report
+
+    for i, step in enumerate(steps, start=1):
+        if cancel is not None and cancel.is_set():
+            # Not a silent "done": the job must show it stopped before the remaining steps.
+            raise Cancelled
+        report = stepper(i, step)
+        report(0.0, "bắt đầu")
+        if step == "prescan":
+            if _needs_prescan(settings, volume_id):
+                services.prescan(settings, volume_id, progress=report, cancel=cancel)
+                if failed_maps := services.prescan_map_failures(settings, volume_id):
+                    # A partial bible would translate names and pronouns wrong: stop and say so.
+                    raise coded(
+                        PipelineError(
+                            f"đọc trước lỗi ở chương {failed_maps}; bấm dịch lại để thử lại"
+                        ),
+                        "prescan_failed",
+                        chapters=str(failed_maps),
+                    )
+            # Pairs a cue or the editor doubted stop the run even unasked: a wrong pair costs a
+            # retranslate of every scene the two share (ADR-0004).
+            wait = review_characters or services.flagged_pairs(settings, volume_id) > 0
+            if wait and not _approved(settings, volume_id):
+                done.append(step)
+                return PipelineResult(steps_done=done, stopped_for_review=True, written=0, failed=0)
+            # The one confirmation covered this: proposed pairs stay proposed for the next
+            # volume to refine, as the unattended queue does. A trial's question covered only
+            # the trial: the reader still reviews (or the full run approves) the notebook.
+            if not chapter_ids:
+                services.approve_bible(settings, volume_id, confirm_edges=False)
+        elif step == "translate":
+            st = services.translate(
+                settings, volume_id, chapter_ids=chapter_ids, progress=report, cancel=cancel
+            )
+            written += st.segments_written
+            failed += st.segments_failed
+            if failed:
+                # Fixing and editing a half-translated volume pays early for scenes that will
+                # be translated again; stop here like the queue does.
+                done.append(step)
+                return PipelineResult(
+                    steps_done=done, stopped_for_review=False, written=written, failed=failed
+                )
+        elif step == "pronoun-fix":
+            state = _pronoun_state(settings, volume_id)
+            if state and state != _last_pronoun_state(settings, volume_id):
+                st = services.fix_pronouns(settings, volume_id, progress=report, cancel=cancel)
+                written += st.segments_written
+                # What is still flagged after this fix was already asked once: a rerun of the
+                # pipeline must not pay for the same lines again.
+                _record_pronoun_state(settings, volume_id)
+        elif step == "refine":
+            st = services.refine(settings, volume_id, progress=report, cancel=cancel)
+            written += st.segments_written
+        else:
+            services.qa(settings, volume_id)
+        report(1.0, "xong")
+        base += _WEIGHT[step] / scale
+        done.append(step)
+    return PipelineResult(steps_done=done, stopped_for_review=False, written=written, failed=failed)
+
+
+_FIXED_EVENT = "pipeline.pronoun_fixed"
+
+
+def _pronoun_state(settings: Settings, volume_id: int) -> str:
+    """Digest of the open pronoun warnings and the text they are about ("" = none open)."""
+    with open_db(settings.db_path) as conn:
+        flagged = sorted(
+            {
+                i.segment_id
+                for i in repo.list_qa_issues(conn, volume_id=volume_id)
+                if i.code == "pronoun" and i.segment_id is not None
+            }
+        )
+        trs = repo.get_translations(conn, flagged)
+    if not flagged:
+        return ""
+    text = "\x1e".join(f"{sid}\x1f{trs[sid].text if sid in trs else ''}" for sid in flagged)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:24]
+
+
+def _last_pronoun_state(settings: Settings, volume_id: int) -> str:
+    with open_db(settings.db_path) as conn:
+        last = repo.latest_event(conn, volume_id=volume_id, kind=_FIXED_EVENT)
+    return str((last or {}).get("state", ""))
+
+
+def _record_pronoun_state(settings: Settings, volume_id: int) -> None:
+    state = _pronoun_state(settings, volume_id)
+    with open_db(settings.db_path) as conn, transaction(conn):
+        repo.add_event(conn, volume_id=volume_id, kind=_FIXED_EVENT, payload={"state": state})
+
+
+def _approved(settings: Settings, volume_id: int) -> bool:
+    with open_db(settings.db_path) as conn:
+        return repo.bible_approved(conn, volume_id)

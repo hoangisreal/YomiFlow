@@ -1,0 +1,27 @@
+name: Translation quality / Chất lượng bản dịch
+description: Pronouns, terms or style that come out wrong.
+labels: [quality]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the pattern in your own words or with a short example you wrote yourself. Do not paste
+        passages from the book. Mô tả bằng lời của bạn hoặc ví dụ tự viết; không dán đoạn trích sách.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Kind
+      options: [Xưng hô / pronouns, Thuật ngữ / terms, Văn phong / style, Bố cục sách / layout, Khác / other]
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Model used for translate / refine
+      placeholder: "deepseek:deepseek-flash"
+  - type: textarea
+    id: pattern
+    attributes:
+      label: What goes wrong / Sai ở đâu
+    validations:
+      required: true

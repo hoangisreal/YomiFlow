@@ -1,0 +1,98 @@
+[project]
+name = "yomiflow"
+version = "0.1.0"
+description = "Local tool that translates English Light Novel EPUBs into Vietnamese EPUB 3 with LLMs, keeping layout and series-wide pronoun consistency."
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE", "THIRD_PARTY_NOTICES.md"]
+authors = [
+    { name = "hoangisreal", email = "104718917+hoangisreal@users.noreply.github.com" }
+]
+requires-python = ">=3.14"
+keywords = ["epub", "translation", "light-novel", "vietnamese", "llm"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: End Users/Desktop",
+    "Natural Language :: Vietnamese",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Text Processing :: Linguistic",
+    "Typing :: Typed",
+]
+# A new runtime dependency is discussed in an issue first (AGENTS.md).
+dependencies = [
+    "agent-client-protocol>=1.1.0",
+    "charset-normalizer>=3.5.3",
+    "cryptography>=51.0.1",
+    "cssselect2>=0.10.1",
+    "fastapi>=0.165.2",
+    "fonttools[woff]>=4.69.1",
+    "google-genai>=3.7.0",
+    "keyring>=25.7.0",
+    "lxml>=6.2.1",
+    "openai>=3.65.0",
+    "platformdirs>=4.14.9",
+    "pydantic>=2.14.4",
+    "pyjwt>=2.15.1",
+    "python-multipart>=0.0.34",
+    "tinycss2>=1.5.1",
+    "uvicorn>=0.55.0",
+]
+
+[project.urls]
+Homepage = "https://github.com/hoangisreal/YomiFlow"
+Issues = "https://github.com/hoangisreal/YomiFlow/issues"
+Changelog = "https://github.com/hoangisreal/YomiFlow/blob/main/CHANGELOG.md"
+
+[project.scripts]
+yomiflow = "yomiflow.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "lxml-stubs>=0.5.1",
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]
+# Freezes the desktop sidecar (desktop/sidecar/build.py, ADR-0013).
+build = [
+    "pyinstaller>=6.15",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = ["research", ".claude"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+# Curly single quotes are book punctuation (‘speech’, don’t) that the segmenter must handle.
+allowed-confusables = ["‘", "’"]
+
+[tool.mypy]
+python_version = "3.14"
+files = ["src", "tests"]
+strict = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[[tool.mypy.overrides]]
+# These libraries ship without type hints; we wrap them behind typed helpers.
+module = ["tinycss2", "tinycss2.*", "cssselect2", "cssselect2.*", "fontTools", "fontTools.*"]
+ignore_missing_imports = true
+
+[tool.ruff.lint.per-file-ignores]
+# Prompt texts are Vietnamese prose: long lines and typographic punctuation are intended.
+"src/yomiflow/translate/prompt.py" = ["E501", "RUF001"]
+"src/yomiflow/prescan/phase1.py" = ["E501", "RUF001"]
+# Full-width digits/asterisks and dashes are real heading and scene-break marks in LN TXT files.
+"src/yomiflow/formats/txt.py" = ["RUF001"]

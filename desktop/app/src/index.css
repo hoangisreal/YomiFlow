@@ -1,0 +1,322 @@
+/* "Giấy & Mực" (ADR-0013): paper and ink, covers on shelves, short calm motion.
+   The shell's CSP is style-src 'self': no inline style attributes, so every value that depends
+   on data is a class defined here (cover tones, stagger delays) or an SVG presentation attribute. */
+@import 'tailwindcss';
+@import './fonts.css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Colours: Giấy (light) */
+  --color-paper: #f5f0e6;
+  --color-paper-raised: #fffdf8;
+  --color-paper-sunk: #ebe3d3;
+  --color-line: #e2d8c6;
+  --color-shelf: #d9cfbd;
+  --color-ink: #22201c;
+  --color-ink-muted: #5b544a;
+  --color-moss: #2e5e4e;
+  --color-moss-hover: #24493d;
+  --color-on-moss: #fffdf8;
+  /* A shade darker than the mockup's #9A5B13 so it reads at 4.5:1 on amber-soft too. */
+  --color-amber: #85500f;
+  --color-amber-soft: #f3e6d0;
+  --color-rust: #a33a2b;
+  --color-rust-soft: #f6ded8;
+  --color-focus: #2e5e4e;
+
+  --font-serif: 'Literata', 'Noto Serif', Georgia, serif;
+  --font-sans: 'Be Vietnam Pro', 'Segoe UI', 'Noto Sans', system-ui, sans-serif;
+
+  --radius-card: 12px;
+  --shadow-cover: 0 6px 10px -6px rgb(60 40 10 / 0.45);
+  --shadow-cover-lift: 0 16px 18px -10px rgb(60 40 10 / 0.5);
+  --shadow-cover-hero: 0 24px 30px -18px rgb(60 40 10 / 0.55);
+  --shadow-shelf: 0 10px 12px -12px rgb(60 40 10 / 0.35);
+
+  --radius-pill: 999px;
+
+  --ease-out-soft: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --duration-fast: 150ms;
+  --duration-base: 250ms;
+  --duration-slow: 450ms;
+
+  /* Entrances fill backwards only: the start state holds through a stagger delay, and once done
+     the effect lets go, so a finished page is not kept as a composited layer for nothing. */
+  --animate-rise: rise 450ms var(--ease-out-soft) backwards;
+  --animate-fade: fade 250ms linear backwards;
+  --animate-fade-fast: fade 150ms linear backwards;
+  --animate-sheet: sheet 250ms var(--ease-out-soft) backwards;
+  --animate-pop: pop 250ms var(--ease-out-soft) backwards;
+  --animate-lock: lock 400ms cubic-bezier(0.3, 1.6, 0.5, 1) backwards;
+  --animate-breathe: breathe 1.6s ease-in-out infinite;
+  --animate-shimmer: shimmer 1.2s linear infinite;
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes sheet {
+    from {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+  }
+  @keyframes pop {
+    from {
+      opacity: 0;
+      transform: scale(0.96);
+    }
+  }
+  @keyframes lock {
+    from {
+      transform: scale(0.4);
+    }
+  }
+  @keyframes breathe {
+    50% {
+      opacity: 0.7;
+    }
+  }
+  /* Moves a layer instead of repainting a gradient: the compositor runs it at any refresh rate. */
+  @keyframes shimmer {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+}
+
+/* Mực đêm (dark): only the variables change, never the classes. */
+@layer base {
+  .dark {
+    --color-paper: #16140f;
+    --color-paper-raised: #1f1c16;
+    --color-paper-sunk: #2a261e;
+    --color-line: #3a3429;
+    --color-shelf: #4a4234;
+    --color-ink: #efe8da;
+    --color-ink-muted: #b5ac9c;
+    --color-moss: #7fb8a4;
+    --color-moss-hover: #95c8b5;
+    --color-on-moss: #10201a;
+    --color-amber: #e2a85a;
+    --color-amber-soft: #3a2c17;
+    --color-rust: #e08a7c;
+    --color-rust-soft: #3b1f1a;
+    --color-focus: #7fb8a4;
+  }
+  :root {
+    font-family: var(--font-sans);
+    color-scheme: light;
+  }
+  .dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-paper text-ink antialiased;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--color-moss) 25%, transparent);
+  }
+}
+
+/* Type scale */
+@utility text-display {
+  font-family: var(--font-serif);
+  font-size: 40px;
+  line-height: 48px;
+  font-weight: 600;
+  letter-spacing: -0.5px;
+}
+@utility text-title {
+  font-family: var(--font-serif);
+  font-size: 34px;
+  line-height: 40px;
+  font-weight: 600;
+}
+@utility text-heading {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
+}
+@utility text-subheading {
+  font-family: var(--font-serif);
+  font-size: 18px;
+  line-height: 26px;
+  font-weight: 600;
+}
+@utility text-overline {
+  font-size: 13px;
+  line-height: 18px;
+  text-transform: uppercase;
+  letter-spacing: 1.5px;
+}
+@utility text-reading-vi {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  line-height: 28px;
+}
+@utility text-reading-en {
+  font-size: 14px;
+  line-height: 24px;
+}
+
+/* Reader typography ("Aa"): set on the reader root from the saved choice. */
+.reader {
+  --reader-size: 19px;
+  --reader-leading: 1.6;
+  --reader-measure: 62ch;
+}
+.reader[data-size='s'] {
+  --reader-size: 17px;
+}
+.reader[data-size='l'] {
+  --reader-size: 21px;
+}
+.reader[data-size='xl'] {
+  --reader-size: 23px;
+}
+.reader[data-leading='tight'] {
+  --reader-leading: 1.45;
+}
+.reader[data-leading='loose'] {
+  --reader-leading: 1.8;
+}
+.reader-text {
+  font-family: var(--font-serif);
+  font-size: var(--reader-size);
+  line-height: var(--reader-leading);
+  max-width: var(--reader-measure);
+}
+.reader[data-font='sans'] .reader-text {
+  font-family: var(--font-sans);
+}
+
+/* <progress> is the only bar that needs no inline width (CSP); its colour is currentColor. */
+@utility progress-bar {
+  appearance: none;
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--color-shelf);
+  color: var(--color-moss);
+  &::-webkit-progress-bar {
+    background: var(--color-shelf);
+    border-radius: 999px;
+  }
+  &::-webkit-progress-value {
+    background: currentColor;
+    border-radius: 999px;
+  }
+  &::-moz-progress-bar {
+    background: currentColor;
+    border-radius: 999px;
+  }
+}
+
+@layer components {
+  /* Cover tones: 8 pairs (background / lighter circle), picked by a hash of the series name.
+     The SVG cover takes the same colours as fill attributes; these classes tint chips, avatars. */
+  .tone-0 { --tone-bg: #3e4a63; }
+  .tone-1 { --tone-bg: #4b3f5e; }
+  .tone-2 { --tone-bg: #2f5550; }
+  .tone-3 { --tone-bg: #a35a5a; }
+  .tone-4 { --tone-bg: #964f55; }
+  .tone-5 { --tone-bg: #5c6a40; }
+  .tone-6 { --tone-bg: #7a5c33; }
+  .tone-7 { --tone-bg: #4a5a6a; }
+  .tone-bg {
+    background-color: var(--tone-bg);
+  }
+
+  /* The spine: a darker strip on the left edge of every cover. */
+  .book-spine::before {
+    content: '';
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: 7px;
+    background: rgb(0 0 0 / 0.18);
+    z-index: 1;
+    pointer-events: none;
+  }
+  .book-spine-wide::before {
+    width: 12px;
+  }
+  .cover-radius {
+    border-radius: 3px 6px 6px 3px;
+  }
+
+  .shimmer {
+    position: relative;
+    overflow: hidden;
+    background: var(--color-paper-sunk);
+  }
+  .shimmer::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--color-paper-raised) 45%, transparent) 50%,
+      transparent 100%
+    );
+    animation: var(--animate-shimmer);
+  }
+
+  /* The cover that grows from the shelf into the volume page (View Transitions API). */
+  .vt-cover {
+    view-transition-name: book-cover;
+  }
+
+  /* Each dialog names its own entrance (animate-pop, animate-sheet): a `dialog[open]` rule here
+     would outrank those classes and turn the side sheet into a pop. */
+  dialog::backdrop {
+    background: color-mix(in srgb, var(--color-ink) 40%, transparent);
+  }
+}
+
+/* Stagger delays for shelves appearing one after another (no inline animation-delay). Outside
+   every @layer on purpose: animate-rise is a utility whose `animation` shorthand resets the
+   delay, and the utilities layer beats any rule inside a layer; unlayered rules beat both. */
+.stagger-1 { animation-delay: 60ms; }
+.stagger-2 { animation-delay: 120ms; }
+.stagger-3 { animation-delay: 180ms; }
+.stagger-4 { animation-delay: 240ms; }
+.stagger-5 { animation-delay: 300ms; }
+.stagger-6 { animation-delay: 360ms; }
+.stagger-7 { animation-delay: 420ms; }
+
+::view-transition-group(*) {
+  animation-duration: 350ms;
+  animation-timing-function: var(--ease-out-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+    transition: none !important;
+  }
+}

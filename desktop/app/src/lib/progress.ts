@@ -1,0 +1,27 @@
+// A running job's progress line, in the app's language. The sidecar reports a short Vietnamese or
+// English text (it is also what the CLI prints); these are its fixed forms, from
+// prescan/phase1.py, translate/engine.py and pipeline.py. Anything else is shown as sent.
+import type { TFunction } from 'i18next'
+
+/** pipeline.py: "2/5 Dịch: <detail of the step>" — the step is shown by the stepper. */
+export const STEP_MESSAGE = /^(\d+)\/(\d+) [^:]+: (.*)$/
+
+const FORMS: [RegExp, string, (m: RegExpExecArray) => Record<string, number>][] = [
+  [/^cảnh (\d+)\/(\d+)$/, 'scene', (m) => ({ done: Number(m[1]), total: Number(m[2]) })],
+  [/^map (\d+)\/(\d+)$/, 'chapters', (m) => ({ done: Number(m[1]), total: Number(m[2]) })],
+  [/^cast list$/, 'cast', () => ({})],
+  [/^reduce$/, 'reduce', () => ({})],
+  [/^done$/, 'done', () => ({})],
+  [/^chờ giờ thấp điểm DeepSeek \(~(\d+) phút\)$/, 'offpeak', (m) => ({ minutes: Number(m[1]) })],
+]
+
+/** The detail of a progress message (without the pipeline's "2/5 Step:" prefix), translated. */
+export function progressText(message: string, t: TFunction): string {
+  const step = STEP_MESSAGE.exec(message)
+  const detail = step ? step[3] : message
+  for (const [re, key, values] of FORMS) {
+    const m = re.exec(detail)
+    if (m) return t(`jobs.progress.${key}`, values(m))
+  }
+  return detail
+}

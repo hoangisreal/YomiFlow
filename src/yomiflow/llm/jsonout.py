@@ -1,0 +1,72 @@
+"""Ask for JSON, validate it with pydantic, and retry once with the validation error."""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+
+from pydantic import BaseModel, ValidationError
+
+from yomiflow.llm.errors import ProviderError
+from yomiflow.llm.runtime import LLMRunner
+from yomiflow.llm.types import LLMRequest, Message, Thinking
+
+logger = logging.getLogger(__name__)
+
+_FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.MULTILINE)
+
+
+class BadJSONError(ProviderError):
+    """The model kept returning output that does not validate."""
+
+
+def extract_json(text: str) -> str:
+    text = _FENCE.sub("", text.strip())
+    start = min((i for i in (text.find("{"), text.find("[")) if i >= 0), default=-1)
+    if start < 0:
+        return text
+    end = max(text.rfind("}"), text.rfind("]"))
+    return text[start : end + 1] if end > start else text[start:]
+
+
+def ask_json[T: BaseModel](
+    runner: LLMRunner,
+    *,
+    model: str,
+    system: str,
+    user: str,
+    schema: type[T],
+    purpose: str,
+    thinking: Thinking = "off",
+    max_output_tokens: int | None = None,
+    repairs: int = 1,
+) -> T:
+    messages = [Message(role="system", content=system), Message(role="user", content=user)]
+    for attempt in range(repairs + 1):
+        result = runner.complete(
+            LLMRequest(
+                model=model,
+                messages=tuple(messages),
+                thinking=thinking,
+                json_mode=True,
+                max_output_tokens=max_output_tokens,
+                temperature=0.2,
+            ),
+            purpose=purpose,
+        )
+        try:
+            return schema.model_validate(json.loads(extract_json(result.text)))
+        except (json.JSONDecodeError, ValidationError) as exc:
+            logger.warning(
+                "%s: invalid JSON (attempt %d): %s", purpose, attempt + 1, str(exc)[:300]
+            )
+            messages += [
+                Message(role="assistant", content=result.text),
+                Message(
+                    role="user",
+                    content=f"Output was not valid for the schema: {str(exc)[:1500]}\n"
+                    "Return the corrected JSON only.",
+                ),
+            ]
+    raise BadJSONError(f"{purpose}: no valid JSON after {repairs + 1} attempts")

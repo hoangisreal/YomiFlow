@@ -1,0 +1,196 @@
+"""Translate a whole series in volume order: Phase 1, wait for bible approval, Phase 2."""
+
+from pathlib import Path
+
+import pytest
+from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+from fastapi.testclient import TestClient
+
+from yomiflow import cli, services
+from yomiflow.config import Settings
+from yomiflow.project import import_epub
+from yomiflow.store import repo
+from yomiflow.store.db import connect
+from yomiflow.translate.engine import RunStats
+from yomiflow.web.app import create_app
+
+
+def _series(tmp_path: Path, volumes: int = 2) -> tuple[Settings, list[int]]:
+    settings = Settings(data_dir=tmp_path / "d").all_on("echo")
+    settings.ensure_dirs()
+    conn = connect(settings.db_path)
+    ids = []
+    for n in range(1, volumes + 1):
+        body = SCENE_BREAK_BODY + f"<p>Extra line of volume {n}.</p>"
+        epub = build_epub(
+            tmp_path / f"v{n}.epub", [Chapter("c.xhtml", f"C{n}", body)], title=f"V{n}"
+        )
+        ids.append(import_epub(conn, epub, books_dir=settings.books_dir, series="Saga", volume=n))
+    return settings, ids
+
+
+def _status(settings: Settings, vid: int) -> str:
+    return repo.get_volume(connect(settings.db_path), vid).status
+
+
+def test_queue_stops_at_each_unapproved_bible_and_resumes_in_order(tmp_path: Path) -> None:
+    settings, (v1, v2) = _series(tmp_path)
+    first = services.run_queue(settings, "Saga")
+    assert first.waiting_for == v1 and first.translated == []
+    assert _status(settings, v1) == "prescanned"  # Phase 1 ran, Phase 2 did not
+    assert _status(settings, v2) == "imported"  # later volumes wait: they inherit v1's bible
+    conn = connect(settings.db_path)
+    assert services.approve_bible(settings, v1) is True
+    second = services.run_queue(settings, "Saga")
+    assert second.translated == [v1] and second.waiting_for == v2
+    assert _status(settings, v1) == "translated" and _status(settings, v2) == "prescanned"
+    services.approve_bible(settings, v2)
+    third = services.run_queue(settings, "Saga")
+    assert third.translated == [v2] and third.waiting_for is None and third.failed is None
+    assert _status(settings, v2) == "translated"
+    # nothing left: running it again does nothing and costs nothing
+    calls = conn.execute("SELECT COUNT(*) FROM llm_call").fetchone()[0]
+    again = services.run_queue(settings, "Saga")
+    assert again.translated == [] and again.waiting_for is None
+    assert connect(settings.db_path).execute("SELECT COUNT(*) FROM llm_call").fetchone()[0] == calls
+
+
+def test_auto_approve_runs_the_whole_series_unattended(tmp_path: Path) -> None:
+    settings, (v1, v2) = _series(tmp_path)
+    result = services.run_queue(settings, "Saga", auto_approve=True)
+    assert result.translated == [v1, v2] and result.waiting_for is None
+    assert _status(settings, v1) == _status(settings, v2) == "translated"
+
+
+def test_a_phase1_rerun_withdraws_the_approval(tmp_path: Path) -> None:
+    settings, (v1, _v2) = _series(tmp_path)
+    services.run_queue(settings, "Saga")
+    services.approve_bible(settings, v1)
+    conn = connect(settings.db_path)
+    assert repo.bible_approved(conn, v1)
+    # A real Phase 1 rerun changed the bible after it was approved (an echo rerun leaves a
+    # notebook alone, so stand in for a paid one).
+    repo.add_event(conn, volume_id=v1, kind="prescan.done", payload={})
+    assert not repo.bible_approved(conn, v1)
+    assert services.run_queue(settings, "Saga").waiting_for == v1
+
+
+def test_archived_volumes_and_unknown_series_are_handled(tmp_path: Path) -> None:
+    settings, (v1, v2) = _series(tmp_path)
+    conn = connect(settings.db_path)
+    repo.archive_volume(conn, v2)
+    result = services.run_queue(settings, "Saga", auto_approve=True)
+    assert result.translated == [v1]
+    from yomiflow.store.errors import StoreError
+
+    with pytest.raises(StoreError, match="no series"):
+        services.run_queue(settings, "Nope")
+
+
+def test_a_series_budget_caps_the_whole_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Before: the cap was per volume only; a ten-volume series could spend ten caps.
+    settings, (v1, v2) = _series(tmp_path)
+    settings = settings.model_copy(update={"budget_usd": 2.0})
+    conn = connect(settings.db_path)
+    repo.record_llm_call(
+        conn, volume_id=v1, purpose="translate.scene", provider="p", model="m", cost_usd=0.25
+    )
+    caps: list[float | None] = []
+
+    def translate(s: Settings, vid: int, **_k: object) -> RunStats:
+        caps.append(s.budget_usd)
+        repo.record_llm_call(
+            connect(s.db_path),
+            volume_id=vid,
+            purpose="translate.scene",
+            provider="p",
+            model="m",
+            cost_usd=0.5,
+        )
+        return RunStats()
+
+    monkeypatch.setattr(services, "translate", translate)
+    result = services.run_queue(settings, "Saga", auto_approve=True, series_budget_usd=1.0)
+    # Volume 1 may spend what the series has left (0.75 on top of its 0.25), below its own 2.0;
+    # volume 2 then finds 0.25 left of the series' 1.0.
+    assert caps == [pytest.approx(1.0), pytest.approx(0.25)]
+    assert result.translated == [v1, v2]
+    third = tmp_path / "v3.epub"
+    build_epub(third, [Chapter("c.xhtml", "C3", SCENE_BREAK_BODY)], title="V3")
+    import_epub(conn, third, books_dir=settings.books_dir, series="Saga", volume=3)
+    stopped = services.run_queue(settings, "Saga", auto_approve=True, series_budget_usd=1.0)
+    assert stopped.failed is not None and stopped.translated == []
+    assert type(stopped.cause).__name__ == "BudgetExceededError"
+    data = ["--data-dir", str(settings.data_dir), "--dry-run"]
+    assert cli.main([*data, "queue", "Saga", "--auto-approve", "--series-budget", "1"]) == 4
+    assert "series" in capsys.readouterr().err
+
+
+def test_cli_queue_and_approve(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    settings, (v1, v2) = _series(tmp_path)
+    data = ["--data-dir", str(settings.data_dir), "--dry-run"]
+    assert cli.main([*data, "queue", "Saga"]) == 3  # waiting for approval
+    assert f"waiting for the bible of volume {v1}" in capsys.readouterr().out
+    assert cli.main([*data, "approve", str(v1)]) == 0
+    assert cli.main([*data, "approve", str(v1)]) == 0  # idempotent
+    capsys.readouterr()
+    assert cli.main([*data, "queue", "Saga", "--auto-approve"]) == 0
+    assert "translated volumes: " in capsys.readouterr().out
+    assert _status(settings, v2) == "translated"
+
+
+def _with_edges(settings: Settings, vid: int) -> None:
+    from yomiflow.bible.io import load_bible, save_bible
+    from yomiflow.bible.model import Character, Edge
+
+    conn = connect(settings.db_path)
+    vol = repo.get_volume(conn, vid)
+    bible = load_bible(conn, vol.series_id)
+    bible.characters += [Character(id="rin", name="Rin"), Character(id="tomo", name="Tomo")]
+    bible.edges.append(
+        Edge(src="rin", dst="tomo", self_term="tớ", other_term="cậu", source_volume=vol.ordinal)
+    )
+    save_bible(conn, vol.series_id, bible)
+
+
+def test_a_real_review_confirms_edges_and_later_reduces_see_them(tmp_path: Path) -> None:
+    from yomiflow.bible.io import load_bible
+    from yomiflow.bible.model import established_edges
+
+    settings, (v1, _v2) = _series(tmp_path)
+    services.prescan(settings, v1)
+    _with_edges(settings, v1)
+    services.approve_bible(settings, v1)
+    conn = connect(settings.db_path)
+    bible = load_bible(conn, repo.get_volume(conn, v1).series_id)
+    assert [e.status for e in bible.edges] == ["confirmed"]
+    # Volume 2's reduce is told what earlier volumes settled; volume 1's own rerun is not.
+    assert established_edges(bible, 2) == ["- Rin → Tomo: tớ/cậu [confirmed]"]
+    assert established_edges(bible, 1) == []
+
+
+def test_unattended_approval_confirms_nothing(tmp_path: Path) -> None:
+    from yomiflow.bible.io import load_bible
+
+    settings, (v1,) = _series(tmp_path, volumes=1)
+    services.prescan(settings, v1)
+    _with_edges(settings, v1)
+    services.run_queue(settings, "Saga", auto_approve=True)
+    conn = connect(settings.db_path)
+    bible = load_bible(conn, repo.get_volume(conn, v1).series_id)
+    assert [e.status for e in bible.edges] == ["proposed"]
+
+
+def test_approve_over_the_api(tmp_path: Path) -> None:
+    from yomiflow.bible.io import load_bible
+
+    settings, (v1, _v2) = _series(tmp_path)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    services.prescan(settings, v1)
+    assert client.post(f"/api/v1/volumes/{v1}/bible/approve").status_code == 200
+    conn = connect(settings.db_path)
+    bible = load_bible(conn, repo.get_volume(conn, v1).series_id)
+    assert all(e.status != "proposed" for e in bible.edges)
+    assert client.post("/api/v1/volumes/999/bible/approve").status_code == 404

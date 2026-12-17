@@ -1,0 +1,249 @@
+"""One adapter for every OpenAI-compatible chat-completions API.
+
+A :class:`~yomiflow.llm.profiles.ProviderProfile` supplies the base URL, key source, thinking
+switch and price table. Vendor differences handled here (checked 2026-12-06):
+
+* DeepSeek: thinking is on by default for ``deepseek-flash``/``deepseek-v4-pro`` and switched
+  with ``extra_body={"thinking": {"type": ...}}``; cache usage is ``prompt_cache_hit_tokens`` /
+  ``prompt_cache_miss_tokens``.
+* OpenAI, Groq, xAI, Mistral, OpenRouter: cached tokens in ``prompt_tokens_details.cached_tokens``;
+  Together sometimes reports a top-level ``usage.cached_tokens``.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import logging
+import threading
+import time
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any, ClassVar
+
+import openai
+from openai import OpenAI
+
+from yomiflow import __version__
+from yomiflow.llm.errors import (
+    ConnectionLostError,
+    ProviderError,
+    RateLimitError,
+    RefusalError,
+    TransientError,
+    TruncatedError,
+    http_error,
+)
+from yomiflow.llm.keys import resolve_key
+from yomiflow.llm.profiles import ModelPrice, ProviderProfile
+from yomiflow.llm.types import LLMRequest, LLMResult, Message, Usage
+
+if TYPE_CHECKING:
+    import httpx2  # the openai SDK's transport (not httpx); only tests pass a client in
+
+logger = logging.getLogger(__name__)
+
+# Sent to local servers that ignore keys, so no real secret leaves for them.
+LOCAL_DUMMY_KEY = "local-no-key"
+LIST_MODELS_TIMEOUT_S = 15.0
+
+
+def _retry_after(exc: openai.APIStatusError) -> float | None:
+    value = exc.response.headers.get("retry-after") if exc.response is not None else None
+    try:
+        return float(value) if value is not None else None
+    except ValueError:
+        return None
+
+
+def _int(obj: Any, name: str) -> int:
+    return int(getattr(obj, name, 0) or 0)
+
+
+def _cache_tokens(u: Any) -> tuple[int, int]:
+    """(hit, miss) from whichever usage shape the vendor returned; miss 0 means "unknown"."""
+    if u is None:
+        return 0, 0
+    hit, miss = _int(u, "prompt_cache_hit_tokens"), _int(u, "prompt_cache_miss_tokens")
+    if hit or miss:
+        return hit, miss
+    details = getattr(u, "prompt_tokens_details", None)
+    hit = _int(details, "cached_tokens") or _int(u, "cached_tokens")
+    prompt = _int(u, "prompt_tokens")
+    return hit, max(prompt - hit, 0)
+
+
+def user_agent() -> str:
+    # Gateways (OpenCode Go) ask clients to name themselves instead of "OpenAI/Python".
+    return f"YomiFlow/{__version__}"
+
+
+def make_client(
+    profile: ProviderProfile, key: str, *, http_client: httpx2.Client | None = None
+) -> OpenAI:
+    return OpenAI(
+        api_key=key,
+        base_url=profile.base_url,
+        max_retries=0,  # retries are owned by our backoff layer
+        # The profile's timeout_s (a local model on a CPU can take many minutes per scene).
+        timeout=profile.request_timeout(),
+        default_headers={"User-Agent": user_agent(), **profile.headers},
+        http_client=http_client,
+    )
+
+
+def session_id(messages: Sequence[Message]) -> str:
+    """Stable id for one conversation: a hash of its first two messages (system + chapter).
+
+    Every scene, fix and review of one chapter part starts with the same two messages, so they
+    share an id and a gateway keeps them on the server that holds their prompt cache. A hash,
+    so no book text travels in a header.
+    """
+    digest = hashlib.sha256()
+    for m in messages[:2]:
+        digest.update(f"{m.role}\0{m.content}\0".encode())
+    return digest.hexdigest()[:32]
+
+
+# OpenAI (and gateways copying it) report an empty balance as HTTP 429 with one of these in the
+# error's ``code``/``type`` instead of 402; backing off cannot refill the account.
+_NO_CREDIT_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached"})
+
+
+@contextmanager
+def _mapped_errors(who: str) -> Iterator[None]:
+    try:
+        yield
+    except openai.RateLimitError as exc:
+        if {exc.code, exc.type} & _NO_CREDIT_CODES:
+            # Same as a 402 (AccountError: a model route moves on, the CLI says "hết tiền"); no
+            # chained cause, like every other status error below.
+            raise http_error(who, 402) from None
+        raise RateLimitError(f"{who} rate limited", _retry_after(exc)) from exc
+    except (openai.APITimeoutError, openai.InternalServerError) as exc:
+        # APITimeoutError subclasses APIConnectionError: a slow server is not a lost network.
+        raise TransientError(f"{who} transient failure") from exc
+    except openai.APIConnectionError as exc:
+        raise ConnectionLostError(f"{who} unreachable (no network or server down)") from exc
+    except openai.APIStatusError as exc:
+        if exc.status_code in {502, 503, 504, 529}:
+            raise TransientError(f"{who} HTTP {exc.status_code}") from exc
+        # Only the status, and no chained cause: vendor error bodies can echo part of the
+        # key ("****abcd") and tracebacks of the cause would carry it into logs.
+        raise http_error(who, exc.status_code) from None
+
+
+class OpenAICompatProvider:
+    # One gate per provider name for the whole process: every job and runner shares it, so a
+    # local server gets one request at a time however many chapters run (max_parallel).
+    _gates: ClassVar[dict[str, threading.BoundedSemaphore]] = {}
+    _gates_lock: ClassVar[threading.Lock] = threading.Lock()
+
+    def __init__(self, profile: ProviderProfile, *, client: Any | None = None) -> None:
+        self.profile = profile
+        self.name = profile.name
+        limit = profile.parallel_limit()
+        self._gate: threading.BoundedSemaphore | None = None
+        if limit is not None:
+            with OpenAICompatProvider._gates_lock:
+                self._gate = OpenAICompatProvider._gates.setdefault(
+                    f"{profile.name}:{limit}", threading.BoundedSemaphore(limit)
+                )
+        if client is None:
+            profile.check_transport()
+            if profile.requires_key:
+                key = resolve_key(profile.api_key_env, profile.api_key_cmd, who=profile.name)
+            else:
+                key = LOCAL_DUMMY_KEY
+            client = make_client(profile, key)
+        self._client = client
+
+    def list_models(self) -> list[str]:
+        """Model ids the endpoint offers (``GET /models``), for the model picker.
+
+        A short timeout: the user is waiting on a button, not a chapter. Anything that is not a
+        model list (a mistyped base_url answering 200 with an HTML page) is a ProviderError.
+        """
+        with _mapped_errors(self.name):
+            try:
+                page = self._client.with_options(timeout=LIST_MODELS_TIMEOUT_S).models.list()
+                ids = {m.id for m in page}
+            except openai.APIStatusError, openai.APIConnectionError:
+                raise  # mapped above: rate limit, auth, timeout...
+            except (openai.APIError, AttributeError, TypeError, ValueError) as exc:
+                raise ProviderError(
+                    f"{self.name}: {type(exc).__name__}: not a model list; check base_url"
+                ) from None
+        if not all(isinstance(i, str) for i in ids):
+            raise ProviderError(f"{self.name}: not a model list; check base_url")
+        return sorted(ids)
+
+    @property
+    def prices(self) -> dict[str, ModelPrice]:
+        return self.profile.prices
+
+    def _thinking_kwargs(self, request: LLMRequest) -> dict[str, Any]:
+        style = self.profile.thinking
+        if style == "deepseek":
+            out: dict[str, Any] = {
+                "extra_body": {
+                    "thinking": {"type": "disabled" if request.thinking == "off" else "enabled"}
+                }
+            }
+            if request.thinking != "off":
+                out["reasoning_effort"] = request.thinking
+            return out
+        if style == "effort" and request.thinking != "off":
+            return {"reasoning_effort": request.thinking}
+        return {}
+
+    def complete(self, request: LLMRequest) -> LLMResult:
+        kwargs = self._thinking_kwargs(request)
+        if request.max_output_tokens is not None:
+            # OpenAI's reasoning models (o-series, gpt-5) refuse ``max_tokens`` with a 400; the
+            # newer name is accepted by all its chat models, so the "effort" style (OpenAI's own
+            # reasoning API) uses it. Other vendors keep ``max_tokens``, which they all know.
+            limit = "max_completion_tokens" if self.profile.thinking == "effort" else "max_tokens"
+            kwargs[limit] = request.max_output_tokens
+        if request.temperature is not None:
+            kwargs["temperature"] = request.temperature
+        if request.json_mode and self.profile.caps_for(request.model).json_mode:
+            kwargs["response_format"] = {"type": "json_object"}
+        if self.profile.session_header:
+            kwargs["extra_headers"] = {self.profile.session_header: session_id(request.messages)}
+        messages: list[Any] = [{"role": m.role, "content": m.content} for m in request.messages]
+        who = self.name
+        started = time.monotonic()
+        with self._gate or contextlib.nullcontext(), _mapped_errors(who):
+            started = time.monotonic()  # time in the queue is not the model's latency
+            resp = self._client.chat.completions.create(
+                model=request.model, messages=messages, **kwargs
+            )
+        latency = int((time.monotonic() - started) * 1000)
+        if not resp.choices:
+            raise ProviderError(f"{who} returned no choices")
+        choice = resp.choices[0]
+        if choice.finish_reason == "content_filter":
+            raise RefusalError(f"{who} content filter")
+        u = resp.usage
+        hit, miss = _cache_tokens(u)
+        details = getattr(u, "completion_tokens_details", None)
+        usage = Usage(
+            input_tokens=u.prompt_tokens if u else 0,
+            cache_hit_tokens=hit,
+            cache_miss_tokens=miss,
+            output_tokens=u.completion_tokens if u else 0,
+            reasoning_tokens=_int(details, "reasoning_tokens"),
+        )
+        if choice.finish_reason == "length":
+            raise TruncatedError(
+                f"{who} output hit max_tokens", usage, choice.message.content or ""
+            )
+        return LLMResult(
+            provider=self.name,
+            model=resp.model or request.model,
+            text=choice.message.content or "",  # never reasoning_content
+            usage=usage,
+            finish_reason=choice.finish_reason,
+            latency_ms=latency,
+        )

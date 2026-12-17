@@ -1,0 +1,504 @@
+"""Blocks, utterances, scenes and chapters of a book.
+
+Segmentation must be deterministic: the same prepared EPUB always yields the same segments in the
+same order, because export re-segments the source and matches segments by (document, index, hash).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import re
+from dataclasses import dataclass, field
+
+from lxml import etree
+
+from yomiflow.epub.book import XHTML, EpubBook, ManifestItem, text_of
+from yomiflow.epub.css import Style, StyleResolver, document_stylesheets
+from yomiflow.segment.placeholder import EPUB_TYPE, Skeleton, build_skeleton, local_name
+
+logger = logging.getLogger(__name__)
+
+LEAF_BLOCKS = frozenset(
+    {"p", "h1", "h2", "h3", "h4", "h5", "h6", "li", "td", "th", "dt", "dd", "figcaption", "caption"}
+)
+CONTAINER_BLOCKS = frozenset(
+    {"div", "blockquote", "aside", "section", "article", "header", "footer"}
+)
+BLOCK_LEVEL = (
+    LEAF_BLOCKS
+    | CONTAINER_BLOCKS
+    | frozenset({"ul", "ol", "dl", "table", "tr", "tbody", "thead", "tfoot", "figure", "hr", "pre"})
+    | frozenset({"nav", "main", "body", "hgroup", "address", "details", "summary"})
+)
+_SKIP = frozenset({"script", "style", "svg", "math", "pre", "code", "nav"})
+_HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
+# Dinkus/ornament glyphs used as scene breaks (full-width variants are intended).
+_BREAK_TEXT = re.compile(r"^[\s*＊◇◆○●☆★◊♦•·~～\-–—#=_+⁂❖❦❧♢♤♧♡]+$")  # noqa: RUF001
+_BREAK_CLASS = re.compile(r"(break|scene|separator|divider|ornament|dinkus|asterism)", re.I)
+# British-style ‘…’ speech: a ’ followed by a letter is an apostrophe (don’t), not the close.
+# Public: QA counts a translation's speech with the same pattern, or the two counts disagree.
+SPEECH_QUOTES = re.compile(r"“[^”]*”?|\"[^\"]*\"?|「[^」]*」?|『[^』]*』?|‘(?:[^’]|’(?=\w))*’?")
+
+# Version of span cleanup + balance_tags + segmentation. Export matches stored segments by
+# (document, index, hash), so any change to their output must bump this; the fingerprint test in
+# tests/test_segment.py fails until it is bumped.
+# 2: @media/@import CSS; 3: loose text beside blocks; 4: footnote <aside> text,
+# loose text in <li>/<td>/<dd>, ‘single-quoted’ speech; 5: malformed XHTML keeps a bare "&" and
+# a block start closes an open <p> (test report 2026-12-15); 6: an HTML comment or processing
+# instruction makes no (empty) segment (release audit 2026-12-15); 7: a paragraph past
+# SEGMENT_MAX_CHARS is cut into sentence runs.
+PIPELINE_VERSION = 8
+
+# A paragraph longer than this is cut into sentence runs (spans inside the same <p>): one line
+# past the output limit could not be halved and failed on every run (release audit 2026-12-15).
+SEGMENT_MAX_CHARS = 2_000
+_SENTENCE_END = re.compile(r"(?<=[.!?…])[\"”’»)\]]*\s+")
+
+# Rough English token estimate; `estimate.py` uses ratios measured on real runs instead.
+CHARS_PER_TOKEN = 4.0
+SESSION_TOKEN_CAP = 11_000
+# A merged chapter stops growing here (~120k chars, the Phase 1 map window): a sparse TOC
+# must not fold a whole volume into one chapter, which would truncate prescan input.
+MERGE_TOKEN_CAP = 30_000
+
+
+def estimate_tokens(text: str) -> int:
+    return max(1, round(len(text) / CHARS_PER_TOKEN))
+
+
+def source_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:32]
+
+
+@dataclass(frozen=True, slots=True)
+class Utterance:
+    index: int  # 1-based within the segment: id "p12#2"
+    text: str
+    kind: str  # "speech" | "thought"
+
+
+@dataclass(slots=True)
+class Segment:
+    doc_path: str
+    index: int  # position inside its document
+    kind: str  # "heading" | "text"
+    skeleton: Skeleton
+    element: etree._Element
+    utterances: list[Utterance] = field(default_factory=list)
+
+    @property
+    def text(self) -> str:
+        return self.skeleton.text
+
+    @property
+    def hash(self) -> str:
+        return source_hash(self.skeleton.text)
+
+
+@dataclass(slots=True)
+class Scene:
+    segments: list[Segment] = field(default_factory=list)
+
+    @property
+    def tokens(self) -> int:
+        return sum(estimate_tokens(s.skeleton.plain) for s in self.segments)
+
+
+@dataclass(slots=True)
+class Chapter:
+    doc_path: str
+    title: str
+    scenes: list[Scene] = field(default_factory=list)
+
+    @property
+    def segments(self) -> list[Segment]:
+        return [s for sc in self.scenes for s in sc.segments]
+
+    @property
+    def tokens(self) -> int:
+        return sum(sc.tokens for sc in self.scenes)
+
+
+def split_utterances(plain: str, *, monologue: bool = False) -> list[Utterance]:
+    """Quoted speech inside a block, numbered from 1; a whole-italic block is one thought."""
+    found = [
+        m.group(0) for m in SPEECH_QUOTES.finditer(plain) if any(c.isalpha() for c in m.group(0))
+    ]
+    if found:
+        return [Utterance(i, q, "speech") for i, q in enumerate(found, start=1)]
+    if monologue:
+        return [Utterance(1, plain, "thought")]
+    return []
+
+
+def _is_break(el: etree._Element) -> bool:
+    name = local_name(el)
+    if name == "hr":
+        return True
+    if name not in LEAF_BLOCKS | CONTAINER_BLOCKS:
+        return False
+    text = text_of(el).strip()
+    if any(c.isalpha() or c.isdigit() for c in text):
+        return False
+    if text and _BREAK_TEXT.match(text):
+        return True
+    cls = (el.get("class") or "") + " " + (el.get(EPUB_TYPE) or "")
+    has_img = any(local_name(d) in {"img", "image"} for d in el.iter())
+    return bool(_BREAK_CLASS.search(cls)) and (not text or has_img)
+
+
+def _has_block_child(el: etree._Element) -> bool:
+    return any(local_name(d) in BLOCK_LEVEL for d in el.iterdescendants() if isinstance(d.tag, str))
+
+
+def _has_words(el: etree._Element) -> bool:
+    for node in el.iter():
+        if local_name(node) in {"rt", "rp"}:
+            continue
+        # A comment's or processing instruction's own text is never shown (`<!-- page 12 -->`);
+        # the prose after it (its tail) is.
+        if isinstance(node.tag, str) and node.text and any(c.isalpha() for c in node.text):
+            return True
+        if node is not el and node.tail and any(c.isalpha() for c in node.tail):
+            return True
+    return False
+
+
+def _whole_italic(
+    el: etree._Element, styles: dict[etree._Element, tuple[Style, dict[str, str]]]
+) -> bool:
+    """True when every letter of the block is rendered in italic (inner monologue)."""
+    block_italic = styles[el][0].italic if el in styles else False
+    if block_italic:
+        return False  # an all-italic block style (letters, epigraphs) is not a monologue marker
+
+    def letters(node: etree._Element, italic: bool) -> tuple[int, int]:
+        it = styles[node][0].italic if node in styles else italic
+        total = sum(c.isalpha() for c in (node.text or ""))
+        slanted = total if it else 0
+        for child in node:
+            t, s = letters(child, it)
+            total += t
+            slanted += s
+            tail = sum(c.isalpha() for c in (child.tail or ""))
+            total += tail
+            slanted += tail if it else 0
+        return total, slanted
+
+    total, slanted = letters(el, False)
+    return total > 0 and slanted == total
+
+
+def _is_block(node: etree._Element) -> bool:
+    return isinstance(node.tag, str) and local_name(node) in BLOCK_LEVEL | _SKIP
+
+
+def _wrap_loose_runs(el: etree._Element) -> list[etree._Element]:
+    """Wrap each run of loose text (+ its inline elements) between block children in a <span>.
+
+    Text sitting directly in a container next to block children has no block of its own, so
+    it was never translated. An unattributed span changes nothing visible and gives the
+    run an element to segment and to apply the translation to. Deterministic: export repeats
+    it on the same DOM.
+    """
+    wrappers: list[etree._Element] = []
+
+    def wrap(text: str | None, nodes: list[etree._Element], index: int) -> str | None:
+        letters = any(c.isalpha() for c in text or "") or any(
+            _has_words(n) or any(c.isalpha() for c in n.tail or "") for n in nodes
+        )
+        if not letters:
+            return text
+        span = etree.Element(f"{XHTML}span")
+        span.text = text
+        for n in nodes:
+            span.append(n)  # moves the node with its tail
+        el.insert(index, span)
+        wrappers.append(span)
+        return None
+
+    children = list(el)
+    run: list[etree._Element] = []
+    i = 0
+    while i < len(children) and not _is_block(children[i]):
+        run.append(children[i])
+        i += 1
+    el.text = wrap(el.text, run, 0)
+    while i < len(children):
+        block = children[i]
+        i += 1
+        run = []
+        while i < len(children) and not _is_block(children[i]):
+            run.append(children[i])
+            i += 1
+        tail, block.tail = block.tail, None
+        block.tail = wrap(tail, run, list(el).index(block) + 1)
+    return wrappers
+
+
+def _split_long(el: etree._Element) -> list[etree._Element]:
+    """Wrap sentence runs of a too-long block in unattributed spans (nothing visible changes).
+
+    Runs break only between sentences in the block's own text (never inside an inline child),
+    each kept under SEGMENT_MAX_CHARS where the sentences allow; the space between two runs
+    stays outside both spans, so translated runs do not run together. Deterministic: export
+    repeats it on the same DOM. [] = nothing to split.
+    """
+    items: list[str | etree._Element] = []
+
+    def text(t: str | None) -> None:
+        if not t:
+            return
+        end = 0
+        for m in _SENTENCE_END.finditer(t):
+            items.append(t[end : m.end()])
+            end = m.end()
+        if end < len(t):
+            items.append(t[end:])
+
+    text(el.text)
+    el.text = None  # held in items now; _refill puts it back exactly once
+    for child in el:
+        tail, child.tail = child.tail, None
+        items.append(child)
+        text(tail)
+    runs: list[list[str | etree._Element]] = [[]]
+    size = 0
+    for it in items:
+        n = len(it) if isinstance(it, str) else len(text_of(it))
+        starts_sentence = isinstance(it, str) and (
+            not runs[-1] or (isinstance(runs[-1][-1], str) and runs[-1][-1][-1:].isspace())
+        )
+        if runs[-1] and size + n > SEGMENT_MAX_CHARS and starts_sentence:
+            runs.append([])
+            size = 0
+        runs[-1].append(it)
+        size += n
+    if len(runs) < 2:
+        _refill(el, items)  # the tails taken out above go back
+        return []
+    el.text = None
+    for child in list(el):
+        el.remove(child)
+    spans = []
+    for run in runs:
+        span = etree.SubElement(el, f"{XHTML}span")
+        _refill(span, run)
+        last = span[-1] if len(span) else None
+        body = (last.tail if last is not None else span.text) or ""
+        gap = body[len(body.rstrip()) :]
+        if gap:
+            if last is not None:
+                last.tail = body.rstrip() or None
+            else:
+                span.text = body.rstrip()
+            span.tail = gap
+        spans.append(span)
+    return spans
+
+
+def _refill(el: etree._Element, items: list[str | etree._Element]) -> None:
+    """Put text and elements back into ``el`` in order (text goes to .text or a .tail)."""
+    last: etree._Element | None = None
+    for it in items:
+        if isinstance(it, str):
+            if last is None:
+                el.text = (el.text or "") + it
+            else:
+                last.tail = (last.tail or "") + it
+        else:
+            el.append(it)
+            last = it
+
+
+def segment_document(book: EpubBook, item: ManifestItem) -> list[list[Segment]]:
+    """Segments of one spine document grouped into scenes (break markers start a new scene)."""
+    tree = book.document(item.path)
+    body = tree.getroot().find(f"{XHTML}body")
+    if body is None:
+        return []
+    styles = StyleResolver(document_stylesheets(book, item.path, tree)).compute(tree)
+    scenes: list[list[Segment]] = [[]]
+    count = 0
+
+    loose: set[etree._Element] = set()
+
+    def add(child: etree._Element, kind: str) -> None:
+        nonlocal count
+        sk = build_skeleton(child)
+        seg = Segment(item.path, count, kind, sk, child)
+        seg.utterances = split_utterances(
+            sk.plain, monologue=kind == "text" and _whole_italic(child, styles)
+        )
+        scenes[-1].append(seg)
+        count += 1
+
+    def visit(el: etree._Element) -> None:
+        nonlocal count
+        for child in list(el):
+            if not isinstance(child.tag, str):
+                continue
+            name = local_name(child)
+            if name in _SKIP:
+                continue
+            if _is_break(child):
+                if scenes[-1]:
+                    scenes.append([])
+                continue
+            # A footnote <aside> is an ordinary container: a block-less one is one segment (its
+            # text used to be skipped and shipped in English), one with blocks is walked below.
+            if name in LEAF_BLOCKS | CONTAINER_BLOCKS and not _has_block_child(child):
+                if (
+                    name not in _HEADINGS
+                    and len(text_of(child)) > SEGMENT_MAX_CHARS
+                    and (runs := _split_long(child))
+                ):
+                    monologue = _whole_italic(child, styles)
+                    for span in runs:
+                        sk = build_skeleton(span)
+                        seg = Segment(item.path, count, "text", sk, span)
+                        seg.utterances = split_utterances(sk.plain, monologue=monologue)
+                        scenes[-1].append(seg)
+                        count += 1
+                    continue
+                if _has_words(child):
+                    sk = build_skeleton(child)
+                    kind = "heading" if name in _HEADINGS else "text"
+                    seg = Segment(item.path, count, kind, sk, child)
+                    seg.utterances = split_utterances(
+                        sk.plain, monologue=kind == "text" and _whole_italic(child, styles)
+                    )
+                    scenes[-1].append(seg)
+                    count += 1
+                continue
+            if child in loose:
+                add(child, "text")
+                continue
+            # <li>/<td>/<dd> holding a block can carry loose text too (`<li>text<p>…</p></li>`).
+            if name in CONTAINER_BLOCKS | LEAF_BLOCKS:
+                loose.update(_wrap_loose_runs(child))
+            visit(child)
+
+    loose.update(_wrap_loose_runs(body))
+    visit(body)
+    return [s for s in scenes if s]
+
+
+def _letters(el: etree._Element, *, tail: bool = False) -> int:
+    """Letters ``el`` shows as prose: skipped subtrees, ruby glosses and note refs excluded."""
+    n = 0
+    skipped = local_name(el) in _SKIP | {"rt", "rp"} or "noteref" in (el.get(EPUB_TYPE) or "")
+    if isinstance(el.tag, str) and not skipped:
+        n += sum(c.isalpha() for c in el.text or "")
+        for child in el:
+            n += _letters(child, tail=True)
+    if tail:
+        n += sum(c.isalpha() for c in el.tail or "")
+    return n
+
+
+@dataclass(frozen=True, slots=True)
+class CoverageGap:
+    doc_path: str
+    total: int  # letters in the document body
+    missing: int  # letters outside every segment
+
+
+def coverage_gaps(
+    book: EpubBook, chapters: list[Chapter], *, tolerance: float = 0.01
+) -> list[CoverageGap]:
+    """Spine documents whose segments miss more than ``tolerance`` of the body's letters.
+
+    Both sides use the same letter count on the same (cached) DOM, so footnote refs and ruby
+    glosses cancel out; what remains is prose no segment will ever translate.
+    """
+    covered: dict[str, int] = {}
+    for ch in chapters:
+        for seg in ch.segments:
+            covered[seg.doc_path] = covered.get(seg.doc_path, 0) + _letters(seg.element)
+    nav_paths = {i.path for i in book.manifest.values() if "nav" in i.properties}
+    gaps: list[CoverageGap] = []
+    for item in book.spine_documents():
+        if item.path in nav_paths:
+            continue
+        body = book.document(item.path).getroot().find(f"{XHTML}body")
+        total = _letters(body) if body is not None else 0
+        missing = total - covered.get(item.path, 0)
+        if missing > total * tolerance:
+            gaps.append(CoverageGap(item.path, total, missing))
+    return gaps
+
+
+def _chapter_title(book_toc: dict[str, str], path: str, segments: list[Segment]) -> str:
+    if path in book_toc:
+        return book_toc[path]
+    for seg in segments:
+        if seg.kind == "heading":
+            return seg.skeleton.plain
+    return path.rsplit("/", 1)[-1]
+
+
+def segment_book(book: EpubBook, *, cap: int = SESSION_TOKEN_CAP) -> list[Chapter]:
+    """Spine documents with prose become chapters; oversized scenes are cut.
+
+    A document outside the TOC with no heading of its own continues the previous chapter:
+    publishers split long chapters into several files, and translating them as separate
+    chapters would cut the model's context mid-chapter. Segments keep their own ``doc_path``,
+    so export still finds them by (document, position).
+    """
+    toc: dict[str, str] = {}
+    for entry in book.toc():
+        toc.setdefault(entry.path, entry.label)
+    nav_paths = {i.path for i in book.manifest.values() if "nav" in i.properties}
+    chapters: list[Chapter] = []
+    for item in book.spine_documents():
+        if item.path in nav_paths:
+            continue
+        scenes = segment_document(book, item)
+        if not scenes:
+            continue
+        segments = [s for sc in scenes for s in sc]
+        cut = [piece for sc in scenes for piece in cut_scene(Scene(sc), cap)]
+        continuation = (
+            chapters
+            and item.path not in toc
+            and not any(s.kind == "heading" for s in segments)
+            and chapters[-1].doc_path in toc
+            and chapters[-1].tokens + sum(sc.tokens for sc in cut) <= MERGE_TOKEN_CAP
+        )
+        if continuation:
+            chapters[-1].scenes.extend(cut)
+            continue
+        chapters.append(Chapter(item.path, _chapter_title(toc, item.path, segments), cut))
+    return chapters
+
+
+def cut_scene(scene: Scene, cap: int = SESSION_TOKEN_CAP) -> list[Scene]:
+    """Cut a scene above ``cap`` source tokens between segments."""
+    if scene.tokens <= cap:
+        return [scene]
+    pieces: list[Scene] = []
+    cur, size = Scene(), 0
+    for seg in scene.segments:
+        t = estimate_tokens(seg.skeleton.plain)
+        if cur.segments and size + t > cap:
+            pieces.append(cur)
+            cur, size = Scene(), 0
+        cur.segments.append(seg)
+        size += t
+    pieces.append(cur)
+    return pieces
+
+
+def split_parts(scenes: list[Scene], cap: int = SESSION_TOKEN_CAP) -> list[list[Scene]]:
+    """Group consecutive scenes into sessions ("Phần 1/2") of at most ``cap`` source tokens."""
+    parts: list[list[Scene]] = [[]]
+    used = 0
+    for scene in scenes:
+        if parts[-1] and used + scene.tokens > cap:
+            parts.append([])
+            used = 0
+        parts[-1].append(scene)
+        used += scene.tokens
+    return [p for p in parts if p]

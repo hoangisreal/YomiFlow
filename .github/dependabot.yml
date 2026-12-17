@@ -1,0 +1,11 @@
+# Keeps the SHA-pinned GitHub Actions current (a PR per month at most, grouped). Python, npm and
+# Cargo dependencies are updated by hand: a new or bumped runtime dependency is discussed first.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]

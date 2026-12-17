@@ -1,0 +1,59 @@
+// Routes (TanStack Router, code-based; hash history because Tauri serves files, not a server).
+import {
+  createHashHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  lazyRouteComponent,
+} from '@tanstack/react-router'
+import { PageError } from './components/PageError'
+import { Shell } from './components/Shell'
+import { Library } from './pages/Library'
+import { Volume } from './pages/Volume'
+
+// The shelf and a volume's page open first and ship in the main chunk; the other pages load
+// on first visit (from disk in the app, so without a visible wait) to keep that chunk small.
+const Settings = lazyRouteComponent(() => import('./pages/Settings'), 'Settings')
+const Bible = lazyRouteComponent(() => import('./pages/Bible'), 'Bible')
+const Editor = lazyRouteComponent(() => import('./pages/Editor'), 'Editor')
+const Inbox = lazyRouteComponent(() => import('./pages/Inbox'), 'Inbox')
+const Tools = lazyRouteComponent(() => import('./pages/Tools'), 'Tools')
+
+const root = createRootRoute({ component: Shell })
+
+interface EditorSearch {
+  chapter?: number
+  segment?: number
+}
+
+const numberSearch = (s: Record<string, unknown>): EditorSearch => {
+  const out: EditorSearch = {}
+  if (s.chapter !== undefined && Number.isFinite(Number(s.chapter))) out.chapter = Number(s.chapter)
+  if (s.segment !== undefined && Number.isFinite(Number(s.segment))) out.segment = Number(s.segment)
+  return out
+}
+
+const routes = [
+  createRoute({ getParentRoute: () => root, path: '/', component: Library }),
+  createRoute({ getParentRoute: () => root, path: '/settings', component: Settings }),
+  createRoute({ getParentRoute: () => root, path: '/v/$vid', component: Volume }),
+  createRoute({ getParentRoute: () => root, path: '/v/$vid/bible', component: Bible }),
+  createRoute({ getParentRoute: () => root, path: '/v/$vid/editor', component: Editor, validateSearch: numberSearch }),
+  createRoute({ getParentRoute: () => root, path: '/v/$vid/inbox', component: Inbox }),
+  createRoute({ getParentRoute: () => root, path: '/v/$vid/tools', component: Tools }),
+]
+
+export const router = createRouter({
+  routeTree: root.addChildren(routes),
+  history: createHashHistory(),
+  // Navigation runs inside document.startViewTransition where the WebView has it
+  // (the router checks); older WebKitGTK just navigates and the page's own fade plays.
+  defaultViewTransition: true,
+  defaultErrorComponent: PageError,
+})
+
+declare module '@tanstack/react-router' {
+  interface Register {
+    router: typeof router
+  }
+}

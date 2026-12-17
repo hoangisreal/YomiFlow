@@ -1,0 +1,70 @@
+"""The release workflow and bundle config ship what INSTALL.md promises."""
+
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = (ROOT / ".github/workflows/desktop.yml").read_text(encoding="utf-8")
+
+
+def _job(name: str) -> str:
+    """The text of one top-level job of the desktop workflow."""
+    m = re.search(rf"^  {name}:\n(.*?)(?=^  \w[\w-]*:\n|\Z)", WORKFLOW, re.M | re.S)
+    assert m is not None, name
+    return m.group(1)
+
+
+def test_release_manifest_runs_on_the_python_it_is_written_for() -> None:
+    # The script uses Python 3.14 syntax (PEP 758 `except A, B:`), and ubuntu-latest's
+    # python3 is older: the release job died on a SyntaxError.
+    calls = [ln for ln in _job("release").splitlines() if "release_manifest.py" in ln]
+    assert calls and all("--python 3.14" in ln and "python3 " not in ln for ln in calls)
+    assert "astral-sh/setup-uv@" in _job("release")
+
+
+def test_release_checks_every_signature_before_the_draft() -> None:
+    # The manifest step verifies each .sig against the updater key the app carries and fails
+    # the job on a mismatch, so it must run with that key and before the draft is created.
+    release = _job("release")
+    step = release.split("- name: Checksums and updater manifest", 1)[1].split("- name:", 1)[0]
+    assert "UPDATER_PUBKEY: ${{ vars.UPDATER_PUBKEY }}" in step
+    assert "--with cryptography==" in step
+    assert release.index("Checksums and updater manifest") < release.index("Create draft release")
+
+
+def test_versions_and_the_tag_are_checked_before_building() -> None:
+    check = WORKFLOW.index("set_version.py --check")
+    assert check < WORKFLOW.index("Freeze sidecar") and '--tag "$TAG"' in WORKFLOW
+
+
+def test_rust_is_pinned_and_the_lockfile_is_used() -> None:
+    toolchain = (ROOT / "desktop/src-tauri/rust-toolchain.toml").read_text(encoding="utf-8")
+    pinned = re.search(r'channel = "([\d.]+)"', toolchain)
+    assert pinned is not None and f"toolchain: {pinned.group(1)}" in WORKFLOW
+    assert "tauri build" in WORKFLOW and "-- --locked" in WORKFLOW
+
+
+def test_the_frozen_sidecar_is_built_without_dev_tools() -> None:
+    # Release audit: the build env held the dev group (pytest, mypy, ruff…), which PyInstaller
+    # hooks and the third-party licence list could pick up. `uv run` re-syncs the default
+    # groups unless told not to, so both the sync and the freeze say --no-dev.
+    build = _job("build")
+    lines = [ln.strip() for ln in build.splitlines()]
+    sync = next(ln for ln in lines if "uv sync" in ln)
+    freeze = next(ln for ln in lines if "desktop/sidecar/build.py" in ln)
+    assert "--no-dev" in sync and "--group build" in sync
+    assert "--no-dev" in freeze and "--group build" in freeze
+
+
+def test_windows_portable_zip_carries_the_licenses() -> None:
+    # The installers ship licenses/ (tauri.conf.json resources); the portable zip did not.
+    windows = WORKFLOW.split("Windows)", 2)[2].split(";;", 1)[0]
+    assert 'cp -r "$rel/licenses" "$stage/licenses"' in windows
+
+
+def test_macos_app_is_at_least_ad_hoc_signed() -> None:
+    # With no identity the .app was not signed at all; Apple Silicon then calls the
+    # download "damaged" instead of offering Open Anyway (docs/INSTALL.md).
+    conf = json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text(encoding="utf-8"))
+    assert conf["bundle"]["macOS"]["signingIdentity"] == "-"

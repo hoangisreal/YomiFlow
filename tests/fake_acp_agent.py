@@ -1,0 +1,185 @@
+"""A scripted ACP agent for offline tests of llm/acp.py, spoken to over real stdio.
+
+``python fake_acp_agent.py <behaviour>``; it advertises agy's config options (model,
+thought_level) and acts out one behaviour per prompt. No network, no model.
+"""
+
+import asyncio
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import acp
+from acp.schema import (
+    AgentMessageChunk,
+    InitializeResponse,
+    NewSessionResponse,
+    PermissionOption,
+    PromptResponse,
+    SessionConfigOptionSelect,
+    SessionConfigSelectOption,
+    SetSessionConfigOptionResponse,
+    TextContentBlock,
+    ToolCallLocation,
+    ToolCallStart,
+    ToolCallUpdate,
+    Usage,
+)
+
+MODELS = ["gemini-4-neon", "gemini-4-carbon"]
+LEVELS = ["low", "medium", "high", "xhigh"]
+
+
+def _select(opt_id: str, values: list[str], current: str) -> SessionConfigOptionSelect:
+    return SessionConfigOptionSelect(
+        id=opt_id,
+        name=opt_id,
+        category=opt_id,
+        type="select",
+        current_value=current,
+        options=[SessionConfigSelectOption(value=v, name=v) for v in values],
+    )
+
+
+class FakeAgent:
+    def __init__(self, behaviour: str, marks: Path | None) -> None:
+        self.behaviour = behaviour
+        self.marks = marks  # where to leave evidence for the test (its tmp_path)
+        self.values = {"model": MODELS[0], "thought_level": "high"}
+        self.cwd = ""
+        self.cancelled = asyncio.Event()
+        self.conn: Any = None
+
+    def on_connect(self, conn: Any) -> None:
+        self.conn = conn
+
+    def _options(self) -> list[Any]:
+        return [
+            _select("model", MODELS, self.values["model"]),
+            _select("thought_level", LEVELS, self.values["thought_level"]),
+        ]
+
+    async def initialize(self, protocol_version: int, **kwargs: Any) -> InitializeResponse:
+        return InitializeResponse(protocol_version=protocol_version)
+
+    async def new_session(self, cwd: str, **kwargs: Any) -> NewSessionResponse:
+        self.cwd = cwd
+        return NewSessionResponse(session_id="s1", config_options=self._options())
+
+    async def set_config_option(
+        self, config_id: str, session_id: str, value: Any, **kwargs: Any
+    ) -> SetSessionConfigOptionResponse:
+        self.values[config_id] = str(value)
+        return SetSessionConfigOptionResponse(config_options=self._options())
+
+    async def cancel(self, session_id: str, **kwargs: Any) -> None:
+        self.cancelled.set()
+
+    async def _say(self, text: str, message_id: str | None = None) -> None:
+        await self.conn.session_update(
+            session_id="s1",
+            update=AgentMessageChunk(
+                session_update="agent_message_chunk",
+                content=TextContentBlock(type="text", text=text),
+                message_id=message_id,
+            ),
+        )
+
+    async def _tool(self, kind: str, path: str | None, raw: dict[str, Any] | None = None) -> None:
+        await self.conn.session_update(
+            session_id="s1",
+            update=ToolCallStart(
+                session_update="tool_call",
+                tool_call_id="call_1",
+                title=f"{kind} {path}",
+                kind=kind,  # type: ignore[arg-type]
+                status="in_progress",
+                locations=[ToolCallLocation(path=path)] if path else None,
+                raw_input=raw,
+            ),
+        )
+
+    async def _until_cancelled(self) -> PromptResponse:
+        await asyncio.wait_for(self.cancelled.wait(), 10)
+        return PromptResponse(stop_reason="cancelled")
+
+    async def prompt(self, prompt: list[Any], session_id: str, **kwargs: Any) -> PromptResponse:
+        text = "".join(getattr(block, "text", "") for block in prompt)
+        b = self.behaviour
+        usage = Usage(
+            total_tokens=175,
+            input_tokens=100,
+            cached_read_tokens=50,
+            output_tokens=20,
+            thought_tokens=5,
+        )
+        if b == "echo":
+            secret_vars = sorted(k for k in os.environ if k.endswith("_API_KEY"))
+            info = {"prompt": text, "cwd": self.cwd, "env": secret_vars, **self.values}
+            await self._say(json.dumps(info, ensure_ascii=False))
+        elif b == "ok":
+            await self._say("Để tôi dịch cảnh này.", "m1")
+            await self._tool("think", None)
+            await self._say("[1] Xin ", "m2")
+            await self._say("chào", "m2")
+        elif b == "inside":
+            await self._tool("edit", str(Path(self.cwd) / "notes.md"))
+            await self._say("[1] Xin chào")
+        elif b in {"escape", "escape-raw", "execute"}:
+            if b == "escape":
+                await self._tool("edit", "/tmp/yf-outside.txt")
+            elif b == "escape-raw":
+                await self._tool("edit", None, {"TargetFile": "../outside.txt"})
+            else:
+                await self._tool("execute", None, {"command": "echo hi > ~/x"})
+            return await self._until_cancelled()
+        elif b == "permission":
+            resp = await self.conn.request_permission(
+                session_id="s1",
+                tool_call=ToolCallUpdate(
+                    tool_call_id="call_2",
+                    kind="edit",
+                    locations=[ToolCallLocation(path="/etc/yf-outside")],
+                ),
+                options=[PermissionOption(option_id="ok", name="Allow", kind="allow_once")],
+            )
+            if resp.outcome.outcome == "selected" and self.marks:
+                (self.marks / "was-allowed").write_text("x")
+            return await self._until_cancelled()
+        elif b == "child":
+            # A command the agent started: it must die with the agent after a violation.
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            if self.marks:
+                (self.marks / "child.pid").write_text(str(child.pid))
+            await self._tool("edit", "/tmp/yf-outside.txt")
+            return await self._until_cancelled()
+        elif b in {"crash", "crash-quota", "crash-orphan"}:
+            if b == "crash-quota":
+                # Real agents log a lot before the line that matters.
+                for i in range(40):
+                    print(f"[info] step {i}: loading workspace index ...", file=sys.stderr)
+                print("Error: You have exhausted your quota. Resets in 3h.", file=sys.stderr)
+            if b == "crash-orphan":
+                # A child that inherited our stdout keeps the pipe open after we die.
+                subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            sys.stderr.flush()
+            os._exit(3)
+        elif b == "quota":
+            raise acp.RequestError(429, "You have exhausted your quota; resets in 3h")
+        elif b == "refusal":
+            return PromptResponse(stop_reason="refusal")
+        elif b == "hang":
+            await asyncio.sleep(60)
+        return PromptResponse(stop_reason="end_turn", usage=usage)
+
+
+async def main() -> None:
+    marks = Path(sys.argv[2]) if len(sys.argv) > 2 else None
+    await acp.run_agent(FakeAgent(sys.argv[1], marks))  # type: ignore[arg-type]
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

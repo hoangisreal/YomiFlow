@@ -427,10 +427,12 @@ fn report_failure(err: &str) {
 fn start_sidecar(app: AppHandle) {
     let state = app.state::<Sidecar>();
     let token = new_token();
-    let launched = sidecar_command(&app).and_then(|mut cmd| {
+    let launched = sidecar_command(&app).and_then(|cmd| {
         // Dev only: `tauri dev` loads the page from devUrl (Vite), not tauri://localhost, so
         // the sidecar's CORS must allow that origin or every fetch fails ("Load failed" on
         // WebKitGTK).
+        #[cfg(debug_assertions)]
+        let mut cmd = cmd;
         #[cfg(debug_assertions)]
         if let Some(url) = app.config().build.dev_url.as_ref() {
             cmd.env("YOMIFLOW_DEV_ORIGIN", url.origin().ascii_serialization());

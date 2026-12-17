@@ -180,15 +180,16 @@ def test_a_moved_data_folder_keeps_covers_and_export(tmp_path: Path) -> None:
     # Volumes store the absolute path of the library's EPUB copy: after the data folder moved
     # (new disk, synced folder, renamed user) every cover vanished and every export failed.
     old_client, vid = _client(tmp_path, [Resource("Images/cover.jpg", "image/jpeg", JPG, "cover")])
-    old_client.close()
+    with old_client:
+        pass  # run lifespan shutdown so jobs.lock is closed before Windows renames the dir
     (tmp_path / "data").rename(tmp_path / "moved")
     settings = Settings(data_dir=tmp_path / "moved").all_on("echo")
-    client = TestClient(base_url="http://localhost", app=create_app(settings))
-    assert client.get(f"/api/v1/volumes/{vid}/cover").content == JPG
-    row = next(v for v in client.get("/api/v1/volumes").json() if v["id"] == vid)
-    assert row["has_cover"] is True
-    report = services.export(settings, vid, tmp_path / "out.epub")
-    assert Path(report.output).is_file()
+    with TestClient(base_url="http://localhost", app=create_app(settings)) as client:
+        assert client.get(f"/api/v1/volumes/{vid}/cover").content == JPG
+        row = next(v for v in client.get("/api/v1/volumes").json() if v["id"] == vid)
+        assert row["has_cover"] is True
+        report = services.export(settings, vid, tmp_path / "out.epub")
+        assert Path(report.output).is_file()
 
 
 def test_volume_list_carries_shelf_counts(tmp_path: Path) -> None:

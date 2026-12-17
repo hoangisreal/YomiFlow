@@ -1,6 +1,7 @@
 """The licence file installers ship for everything they bundle (third_party_licenses.py)."""
 
 import importlib.util
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -55,6 +56,26 @@ def test_runtime_names_come_from_uv_export_without_markers() -> None:
     lic = _module()
     export = "# header\nfastapi==0.1.0\njeepney==0.9.0 ; sys_platform == 'linux'\n    # via x\n"
     assert lic.names_from_export(export) == ["fastapi", "jeepney"]
+
+
+def test_pnpm_listing_resolves_pnpm_executable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lic = _module()
+    seen: list[list[str]] = []
+
+    def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.append(cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout='{"MIT": []}', stderr="")
+
+    monkeypatch.setattr(lic.subprocess, "run", fake_run)
+    monkeypatch.setattr(lic.shutil, "which", lambda name: r"C:\pnpm\pnpm.cmd")
+    assert lic.pnpm_listing(tmp_path) == {"MIT": []}
+    assert seen[-1][0] == r"C:\pnpm\pnpm.cmd"
+
+    monkeypatch.setattr(lic.shutil, "which", lambda name: None)
+    assert lic.pnpm_listing(tmp_path) == {"MIT": []}
+    assert seen[-1][0] == "pnpm"
 
 
 def test_js_components_read_each_package_folder(tmp_path: Path) -> None:

@@ -62,20 +62,22 @@ def test_pnpm_listing_resolves_pnpm_executable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     lic = _module()
-    seen: list[list[str]] = []
+    seen: list[tuple[list[str], str | None]] = []
 
-    def fake_run(cmd: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
-        seen.append(cmd)
+    def fake_run(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        seen.append((cmd, kwargs.get("encoding")))
         return subprocess.CompletedProcess(cmd, 0, stdout='{"MIT": []}', stderr="")
 
     monkeypatch.setattr(lic.subprocess, "run", fake_run)
     monkeypatch.setattr(lic.shutil, "which", lambda name: r"C:\pnpm\pnpm.cmd")
     assert lic.pnpm_listing(tmp_path) == {"MIT": []}
-    assert seen[-1][0] == r"C:\pnpm\pnpm.cmd"
+    assert seen[-1][0][0] == r"C:\pnpm\pnpm.cmd"
+    assert seen[-1][1] == "utf-8"
 
     monkeypatch.setattr(lic.shutil, "which", lambda name: None)
     assert lic.pnpm_listing(tmp_path) == {"MIT": []}
-    assert seen[-1][0] == "pnpm"
+    assert seen[-1][0][0] == "pnpm"
+    assert seen[-1][1] == "utf-8"
 
 
 def test_js_components_read_each_package_folder(tmp_path: Path) -> None:

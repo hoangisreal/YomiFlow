@@ -167,6 +167,7 @@ def runtime_python_names() -> list[str]:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     ).stdout
     return names_from_export(out)
 
@@ -353,6 +354,7 @@ def pnpm_listing(app_dir: Path) -> dict[str, Any]:
         check=True,
         capture_output=True,
         text=True,
+        encoding="utf-8",
     ).stdout
     listing: dict[str, Any] = json.loads(out)
     return listing
@@ -387,14 +389,16 @@ def rust_components(metadata: dict[str, Any]) -> list[Component]:
 def cargo_metadata(manifest: Path) -> dict[str, Any]:
     host = re.search(
         r"^host: (\S+)$",
-        subprocess.run(["rustc", "-vV"], check=True, capture_output=True, text=True).stdout,
+        subprocess.run(
+            ["rustc", "-vV"], check=True, capture_output=True, text=True, encoding="utf-8"
+        ).stdout,
         re.M,
     )
     cmd = ["cargo", "metadata", "--format-version", "1", "--locked", "--manifest-path"]
     cmd.append(str(manifest))
     if host:
         cmd += ["--filter-platform", host.group(1)]
-    out = subprocess.run(cmd, check=True, capture_output=True, text=True).stdout
+    out = subprocess.run(cmd, check=True, capture_output=True, text=True, encoding="utf-8").stdout
     metadata: dict[str, Any] = json.loads(out)
     return metadata
 

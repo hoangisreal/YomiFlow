@@ -94,7 +94,7 @@ def _alive(pid: int) -> bool:
         return True
     try:
         return not stat.read_text().split(") ", 1)[1].startswith("Z")
-    except FileNotFoundError:
+    except FileNotFoundError, ProcessLookupError:
         return False
 
 

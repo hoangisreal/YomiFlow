@@ -937,6 +937,11 @@ const vi = {
     model_list_invalid: '{{conn}} không trả về danh sách model; hãy kiểm tra base_url',
     db_too_new:
       'Thư viện này do một bản YomiFlow mới hơn ghi (schema v{{schema}}, bản này biết tới v{{known}}). Hãy cập nhật YomiFlow',
+    core_unreachable:
+      'Không kết nối được lõi YomiFlow: lõi đã dừng hoặc chưa khởi động xong. Đợi một lát rồi thử lại; nếu vẫn lỗi, mở lại app',
+    http_status: 'Lõi YomiFlow trả lỗi HTTP {{status}}',
+    term_needs_target: 'Thuật ngữ cần có bản dịch tiếng Việt',
+    import_conflict: 'Sách hoặc số tập này vừa được nhập ở nơi khác; tải lại thư viện rồi thử lại',
   },
 }
 
@@ -1913,6 +1918,12 @@ const en: Dict = {
     model_list_invalid: '{{conn}} did not return a model list; check the base_url',
     db_too_new:
       'This library was written by a newer YomiFlow (schema v{{schema}}; this version knows v{{known}}). Update YomiFlow',
+    core_unreachable:
+      'Cannot reach the YomiFlow core: it stopped or has not finished starting. Wait a moment and try again; if it keeps failing, reopen the app',
+    http_status: 'The YomiFlow core answered HTTP {{status}}',
+    term_needs_target: 'A term needs a Vietnamese translation',
+    import_conflict:
+      'This book or volume number was just imported elsewhere; reload the library and try again',
   },
 }
 

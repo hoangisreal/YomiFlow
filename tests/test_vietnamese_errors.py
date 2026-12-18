@@ -416,3 +416,33 @@ def test_keep_plain_english_detail_is_vietnamese(tmp_path: Path) -> None:
     with pytest.raises(ValueError) as err:
         services.keep_phrase(settings, 1, "the")
     assert "tiếng Anh thường" in str(err.value) and _code(err.value) == "keep_plain_english"
+
+
+# --------------------------------------------------------------------------- API import race
+def test_import_race_is_a_coded_vietnamese_conflict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import sqlite3
+
+    from epub_builder import Chapter, build_epub
+    from fastapi.testclient import TestClient
+
+    from yomiflow import services
+    from yomiflow.config import Settings
+    from yomiflow.web.app import create_app
+
+    def lost_race(*args: object, **kwargs: object) -> object:
+        raise sqlite3.IntegrityError("UNIQUE constraint failed: volumes.series_id, volumes.ordinal")
+
+    monkeypatch.setattr(services, "import_book", lost_race)
+    settings = Settings(data_dir=tmp_path / "d").all_on("echo")
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    book = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", "<p>A.</p>")])
+    r = client.post(
+        "/api/v1/volumes/import",
+        files={"file": ("b.epub", book.read_bytes(), "application/epub+zip")},
+        data={"series": "S", "volume": "1"},
+    )
+    body = r.json()
+    assert r.status_code == 409 and body["code"] == "import_conflict"
+    assert "UNIQUE" not in body["detail"] and "vừa được nhập" in body["detail"]

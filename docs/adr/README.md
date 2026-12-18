@@ -23,3 +23,4 @@ for a new area; never renumber.
 | [0013](0013-desktop-app.md) | Tauri 2 + React desktop app, one-button pipeline, "Paper & Ink" UI |
 | [0014](0014-notebook-tools.md) | Notebook tools: replacement rules, term sets, style presets, model probe |
 | [0015](0015-public-repository.md) | The public tree is built from an allow-list and scanned before release |
+| [0018](0018-japanese-source.md) | Japanese sources: per-volume source language, ja segmentation, prompts, QA, horizontal export |

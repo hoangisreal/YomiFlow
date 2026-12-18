@@ -249,3 +249,28 @@ def test_horizontal_css_rewrites_only_layout() -> None:
         "a{-webkit-writing-mode:horizontal-tb}b{writing-mode:horizontal-tb;line-break:normal}"
         "c{text-orientation:upright;my-writing-mode:vertical-rl}"
     )
+
+
+# ------------------------------------------------------------------------------- CLI
+def test_cli_detects_and_overrides_the_source_language(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from yomiflow import cli
+
+    epub = str(_ja_epub(tmp_path / "ja.epub"))
+    data = str(tmp_path / "d")
+    assert cli.main(["--data-dir", data, "inspect", epub]) == 0
+    assert "source language ja" in capsys.readouterr().out
+    assert cli.main(["--data-dir", data, "inspect", epub, "--source-lang", "en"]) == 0
+    assert "source language en" in capsys.readouterr().out
+    assert (
+        cli.main(["--data-dir", data, "import", epub, "--series", "J", "--source-lang", "en"]) == 0
+    )
+    assert "source language en" in capsys.readouterr().out
+    assert cli.main(["--data-dir", data, "reimport", "1", "--source-lang", "ja"]) == 0
+    assert "volume 2 replaces volume 1" in capsys.readouterr().out
+    conn = connect(tmp_path / "d" / "yomiflow.db")
+    assert repo.get_volume(conn, 2).source_lang == "ja"
+    conn.close()
+    with pytest.raises(SystemExit):
+        cli.main(["--data-dir", data, "import", epub, "--series", "J", "--source-lang", "fr"])

@@ -6,8 +6,8 @@ choice are in [`docs/adr/`](adr/README.md); commands and conventions are in `AGE
 ## 1. Product
 - **Reader:** someone who reads English light novels and wants a Vietnamese translation that reads like a
   published book, not like machine "convert" text.
-- **Input:** English EPUBs (retail or fan/Calibre builds); TXT, MOBI, AZW3, FB2 and DOCX are converted to EPUB
-  first (ADR-0002).
+- **Input:** English EPUBs (retail or fan/Calibre builds) or Japanese originals (vertical retail EPUBs with ruby;
+  ADR-0018); TXT, MOBI, AZW3, FB2 and DOCX are converted to EPUB first (ADR-0002).
 - **Output:** a Vietnamese EPUB 3 that keeps the original shell — CSS, illustrations, TOC, valid fonts — for
   KOReader, Moon+ Reader, Foliate and Calibre (ADR-0001).
 - **The hard part is address terms:** English has `I/you`; Vietnamese must choose `tôi/cậu`, `tớ/cậu`, `anh/em`,
@@ -62,6 +62,7 @@ EN EPUB ──import──▶ formats/ (detect, TXT/Calibre → EPUB)  epub/ (zi
 | `formats/` | content sniffing, TXT → EPUB, Calibre conversion |
 | `epub/` | read/write EPUB in place, computed style and span cleanup, Vietnamese glyph check, covers |
 | `segment/` | `structure.py` (segments, scenes, utterances, `PIPELINE_VERSION`), `placeholder.py` (skeleton, apply, validate) |
+| `source_lang.py` | a volume's source language (`en`/`ja`): detection, Japanese script patterns (ADR-0018) |
 | `store/` | SQLite, numbered migrations, `repo` (every query, pydantic models) |
 | `bible/` | bible model and merge, pronoun lists, relation rules (`xungho.py` + `xungho.toml`), term usage, term sets, style presets |
 | `prescan/phase1.py` | cast/map/reduce prompts (`p1-v*`, `red-v*`), map checkpoints, honorific cues |
@@ -83,7 +84,7 @@ replacement rules) · `translation_attempt` (append-only history, including refu
 request/answer for replay) · `bible` + `bible_snapshot` (JSON) · `prescan_result` (cast/map checkpoints) ·
 `qa_issue` · `replace_rule` · `llm_call` (tokens, cache hit/miss, reasoning, USD, latency, error by `purpose`:
 `prescan.map`, `translate.scene`, `translate.review`…) · `event` (refine checkpoints, `prescan.done`,
-`bible.approved`, export…) · `job`.
+`bible.approved`, `source.lang` (a Japanese volume, ADR-0018), export…) · `job`.
 
 Data folder (`--data-dir`/`YOMIFLOW_DATA_DIR`; default `./data` if `./data/yomiflow.db` exists, otherwise the OS
 folder via `platformdirs`: `~/.local/share/YomiFlow` · `%LOCALAPPDATA%\YomiFlow` ·

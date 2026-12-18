@@ -1064,6 +1064,62 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/reference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reference
+         * @description The stored alignment's numbers and what learning from it would cost; null = none.
+         */
+        get: operations["reference_api_v1_volumes__vid__reference_get"];
+        put?: never;
+        /**
+         * Reference Add
+         * @description Align the user's own Vietnamese translation of this volume (EPUB or TXT, from their
+         *     disk). Nothing goes to a model here; the file's paragraphs stay in the data folder.
+         *     404 unknown volume, 409 removed volume, 413 too large, 422 not a usable or matching
+         *     translation (``code`` says which).
+         */
+        post: operations["reference_add_api_v1_volumes__vid__reference_post"];
+        /**
+         * Reference Remove
+         * @description Delete the stored alignment (what was learnt stays in the notebook).
+         */
+        delete: operations["reference_remove_api_v1_volumes__vid__reference_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/reference/examples": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Reference Examples
+         * @description Passages that could serve as style examples, and the series' current ones; 409
+         *     (``reference_missing``) without a reference translation.
+         */
+        get: operations["reference_examples_api_v1_volumes__vid__reference_examples_get"];
+        /**
+         * Reference Examples Put
+         * @description Set the series' style examples (sent to the model with every translated scene).
+         */
+        put: operations["reference_examples_put_api_v1_volumes__vid__reference_examples_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/replace/apply": {
         parameters: {
             query?: never;
@@ -1407,6 +1463,8 @@ export interface components {
             proposals?: components["schemas"]["Edge"][];
             /** Series */
             series: string;
+            /** Style Examples */
+            style_examples?: components["schemas"]["StyleExample"][];
             /**
              * Style Notes
              * @default
@@ -1433,6 +1491,14 @@ export interface components {
             bible: components["schemas"]["Bible"];
             /** Revision */
             revision: string;
+        };
+        /** Body_reference_add_api_v1_volumes__vid__reference_post */
+        Body_reference_add_api_v1_volumes__vid__reference_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
         };
         /** Body_volume_import_api_v1_volumes_import_post */
         Body_volume_import_api_v1_volumes_import_post: {
@@ -1507,6 +1573,8 @@ export interface components {
              * @default
              */
             descriptor: string;
+            /** Evidence */
+            evidence?: string[];
             /**
              * Gender
              * @default unknown
@@ -1531,6 +1599,12 @@ export interface components {
             notes: string;
             /** Old Codes */
             old_codes?: string[];
+            /**
+             * Origin
+             * @default
+             * @enum {string}
+             */
+            origin: "" | "reference";
             /** Ref In Narration */
             ref_in_narration?: string | null;
             /**
@@ -1736,6 +1810,37 @@ export interface components {
             /** Volume Id */
             volume_id: number;
         };
+        /** ExampleCandidate */
+        ExampleCandidate: {
+            /** Chapter */
+            chapter: number;
+            /** Dialogue */
+            dialogue: number;
+            /** Id */
+            id: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Words */
+            words: number;
+        };
+        /** ExamplesBody */
+        ExamplesBody: {
+            /** Ids */
+            ids: string[] | null;
+            /** Revision */
+            revision: string;
+        };
+        /** ExamplesView */
+        ExamplesView: {
+            /** Candidates */
+            candidates: components["schemas"]["ExampleCandidate"][];
+            /** Chosen */
+            chosen: components["schemas"]["StyleExample"][];
+            /** Revision */
+            revision: string;
+        };
         /** ExportBody */
         ExportBody: {
             /**
@@ -1824,11 +1929,19 @@ export interface components {
              * @default term
              */
             category: string;
+            /** Evidence */
+            evidence?: string[];
             /**
              * Note
              * @default
              */
             note: string;
+            /**
+             * Origin
+             * @default
+             * @enum {string}
+             */
+            origin: "" | "reference";
             /** Source */
             source: string;
             /**
@@ -1899,7 +2012,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "segments" | "pipeline" | "sample";
+            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "segments" | "pipeline" | "sample" | "reference-learn";
             /**
              * Note
              * @default
@@ -2133,6 +2246,46 @@ export interface components {
         QaRuleBody: {
             /** On */
             on: boolean;
+        };
+        /** ReferenceRemoved */
+        ReferenceRemoved: {
+            /** Removed */
+            removed: boolean;
+        };
+        /** ReferenceStats */
+        ReferenceStats: {
+            /** Chapters En */
+            chapters_en: number;
+            /** Chapters Matched */
+            chapters_matched: number;
+            /** Chapters Vi */
+            chapters_vi: number;
+            /** Paragraphs Aligned */
+            paragraphs_aligned: number;
+            /** Paragraphs En */
+            paragraphs_en: number;
+            /** Share */
+            readonly share: number;
+        };
+        /** ReferenceView */
+        ReferenceView: {
+            /** Added At */
+            added_at: string;
+            /** Examples */
+            examples: number;
+            /** File Name */
+            file_name: string;
+            /** Learn Calls */
+            learn_calls: number;
+            /** Learn Input Tokens */
+            learn_input_tokens: number;
+            /** Learn Usd */
+            learn_usd: number | null;
+            /** Learned At */
+            learned_at: string | null;
+            /** Stale */
+            stale: boolean;
+            stats: components["schemas"]["ReferenceStats"];
         };
         /**
          * Relation
@@ -2499,6 +2652,18 @@ export interface components {
             address_style: "modern" | "classic";
             /** Revision */
             revision: string;
+        };
+        /**
+         * StyleExample
+         * @description A short passage of the user's reference translation: English and how it was rendered.
+         */
+        StyleExample: {
+            /** Chapter */
+            chapter?: number | null;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
         };
         /** StylePresetBody */
         StylePresetBody: {
@@ -4628,6 +4793,169 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["QaRule"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reference_api_v1_volumes__vid__reference_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceView"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reference_add_api_v1_volumes__vid__reference_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_reference_add_api_v1_volumes__vid__reference_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reference_remove_api_v1_volumes__vid__reference_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReferenceRemoved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reference_examples_api_v1_volumes__vid__reference_examples_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExamplesView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reference_examples_put_api_v1_volumes__vid__reference_examples_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExamplesBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BibleSaved"];
                 };
             };
             /** @description Validation Error */

@@ -8,6 +8,7 @@ Status codes: 404 unknown id · 409 not possible in the current state · 423 vau
 
 import asyncio
 import os
+import re
 import sqlite3
 import tempfile
 from collections.abc import AsyncIterator, Callable
@@ -237,6 +238,16 @@ class StyleBody(BaseModel):
     revision: str  # from GET .../bible; 409 if the bible changed since
 
 
+class ExamplesBody(BaseModel):
+    # Candidate ids in the order to show them; null = pick automatically, [] = no examples.
+    ids: Annotated[list[str], Field(max_length=20)] | None
+    revision: str  # from GET .../reference/examples; 409 if the bible changed since
+
+
+class ReferenceRemoved(BaseModel):
+    removed: bool
+
+
 class SegmentBody(BaseModel):
     text: str
 
@@ -446,6 +457,47 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
         ids/codes or edges to unknown characters."""
         return _edit_call(
             lambda: services.replace_bible(settings, vid, body.bible, revision=body.revision)
+        )
+
+    @r.post("/volumes/{vid}/reference", status_code=201)
+    def reference_add(vid: int, file: Annotated[UploadFile, File()]) -> services.ReferenceView:
+        """Align the user's own Vietnamese translation of this volume (EPUB or TXT, from their
+        disk). Nothing goes to a model here; the file's paragraphs stay in the data folder.
+        404 unknown volume, 409 removed volume, 413 too large, 422 not a usable or matching
+        translation (``code`` says which)."""
+        tmp = _save_upload(settings.data_dir, file)
+        try:
+            return _store_call(
+                lambda: services.add_reference(settings, vid, tmp, name=file.filename or None)
+            )
+        except (EpubError, FormatError) as err:
+            raise _http(422, err) from None
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    @r.get("/volumes/{vid}/reference")
+    def reference(vid: int) -> services.ReferenceView | None:
+        """The stored alignment's numbers and what learning from it would cost; null = none."""
+        return _store_call(lambda: services.reference_view(settings, vid))
+
+    @r.delete("/volumes/{vid}/reference")
+    def reference_remove(vid: int) -> ReferenceRemoved:
+        """Delete the stored alignment (what was learnt stays in the notebook)."""
+        return ReferenceRemoved(
+            removed=_store_call(lambda: services.remove_reference(settings, vid))
+        )
+
+    @r.get("/volumes/{vid}/reference/examples")
+    def reference_examples(vid: int) -> services.ExamplesView:
+        """Passages that could serve as style examples, and the series' current ones; 409
+        (``reference_missing``) without a reference translation."""
+        return _store_call(lambda: services.style_examples(settings, vid))
+
+    @r.put("/volumes/{vid}/reference/examples")
+    def reference_examples_put(vid: int, body: ExamplesBody) -> services.BibleSaved:
+        """Set the series' style examples (sent to the model with every translated scene)."""
+        return _edit_call(
+            lambda: services.set_style_examples(settings, vid, ids=body.ids, revision=body.revision)
         )
 
     @r.get("/volumes/{vid}/bible/address")
@@ -893,7 +945,13 @@ async def _validation_error(request: Request, exc: Exception) -> Response:
 
 
 UPLOAD_PATHS = frozenset({"/api/v1/volumes/import"})
+# Uploads under a volume id: a reference translation (ADR-0017).
+_UPLOAD_PATTERN = re.compile(r"/api/v1/volumes/\d+/reference")
 MAX_JSON_BODY = 8 << 20  # bytes
+
+
+def _is_upload(path: str) -> bool:
+    return path in UPLOAD_PATHS or _UPLOAD_PATTERN.fullmatch(path) is not None
 
 
 async def _buffered(receive: Receive, limit: int) -> tuple[int, Receive, bool]:
@@ -938,7 +996,7 @@ class UploadLimit:
         if (
             scope["type"] == "http"
             and scope["method"] in {"POST", "PUT", "PATCH"}
-            and scope["path"] not in UPLOAD_PATHS
+            and not (scope["method"] == "POST" and _is_upload(scope["path"]))
         ):
             # JSON bodies (a whole notebook is a few hundred KB): refuse a huge one by its
             # length instead of parsing it in memory.
@@ -956,7 +1014,7 @@ class UploadLimit:
                 }
                 await JSONResponse(body, status_code=413)(scope, receive, send)
                 return
-        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] in UPLOAD_PATHS:
+        if scope["type"] == "http" and scope["method"] == "POST" and _is_upload(scope["path"]):
             length = Headers(scope=scope).get("content-length", "")
             if not length.isdigit() or int(length) > MAX_UPLOAD + (64 << 10):  # + form fields
                 mb = MAX_UPLOAD >> 20

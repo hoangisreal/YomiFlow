@@ -19,7 +19,7 @@ from yomiflow.bible.model import (
     render_glossary,
 )
 
-PROMPT_VERSION = "p2-v5"
+PROMPT_VERSION = "p2-v6"  # v6: series style examples from a reference translation
 REFINE_PROMPT_VERSION = "ref-v5"
 ACK = "Đã đọc."
 TRANSLATE_HEADER = "TASK: translate"
@@ -71,7 +71,31 @@ def system_prompt(bible: Bible) -> str:
     ]
     if bible.style_notes.strip():
         parts += ["## Ghi chú của biên tập", bible.style_notes.strip()]
+    if bible.style_examples:
+        # Only when the series has some: without them the prompt is byte-identical to p2-v5,
+        # so the user's earlier translations and caches of other series are unaffected.
+        parts += [STYLE_EXAMPLES_HEADING, render_style_examples(bible)]
     return "\n\n".join(parts)
+
+
+STYLE_EXAMPLES_HEADING = "## Văn mẫu của bộ truyện"
+
+
+def render_style_examples(bible: Bible) -> str:
+    """The user's chosen passages of an earlier Vietnamese translation (ADR-0017).
+
+    Labelled as voice and address to imitate, never text to reuse: the passages come from
+    another book of the series, so copying a sentence would be wrong anyway.
+    """
+    lines = [
+        "Trích bản dịch tiếng Việt các tập trước mà người đọc đã quen. Bắt chước giọng văn, nhịp "
+        "câu, cách xưng hô và cách gọi tên; KHÔNG chép lại câu nào."
+    ]
+    for n, ex in enumerate(bible.style_examples, start=1):
+        lines.append(
+            f"Mẫu {n}\nEN: {' '.join(ex.source.split())}\nVI: {' '.join(ex.target.split())}"
+        )
+    return "\n\n".join(lines)
 
 
 def chapter_message(

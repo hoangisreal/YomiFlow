@@ -25,8 +25,10 @@ Fixing recurring wording by hand is slow, and each series has its own terms and 
 - **Suggestions from hand edits:** the machine text a hand edit replaced (newest valid machine attempt of the
   line, or of the same source in the series) is diffed word by word against the edit; a change repeated in ≥ 2
   lines becomes a suggested rule (regex `\b…\b`, case-sensitive, so "anh" never hits "nhanh") or, when one
-  English n-gram in every example's source is translated that way in ≥ 80 % of its lines, a notebook entry.
-  Offline, no model. Dismissals are `event` rows (series-wide, append-only), so no table is added.
+  English n-gram in every example's source is translated that way (whole words) in ≥ 80 % of its lines, a
+  notebook entry. A rule for an insertion ("Rin" → "chị Rin") skips text already written that way; a change of
+  address ("anh" → "cậu") is never a notebook term. Offline, no model. Dismissals are `event` rows (series-wide,
+  append-only), so no table is added.
 - **Style-note presets:** a few genre templates plus the user's own (files in the data folder); applying fills the
   series' `style_notes` for further editing and never changes the system prompt.
 

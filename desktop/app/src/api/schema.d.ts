@@ -1743,6 +1743,11 @@ export interface components {
              * @default false
              */
             allow_stale: boolean;
+            /**
+             * Bilingual
+             * @default false
+             */
+            bilingual: boolean;
             /** Title */
             title?: string | null;
         };
@@ -1753,6 +1758,16 @@ export interface components {
              * @default 0
              */
             applied: number;
+            /**
+             * Bilingual
+             * @default false
+             */
+            bilingual: boolean;
+            /**
+             * Bilingual Pairs
+             * @default 0
+             */
+            bilingual_pairs: number;
             /**
              * Dry Run
              * @default 0

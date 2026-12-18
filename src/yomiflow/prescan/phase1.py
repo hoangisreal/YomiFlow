@@ -530,7 +530,10 @@ def fix_edges(
     ]
     if not bad:
         return reduced
-    logger.warning("%d edges lack Vietnamese terms and no rule decides; asking for a fix", len(bad))
+    logger.warning(
+        "%d quan hệ xưng hô thiếu từ tiếng Việt và không quy tắc nào quyết định; đang nhờ model sửa",
+        len(bad),
+    )
     cast = "\n".join(f"- {c.name} ({c.gender}): {c.descriptor}" for c in reduced.characters)
     payload = json.dumps(
         [reduced.edges[i].model_dump(exclude={"evidence"}) for i in bad], ensure_ascii=False
@@ -546,7 +549,9 @@ def fix_edges(
             max_output_tokens=8_000,
         )
     except LLMError as exc:
-        logger.warning("edge fix failed (%s); bad edges will be dropped", type(exc).__name__)
+        logger.warning(
+            "sửa quan hệ xưng hô thất bại (%s); các quan hệ lỗi sẽ bị bỏ", type(exc).__name__
+        )
         return reduced
     by_key = {(f.src, f.dst, f.chapter, f.segment): f for f in fixes.edges}
     edges = list(reduced.edges)
@@ -602,7 +607,7 @@ def _map_text(
         lines = text.splitlines()
         if depth >= 2 or len(lines) < 2:
             raise
-        logger.warning("%s: map reply truncated, mapping it in two halves", heading)
+        logger.warning("%s: câu trả lời bị cắt ngang, đọc lại thành hai nửa", heading)
         mid = len(lines) // 2
         halves = ("\n".join(lines[:mid]), "\n".join(lines[mid:]))
         return merge_facts(
@@ -891,13 +896,17 @@ def reduced_to_bible(
             )
             terms_from = f"rule:{ruled.rule_id}"
         if not re_.self_term or not re_.other_term:
-            logger.warning("dropping edge %s → %s: no rule and no terms", re_.src, re_.dst)
+            logger.warning(
+                "bỏ quan hệ xưng hô %s → %s: không có quy tắc và không có từ xưng hô",
+                re_.src,
+                re_.dst,
+            )
             continue
         if not _edge_ok(re_):
             # A name where a pronoun belongs would make the translator and QA wrong for the
             # whole pair; no edge is better than a wrong one (the reviewer can add it).
             logger.warning(
-                "dropping edge %s → %s: %r / %r are not Vietnamese terms of address",
+                "bỏ quan hệ xưng hô %s → %s: %r / %r không phải từ xưng hô tiếng Việt",
                 re_.src,
                 re_.dst,
                 re_.self_term,
@@ -1156,7 +1165,7 @@ def _run(
         # valid after the merge too.
         narrator = fresh.character(facts_.narrator) or series_bible.character(facts_.narrator)
         if narrator is None:
-            logger.warning("chapter %d: narrator %r matches no character", ch_no, facts_.narrator)
+            logger.warning("chương %d: người kể %r không khớp nhân vật nào", ch_no, facts_.narrator)
             continue
         fresh.pov.append(
             ScenePov(volume=volume.ordinal, chapter=ch_no, scene=0, character=narrator.id)

@@ -132,7 +132,7 @@ def test_failed_save_after_refresh_keeps_the_session(
     fake.revoke_access_tokens()
     text, _ = session.respond("gpt-6.2-sol", "x", "y")  # does not raise
     assert text
-    assert "could not save refreshed ChatGPT tokens" in caplog.text
+    assert "không lưu được token ChatGPT mới" in caplog.text
     assert session.tokens.access_token not in caplog.text
 
 

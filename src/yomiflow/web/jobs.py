@@ -450,7 +450,7 @@ class JobManager:
                 data.update(error_code=llm_error_code(exc), reason=detail)
             finish(Outcome("llm_error", f"lỗi model: {detail}", data), "failed")
         except Exception as exc:  # the thread must always close its job row
-            logger.exception("job %d failed", job_id)
+            logger.exception("việc %d thất bại", job_id)
             detail = f"{type(exc).__name__}: {exc}"
             finish(Outcome("error", f"lỗi: {detail}", _error_data(exc, detail)), "failed")
         finally:

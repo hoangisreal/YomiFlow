@@ -102,7 +102,7 @@ def missing_vietnamese(data: bytes) -> set[str]:
         font = TTFont(io.BytesIO(data), lazy=True)
         cmap = font.getBestCmap() or {}
     except (TTLibError, OSError, ValueError, AssertionError) as exc:
-        logger.warning("cannot read font (%s); treating it as missing every glyph", exc)
+        logger.warning("không đọc được phông chữ (%s); coi như nó thiếu mọi ký tự tiếng Việt", exc)
         return set(VI_CHARS)
     return {c for c in VI_CHARS if ord(c) not in cmap}
 

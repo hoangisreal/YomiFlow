@@ -688,7 +688,7 @@ def open_session(ep: Endpoints, store: SecretStore) -> SiwcSession | None:
         try:
             save_tokens(store, new)
         except SecretStoreError as err:
-            logger.warning("could not save refreshed ChatGPT tokens (%s)", type(err).__name__)
+            logger.warning("không lưu được token ChatGPT mới (%s)", type(err).__name__)
 
     return SiwcSession(ep, tokens, save, reload=lambda: load_tokens(store))
 

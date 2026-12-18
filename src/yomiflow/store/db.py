@@ -119,7 +119,7 @@ def _backup_before_migration(
     if not target.exists():
         backup_db(conn, target)
         logger.warning(
-            "database backed up to %s before migrating v%d -> v%d", target, current, latest
+            "đã sao lưu cơ sở dữ liệu vào %s trước khi nâng cấp v%d -> v%d", target, current, latest
         )
 
 

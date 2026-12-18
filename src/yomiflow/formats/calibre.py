@@ -91,7 +91,7 @@ def convert(src: Path, dst: Path, *, timeout: float = TIMEOUT_S) -> Path:
                 DrmError("sách có DRM: YomiFlow không gỡ DRM. Chỉ dùng sách không khóa bạn sở hữu"),
                 "drm",
             )
-        logger.warning("ebook-convert failed (%d): %s", proc.returncode, tail)
+        logger.warning("ebook-convert lỗi (mã %d): %s", proc.returncode, tail)
         raise coded(
             FormatError(f"Calibre không chuyển được tệp (mã {proc.returncode})"),
             "calibre_failed",

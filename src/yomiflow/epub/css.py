@@ -315,7 +315,7 @@ def document_stylesheets(book: EpubBook, doc_path: str, tree: etree._ElementTree
                 text = book.read_bytes(path).decode("utf-8", errors="replace")
                 sheets += _with_imports(book, text, path, frozenset({path}))
             else:
-                logger.warning("%s links missing stylesheet %s", doc_path, path)
+                logger.warning("%s trỏ tới stylesheet không có: %s", doc_path, path)
         elif el.tag == f"{XHTML}style":
             sheets += _with_imports(book, el.text or "", doc_path, frozenset())
     return sheets

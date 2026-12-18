@@ -1,0 +1,251 @@
+"""Translating from the Japanese original (ADR-0018): detection, segmentation, export layout.
+
+Every Japanese line here is invented for the tests.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+import zipfile
+from pathlib import Path
+
+import pytest
+from epub_builder import (
+    CALIBRE_CSS,
+    CALIBRE_SOUP_BODY,
+    FOOTNOTE_BODY,
+    JA_BODY,
+    JA_VERTICAL_CSS,
+    RUBY_BODY,
+    SCENE_BREAK_BODY,
+    Chapter,
+    build_epub,
+)
+from lxml import etree
+
+from yomiflow import source_lang
+from yomiflow.epub.book import EpubBook
+from yomiflow.epub.css import clean_book, horizontal_css
+from yomiflow.project import export_volume, import_epub, reimport_volume
+from yomiflow.segment.placeholder import build_skeleton, ruby_text
+from yomiflow.segment.structure import Segment, estimate_tokens, segment_book
+from yomiflow.store import repo
+from yomiflow.store.db import connect
+
+_TAG = re.compile(r"</?t\d+/?>")
+
+
+def _ja_epub(path: Path, *, language: str = "ja", body: str = JA_BODY) -> Path:
+    return build_epub(
+        path,
+        [Chapter("c1.xhtml", "第一章", body, lang="ja")],
+        css=JA_VERTICAL_CSS,
+        language=language,
+        page_progression="rtl",
+        meta_extra='    <meta name="primary-writing-mode" content="vertical-rl"/>\n',
+    )
+
+
+def _segments(path: Path, lang: source_lang.SourceLang = "en") -> list[Segment]:
+    book = EpubBook.open(path)
+    clean_book(book)
+    return [s for ch in segment_book(book, lang=lang) for s in ch.segments]
+
+
+# ------------------------------------------------------------------ language detection
+@pytest.mark.parametrize(
+    ("value", "want"),
+    [("ja", "ja"), ("ja-JP", "ja"), ("JPN", "ja"), ("en-US", "en"), ("fr", None), (None, None)],
+)
+def test_normalize_language_tags(value: str | None, want: str | None) -> None:
+    assert source_lang.normalize(value) == want
+
+
+def test_detection_checks_the_label_against_the_text() -> None:
+    ja_text = "「おはよう」と彼女は言った。今日はいい天気だ。"
+    en_text = "Good morning, she said. What a nice day."
+    assert source_lang.detect("ja", ja_text) == "ja"
+    assert source_lang.detect("ja-JP", en_text) == "en"  # an English book labelled ja
+    assert source_lang.detect("en", ja_text) == "ja"  # a TXT converted with the default label
+    assert source_lang.detect(None, ja_text) == "ja"
+    assert source_lang.detect("en", en_text) == "en"
+    # A few Japanese words in English prose are not a Japanese book.
+    assert source_lang.detect("en", en_text * 20 + " 先輩") == "en"
+
+
+# ------------------------------------------------------------------ ruby and skeletons
+def _el(xml: str) -> etree._Element:
+    return etree.fromstring(f'<p xmlns="http://www.w3.org/1999/xhtml">{xml}</p>')
+
+
+def test_ruby_reading_is_shown_once_in_aozora_notation() -> None:
+    p = _el("<ruby>水城<rp>(</rp><rt>みずき</rt><rp>)</rp></ruby>")
+    assert ruby_text(p[0]) == "｜水城《みずき》"
+    # Per-character <rb>/<rt> pairs read as one word.
+    p = _el("<ruby><rb>水</rb><rt>みず</rt><rb>城</rb><rt>き</rt></ruby>")
+    assert ruby_text(p[0]) == "｜水城《みずき》"
+    # Emphasis dots and an empty annotation carry no reading: the base alone.
+    assert ruby_text(_el("<ruby>本当<rt>・・</rt></ruby>")[0]) == "本当"
+    assert ruby_text(_el("<ruby>本当<rt/></ruby>")[0]) == "本当"
+
+
+def test_japanese_skeleton_has_no_placeholder_for_ruby() -> None:
+    block = _el("「<ruby>水城<rt>みずき</rt></ruby>さん」と<i>彼</i>は言った。")
+    ja = build_skeleton(block, ruby_inline=True)
+    assert ja.text == "「｜水城《みずき》さん」と<t1>彼</t1>は言った。"
+    assert list(ja.tokens) == [1]
+    # English keeps today's skeleton: ruby is a pair with its <rt> copied whole.
+    en = build_skeleton(block)
+    assert en.text == "「<t1>水城<t2/></t1>さん」と<t3>彼</t3>は言った。"
+
+
+# ------------------------------------------------------------------ segmentation
+def test_japanese_dialogue_thoughts_and_scenes(tmp_path: Path) -> None:
+    src = _ja_epub(tmp_path / "ja.epub")
+    book = EpubBook.open(src)
+    clean_book(book)
+    chapters = segment_book(book, lang="ja")
+    scenes = chapters[0].scenes
+    assert len(scenes) == 2  # ◇　◇　◇ is a scene break
+    segs = chapters[0].segments
+    by_text = {s.skeleton.plain: s for s in segs}
+    hello = next(s for t, s in by_text.items() if t.startswith("「おはよう"))
+    assert [u.text for u in hello.utterances] == ["「おはよう、トモ先輩。よく眠れましたか？」"]
+    assert "｜水城《みずき》リン" in hello.skeleton.plain and not hello.skeleton.tokens
+    thought = next(s for t, s in by_text.items() if t.startswith("（"))
+    assert [u.kind for u in thought.utterances] == ["thought"]
+    voice = next(s for t, s in by_text.items() if t.startswith("『聞こえる"))
+    assert [u.kind for u in voice.utterances] == ["speech"]
+    tavern = next(s for t, s in by_text.items() if t.startswith("ギルド"))
+    # 『title』 in narration is no speech; emphasis dots vanish; <rb> ruby keeps its reading.
+    assert tavern.utterances == []
+    assert (
+        tavern.skeleton.plain
+        == "ギルドの酒場はパンの｜匂《にお》いがした。棚には『魔法の書』があった。"
+    )
+
+
+def test_a_long_japanese_paragraph_is_cut_at_sentence_ends(tmp_path: Path) -> None:
+    sentences = [f"これは{i}番目の長い文で、物語はまだまだ続いていくのだった。" for i in range(40)]
+    body = "<p>" + "".join(sentences) + "</p>"
+    segs = _segments(_ja_epub(tmp_path / "long.epub", body=body), "ja")
+    assert len(segs) > 1
+    assert all(len(s.skeleton.plain) <= 600 for s in segs)
+    assert all(s.skeleton.plain.endswith("。") for s in segs)
+    assert "".join(s.skeleton.plain for s in segs) == "".join(sentences)
+    # As English the same paragraph has no sentence end followed by a space: left whole.
+    assert len(_segments(_ja_epub(tmp_path / "long2.epub", body=body))) == 1
+
+
+def test_japanese_tokens_count_kana_and_kanji() -> None:
+    assert estimate_tokens("おはよう", "ja") == 4
+    assert estimate_tokens("Rin おはよう", "ja") == 5
+    assert estimate_tokens("Good morning") == estimate_tokens("Good morning", "en") == 3
+
+
+@pytest.mark.parametrize(
+    "body", [SCENE_BREAK_BODY, CALIBRE_SOUP_BODY, FOOTNOTE_BODY, RUBY_BODY, JA_BODY]
+)
+def test_english_segmentation_is_unchanged(tmp_path: Path, body: str) -> None:
+    """The default and an explicit "en" give exactly today's segments (text, utterances)."""
+    src = build_epub(tmp_path / "en.epub", [Chapter("c.xhtml", "C", body)], css=CALIBRE_CSS)
+
+    def shape(segs: list[Segment]) -> list[tuple[str, int, str, list[tuple[str, str]]]]:
+        return [
+            (s.doc_path, s.index, s.text, [(u.kind, u.text) for u in s.utterances]) for s in segs
+        ]
+
+    book = EpubBook.open(src)
+    clean_book(book)
+    default = [s for ch in segment_book(book) for s in ch.segments]
+    assert shape(default) == shape(_segments(src, "en"))
+    if body == RUBY_BODY:
+        assert default[0].text == "The <t1>Holy Sword<t2/><t3/><t4/></t1> shone."
+
+
+# ------------------------------------------------------------------ import, reimport, export
+def test_import_detects_japanese_and_can_be_overridden(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "s.db")
+    books = tmp_path / "books"
+    ja = import_epub(conn, _ja_epub(tmp_path / "ja.epub"), books_dir=books, series="J")
+    assert repo.get_volume(conn, ja).source_lang == "ja"
+    segs = repo.list_segments(conn, volume_id=ja)
+    assert any("｜水城《みずき》" in s.source_text for s in segs)
+    # Labelled English (as a converted TXT is), written in Japanese: still Japanese.
+    mis = import_epub(
+        conn, _ja_epub(tmp_path / "mis.epub", language="en"), books_dir=books, series="M"
+    )
+    assert repo.get_volume(conn, mis).source_lang == "ja"
+    forced = import_epub(
+        conn, _ja_epub(tmp_path / "f.epub"), books_dir=books, series="F", source_lang="en"
+    )
+    assert repo.get_volume(conn, forced).source_lang == "en"
+    en_src = build_epub(tmp_path / "en.epub", [Chapter("c.xhtml", "C", SCENE_BREAK_BODY)])
+    en = import_epub(conn, en_src, books_dir=books, series="E")
+    assert repo.get_volume(conn, en).source_lang == "en"
+    # English is the absence of a record, as for every volume made before this feature.
+    assert repo.latest_event(conn, volume_id=en, kind=source_lang.EVENT_KIND) is None
+    assert {v.id: v.source_lang for v in repo.list_volumes(conn)}[ja] == "ja"
+
+
+def test_reimport_keeps_the_language_unless_told_otherwise(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "s.db")
+    books = tmp_path / "books"
+    vol = import_epub(conn, _ja_epub(tmp_path / "ja.epub"), books_dir=books, series="J")
+    report = reimport_volume(conn, vol, None, books_dir=books)
+    assert repo.get_volume(conn, report.volume_id).source_lang == "ja"
+    again = reimport_volume(conn, report.volume_id, None, books_dir=books, source_lang="en")
+    assert repo.get_volume(conn, again.volume_id).source_lang == "en"
+
+
+def _translate_all(conn: sqlite3.Connection, volume_id: int) -> None:
+    for s in repo.list_segments(conn, volume_id=volume_id):
+        tags = "".join(_TAG.findall(s.source_text))
+        repo.set_human_translation(conn, segment_id=s.id, text=f"Câu dịch {s.ordinal}{tags}")
+
+
+def test_export_of_a_japanese_book_is_horizontal_vietnamese(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(conn, _ja_epub(tmp_path / "ja.epub"), books_dir=tmp_path / "b", series="J")
+    _translate_all(conn, vol)
+    out = tmp_path / "vi.epub"
+    report = export_volume(conn, vol, out, run_epubcheck=False)
+    assert report.applied and not report.mismatched and not report.failed
+    with zipfile.ZipFile(out) as zf:
+        opf = zf.read("OEBPS/content.opf").decode()
+        css = zf.read("OEBPS/Styles/style.css").decode()
+        doc = zf.read("OEBPS/Text/c1.xhtml").decode()
+    assert 'page-progression-direction="ltr"' in opf and "<dc:language>vi</dc:language>" in opf
+    assert 'content="horizontal-lr"' in opf
+    assert "vertical" not in css and "break-all" not in css
+    assert "writing-mode: horizontal-tb" in css and "text-combine-upright: none" in css
+    assert 'lang="vi"' in doc and 'lang="ja"' not in doc
+    # The furigana went with the Japanese words: no <rt>, no reading in the book.
+    assert "<rt" not in doc and "みずき" not in doc and "Câu dịch" in doc
+
+
+def test_english_export_does_not_touch_layout(tmp_path: Path) -> None:
+    src = build_epub(
+        tmp_path / "en.epub",
+        [Chapter("c.xhtml", "C", SCENE_BREAK_BODY)],
+        css="p { word-break: break-all; }\n",
+    )
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(conn, src, books_dir=tmp_path / "b", series="E")
+    _translate_all(conn, vol)
+    export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    with zipfile.ZipFile(tmp_path / "vi.epub") as zf:
+        assert zf.read("OEBPS/Styles/style.css").decode() == "p { word-break: break-all; }\n"
+
+
+def test_horizontal_css_rewrites_only_layout() -> None:
+    text, n = horizontal_css(
+        "a{-webkit-writing-mode:vertical-rl}b{writing-mode:tb-rl;line-break:anywhere}"
+        "c{text-orientation:upright;my-writing-mode:vertical-rl}"
+    )
+    assert n == 3
+    assert text == (
+        "a{-webkit-writing-mode:horizontal-tb}b{writing-mode:horizontal-tb;line-break:normal}"
+        "c{text-orientation:upright;my-writing-mode:vertical-rl}"
+    )

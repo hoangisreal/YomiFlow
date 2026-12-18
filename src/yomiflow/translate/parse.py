@@ -152,23 +152,32 @@ SHORT = "quá ngắn so với nguồn, có thể thiếu ý"
 MERGED = "dài bất thường và đoạn kế bị thiếu, có thể đã gộp đoạn kế vào đây"
 
 
+# A Japanese source is denser: Vietnamese runs ~3.2 characters per source character (ADR-0018).
+# Source lengths are scaled by this before the comparisons above, which were measured on English.
+JA_LENGTH_SCALE = 3.2
+
+
 def _plain_len(text: str) -> int:
     return len(" ".join(unescape(_TAG.sub("", text)).split()))
 
 
+def _source_len(text: str, lang: str) -> float:
+    return _plain_len(text) * (JA_LENGTH_SCALE if lang == "ja" else 1)
+
+
 def length_problem(
-    source_text: str, translated: str, *, missing_next: str | None = None
+    source_text: str, translated: str, *, missing_next: str | None = None, lang: str = "en"
 ) -> str | None:
     """SHORT or MERGED when the length of a valid line looks like lost or swallowed text.
 
     ``missing_next`` is the source of the directly following segment when the reply lacks it.
     """
-    src, out = _plain_len(source_text), _plain_len(translated)
+    src, out = _source_len(source_text, lang), _plain_len(translated)
     if not src:
         return None
     if missing_next is not None:
         excess = out - src
-        if excess >= max(MIN_MERGED_EXCESS, _plain_len(missing_next) / 2):
+        if excess >= max(MIN_MERGED_EXCESS, _source_len(missing_next, lang) / 2):
             return MERGED
     if src >= MIN_CHECKED_CHARS and out < MIN_LENGTH_RATIO * src:
         return SHORT
@@ -265,7 +274,9 @@ REFINE_MIN_DRAFT_RATIO = 0.55
 REFINE_MIN_SOURCE_RATIO = 0.75
 
 
-def refine_problem(old_text: str, new_text: str, *, source_text: str | None = None) -> str | None:
+def refine_problem(
+    old_text: str, new_text: str, *, source_text: str | None = None, lang: str = "en"
+) -> str | None:
     """Refuse refine replies that look like meta-commentary or severe deletion collapse."""
     old_plain = " ".join(unescape(_TAG.sub("", old_text)).split())
     new_plain = " ".join(unescape(_TAG.sub("", new_text)).split())
@@ -277,7 +288,7 @@ def refine_problem(old_text: str, new_text: str, *, source_text: str | None = No
         and len(new_plain) < REFINE_MIN_DRAFT_RATIO * len(old_plain)
         and (
             source_text is None
-            or len(new_plain) < REFINE_MIN_SOURCE_RATIO * _plain_len(source_text)
+            or len(new_plain) < REFINE_MIN_SOURCE_RATIO * _source_len(source_text, lang)
         )
     ):
         return "bản sửa bị cắt cụt so với bản nháp"

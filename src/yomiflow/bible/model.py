@@ -19,6 +19,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from yomiflow.bible.xungho import AddressStyle, Relation, Resolved, Rule, resolve
+from yomiflow.source_lang import JA_SCRIPT
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +178,12 @@ class Bible(_Model):
         found: set[str] = set()
         for c in self.characters:
             for name in c.names():
-                if re.search(rf"(?<!\w){re.escape(name.lower())}(?!\w)", low):
+                # Japanese runs words together: "水城" in "水城リンが" (ADR-0018).
+                if (
+                    name.lower() in low
+                    if JA_SCRIPT.search(name)
+                    else re.search(rf"(?<!\w){re.escape(name.lower())}(?!\w)", low)
+                ):
                     found.add(c.id)
                     break
         return found

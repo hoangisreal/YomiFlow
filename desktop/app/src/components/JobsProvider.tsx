@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { notify } from '../lib/desktop'
-import { ACTIVE, JobsContext, type JobEvent, type JobRow, type JobsState, type RouteEvent } from '../lib/jobs'
+import { ACTIVE, JobsContext, movedFrom, type JobEvent, type JobRow, type JobsState, type RouteEvent } from '../lib/jobs'
 import { jobMessage, needsReview } from '../lib/outcome'
 import { sidecar } from '../lib/sidecar'
 import { streamEvents } from '../lib/sse'
@@ -36,6 +36,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
     const ctrl = new AbortController()
     const seen = new Map<number, string>()
     const refreshed = new Map<number, number>() // volume id → last live refresh (ms)
+    const where = new Map<number, number>() // job id → the volume its last event named
     void (async () => {
       const { base, token } = await sidecar()
       await streamEvents({
@@ -53,6 +54,13 @@ export function JobsProvider({ children }: { children: ReactNode }) {
               void notify(...jobNotice(data.job, tRef.current))
             }
             const vid = data.job.volume_id
+            const left = movedFrom(where, data.job)
+            if (left !== undefined) {
+              // A series queue went on to the next volume: the one it left is finished as far
+              // as this job goes, and its live refreshes stopped with the move (ADR-0021).
+              void qc.invalidateQueries({ queryKey: ['volume', left] })
+              void qc.invalidateQueries({ queryKey: ['volumes'] })
+            }
             if (!ACTIVE.has(data.job.status)) {
               // A finished job changed its volume: refresh everything shown about it.
               void qc.invalidateQueries({ queryKey: ['volume', vid] })

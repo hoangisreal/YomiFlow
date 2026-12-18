@@ -16,7 +16,7 @@ from yomiflow.store import repo
 from yomiflow.store.db import connect, open_db
 from yomiflow.translate.engine import Cancelled, RunStats
 from yomiflow.web.app import create_app
-from yomiflow.web.jobs import SERIES_QUEUE, JobManager, Outcome
+from yomiflow.web.jobs import SERIES_QUEUE, JobManager, Outcome, series_queue_fn
 
 Setup = tuple[TestClient, Settings, int, list[int]]
 
@@ -206,3 +206,21 @@ def test_cli_queue_is_unchanged_by_the_series_job(saga: Setup) -> None:
     result = services.run_queue(settings, "saga")  # typed in another case still finds it
     assert result.waiting_for == v1
     assert "segments_failed" not in result.model_dump()  # --json shape as before
+
+
+def test_queue_translates_only_the_volumes_it_holds(saga: Setup) -> None:
+    # A volume imported into the series after the queue started is not held by it, so a volume
+    # job may run there: the queue must leave it alone (ADR-0021).
+    _client, settings, sid, (v1, v2) = saga
+    for vid in (v1, v2):
+        services.prescan(settings, vid)
+        services.approve_bible(settings, vid)
+    with open_db(settings.db_path) as conn:
+        held = [repo.get_volume(conn, v1)]
+    moved: list[int] = []
+    run = series_queue_fn(settings, sid, held, None, moved.append)
+    out = run(lambda _f, _m: None, threading.Event())
+    assert (out.code, out.data) == ("queue_done", {"translated": 1})
+    assert moved == [v1]
+    with open_db(settings.db_path) as conn:
+        assert repo.get_volume(conn, v2).status != "translated"

@@ -8,7 +8,7 @@ import logging
 import sqlite3
 import threading
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1581,12 +1581,16 @@ def run_series_queue(
     cancel: threading.Event | None = None,
     series_budget_usd: float | None = None,
     on_step: Callable[[int, QueueStep], None] | None = None,
+    only: Collection[int] | None = None,
 ) -> QueueResult:
     """:func:`run_queue` by series id; ``on_step(volume_id, step)`` is told before each paid
-    step, so the app's series job can follow the volume it is on (ADR-0021)."""
+    step, so the app's series job can follow the volume it is on (ADR-0021). ``only``: the
+    volumes the app's job holds; one imported after it started is not its to translate."""
     with open_db(settings.db_path) as conn:
         repo.get_series(conn, series_id)
         volumes = sorted(repo.list_volumes(conn, series_id=series_id), key=lambda v: v.ordinal)
+    if only is not None:
+        volumes = [v for v in volumes if v.id in only]
     result = QueueResult()
     for vol in volumes:
         with open_db(settings.db_path) as conn:

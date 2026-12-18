@@ -317,6 +317,8 @@ def series_queue_fn(
             cancel=cancel,
             series_budget_usd=budget_usd,
             on_step=on_step,
+            # Only what the manager holds: a volume imported since the start is held by no one.
+            only=set(slot),
         )
         done = len(res.translated)
         at = res.waiting_for if res.waiting_for is not None else res.failed

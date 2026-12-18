@@ -61,8 +61,8 @@ def _warn_if_guessed(name: str, encoding: str | None, guessed: bool) -> None:
     if guessed:
         # A wrong guess still decodes: the only sign is odd letters, so say which code page.
         logger.warning(
-            "%s: guessed text encoding %s; if letters look wrong, import it again with "
-            "--encoding (e.g. cp1258 for Vietnamese, cp1252 for Western text)",
+            "%s: đoán bảng mã %s; nếu chữ hiển thị sai, hãy nhập lại với "
+            "--encoding (ví dụ cp1258 cho tiếng Việt, cp1252 cho văn bản phương Tây)",
             name,
             encoding,
         )
@@ -152,7 +152,7 @@ def _prepare(
         raise
     for gap in gaps:
         logger.warning(
-            "%s: %d of %d letters are outside any segment and stay untranslated",
+            "%s: %d trên %d chữ nằm ngoài mọi đoạn và sẽ không được dịch",
             gap.doc_path,
             gap.missing,
             gap.total,
@@ -427,8 +427,7 @@ def reimport_volume(
     if src is None and encoding:
         # The library keeps an EPUB, already decoded: only the TXT itself can be read again.
         raise ValueError(
-            "--encoding only applies to a TXT file given again: reimport <id> <file.txt> "
-            "--encoding <name>"
+            "--encoding chỉ dùng được khi đưa lại tệp TXT: reimport <id> <tệp.txt> --encoding <tên>"
         )
     if src is None:
         # The stored source is always the EPUB the library keeps; the volume keeps the digest
@@ -753,16 +752,16 @@ def export_volume(
     report.validation_warnings = validate_epub(out)
     if report.validation_warnings:
         logger.warning(
-            "exported EPUB validation warnings: %s", "; ".join(report.validation_warnings)
+            "EPUB xuất ra có cảnh báo kiểm tra: %s", "; ".join(report.validation_warnings)
         )
     if report.mismatched:
-        logger.warning("%d segments no longer match the source EPUB", report.mismatched)
+        logger.warning("%d đoạn không còn khớp với EPUB gốc", report.mismatched)
     if report.pipeline_stale and not report.mismatched:
         # Every stored segment matched the current pipeline one to one: the stamp is proven.
         repo.set_volume_pipeline(conn, volume_id, PIPELINE_VERSION)
     elif report.pipeline_stale:
         logger.warning(
-            "volume %d was imported by pipeline %d, current is %d: reimport it",
+            "tập %d được nhập bằng pipeline %d, bản hiện tại là %d: hãy nhập lại",
             volume_id,
             vol.pipeline_version,
             PIPELINE_VERSION,

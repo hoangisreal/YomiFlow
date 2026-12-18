@@ -233,7 +233,7 @@ def run(
     the full run, which keeps the lines already translated.
     """
     if chapter_ids is not None and not chapter_ids:
-        raise ValueError("a trial run needs at least one chapter")
+        raise ValueError("lượt dịch thử cần ít nhất một chương")
     steps = SAMPLE_STEPS if chapter_ids else STEPS
     total = len(steps)
     done: list[Step] = []

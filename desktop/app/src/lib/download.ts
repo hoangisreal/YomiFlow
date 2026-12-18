@@ -4,7 +4,7 @@
 // file the user cannot find is no export.
 // Plain browser (`pnpm dev`, E2E): fetch with the token (it cannot ride in a link) and hand
 // the browser a blob URL.
-import { api, unwrap } from '../api/client'
+import { api, errorFrom, reachCore, unwrap } from '../api/client'
 import { sidecar } from './sidecar'
 
 /** Returns where the file was saved, or null when the browser took over the download. */
@@ -21,8 +21,8 @@ export async function saveExport(vid: number, filename: string): Promise<string 
 
 export async function download(path: string, filename: string): Promise<void> {
   const { base, token } = await sidecar()
-  const res = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` } })
-  if (!res.ok) throw new Error(`download ${res.status}`)
+  const res = await reachCore(() => fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` } }))
+  if (!res.ok) throw errorFrom(res, await res.json().catch(() => null))
   const url = URL.createObjectURL(await res.blob())
   try {
     const a = document.createElement('a')

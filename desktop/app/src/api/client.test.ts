@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
-import { ApiError, unwrap, unwrapVoid } from './client'
+import { ApiError, errorFrom, reachCore, unwrap, unwrapVoid } from './client'
 
 describe('unwrapVoid', () => {
   it('accepts a 204 without a body', () => {
@@ -34,5 +34,33 @@ describe('coded errors', () => {
   it("falls back to the sidecar's text for a code this app does not know", async () => {
     await i18n.changeLanguage('en')
     expect(fail({ detail: 'lỗi mới', code: 'from_a_newer_sidecar', params: {} })).toThrow('lỗi mới')
+  })
+})
+
+describe('errors without a message from the core', () => {
+  afterEach(() => void i18n.changeLanguage('vi'))
+
+  it("says a lost core in the app language, never the WebView's raw fetch error", async () => {
+    await expect(reachCore(() => Promise.reject(new TypeError('Failed to fetch')))).rejects.toMatchObject({
+      code: 'core_unreachable',
+      status: 0,
+      message: expect.stringContaining('Không kết nối được lõi YomiFlow'),
+    })
+    await i18n.changeLanguage('en')
+    await expect(reachCore(() => Promise.reject(new TypeError('Load failed')))).rejects.toThrow(
+      'Cannot reach the YomiFlow core',
+    )
+  })
+
+  it('lets a cancelled request stay a cancellation', async () => {
+    const abort = new DOMException('aborted', 'AbortError')
+    await expect(reachCore(() => Promise.reject(abort))).rejects.toBe(abort)
+  })
+
+  it('names the HTTP status instead of an English status text', async () => {
+    const res = new Response(null, { status: 502, statusText: 'Bad Gateway' })
+    expect(errorFrom(res, null).message).toBe('Lõi YomiFlow trả lỗi HTTP 502')
+    await i18n.changeLanguage('en')
+    expect(errorFrom(res, undefined).message).toBe('The YomiFlow core answered HTTP 502')
   })
 })

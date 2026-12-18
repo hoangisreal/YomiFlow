@@ -154,12 +154,12 @@ def test_missing_key_and_failing_cmd_never_show_values() -> None:
         keys.resolve_key("YF_TEST_KEY", who="t")
     assert "api_key_cmd" in str(exc.value)
     noisy = _py(f"import sys; print('{SECRET}', file=sys.stderr); sys.exit(3)")
-    with pytest.raises(MissingAPIKeyError, match="exit 3") as exc:
+    with pytest.raises(MissingAPIKeyError, match="mã thoát 3") as exc:
         keys.resolve_key("YF_TEST_KEY", noisy, who="t")
     assert SECRET not in str(exc.value)
-    with pytest.raises(MissingAPIKeyError, match="printed nothing"):
+    with pytest.raises(MissingAPIKeyError, match="không in ra gì"):
         keys.resolve_key(None, _py("pass"), who="t")
-    with pytest.raises(MissingAPIKeyError, match="did not run"):
+    with pytest.raises(MissingAPIKeyError, match="không chạy được"):
         keys.resolve_key(None, ["/nonexistent/yomiflow-key-helper"], who="t")
 
 
@@ -240,7 +240,7 @@ def test_profiles_merge_presets_and_reject_keys_in_config() -> None:
 
 def test_keys_only_travel_over_https_or_loopback() -> None:
     remote = build_profiles({"p": {"base_url": "http://llm.example/v1", "api_key_env": "K"}})
-    with pytest.raises(ProviderError, match="plain http"):
+    with pytest.raises(ProviderError, match="http thường"):
         remote["p"].check_transport()
     local = build_profiles({"p": {"base_url": "http://127.0.0.1:8080/v1", "api_key_env": "K"}})
     local["p"].check_transport()
@@ -443,7 +443,7 @@ def test_unpriced_model_warns_once(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING):
         runner.complete(REQ, purpose="t")
         runner.complete(REQ, purpose="t")
-    assert caplog.text.count("has no price") == 1
+    assert caplog.text.count("không có giá") == 1
 
 
 # ------------------------------------------------------------------ config.toml + CLI
@@ -511,10 +511,10 @@ def test_cli_bad_config_and_lan_serve(
     cfg = tmp_path / "c.toml"
     cfg.write_text('[models]\ntranslate = "typo:m"\n')
     assert cli.main(["--config", str(cfg), "providers"]) == 2
-    assert "config error" in capsys.readouterr().err
+    assert "lỗi cấu hình" in capsys.readouterr().err
     # A mistyped --config is refused, not run silently on the defaults (a paid model).
     assert cli.main(["--config", str(tmp_path / "typo.toml"), "providers"]) == 2
-    assert "typo.toml: not found" in capsys.readouterr().err
+    assert "typo.toml: không tìm thấy" in capsys.readouterr().err
     monkeypatch.setenv("YOMIFLOW_CONFIG", str(tmp_path / "typo-env.toml"))
     assert cli.main(["providers"]) == 0  # the app may create it later: warn, do not stop
     assert "YOMIFLOW_CONFIG" in capsys.readouterr().err
@@ -532,7 +532,7 @@ def test_cli_missing_key_is_a_clean_error(
     argv = ["--data-dir", str(tmp_path / "d"), "--model", "openrouter:vendor/m", "translate", "1"]
     assert cli.main([*argv, "--yes"]) == 6  # ExitCode.AUTH
     err = capsys.readouterr().err
-    assert "no API key for openrouter" in err
+    assert "chưa có khóa API cho openrouter" in err
     assert "OPENROUTER_API_KEY" in err
 
 

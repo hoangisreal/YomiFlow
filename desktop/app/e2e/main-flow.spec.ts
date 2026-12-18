@@ -22,6 +22,13 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
   const done = page.getByText('Dry run finished (not translated)', { exact: true })
   await expect(translate.or(done)).toBeVisible()
   if (await translate.isVisible()) {
+    // Nothing translated yet: the inbox says there is nothing to check, never "no issues left"
+    // (trial report 2026-12-18).
+    const fresh = page.url()
+    await page.goto(`${fresh}/inbox`)
+    await expect(page.getByText('Nothing to check yet: no line of this volume is translated.')).toBeVisible()
+    await page.getByRole('link', { name: 'Go to the volume' }).click()
+    await expect(page).toHaveURL(fresh)
     await translate.click()
     // The one cost question, in the page, with the range and the cap (echo costs nothing).
     const ask = page.getByRole('dialog')

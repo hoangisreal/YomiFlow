@@ -11,6 +11,7 @@ from importlib import resources
 from pathlib import Path
 
 from yomiflow import filelock
+from yomiflow.errors import coded
 from yomiflow.store.errors import MigrationError
 
 logger = logging.getLogger(__name__)
@@ -100,7 +101,7 @@ def backup_db(conn: sqlite3.Connection, dest: Path | str) -> Path:
     """
     target = Path(dest)
     if target.exists():
-        raise FileExistsError(f"{target} already exists")
+        raise FileExistsError(f"{target} đã có, không ghi đè bản sao lưu")
     target.parent.mkdir(parents=True, exist_ok=True)
     copy = sqlite3.connect(target)
     try:
@@ -118,7 +119,7 @@ def _backup_before_migration(
     if not target.exists():
         backup_db(conn, target)
         logger.warning(
-            "database backed up to %s before migrating v%d -> v%d", target, current, latest
+            "đã sao lưu cơ sở dữ liệu vào %s trước khi nâng cấp v%d -> v%d", target, current, latest
         )
 
 
@@ -126,9 +127,15 @@ def _known_version(conn: sqlite3.Connection, latest: int) -> int:
     current = int(conn.execute("PRAGMA user_version").fetchone()[0])
     if current > latest:
         # An older app on a newer schema could write rows the newer code misreads.
-        raise MigrationError(
-            f"this database (schema v{current}) was written by a newer YomiFlow; this version "
-            f"knows v{latest}. Update YomiFlow, or restore a .pre-migration-*.bak copy."
+        raise coded(
+            MigrationError(
+                f"cơ sở dữ liệu này (schema v{current}) do một bản YomiFlow mới hơn ghi; bản này "
+                f"chỉ biết tới v{latest}. Hãy cập nhật YomiFlow, hoặc khôi phục một bản sao "
+                ".pre-migration-*.bak."
+            ),
+            "db_too_new",
+            schema=current,
+            known=latest,
         )
     return current
 

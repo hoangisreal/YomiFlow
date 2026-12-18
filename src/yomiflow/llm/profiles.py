@@ -106,7 +106,7 @@ class ProviderProfile(BaseModel):
         for model, flags in value.items():
             unknown = set(flags) - _CAP_NAMES
             if unknown:
-                raise ValueError(f"model_caps.{model}: unknown flags {sorted(unknown)}")
+                raise ValueError(f"model_caps.{model}: cờ không hợp lệ {sorted(unknown)}")
         return value
 
     @field_validator("headers")
@@ -117,7 +117,7 @@ class ProviderProfile(BaseModel):
             # Printable ASCII only: CR/LF would inject headers, and httpx refuses non-ASCII at
             # send time with a bare UnicodeEncodeError that would crash the job mid-book.
             if len(header) > 256 or not all(32 <= ord(ch) < 127 for ch in header):
-                raise ValueError(f"header {name}: value must be one short line of ASCII")
+                raise ValueError(f"header {name}: giá trị phải là một dòng ASCII ngắn")
         return value
 
     @field_validator("session_header")
@@ -145,11 +145,13 @@ class ProviderProfile(BaseModel):
         # "user:pass@host", which parses as scheme "user") must not reach an error, a log or the
         # settings page (release audit). Keys go through the key store, never the URL.
         if "@" in value or parts.username is not None or parts.password is not None:
-            raise ValueError("base_url must not carry a user name or password; use the key store")
+            raise ValueError(
+                "base_url không được chứa tên người dùng hay mật khẩu; hãy dùng kho bí mật"
+            )
         if parts.query or parts.fragment:
-            raise ValueError("base_url must not carry a query (?…) or fragment (#…)")
+            raise ValueError("base_url không được chứa query (?…) hay fragment (#…)")
         if parts.scheme not in {"https", "http"} or not parts.hostname:
-            raise ValueError("base_url must be an http(s) URL with a host, like https://host/v1")
+            raise ValueError("base_url phải là URL http(s) có tên máy, ví dụ https://host/v1")
         return value
 
     @property
@@ -168,8 +170,8 @@ class ProviderProfile(BaseModel):
         if parts.scheme == "https" or not self.requires_key or is_loopback(parts.hostname or ""):
             return
         raise ProviderError(
-            f"provider {self.name}: refusing to send an API key over plain http to "
-            f"{parts.hostname}; use https"
+            f"nhà cung cấp {self.name}: không gửi khóa API qua http thường tới "
+            f"{parts.hostname}; hãy dùng https"
         )
 
     @property
@@ -203,9 +205,12 @@ _CREDENTIAL_WORDS = ("auth", "key", "token", "secret", "cookie", "password")
 
 def _check_header_name(name: str) -> None:
     if not _HEADER_NAME.fullmatch(name):
-        raise ValueError(f"header name {name!r}: letters, digits and '-' only")
+        raise ValueError(f"tên header {name!r}: chỉ gồm chữ, số và '-'")
     if any(word in name.lower() for word in _CREDENTIAL_WORDS):
-        raise ValueError(f"header {name}: credentials never go in config; use the secret store")
+        raise ValueError(
+            f"header {name}: thông tin đăng nhập không bao giờ nằm trong cấu hình; "
+            "hãy dùng kho bí mật"
+        )
 
 
 def is_loopback(host: str) -> bool:
@@ -338,7 +343,7 @@ def build_profiles(raw: dict[str, Any] | None) -> dict[str, ProviderProfile]:
     profiles = dict(PRESETS)
     for name, fields in (raw or {}).items():
         if not isinstance(fields, dict):
-            raise ProviderError(f"[providers.{name}] must be a table")
+            raise ProviderError(f"[providers.{name}] phải là một bảng")
         base = profiles.get(name)
         data = {**(base.model_dump() if base else {}), **fields, "name": name}
         # Tables merge over the preset, so ``caps = {prompt_cache = false}`` keeps the rest.
@@ -349,9 +354,11 @@ def build_profiles(raw: dict[str, Any] | None) -> dict[str, ProviderProfile]:
             profiles[name] = ProviderProfile.model_validate(data)
         except ValidationError as exc:
             problems = "; ".join(
-                f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
+                # Our validators' messages are Vietnamese; pydantic prefixes them in English.
+                f"{'.'.join(str(p) for p in e['loc'])}: {e['msg'].removeprefix('Value error, ')}"
+                for e in exc.errors()
             )
-            raise ProviderError(f"[providers.{name}] in config.toml: {problems}") from None
+            raise ProviderError(f"[providers.{name}] trong config.toml: {problems}") from None
     return profiles
 
 
@@ -362,5 +369,6 @@ def get_profile(name: str, profiles: dict[str, ProviderProfile] | None = None) -
     except KeyError:
         known = ", ".join(sorted(table))
         raise ProviderError(
-            f"unknown provider {name!r}; known: {known} (add more under [providers] in config.toml)"
+            f"không có nhà cung cấp {name!r}; có: {known} (thêm nhà cung cấp trong mục "
+            "[providers] của config.toml)"
         ) from None

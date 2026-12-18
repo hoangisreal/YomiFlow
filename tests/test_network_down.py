@@ -36,6 +36,22 @@ def _request() -> Any:
 def test_a_dropped_connection_is_its_own_error() -> None:
     with pytest.raises(ConnectionLostError), _mapped_errors("x"):
         raise openai.APIConnectionError(request=_request())
+    # Opened, then cut off: the server was there, so a plain transient error.
+    import httpx2
+
+    with pytest.raises(TransientError) as cut, _mapped_errors("x"):
+        try:
+            raise httpx2.ReadError("reset")
+        except httpx2.ReadError as exc:
+            raise openai.APIConnectionError(request=_request()) from exc
+    assert not isinstance(cut.value, ConnectionLostError)
+    for never_opened in (httpx2.ConnectError("refused"), httpx2.ProxyError("403 from proxy")):
+        # Refused, or a proxy that would not open the tunnel: the server was not reached.
+        with pytest.raises(ConnectionLostError), _mapped_errors("x"):
+            try:
+                raise never_opened
+            except httpx2.HTTPError as exc:
+                raise openai.APIConnectionError(request=_request()) from exc
     # A slow answer is not a lost network: it stays a plain transient error.
     with pytest.raises(TransientError) as err, _mapped_errors("x"):
         raise openai.APITimeoutError(request=_request())
@@ -68,8 +84,8 @@ def test_the_run_pauses_after_scenes_lose_the_network_then_resumes(
     assert scenes > NETWORK_DOWN_SCENES
     assert len(asked) <= NETWORK_DOWN_SCENES * RetryPolicy().attempts
     # The refusal fallback was configured: the log must not claim there is none.
-    assert "no fallback configured" not in caplog.text
-    assert "outage" in caplog.text or "refused scenes" in caplog.text
+    assert "chưa cấu hình model dự phòng" not in caplog.text
+    assert "không nhận lúc mất kết nối" in caplog.text
 
     stats = _translator(db, translator_responder).translate_volume(vol)
     done = repo.get_translations(conn, [s.id for s in repo.list_segments(conn, volume_id=vol)])

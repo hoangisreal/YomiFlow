@@ -80,7 +80,7 @@ def apply_rules(source: str, text: str, rules: Sequence[Rule]) -> tuple[str, lis
         try:
             candidate = _sub(rule, _compile(rule), text)
         except (RuleError, re.error, IndexError) as exc:
-            logger.warning("replacement rule %d skipped: %s", rule.id, exc)
+            logger.warning("bỏ qua quy tắc thay thế %d: %s", rule.id, exc)
             continue
         if candidate == text:
             continue

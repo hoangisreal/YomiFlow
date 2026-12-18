@@ -24,7 +24,7 @@ class SecretStore(Protocol):
 
 def _check(name: str, value: str) -> None:
     if not name or not value:
-        raise ValueError("secret name and value must be non-empty")
+        raise ValueError("tên và giá trị bí mật không được để trống")
 
 
 class SessionStore:

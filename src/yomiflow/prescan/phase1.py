@@ -49,6 +49,7 @@ from yomiflow.bible.xungho import (
 )
 from yomiflow.llm.errors import (
     BudgetExceededError,
+    ConnectionLostError,
     FatalProviderError,
     LLMError,
     MissingAPIKeyError,
@@ -530,7 +531,10 @@ def fix_edges(
     ]
     if not bad:
         return reduced
-    logger.warning("%d edges lack Vietnamese terms and no rule decides; asking for a fix", len(bad))
+    logger.warning(
+        "%d quan hệ xưng hô thiếu từ tiếng Việt và không quy tắc nào quyết định; đang nhờ model sửa",
+        len(bad),
+    )
     cast = "\n".join(f"- {c.name} ({c.gender}): {c.descriptor}" for c in reduced.characters)
     payload = json.dumps(
         [reduced.edges[i].model_dump(exclude={"evidence"}) for i in bad], ensure_ascii=False
@@ -546,7 +550,7 @@ def fix_edges(
             max_output_tokens=8_000,
         )
     except LLMError as exc:
-        logger.warning("edge fix failed (%s); bad edges will be dropped", type(exc).__name__)
+        logger.warning("sửa quan hệ xưng hô thất bại (%s); các quan hệ lỗi sẽ bị bỏ", exc)
         return reduced
     by_key = {(f.src, f.dst, f.chapter, f.segment): f for f in fixes.edges}
     edges = list(reduced.edges)
@@ -602,7 +606,7 @@ def _map_text(
         lines = text.splitlines()
         if depth >= 2 or len(lines) < 2:
             raise
-        logger.warning("%s: map reply truncated, mapping it in two halves", heading)
+        logger.warning("%s: câu trả lời bị cắt ngang, đọc lại thành hai nửa", heading)
         mid = len(lines) // 2
         halves = ("\n".join(lines[:mid]), "\n".join(lines[mid:]))
         return merge_facts(
@@ -891,13 +895,17 @@ def reduced_to_bible(
             )
             terms_from = f"rule:{ruled.rule_id}"
         if not re_.self_term or not re_.other_term:
-            logger.warning("dropping edge %s → %s: no rule and no terms", re_.src, re_.dst)
+            logger.warning(
+                "bỏ quan hệ xưng hô %s → %s: không có quy tắc và không có từ xưng hô",
+                re_.src,
+                re_.dst,
+            )
             continue
         if not _edge_ok(re_):
             # A name where a pronoun belongs would make the translator and QA wrong for the
             # whole pair; no edge is better than a wrong one (the reviewer can add it).
             logger.warning(
-                "dropping edge %s → %s: %r / %r are not Vietnamese terms of address",
+                "bỏ quan hệ xưng hô %s → %s: %r / %r không phải từ xưng hô tiếng Việt",
                 re_.src,
                 re_.dst,
                 re_.self_term,
@@ -1050,9 +1058,10 @@ def _run(
     lock = threading.Lock()
 
     failed: dict[int, str] = {}
+    first_error: LLMError | None = None
 
     def map_one(ch: repo.ChapterRow) -> None:
-        nonlocal done
+        nonlocal done, first_error
         if cancel.is_set():
             return
         before_call(map_model)
@@ -1060,7 +1069,7 @@ def _run(
         units = parts[ch.id]
         if len(units) > 1:
             logger.info(
-                "chapter %d has %d chars: mapping it in %d parts",
+                "chương %d dài %d ký tự: đọc trước thành %d phần",
                 ch.ordinal,
                 len(texts[ch.id]),
                 len(units),
@@ -1089,10 +1098,17 @@ def _run(
         except LLMError as exc:
             # One chapter must not block the bible: reduce works from the rest, and the
             # next run retries only this chapter (no checkpoint was written for it).
-            logger.warning("map of chapter %d failed: %s", ch.ordinal, exc)
+            logger.warning("đọc trước chương %d lỗi: %s", ch.ordinal, exc)
             with lock:
+                # A lost connection wins: it is what the person can fix, and the reason
+                # the other chapters failed too.
+                if first_error is None or (
+                    isinstance(exc, ConnectionLostError)
+                    and not isinstance(first_error, ConnectionLostError)
+                ):
+                    first_error = exc
                 # Stored in the event and shown by the app: a vendor reply may quote the key.
-                failed[ch.ordinal] = redact(f"{type(exc).__name__}: {exc}")[:300]
+                failed[ch.ordinal] = redact(str(exc))[:300]
             return
         worker = connect(db_path)
         try:
@@ -1122,7 +1138,11 @@ def _run(
             payload={"chapters": {str(k): v for k, v in sorted(failed.items())}},
         )
     if failed and not maps:
-        raise LLMError(f"map failed for every chapter, e.g. {next(iter(failed.values()))}")
+        # One chapter's own error (a lost connection first, else the first to fail): it keeps
+        # its kind (and so the app's message, e.g. "no connection") instead of one English
+        # line wrapping a class name.
+        assert first_error is not None
+        raise first_error
     before_call(reduce_model)
     progress(0.85, "reduce")
     reduced = ask_json(
@@ -1150,7 +1170,7 @@ def _run(
         # valid after the merge too.
         narrator = fresh.character(facts_.narrator) or series_bible.character(facts_.narrator)
         if narrator is None:
-            logger.warning("chapter %d: narrator %r matches no character", ch_no, facts_.narrator)
+            logger.warning("chương %d: người kể %r không khớp nhân vật nào", ch_no, facts_.narrator)
             continue
         fresh.pov.append(
             ScenePov(volume=volume.ordinal, chapter=ch_no, scene=0, character=narrator.id)

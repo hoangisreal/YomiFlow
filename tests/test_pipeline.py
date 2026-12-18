@@ -1121,7 +1121,7 @@ def test_primary_rejecting_everything_stops_instead_of_billing_the_fallback(tmp_
     t = Translator(
         db, runner=_runner(primary), model="m", fallback=(_runner(backup), "g"), concurrency=1
     )
-    with pytest.raises(FatalProviderError, match="every request"):
+    with pytest.raises(FatalProviderError, match="từ chối mọi yêu cầu"):
         t.translate_volume(vol)
 
 
@@ -1878,8 +1878,10 @@ def test_account_errors_during_map_stop_phase1(tmp_path: Path) -> None:
             raise ProviderError("odd", 418)
         return translator_responder(request)
 
-    with pytest.raises(LLMError, match="every chapter"):
+    # Every chapter failed: the first chapter's own error, so the app keeps its kind and code.
+    with pytest.raises(ProviderError, match="odd") as raised:
         _prescan(db, vol, MockProvider(responder=broken), map_model="x")
+    assert raised.value.status == 418
 
 
 def test_rerun_keeps_one_proposal_against_a_reviewed_edge(tmp_path: Path) -> None:

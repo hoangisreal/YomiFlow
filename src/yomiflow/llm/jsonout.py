@@ -59,7 +59,7 @@ def ask_json[T: BaseModel](
             return schema.model_validate(json.loads(extract_json(result.text)))
         except (json.JSONDecodeError, ValidationError) as exc:
             logger.warning(
-                "%s: invalid JSON (attempt %d): %s", purpose, attempt + 1, str(exc)[:300]
+                "%s: JSON không hợp lệ (lần %d): %s", purpose, attempt + 1, str(exc)[:300]
             )
             messages += [
                 Message(role="assistant", content=result.text),
@@ -69,4 +69,4 @@ def ask_json[T: BaseModel](
                     "Return the corrected JSON only.",
                 ),
             ]
-    raise BadJSONError(f"{purpose}: no valid JSON after {repairs + 1} attempts")
+    raise BadJSONError(f"{purpose}: không nhận được JSON hợp lệ sau {repairs + 1} lần thử")

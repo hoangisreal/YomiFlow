@@ -99,7 +99,8 @@ def test_probe_reports_a_missing_key_as_the_problem(
 
     monkeypatch.setattr(services, "make_runner", no_key)
     res = services.probe_model(settings, "deepseek:deepseek-flash")
-    assert not res.ok and res.problem.startswith("MissingAPIKeyError") and res.cost_usd == 0
+    # The error's own words, never a Python class name (trial report 2026-12-18).
+    assert not res.ok and res.problem == "no API key for deepseek" and res.cost_usd == 0
 
 
 def test_style_preset_api_and_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

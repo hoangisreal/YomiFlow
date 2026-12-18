@@ -66,7 +66,7 @@ from yomiflow.llm.errors import (
 )
 from yomiflow.llm.pricing import Budget, has_offpeak, seconds_until_offpeak
 from yomiflow.llm.profiles import vendor_of
-from yomiflow.llm.runtime import LLMRunner
+from yomiflow.llm.runtime import LLMRunner, OnRetry, Retrying
 from yomiflow.llm.types import LLMResult, Thinking
 from yomiflow.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.prescan.phase1 import run_prescan
@@ -217,7 +217,7 @@ def init_secret_store(ask_password: Callable[[], str] | None = None) -> None:
         # `serve`: the vault waits for an explicit unlock (from the UI); setup would not help.
         logger.info("vault chosen but locked; keys come from env/.env until it is unlocked")
     except SecretStoreError as err:
-        logger.warning("secret store not opened: %s (run `yomiflow secrets setup`)", err)
+        logger.warning("chưa mở được kho bí mật: %s (chạy `yomiflow secrets setup`)", err)
     set_secret_store(store)
 
 
@@ -350,7 +350,7 @@ def _key_profile(settings: Settings, conn_id: str) -> tuple[str, str | list[str]
     profile = settings.providers.get(conn_id)
     conn = connection_for(profile) if profile is not None else None
     if profile is None or conn is None:
-        raise NotFoundError(f"connection {conn_id}")
+        raise NotFoundError(f"kết nối {conn_id}")
     # A keyless remote endpoint is listed as api_key (not "local") but is never sent a key.
     if conn.kind != "api_key" or not profile.requires_key or not profile.api_key_env:
         raise coded(
@@ -718,7 +718,7 @@ def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
 
     profile = settings.providers.get(conn_id)
     if profile is None:
-        raise NotFoundError(f"connection {conn_id}")
+        raise NotFoundError(f"kết nối {conn_id}")
     # Built inside the try below: a missing key is raised by the constructor.
     lister: Callable[[], list[str]]
     if profile.kind == "acp":
@@ -738,7 +738,7 @@ def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
     try:
         return ModelListView(models=lister(), problem="")
     except LLMError as exc:
-        return ModelListView(models=[], problem=f"{type(exc).__name__}: {exc}"[:300])
+        return ModelListView(models=[], problem=str(exc)[:300])
 
 
 def _open_store() -> SecretStore:
@@ -990,8 +990,52 @@ def volume_budget(conn: sqlite3.Connection, settings: Settings, volume_id: int) 
     return Budget(settings.budget_usd, spent_usd=repo.volume_cost(conn, volume_id).cost_usd)
 
 
+class RetryNotice:
+    """Puts a waiting retry in a job's progress line, then the last real line back.
+
+    Without it the app sat on "bắt đầu" for the whole backoff while the network was down
+    (trial report 2026-12-18). Wrap the job's progress with :meth:`report` and pass the
+    notice as a runner's ``on_retry``; parallel workers share it. In the pipeline the
+    progress given here is the step's own report, which adds "2/5 Dịch: " itself.
+    """
+
+    def __init__(self, progress: Progress | None) -> None:
+        self._progress = progress
+        self._lock = threading.Lock()
+        # What the line said before any report of this job: the pipeline's "bắt đầu".
+        self._last: tuple[float, str] = (0.0, "bắt đầu")
+        self._showing = False
+
+    def report(self, frac: float, message: str) -> None:
+        with self._lock:  # held while calling out: a stale line must never overwrite a newer
+            self._last = (frac, message)
+            self._showing = False
+            if self._progress is not None:
+                self._progress(frac, message)
+
+    def __call__(self, retrying: Retrying | None) -> None:
+        if self._progress is None:
+            return
+        with self._lock:
+            frac, message = self._last
+            if retrying is None:
+                if not self._showing:
+                    return
+                self._showing = False
+            else:
+                self._showing = True
+                # Fixed forms: the app translates them (desktop/app/src/lib/progress.ts).
+                what = "mất kết nối tới model" if retrying.lost else "model bận"
+                message = f"{what}, thử lại lần {retrying.attempt + 1}/{retrying.attempts}"
+            self._progress(frac, message)
+
+
 def make_runner(
-    choice: ModelChoice, settings: Settings, volume_id: int | None, budget: Budget
+    choice: ModelChoice,
+    settings: Settings,
+    volume_id: int | None,
+    budget: Budget,
+    on_retry: OnRetry | None = None,
 ) -> LLMRunner:
     from yomiflow.llm.catalog import entry_for
     from yomiflow.llm.connections import app_name, local_server_down
@@ -1014,6 +1058,7 @@ def make_runner(
         make_provider(choice.provider, settings.providers),
         budget=budget,
         recorder=_Recorder(settings.db_path, volume_id),
+        on_retry=on_retry,
     )
 
 
@@ -1029,15 +1074,16 @@ def prescan(
     rules = address_rules()
     with open_db(settings.db_path) as conn:
         budget = volume_budget(conn, settings, volume_id)
+    notice = RetryNotice(progress)
     return run_prescan(
         settings.db_path,
         volume_id,
-        map_runner=make_runner(settings.prescan_map, settings, volume_id, budget),
+        map_runner=make_runner(settings.prescan_map, settings, volume_id, budget, notice),
         map_model=settings.prescan_map.model,
-        reduce_runner=make_runner(settings.prescan_reduce, settings, volume_id, budget),
+        reduce_runner=make_runner(settings.prescan_reduce, settings, volume_id, budget, notice),
         reduce_model=settings.prescan_reduce.model,
         concurrency=settings.concurrency,
-        progress=progress,
+        progress=notice.report if progress is not None else None,
         cancel=cancel,
         before_call=offpeak_gate(settings, cancel),
         rules=rules,
@@ -1491,7 +1537,11 @@ def run_queue(
         # Typed by a person: case and composed/decomposed letters must not matter (exact wins).
         series = repo.find_series(conn, series_name)
         if series is None:
-            raise StoreError(f"no series named {series_name!r}")
+            raise coded(
+                StoreError(f"không có bộ truyện tên {series_name!r}"),
+                "series_unknown",
+                name=series_name,
+            )
         volumes = sorted(repo.list_volumes(conn, series_id=series.id), key=lambda v: v.ordinal)
     result = QueueResult()
     for vol in volumes:
@@ -1515,14 +1565,17 @@ def run_queue(
                 approve_bible(run, vol.id, confirm_edges=False)
             stats = translate(run, vol.id, progress=progress, cancel=cancel)
         except (LLMError, StoreError, PrescanCancelled, Cancelled) as exc:
-            result.failed, result.error = vol.id, f"{type(exc).__name__}: {exc}"
+            error = str(exc)
+            if isinstance(exc, NotFoundError):
+                error = f"không tìm thấy {error}"  # the error names only what was missing
+            result.failed, result.error = vol.id, error  # cause keeps the kind
             result.cause = exc
             return result
         if stats.segments_failed == 0:
             result.translated.append(vol.id)
         else:
             result.failed = vol.id
-            result.error = f"{stats.segments_failed} segments failed; run the queue again to retry"
+            result.error = f"{stats.segments_failed} đoạn bị lỗi; chạy lại queue để thử lại"
             return result
     return result
 
@@ -1589,16 +1642,17 @@ def translator(
         if choice is not None and choice.model.endswith(":free"):
             # ADR-0008: Phase 2 must not depend on rate-limited free tiers.
             raise _free_refused(ProviderError, choice, "bước dịch")
+    notice = RetryNotice(progress)
     fallback = None
     if fb is not None and model_family(fb.provider, fb.model, settings.providers) != model_family(
         tr.provider, tr.model, settings.providers
     ):
         try:
-            fallback = (make_runner(fb, settings, volume_id, budget), fb.model)
+            fallback = (make_runner(fb, settings, volume_id, budget, notice), fb.model)
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # The refusal fallback is optional; a missing key must not block the main model.
             _say_skipped(
-                'refusal fallback %s disabled: %s (fallback = "none" in config.toml turns it off)',
+                'bỏ qua model dự phòng %s: %s (đặt fallback = "none" trong config.toml để tắt hẳn)',
                 fb,
                 exc,
                 chosen=fb != Settings.model_fields["fallback"].default,
@@ -1608,16 +1662,16 @@ def translator(
         if choice.model.endswith(":free"):
             raise _free_refused(ProviderError, choice, "bước dịch")
         try:
-            runner = make_runner(choice, settings, volume_id, budget)
+            runner = make_runner(choice, settings, volume_id, budget, notice)
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # Like the refusal fallback: a chain model without a key is left out, not fatal.
-            _say_skipped("route model %s left out: %s", choice, exc, chosen=True)
+            _say_skipped("bỏ qua model %s trong tuyến: %s", choice, exc, chosen=True)
             continue
         family = model_family(choice.provider, choice.model, settings.providers)
         chain.append(RouteEntry(runner, choice.model, family))
     eng = Translator(
         settings.db_path,
-        runner=make_runner(settings.translate, settings, volume_id, budget),
+        runner=make_runner(settings.translate, settings, volume_id, budget, notice),
         model=settings.translate.model,
         family=model_family(tr.provider, tr.model, settings.providers),
         chain=chain,
@@ -1628,10 +1682,11 @@ def translator(
         temperature=settings.temperature,
         max_output_tokens=settings.max_output_tokens,
         offpeak_only=settings.offpeak_only,
-        progress=progress,
+        progress=notice.report if progress is not None else None,
         cancel=cancel,
     )
     eng.on_switch = functools.partial(_record_switch, settings.db_path, volume_id)
+    eng.retry_notice = notice
     return eng
 
 
@@ -1807,10 +1862,10 @@ def switch_route(settings: Settings, volume_id: int, specs: list[str]) -> RouteV
         if choice.model.endswith(":free"):
             raise _free_refused(ValueError, choice, "bước dịch")
         try:
-            runner = make_runner(choice, settings, volume_id, budget)
-        except MissingAPIKeyError as err:
-            raise RouteError(f"{choice}: {err}") from None
-        except LocalServerDownError as err:  # keeps "ai_not_running" for the app
+            # The job's retry notice, so retries on the new route show in its progress too.
+            runner = make_runner(choice, settings, volume_id, budget, eng.retry_notice)
+        except (MissingAPIKeyError, LocalServerDownError) as err:
+            # Keeps the cause's code ("api_key_missing", "ai_not_running") for the app.
             found = code_of(err)
             conflict = RouteError(f"{choice}: {err}")
             raise (coded(conflict, found[0], **found[1]) if found else conflict) from None
@@ -1902,9 +1957,10 @@ def refine(
     choice = model or (settings.translate if mode == "session" else settings.prescan_reduce)
     if choice.model.endswith(":free"):
         raise _free_refused(ProviderError, choice, "bước biên tập")
+    notice = RetryNotice(progress)
     eng = Translator(
         settings.db_path,
-        runner=make_runner(choice, settings, volume_id, budget),
+        runner=make_runner(choice, settings, volume_id, budget, notice),
         model=choice.model,
         concurrency=settings.concurrency,
         session_cap=settings.session_token_cap,
@@ -1918,7 +1974,7 @@ def refine(
             else min(settings.max_output_tokens, REFINE_MAX_OUTPUT)
         ),
         offpeak_only=settings.offpeak_only,
-        progress=progress,
+        progress=notice.report if progress is not None else None,
         cancel=cancel,
     )
     stats = eng.refine_volume(volume_id, chapter_ids=chapter_ids, force=force, mode=mode)
@@ -2345,7 +2401,7 @@ def probe_model(settings: Settings, model: str | None = None) -> ProbeView:
             model=str(choice),
             ok=False,
             text="",
-            problem=f"{type(exc).__name__}: {exc}"[:500],
+            problem=str(exc)[:500],  # already says what failed; a class name helps no one
             latency_ms=elapsed,
             input_tokens=0,
             cache_hit_tokens=0,
@@ -2682,7 +2738,7 @@ def list_segment_views(
     with open_db(settings.db_path) as conn:
         repo.get_volume(conn, volume_id)
         if chapter_id is not None and repo.get_chapter(conn, chapter_id).volume_id != volume_id:
-            raise NotFoundError(f"chapter {chapter_id} of volume {volume_id}")
+            raise NotFoundError(f"chương {chapter_id} của tập {volume_id}")
         segs = (
             repo.list_segments(conn, chapter_id=chapter_id)
             if chapter_id is not None
@@ -2884,7 +2940,7 @@ def keep_phrase(settings: Settings, volume_id: int, phrase: str) -> KeptPhrase:
     if not phrase or phrase.casefold() in EN_STOPWORDS:
         # "the" kept as is would hide every English leftover and go into every prompt.
         raise coded(
-            ValueError(f"“{phrase}” is plain English, not a name or title to keep"),
+            ValueError(f"“{phrase}” là tiếng Anh thường, không phải tên hay danh xưng cần giữ"),
             "keep_plain_english",
             phrase=phrase,
         )

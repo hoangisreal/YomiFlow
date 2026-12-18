@@ -4,6 +4,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed
+- Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own
+  usage errors too), and the app shows keyring, vault, API key, EPUB, model list and connection errors through
+  stable codes in Vietnamese or English, without Python class names.
+- The review inbox no longer says "no issues left" when nothing is translated yet: it says there is nothing to
+  check and links to the volume; a partly translated volume says how many lines were checked.
+- Offline, a run says "can't connect to the model" within seconds instead of sitting ~40 s on "starting": the
+  progress line shows the retry at once, a connection that never opens gives up after 3 short tries (10 s connect
+  timeout, Gemini and ChatGPT sign-in included), and the job ends with its own "check your network" message. A slow or busy server that does answer,
+  or a network blip after the run got going, keeps the full retries.
+
 ## [0.1.0] — 2026-12-17
 
 First public release.

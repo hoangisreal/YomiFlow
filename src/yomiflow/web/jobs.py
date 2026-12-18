@@ -99,7 +99,7 @@ def job_fn(
         or (kind == "scene" and scene_id is None)
         or (kind == "segments" and (lines is None or lines.empty()))
     ):
-        raise UnknownJobError(f"unknown job {kind}")
+        raise UnknownJobError(f"loại việc không hợp lệ: {kind}")
 
     def run(progress: Progress, cancel: threading.Event) -> Outcome:
         if kind == "prescan":
@@ -450,7 +450,7 @@ class JobManager:
                 data.update(error_code=llm_error_code(exc), reason=detail)
             finish(Outcome("llm_error", f"lỗi model: {detail}", data), "failed")
         except Exception as exc:  # the thread must always close its job row
-            logger.exception("job %d failed", job_id)
+            logger.exception("việc %d thất bại", job_id)
             detail = f"{type(exc).__name__}: {exc}"
             finish(Outcome("error", f"lỗi: {detail}", _error_data(exc, detail)), "failed")
         finally:

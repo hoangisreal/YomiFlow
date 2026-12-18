@@ -40,7 +40,7 @@ def test_the_default_fallback_without_a_key_is_not_a_warning(
     settings, vol = _settings(tmp_path, DEFAULT_FALLBACK)
     with caplog.at_level(logging.INFO, logger="yomiflow.services"):
         services.translator(settings, vol)
-    said = [r for r in caplog.records if "refusal fallback" in r.getMessage()]
+    said = [r for r in caplog.records if "bỏ qua model dự phòng" in r.getMessage()]
     assert said and all(r.levelno == logging.INFO for r in said)
 
 
@@ -54,6 +54,6 @@ def test_a_chosen_fallback_without_a_key_warns_once(
     warned = [
         r
         for r in caplog.records
-        if r.levelno == logging.WARNING and "refusal fallback" in r.getMessage()
+        if r.levelno == logging.WARNING and "bỏ qua model dự phòng" in r.getMessage()
     ]
     assert len(warned) == 1

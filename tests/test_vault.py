@@ -80,14 +80,14 @@ def test_tampered_ciphertext_is_rejected(tmp_path: Path) -> None:
 def test_not_a_vault(tmp_path: Path) -> None:
     path = tmp_path / "secrets.vault"
     path.write_bytes(b"hello")
-    with pytest.raises(VaultError, match="not a YomiFlow vault"):
+    with pytest.raises(VaultError, match="không phải kho mật khẩu"):
         Vault.unlock(path, "pw")
 
 
 def test_create_refuses_to_overwrite(tmp_path: Path) -> None:
     path = tmp_path / "secrets.vault"
     Vault.create(path, "pw", FAST)
-    with pytest.raises(VaultError, match="exists"):
+    with pytest.raises(VaultError, match="đã có"):
         Vault.create(path, "other", FAST)
 
 
@@ -121,7 +121,7 @@ def test_a_damaged_vault_is_not_reported_as_a_wrong_password(tmp_path: Path) -> 
     raw = bytearray(path.read_bytes())
     raw[-1] ^= 0xFF  # a half-synced copy: same header, broken body
     path.write_bytes(bytes(raw))
-    with pytest.raises(VaultError, match="can no longer be read") as err:
+    with pytest.raises(VaultError, match="không còn đọc được") as err:
         v.set("k2", "v")
     assert not isinstance(err.value, WrongPasswordError)
 
@@ -132,7 +132,7 @@ def test_a_vault_recreated_elsewhere_is_not_overwritten(tmp_path: Path) -> None:
     stale = Vault.unlock(path, "old")
     path.unlink()
     Vault.create(path, "new", FAST).set("k", "kept")
-    with pytest.raises(VaultError, match="unlock"):
+    with pytest.raises(VaultError, match="mở khóa lại"):
         stale.set("k2", "v")
     assert Vault.unlock(path, "new").get("k") == "kept"
 
@@ -183,7 +183,7 @@ def test_failed_save_keeps_memory_equal_to_disk(
 
     monkeypatch.setattr(os, "replace", locked)
     monkeypatch.setattr(vault_mod, "REPLACE_BACKOFF_S", 0.0)
-    with pytest.raises(VaultError, match="cannot write"):
+    with pytest.raises(VaultError, match="không ghi được"):
         v.set("new", "2")
     with pytest.raises(VaultError):
         v.delete("old")
@@ -203,7 +203,7 @@ def test_create_never_clobbers_a_vault_made_concurrently(
         return real(password, salt, params)
 
     monkeypatch.setattr(vault_mod, "_derive", racing)
-    with pytest.raises(VaultError, match="exists"):
+    with pytest.raises(VaultError, match="đã có"):
         Vault.create(path, "pw", FAST)
     assert path.read_bytes() == b"their vault"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["secrets.vault"]

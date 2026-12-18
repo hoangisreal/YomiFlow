@@ -324,8 +324,13 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
             )
         except (EpubError, FormatError) as err:
             raise _http(422, err) from None
-        except (StoreError, sqlite3.IntegrityError) as err:
+        except StoreError as err:
             raise _http(409, err) from None
+        except sqlite3.IntegrityError:
+            # Another import took the same series or volume number between the checks and
+            # the write; SQLite's own text ("UNIQUE constraint failed: …") means nothing here.
+            detail = "sách hoặc số tập này vừa được nhập ở nơi khác; tải lại thư viện rồi thử lại"
+            raise _http(409, None, detail, "import_conflict") from None
         finally:
             tmp.unlink(missing_ok=True)
 

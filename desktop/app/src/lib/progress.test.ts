@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
 import { progressText } from './progress'
 
-// The exact strings the sidecar sends (prescan/phase1.py, translate/engine.py, pipeline.py).
+// The exact strings the sidecar sends (prescan/phase1.py, translate/engine.py, pipeline.py,
+// services.RetryNotice).
 describe('job progress', () => {
   afterEach(() => void i18n.changeLanguage('vi'))
 
@@ -16,6 +17,28 @@ describe('job progress', () => {
     expect(progressText('chờ giờ thấp điểm DeepSeek (~12 phút)', i18n.t)).toBe('Waiting for DeepSeek off-peak hours (~12 min)')
     await i18n.changeLanguage('vi')
     expect(progressText('map 4/20', i18n.t)).toBe('Đang đọc chương 4/20')
+  })
+
+  it('says a step started and a waiting retry, in both languages', async () => {
+    // services.RetryNotice and pipeline.py: the line must change at once when the network is
+    // down, not sit on "bắt đầu" through the whole backoff (trial report 2026-12-18).
+    await i18n.changeLanguage('en')
+    expect(progressText('1/5 Đọc trước: bắt đầu', i18n.t)).toBe('Starting…')
+    expect(progressText('5/5 Xuất: xong', i18n.t)).toBe('Done')
+    expect(progressText('1/5 Đọc trước: mất kết nối tới model, thử lại lần 2/3', i18n.t)).toBe(
+      "Can't reach the model, trying again (attempt 2/3)…",
+    )
+    expect(progressText('model bận, thử lại lần 4/6', i18n.t)).toBe(
+      'The model is busy or slow, trying again (attempt 4/6)…',
+    )
+    await i18n.changeLanguage('vi')
+    expect(progressText('1/5 Đọc trước: bắt đầu', i18n.t)).toBe('Đang bắt đầu…')
+    expect(progressText('2/5 Dịch: mất kết nối tới model, thử lại lần 2/3', i18n.t)).toBe(
+      'Không kết nối được tới model, đang thử lại (lần 2/3)…',
+    )
+    expect(progressText('model bận, thử lại lần 4/6', i18n.t)).toBe(
+      'Model bận hoặc trả lời chậm, đang thử lại (lần 4/6)…',
+    )
   })
 
   it('shows any other text as sent', () => {

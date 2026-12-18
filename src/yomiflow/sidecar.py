@@ -71,7 +71,7 @@ def allowed_origins(dev_origin: str | None) -> list[str]:
     if dev_origin and LOOPBACK_ORIGIN.fullmatch(dev_origin):
         return [*TAURI_ORIGINS, dev_origin]
     if dev_origin:
-        logger.warning("ignoring %s=%r: not a loopback http origin", DEV_ORIGIN_ENV, dev_origin)
+        logger.warning("bỏ qua %s=%r: không phải origin http loopback", DEV_ORIGIN_ENV, dev_origin)
     return list(TAURI_ORIGINS)
 
 
@@ -116,12 +116,12 @@ def main() -> int:
     install_log_redaction()
     token = sys.stdin.readline().strip()
     if len(token) < MIN_TOKEN_LEN:
-        print(f"token on stdin must be at least {MIN_TOKEN_LEN} chars", file=sys.stderr)
+        print(f"lỗi: token qua stdin phải dài ít nhất {MIN_TOKEN_LEN} ký tự", file=sys.stderr)
         return 2
     try:
         settings = Settings.load()
     except ConfigError as exc:
-        print(f"config error: {exc}", file=sys.stderr)
+        print(f"lỗi cấu hình: {exc}", file=sys.stderr)
         return 2
     # No password prompt: a sidecar has no terminal; the UI unlocks the vault via the API.
     services.init_secret_store(ask_password=None)

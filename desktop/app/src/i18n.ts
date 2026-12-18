@@ -193,6 +193,9 @@ const vi = {
       reduce: 'Đang gộp sổ tay',
       done: 'Xong',
       offpeak: 'Chờ giờ thấp điểm DeepSeek (~{{minutes}} phút)',
+      starting: 'Đang bắt đầu…',
+      retryLost: 'Không kết nối được tới model, đang thử lại (lần {{attempt}}/{{total}})…',
+      retryBusy: 'Model bận hoặc trả lời chậm, đang thử lại (lần {{attempt}}/{{total}})…',
     },
     outcome: {
       prescan: 'Sổ tay: {{characters}} nhân vật, {{edges}} cặp xưng hô',
@@ -619,6 +622,10 @@ const vi = {
   inbox: {
     title: 'Soát lỗi',
     empty: 'Không còn lỗi nào. Tốt lắm!',
+    emptyPartial: 'Chưa thấy lỗi nào trong {{done}}/{{total}} đoạn đã dịch.',
+    nothingYet: 'Chưa có gì để soát: tập này chưa dịch đoạn nào.',
+    nothingYetHint: 'Dịch tập này trước, rồi quay lại đây xem các chỗ cần sửa.',
+    toVolume: 'Tới trang tập',
     dismiss: 'Bỏ qua',
     rerun: 'Soát lại',
     all: 'Tất cả loại',
@@ -848,6 +855,8 @@ const vi = {
     llm_missing_key: 'Chưa có khóa API cho model này: {{reason}}',
     llm_rate_limited: 'Nhà cung cấp đang giới hạn tốc độ; thử lại sau ít phút ({{reason}})',
     llm_unavailable: 'Không gọi được model sau nhiều lần thử: mạng chập chờn hoặc máy chủ bận ({{reason}})',
+    llm_offline:
+      'Không kết nối được tới máy chủ của model: kiểm tra mạng (hoặc tường lửa, proxy) rồi bấm chạy lại. Phần đã dịch vẫn được giữ',
     llm_refused: 'Model từ chối nội dung này ({{reason}})',
     llm_truncated: 'Câu trả lời của model bị cắt giữa chừng ({{reason}})',
     llm_account: 'Tài khoản nhà cung cấp không dùng được: {{reason}}',
@@ -893,6 +902,46 @@ const vi = {
     edge_missing: 'Sổ tay không có cặp xưng hô “{{key}}”',
     edge_duplicate: 'Cặp xưng hô “{{key}}” bị trùng trong sổ tay; sửa ở bảng cặp trước',
     keep_plain_english: '“{{phrase}}” là tiếng Anh thường, không phải tên hay danh xưng cần giữ',
+    api_key_missing:
+      'Chưa có khóa API cho {{who}}: thêm khóa trong Cài đặt → Kết nối AI, hoặc đặt biến môi trường {{env}}',
+    api_key_no_source:
+      'Chưa có khóa API cho {{who}}: nhà cung cấp này chưa khai báo nguồn khóa (api_key_cmd trong config.toml)',
+    api_key_cmd_empty: 'api_key_cmd của {{who}} đang trống',
+    api_key_cmd_not_run: 'Không chạy được api_key_cmd của {{who}} ({{reason}})',
+    api_key_cmd_failed: 'api_key_cmd của {{who}} bị lỗi (mã thoát {{exit}})',
+    api_key_cmd_no_output: 'api_key_cmd của {{who}} không in ra khóa nào',
+    keyring_insecure:
+      'Máy này không có kho khóa an toàn của hệ điều hành ({{backend}}); chọn kho mật khẩu hoặc chỉ phiên này',
+    keyring_read_failed: 'Không đọc được kho khóa của hệ điều hành ({{reason}})',
+    keyring_write_failed: 'Không ghi được vào kho khóa của hệ điều hành ({{reason}})',
+    keyring_delete_failed: 'Không xóa được mục trong kho khóa của hệ điều hành ({{reason}})',
+    secret_damaged: 'Mục bí mật {{name}} bị hỏng; hãy lưu lại khóa này',
+    secret_blob_unreadable: 'Không đọc được tệp mã hóa của {{name}} ({{reason}})',
+    secret_blob_unwritable: 'Không ghi được tệp mã hóa của {{name}} ({{reason}})',
+    vault_exists: 'Kho mật khẩu {{path}} đã có; hãy mở khóa hoặc xóa nó trước',
+    vault_unreadable: 'Không đọc được kho mật khẩu {{path}} ({{reason}})',
+    vault_not_vault: '{{path}} không phải kho mật khẩu của YomiFlow',
+    vault_version: 'Kho mật khẩu phiên bản {{version}} chưa được hỗ trợ; hãy cập nhật YomiFlow',
+    vault_malformed: 'Nội dung kho mật khẩu bị hỏng',
+    vault_recreated: 'Kho mật khẩu {{path}} vừa được tạo lại ở nơi khác; hãy mở khóa lại',
+    vault_changed: 'Kho mật khẩu {{path}} đã bị thay đổi và không còn đọc được',
+    vault_unwritable: 'Không ghi được kho mật khẩu {{path}} ({{reason}})',
+    epub_drm: '{{name}} bị khóa DRM; YomiFlow chỉ mở được EPUB không có DRM',
+    epub_bad_zip: 'Không đọc được {{name}} như một tệp zip ({{reason}})',
+    epub_no_container: '{{name}} thiếu META-INF/container.xml nên không phải EPUB hợp lệ',
+    epub_no_opf: '{{name}} không có tệp OPF mà container.xml trỏ tới',
+    epub_unsafe_zip: '{{name}} quá lớn hoặc nén bất thường nên không mở (chống zip bomb)',
+    epub_unparsable: 'Không đọc được {{name}} trong sách ({{reason}})',
+    epub_malformed:
+      '{{name}} bị lỗi XHTML: khôi phục sẽ mất {{lost}} trên {{total}} ký tự. Hãy sửa tệp (ví dụ bằng Sigil) rồi thử lại',
+    model_list_invalid: '{{conn}} không trả về danh sách model; hãy kiểm tra base_url',
+    db_too_new:
+      'Thư viện này do một bản YomiFlow mới hơn ghi (schema v{{schema}}, bản này biết tới v{{known}}). Hãy cập nhật YomiFlow',
+    core_unreachable:
+      'Không kết nối được lõi YomiFlow: lõi đã dừng hoặc chưa khởi động xong. Đợi một lát rồi thử lại; nếu vẫn lỗi, mở lại app',
+    http_status: 'Lõi YomiFlow trả lỗi HTTP {{status}}',
+    term_needs_target: 'Thuật ngữ cần có bản dịch tiếng Việt',
+    import_conflict: 'Sách hoặc số tập này vừa được nhập ở nơi khác; tải lại thư viện rồi thử lại',
   },
 }
 
@@ -1099,6 +1148,9 @@ const en: Dict = {
       reduce: 'Putting the notebook together',
       done: 'Done',
       offpeak: 'Waiting for DeepSeek off-peak hours (~{{minutes}} min)',
+      starting: 'Starting…',
+      retryLost: "Can't reach the model, trying again (attempt {{attempt}}/{{total}})…",
+      retryBusy: 'The model is busy or slow, trying again (attempt {{attempt}}/{{total}})…',
     },
     outcome: {
       prescan: 'Notebook: {{characters}} characters, {{edges}} address pairs',
@@ -1541,6 +1593,10 @@ const en: Dict = {
   inbox: {
     title: 'Issue inbox',
     empty: 'No issues left. Nice!',
+    emptyPartial: 'No issues in the {{done}} of {{total}} lines translated so far.',
+    nothingYet: 'Nothing to check yet: no line of this volume is translated.',
+    nothingYetHint: 'Translate this volume first, then come back here for the lines that need a fix.',
+    toVolume: 'Go to the volume',
     dismiss: 'Dismiss',
     rerun: 'Re-check',
     all: 'All kinds',
@@ -1778,6 +1834,8 @@ const en: Dict = {
     llm_missing_key: 'No API key for this model: {{reason}}',
     llm_rate_limited: 'The provider is rate limiting; try again in a few minutes ({{reason}})',
     llm_unavailable: 'The model could not be reached after several tries: a shaky network or a busy server ({{reason}})',
+    llm_offline:
+      "Can't connect to the model's server: check your network (or firewall, proxy), then run it again. Lines already translated are kept",
     llm_refused: 'The model refused this content ({{reason}})',
     llm_truncated: 'The model’s answer was cut off ({{reason}})',
     llm_account: 'The provider account cannot be used: {{reason}}',
@@ -1824,6 +1882,48 @@ const en: Dict = {
     edge_duplicate:
       'Address pair “{{key}}” appears twice in the notebook; fix it in the pairs table first',
     keep_plain_english: '“{{phrase}}” is plain English, not a name or title to keep',
+    api_key_missing:
+      'No API key for {{who}}: add one in Settings → AI connections, or set the {{env}} environment variable',
+    api_key_no_source:
+      'No API key for {{who}}: this provider names no key source (api_key_cmd in config.toml)',
+    api_key_cmd_empty: 'The api_key_cmd of {{who}} is empty',
+    api_key_cmd_not_run: 'The api_key_cmd of {{who}} could not run ({{reason}})',
+    api_key_cmd_failed: 'The api_key_cmd of {{who}} failed (exit code {{exit}})',
+    api_key_cmd_no_output: 'The api_key_cmd of {{who}} printed no key',
+    keyring_insecure:
+      'This computer has no secure OS keyring ({{backend}}); choose the password vault or this session only',
+    keyring_read_failed: 'Could not read from the OS keyring ({{reason}})',
+    keyring_write_failed: 'Could not write to the OS keyring ({{reason}})',
+    keyring_delete_failed: 'Could not delete from the OS keyring ({{reason}})',
+    secret_damaged: 'The secret {{name}} is damaged; save this key again',
+    secret_blob_unreadable: 'Could not read the encrypted file of {{name}} ({{reason}})',
+    secret_blob_unwritable: 'Could not write the encrypted file of {{name}} ({{reason}})',
+    vault_exists: 'The password vault {{path}} already exists; unlock it or delete it first',
+    vault_unreadable: 'Could not read the password vault {{path}} ({{reason}})',
+    vault_not_vault: '{{path}} is not a YomiFlow password vault',
+    vault_version: 'Password vault version {{version}} is not supported; update YomiFlow',
+    vault_malformed: 'The password vault content is damaged',
+    vault_recreated: 'The password vault {{path}} was re-created elsewhere; unlock it again',
+    vault_changed: 'The password vault {{path}} changed and can no longer be read',
+    vault_unwritable: 'Could not write the password vault {{path}} ({{reason}})',
+    epub_drm: '{{name}} is locked with DRM; YomiFlow only opens DRM-free EPUBs',
+    epub_bad_zip: '{{name}} cannot be read as a zip file ({{reason}})',
+    epub_no_container: '{{name}} has no META-INF/container.xml, so it is not a valid EPUB',
+    epub_no_opf: '{{name}} lacks the OPF file its container.xml names',
+    epub_unsafe_zip:
+      '{{name}} is too large or oddly compressed, so it is not opened (zip bomb guard)',
+    epub_unparsable: 'Could not parse {{name}} in the book ({{reason}})',
+    epub_malformed:
+      '{{name}} has broken XHTML: recovering would lose {{lost}} of {{total}} characters. Fix the file (e.g. in Sigil) and retry',
+    model_list_invalid: '{{conn}} did not return a model list; check the base_url',
+    db_too_new:
+      'This library was written by a newer YomiFlow (schema v{{schema}}; this version knows v{{known}}). Update YomiFlow',
+    core_unreachable:
+      'Cannot reach the YomiFlow core: it stopped or has not finished starting. Wait a moment and try again; if it keeps failing, reopen the app',
+    http_status: 'The YomiFlow core answered HTTP {{status}}',
+    term_needs_target: 'A term needs a Vietnamese translation',
+    import_conflict:
+      'This book or volume number was just imported elsewhere; reload the library and try again',
   },
 }
 

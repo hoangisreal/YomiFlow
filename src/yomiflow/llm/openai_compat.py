@@ -25,6 +25,7 @@ import openai
 from openai import OpenAI
 
 from yomiflow import __version__
+from yomiflow.errors import coded
 from yomiflow.llm.errors import (
     ConnectionLostError,
     ProviderError,
@@ -46,6 +47,10 @@ logger = logging.getLogger(__name__)
 # Sent to local servers that ignore keys, so no real secret leaves for them.
 LOCAL_DUMMY_KEY = "local-no-key"
 LIST_MODELS_TIMEOUT_S = 15.0
+# Opening the connection, apart from the long wait for the answer: a dropped network then fails
+# in seconds, not after timeout_s (600 s for a cloud API). The SDK's own default is 5 s; 10 s
+# leaves room for a slow but working link (trial report 2026-12-18).
+CONNECT_TIMEOUT_S = 10.0
 
 
 def _retry_after(exc: openai.APIStatusError) -> float | None:
@@ -86,7 +91,7 @@ def make_client(
         base_url=profile.base_url,
         max_retries=0,  # retries are owned by our backoff layer
         # The profile's timeout_s (a local model on a CPU can take many minutes per scene).
-        timeout=profile.request_timeout(),
+        timeout=openai.Timeout(profile.request_timeout(), connect=CONNECT_TIMEOUT_S),
         default_headers={"User-Agent": user_agent(), **profile.headers},
         http_client=http_client,
     )
@@ -110,6 +115,29 @@ def session_id(messages: Sequence[Message]) -> str:
 _NO_CREDIT_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached"})
 
 
+def _unreachable(who: str) -> str:
+    return f"không kết nối được tới {who}: mất mạng, bị chặn hoặc máy chủ không phản hồi"
+
+
+def _cause_is(exc: BaseException, *names: str) -> bool:
+    """The SDK error was raised from one of the transport's (httpx) errors of these names.
+    Matched by name: the SDK's transport package is an implementation detail."""
+    cause = exc.__cause__
+    return cause is not None and any(c.__name__ in names for c in type(cause).__mro__)
+
+
+def _never_connected(exc: BaseException) -> bool:
+    """No connection was opened (DNS, refused, unreachable, connect timeout, a proxy that
+    refused the tunnel): the network or
+    the server is not there. A connection that opened and then broke (ReadError, a dropped
+    reply) reached the server, which is busy or flaky: that keeps the full retries."""
+    if exc.__cause__ is None:
+        return True  # nothing says the server answered: treat it as unreachable, as before
+    # ProxyError: the proxy could not, or would not, open the tunnel (offline behind a proxy,
+    # or a blocked host): the server was not reached either.
+    return _cause_is(exc, "ConnectError", "ConnectTimeout", "ProxyError")
+
+
 @contextmanager
 def _mapped_errors(who: str) -> Iterator[None]:
     try:
@@ -119,15 +147,20 @@ def _mapped_errors(who: str) -> Iterator[None]:
             # Same as a 402 (AccountError: a model route moves on, the CLI says "hết tiền"); no
             # chained cause, like every other status error below.
             raise http_error(who, 402) from None
-        raise RateLimitError(f"{who} rate limited", _retry_after(exc)) from exc
+        raise RateLimitError(f"{who}: đang bị giới hạn tốc độ", _retry_after(exc)) from exc
     except (openai.APITimeoutError, openai.InternalServerError) as exc:
-        # APITimeoutError subclasses APIConnectionError: a slow server is not a lost network.
-        raise TransientError(f"{who} transient failure") from exc
+        # APITimeoutError subclasses APIConnectionError: a slow server is not a lost network...
+        if _cause_is(exc, "ConnectTimeout"):
+            # ...but a connection that never opened is.
+            raise ConnectionLostError(_unreachable(who)) from exc
+        raise TransientError(f"{who}: máy chủ trả lời chậm hoặc lỗi tạm thời") from exc
     except openai.APIConnectionError as exc:
-        raise ConnectionLostError(f"{who} unreachable (no network or server down)") from exc
+        if _never_connected(exc):
+            raise ConnectionLostError(_unreachable(who)) from exc
+        raise TransientError(f"{who}: kết nối bị ngắt giữa chừng") from exc
     except openai.APIStatusError as exc:
         if exc.status_code in {502, 503, 504, 529}:
-            raise TransientError(f"{who} HTTP {exc.status_code}") from exc
+            raise TransientError(f"{who}: máy chủ bận (HTTP {exc.status_code})") from exc
         # Only the status, and no chained cause: vendor error bodies can echo part of the
         # key ("****abcd") and tracebacks of the cause would carry it into logs.
         raise http_error(who, exc.status_code) from None
@@ -171,11 +204,9 @@ class OpenAICompatProvider:
             except openai.APIStatusError, openai.APIConnectionError:
                 raise  # mapped above: rate limit, auth, timeout...
             except (openai.APIError, AttributeError, TypeError, ValueError) as exc:
-                raise ProviderError(
-                    f"{self.name}: {type(exc).__name__}: not a model list; check base_url"
-                ) from None
+                raise _not_a_model_list(self.name, type(exc).__name__) from None
         if not all(isinstance(i, str) for i in ids):
-            raise ProviderError(f"{self.name}: not a model list; check base_url")
+            raise _not_a_model_list(self.name)
         return sorted(ids)
 
     @property
@@ -221,10 +252,10 @@ class OpenAICompatProvider:
             )
         latency = int((time.monotonic() - started) * 1000)
         if not resp.choices:
-            raise ProviderError(f"{who} returned no choices")
+            raise ProviderError(f"{who} không trả về câu trả lời nào (choices rỗng)")
         choice = resp.choices[0]
         if choice.finish_reason == "content_filter":
-            raise RefusalError(f"{who} content filter")
+            raise RefusalError(f"{who}: bộ lọc nội dung đã chặn câu trả lời")
         u = resp.usage
         hit, miss = _cache_tokens(u)
         details = getattr(u, "completion_tokens_details", None)
@@ -237,7 +268,9 @@ class OpenAICompatProvider:
         )
         if choice.finish_reason == "length":
             raise TruncatedError(
-                f"{who} output hit max_tokens", usage, choice.message.content or ""
+                f"câu trả lời của {who} chạm giới hạn max_tokens",
+                usage,
+                choice.message.content or "",
             )
         return LLMResult(
             provider=self.name,
@@ -247,3 +280,13 @@ class OpenAICompatProvider:
             finish_reason=choice.finish_reason,
             latency_ms=latency,
         )
+
+
+def _not_a_model_list(who: str, kind: str = "") -> ProviderError:
+    """``GET /models`` answered with something else: usually a mistyped base_url."""
+    what = f"{kind}: " if kind else ""
+    return coded(
+        ProviderError(f"{who}: {what}không phải danh sách model; hãy kiểm tra base_url"),
+        "model_list_invalid",
+        conn=who,
+    )

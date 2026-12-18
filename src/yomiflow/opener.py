@@ -56,7 +56,7 @@ def _launch(target: str) -> None:
     except subprocess.TimeoutExpired:
         return
     if code != 0:
-        raise OSError(f"{argv[0]} exited with {code}")
+        raise OSError(f"{argv[0]} thoát với mã {code}")
 
 
 def open_link(url: str) -> None:

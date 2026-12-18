@@ -135,7 +135,7 @@ def test_handler_failures_carry_an_error(
     assert row["error"]["type"] == "BadBible"
     assert cli.main([*data, "secrets", "set", "X"]) == ExitCode.USAGE  # would prompt
     (row,) = _lines(capsys.readouterr().out)
-    assert "without --json" in row["error"]["message"]
+    assert "không kèm --json" in row["error"]["message"]
 
 
 def test_queue_keeps_the_budget_exit_code(

@@ -120,7 +120,7 @@ def test_importing_a_guessed_encoding_says_which(
     src.write_bytes(_cp1258("Chương 1\n\nHôm nay trời đẹp quá!\n"))
     with open_db(tmp_path / "db.sqlite") as conn, caplog.at_level("WARNING"):
         import_epub(conn, src, books_dir=tmp_path / "books", series="S")
-    assert "guessed text encoding cp1258" in caplog.text
+    assert "đoán bảng mã cp1258" in caplog.text
 
 
 def test_reimport_refuses_an_encoding_it_cannot_use(tmp_path: Path) -> None:

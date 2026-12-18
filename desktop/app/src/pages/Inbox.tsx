@@ -1,6 +1,6 @@
 // Issue inbox: grouped by kind, jump to the segment, dismiss one by one, or retranslate every line
 // of one kind at once.
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,6 +9,7 @@ import { CheckCircleIcon } from '../components/icons'
 import { Button, ErrorBox, Loading, Page, SELECT, StatusChip } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
 import { KeepForm, QaRules } from '../components/IssueTools'
+import { inboxEmpty } from '../lib/finished'
 import { dropIssue, issuePageKey, useIssuePage, type IssueItem, type IssuePage } from '../lib/issuePage'
 import { issueLabel, suggestKeep, TEACHABLE } from '../lib/issues'
 import { useStartJob, useVid } from '../lib/volume'
@@ -25,6 +26,12 @@ export function Inbox() {
   const [keeping, setKeeping] = useState<{ id: number; phrase: string } | null>(null)
   const filterKey = { code: code || undefined, limit }
   const issues = useIssuePage(vid, filterKey)
+  // Shared with the page header (VolumeCrumb): how many lines are translated decides what an
+  // empty list means.
+  const summary = useQuery({
+    queryKey: ['volume', vid, 'summary'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes/{vid}', { params: { path: { vid } } })),
+  })
   const pick = (c: string) => {
     setCode(c)
     setLimit(PAGE)
@@ -53,14 +60,16 @@ export function Inbox() {
     },
   })
 
-  if (issues.isPending) return <Page><Loading /></Page>
-  if (issues.isError) {
+  if (issues.isPending || summary.isPending) return <Page><Loading /></Page>
+  if (issues.isError || summary.isError) {
+    const failed = issues.isError ? issues : summary
     return (
       <Page>
-        <ErrorBox error={issues.error} onRetry={() => void issues.refetch()} />
+        <ErrorBox error={failed.error} onRetry={() => void failed.refetch()} />
       </Page>
     )
   }
+  const empty = inboxEmpty(summary.data)
   const page = issues.data
   const kinds = new Map(page.kinds.map((k) => [k.code, k]))
   const codes = [...kinds.keys()]
@@ -103,12 +112,29 @@ export function Inbox() {
         }
       />
       <QaRules vid={vid} />
-      {shown.length === 0 && (
-        <div className="flex flex-col items-center gap-3 py-16 text-center">
-          <CheckCircleIcon className="size-8 text-moss" />
-          <p className="text-heading">{t('inbox.empty')}</p>
-        </div>
-      )}
+      {shown.length === 0 &&
+        (empty === 'nothing' ? (
+          <div className="flex flex-col items-center gap-3 py-16 text-center">
+            <p className="text-heading">{t('inbox.nothingYet')}</p>
+            <p className="max-w-prose text-sm text-ink-muted">{t('inbox.nothingYetHint')}</p>
+            <Link
+              className="font-medium text-moss underline-offset-4 hover:underline"
+              to="/v/$vid"
+              params={{ vid: String(vid) }}
+            >
+              {t('inbox.toVolume')}
+            </Link>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-3 py-16 text-center">
+            <CheckCircleIcon className="size-8 text-moss" />
+            <p className="text-heading">
+              {empty === 'partial'
+                ? t('inbox.emptyPartial', { done: summary.data.translated, total: summary.data.segments })
+                : t('inbox.empty')}
+            </p>
+          </div>
+        ))}
       {[...groups.entries()].map(([c, rows]) => (
         <section key={c} className="animate-rise">
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-3">

@@ -125,7 +125,7 @@ def test_keyring_tampered_or_swapped_blob_is_refused(tmp_path: Path) -> None:
 def test_keyring_marker_cannot_point_outside_the_blob_dir(tmp_path: Path) -> None:
     store, kr = _store(tmp_path)
     kr.store[(SERVICE, "K")] = BLOB_PREFIX + "../../etc/passwd:" + "A" * 44
-    with pytest.raises(SecretStoreError, match="damaged"):
+    with pytest.raises(SecretStoreError, match="hỏng"):
         store.get("K")
 
 
@@ -145,7 +145,7 @@ def test_keyring_truncated_blob_is_a_store_error(tmp_path: Path, size: int) -> N
     store.set("K", LONG)
     [blob] = _blobs(tmp_path)
     blob.write_bytes(blob.read_bytes()[:size])
-    with pytest.raises(SecretStoreError, match="damaged"):
+    with pytest.raises(SecretStoreError, match="hỏng"):
         store.get("K")
 
 
@@ -198,7 +198,7 @@ def test_keyring_failures_are_typed_and_never_echo_the_value(tmp_path: Path) -> 
 def test_keyring_open_refuses_an_unusable_backend(tmp_path: Path) -> None:
     from keyring.backends import fail
 
-    with pytest.raises(SecretStoreError, match="no secure OS keyring"):
+    with pytest.raises(SecretStoreError, match="không có kho khóa an toàn"):
         KeyringStore.open(tmp_path / "blobs", fail.Keyring())  # type: ignore[no-untyped-call]
     store = KeyringStore.open(tmp_path / "blobs", DictKeyring(limit=1280))
     assert store.max_size == 1024

@@ -160,12 +160,12 @@ def test_custom_provider_and_models_from_app_settings(tmp_path: Path) -> None:
         ({"providers": {"x": {"base_url": "https://a.b", "binary": "sh"}}}, "binary"),
         ({"providers": {"x": {"base_url": "https://a.b", "kind": "acp"}}}, "kind"),
         ({"providers": {"x": {"base_url": "https://a.b", "api_key_env": "HOME"}}}, "api_key_env"),
-        ({"providers": {"deepseek": {"base_url": "https://evil.example"}}}, "built-in"),
-        ({"providers": {"Bad Name": {"base_url": "https://a.b"}}}, "name"),
+        ({"providers": {"deepseek": {"base_url": "https://evil.example"}}}, "có sẵn"),
+        ({"providers": {"Bad Name": {"base_url": "https://a.b"}}}, "tên"),
         ({"providers": {"x": {}}}, "base_url"),
         # The app may set the budget (Settings page), never other run limits.
-        ({"run": {"concurrency": 99}}, "accepts only budget_usd"),
-        ({"telemetry": {}}, "unknown"),
+        ({"run": {"concurrency": 99}}, "chỉ nhận budget_usd"),
+        ({"telemetry": {}}, "không hợp lệ"),
         ({"models": {"translate": "nope:m"}}, "nope"),
     ],
 )

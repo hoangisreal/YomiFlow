@@ -36,6 +36,20 @@ _THINKING_LEVEL = {
 _REFUSALS = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION", "SPII"}
 # A long scene can take minutes; without a timeout a dead connection hangs the job forever.
 TIMEOUT_MS = 300_000
+# Opening a connection takes a second at most when the network is there. The SDK sends one
+# timeout for the whole request, which httpx also uses for the connect phase, so a network that
+# drops packets silently would cost 5 minutes per try before the run could say it is offline.
+CONNECT_TIMEOUT_S = 10.0
+
+
+def _short_connect(request: Any) -> None:
+    """httpx request hook: cap the connect phase, keep the SDK's read/write/pool timeouts."""
+    timeout = request.extensions.get("timeout")
+    if not isinstance(timeout, dict):
+        return
+    connect = timeout.get("connect")
+    if connect is None or connect > CONNECT_TIMEOUT_S:
+        request.extensions["timeout"] = {**timeout, "connect": CONNECT_TIMEOUT_S}
 
 
 def _transport_errors(kind: str = "TransportError") -> tuple[type[Exception], ...]:
@@ -57,6 +71,13 @@ def _transport_errors(kind: str = "TransportError") -> tuple[type[Exception], ..
 _TRANSPORT_ERRORS = _transport_errors()
 # A slow answer is not a lost network.
 _TIMEOUT_ERRORS = _transport_errors("TimeoutException")
+# The connection never opened (DNS, refused, connect timeout, a proxy that refused the
+# tunnel): the network is not there.
+_NO_CONNECTION_ERRORS = (
+    _transport_errors("ConnectError")
+    + _transport_errors("ConnectTimeout")
+    + _transport_errors("ProxyError")
+)
 
 
 class GeminiProvider:
@@ -69,7 +90,13 @@ class GeminiProvider:
         self.name = self.profile.name
         if client is None:
             key = resolve_key(self.profile.api_key_env, self.profile.api_key_cmd, who=self.name)
-            client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=TIMEOUT_MS))
+            client = genai.Client(
+                api_key=key,
+                http_options=types.HttpOptions(
+                    timeout=TIMEOUT_MS,
+                    client_args={"event_hooks": {"request": [_short_connect]}},
+                ),
+            )
         self._client = client
 
     @property
@@ -100,26 +127,32 @@ class GeminiProvider:
             )
         except errors.ClientError as exc:
             if exc.code == 429:
-                raise RateLimitError("gemini rate limited") from exc
+                raise RateLimitError("gemini: đang bị giới hạn tốc độ") from exc
             # No chained cause: the vendor message may quote part of the key.
             raise http_error(self.name, exc.code) from None
         except errors.ServerError as exc:
-            raise TransientError(f"gemini HTTP {exc.code}") from exc
-        except _TIMEOUT_ERRORS as exc:
-            raise TransientError(f"gemini network error: {type(exc).__name__}") from None
-        except _TRANSPORT_ERRORS as exc:
-            raise ConnectionLostError(f"gemini unreachable: {type(exc).__name__}") from None
+            raise TransientError(f"gemini: máy chủ bận (HTTP {exc.code})") from exc
+        except _NO_CONNECTION_ERRORS:
+            # The connection never opened: a lost network, not a slow answer.
+            raise ConnectionLostError(
+                "không kết nối được tới gemini: mất mạng, bị chặn hoặc máy chủ không phản hồi"
+            ) from None
+        except _TIMEOUT_ERRORS:
+            raise TransientError("gemini: trả lời quá chậm") from None
+        except _TRANSPORT_ERRORS:
+            # Opened, then broke: the server was there, so the full retries.
+            raise TransientError("gemini: kết nối bị ngắt giữa chừng") from None
         latency = int((time.monotonic() - started) * 1000)
         feedback = getattr(resp, "prompt_feedback", None)
         if feedback is not None and getattr(feedback, "block_reason", None):
-            raise RefusalError("gemini blocked the prompt")
+            raise RefusalError("gemini chặn yêu cầu này")
         candidates = resp.candidates or []
         if not candidates:
-            raise RefusalError("gemini returned no candidates")
+            raise RefusalError("gemini không trả về câu trả lời nào")
         cand = candidates[0]
         finish = str(getattr(cand.finish_reason, "name", cand.finish_reason or "")) or None
         if finish in _REFUSALS:
-            raise RefusalError(f"gemini finish_reason {finish}")
+            raise RefusalError(f"gemini dừng vì {finish}")
         um = resp.usage_metadata
         prompt = int(getattr(um, "prompt_token_count", 0) or 0)
         hit = int(getattr(um, "cached_content_token_count", 0) or 0)
@@ -133,7 +166,7 @@ class GeminiProvider:
             reasoning_tokens=thoughts,
         )
         if finish == "MAX_TOKENS":
-            raise TruncatedError("gemini output hit max_output_tokens", usage)
+            raise TruncatedError("câu trả lời của gemini chạm giới hạn max_output_tokens", usage)
         parts = cand.content.parts if cand.content and cand.content.parts else []
         text = "".join(p.text or "" for p in parts if not p.thought)
         return LLMResult(

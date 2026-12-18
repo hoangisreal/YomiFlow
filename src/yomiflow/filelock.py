@@ -65,7 +65,7 @@ def held(path: str | os.PathLike[str], *, timeout: float, poll: float = 0.05) ->
         deadline = time.monotonic() + timeout
         while not try_lock(fh):
             if time.monotonic() >= deadline:
-                raise TimeoutError(f"{path} stayed locked by another process for {timeout:.0f} s")
+                raise TimeoutError(f"{path} bị một tiến trình khác khóa quá {timeout:.0f} giây")
             time.sleep(poll)
         try:
             yield

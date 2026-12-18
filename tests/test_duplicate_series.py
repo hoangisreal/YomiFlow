@@ -45,7 +45,7 @@ def test_status_warns_and_reports_them(tmp_path: Path, capsys: pytest.CaptureFix
     data, vol = _library(tmp_path, duplicate=True)
     assert cli.main(["--data-dir", str(data), "status", str(vol)]) == 0
     err = capsys.readouterr().err
-    assert "warning:" in err and "Unicode" in err
+    assert "cảnh báo:" in err and "Unicode" in err
     assert cli.main(["--data-dir", str(data), "--json", "status", str(vol)]) == 0
     last = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
     assert len(last["data"]["duplicate_series"]) == 1
@@ -55,7 +55,7 @@ def test_status_warns_and_reports_them(tmp_path: Path, capsys: pytest.CaptureFix
 def test_no_warning_without_duplicates(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     data, vol = _library(tmp_path, duplicate=False)
     assert cli.main(["--data-dir", str(data), "status", str(vol)]) == 0
-    assert "warning:" not in capsys.readouterr().err
+    assert "cảnh báo:" not in capsys.readouterr().err
 
 
 def test_a_series_name_in_another_case_is_the_same_series(tmp_path: Path) -> None:

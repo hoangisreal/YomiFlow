@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import zipfile
 from collections import Counter
 from pathlib import Path
 
@@ -192,6 +193,42 @@ def test_plain_export_is_unchanged(tmp_path: Path, exported: tuple[EpubBook, Pat
     assert all(not i.path.endswith(CSS_PATH) for i in book.manifest.values())
     raw = book.read_bytes("OEBPS/Text/ch01.xhtml").decode()
     assert SRC_CLASS not in raw and "The quiet" not in raw
+    # Bilingual off writes exactly the plain export, whatever was exported before it.
+    export_volume(
+        conn, vid, tmp_path / "bi.epub", run_epubcheck=False, books_dir=books, bilingual=True
+    )
+    again = tmp_path / "vi2.epub"
+    export_volume(conn, vid, again, run_epubcheck=False, books_dir=books, bilingual=False)
+    assert again.read_bytes() == out.read_bytes()
+    with zipfile.ZipFile(out) as plain, zipfile.ZipFile(tmp_path / "plain" / "src.epub") as src:
+        assert plain.namelist() == src.namelist()
+
+
+def test_untranslated_runs_of_a_long_paragraph_show_once(tmp_path: Path) -> None:
+    # Only the first sentence run is translated (a failed or not yet translated second run).
+    tail = 'The <em id="late">last</em> lantern went out.'
+    epub = build_epub(
+        tmp_path / "src.epub", [Chapter("ch01.xhtml", "Chapter One", f"<p>{LONG} {tail}</p>")]
+    )
+    conn = connect(tmp_path / "state.db")
+    vid = import_epub(conn, epub, books_dir=tmp_path / "books", series="Lantern Guild")
+    runs = repo.list_segments(conn, volume_id=vid)
+    assert len(runs) > 1
+    repo.set_human_translation(conn, segment_id=runs[0].id, text="VI·" + runs[0].source_text)
+    out = tmp_path / "bi.epub"
+    report = export_volume(
+        conn, vid, out, run_epubcheck=False, books_dir=tmp_path / "books", bilingual=True
+    )
+    assert report.bilingual_pairs == 1 and report.untranslated == len(runs) - 1
+    body = _body(EpubBook.open(out), "ch01.xhtml")
+    src, vi = list(body.iterchildren(f"{XHTML}p"))
+    assert _is_src(src) and not _is_src(vi)
+    assert _flat(src).startswith("Lantern number 0") and _flat(vi).startswith("VI·Lantern")
+    # The English run left untranslated is shown once, in the translated block, with its id.
+    for words in ("Lantern number 79", "lantern went out"):
+        assert words not in _flat(src) and words in _flat(vi)
+    late = body.findall(".//*[@id='late']")
+    assert len(late) == 1 and src not in late[0].iterancestors()
 
 
 def test_pair_block_rules() -> None:

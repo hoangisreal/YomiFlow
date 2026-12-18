@@ -26,7 +26,7 @@ from urllib.parse import unquote
 from lxml import etree
 from pydantic import BaseModel, Field
 
-from yomiflow.epub.bilingual import add_source_copies, pair_block
+from yomiflow.epub.bilingual import add_source_copies, drop_untranslated_runs, pair_block
 from yomiflow.epub.book import NS, XHTML, EpubBook, resolve_href, text_of, validate_epub
 from yomiflow.epub.css import clean_book
 from yomiflow.epub.fonts import FontReport, fix_fonts
@@ -699,6 +699,8 @@ def export_volume(
     # translated block → (document, English copy taken before translating it)
     sources: dict[etree._Element, tuple[str, etree._Element]] = {}
     paired: dict[etree._Element, tuple[str, etree._Element]] = {}
+    # paired block → its sentence runs whose translation was applied (long paragraphs only)
+    runs_done: dict[etree._Element, set[etree._Element]] = defaultdict(set)
     rows = repo.list_segments(conn, volume_id=volume_id)
     by_pos = {(r.doc_path, r.doc_index): r for r in rows}
     translations = repo.get_translations(conn, [r.id for r in rows])
@@ -750,6 +752,8 @@ def export_volume(
                 continue
             if block is not None:
                 paired[block] = sources[block]
+                if block is not seg.element:
+                    runs_done[block].add(seg.element)
             report.applied += 1
             report.stale += tr.flag == "stale"
             if seg.kind == "heading":
@@ -770,6 +774,8 @@ def export_volume(
     if report.applied:
         # A book with no translated line (a dry run, nothing translated yet) is still English.
         book.set_language("vi")
+    for block, done in runs_done.items():
+        drop_untranslated_runs(block, paired[block][1], done)
     if paired:
         # After set_language, which would relabel the copies' lang="en" as Vietnamese.
         report.bilingual_pairs = add_source_copies(

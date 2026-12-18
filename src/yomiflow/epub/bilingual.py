@@ -116,10 +116,20 @@ def add_source_copies(
     """
     docs: set[str] = set()
     for path, block, source in pairs:
+        # Only the ids the copy holds: a run left out of it (drop_untranslated_runs) keeps its
+        # own ids on the translated block, or a link to them would lead nowhere.
+        held = {
+            (attr, i)
+            for d in source.iter()
+            if isinstance(d.tag, str)
+            for attr in ("id", XML_ID)
+            for i in (d.get(attr),)
+            if i
+        }
         for node in block.iter():
             if isinstance(node.tag, str):
                 for attr in ("id", XML_ID):
-                    if attr in node.attrib:
+                    if (attr, node.get(attr)) in held:
                         del node.attrib[attr]
         classes = (source.get("class") or "").split()
         source.set("class", " ".join([*classes, SRC_CLASS]))
@@ -132,6 +142,21 @@ def add_source_copies(
     if docs:
         _link_stylesheet(book, sorted(docs))
     return len(pairs)
+
+
+def drop_untranslated_runs(
+    block: etree._Element, source: etree._Element, translated: Container[etree._Element]
+) -> None:
+    """Remove from the English copy the sentence runs whose translation was not applied.
+
+    A long paragraph's runs are translated one by one; a run still in English (not translated
+    yet, failed, a dry run) already shows once in the translated block, so the copy keeps only
+    the runs that have a Vietnamese counterpart. Both blocks hold the same runs in the same
+    order: the copy was taken before any of them changed.
+    """
+    for vi_run, en_run in zip(list(block), list(source), strict=True):
+        if vi_run not in translated:
+            source.remove(en_run)  # its tail (the gap to the next run) goes with it
 
 
 def _link_stylesheet(book: EpubBook, docs: list[str]) -> None:

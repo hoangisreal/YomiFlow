@@ -24,6 +24,7 @@ from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from keyring.backends.chainer import ChainerBackend
 
+from yomiflow.errors import coded
 from yomiflow.secrets.store import SecretStoreError
 from yomiflow.secrets.vault import VaultError, _atomic_write
 
@@ -34,6 +35,7 @@ PROBE_NAME = "__yomiflow_probe__"
 PROBE_SIZES = (64, 1024, 2048, 4096)
 # Backends that "work" but are not a real OS secret store; never use them silently.
 _UNSAFE_MODULES = ("keyring.backends.fail", "keyring.backends.null", "keyrings.alt")
+NO_SECURE_KEYRING = "máy không có kho khóa an toàn của hệ điều hành"
 
 
 @dataclass(frozen=True)
@@ -61,8 +63,8 @@ def resolve(kr: keyring.backend.KeyringBackend) -> keyring.backend.KeyringBacken
 def probe(kr: keyring.backend.KeyringBackend | None = None) -> ProbeResult:
     kr = resolve(kr or keyring.get_keyring())
     name = _name(kr)
-    if name.startswith(_UNSAFE_MODULES):
-        return ProbeResult(name, False, 0, "no secure OS keyring backend")
+    if insecure(name):
+        return ProbeResult(name, False, 0, NO_SECURE_KEYRING)
     max_size, error = 0, ""
     for size in PROBE_SIZES:
         value = secrets.token_hex(size // 2)
@@ -71,7 +73,7 @@ def probe(kr: keyring.backend.KeyringBackend | None = None) -> ProbeResult:
             back = kr.get_password(SERVICE, PROBE_NAME)
         # Not just KeyringError: backends leak D-Bus/OS errors untyped.
         except Exception as err:
-            error = f"{size} chars: {type(err).__name__}: {err}"
+            error = f"{size} ký tự: {type(err).__name__}: {err}"
             break
         finally:
             try:
@@ -79,10 +81,26 @@ def probe(kr: keyring.backend.KeyringBackend | None = None) -> ProbeResult:
             except Exception:
                 logger.debug("probe cleanup failed at size %s", size, exc_info=True)
         if back != value:
-            error = f"{size} chars: read back a different value"
+            error = f"{size} ký tự: đọc lại ra giá trị khác"
             break
         max_size = size
     return ProbeResult(name, max_size > 0, max_size, error)
+
+
+def insecure(backend: str) -> bool:
+    """A backend that keeps secrets in plain text or nowhere (fail, null, keyrings.alt)."""
+    return backend.startswith(_UNSAFE_MODULES)
+
+
+def unusable[E: BaseException](err: E, result: ProbeResult) -> E:
+    """Tag a failed probe's error with a code the app says in its own language (ADR-0011)."""
+    if insecure(result.backend):
+        return coded(err, "keyring_insecure", backend=result.backend)
+    return coded(err, "keyring_unusable", reason=result.error or result.backend)
+
+
+def _damaged(message: str, name: str) -> SecretStoreError:
+    return coded(SecretStoreError(message), "secret_damaged", name=name)
 
 
 BLOB_PREFIX = "yfblob1:"
@@ -114,7 +132,12 @@ class KeyringStore:
         kr = resolve(kr or keyring.get_keyring())
         result = probe(kr)
         if not result.ok:
-            raise SecretStoreError(f"keyring unusable ({result.backend}): {result.error}")
+            raise unusable(
+                SecretStoreError(
+                    f"kho khóa hệ điều hành không dùng được ({result.backend}): {result.error}"
+                ),
+                result,
+            )
         return cls(kr, result.max_size, blob_dir)
 
     # -------------------------------------------------------------- keyring calls
@@ -124,7 +147,13 @@ class KeyringStore:
         # Backends raise D-Bus/OS errors untyped; only the type is shown, never the text,
         # which a backend could build from the value it was handed.
         except Exception as err:
-            raise SecretStoreError(f"keyring {what} failed ({type(err).__name__})") from None
+            kind = type(err).__name__
+            verb = {"read": "đọc", "write": "ghi", "delete": "xóa"}[what]
+            raise coded(
+                SecretStoreError(f"không {verb} được kho khóa hệ điều hành ({kind})"),
+                f"keyring_{what}_failed",
+                reason=kind,
+            ) from None
 
     def _entry(self, name: str) -> str | None:
         return self._kr_call("read", lambda: self._kr.get_password(SERVICE, name))
@@ -156,7 +185,7 @@ class KeyringStore:
             if fresh != entry:
                 with contextlib.suppress(FileNotFoundError):
                     return self._decode(name, fresh)
-            raise SecretStoreError(f"blob file for {name} is missing") from None
+            raise _damaged(f"tệp mã hóa của {name} bị mất", name) from None
 
     def _decode(self, name: str, entry: str | None) -> str | None:
         """The secret an entry stands for; FileNotFoundError if its blob file is gone."""
@@ -164,29 +193,36 @@ class KeyringStore:
             return entry
         match = _MARKER.fullmatch(entry)
         if not match:
-            raise SecretStoreError(f"keyring entry for {name} is damaged")
+            raise _damaged(f"mục {name} trong kho khóa bị hỏng", name)
         try:
             raw = self._blob_path(match[1]).read_bytes()
         except FileNotFoundError:
             raise
         except OSError as err:
-            raise SecretStoreError(f"cannot read the blob for {name}: {err.strerror}") from None
+            raise coded(
+                SecretStoreError(f"không đọc được tệp mã hóa của {name}: {err.strerror}"),
+                "secret_blob_unreadable",
+                name=name,
+                reason=str(err.strerror),
+            ) from None
         head = len(_BLOB_MAGIC)
         # magic + 12-byte nonce + 16-byte tag at least; shorter input makes AESGCM raise
         # ValueError rather than InvalidTag.
         if len(raw) < head + 12 + 16 or raw[:head] != _BLOB_MAGIC:
-            raise SecretStoreError(f"blob for {name} is damaged")
+            raise _damaged(f"tệp mã hóa của {name} bị hỏng", name)
         try:
             plain = AESGCM(base64.urlsafe_b64decode(match[2])).decrypt(
                 raw[head : head + 12], raw[head + 12 :], _BLOB_MAGIC + name.encode()
             )
         except InvalidTag:
-            raise SecretStoreError(f"blob for {name} is damaged or not its own") from None
+            raise _damaged(
+                f"tệp mã hóa của {name} bị hỏng hoặc không phải của mục này", name
+            ) from None
         return plain.decode("utf-8")
 
     def set(self, name: str, value: str) -> None:
         if not name or not value:
-            raise ValueError("secret name and value must be non-empty")
+            raise ValueError("tên và giá trị bí mật không được để trống")
         with self._lock:
             old = self._entry(name)
             # A value that itself starts with the marker prefix is stored as a blob, so a
@@ -205,7 +241,12 @@ class KeyringStore:
             self.blob_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             _atomic_write(path, _BLOB_MAGIC + nonce + body, exclusive=True)
         except (OSError, VaultError) as err:
-            raise SecretStoreError(f"cannot write the blob for {name}: {err}") from None
+            raise coded(
+                SecretStoreError(f"không ghi được tệp mã hóa của {name}: {err}"),
+                "secret_blob_unwritable",
+                name=name,
+                reason=str(err),
+            ) from None
         marker = f"{BLOB_PREFIX}{blob_id}:{base64.urlsafe_b64encode(key).decode()}"
         try:
             self._kr_call("write", lambda: self._kr.set_password(SERVICE, name, marker))

@@ -20,7 +20,16 @@ import keyring
 import keyring.backend
 
 from yomiflow.errors import coded
-from yomiflow.secrets.keyring_store import KeyringStore, ProbeResult, _name, probe, resolve
+from yomiflow.secrets.keyring_store import (
+    NO_SECURE_KEYRING,
+    KeyringStore,
+    ProbeResult,
+    _name,
+    insecure,
+    probe,
+    resolve,
+    unusable,
+)
 from yomiflow.secrets.store import SecretStore, SecretStoreError, SessionStore
 from yomiflow.secrets.vault import DEFAULT_PARAMS, KdfParams, Vault, VaultError, _atomic_write
 
@@ -36,9 +45,13 @@ class BackendChoiceNeeded(SecretStoreError):
     """No usable OS keyring: the user must pick the vault (master password) or session only."""
 
     def __init__(self, result: ProbeResult) -> None:
-        super().__init__(
-            f"kho khóa hệ điều hành không dùng được ({result.error or result.backend})"
-        )
+        if insecure(result.backend):
+            message = f"{NO_SECURE_KEYRING} ({result.backend})"
+        else:
+            message = (
+                f"không dùng được kho khóa của hệ điều hành ({result.error or result.backend})"
+            )
+        super().__init__(message)
         self.probe = result
 
 
@@ -68,7 +81,7 @@ def load_state(root: Path) -> BackendState:
     try:
         choice = raw.get("choice")
         if choice is not None and choice not in get_args(Backend):
-            raise ValueError(f"unknown backend {choice!r}")
+            raise ValueError(f"loại kho không hợp lệ: {choice!r}")
         found = raw.get("probe")
         return BackendState(choice, ProbeResult(**found) if found else None)
     except (AttributeError, TypeError, ValueError) as err:
@@ -106,9 +119,7 @@ def _keyring(
         cached = probe(kr)
         save_state(root, BackendState(state.choice, cached))
     if not cached.ok:
-        raise coded(
-            BackendChoiceNeeded(cached), "keyring_unusable", reason=cached.error or cached.backend
-        )
+        raise unusable(BackendChoiceNeeded(cached), cached)
     return KeyringStore(kr, cached.max_size, root / BLOB_DIR)
 
 
@@ -209,7 +220,7 @@ def setup(
     if choice is None:
         choice = state.choice
     if choice == "vault" and not password:
-        raise ValueError("vault needs a master password")
+        raise coded(ValueError("kho mật khẩu cần mật khẩu chủ"), "vault_needs_password")
     store: SecretStore
     if choice in (None, "keyring"):
         store = _keyring(root, BackendState(state.choice, state.probe), kr, fresh=True)

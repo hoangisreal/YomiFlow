@@ -33,6 +33,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
 from yomiflow import filelock
+from yomiflow.errors import coded
 from yomiflow.secrets.store import SecretStoreError
 
 MAGIC = b"YFV"
@@ -68,7 +69,7 @@ class KdfParams:
             and 1 <= self.iterations <= 10
             and 1 <= self.lanes <= 16
         ):
-            raise VaultError(f"unsupported KDF params {self}")
+            raise VaultError(f"tham số KDF không được hỗ trợ: {self}")
 
 
 # OWASP Argon2id guidance (ADR-0010).
@@ -100,6 +101,12 @@ def _replace(tmp: str, path: Path) -> None:
             time.sleep(REPLACE_BACKOFF_S * (attempt + 1))
 
 
+def _exists(path: Path) -> VaultError:
+    return coded(
+        VaultError(f"{path} đã có; hãy mở khóa hoặc xóa nó trước"), "vault_exists", path=str(path)
+    )
+
+
 def _atomic_write(path: Path, data: bytes, *, exclusive: bool = False) -> None:
     """Write via a temp file in the same dir; ``exclusive`` never replaces an existing file."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".vault-", suffix=".tmp")
@@ -114,7 +121,7 @@ def _atomic_write(path: Path, data: bytes, *, exclusive: bool = False) -> None:
             try:
                 os.link(tmp, path)
             except FileExistsError:
-                raise VaultError(f"{path} exists; unlock it or delete it first") from None
+                raise _exists(path) from None
             os.unlink(tmp)
         else:
             _replace(tmp, path)
@@ -136,12 +143,25 @@ def _read(path: Path) -> tuple[bytes, tuple[bytes, KdfParams]]:
     try:
         raw = path.read_bytes()
     except OSError as err:
-        raise VaultError(f"cannot read {path}: {err}") from None
+        raise coded(
+            VaultError(f"không đọc được {path}: {err}"),
+            "vault_unreadable",
+            path=str(path),
+            reason=str(err),
+        ) from None
     if len(raw) < _HEADER.size or raw[:3] != MAGIC:
-        raise VaultError(f"{path} is not a YomiFlow vault")
+        raise coded(
+            VaultError(f"{path} không phải kho mật khẩu của YomiFlow"),
+            "vault_not_vault",
+            path=str(path),
+        )
     _magic, version, mem, its, lanes, salt, _nonce = _HEADER.unpack_from(raw)
     if version != VERSION:
-        raise VaultError(f"vault version {version} is not supported")
+        raise coded(
+            VaultError(f"kho mật khẩu phiên bản {version} chưa được hỗ trợ; hãy cập nhật YomiFlow"),
+            "vault_version",
+            version=version,
+        )
     return raw, (salt, KdfParams(mem, its, lanes))
 
 
@@ -150,12 +170,15 @@ def _decrypt(raw: bytes, key: bytes) -> dict[str, str]:
     try:
         plain = AESGCM(key).decrypt(header[-12:], raw[_HEADER.size :], header)
     except InvalidTag:
-        raise WrongPasswordError("wrong master password or damaged vault file") from None
+        raise coded(
+            WrongPasswordError("sai mật khẩu chủ hoặc tệp kho mật khẩu bị hỏng"),
+            "wrong_master_password",
+        ) from None
     data = json.loads(plain.decode("utf-8"))
     if not isinstance(data, dict) or not all(
         isinstance(k, str) and isinstance(v, str) for k, v in data.items()
     ):
-        raise VaultError("vault content is malformed")
+        raise coded(VaultError("nội dung kho mật khẩu bị hỏng"), "vault_malformed")
     return data
 
 
@@ -188,7 +211,7 @@ class Vault:
     @classmethod
     def create(cls, path: Path, password: str, params: KdfParams = DEFAULT_PARAMS) -> Vault:
         if path.exists():
-            raise VaultError(f"{path} exists; unlock it or delete it first")
+            raise _exists(path)
         salt = secrets.token_bytes(16)
         vault = cls(path, _derive(password, salt, params), salt, params, {})
         _atomic_write(path, vault._encrypt(vault._data), exclusive=True)
@@ -218,7 +241,7 @@ class Vault:
 
     def set(self, name: str, value: str) -> None:
         if not name or not value:
-            raise ValueError("secret name and value must be non-empty")
+            raise ValueError("tên và giá trị bí mật không được để trống")
         with self._lock, self._file_lock():
             self._refresh(force=True)
             self._commit({**self._data, name: value})
@@ -253,13 +276,21 @@ class Vault:
         if header != (self._salt, self.params):
             # Re-created with another password: our key cannot read it, and writing our copy
             # back would destroy it.
-            raise VaultError(f"{self.path} was re-created elsewhere; unlock it again")
+            raise coded(
+                VaultError(f"{self.path} vừa được tạo lại ở nơi khác; hãy mở khóa lại"),
+                "vault_recreated",
+                path=str(self.path),
+            )
         try:
             self._data = _decrypt(raw, self._key)
         except WrongPasswordError:
             # Same salt, so the password was right: the file itself is damaged (a half-done
             # copy or sync). Asking for the password again would not help.
-            raise VaultError(f"{self.path} changed and can no longer be read") from None
+            raise coded(
+                VaultError(f"{self.path} đã bị thay đổi và không còn đọc được"),
+                "vault_changed",
+                path=str(self.path),
+            ) from None
         self._seen = stamp
 
     def _commit(self, data: dict[str, str]) -> None:
@@ -267,7 +298,12 @@ class Vault:
         try:
             _atomic_write(self.path, self._encrypt(data))
         except OSError as err:
-            raise VaultError(f"cannot write {self.path}: {err}") from None
+            raise coded(
+                VaultError(f"không ghi được {self.path}: {err}"),
+                "vault_unwritable",
+                path=str(self.path),
+                reason=str(err),
+            ) from None
         self._data = data
         self._seen = _stamp(self.path)
 

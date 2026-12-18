@@ -1862,9 +1862,8 @@ def switch_route(settings: Settings, volume_id: int, specs: list[str]) -> RouteV
             raise _free_refused(ValueError, choice, "bước dịch")
         try:
             runner = make_runner(choice, settings, volume_id, budget)
-        except MissingAPIKeyError as err:
-            raise RouteError(f"{choice}: {err}") from None
-        except LocalServerDownError as err:  # keeps "ai_not_running" for the app
+        except (MissingAPIKeyError, LocalServerDownError) as err:
+            # Keeps the cause's code ("api_key_missing", "ai_not_running") for the app.
             found = code_of(err)
             conflict = RouteError(f"{choice}: {err}")
             raise (coded(conflict, found[0], **found[1]) if found else conflict) from None

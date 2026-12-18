@@ -902,6 +902,14 @@ const vi = {
     edge_missing: 'Sổ tay không có cặp xưng hô “{{key}}”',
     edge_duplicate: 'Cặp xưng hô “{{key}}” bị trùng trong sổ tay; sửa ở bảng cặp trước',
     keep_plain_english: '“{{phrase}}” là tiếng Anh thường, không phải tên hay danh xưng cần giữ',
+    api_key_missing:
+      'Chưa có khóa API cho {{who}}: thêm khóa trong Cài đặt → Kết nối AI, hoặc đặt biến môi trường {{env}}',
+    api_key_no_source:
+      'Chưa có khóa API cho {{who}}: nhà cung cấp này chưa khai báo nguồn khóa (api_key_cmd trong config.toml)',
+    api_key_cmd_empty: 'api_key_cmd của {{who}} đang trống',
+    api_key_cmd_not_run: 'Không chạy được api_key_cmd của {{who}} ({{reason}})',
+    api_key_cmd_failed: 'api_key_cmd của {{who}} bị lỗi (mã thoát {{exit}})',
+    api_key_cmd_no_output: 'api_key_cmd của {{who}} không in ra khóa nào',
   },
 }
 
@@ -1842,6 +1850,14 @@ const en: Dict = {
     edge_duplicate:
       'Address pair “{{key}}” appears twice in the notebook; fix it in the pairs table first',
     keep_plain_english: '“{{phrase}}” is plain English, not a name or title to keep',
+    api_key_missing:
+      'No API key for {{who}}: add one in Settings → AI connections, or set the {{env}} environment variable',
+    api_key_no_source:
+      'No API key for {{who}}: this provider names no key source (api_key_cmd in config.toml)',
+    api_key_cmd_empty: 'The api_key_cmd of {{who}} is empty',
+    api_key_cmd_not_run: 'The api_key_cmd of {{who}} could not run ({{reason}})',
+    api_key_cmd_failed: 'The api_key_cmd of {{who}} failed (exit code {{exit}})',
+    api_key_cmd_no_output: 'The api_key_cmd of {{who}} printed no key',
   },
 }
 

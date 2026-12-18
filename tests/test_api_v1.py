@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from yomiflow import services
 from yomiflow.config import Settings
+from yomiflow.errors import code_of
 from yomiflow.llm import keys
 from yomiflow.project import import_epub
 from yomiflow.secrets import backend
@@ -528,8 +529,11 @@ def test_missing_key_is_a_conflict(vol_client: VolClient, monkeypatch: pytest.Mo
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     _client, settings, vid = vol_client
     eng = services.translator(settings, vid)
-    with services._live_route(vid, eng), pytest.raises(services.RouteError):
+    with services._live_route(vid, eng), pytest.raises(services.RouteError) as err:
         services.switch_route(settings, vid, ["deepseek:deepseek-flash"])
+    # The app says it in its own language, not "No API key for this model: <Vietnamese>".
+    found = code_of(err.value)
+    assert found is not None and found[0] == "api_key_missing"
 
 
 def test_switch_to_a_stopped_local_server_is_a_coded_conflict(

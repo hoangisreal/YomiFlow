@@ -154,12 +154,12 @@ def test_missing_key_and_failing_cmd_never_show_values() -> None:
         keys.resolve_key("YF_TEST_KEY", who="t")
     assert "api_key_cmd" in str(exc.value)
     noisy = _py(f"import sys; print('{SECRET}', file=sys.stderr); sys.exit(3)")
-    with pytest.raises(MissingAPIKeyError, match="exit 3") as exc:
+    with pytest.raises(MissingAPIKeyError, match="mã thoát 3") as exc:
         keys.resolve_key("YF_TEST_KEY", noisy, who="t")
     assert SECRET not in str(exc.value)
-    with pytest.raises(MissingAPIKeyError, match="printed nothing"):
+    with pytest.raises(MissingAPIKeyError, match="không in ra gì"):
         keys.resolve_key(None, _py("pass"), who="t")
-    with pytest.raises(MissingAPIKeyError, match="did not run"):
+    with pytest.raises(MissingAPIKeyError, match="không chạy được"):
         keys.resolve_key(None, ["/nonexistent/yomiflow-key-helper"], who="t")
 
 
@@ -532,7 +532,7 @@ def test_cli_missing_key_is_a_clean_error(
     argv = ["--data-dir", str(tmp_path / "d"), "--model", "openrouter:vendor/m", "translate", "1"]
     assert cli.main([*argv, "--yes"]) == 6  # ExitCode.AUTH
     err = capsys.readouterr().err
-    assert "no API key for openrouter" in err
+    assert "chưa có khóa API cho openrouter" in err
     assert "OPENROUTER_API_KEY" in err
 
 

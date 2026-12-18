@@ -20,6 +20,7 @@ import threading
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 
+from yomiflow.errors import coded
 from yomiflow.llm.errors import MissingAPIKeyError
 from yomiflow.secrets.store import SecretStore, SecretStoreError
 
@@ -119,11 +120,12 @@ def load_dotenv(paths: Iterable[Path] | None = None) -> None:
             except FileNotFoundError:
                 continue
             except OSError as exc:
-                warnings.append(f"cannot read {path}: {exc.strerror}")
+                warnings.append(f"không đọc được {path}: {exc.strerror}")
                 continue
             if _shared(path):
                 warnings.append(
-                    f"{path} is readable by other users; run: chmod 600 {shlex.quote(str(path))}"
+                    f"{path} để người dùng khác đọc được; hãy chạy: chmod 600 "
+                    f"{shlex.quote(str(path))}"
                 )
             merged.update(parse_dotenv(text))
         _dotenv.clear()
@@ -171,7 +173,9 @@ def split_cmd(cmd: str, *, windows: bool | None = None) -> list[str]:
 def _run_key_cmd(cmd: str | Sequence[str], who: str) -> str:
     argv = split_cmd(cmd) if isinstance(cmd, str) else list(cmd)
     if not argv:
-        raise MissingAPIKeyError(f"api_key_cmd for {who} is empty")
+        raise coded(
+            MissingAPIKeyError(f"api_key_cmd của {who} đang trống"), "api_key_cmd_empty", who=who
+        )
     with _lock:
         cached = _cmd_cache.get(tuple(argv))
     if cached:
@@ -187,15 +191,28 @@ def _run_key_cmd(cmd: str | Sequence[str], who: str) -> str:
             stdin=subprocess.DEVNULL,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise MissingAPIKeyError(
-            f"api_key_cmd for {who} did not run ({type(exc).__name__})"
+        kind = type(exc).__name__
+        raise coded(
+            MissingAPIKeyError(f"không chạy được api_key_cmd của {who} ({kind})"),
+            "api_key_cmd_not_run",
+            who=who,
+            reason=kind,
         ) from None
     if done.returncode != 0:
         # stderr is not echoed: some tools print hints that include the secret's path or value.
-        raise MissingAPIKeyError(f"api_key_cmd for {who} failed (exit {done.returncode})")
+        raise coded(
+            MissingAPIKeyError(f"api_key_cmd của {who} bị lỗi (mã thoát {done.returncode})"),
+            "api_key_cmd_failed",
+            who=who,
+            exit=done.returncode,
+        )
     key = done.stdout.strip().splitlines()[0].strip() if done.stdout.strip() else ""
     if not key:
-        raise MissingAPIKeyError(f"api_key_cmd for {who} printed nothing")
+        raise coded(
+            MissingAPIKeyError(f"api_key_cmd của {who} không in ra gì"),
+            "api_key_cmd_no_output",
+            who=who,
+        )
     with _lock:
         _cmd_cache[tuple(argv)] = key
     return key
@@ -231,17 +248,30 @@ def resolve_key(env_var: str | None, cmd: str | Sequence[str] | None = None, *, 
         load_dotenv()
         key = _dotenv.get(env_var, "").strip()
         if key and store_error:
-            logger.warning("secret store unreadable (%s); using %s from .env", store_error, env_var)
+            logger.warning("không đọc được kho bí mật (%s); dùng %s từ .env", store_error, env_var)
     if not key:
-        where = f"{env_var} (environment or .env)" if env_var else "no key source"
-        raise MissingAPIKeyError(
-            f"no API key for {who}: set {where}"
-            + (" or api_key_cmd in config.toml" if not cmd else "")
-            + (f"; or run `yomiflow secrets set {env_var}`" if env_var else "")
-            + (f"; secret store unreadable ({store_error})" if store_error else "")
-        )
+        raise _missing_key(who, env_var, cmd_set=bool(cmd), store_error=store_error)
     register_secret(key)
     return key
+
+
+def _missing_key(
+    who: str, env_var: str | None, *, cmd_set: bool, store_error: str
+) -> MissingAPIKeyError:
+    """Where the key can come from, in Vietnamese for the CLI; the app says it by code."""
+    if env_var:
+        message = f"chưa có khóa API cho {who}: đặt {env_var} (biến môi trường hoặc tệp .env)"
+        message += "" if cmd_set else " hoặc api_key_cmd trong config.toml"
+        message += f"; hoặc chạy `yomiflow secrets set {env_var}`"
+    else:
+        message = f"chưa có khóa API cho {who}: chưa có nguồn khóa nào"
+        message += "" if cmd_set else "; đặt api_key_cmd trong config.toml"
+    if store_error:
+        message += f"; không đọc được kho bí mật ({store_error})"
+    err = MissingAPIKeyError(message)
+    if env_var:
+        return coded(err, "api_key_missing", who=who, env=env_var)
+    return coded(err, "api_key_no_source", who=who)
 
 
 class RedactingFilter(logging.Filter):

@@ -308,9 +308,11 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
         volume: Annotated[int | None, Form(ge=1, le=9999)] = None,
         title: Annotated[str | None, Form()] = None,
         encoding: Annotated[str | None, Form()] = None,
+        source_lang: Annotated[Literal["auto", "en", "ja"], Form()] = "auto",
     ) -> services.Imported:
         """Add a book (EPUB, TXT; MOBI/AZW3/DOCX/FB2 via Calibre). 409 duplicate in the
-        series, 413 too large, 422 not a usable book (``detail`` says why: encoding, DRM…)."""
+        series, 413 too large, 422 not a usable book (``detail`` says why: encoding, DRM…).
+        ``source_lang`` is the book's language; ``auto`` reads it from the book (ADR-0018)."""
         tmp = _save_upload(settings.data_dir, file)
         try:
             return services.import_book(
@@ -321,6 +323,7 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
                 title=title or None,
                 encoding=encoding or None,
                 source_name=file.filename or None,
+                source_lang=None if source_lang == "auto" else source_lang,
             )
         except (EpubError, FormatError) as err:
             raise _http(422, err) from None

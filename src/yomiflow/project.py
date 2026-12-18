@@ -25,7 +25,7 @@ from lxml import etree
 from pydantic import BaseModel, Field
 
 from yomiflow.epub.book import NS, XHTML, EpubBook, resolve_href, text_of, validate_epub
-from yomiflow.epub.css import clean_book
+from yomiflow.epub.css import clean_book, make_horizontal
 from yomiflow.epub.fonts import FontReport, fix_fonts
 from yomiflow.errors import coded
 from yomiflow.formats.errors import FormatError
@@ -45,6 +45,7 @@ from yomiflow.segment.structure import (
     coverage_gaps,
     segment_book,
 )
+from yomiflow.source_lang import SourceLang, detect
 from yomiflow.store import repo
 from yomiflow.store.db import transaction
 from yomiflow.store.errors import AlreadyImportedError, VolumeTakenError
@@ -98,6 +99,7 @@ class _Prepared:
     chapters: list[Chapter]
     gaps: list[CoverageGap]
     fresh: bool = False  # this import copied ``stored`` into the library (not there before)
+    lang: SourceLang = "en"
 
 
 @contextlib.contextmanager
@@ -125,10 +127,37 @@ def _copy_atomic(src: Path, dest: Path) -> None:
         raise
 
 
+SAMPLE_CHARS = 50_000
+
+
+def book_language(book: EpubBook) -> SourceLang:
+    """The source language of a (cleaned) book: its ``dc:language`` checked against its text."""
+    labels = book.metadata("language")
+    parts: list[str] = []
+    size = 0
+    for item in book.spine_documents():
+        body = book.document(item.path).getroot().find(f"{XHTML}body")
+        if body is None:
+            continue
+        text = "".join(str(t) for t in body.itertext())
+        parts.append(text)
+        size += len(text)
+        if size >= SAMPLE_CHARS:
+            break
+    return detect(labels[0] if labels else None, "".join(parts)[:SAMPLE_CHARS])
+
+
 def _prepare(
-    src: Path, books_dir: Path, session_cap: int, *, source_digest: str | None = None
+    src: Path,
+    books_dir: Path,
+    session_cap: int,
+    *,
+    source_digest: str | None = None,
+    lang: SourceLang | None = None,
 ) -> _Prepared:
     """Copy the EPUB into the library and segment it (no database writes).
+
+    ``lang`` None: detected from the book (ADR-0018).
 
     ``source_digest`` identifies a converted book by the file the user gave (the duplicate
     check); the stored EPUB is still named by its own bytes, so a different encoding or title
@@ -144,7 +173,9 @@ def _prepare(
     try:
         book = EpubBook.open(stored)
         clean_book(book)
-        chapters = segment_book(book, cap=session_cap)
+        if lang is None:
+            lang = book_language(book)
+        chapters = segment_book(book, cap=session_cap, lang=lang)
         gaps = coverage_gaps(book, chapters)
     except BaseException:
         if fresh:  # an unreadable book is not kept
@@ -157,7 +188,7 @@ def _prepare(
             gap.missing,
             gap.total,
         )
-    return _Prepared(stored, digest, book.title, chapters, gaps, fresh)
+    return _Prepared(stored, digest, book.title, chapters, gaps, fresh, lang)
 
 
 def _store_volume(
@@ -176,6 +207,9 @@ def _store_volume(
         source_sha256=prep.digest,
         pipeline_version=PIPELINE_VERSION,
     )
+    if prep.lang != "en":
+        # English stays the absence of a record, as for every volume made before.
+        repo.set_source_lang(conn, vol_id, prep.lang)
     rows: list[tuple[Segment, int]] = []
     for ch_no, ch in enumerate(prep.chapters, start=1):
         ch_id = repo.add_chapter(
@@ -273,8 +307,11 @@ def import_epub(
     force: bool = False,
     encoding: str | None = None,
     source_name: str | None = None,
+    source_lang: SourceLang | None = None,
 ) -> int:
     """Copy the book into the library, segment it and store its structure. Returns volume id.
+
+    ``source_lang`` None: English or Japanese as the book says (ADR-0018).
 
     TXT and (with Calibre) MOBI/AZW3/DOCX/FB2 are turned into an EPUB first (``formats``); the
     generated EPUB is what the library keeps, so export and re-import work as for any EPUB.
@@ -305,7 +342,11 @@ def import_epub(
             )
         _warn_if_guessed(source_name or src.name, converted.encoding, converted.guessed_encoding)
         prep = _prepare(
-            converted.path, books_dir, session_cap, source_digest=converted.source_sha256
+            converted.path,
+            books_dir,
+            session_cap,
+            source_digest=converted.source_sha256,
+            lang=source_lang,
         )
     with _drop_copy_on_error(conn, prep):
         return _import_prepared(
@@ -417,11 +458,13 @@ def reimport_volume(
     encoding: str | None = None,
     source_name: str | None = None,
     force: bool = False,
+    source_lang: SourceLang | None = None,
 ) -> ReimportReport:
     """Re-segment a volume (its stored source, or a fixed book) and carry translations over.
 
     A new volume replaces the old one, which is archived untouched (ADR-0001).
     Segments match by (document, source hash), then by plain text, in book order.
+    The volume keeps its source language unless ``source_lang`` changes it (ADR-0018).
     """
     repo.require_active(conn, volume_id)
     if src is None and encoding:
@@ -429,15 +472,17 @@ def reimport_volume(
         raise ValueError(
             "--encoding chỉ dùng được khi đưa lại tệp TXT: reimport <id> <tệp.txt> --encoding <tên>"
         )
+    old_vol = repo.get_volume(conn, volume_id)
+    lang: SourceLang = source_lang or ("ja" if old_vol.source_lang == "ja" else "en")
     if src is None:
         # The stored source is always the EPUB the library keeps; the volume keeps the digest
         # of what the user imported (a TXT's), or that TXT could be imported again unnoticed.
-        old_vol = repo.get_volume(conn, volume_id)
         prep = _prepare(
             source_file(old_vol.source_path, books_dir),
             books_dir,
             session_cap,
             source_digest=old_vol.source_sha256,
+            lang=lang,
         )
     else:
         from yomiflow.formats import ensure_epub
@@ -448,7 +493,11 @@ def reimport_volume(
                 source_name or src.name, converted.encoding, converted.guessed_encoding
             )
             prep = _prepare(
-                converted.path, books_dir, session_cap, source_digest=converted.source_sha256
+                converted.path,
+                books_dir,
+                session_cap,
+                source_digest=converted.source_sha256,
+                lang=lang,
             )
     with _drop_copy_on_error(conn, prep):
         return _reimport_prepared(conn, volume_id, prep, src=src, force=force)
@@ -675,9 +724,10 @@ def export_volume(
     books_dir: Path | None = None,
 ) -> ExportReport:
     vol = repo.get_volume(conn, volume_id)
+    lang: SourceLang = "ja" if vol.source_lang == "ja" else "en"
     book = EpubBook.open(source_file(vol.source_path, books_dir))
     clean_book(book)
-    chapters = segment_book(book)
+    chapters = segment_book(book, lang=lang)
     rows = repo.list_segments(conn, volume_id=volume_id)
     by_pos = {(r.doc_path, r.doc_index): r for r in rows}
     translations = repo.get_translations(conn, [r.id for r in rows])
@@ -738,7 +788,10 @@ def export_volume(
     }
     if report.applied:
         # A book with no translated line (a dry run, nothing translated yet) is still English.
-        book.set_language("vi")
+        book.set_language("vi", source=lang)
+        if lang == "ja":
+            # Vietnamese reads left to right in horizontal lines (ADR-0018).
+            make_horizontal(book)
     # Its own identity, so reading apps and Calibre do not merge it with the English book;
     # uuid5 keeps it stable across exports (reading positions survive a re-export).
     seed = book.unique_identifier() or vol.source_sha256

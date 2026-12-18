@@ -80,7 +80,15 @@ def _nav_xhtml(chapters: list[Chapter]) -> str:
     )
 
 
-def _opf(title: str, chapters: list[Chapter], resources: list[Resource]) -> str:
+def _opf(
+    title: str,
+    chapters: list[Chapter],
+    resources: list[Resource],
+    *,
+    language: str = "en",
+    page_progression: str | None = None,
+    meta_extra: str = "",
+) -> str:
     manifest = [
         '    <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>'
     ]
@@ -94,17 +102,19 @@ def _opf(title: str, chapters: list[Chapter], resources: list[Resource]) -> str:
     ]
     spine = "\n".join(f'    <itemref idref="ch{i:02d}"/>' for i in range(1, len(chapters) + 1))
     items = "\n".join(manifest)
+    direction = f' page-progression-direction="{page_progression}"' if page_progression else ""
     return (
         '<?xml version="1.0" encoding="utf-8"?>\n'
         '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">\n'
         '  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">\n'
         '    <dc:identifier id="uid">urn:yomiflow:fixture</dc:identifier>\n'
         f"    <dc:title>{title}</dc:title>\n"
-        "    <dc:language>en</dc:language>\n"
+        f"    <dc:language>{language}</dc:language>\n"
         '    <meta property="dcterms:modified">2026-01-01T00:00:00Z</meta>\n'
+        f"{meta_extra}"
         "  </metadata>\n"
         f"  <manifest>\n{items}\n  </manifest>\n"
-        f"  <spine>\n{spine}\n  </spine>\n"
+        f"  <spine{direction}>\n{spine}\n  </spine>\n"
         "</package>\n"
     )
 
@@ -119,14 +129,27 @@ def build_epub(
     title: str = "Fixture Book",
     css: str = DEFAULT_CSS,
     resources: list[Resource] | None = None,
+    language: str = "en",
+    page_progression: str | None = None,
+    meta_extra: str = "",
 ) -> Path:
+    """``language`` goes to ``dc:language`` only (each Chapter has its own ``lang``);
+    ``page_progression`` to the spine (``rtl`` for a Japanese book)."""
     res = [Resource("Styles/style.css", "text/css", css.encode(), "css"), *(resources or [])]
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(out_path, "w") as zf:
         # OCF: mimetype must be the first entry and stored uncompressed.
         zf.writestr("mimetype", "application/epub+zip", compress_type=zipfile.ZIP_STORED)
         zf.writestr("META-INF/container.xml", CONTAINER_XML, zipfile.ZIP_DEFLATED)
-        zf.writestr("OEBPS/content.opf", _opf(title, chapters, res), zipfile.ZIP_DEFLATED)
+        opf = _opf(
+            title,
+            chapters,
+            res,
+            language=language,
+            page_progression=page_progression,
+            meta_extra=meta_extra,
+        )
+        zf.writestr("OEBPS/content.opf", opf, zipfile.ZIP_DEFLATED)
         zf.writestr("OEBPS/nav.xhtml", _nav_xhtml(chapters), zipfile.ZIP_DEFLATED)
         for ch in chapters:
             zf.writestr(f"OEBPS/Text/{ch.file_name}", chapter_xhtml(ch), zipfile.ZIP_DEFLATED)
@@ -197,3 +220,20 @@ def build_font(chars: str, *, family: str = "FixtureSerif") -> bytes:
     buf = io.BytesIO()
     fb.save(buf)
     return buf.getvalue()
+
+
+# A Japanese chapter (invented text): 「」 speech, a (…) thought, a whole-block 『…』 voice, a
+# 『title』 in narration, furigana ruby, emphasis-dot ruby, <rb> ruby and a ◇ scene break.
+JA_BODY = """<h1>第一章　朝</h1>
+<p>　小さな町の朝は静かだった。</p>
+<p>「おはよう、トモ先輩。よく眠れましたか？」と<ruby>水城<rt>みずき</rt></ruby>リンが言った。</p>
+<p>「俺は全然だよ」とトモは答えた。</p>
+<p>◇　◇　◇</p>
+<p>（どうしてここに来たんだろう……）</p>
+<p>『聞こえるか、リン』</p>
+<p>ギルドの<ruby>酒場<rt>・・</rt></ruby>はパンの<ruby><rb>匂</rb><rp>（</rp><rt>にお</rt><rp>）</rp></ruby>いがした。棚には『魔法の書』があった。</p>"""
+
+# How Japanese retail EPUBs lay text out: vertical lines, right-to-left pages.
+JA_VERTICAL_CSS = """html { -epub-writing-mode: vertical-rl; writing-mode: vertical-rl; }
+p { margin: 0; word-break: break-all; text-combine-upright: none; }
+"""

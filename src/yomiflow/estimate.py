@@ -160,8 +160,9 @@ def estimate_volume(
     if settings.translate.provider != repo.DRY_RUN_MODEL:
         # A paid run translates over what a --dry-run echoed (Translator.translate_volume).
         done = {sid: tr for sid, tr in done.items() if not repo.is_dry_run(tr)}
-    source = sum(estimate_tokens(s.plain_text) for s in segs)
-    todo = sum(estimate_tokens(s.plain_text) for s in segs if s.id not in done)
+    lang = repo.get_volume(conn, volume_id).source_lang
+    source = sum(estimate_tokens(s.plain_text, lang) for s in segs)
+    todo = sum(estimate_tokens(s.plain_text, lang) for s in segs if s.id not in done)
     chapters_left = len({s.chapter_id for s in segs if s.id not in done})
     k_all, k_todo = source / 1000, todo / 1000
 

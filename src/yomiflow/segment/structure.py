@@ -16,6 +16,7 @@ from lxml import etree
 from yomiflow.epub.book import XHTML, EpubBook, ManifestItem, text_of
 from yomiflow.epub.css import Style, StyleResolver, document_stylesheets
 from yomiflow.segment.placeholder import EPUB_TYPE, Skeleton, build_skeleton, local_name
+from yomiflow.source_lang import JA_SCRIPT, SourceLang
 
 logger = logging.getLogger(__name__)
 
@@ -47,13 +48,27 @@ SPEECH_QUOTES = re.compile(r"“[^”]*”?|\"[^\"]*\"?|「[^」]*」?|『[^』]
 # loose text in <li>/<td>/<dd>, ‘single-quoted’ speech; 5: malformed XHTML keeps a bare "&" and
 # a block start closes an open <p> (test report 2026-12-15); 6: an HTML comment or processing
 # instruction makes no (empty) segment (release audit 2026-12-15); 7: a paragraph past
-# SEGMENT_MAX_CHARS is cut into sentence runs.
-PIPELINE_VERSION = 8
+# SEGMENT_MAX_CHARS is cut into sentence runs; 8: script/style inside prose copied whole;
+# 9: Japanese sources (ADR-0018: ruby as text, 「」 speech, 。 sentence ends). English output is
+# unchanged (same fingerprint); the bump marks volumes made before Japanese existed, which
+# export re-stamps once every segment matches.
+PIPELINE_VERSION = 9
 
 # A paragraph longer than this is cut into sentence runs (spans inside the same <p>): one line
 # past the output limit could not be halved and failed on every run (release audit 2026-12-15).
 SEGMENT_MAX_CHARS = 2_000
 _SENTENCE_END = re.compile(r"(?<=[.!?…])[\"”’»)\]]*\s+")
+# Japanese is ~4x denser per character (one kana or kanji is about one token): the same output
+# budget allows a shorter paragraph. Sentences end at 。！？ (and … before a closing bracket),
+# with no space after them.
+SEGMENT_MAX_CHARS_JA = 600
+_SENTENCE_END_JA = re.compile(r"(?:[。！？!?]+|…+(?=[」』）)]))[」』）)〉》】]*")
+# Japanese speech is 「…」 (『…』 inside it); a 『…』 alone in narration is a title or a term, so
+# only a block that is wholly 『…』 (a voice on the phone, telepathy) is speech, and a block wholly
+# in （…） is an inner thought.
+_JA_SPEECH = re.compile(r"「[^」]*」?")
+_JA_WHOLE_VOICE = re.compile(r"^『[^』]*』$")
+_JA_WHOLE_THOUGHT = re.compile(r"^[（(][^（）()]*[）)]$")
 
 # Rough English token estimate; `estimate.py` uses ratios measured on real runs instead.
 CHARS_PER_TOKEN = 4.0
@@ -63,7 +78,11 @@ SESSION_TOKEN_CAP = 11_000
 MERGE_TOKEN_CAP = 30_000
 
 
-def estimate_tokens(text: str) -> int:
+def estimate_tokens(text: str, lang: str = "en") -> int:
+    if lang == "ja":
+        # A kana or kanji is about one token; the Latin rest (names, numbers) as English.
+        cjk = len(JA_SCRIPT.findall(text))
+        return max(1, cjk + round((len(text) - cjk) / CHARS_PER_TOKEN))
     return max(1, round(len(text) / CHARS_PER_TOKEN))
 
 
@@ -99,10 +118,11 @@ class Segment:
 @dataclass(slots=True)
 class Scene:
     segments: list[Segment] = field(default_factory=list)
+    lang: SourceLang = "en"
 
     @property
     def tokens(self) -> int:
-        return sum(estimate_tokens(s.skeleton.plain) for s in self.segments)
+        return sum(estimate_tokens(s.skeleton.plain, self.lang) for s in self.segments)
 
 
 @dataclass(slots=True)
@@ -120,8 +140,12 @@ class Chapter:
         return sum(sc.tokens for sc in self.scenes)
 
 
-def split_utterances(plain: str, *, monologue: bool = False) -> list[Utterance]:
+def split_utterances(
+    plain: str, *, monologue: bool = False, lang: SourceLang = "en"
+) -> list[Utterance]:
     """Quoted speech inside a block, numbered from 1; a whole-italic block is one thought."""
+    if lang == "ja":
+        return _split_utterances_ja(plain, monologue=monologue)
     found = [
         m.group(0) for m in SPEECH_QUOTES.finditer(plain) if any(c.isalpha() for c in m.group(0))
     ]
@@ -129,6 +153,18 @@ def split_utterances(plain: str, *, monologue: bool = False) -> list[Utterance]:
         return [Utterance(i, q, "speech") for i, q in enumerate(found, start=1)]
     if monologue:
         return [Utterance(1, plain, "thought")]
+    return []
+
+
+def _split_utterances_ja(plain: str, *, monologue: bool) -> list[Utterance]:
+    text = plain.strip()
+    if _JA_WHOLE_VOICE.match(text) and any(c.isalpha() for c in text):
+        return [Utterance(1, text, "speech")]
+    found = [m.group(0) for m in _JA_SPEECH.finditer(text) if any(c.isalpha() for c in m.group(0))]
+    if found:
+        return [Utterance(i, q, "speech") for i, q in enumerate(found, start=1)]
+    if (monologue or _JA_WHOLE_THOUGHT.match(text)) and any(c.isalpha() for c in text):
+        return [Utterance(1, text, "thought")]
     return []
 
 
@@ -237,7 +273,7 @@ def _wrap_loose_runs(el: etree._Element) -> list[etree._Element]:
     return wrappers
 
 
-def _split_long(el: etree._Element) -> list[etree._Element]:
+def _split_long(el: etree._Element, lang: SourceLang = "en") -> list[etree._Element]:
     """Wrap sentence runs of a too-long block in unattributed spans (nothing visible changes).
 
     Runs break only between sentences in the block's own text (never inside an inline child),
@@ -246,12 +282,14 @@ def _split_long(el: etree._Element) -> list[etree._Element]:
     repeats it on the same DOM. [] = nothing to split.
     """
     items: list[str | etree._Element] = []
+    ends = _SENTENCE_END_JA if lang == "ja" else _SENTENCE_END
+    limit = SEGMENT_MAX_CHARS_JA if lang == "ja" else SEGMENT_MAX_CHARS
 
     def text(t: str | None) -> None:
         if not t:
             return
         end = 0
-        for m in _SENTENCE_END.finditer(t):
+        for m in ends.finditer(t):
             items.append(t[end : m.end()])
             end = m.end()
         if end < len(t):
@@ -268,9 +306,9 @@ def _split_long(el: etree._Element) -> list[etree._Element]:
     for it in items:
         n = len(it) if isinstance(it, str) else len(text_of(it))
         starts_sentence = isinstance(it, str) and (
-            not runs[-1] or (isinstance(runs[-1][-1], str) and runs[-1][-1][-1:].isspace())
+            not runs[-1] or (isinstance(runs[-1][-1], str) and _ends_sentence(runs[-1][-1], lang))
         )
-        if runs[-1] and size + n > SEGMENT_MAX_CHARS and starts_sentence:
+        if runs[-1] and size + n > limit and starts_sentence:
             runs.append([])
             size = 0
         runs[-1].append(it)
@@ -298,6 +336,14 @@ def _split_long(el: etree._Element) -> list[etree._Element]:
     return spans
 
 
+def _ends_sentence(text: str, lang: SourceLang) -> bool:
+    """True when a piece cut by the sentence pattern ends a sentence (not a text's last bit)."""
+    if lang == "ja":
+        ends = [m.end() for m in _SENTENCE_END_JA.finditer(text)]
+        return bool(ends) and ends[-1] == len(text)
+    return text[-1:].isspace()
+
+
 def _refill(el: etree._Element, items: list[str | etree._Element]) -> None:
     """Put text and elements back into ``el`` in order (text goes to .text or a .tail)."""
     last: etree._Element | None = None
@@ -312,8 +358,14 @@ def _refill(el: etree._Element, items: list[str | etree._Element]) -> None:
             last = it
 
 
-def segment_document(book: EpubBook, item: ManifestItem) -> list[list[Segment]]:
-    """Segments of one spine document grouped into scenes (break markers start a new scene)."""
+def segment_document(
+    book: EpubBook, item: ManifestItem, lang: SourceLang = "en"
+) -> list[list[Segment]]:
+    """Segments of one spine document grouped into scenes (break markers start a new scene).
+
+    ``lang`` "ja" (ADR-0018): ruby becomes text, sentences end at 。, speech is 「…」."""
+    ruby_inline = lang == "ja"
+    limit = SEGMENT_MAX_CHARS_JA if lang == "ja" else SEGMENT_MAX_CHARS
     tree = book.document(item.path)
     body = tree.getroot().find(f"{XHTML}body")
     if body is None:
@@ -326,10 +378,10 @@ def segment_document(book: EpubBook, item: ManifestItem) -> list[list[Segment]]:
 
     def add(child: etree._Element, kind: str) -> None:
         nonlocal count
-        sk = build_skeleton(child)
+        sk = build_skeleton(child, ruby_inline=ruby_inline)
         seg = Segment(item.path, count, kind, sk, child)
         seg.utterances = split_utterances(
-            sk.plain, monologue=kind == "text" and _whole_italic(child, styles)
+            sk.plain, monologue=kind == "text" and _whole_italic(child, styles), lang=lang
         )
         scenes[-1].append(seg)
         count += 1
@@ -351,23 +403,25 @@ def segment_document(book: EpubBook, item: ManifestItem) -> list[list[Segment]]:
             if name in LEAF_BLOCKS | CONTAINER_BLOCKS and not _has_block_child(child):
                 if (
                     name not in _HEADINGS
-                    and len(text_of(child)) > SEGMENT_MAX_CHARS
-                    and (runs := _split_long(child))
+                    and len(text_of(child)) > limit
+                    and (runs := _split_long(child, lang))
                 ):
                     monologue = _whole_italic(child, styles)
                     for span in runs:
-                        sk = build_skeleton(span)
+                        sk = build_skeleton(span, ruby_inline=ruby_inline)
                         seg = Segment(item.path, count, "text", sk, span)
-                        seg.utterances = split_utterances(sk.plain, monologue=monologue)
+                        seg.utterances = split_utterances(sk.plain, monologue=monologue, lang=lang)
                         scenes[-1].append(seg)
                         count += 1
                     continue
                 if _has_words(child):
-                    sk = build_skeleton(child)
+                    sk = build_skeleton(child, ruby_inline=ruby_inline)
                     kind = "heading" if name in _HEADINGS else "text"
                     seg = Segment(item.path, count, kind, sk, child)
                     seg.utterances = split_utterances(
-                        sk.plain, monologue=kind == "text" and _whole_italic(child, styles)
+                        sk.plain,
+                        monologue=kind == "text" and _whole_italic(child, styles),
+                        lang=lang,
                     )
                     scenes[-1].append(seg)
                     count += 1
@@ -439,7 +493,9 @@ def _chapter_title(book_toc: dict[str, str], path: str, segments: list[Segment])
     return path.rsplit("/", 1)[-1]
 
 
-def segment_book(book: EpubBook, *, cap: int = SESSION_TOKEN_CAP) -> list[Chapter]:
+def segment_book(
+    book: EpubBook, *, cap: int = SESSION_TOKEN_CAP, lang: SourceLang = "en"
+) -> list[Chapter]:
     """Spine documents with prose become chapters; oversized scenes are cut.
 
     A document outside the TOC with no heading of its own continues the previous chapter:
@@ -455,11 +511,11 @@ def segment_book(book: EpubBook, *, cap: int = SESSION_TOKEN_CAP) -> list[Chapte
     for item in book.spine_documents():
         if item.path in nav_paths:
             continue
-        scenes = segment_document(book, item)
+        scenes = segment_document(book, item, lang)
         if not scenes:
             continue
         segments = [s for sc in scenes for s in sc]
-        cut = [piece for sc in scenes for piece in cut_scene(Scene(sc), cap)]
+        cut = [piece for sc in scenes for piece in cut_scene(Scene(sc, lang), cap)]
         continuation = (
             chapters
             and item.path not in toc
@@ -479,12 +535,12 @@ def cut_scene(scene: Scene, cap: int = SESSION_TOKEN_CAP) -> list[Scene]:
     if scene.tokens <= cap:
         return [scene]
     pieces: list[Scene] = []
-    cur, size = Scene(), 0
+    cur, size = Scene(lang=scene.lang), 0
     for seg in scene.segments:
-        t = estimate_tokens(seg.skeleton.plain)
+        t = estimate_tokens(seg.skeleton.plain, scene.lang)
         if cur.segments and size + t > cap:
             pieces.append(cur)
-            cur, size = Scene(), 0
+            cur, size = Scene(lang=scene.lang), 0
         cur.segments.append(seg)
         size += t
     pieces.append(cur)

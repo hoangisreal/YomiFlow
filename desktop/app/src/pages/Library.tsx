@@ -8,7 +8,7 @@ import { api, unwrap, upload, type Schemas } from '../api/client'
 import { BookCover } from '../components/BookCover'
 import { PlusIcon, SearchIcon, XIcon } from '../components/icons'
 import { NotConnected } from '../components/NotConnected'
-import { Button, ErrorBox, INPUT, Page, StatusChip } from '../components/ui'
+import { Button, ErrorBox, INPUT, Page, SELECT, StatusChip } from '../components/ui'
 import { useVolumeJob } from '../lib/jobs'
 import { notReady, useReadiness } from '../lib/readiness'
 import { byRecent, useRecent } from '../lib/recent'
@@ -330,6 +330,10 @@ function useWindowDrop(onDrop: (files: File[]) => void): boolean {
   return over
 }
 
+/** The book's language at import (ADR-0018); "auto" lets the app read it from the book. */
+const SOURCE_LANG_CHOICES = ['auto', 'en', 'ja'] as const
+type SourceLangChoice = (typeof SOURCE_LANG_CHOICES)[number]
+
 function Field({
   label,
   value,
@@ -349,7 +353,7 @@ function Field({
   )
 }
 
-/** The import side sheet. One file: series, volume and (advanced) encoding. Several
+/** The import side sheet. One file: series, volume and (advanced) encoding and language. Several
  * files: each is imported in turn with its series guessed from the book. */
 function ImportSheet({
   open,
@@ -371,6 +375,7 @@ function ImportSheet({
   const [series, setSeries] = useState('')
   const [volume, setVolume] = useState('')
   const [encoding, setEncoding] = useState('')
+  const [sourceLang, setSourceLang] = useState<SourceLangChoice>('auto')
   const [done, setDone] = useState(0)
   const single = files.length <= 1
   const mutation = useMutation({
@@ -385,6 +390,7 @@ function ImportSheet({
         form.set('series', single ? series : '') // empty: guessed from the book
         if (single && volume) form.set('volume', volume)
         if (encoding) form.set('encoding', encoding)
+        if (sourceLang !== 'auto') form.set('source_lang', sourceLang)
         // One bad file does not stop the others. Only the failures stay in the list: retrying
         // the whole list would stop at the first book, now "already imported".
         try {
@@ -404,6 +410,7 @@ function ImportSheet({
       setSeries('')
       setVolume('')
       setEncoding('')
+      setSourceLang('auto')
       onImported(last)
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: ['volumes'] }),
@@ -483,8 +490,23 @@ function ImportSheet({
           )}
           <details className="text-sm">
             <summary className="cursor-pointer py-1 text-ink-muted hover:text-ink">{t('library.advanced')}</summary>
-            <div className="pt-3">
+            <div className="space-y-4 pt-3">
               <Field label={t('library.encoding')} value={encoding} onChange={setEncoding} />
+              <label className="block text-sm">
+                <span className="mb-1.5 block font-medium">{t('library.sourceLang')}</span>
+                <select
+                  value={sourceLang}
+                  onChange={(e) => setSourceLang(e.target.value as SourceLangChoice)}
+                  className={`${SELECT} w-full`}
+                >
+                  {SOURCE_LANG_CHOICES.map((lang) => (
+                    <option key={lang} value={lang}>
+                      {t(`library.sourceLangs.${lang}`)}
+                    </option>
+                  ))}
+                </select>
+                <span className="mt-1.5 block text-xs text-ink-muted">{t('library.sourceLangHint')}</span>
+              </label>
             </div>
           </details>
           {mutation.isPending && !single && (

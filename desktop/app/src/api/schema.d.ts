@@ -625,6 +625,7 @@ export interface paths {
          * Volume Import
          * @description Add a book (EPUB, TXT; MOBI/AZW3/DOCX/FB2 via Calibre). 409 duplicate in the
          *     series, 413 too large, 422 not a usable book (``detail`` says why: encoding, DRM…).
+         *     ``source_lang`` is the book's language; ``auto`` reads it from the book (ADR-0018).
          */
         post: operations["volume_import_api_v1_volumes_import_post"];
         delete?: never;
@@ -1448,6 +1449,12 @@ export interface components {
              * @default
              */
             series: string;
+            /**
+             * Source Lang
+             * @default auto
+             * @enum {string}
+             */
+            source_lang: "auto" | "en" | "ja";
             /** Title */
             title?: string | null;
             /** Volume */
@@ -1768,7 +1775,7 @@ export interface components {
             };
             /**
              * Imported Pipeline
-             * @default 8
+             * @default 9
              */
             imported_pipeline: number;
             /**
@@ -1780,7 +1787,7 @@ export interface components {
             output: string;
             /**
              * Pipeline
-             * @default 8
+             * @default 9
              */
             pipeline: number;
             /**
@@ -1851,6 +1858,11 @@ export interface components {
             chapters: number;
             /** Segments */
             segments: number;
+            /**
+             * Source Lang
+             * @default en
+             */
+            source_lang: string;
             /** Volume Id */
             volume_id: number;
         };
@@ -2612,6 +2624,11 @@ export interface components {
             series_id: number;
             /** Series Name */
             series_name: string;
+            /**
+             * Source Lang
+             * @default en
+             */
+            source_lang: string;
             /** Source Path */
             source_path: string;
             /** Source Sha256 */
@@ -2639,6 +2656,11 @@ export interface components {
             series_id: number;
             /** Series Name */
             series_name: string;
+            /**
+             * Source Lang
+             * @default en
+             */
+            source_lang: string;
             /** Source Path */
             source_path: string;
             /** Source Sha256 */

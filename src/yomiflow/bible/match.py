@@ -5,6 +5,9 @@ QA and the notebook statistics used to run one regex per term over every line: 3
 :class:`TermMatcher` compiles all terms into one trie-shaped pattern and scans each text once,
 with the same meaning as one ``(?<!\w)term(?!\w)`` case-blind search per term
 (``qa.checks.term_pattern``): whole words, overlapping and nested terms all found.
+
+Japanese has no spaces between words, so a term written in Japanese script ("水城" in
+"水城リンが") is found anywhere in the text instead (ADR-0018).
 """
 
 from __future__ import annotations
@@ -12,6 +15,8 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
+
+from yomiflow.source_lang import JA_SCRIPT
 
 _WORD = re.compile(r"\w")
 type _Trie = dict[str, _Trie]
@@ -52,9 +57,12 @@ class TermMatcher:
         # branches (the scan takes the longest term per branch), unless lower() changes the
         # length ("İ" becomes "i" + a combining dot): the case-blind regex would then miss it.
         self._spelled = {
-            t.lower(): t.lower() if len(t.lower()) == len(t) else t for t in terms if t.strip()
+            t.lower(): t.lower() if len(t.lower()) == len(t) else t
+            for t in terms
+            if t.strip() and not JA_SCRIPT.search(t)
         }
-        self.terms = frozenset(self._spelled)
+        self._japanese = frozenset(t.lower() for t in terms if t.strip() and JA_SCRIPT.search(t))
+        self.terms = frozenset(self._spelled) | self._japanese
         self._pattern = (
             re.compile(
                 rf"(?<!\w)(?=({_trie_pattern(self._spelled.values())})(?!\w))", re.IGNORECASE
@@ -78,10 +86,10 @@ class TermMatcher:
         return {yours for hit in self._found(text) for yours in self._yours.get(hit, {hit})}
 
     def _found(self, text: str) -> set[str]:
-        hits: set[str] = set()
+        text = unicodedata.normalize("NFC", text)
+        hits = {t for t in self._japanese if t in text.lower()} if self._japanese else set()
         if self._pattern is None:
             return hits
-        text = unicodedata.normalize("NFC", text)
         for m in self._pattern.finditer(text):
             term = m.group(1).lower()
             if term in self._prefixes:

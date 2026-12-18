@@ -131,6 +131,7 @@ class _Ctx:
     system: str
     force: frozenset[int]  # scene ids to re-translate even if a checkpoint exists
     use_cache: bool
+    lang: str = "en"  # the volume's source language (ADR-0018)
     # Pronoun-fix mode: scene id → segment id → QA findings. Scenes are only replayed and
     # patched, never translated afresh.
     fix: dict[int, dict[int, list[str]]] | None = None
@@ -150,8 +151,14 @@ REASONING_RESERVE = {"low": 8_000, "high": 12_000}
 MIN_BATCH_BUDGET = 2_000.0
 
 
-def estimate_output_tokens(source_text: str, notes: int = 0) -> float:
-    return OUTPUT_PER_SOURCE_TOKEN * len(source_text) / 4 + 4 + 8 * notes
+# Japanese: Vietnamese runs ~3.2 characters per source character (ADR-0018), so a Japanese
+# character costs about as much output as 3.2 English ones.
+JA_SOURCE_CHAR_WEIGHT = 3.2
+
+
+def estimate_output_tokens(source_text: str, notes: int = 0, lang: str = "en") -> float:
+    chars = len(source_text) * (JA_SOURCE_CHAR_WEIGHT if lang == "ja" else 1.0)
+    return OUTPUT_PER_SOURCE_TOKEN * chars / 4 + 4 + 8 * notes
 
 
 def _draft_hash(conn: sqlite3.Connection, scene_id: int) -> str:
@@ -503,7 +510,8 @@ class Translator:
                 if chapter_ids is None or c.id in chapter_ids
             ]
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
-            tag = f"{prompt.REFINE_PROMPT_VERSION}@{self.model}@{self.thinking}"
+            version = prompt.version_for(prompt.REFINE_PROMPT_VERSION, ctx.lang)
+            tag = f"{version}@{self.model}@{self.thinking}"
             refined = set() if force else _refined_drafts(conn, volume_id, tag)
             done_scenes: set[int] = set()
             all_issues = repo.list_qa_issues(conn, volume_id=volume_id)
@@ -520,7 +528,7 @@ class Translator:
                     if refined and (sc.id, _draft_hash(conn, sc.id)) in refined:
                         done_scenes.add(sc.id)
             self._total_scenes = max(1, len(work))
-        sys_msg = Message(role="system", content=prompt.refine_system_prompt(ctx.bible))
+        sys_msg = Message(role="system", content=prompt.refine_system_prompt(ctx.bible, ctx.lang))
         # Each scene is an independent 1-shot editorial call, so parallelize across scenes
         # (not just chapters) to keep single-chapter refine fast.
         todo: list[tuple[repo.ChapterRow, repo.SceneRow, object]] = []
@@ -552,7 +560,8 @@ class Translator:
     ) -> RunStats:
         with open_db(self.db_path) as conn:
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
-            tag = f"{prompt.REVIEW_VERSION}@{self.model}@{self.thinking}"
+            version = prompt.version_for(prompt.REVIEW_VERSION, ctx.lang)
+            tag = f"{version}@{self.model}@{self.thinking}"
             refined = set() if force else _refined_drafts(conn, volume_id, tag)
             done: set[int] = set()
             hints: dict[int, list[str]] = {}
@@ -693,6 +702,7 @@ class Translator:
             narrator=narr_char,
             items=items,
             qa_hints=hints or None,
+            lang=ctx.lang,
         )
         try:
             return self._complete(
@@ -772,9 +782,11 @@ class Translator:
             old_base = old_tr.base_text
             issue = check_line(seg.source_text, line.text)
             if issue is None:
-                issue = refine_problem(old_base, line.text, source_text=seg.source_text)
+                issue = refine_problem(
+                    old_base, line.text, source_text=seg.source_text, lang=ctx.lang
+                )
             if issue is None:
-                lp = length_problem(seg.source_text, line.text)
+                lp = length_problem(seg.source_text, line.text, lang=ctx.lang)
                 if lp == SHORT and len(line.text) >= 0.85 * len(old_base):
                     lp = None
                 issue = lp
@@ -802,6 +814,7 @@ class Translator:
                         ctx.volume.ordinal,
                         {chapter.id: chapter.ordinal},
                         allowed,
+                        lang=ctx.lang,
                     ):
                         if msg not in worse:
                             worse.append(msg)
@@ -872,8 +885,11 @@ class Translator:
             f"{ordinal_of[u.segment_id]}#{u.idx}" + ("(nghĩ)" if u.kind == "thought" else "")
             for u in utts
         ]
-        build = prompt.redo_request if ctx.fix_mode == "redo" else prompt.pronoun_fix_request
-        ask = build({o: findings[s.id] for o, s in targets.items()}, utterances=utt_ids)
+        wanted = {o: findings[s.id] for o, s in targets.items()}
+        if ctx.fix_mode == "redo":
+            ask = prompt.redo_request(wanted, utterances=utt_ids, lang=ctx.lang)
+        else:
+            ask = prompt.pronoun_fix_request(wanted, utterances=utt_ids)
         label = "dịch lại" if ctx.fix_mode == "redo" else "soát xưng hô"
         messages = [*history, Message(role="assistant", content=response)]
         messages.append(Message(role="user", content=ask))
@@ -887,7 +903,9 @@ class Translator:
             return  # the old text stays; QA keeps flagging it
         accepted: dict[int, ParsedLine] = {}
         short: dict[int, ParsedLine] = {}
-        problems = self._accept(parse_output(reply), targets, accepted, short, targets)
+        problems = self._accept(
+            parse_output(reply), targets, accepted, short, targets, lang=ctx.lang
+        )
         for ordinal, line in short.items():
             # Terse dialogue was often accepted short in the first place: a fix that is not
             # shorter than the text it replaces is fine. A redo replaces text the user rejected
@@ -941,6 +959,7 @@ class Translator:
         ask = prompt.self_review_request(
             [s.ordinal for s in need],
             {s.ordinal: hints_by_seg[s.id] for s in need if s.id in hints_by_seg},
+            lang=ctx.lang,
         )
         messages = [
             *history,
@@ -1031,7 +1050,10 @@ class Translator:
             repo.discard_dry_run(conn, volume_id=volume_id)
         bible = load_bible(conn, volume.series_id)
         digest = freeze(conn, volume.series_id, bible)
-        return _Ctx(volume, bible, digest, prompt.system_prompt(bible), force, use_cache)
+        lang = volume.source_lang
+        return _Ctx(
+            volume, bible, digest, prompt.system_prompt(bible, lang), force, use_cache, lang
+        )
 
     def _run_chapters(self, ctx: _Ctx, chapter_ids: list[int]) -> None:
         errors: list[BaseException] = []
@@ -1127,6 +1149,7 @@ class Translator:
                 seg_by_scene[sc.id][0].ordinal for sc in part[1:] if seg_by_scene[sc.id]
             ),
             previous=self._previous_tail(conn, prev_part or []),
+            lang=ctx.lang,
         )
         for sc in part:
             self._scene_pairs[sc.id] = self._pairs_for(
@@ -1351,7 +1374,7 @@ class Translator:
         keys = {
             s.id: repo.cache_key(
                 source_text=s.source_text,
-                prompt_version=prompt.PROMPT_VERSION,
+                prompt_version=prompt.version_for(prompt.PROMPT_VERSION, ctx.lang),
                 model=self.model,
                 context_hash=context_hash,
             )
@@ -1411,7 +1434,7 @@ class Translator:
         scene would always hit max_tokens and be paid for twice. Halving stays as a safety
         net for a model that loops until max_tokens anyway.
         """
-        batches = self._batches(need, utt_ids)
+        batches = self._batches(need, utt_ids, ctx.lang)
         if len(batches) > 1:
             return self._sequential(conn, ctx, scene, batches, history, keys, utt_ids, depth)
         try:
@@ -1431,7 +1454,7 @@ class Translator:
         return self._sequential(conn, ctx, scene, halves, history, keys, utt_ids, depth + 1)
 
     def _batches(
-        self, need: list[repo.SegmentRow], utt_ids: list[str]
+        self, need: list[repo.SegmentRow], utt_ids: list[str], lang: str = "en"
     ) -> list[list[repo.SegmentRow]]:
         notes: dict[int, int] = {}
         for u in utt_ids:
@@ -1446,7 +1469,7 @@ class Translator:
         batches: list[list[repo.SegmentRow]] = [[]]
         used = 0.0
         for s in need:
-            est = estimate_output_tokens(s.source_text, notes.get(s.ordinal, 0))
+            est = estimate_output_tokens(s.source_text, notes.get(s.ordinal, 0), lang)
             if batches[-1] and used + est > budget:
                 batches.append([])
                 used = 0.0
@@ -1622,7 +1645,7 @@ class Translator:
         accepted: dict[int, ParsedLine] = {}
         short: dict[int, ParsedLine] = {}
         parsed = parse_output(reply)
-        problems = self._accept(parsed, by_ord, accepted, short, by_ord)
+        problems = self._accept(parsed, by_ord, accepted, short, by_ord, lang=ctx.lang)
         rounds = 0
         fatal: FatalProviderError | None = None
         # Each round continues the conversation, so the model sees its latest attempt.
@@ -1648,7 +1671,12 @@ class Translator:
                 break
             repair_msgs.append(Message(role="assistant", content=fixed))
             problems = self._accept(
-                parse_output(fixed), {n: by_ord[n] for n in problems}, accepted, short, by_ord
+                parse_output(fixed),
+                {n: by_ord[n] for n in problems},
+                accepted,
+                short,
+                by_ord,
+                lang=ctx.lang,
             )
         # A line still short after repair is probably just terse: better Vietnamese than English
         # (QA still flags the length). Merged lines are not kept: the next one would print twice.
@@ -1712,6 +1740,8 @@ class Translator:
         accepted: dict[int, ParsedLine],
         short: dict[int, ParsedLine],
         batch: dict[int, repo.SegmentRow],
+        *,
+        lang: str = "en",
     ) -> dict[int, str]:
         """Accept valid lines of ``wanted``; return the problems to repair.
 
@@ -1731,7 +1761,7 @@ class Translator:
                 lost = None
                 if nxt is not None and nxt.ordinal in wanted and nxt.ordinal not in parsed:
                     lost = nxt.source_text
-                issue = length_problem(seg.source_text, line.text, missing_next=lost)
+                issue = length_problem(seg.source_text, line.text, missing_next=lost, lang=lang)
             if issue is None:
                 accepted[ordinal] = line
             else:

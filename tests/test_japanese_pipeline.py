@@ -1,0 +1,227 @@
+"""Japanese sources past segmentation (ADR-0018): prescan hints, prompts, QA and length checks.
+
+Every Japanese line here is invented for the tests.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from pathlib import Path
+
+import pytest
+from epub_builder import JA_BODY, JA_VERTICAL_CSS, Chapter, build_epub
+from yf_helpers import translator_responder
+
+from yomiflow.bible.model import Bible
+from yomiflow.llm.mock import MockProvider
+from yomiflow.llm.runtime import LLMRunner
+from yomiflow.llm.types import LLMRequest
+from yomiflow.prescan import phase1
+from yomiflow.prescan.phase1 import (
+    ChapterFacts,
+    Interaction,
+    _cue_for,
+    japanese_address_cues,
+    run_prescan,
+)
+from yomiflow.project import import_epub
+from yomiflow.qa.checks import is_japanese_echo, japanese_leftovers, run_qa
+from yomiflow.store import repo
+from yomiflow.store.db import connect
+from yomiflow.translate import prompt
+from yomiflow.translate.parse import SHORT, length_problem
+
+_LINE = re.compile(r"^\[(\d+)\] (.*)$", re.MULTILINE)
+
+
+def _ja_volume(tmp_path: Path) -> tuple[Path, int]:
+    epub = build_epub(
+        tmp_path / "ja.epub",
+        [Chapter("c1.xhtml", "第一章", JA_BODY, lang="ja")],
+        css=JA_VERTICAL_CSS,
+        language="ja",
+    )
+    db = tmp_path / "s.db"
+    conn = connect(db)
+    vol = import_epub(conn, epub, books_dir=tmp_path / "b", series="J")
+    conn.close()
+    return db, vol
+
+
+# ------------------------------------------------------------- English prompts unchanged
+@pytest.mark.parametrize(
+    ("text", "digest"),
+    [
+        (prompt.STYLE_GUIDE, "cc4edd065446e275"),
+        (prompt.REFINE_GUIDE, "d08527970992ec0a"),
+        (phase1.CAST_SYSTEM, "7bc401d37758428d"),
+        (phase1.MAP_SYSTEM, "7e97de6c9362a93b"),
+        (phase1.REDUCE_SYSTEM, "d8ce71b15b2cf33e"),
+    ],
+)
+def test_english_prompts_are_byte_identical_to_before(text: str, digest: str) -> None:
+    # Japanese wording lives in separate constants with their own versions, so the English
+    # prompts (and every cache key built from them) stay as they were.
+    assert hashlib.sha256(text.encode()).hexdigest()[:16] == digest
+
+
+def test_japanese_prompts_name_the_source_and_carry_their_own_versions() -> None:
+    bible = Bible(series="S")
+    en, ja = prompt.system_prompt(bible), prompt.system_prompt(bible, "ja")
+    assert en == prompt.system_prompt(bible, "en") and en != ja
+    assert prompt.STYLE_GUIDE_JA in ja and "Hepburn" in ja
+    assert prompt.version_for(prompt.PROMPT_VERSION, "en") == prompt.PROMPT_VERSION
+    assert prompt.version_for(prompt.PROMPT_VERSION, "ja") == "p2-ja-v1"
+    assert phase1.REDUCE_SYSTEM_JA.startswith("TASK: reduce")
+    assert phase1.JA_CUES_GUIDE in phase1.REDUCE_SYSTEM_JA
+    assert phase1.CAST_SYSTEM_JA.startswith("TASK: cast")
+    assert phase1.MAP_SYSTEM_JA.startswith("TASK: map")
+
+
+# ------------------------------------------------------------------- prescan hints
+def test_address_cues_count_pronouns_and_honorifics_in_dialogue() -> None:
+    maps = {
+        1: ChapterFacts(
+            interactions=[
+                Interaction(speaker="Rin", addressee="Tomo", segment=2),
+                Interaction(speaker="Rin", addressee="Tomo", segment=2),  # one line, once
+                Interaction(speaker="Tomo", addressee="Rin", segment=3),
+                Interaction(speaker="Tomo", addressee="Rin", segment=9),  # no such line
+            ]
+        )
+    }
+    lines = {
+        (1, 2): "「私、トモ先輩に会いたかった。｜水城《みずき》さんも」と僕は思った。",
+        (1, 3): "「俺は全然だよ、リンちゃん。俺もな」",
+    }
+    assert japanese_address_cues(maps, lines) == [
+        "- Rin → Tomo: tự xưng 私×1; gọi トモ先輩×1, 水城さん×1",
+        "- Tomo → Rin: tự xưng 俺×2; gọi リンちゃん×1",
+    ]
+
+
+def test_a_bare_title_is_counted_once_not_as_a_name() -> None:
+    maps = {1: ChapterFacts(interactions=[Interaction(speaker="A", addressee="B", segment=1)])}
+    assert japanese_address_cues(maps, {(1, 1): "「先輩、待って」"}) == ["- A → B: gọi 先輩×1"]
+
+
+@pytest.mark.parametrize(
+    ("call", "cue"),
+    [("佐藤先輩", 0), ("先輩", 0), ("お兄ちゃん", 1), ("お嬢様", 2), ("田中先生", 3)],
+)
+def test_japanese_call_names_are_honorific_cues(call: str, cue: int) -> None:
+    assert _cue_for(call) is phase1._CUES[cue]
+
+
+@pytest.mark.parametrize("call", ["水城さん", "リンちゃん", "Rin"])
+def test_plain_suffixes_are_no_cue(call: str) -> None:
+    assert _cue_for(call) is None
+
+
+def test_prescan_of_a_japanese_volume_uses_the_japanese_prompts(tmp_path: Path) -> None:
+    db, vol = _ja_volume(tmp_path)
+    systems: list[str] = []
+    reduce_user: list[str] = []
+
+    def responder(request: LLMRequest) -> str:
+        system, user = request.messages[0].content, request.messages[-1].content
+        systems.append(system)
+        if system.startswith("TASK: map"):
+            said = {int(n): t for n, t in _LINE.findall(user)}
+            hit = next(n for n, t in said.items() if "トモ先輩" in t)
+            return json.dumps(
+                {
+                    "present": ["Rin", "Tomo"],
+                    "interactions": [{"speaker": "Rin", "addressee": "Tomo", "segment": hit}],
+                }
+            )
+        if system.startswith("TASK: reduce"):
+            reduce_user.append(user)
+        return translator_responder(request)
+
+    runner = LLMRunner(MockProvider(responder=responder))
+    run_prescan(db, vol, map_runner=runner, map_model="m", reduce_runner=runner, reduce_model="r")
+
+    assert phase1.CAST_SYSTEM_JA in systems and phase1.MAP_SYSTEM_JA in systems
+    assert phase1.REDUCE_SYSTEM_JA in systems
+    assert not {phase1.CAST_SYSTEM, phase1.MAP_SYSTEM, phase1.REDUCE_SYSTEM} & set(systems)
+    assert "# Japanese address cues" in reduce_user[0]
+    assert "- Rin → Tomo: gọi トモ先輩×1" in reduce_user[0]
+    conn = connect(db)
+    done = repo.latest_event(conn, volume_id=vol, kind="prescan.done")
+    conn.close()
+    assert done is not None
+    assert done["prompt_version"] == phase1.PROMPT_VERSION_JA
+    assert done["reduce_version"] == phase1.REDUCE_VERSION_JA
+
+
+# ------------------------------------------------------------------------------ QA
+def test_japanese_leftovers_and_echo() -> None:
+    assert japanese_leftovers("Lời chào của Rin.") == []
+    assert japanese_leftovers("Tomo đáp: “俺 không ngủ được”.") == ["俺"]
+    assert japanese_leftovers("Mizuki ｜水城《みずき》") == ["水城", "みずき", "｜《》"]
+    assert is_japanese_echo("「俺は全然だよ」とトモは答えた。")
+    assert not is_japanese_echo("“Tôi chẳng ngủ được gì cả,” Tomo đáp, tay cầm 俺.")
+
+
+def test_qa_of_a_japanese_volume(tmp_path: Path) -> None:
+    db, vol = _ja_volume(tmp_path)
+    conn = connect(db)
+    segs = repo.list_segments(conn, volume_id=vol)
+    tomo = next(s for s in segs if "俺は全然" in s.plain_text)
+    rin = next(s for s in segs if "トモ先輩" in s.plain_text)
+    town = next(s for s in segs if "小さな町" in s.plain_text)
+    texts = {
+        # Fine: Latin letters only, a normal length for a Japanese line.
+        town.id: "Buổi sáng ở thị trấn nhỏ thật yên tĩnh.",
+        # A pronoun left in Japanese script: warning, not an English-only check.
+        tomo.id: "“俺 thì chẳng ngủ được gì cả,” Tomo đáp, giọng vẫn còn ngái ngủ.",
+        # The source copied back: error.
+        rin.id: rin.source_text,
+    }
+    for sid, text in texts.items():
+        repo.write_machine_translation(
+            conn, segment_id=sid, text=text, origin="llm", model="m", cache_key=None
+        )
+    issues = run_qa(conn, vol, segment_ids=list(texts))
+    conn.close()
+    codes = {(i.segment_id, i.code) for i in issues if i.severity != "dev"}
+    assert not {c for s, c in codes if s == town.id}
+    assert (tomo.id, "japanese") in codes
+    assert (rin.id, "echo") in codes
+    assert not {c for _, c in codes} & {"english", "untranslated"}
+
+
+# ---------------------------------------------------------------------- length checks
+def test_length_check_scales_japanese_characters() -> None:
+    # 40 characters: too short to check when counted as English letters.
+    ja = "小さな町の朝は静かだった。誰もまだ起きていない。パン屋の煙突だけが白い煙を吐いた。"
+    full = (
+        "Buổi sáng ở thị trấn nhỏ thật yên tĩnh. Chưa ai thức dậy cả. "
+        "Chỉ có ống khói của tiệm bánh mì đang nhả ra làn khói trắng."
+    )
+    cut = "Buổi sáng yên tĩnh lắm."
+    assert length_problem(ja, cut) is None  # the English rule misses the cut
+    assert length_problem(ja, cut, lang="ja") == SHORT
+    assert length_problem(ja, full, lang="ja") is None
+
+
+# ------------------------------------------------------------------- name matching
+def test_names_and_terms_in_japanese_script_match_inside_words() -> None:
+    from yomiflow.bible.match import TermMatcher
+    from yomiflow.bible.model import Character
+
+    bible = Bible(
+        series="S",
+        characters=[
+            Character(id="rin", name="Rin Mizuki", aliases=["水城", "リン"]),
+            Character(id="tomo", name="Tomo", aliases=["トモ"]),
+        ],
+    )
+    assert bible.present_characters("「おはよう」と水城リンが言った。") == {"rin"}
+    assert bible.present_characters("Rin Mizuki and Tomo") == {"rin", "tomo"}
+    matcher = TermMatcher(["魔法の書", "Guild", "ギルド"])
+    assert matcher.found("ギルドの酒場には『魔法の書』があった。") == {"魔法の書", "ギルド"}
+    assert matcher.found("The guildhall") == set()  # Latin terms keep whole-word matching

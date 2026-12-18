@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- Translate from the Japanese original (ADR-0018): a volume's source language (English or Japanese) is read from
+  the book at import, or set with `--source-lang` (import, run, reimport, inspect) or in the app's import sheet,
+  and shown on the volume page. Japanese books are split on 「」『』 and 。！？, show furigana to the model without
+  leaking it into the export, get Japanese-aware read-ahead (pronoun and honorific hints such as 俺, 僕, -senpai),
+  prompts (Hepburn names, honorifics kept as -san/-senpai), QA (Japanese left in a line) and length checks, and
+  export as horizontal left-to-right Vietnamese. English books are unchanged.
+
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own
   usage errors too), and the app shows keyring, vault, API key, EPUB, model list and connection errors through

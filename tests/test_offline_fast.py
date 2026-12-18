@@ -7,6 +7,7 @@ from __future__ import annotations
 import http.server
 import json
 import socket
+import sys
 import threading
 import time
 from collections.abc import Iterator
@@ -270,7 +271,10 @@ def test_a_refused_connection_fails_in_seconds_end_to_end() -> None:
     with pytest.raises(ConnectionLostError) as err:
         runner.complete(_ask(), purpose="test")
     elapsed = time.monotonic() - started
-    assert elapsed < 6.0, elapsed  # 3 tries and ≤3 s of waits; was ~40 s
+    # 3 tries and ≤3 s of waits; was ~40 s. Windows answers a closed loopback port only
+    # after ~2 s of SYN retries per try, so it gets more room there.
+    limit = 15.0 if sys.platform == "win32" else 6.0
+    assert elapsed < limit, elapsed
     assert str(err.value).startswith("không kết nối được tới t-offline")
     assert "Error" not in str(err.value)
 

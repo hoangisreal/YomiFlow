@@ -111,6 +111,9 @@ class Bible(_Model):
     style_notes: str = ""
     # Address-term convention; left out of the JSON while "modern" so old digests hold.
     address_style: AddressStyle = Field(default="modern", exclude_if=lambda v: v == "modern")
+    # Translator's notes (ADR-0019): off by default and left out of the JSON while off, so the
+    # digest, the system prompt and every cache key stay what they were before the option.
+    translator_notes: bool = Field(default=False, exclude_if=lambda v: not v)
     characters: list[Character] = Field(default_factory=list)
     edges: list[Edge] = Field(default_factory=list)
     glossary: list[GlossaryEntry] = Field(default_factory=list)

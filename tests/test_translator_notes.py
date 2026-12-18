@@ -1,0 +1,459 @@
+"""Translator's notes as EPUB footnotes (ADR-0019): prompt, parse, cap, storage, lock, export,
+QA, API and CLI. Off by default, and off must change nothing."""
+
+import hashlib
+import re
+import sqlite3
+from pathlib import Path
+
+import pytest
+from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+from fastapi.testclient import TestClient
+from lxml import etree
+from yf_helpers import fixture_volume, translator_responder
+
+from yomiflow import cli, services
+from yomiflow.bible.io import load_bible, save_bible
+from yomiflow.bible.model import Bible, Character, GlossaryEntry
+from yomiflow.config import Settings
+from yomiflow.epub.book import NS, XHTML, EpubBook, text_of
+from yomiflow.llm.mock import MockProvider
+from yomiflow.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.llm.types import LLMRequest
+from yomiflow.project import export_volume, import_epub, source_file
+from yomiflow.qa.checks import TN_DUP, TN_LONG, run_qa
+from yomiflow.store import repo
+from yomiflow.store.db import open_db
+from yomiflow.translate import prompt
+from yomiflow.translate.engine import Translator, _merge_notes
+from yomiflow.translate.parse import (
+    TN_MAX_CHARS,
+    ParsedLine,
+    parse_notes,
+    parse_output,
+    parse_translator_notes,
+    translator_note_of,
+    with_translator_note,
+    without_translator_note,
+)
+from yomiflow.web.app import create_app
+
+NO_SLEEP = RetryPolicy(sleep=lambda _: None)
+EPUB_TYPE = "{" + NS["epub"] + "}type"
+
+
+def _set_notes(conn: sqlite3.Connection, vol: int, on: bool) -> None:
+    series = repo.get_volume(conn, vol).series_id
+    save_bible(conn, series, load_bible(conn, series).model_copy(update={"translator_notes": on}))
+
+
+def _noting(request: LLMRequest) -> str:
+    """The fake translator, plus a note on every line it answers."""
+    reply = translator_responder(request)
+    if not request.messages[0].content.startswith("TASK: translate"):
+        return reply
+    return re.sub(r"^\[(\d+)\] (.*)$", r"[\1] \2 ⟦\1#tn|Ghi chú cho đoạn \1.⟧", reply, flags=re.M)
+
+
+def _translate(db: Path, vol: int, mock: MockProvider) -> None:
+    runner = LLMRunner(mock, retry=NO_SLEEP)
+    Translator(db, runner=runner, model="mock-model", concurrency=1).translate_volume(vol)
+
+
+def _notes_by_ordinal(conn: sqlite3.Connection, chapter_id: int) -> dict[int, str | None]:
+    segs = repo.list_segments(conn, chapter_id=chapter_id)
+    trs = repo.get_translations(conn, [s.id for s in segs])
+    return {s.ordinal: translator_note_of(trs[s.id].notes) for s in segs if s.id in trs}
+
+
+# ---------------------------------------------------------------- prompt
+
+
+def _bible(**kw: object) -> Bible:
+    return Bible(
+        series="S",
+        style_notes="Giữ giọng hài.",
+        characters=[Character(id="c1", code="ak", name="Aki", gender="female")],
+        glossary=[GlossaryEntry(source="guild hall", target="hội quán")],
+        **kw,  # type: ignore[arg-type]
+    )
+
+
+def test_off_sends_the_p2_v5_prompt_byte_for_byte() -> None:
+    off = _bible()
+    # sha256 of system_prompt() for this bible at main 65149b3 (before the option existed).
+    golden = "67c5431e35f97474bf8ac6ce31e8f9f67a84b5d5eb85776f0d0df8e047628137"
+    assert hashlib.sha256(prompt.system_prompt(off).encode()).hexdigest() == golden
+    assert prompt.prompt_version(off) == "p2-v5"
+    # Left out of the JSON while off: the digest (scene checkpoints) is the one it always was.
+    assert "translator_notes" not in off.canonical_json()
+
+
+def test_on_adds_the_notes_section_and_bumps_the_version() -> None:
+    on = _bible(translator_notes=True)
+    text = prompt.system_prompt(on)
+    assert prompt.TRANSLATOR_NOTES_RULES in text
+    assert "⟦n#tn|nội dung⟧" in text and "40 từ" in text
+    assert prompt.prompt_version(on) == prompt.PROMPT_VERSION == "p2-v6"
+    assert on.digest() != _bible().digest()
+
+
+# ---------------------------------------------------------------- parse
+
+
+def test_parse_keeps_notes_out_of_the_text() -> None:
+    reply = "\n".join(
+        [
+            "[1] Xin chào. ⟦1#1|ak>bo⟧ ⟦1#tn|Onigiri: cơm nắm.⟧",
+            "[2] Hai. ⟦tn|  ghi   chú không số ⟧",
+            "[3] Ba. ⟦3#tn|chưa đóng ngoặc",
+            "[4] Bốn.",
+            "⟦4#tn|trên dòng riêng⟧",
+            "⟦9#tn|đoạn không có trong câu trả lời⟧",
+            "[5] Năm. ⟦5#tn|⟧ ⟦5#TN: chữ hoa⟧",
+            f"[6] Sáu. ⟦6#tn|{'x' * (TN_MAX_CHARS + 1)}⟧",
+        ]
+    )
+    out = parse_output(reply)
+    assert [out[n].text for n in range(1, 7)] == [
+        "Xin chào.",
+        "Hai.",
+        "Ba.",
+        "Bốn.",
+        "Năm.",
+        "Sáu.",
+    ]
+    notes = {n: (line.tn.text if line.tn else None) for n, line in out.items()}
+    assert notes == {
+        1: "Onigiri: cơm nắm.",
+        2: "ghi chú không số",
+        3: None,  # never closed: dropped, and the text stays clean
+        4: "trên dòng riêng",
+        5: "chữ hoa",  # an empty note does not hide the next one
+        6: None,  # runaway
+    }
+    assert 9 not in out
+    assert out[1].notes_text() == "⟦1#1|ak>bo⟧ ⟦1#tn|Onigiri: cơm nắm.⟧"
+    # Utterance notes never read a translator's note as one of theirs.
+    assert [n.utterance for n in parse_notes(out[1].notes_text())] == [1]
+
+
+def test_stored_notes_helpers_round_trip() -> None:
+    stored = with_translator_note("⟦3#1|a>b⟧", 3, "  Một   ghi chú ⟦lạ⟧ ")
+    assert stored == "⟦3#1|a>b⟧ ⟦3#tn|Một ghi chú lạ⟧"
+    assert translator_note_of(stored) == "Một ghi chú lạ"
+    assert without_translator_note(stored) == "⟦3#1|a>b⟧"
+    assert with_translator_note(stored, 3, "") == "⟦3#1|a>b⟧"
+    assert with_translator_note(stored, 3, "Khác") == "⟦3#1|a>b⟧ ⟦3#tn|Khác⟧"
+    assert parse_translator_notes("không có gì") == {}
+
+
+def test_a_fix_keeps_the_stored_note_and_never_adds_one() -> None:
+    old = "⟦4#1|a>b⟧ ⟦4#tn|Giữ lại⟧"
+    fixed = parse_output("[4] Đã sửa. ⟦4#1|a>c⟧ ⟦4#tn|Ghi chú mới của bản sửa⟧")[4]
+    assert _merge_notes(old, fixed) == "⟦4#1|a>c⟧ ⟦4#tn|Giữ lại⟧"
+    assert _merge_notes("⟦4#1|a>b⟧", fixed) == "⟦4#1|a>c⟧"
+    assert _merge_notes("", ParsedLine("x")) == ""
+
+
+# ---------------------------------------------------------------- engine
+
+
+def test_off_never_stores_a_note_even_if_the_model_writes_one(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    mock = MockProvider(responder=_noting)
+    _translate(db, vol, mock)
+    first = mock.calls[0]
+    assert prompt.TRANSLATOR_NOTES_RULES not in first.messages[0].content
+    for ch in repo.list_chapters(conn, vol):
+        assert set(_notes_by_ordinal(conn, ch.id).values()) == {None}
+        trs = repo.get_translations(
+            conn, [s.id for s in repo.list_segments(conn, chapter_id=ch.id)]
+        )
+        assert all("⟦" not in t.text and "tn|" not in t.notes for t in trs.values())
+    # Off keeps the p2-v5 cache keys: entries written before the option still hit.
+    keys = {t.cache_key for t in trs.values() if t.cache_key}
+    assert keys and all(repo.cache_get(conn, k) is not None for k in keys)
+
+
+def test_on_stores_notes_and_caps_them_per_chapter(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    _set_notes(conn, vol, True)
+    mock = MockProvider(responder=_noting)
+    _translate(db, vol, mock)
+    assert prompt.TRANSLATOR_NOTES_RULES in mock.calls[0].messages[0].content
+    ch1, ch2 = repo.list_chapters(conn, vol)
+    notes = _notes_by_ordinal(conn, ch1.id)
+    assert len(notes) == 8
+    # Over the cap the earliest lines keep theirs (where the reader first meets the term).
+    kept = [o for o, n in notes.items() if n is not None]
+    assert kept == list(range(1, prompt.TRANSLATOR_NOTES_PER_CHAPTER + 1))
+    assert notes[1] == "Ghi chú cho đoạn 1."
+    # The cap is per chapter: chapter 2 starts again.
+    assert any(n is not None for n in _notes_by_ordinal(conn, ch2.id).values())
+    # The text never carries the note.
+    segs = repo.list_segments(conn, chapter_id=ch1.id)
+    assert all(
+        "⟦" not in t.text for t in repo.get_translations(conn, [s.id for s in segs]).values()
+    )
+
+
+def test_a_hand_edited_line_keeps_its_note_through_a_retranslation(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    _set_notes(conn, vol, True)
+    _translate(db, vol, MockProvider(responder=_noting))
+    ch1 = repo.list_chapters(conn, vol)[0]
+    seg = repo.list_segments(conn, chapter_id=ch1.id)[1]
+    repo.set_human_translation(conn, segment_id=seg.id, text="Bản sửa tay.")
+    repo.set_translation_notes(
+        conn,
+        segment_id=seg.id,
+        notes=with_translator_note(repo.get_translations(conn, [seg.id])[seg.id].notes, 2, "Tay"),
+    )
+    tr = repo.get_translations(conn, [seg.id])[seg.id]
+    assert tr.human_locked and translator_note_of(tr.notes) == "Tay"
+
+    def other_note(request: LLMRequest) -> str:
+        return _noting(request).replace("Ghi chú cho", "Máy viết lại")
+
+    runner = LLMRunner(MockProvider(responder=other_note), retry=NO_SLEEP)
+    Translator(db, runner=runner, model="mock-model", concurrency=1).retranslate_scene(seg.scene_id)
+    after = repo.get_translations(conn, [seg.id])[seg.id]
+    assert after.text == "Bản sửa tay." and translator_note_of(after.notes) == "Tay"
+    first = repo.list_segments(conn, chapter_id=ch1.id)[0]
+    redone = repo.get_translations(conn, [first.id])[first.id]
+    assert translator_note_of(redone.notes) == "Máy viết lại đoạn 1."
+
+
+# ---------------------------------------------------------------- services, QA, export
+
+
+@pytest.fixture
+def svc(tmp_path: Path) -> tuple[Settings, int]:
+    settings = Settings(data_dir=tmp_path / "data").all_on("echo")
+    settings.ensure_dirs()
+    epub = build_epub(tmp_path / "b.epub", [Chapter("c1.xhtml", "Chapter One", SCENE_BREAK_BODY)])
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="Fixture")
+        for s in repo.list_segments(conn, volume_id=vid):
+            repo.write_machine_translation(
+                conn,
+                segment_id=s.id,
+                text="VI·" + s.source_text,
+                origin="llm",
+                model="m",
+                cache_key=None,
+            )
+    return settings, vid
+
+
+def _segs(settings: Settings, vid: int) -> list[repo.SegmentRow]:
+    with open_db(settings.db_path) as conn:
+        return repo.list_segments(conn, volume_id=vid)
+
+
+def test_notes_are_written_edited_and_deleted_by_hand(svc: tuple[Settings, int]) -> None:
+    settings, vid = svc
+    seg = _segs(settings, vid)[2]
+    view = services.set_translator_note(settings, seg.id, "  Bánh mì: món ăn. ")
+    assert view.translator_note == "Bánh mì: món ăn."
+    assert view.translation is not None and not view.translation.human_locked  # not a hand edit
+    assert view.translation.text == "VI·" + seg.source_text
+    view = services.set_translator_note(settings, seg.id, "Sửa lại")
+    assert view.translator_note == "Sửa lại"
+    assert services.count_translator_notes(settings, vid) == 1
+    view = services.set_translator_note(settings, seg.id, None)
+    assert view.translator_note is None and services.count_translator_notes(settings, vid) == 0
+    with pytest.raises(ValueError, match="quá dài"):
+        services.set_translator_note(settings, seg.id, "x" * (TN_MAX_CHARS + 1))
+
+
+def test_qa_flags_long_and_repeated_notes_only_while_on(svc: tuple[Settings, int]) -> None:
+    settings, vid = svc
+    a, b, c = _segs(settings, vid)[1:4]
+    services.set_translator_note(settings, a.id, "Bánh mì: món ăn sáng.")
+    services.set_translator_note(settings, b.id, "bánh mì: MÓN ĂN SÁNG")
+    services.set_translator_note(settings, c.id, " ".join(["chữ"] * 45))
+
+    def codes() -> dict[int, set[str]]:
+        with open_db(settings.db_path) as conn:
+            found: dict[int, set[str]] = {}
+            for i in run_qa(conn, vid):
+                if i.segment_id is not None:
+                    found.setdefault(i.segment_id, set()).add(i.code)
+            return found
+
+    off = codes()
+    assert not any(TN_DUP in v or TN_LONG in v for v in off.values())
+    services.set_translator_notes(settings, vid, True, revision=None)
+    on = codes()
+    assert TN_DUP in on.get(b.id, set()) and TN_DUP not in on.get(a.id, set())
+    assert TN_LONG in on.get(c.id, set())
+    # A recheck of a few lines still judges repeats against the whole volume.
+    with open_db(settings.db_path) as conn:
+        few = run_qa(conn, vid, segment_ids=[b.id])
+    assert [i.code for i in few if i.code == TN_DUP] == [TN_DUP]
+    # Removing the first note clears its twin's finding (every noted line is rechecked).
+    services.set_translator_note(settings, a.id, "")
+    with open_db(settings.db_path) as conn:
+        left = repo.list_qa_issues(conn, volume_id=vid)
+    assert not [i for i in left if i.code == TN_DUP]
+
+
+def _doc(book: EpubBook, name: str) -> etree._Element:
+    path = next(i.path for i in book.manifest.values() if i.path.endswith(name))
+    return book.document(path).getroot()
+
+
+def test_export_writes_epub3_footnotes(svc: tuple[Settings, int], tmp_path: Path) -> None:
+    settings, vid = svc
+    segs = _segs(settings, vid)
+    services.set_translator_note(settings, segs[1].id, "Ghi chú một.")
+    services.set_translator_note(settings, segs[4].id, "Ghi chú hai.")
+    services.set_translator_notes(settings, vid, True, revision=None)
+    with open_db(settings.db_path) as conn:
+        report = export_volume(conn, vid, tmp_path / "on.epub", run_epubcheck=False)
+    assert report.translator_notes == 2 and not report.validation_warnings
+    book = EpubBook.open(tmp_path / "on.epub")
+    root = _doc(book, "c1.xhtml")
+    refs = [a for a in root.iter(f"{XHTML}a") if a.get(EPUB_TYPE) == "noteref"]
+    assert [(a.get("href"), a.get("id"), a.get("class"), a.text) for a in refs] == [
+        ("#yf-tn-1", "yf-tnref-1", "yf-noteref", "1"),
+        ("#yf-tn-2", "yf-tnref-2", "yf-noteref", "2"),
+    ]
+    # The mark sits at the end of the translated block, in a superscript.
+    sup = refs[0].getparent()
+    assert sup is not None and sup.tag == f"{XHTML}sup"
+    block = sup.getparent()
+    assert block is not None and block[-1] is sup
+    assert text_of(block).startswith("VI·")
+    asides = [el for el in root.iter(f"{XHTML}aside") if el.get(EPUB_TYPE) == "footnote"]
+    assert [(el.get("id"), el.get("class")) for el in asides] == [
+        ("yf-tn-1", "yf-tn"),
+        ("yf-tn-2", "yf-tn"),
+    ]
+    assert text_of(asides[0]) == "1. Ghi chú một."
+    back = asides[0].find(f".//{XHTML}a")
+    assert back is not None and back.get("href") == "#yf-tnref-1"
+    body = root.find(f"{XHTML}body")
+    assert body is not None and asides[0].getparent() is body[-1]  # collected at the end
+    ids = [el.get("id") for el in root.iter() if isinstance(el.tag, str) and el.get("id")]
+    assert len(ids) == len(set(ids))
+    css = [i for i in book.manifest.values() if i.path.endswith("yomiflow-notes.css")]
+    assert len(css) == 1 and css[0].media_type == "text/css"
+    assert b"font-size" in book.read_bytes(css[0].path)
+    links = [ln.get("href") for ln in root.iter(f"{XHTML}link")]
+    assert any(h and h.endswith("yomiflow-notes.css") for h in links)
+
+
+def test_export_is_unchanged_when_off_or_without_notes(
+    svc: tuple[Settings, int], tmp_path: Path
+) -> None:
+    settings, vid = svc
+    with open_db(settings.db_path) as conn:
+        export_volume(conn, vid, tmp_path / "plain.epub", run_epubcheck=False)
+    services.set_translator_note(settings, _segs(settings, vid)[1].id, "Ghi chú.")
+    with open_db(settings.db_path) as conn:
+        report = export_volume(conn, vid, tmp_path / "off.epub", run_epubcheck=False)
+    assert report.translator_notes == 0
+    services.set_translator_notes(settings, vid, True, revision=None)
+    services.set_translator_note(settings, _segs(settings, vid)[1].id, None)
+    with open_db(settings.db_path) as conn:
+        report = export_volume(conn, vid, tmp_path / "on-empty.epub", run_epubcheck=False)
+    assert report.translator_notes == 0
+    plain = EpubBook.open(tmp_path / "plain.epub")
+    for other in ("off.epub", "on-empty.epub"):
+        book = EpubBook.open(tmp_path / other)
+        assert book.names() == plain.names()
+        for name in plain.names():
+            assert book.read_bytes(name) == plain.read_bytes(name), (other, name)
+
+
+def test_epub2_books_get_plain_links(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path / "data").all_on("echo")
+    settings.ensure_dirs()
+    epub = build_epub(tmp_path / "b.epub", [Chapter("c1.xhtml", "Chapter One", SCENE_BREAK_BODY)])
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="Fixture")
+        seg = repo.list_segments(conn, volume_id=vid)[1]
+        repo.write_machine_translation(
+            conn, segment_id=seg.id, text="VI", origin="llm", model="m", cache_key=None
+        )
+    services.set_translator_note(settings, seg.id, "Ghi chú.")
+    services.set_translator_notes(settings, vid, True, revision=None)
+    with open_db(settings.db_path) as conn:
+        path = source_file(repo.get_volume(conn, vid).source_path, settings.books_dir)
+    book = EpubBook.open(path)
+    book.opf.getroot().set("version", "2.0")
+    book._opf_dirty = True
+    book.save(path)
+    with open_db(settings.db_path) as conn:
+        report = export_volume(conn, vid, tmp_path / "v2.epub", run_epubcheck=False)
+    assert report.translator_notes == 1
+    data = EpubBook.open(tmp_path / "v2.epub").read_bytes(
+        next(n for n in EpubBook.open(tmp_path / "v2.epub").names() if n.endswith("c1.xhtml"))
+    )
+    assert b"epub:type" not in data and b"<aside" not in data
+    assert b'href="#yf-tn-1"' in data and b'id="yf-tn-1"' in data
+
+
+# ---------------------------------------------------------------- API and CLI
+
+
+def test_api_toggle_and_note_routes(svc: tuple[Settings, int]) -> None:
+    settings, vid = svc
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    view = client.get(f"/api/v1/volumes/{vid}/bible").json()
+    assert view["bible"].get("translator_notes", False) is False
+    url = f"/api/v1/volumes/{vid}/bible/translator-notes"
+    saved = client.put(url, json={"enabled": True, "revision": view["revision"]})
+    assert saved.status_code == 200 and saved.json()["translator_notes"] is True
+    stale = client.put(url, json={"enabled": False, "revision": view["revision"]})
+    assert stale.status_code == 409
+    assert (
+        client.put(
+            f"/api/v1/volumes/{vid + 99}/bible/translator-notes",
+            json={"enabled": True, "revision": "x"},
+        ).status_code
+        == 404
+    )
+
+    sid = _segs(settings, vid)[1].id
+    put = client.put(f"/api/v1/segments/{sid}/note", json={"text": "Ghi chú."})
+    assert put.status_code == 200 and put.json()["translator_note"] == "Ghi chú."
+    listed = client.get(f"/api/v1/volumes/{vid}/segments").json()
+    assert [v["translator_note"] for v in listed if v["segment"]["id"] == sid] == ["Ghi chú."]
+    gone = client.delete(f"/api/v1/segments/{sid}/note")
+    assert gone.status_code == 200 and gone.json()["translator_note"] is None
+    assert client.put("/api/v1/segments/99999/note", json={"text": "x"}).status_code == 404
+    assert client.delete("/api/v1/segments/99999/note").status_code == 404
+    long = client.put(f"/api/v1/segments/{sid}/note", json={"text": "x" * (TN_MAX_CHARS + 1)})
+    assert long.status_code == 422 and long.json()["code"] == "translator_note_too_long"
+
+
+def test_api_refuses_a_note_on_an_untranslated_line(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path / "data").all_on("echo")
+    settings.ensure_dirs()
+    epub = build_epub(tmp_path / "b.epub", [Chapter("c1.xhtml", "Chapter One", SCENE_BREAK_BODY)])
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="Fixture")
+        sid = repo.list_segments(conn, volume_id=vid)[0].id
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    reply = client.put(f"/api/v1/segments/{sid}/note", json={"text": "x"})
+    assert reply.status_code == 422 and reply.json()["code"] == "translator_note_untranslated"
+
+
+def test_cli_turns_notes_on_and_off(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    data = str(tmp_path / "d")
+    epub = build_epub(tmp_path / "b.epub", [Chapter("c1.xhtml", "Chapter One", SCENE_BREAK_BODY)])
+    assert cli.main(["--data-dir", data, "import", str(epub), "--series", "S"]) == 0
+    capsys.readouterr()
+    assert cli.main(["--data-dir", data, "translator-notes", "1"]) == 0
+    assert "chú thích của người dịch: tắt; 0 đoạn" in capsys.readouterr().out
+    assert cli.main(["--data-dir", data, "translator-notes", "1", "on"]) == 0
+    assert "chú thích của người dịch: bật" in capsys.readouterr().out
+    assert cli.main(["--data-dir", data, "--json", "translator-notes", "1", "off"]) == 0
+    last = capsys.readouterr().out.strip().splitlines()[-1]
+    assert '"translator_notes":false' in last.replace(" ", "")
+    with pytest.raises(SystemExit):
+        cli.main(["--data-dir", data, "translator-notes", "1", "maybe"])

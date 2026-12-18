@@ -56,13 +56,16 @@ from yomiflow.translate import prompt, rules
 from yomiflow.translate.parse import (
     SHORT,
     ParsedLine,
+    TranslatorNote,
     check_line,
     length_problem,
     parse_notes,
     parse_output,
+    parse_translator_notes,
     parse_unresolved,
     polish,
     refine_problem,
+    translator_note_of,
 )
 
 logger = logging.getLogger(__name__)
@@ -212,11 +215,17 @@ def _merge_notes(old: str, line: ParsedLine) -> str:
     """The fixed line's notes, completed with stored ones for utterances it left out.
 
     Pronoun QA reads the notes; a reply that drops them would make the warning vanish without
-    the pronoun being fixed.
+    the pronoun being fixed. The stored translator's note is kept as it is: notes come from the
+    translation pass only (ADR-0019), so a fix, review or refine reply neither adds, rewrites
+    nor drops one.
     """
     have = {(n.segment, n.utterance) for n in line.notes}
     kept = [n for n in parse_notes(old) if (n.segment, n.utterance) not in have]
-    return " ".join(n.render() for n in sorted([*line.notes, *kept], key=lambda n: n.utterance))
+    merged = " ".join(n.render() for n in sorted([*line.notes, *kept], key=lambda n: n.utterance))
+    stored = next(iter(parse_translator_notes(old).items()), None)
+    if stored is None:
+        return merged
+    return f"{merged} {TranslatorNote(*stored).render()}".strip()
 
 
 # Sessions in which the primary failed, with no success yet, before the run stops.
@@ -1351,7 +1360,7 @@ class Translator:
         keys = {
             s.id: repo.cache_key(
                 source_text=s.source_text,
-                prompt_version=prompt.PROMPT_VERSION,
+                prompt_version=prompt.prompt_version(ctx.bible),
                 model=self.model,
                 context_hash=context_hash,
             )
@@ -1657,6 +1666,7 @@ class Translator:
             accepted[n] = short[n]
             del problems[n]
 
+        self._limit_translator_notes(conn, ctx, by_ord, accepted)
         flag = "fallback" if origin == "fallback" else None
         for ordinal, line in accepted.items():
             seg = by_ord[ordinal]
@@ -1669,6 +1679,36 @@ class Translator:
         if fatal is not None:
             raise fatal
         return accepted
+
+    def _limit_translator_notes(
+        self,
+        conn: sqlite3.Connection,
+        ctx: _Ctx,
+        by_ord: dict[int, repo.SegmentRow],
+        accepted: dict[int, ParsedLine],
+    ) -> None:
+        """Keep the notes the series asked for, at most TRANSLATOR_NOTES_PER_CHAPTER a chapter.
+
+        With notes off nothing is kept, so the stored text is what it was before the option
+        (ADR-0019). Over the cap the earliest lines keep theirs: a term is best explained where
+        the reader first meets it. Lines being rewritten now do not count their old notes.
+        """
+        with_note = sorted(o for o, line in accepted.items() if line.tn is not None)
+        if not with_note:
+            return
+        if not ctx.bible.translator_notes:
+            for o in with_note:
+                accepted[o].tn = None
+            return
+        chapter_id = by_ord[with_note[0]].chapter_id
+        others = [s.id for s in repo.list_segments(conn, chapter_id=chapter_id)]
+        rewritten = {s.id for s in by_ord.values()}
+        stored = repo.get_translations(conn, [i for i in others if i not in rewritten])
+        used = sum(1 for t in stored.values() if translator_note_of(t.notes) is not None)
+        room = max(0, prompt.TRANSLATOR_NOTES_PER_CHAPTER - used)
+        for o in with_note[room:]:
+            logger.info("đoạn %d: bỏ chú thích người dịch (quá số chú thích của chương)", o)
+            accepted[o].tn = None
 
     def _count_lost(self, lost: bool) -> None:
         """Count scenes in a row that reached no model; past the limit, pause the run."""

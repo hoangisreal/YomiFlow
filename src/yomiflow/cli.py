@@ -356,6 +356,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p = sub.add_parser(
+        "translator-notes",
+        help="translator's notes as EPUB footnotes for the series (off by default)",
+    )
+    p.add_argument("volume_id", type=int)
+    p.add_argument("state", nargs="?", choices=["on", "off"], help="omit to show the current one")
+
+    p = sub.add_parser(
         "bible-retranslate",
         help="retranslate every scene where these characters appear (after a notebook change)",
     )
@@ -1115,6 +1122,23 @@ def _approve(args: argparse.Namespace, settings: Settings) -> int:
     done = services.approve_bible(settings, args.volume_id)
     print("bible approved" if done else "bible was already approved")
     _result({"approved": True, "already_approved": not done})
+    return 0
+
+
+def _translator_notes(args: argparse.Namespace, settings: Settings) -> int:
+    from yomiflow import services
+
+    if args.state is not None:
+        services.set_translator_notes(settings, args.volume_id, args.state == "on", revision=None)
+    enabled = services.bible_view(settings, args.volume_id).bible.translator_notes
+    count = services.count_translator_notes(settings, args.volume_id)
+    state = "bật" if enabled else "tắt"
+    print(f"chú thích của người dịch: {state}; {count} đoạn của tập này có chú thích")
+    if args.state == "on":
+        print(
+            "chỉ các đoạn dịch từ giờ mới có chú thích; muốn có ở chương đã dịch thì dịch lại cảnh"
+        )
+    _result({"translator_notes": enabled, "notes": count})
     return 0
 
 
@@ -1997,6 +2021,7 @@ _COMMANDS = {
     "queue": _queue,
     "approve": _approve,
     "address-style": _address_style,
+    "translator-notes": _translator_notes,
     "bible-retranslate": _bible_retranslate,
     "rules": _rules,
     "notebook": _notebook,

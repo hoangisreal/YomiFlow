@@ -21,7 +21,8 @@ from yomiflow.bible.match import TermMatcher
 from yomiflow.bible.model import GROUP, Bible, Edge, edge_key
 from yomiflow.segment.structure import SPEECH_QUOTES
 from yomiflow.store import repo
-from yomiflow.translate.parse import check_line, parse_notes
+from yomiflow.translate.parse import check_line, parse_notes, translator_note_of
+from yomiflow.translate.prompt import TRANSLATOR_NOTE_MAX_WORDS
 
 _TAGS = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?", re.UNICODE)
@@ -420,6 +421,18 @@ def _check_segment(
         )
     if tr.human_locked:
         return issues  # the user's own wording is not second-guessed beyond format
+    if bible.translator_notes and (tn_text := translator_note_of(tr.notes)) is not None:
+        words = len(tn_text.split())
+        if words > TRANSLATOR_NOTE_MAX_WORDS:
+            issues.append(
+                Issue(
+                    sid,
+                    "warning",
+                    TN_LONG,
+                    f"Chú thích của người dịch dài {words} từ "
+                    f"(nên dưới {TRANSLATOR_NOTE_MAX_WORDS})",
+                )
+            )
     vi = plain(tr.text)
     en = seg.plain_text
     kept = keep_phrases(bible)
@@ -900,6 +913,40 @@ def refine_pushback(conn: sqlite3.Connection, volume_id: int, bible: Bible) -> d
     }
 
 
+# Translator's notes (ADR-0019): checked only while the series has them on, because the export
+# leaves them out otherwise. Not switchable: they only show up for readers who asked for notes.
+TN_LONG = "translator_note_long"
+TN_DUP = "translator_note_dup"
+
+
+def translator_note_dupes(
+    segs: list[repo.SegmentRow], translations: dict[int, repo.TranslationRow]
+) -> list[Issue]:
+    """Lines whose note repeats, word for word, a note of an earlier line of the volume: the
+    reader saw it already (the model explains the same food in every chapter)."""
+    first: dict[str, int] = {}
+    out: list[Issue] = []
+    for s in segs:  # reading order
+        tr = translations.get(s.id)
+        note = translator_note_of(tr.notes) if tr is not None else None
+        if note is None:
+            continue
+        key = " ".join(note.casefold().split()).rstrip(".!…")
+        if key in first:
+            out.append(
+                Issue(
+                    s.id,
+                    "warning",
+                    TN_DUP,
+                    f"Chú thích của người dịch lặp lại chú thích ở đoạn {first[key]}: "
+                    f"“{note[:60]}”",
+                )
+            )
+        else:
+            first[key] = s.id
+    return out
+
+
 def run_qa(
     conn: sqlite3.Connection, volume_id: int, *, segment_ids: list[int] | None = None
 ) -> list[Issue]:
@@ -932,6 +979,16 @@ def run_qa(
             glossary,
         )
     issues += unresolved_issues(conn, volume_id, translations)
+    if bible.translator_notes:
+        # A repeat is judged against the whole volume even when only some lines are rechecked.
+        every = segs if segment_ids is None else repo.list_segments(conn, volume_id=volume_id)
+        every_tr = (
+            translations
+            if segment_ids is None
+            else repo.get_translations(conn, [s.id for s in every])
+        )
+        checked = {s.id for s in segs}
+        issues += [i for i in translator_note_dupes(every, every_tr) if i.segment_id in checked]
     if segment_ids is None:
         issues += _volume_issues(segs, translations, bible, issues)
         issues += pronoun_flips(segs, translations, utts, bible, volume.ordinal, chapters)

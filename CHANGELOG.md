@@ -4,6 +4,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- Translator's notes as EPUB footnotes, off by default (notebook page, or `yomiflow translator-notes <id> on`):
+  the AI may add a few short Vietnamese notes per chapter (foods, honorifics, puns), at most 5 kept per chapter;
+  they export as EPUB 3 footnotes (a superscript link and a pop-up note at the end of the chapter). Notes can be
+  edited or deleted in the editor; a hand-edited line keeps its note; QA flags notes over 40 words and repeated
+  ones. With the option off the prompt, the caches and the exported book are exactly what they were.
+
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own
   usage errors too), and the app shows keyring, vault, API key, EPUB, model list and connection errors through

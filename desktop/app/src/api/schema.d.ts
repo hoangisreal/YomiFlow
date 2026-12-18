@@ -481,6 +481,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/segments/{sid}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Segment Note Put
+         * @description Write or change a line's translator's note by hand (the line is not locked); an
+         *     empty text removes it. 422 for a line not translated yet or a note too long.
+         */
+        put: operations["segment_note_put_api_v1_segments__sid__note_put"];
+        post?: never;
+        /** Segment Note Delete */
+        delete: operations["segment_note_delete_api_v1_segments__sid__note_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/segments/{sid}/unlock": {
         parameters: {
             query?: never;
@@ -757,6 +779,28 @@ export interface paths {
          *     bible changed since ``revision``.
          */
         put: operations["style_put_api_v1_volumes__vid__bible_style_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/bible/translator-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Translator Notes Put
+         * @description Turn translator's notes (EPUB footnotes) on or off for the series; lines translated
+         *     from now on change, earlier ones keep theirs. 409 if the bible changed since
+         *     ``revision``.
+         */
+        put: operations["translator_notes_put_api_v1_volumes__vid__bible_translator_notes_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1412,6 +1456,11 @@ export interface components {
              * @default
              */
             style_notes: string;
+            /**
+             * Translator Notes
+             * @default false
+             */
+            translator_notes: boolean;
         };
         /** BibleBody */
         BibleBody: {
@@ -1794,6 +1843,11 @@ export interface components {
              */
             stale: number;
             /**
+             * Translator Notes
+             * @default 0
+             */
+            translator_notes: number;
+            /**
              * Untranslated
              * @default 0
              */
@@ -1984,6 +2038,11 @@ export interface components {
             outer: string;
             /** Outer Entry */
             outer_entry: string;
+        };
+        /** NoteBody */
+        NoteBody: {
+            /** Text */
+            text: string;
         };
         /**
          * NotebookUsage
@@ -2437,6 +2496,8 @@ export interface components {
             issues: components["schemas"]["QaIssueRow"][];
             segment: components["schemas"]["SegmentRow"];
             translation: components["schemas"]["TranslationRow"] | null;
+            /** Translator Note */
+            translator_note?: string | null;
         };
         /** SetupBody */
         SetupBody: {
@@ -2570,6 +2631,20 @@ export interface components {
             text: string;
             /** Updated At */
             updated_at: string;
+        };
+        /** TranslatorNotesBody */
+        TranslatorNotesBody: {
+            /** Enabled */
+            enabled: boolean;
+            /** Revision */
+            revision: string;
+        };
+        /** TranslatorNotesSaved */
+        TranslatorNotesSaved: {
+            /** Revision */
+            revision: string;
+            /** Translator Notes */
+            translator_notes: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -3540,6 +3615,72 @@ export interface operations {
             };
         };
     };
+    segment_note_put_api_v1_segments__sid__note_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SegmentView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    segment_note_delete_api_v1_segments__sid__note_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SegmentView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     segment_unlock_api_v1_segments__sid__unlock_post: {
         parameters: {
             query?: never;
@@ -4101,6 +4242,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StyleSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    translator_notes_put_api_v1_volumes__vid__bible_translator_notes_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TranslatorNotesBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranslatorNotesSaved"];
                 };
             };
             /** @description Validation Error */

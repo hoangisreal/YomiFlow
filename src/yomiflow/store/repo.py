@@ -708,6 +708,60 @@ def write_machine_translation(
     return True
 
 
+class HandEditRow(_Row):
+    segment_id: int
+    volume_id: int
+    source_hash: str
+    plain_text: str
+    text: str  # the reader's text
+    machine_text: str | None  # the model's text they replaced (None = never translated by one)
+
+
+class MachineLineRow(_Row):
+    segment_id: int
+    plain_text: str
+    text: str
+
+
+# The machine text a hand edit replaced is the newest valid machine attempt of the line (a hand
+# edit clears ``raw_text``, and the attempt log is append-only). A line a reimport carried over
+# has no attempt of its own: fall back to the newest attempt for the same source in the series.
+# The literals mirror MACHINE_ORIGINS; the dry-run echo is the English source, never a baseline.
+_HAND_EDITS = (
+    "SELECT s.id AS segment_id, s.volume_id, s.source_hash, s.plain_text, t.text, COALESCE("
+    "(SELECT a.text FROM translation_attempt a WHERE a.segment_id = s.id AND a.valid = 1 "
+    " AND a.origin IN ('llm', 'fallback', 'cache') AND COALESCE(a.model, '') <> :echo "
+    " ORDER BY a.id DESC LIMIT 1), "
+    "(SELECT a.text FROM translation_attempt a JOIN segment s2 ON s2.id = a.segment_id "
+    " JOIN volume v2 ON v2.id = s2.volume_id "
+    " WHERE s2.source_hash = s.source_hash AND v2.series_id = v.series_id AND a.valid = 1 "
+    " AND a.origin IN ('llm', 'fallback', 'cache') AND COALESCE(a.model, '') <> :echo "
+    " ORDER BY a.id DESC LIMIT 1)) AS machine_text "
+    "FROM translation t JOIN segment s ON s.id = t.segment_id JOIN volume v ON v.id = s.volume_id "
+    "WHERE v.series_id = :series AND v.archived_at IS NULL AND t.origin IN ('human', 'override') "
+    "ORDER BY v.ordinal, s.chapter_id, s.ordinal"
+)
+
+
+def hand_edits(conn: sqlite3.Connection, series_id: int) -> list[HandEditRow]:
+    """Hand-edited lines of a series' active volumes with the machine text each replaced."""
+    rows = conn.execute(_HAND_EDITS, {"series": series_id, "echo": DRY_RUN_MODEL}).fetchall()
+    return [HandEditRow(**dict(r)) for r in rows]
+
+
+def machine_lines(conn: sqlite3.Connection, series_id: int) -> list[MachineLineRow]:
+    """Unlocked machine text of a series' active volumes: what a new replacement rule rewrites."""
+    rows = conn.execute(
+        "SELECT s.id AS segment_id, s.plain_text, t.text FROM translation t "
+        "JOIN segment s ON s.id = t.segment_id JOIN volume v ON v.id = s.volume_id "
+        "WHERE v.series_id = ? AND v.archived_at IS NULL AND t.human_locked = 0 "
+        "AND t.origin IN ('llm', 'fallback', 'cache') AND COALESCE(t.model, '') <> ? "
+        "ORDER BY v.ordinal, s.chapter_id, s.ordinal",
+        (series_id, DRY_RUN_MODEL),
+    ).fetchall()
+    return [MachineLineRow(**dict(r)) for r in rows]
+
+
 def flag_stale(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> None:
     """Mark machine text that a re-translation failed to replace (kept, but out of date)."""
     conn.execute(
@@ -1125,6 +1179,35 @@ def list_events(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> list[
         (volume_id, kind),
     ).fetchall()
     return [json.loads(r["payload"]) for r in rows]
+
+
+# A dismissed rule suggestion is a series-wide choice kept in the event log, not a table of its
+# own: it is append-only like the log, and needs no migration.
+SUGGESTION_DISMISSED = "rule_suggestion_dismissed"
+
+
+def dismiss_suggestion(
+    conn: sqlite3.Connection, *, volume_id: int, series_id: int, old: str, new: str
+) -> None:
+    if (nfc(old), nfc(new)) in dismissed_suggestions(conn, series_id):
+        return
+    with transaction(conn):
+        add_event(
+            conn,
+            volume_id=volume_id,
+            kind=SUGGESTION_DISMISSED,
+            payload={"series_id": series_id, "old": nfc(old), "new": nfc(new)},
+        )
+
+
+def dismissed_suggestions(conn: sqlite3.Connection, series_id: int) -> set[tuple[str, str]]:
+    """(old, new) corrections the reader asked not to be suggested again for this series."""
+    rows = conn.execute(
+        "SELECT json_extract(payload, '$.old') AS old, json_extract(payload, '$.new') AS new "
+        "FROM event WHERE kind = ? AND json_extract(payload, '$.series_id') = ?",
+        (SUGGESTION_DISMISSED, series_id),
+    ).fetchall()
+    return {(str(r["old"]), str(r["new"])) for r in rows}
 
 
 # ------------------------------------------------------------------ bible JSON + snapshots

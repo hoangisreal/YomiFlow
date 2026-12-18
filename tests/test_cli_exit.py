@@ -147,7 +147,7 @@ def test_a_rejected_value_is_a_usage_error_in_one_line(
     if json_mode:
         assert _result_line(captured.out)["exit_code"] == ExitCode.USAGE
     else:
-        assert "error:" in captured.err and "at least 1 character" in captured.err
+        assert "lỗi:" in captured.err and "at least 1 character" in captured.err
 
 
 def test_verbose_json_keeps_the_same_exit_code(tmp_path: Path) -> None:

@@ -9,6 +9,7 @@ exit codes) unchanged.
 from __future__ import annotations
 
 import json
+import logging
 import sys
 from pathlib import Path
 from typing import Any
@@ -128,3 +129,139 @@ def test_keyring_call_failures_are_vietnamese_and_coded(tmp_path: Path) -> None:
         store.get("K")
     assert str(err.value) == "không đọc được kho khóa hệ điều hành (KeyringLocked)"
     assert code_of(err.value) == ("keyring_read_failed", {"reason": "KeyringLocked"})
+
+
+# --------------------------------------------------------------------------- CLI
+def test_paid_command_confirmation_is_vietnamese_and_keeps_the_json_contract(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow import cli
+
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)  # no ./.env
+    data = ["--data-dir", str(tmp_path / "d")]
+    assert cli.main([*data, "translate", "1"]) == cli.ExitCode.USAGE  # pytest's stdin: no tty
+    err = capsys.readouterr().err
+    assert err.startswith("lỗi: `translate` tốn tiền")
+    assert "--budget USD" in err and "--yes" in err and "spends money" not in err
+    assert cli.main([*data, "--json", "translate", "1"]) == 2
+    row = _json_rows(capsys.readouterr().out)[-1]
+    assert row["exit_code"] == 2 and row["error"]["type"] == "ConfirmationRequired"
+    assert "tốn tiền" in row["error"]["message"]
+
+
+def test_config_errors_use_the_vietnamese_prefix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from yomiflow import cli
+
+    assert cli.main(["--config", str(tmp_path / "typo.toml"), "providers"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("lỗi cấu hình: ") and "typo.toml: không tìm thấy" in err
+    assert cli.main(["--json", "--config", str(tmp_path / "typo.toml"), "providers"]) == 2
+    row = _json_rows(capsys.readouterr().out)[-1]
+    assert row["error"]["type"] == "ConfigError"
+
+
+def test_an_interrupted_command_says_so_in_vietnamese(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow import cli
+
+    def stop(*_args: object) -> int:
+        raise KeyboardInterrupt
+
+    monkeypatch.setitem(cli._COMMANDS, "list", stop)
+    assert cli.main(["--data-dir", str(tmp_path / "d"), "list"]) == 130
+    assert "đã dừng; tiến độ đã được lưu" in capsys.readouterr().err
+    assert cli.main(["--data-dir", str(tmp_path / "d"), "--json", "list"]) == 130
+    row = _json_rows(capsys.readouterr().out)[-1]
+    assert row["error"]["type"] == "Interrupted" and "đã dừng" in row["error"]["message"]
+
+
+# Words that gave English away in the trial; a Vietnamese sentence never needs them.
+_ENGLISH = ("error:", "warning:", "WARNING", "not found", "must be", "cannot", "refusing", " got ")
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["--config", "{tmp}/typo.toml", "list"],
+        ["--data-dir", "{tmp}/file", "list"],
+        ["--data-dir", "{tmp}/d", "translate", "1"],
+        ["--data-dir", "{tmp}/d", "--yes", "--model", "openrouter:vendor/m", "translate", "1"],
+        ["--data-dir", "{tmp}/d", "--dry-run", "translate", "1", "--chapters", "7"],
+        ["--data-dir", "{tmp}/d", "retranslate-lines", "1"],
+        ["--data-dir", "{tmp}/d", "serve", "--host", "0.0.0.0"],
+        ["--data-dir", "{tmp}/d", "serve", "--origin", "http://evil.example"],
+        ["--data-dir", "{tmp}/d", "secrets", "set"],
+        ["--data-dir", "{tmp}/d", "import", "{tmp}/missing.epub"],
+        ["--data-dir", "{tmp}/d", "--budget", "-1", "list"],
+        ["--data-dir", "{tmp}/d", "--concurrency", "0", "list"],
+    ],
+)
+def test_failing_cli_calls_print_no_english_error_words(
+    argv: list[str],
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from yomiflow import cli
+
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)  # no ./.env
+    (tmp_path / "file").write_text("not a folder")
+    args = [a.replace("{tmp}", str(tmp_path)) for a in argv]
+    try:
+        code = cli.main(args)
+    except SystemExit as exc:  # argparse refuses the value itself
+        code = int(exc.code or 0)
+    assert code != 0
+    err = capsys.readouterr().err
+    assert err.strip(), "a failing call says why"
+    assert "lỗi" in err
+    for word in _ENGLISH:
+        assert word not in err, f"{word!r} in {err!r}"
+
+
+def _record(level: int, message: str) -> logging.LogRecord:
+    return logging.LogRecord("yomiflow.llm.x", level, __file__, 1, message, None, None)
+
+
+def test_console_log_lines_are_short_and_vietnamese() -> None:
+    from yomiflow import cli
+
+    plain = cli._ConsoleFormatter(verbose=False)
+    assert plain.format(_record(logging.WARNING, "mạng chập chờn")) == "cảnh báo: mạng chập chờn"
+    assert plain.format(_record(logging.ERROR, "hỏng")) == "lỗi: hỏng"
+    verbose = cli._ConsoleFormatter(verbose=True)
+    line = verbose.format(_record(logging.INFO, "đang chạy"))
+    assert line == "thông tin yomiflow.llm.x: đang chạy"
+    try:
+        raise ValueError("x")
+    except ValueError:
+        rec = logging.LogRecord(
+            "yomiflow", logging.ERROR, __file__, 1, "thất bại", None, sys.exc_info()
+        )
+    assert plain.format(rec).startswith("lỗi: thất bại\nTraceback")
+
+
+def test_the_cli_console_handler_gets_the_vietnamese_format(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from yomiflow import cli
+
+    root = logging.getLogger()
+    console = logging.StreamHandler(sys.stderr)
+    root.addHandler(console)
+    try:
+        assert cli.main(["--data-dir", str(tmp_path / "d"), "list"]) == 0
+        assert isinstance(console.formatter, cli._ConsoleFormatter)
+        assert console.formatter.verbose is False
+        logging.getLogger("yomiflow.test").warning("chú ý %s", 1)
+        assert "cảnh báo: chú ý 1" in capsys.readouterr().err
+        assert cli.main(["--data-dir", str(tmp_path / "d"), "-v", "list"]) == 0
+        assert console.formatter.verbose is True
+    finally:
+        root.removeHandler(console)

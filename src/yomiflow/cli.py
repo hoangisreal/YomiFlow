@@ -17,7 +17,7 @@ import tempfile
 import threading
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, TextIO
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, TextIO
 
 from yomiflow import __version__
 from yomiflow.awake import keep_awake
@@ -41,9 +41,9 @@ def _volume_number(text: str) -> int:
     try:
         n = int(text)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+        raise argparse.ArgumentTypeError(f"không phải số nguyên: {text!r}") from None
     if not 1 <= n <= 9999:
-        raise argparse.ArgumentTypeError(f"must be 1-9999, not {n}")
+        raise argparse.ArgumentTypeError(f"phải từ 1 đến 9999, không phải {n}")
     return n
 
 
@@ -166,16 +166,16 @@ def _budget(text: str) -> float:
     try:
         value = float(text)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+        raise argparse.ArgumentTypeError(f"không phải số: {text!r}") from None
     if not math.isfinite(value) or value < 0:
-        raise argparse.ArgumentTypeError(f"must be a finite amount of USD ≥ 0, got {text!r}")
+        raise argparse.ArgumentTypeError(f"phải là một số USD hữu hạn ≥ 0, không phải {text!r}")
     return value
 
 
 def _concurrency(text: str) -> int:
     value = _at_least_one(text)
     if value > MAX_CONCURRENCY:
-        raise argparse.ArgumentTypeError(f"at most {MAX_CONCURRENCY}, got {text!r}")
+        raise argparse.ArgumentTypeError(f"tối đa {MAX_CONCURRENCY}, không phải {text!r}")
     return value
 
 
@@ -183,14 +183,22 @@ def _at_least_one(text: str) -> int:
     try:
         value = int(text)
     except ValueError:
-        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+        raise argparse.ArgumentTypeError(f"không phải số nguyên: {text!r}") from None
     if value < 1:
-        raise argparse.ArgumentTypeError(f"must be 1 or more, got {text!r}")
+        raise argparse.ArgumentTypeError(f"phải từ 1 trở lên, không phải {text!r}")
     return value
 
 
+class _Parser(argparse.ArgumentParser):
+    """argparse with the CLI's Vietnamese error prefix (subcommand parsers inherit it)."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        self.exit(ExitCode.USAGE, f"{self.prog}: lỗi: {message}\n")
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="yomiflow",
         description="Translate English Light Novel EPUBs into Vietnamese EPUB 3.",
         # "--js" would set --json inside argparse, past the stripping in main().
@@ -510,14 +518,11 @@ def settings_from(args: argparse.Namespace) -> Settings:
     # The default config file may be absent (defaults apply); a file the user named must exist,
     # or a typo would run on the default (paid) models without a word.
     if args.config is not None and not args.config.is_file():
-        raise ConfigError(f"{args.config}: not found")
+        raise ConfigError(f"{args.config}: không tìm thấy tệp")
     env_config = os.environ.get("YOMIFLOW_CONFIG")
     if args.config is None and env_config and not Path(env_config).is_file():
         # Not an error: a fresh setup points it where the app will write its settings later.
-        print(
-            f"warning: YOMIFLOW_CONFIG={env_config} does not exist; using the defaults",
-            file=sys.stderr,
-        )
+        _say_warning(f"YOMIFLOW_CONFIG={env_config} chưa có; dùng cài đặt mặc định")
     settings = Settings.load(args.config)
     if args.data_dir:
         settings = settings.model_copy(update={"data_dir": args.data_dir})
@@ -610,6 +615,57 @@ def _utf8_streams() -> None:
             reconfigure(encoding="utf-8")
 
 
+def _say_error(message: str, *, newline: bool = False) -> None:
+    """One error line for a person, in the CLI's language (ADR-0011); a leading newline ends
+    a progress line first."""
+    prefix = "\n" if newline else ""
+    print(f"{prefix}lỗi: {message}", file=sys.stderr)
+
+
+def _say_warning(message: str, *, stream: TextIO | None = None) -> None:
+    print(f"cảnh báo: {message}", file=stream or sys.stderr)
+
+
+def _not_segmented(doc: str, missing: int, total: int) -> str:
+    return f"{doc}: {missing}/{total} chữ cái nằm ngoài mọi đoạn nên sẽ không được dịch"
+
+
+# Level names a person reads on the console; the log file keeps logging's own (_add_file_log).
+_LEVELS_VI = {
+    logging.DEBUG: "gỡ lỗi",
+    logging.INFO: "thông tin",
+    logging.WARNING: "cảnh báo",
+    logging.ERROR: "lỗi",
+    logging.CRITICAL: "lỗi nghiêm trọng",
+}
+
+
+class _ConsoleFormatter(logging.Formatter):
+    """``cảnh báo: <message>`` on the console: a person needs the message, not the module that
+    logged it; ``-v`` adds the logger name for whoever debugs."""
+
+    def __init__(self, *, verbose: bool) -> None:
+        super().__init__()
+        self.verbose = verbose
+
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        label = _LEVELS_VI.get(record.levelno, record.levelname.lower())
+        where = f" {record.name}" if self.verbose else ""
+        return f"{label}{where}: {record.message}"
+
+
+def _console_logging(*, verbose: bool) -> None:
+    """Console logging for a command; called again per ``main`` (tests run many in one process).
+
+    Only plain stream handlers get the console format: file handlers keep timestamps, and a
+    test harness's own handlers keep theirs.
+    """
+    logging.basicConfig(level=logging.INFO if verbose else logging.WARNING)
+    for handler in logging.getLogger().handlers:
+        if type(handler) is logging.StreamHandler:
+            handler.setFormatter(_ConsoleFormatter(verbose=verbose))
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     _utf8_streams()
     parser = build_parser()
@@ -633,12 +689,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         except SystemExit as exc:
             parsed = ExitCode.OK if exc.code in (0, None) else ExitCode.USAGE
             if parsed:
-                _OUT.fail("UsageError", "invalid arguments (see stderr)")
+                _OUT.fail("UsageError", "tham số không hợp lệ (xem stderr)")
             _OUT.emit(_final(None, parsed))
             return parsed
         if args.command is None:
             parser.print_help()
-            _OUT.fail("UsageError", "no command given")
+            _OUT.fail("UsageError", "chưa có lệnh nào")
             _OUT.emit(_final(None, ExitCode.USAGE))
             return ExitCode.USAGE
         args.json, args.yes = True, yes
@@ -649,7 +705,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             _OUT.fail(type(exc).__name__, str(exc))
             code = exit_code_for(exc)
     if code and _OUT.error is None:  # a handler path that only wrote to stderr
-        _OUT.fail("Error", "see stderr")
+        _OUT.fail("Error", "xem stderr")
     _OUT.emit(_final(args.command, code))
     return code
 
@@ -671,28 +727,25 @@ def _one_line(exc: BaseException) -> str:
 
     if isinstance(exc, ValidationError):
         return "; ".join(
-            f"{'.'.join(map(str, e['loc'])) or 'value'}: {e['msg']}" for e in exc.errors()
+            f"{'.'.join(map(str, e['loc'])) or 'giá trị'}: {e['msg']}" for e in exc.errors()
         )
     return str(exc) or type(exc).__name__
 
 
 def _dispatch(args: argparse.Namespace) -> int:
-    logging.basicConfig(
-        level=logging.INFO if args.verbose else logging.WARNING,
-        format="%(levelname)s %(name)s: %(message)s",
-    )
+    _console_logging(verbose=args.verbose)
     install_log_redaction()
     try:
         settings = settings_from(args)
     except ConfigError as exc:
-        print(f"config error: {exc}", file=sys.stderr)
+        print(f"lỗi cấu hình: {exc}", file=sys.stderr)
         _OUT.fail("ConfigError", str(exc))
         return ExitCode.USAGE
     try:
         settings.ensure_dirs()
     except OSError as exc:  # e.g. --data-dir names a file: one line, not a traceback
-        message = f"cannot use data folder {settings.data_dir}: {exc.strerror or exc}"
-        print(f"error: {message}", file=sys.stderr)
+        message = f"không dùng được thư mục dữ liệu {settings.data_dir}: {exc.strerror or exc}"
+        _say_error(message)
         _OUT.fail("DataDirError", message)
         return ExitCode.USAGE
     _add_file_log(settings)
@@ -705,10 +758,10 @@ def _dispatch(args: argparse.Namespace) -> int:
         # A script or agent must say how much it may spend; a person at a terminal sees the
         # budget from config.toml and can stop with Ctrl-C.
         message = (
-            f"`{args.command}` spends money or plan quota and is not run from a terminal: "
-            "pass --budget USD (cap per volume) or --yes (use the configured budget)"
+            f"`{args.command}` tốn tiền hoặc hạn mức gói mà không chạy từ terminal: "
+            "thêm --budget USD (mức trần cho mỗi tập) hoặc --yes (dùng ngân sách đã cấu hình)"
         )
-        print(f"error: {message}", file=sys.stderr)
+        _say_error(message)
         _OUT.fail("ConfirmationRequired", message)
         return ExitCode.USAGE
     from yomiflow.services import init_secret_store
@@ -737,7 +790,7 @@ def _dispatch(args: argparse.Namespace) -> int:
                 f"; `yomiflow reimport {exc.volume_id}` để tách đoạn lại, --force để nhập thêm "
                 "một bản"
             )
-        print(f"\nerror: {message}", file=sys.stderr)
+        _say_error(message, newline=True)
         _OUT.fail(type(exc).__name__, message)
         return exit_code_for(exc)
     except (ValueError, OSError) as exc:
@@ -746,14 +799,12 @@ def _dispatch(args: argparse.Namespace) -> int:
         if args.verbose:
             raise
         message = _one_line(exc)
-        print(f"\nerror: {message}", file=sys.stderr)
+        _say_error(message, newline=True)
         _OUT.fail(type(exc).__name__, message)
         return exit_code_for(exc)
     except KeyboardInterrupt:
-        print(
-            "\nstopped; progress is checkpointed, run the same command to resume", file=sys.stderr
-        )
-        _OUT.fail("Interrupted", "stopped; progress is checkpointed")
+        print("\nđã dừng; tiến độ đã được lưu, chạy lại đúng lệnh này để làm tiếp", file=sys.stderr)
+        _OUT.fail("Interrupted", "đã dừng; tiến độ đã được lưu")
         return ExitCode.INTERRUPTED
 
 
@@ -794,7 +845,7 @@ def _inspect(args: argparse.Namespace, settings: Settings) -> int:
         )
     print(f"total: {total_seg} segments, {total_utt} utterances")
     for gap in gaps:
-        print(f"WARNING {gap.doc_path}: {gap.missing}/{gap.total} letters not segmented")
+        _say_warning(_not_segmented(gap.doc_path, gap.missing, gap.total), stream=sys.stdout)
     return 0
 
 
@@ -821,7 +872,7 @@ def _import(args: argparse.Namespace, settings: Settings) -> int:
     print(f"volume {vol}: {len(chapters)} chapters, {len(segs)} segments")
     gaps = (coverage or {}).get("documents", [])
     for doc in gaps:
-        print(f"WARNING {doc['doc']}: {doc['missing']}/{doc['total']} letters not segmented")
+        _say_warning(_not_segmented(doc["doc"], doc["missing"], doc["total"]), stream=sys.stdout)
     _result(
         {"volume_id": vol, "chapters": len(chapters), "segments": len(segs), "coverage_gaps": gaps}
     )
@@ -889,10 +940,9 @@ def _status(args: argparse.Namespace, settings: Settings) -> int:
     dupes = services.duplicate_series(settings)
     for group in dupes:
         names = ", ".join(f"#{r.id} {r.name!r}" for r in group)
-        print(
-            f"warning: series {names} differ only in Unicode form (one notebook each); import "
-            "the book again with `--series` set to the one to keep, then `remove` the old volume",
-            file=sys.stderr,
+        _say_warning(
+            f"các bộ {names} chỉ khác nhau ở dạng Unicode (mỗi bộ một sổ tay); hãy nhập lại sách "
+            "với `--series` là tên muốn giữ, rồi `remove` tập cũ"
         )
     _result({**s.model_dump(mode="json"), "duplicate_series": dupes})
     return 0
@@ -917,8 +967,11 @@ def _prescan(args: argparse.Namespace, settings: Settings) -> int:
         }
     )
     if failed:
-        print(f"WARNING: map failed for chapters {failed}; run prescan again to retry them")
-        _OUT.fail("MapFailed", f"map failed for chapters {failed}; run prescan again")
+        _say_warning(
+            f"đọc trước lỗi ở chương {failed}; chạy lại prescan để thử lại các chương đó",
+            stream=sys.stdout,
+        )
+        _OUT.fail("MapFailed", f"đọc trước lỗi ở chương {failed}; chạy lại prescan")
         return 1
     return 0
 
@@ -968,8 +1021,8 @@ def _bible_import(args: argparse.Namespace, settings: Settings) -> int:
         raw = json.loads(args.file.read_text(encoding="utf-8-sig"))
         new = Bible.model_validate(raw)
     except (OSError, ValueError) as exc:  # JSONDecodeError and ValidationError included
-        why = f"{args.file} is not a bible: {str(exc).splitlines()[0]}"
-        print(f"error: {why}", file=sys.stderr)
+        why = f"{args.file} không phải sổ tay hợp lệ: {str(exc).splitlines()[0]}"
+        _say_error(why)
         _OUT.fail("BadBible", why)
         return 1
     # `bible -o` writes the revision it exported; a hand-made file has none and replaces.
@@ -981,10 +1034,10 @@ def _bible_import(args: argparse.Namespace, settings: Settings) -> int:
         saved = services.replace_bible(settings, args.volume_id, new, revision=revision)
     except services.BibleConflictError:
         why = (
-            "the bible changed after this file was exported (Phase 1 or an edit in the app); "
-            "export it again and redo your edits, or add --force to replace it anyway"
+            "sổ tay đã đổi sau khi tệp này được xuất (đọc trước chạy lại hoặc sửa trong app); "
+            "hãy xuất lại rồi sửa lại, hoặc thêm --force để vẫn thay thế"
         )
-        print(f"error: {why}", file=sys.stderr)
+        _say_error(why)
         _OUT.fail("BibleConflictError", why)
         return ExitCode.ERROR
     print(
@@ -1010,18 +1063,17 @@ def _queue(args: argparse.Namespace, settings: Settings) -> int:
     result.error = redact(result.error)
     _result(result)
     if result.failed is not None:
-        print(f"stopped at volume {result.failed}: {result.error}", file=sys.stderr)
+        _say_error(f"dừng ở tập {result.failed}: {result.error}")
         kind = type(result.cause).__name__ if result.cause else "VolumeFailed"
-        _OUT.fail(kind, f"volume {result.failed}: {result.error}")
+        _OUT.fail(kind, f"tập {result.failed}: {result.error}")
         # Budget, quota and key problems keep their own codes: they need the user.
         return exit_code_for(result.cause) if result.cause else ExitCode.ERROR
     if result.waiting_for is not None:
         print(
-            f"waiting for the bible of volume {result.waiting_for}: review it "
-            f"(UI or `bible {result.waiting_for}`), then `approve {result.waiting_for}` and "
-            "run queue again"
+            f"đang chờ duyệt sổ tay của tập {result.waiting_for}: xem lại (app hoặc "
+            f"`bible {result.waiting_for}`), rồi `approve {result.waiting_for}` và chạy lại queue"
         )
-        _OUT.fail("NeedsReview", f"the bible of volume {result.waiting_for} needs review")
+        _OUT.fail("NeedsReview", f"sổ tay của tập {result.waiting_for} cần được duyệt")
         return ExitCode.NEEDS_REVIEW
     return 0
 
@@ -1088,7 +1140,7 @@ def _rules(args: argparse.Namespace, settings: Settings) -> int:
             _result(rule)
             return 0
     except RuleError as exc:
-        print(f"error: invalid rule: {exc}", file=sys.stderr)
+        _say_error(f"quy tắc không hợp lệ: {exc}")
         _OUT.fail("RuleError", str(exc))
         return ExitCode.USAGE
     if args.rules_cmd == "rm":
@@ -1147,7 +1199,7 @@ def _notebook(args: argparse.Namespace, settings: Settings) -> int:
             _result(saved)
             return 0
     except (TermsetError, FileExistsError) as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        _say_error(str(exc))
         _OUT.fail(type(exc).__name__, str(exc))
         return ExitCode.USAGE
     if cmd == "lines":
@@ -1196,7 +1248,7 @@ def _style(args: argparse.Namespace, settings: Settings) -> int:
             _result({"deleted": args.name})
             return 0
     except PresetError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        _say_error(str(exc))
         _OUT.fail("PresetError", str(exc))
         return ExitCode.USAGE
     presets = services.list_style_presets(settings)
@@ -1253,8 +1305,8 @@ def _chapter_ids(
 
 
 def _no_chapters(ordinals: list[int]) -> int:
-    print(f"error: no matching chapters in {ordinals}", file=sys.stderr)
-    _OUT.fail("UsageError", f"no matching chapters in {ordinals}")
+    _say_error(f"không có chương nào khớp với {ordinals}")
+    _OUT.fail("UsageError", f"không có chương nào khớp với {ordinals}")
     return 2
 
 
@@ -1303,8 +1355,8 @@ def _stats_code(stats: RunStats) -> int:
     """ERROR when segments failed: an agent reading ok=true would take the job as finished."""
     if stats.segments_failed == 0:
         return ExitCode.OK
-    message = f"{stats.segments_failed} segments failed; rerun the same command to retry them"
-    print(f"WARNING: {message}", file=sys.stderr)
+    message = f"{stats.segments_failed} đoạn bị lỗi; chạy lại đúng lệnh này để thử lại"
+    _say_warning(message)
     _OUT.fail("SegmentsFailed", message)
     return ExitCode.ERROR
 
@@ -1378,7 +1430,11 @@ def _estimate(args: argparse.Namespace, settings: Settings) -> int:
             + ("; DeepSeek off-peak is 50% less" if deepseek else "")
         )
     if e.unpriced:
-        print(f"WARNING: no price for {', '.join(e.unpriced)}: the budget cap cannot protect these")
+        _say_warning(
+            f"chưa có giá cho {', '.join(e.unpriced)}: mức trần ngân sách không chặn được các "
+            "model này",
+            stream=sys.stdout,
+        )
     _result(e)
     return 0
 
@@ -1409,19 +1465,22 @@ def _warn_export(report: ExportReport) -> None:
     """What export and run say about lines that stay English (one wording for both)."""
     _warn_stale(report)
     if report.untranslated:
-        print(
-            f"WARNING: {report.untranslated} segments have no translation yet and stay in "
-            "English; translate the volume before sharing the book."
+        _say_warning(
+            f"{report.untranslated} đoạn chưa có bản dịch nên vẫn là tiếng Anh; hãy dịch hết "
+            "tập trước khi chia sẻ sách.",
+            stream=sys.stdout,
         )
     if report.dry_run:
-        print(
-            f"WARNING: {report.dry_run} segments hold a --dry-run's English echo, not a "
-            "translation; translate the volume for real before sharing the book."
+        _say_warning(
+            f"{report.dry_run} đoạn chỉ là bản chép tiếng Anh của --dry-run, chưa phải bản "
+            "dịch; hãy dịch thật trước khi chia sẻ sách.",
+            stream=sys.stdout,
         )
     if report.stale:
-        print(
-            f"WARNING: {report.stale} segments kept their old text after a failed "
-            "re-translation (QA code 'stale'); retranslate them before sharing the book."
+        _say_warning(
+            f"{report.stale} đoạn còn giữ chữ cũ sau một lần dịch lại thất bại (mã QA 'stale'); "
+            "hãy dịch lại các đoạn đó trước khi chia sẻ sách.",
+            stream=sys.stdout,
         )
 
 
@@ -1429,15 +1488,16 @@ def _warn_stale(report: ExportReport) -> None:
     if not report.pipeline_stale:
         return
     if report.mismatched:
-        print(
-            f"WARNING: imported by pipeline {report.imported_pipeline}, current is "
-            f"{report.pipeline}; {report.mismatched} segments no longer match and stay in English. "
-            "Reimport the volume."
+        _say_warning(
+            f"tập được nhập bằng pipeline {report.imported_pipeline}, bản hiện tại là "
+            f"{report.pipeline}; {report.mismatched} đoạn không còn khớp và vẫn là tiếng Anh. "
+            "Hãy nhập lại tập (reimport).",
+            stream=sys.stdout,
         )
     else:
         print(
-            f"note: imported by pipeline {report.imported_pipeline}; all segments still match "
-            f"pipeline {report.pipeline}, volume re-stamped."
+            f"lưu ý: tập được nhập bằng pipeline {report.imported_pipeline}; mọi đoạn vẫn khớp "
+            f"pipeline {report.pipeline}, đã ghi lại số pipeline cho tập."
         )
 
 
@@ -1454,8 +1514,8 @@ def _retranslate_lines(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow import services
 
     if not args.segment_ids and not args.issue:
-        print("error: give segment ids and/or --issue CODE", file=sys.stderr)
-        _OUT.fail("UsageError", "no lines chosen")
+        _say_error("hãy đưa id các đoạn và/hoặc --issue MÃ")
+        _OUT.fail("UsageError", "chưa chọn dòng nào")
         return ExitCode.USAGE
     stats = services.retranslate_segments(
         settings,
@@ -1555,11 +1615,19 @@ def _reimport(args: argparse.Namespace, settings: Settings) -> int:
         f"untranslated {r.untranslated}"
     )
     if r.locked_tag_mismatch:
-        print(f"WARNING: hand edits whose tags no longer fit, segments {r.locked_tag_mismatch}")
+        _say_warning(
+            f"bản sửa tay không còn khớp thẻ định dạng, đoạn {r.locked_tag_mismatch}",
+            stream=sys.stdout,
+        )
     for sid in r.locked_moved:
-        print(f"WARNING: hand edit placed on a repeated or moved paragraph; check segment {sid}")
+        _say_warning(
+            f"bản sửa tay được đặt vào một đoạn lặp lại hoặc đã dời chỗ; hãy xem đoạn {sid}",
+            stream=sys.stdout,
+        )
     for e in r.locked_lost:
-        print(f"WARNING: hand edit lost its source paragraph: {e.source[:60]!r} -> {e.text[:60]!r}")
+        _say_warning(
+            f"bản sửa tay mất đoạn gốc: {e.source[:60]!r} -> {e.text[:60]!r}", stream=sys.stdout
+        )
     _result(r)
     return 0
 
@@ -1596,8 +1664,8 @@ def _run(args: argparse.Namespace, settings: Settings) -> int:
         services.prescan(settings, vol, progress=_progress)
     if failed := services.prescan_map_failures(settings, vol):
         # A partial bible would translate names and pronouns wrong (as the desktop pipeline).
-        message = f"map failed for chapters {failed}; run the same command again to retry them"
-        print(f"WARNING: {message}", file=sys.stderr)
+        message = f"đọc trước lỗi ở chương {failed}; chạy lại đúng lệnh này để thử lại"
+        _say_warning(message)
         _result(
             {
                 "volume_id": vol,
@@ -1705,8 +1773,8 @@ def _chatgpt(args: argparse.Namespace, settings: Settings) -> int:
 
     if args.action == "login":
         if args.json:
-            message = "`chatgpt login` waits for a browser: run it without --json"
-            print(f"error: {message}", file=sys.stderr)
+            message = "`chatgpt login` cần trình duyệt: hãy chạy không kèm --json"
+            _say_error(message)
             _OUT.fail("UsageError", message)
             return ExitCode.USAGE
 
@@ -1719,15 +1787,15 @@ def _chatgpt(args: argparse.Namespace, settings: Settings) -> int:
             print("Đã đăng nhập ChatGPT.")
         except services.SecretActionError as exc:
             # No secret store to keep the tokens in: say how to choose one.
-            message = f"{exc}; run `yomiflow secrets setup` first"
-            print(f"\nerror: {message}", file=sys.stderr)
+            message = f"{exc}; hãy chạy `yomiflow secrets setup` trước"
+            _say_error(message, newline=True)
             _OUT.fail(type(exc).__name__, message)
             return ExitCode.AUTH
     elif args.action == "logout":
         try:
             services.chatgpt_sign_out()
         except services.SecretActionError as exc:
-            print(f"\nerror: {exc}", file=sys.stderr)
+            _say_error(str(exc), newline=True)
             _OUT.fail(type(exc).__name__, str(exc))
             return ExitCode.AUTH
         if not args.json:
@@ -1754,8 +1822,8 @@ def _secrets(args: argparse.Namespace, settings: Settings) -> int:
     root = secrets_dir()
     if args.json and (args.action == "set" or (args.action == "setup" and args.backend == "vault")):
         # These read a password or a key from the user; --json promises no prompt.
-        message = f"`secrets {args.action}` asks for input: run it without --json"
-        print(f"error: {message}", file=sys.stderr)
+        message = f"`secrets {args.action}` cần nhập dữ liệu: hãy chạy không kèm --json"
+        _say_error(message)
         _OUT.fail("UsageError", message)
         return ExitCode.USAGE
     try:
@@ -1781,16 +1849,13 @@ def _secrets(args: argparse.Namespace, settings: Settings) -> int:
                     "Mật khẩu chủ của kho bí mật: " if exists else "Mật khẩu chủ mới: "
                 )
                 if not password:
-                    print("error: mật khẩu chủ không được để trống", file=sys.stderr)
+                    _say_error("mật khẩu chủ không được để trống")
                     return 2
                 if not exists and len(password) < MIN_NEW_PASSWORD_LEN:
-                    print(
-                        f"error: mật khẩu chủ mới cần ít nhất {MIN_NEW_PASSWORD_LEN} ký tự",
-                        file=sys.stderr,
-                    )
+                    _say_error(f"mật khẩu chủ mới cần ít nhất {MIN_NEW_PASSWORD_LEN} ký tự")
                     return 2
                 if not exists and password != _ask_secret("Nhập lại mật khẩu chủ: "):
-                    print("error: mật khẩu nhập lại không khớp", file=sys.stderr)
+                    _say_error("mật khẩu nhập lại không khớp")
                     return 2
             store = setup(root, backend, password=password)
             keys.set_secret_store(store)
@@ -1799,7 +1864,7 @@ def _secrets(args: argparse.Namespace, settings: Settings) -> int:
                 print(f"lưu ý: khóa đã lưu trong {previous} không được chuyển sang; nhập lại")
             return 0
         if not args.name:
-            print(f"error: secrets {args.action} needs a NAME", file=sys.stderr)
+            _say_error(f"`secrets {args.action}` cần TÊN, ví dụ DEEPSEEK_API_KEY")
             return 2
         current = keys.secret_store()
         if current is None:
@@ -1809,14 +1874,13 @@ def _secrets(args: argparse.Namespace, settings: Settings) -> int:
                 if chosen
                 else "chưa chọn kho bí mật; chạy `yomiflow secrets setup`"
             )
-            print(f"error: {why}", file=sys.stderr)
+            _say_error(str(why))
             return 2
         if args.action == "set":
             if current.backend == "session":
-                print(
-                    "error: kho `session` chỉ sống trong một tiến trình, lệnh này thoát là mất; "
-                    "dùng keyring hoặc vault",
-                    file=sys.stderr,
+                _say_error(
+                    "kho `session` chỉ sống trong một tiến trình, lệnh này thoát là mất; "
+                    "dùng keyring hoặc vault"
                 )
                 return 2
             if isinstance(current, DeferredStore):
@@ -1824,7 +1888,7 @@ def _secrets(args: argparse.Namespace, settings: Settings) -> int:
                 current.open()
             value = _ask_secret(f"Giá trị cho {args.name}: ")
             if not value:
-                print("error: giá trị trống", file=sys.stderr)
+                _say_error("giá trị trống")
                 return 2
             keys.register_secret(value)
             current.set(args.name, value)
@@ -1836,14 +1900,13 @@ def _secrets(args: argparse.Namespace, settings: Settings) -> int:
             print(f"{args.name}: đã xóa khỏi {current.backend}")
         return 0
     except BackendChoiceNeeded as err:
-        print(
-            f"error: {err}. Chọn `yomiflow secrets setup --backend vault` (mật khẩu chủ) hoặc "
-            "`--backend session` (chỉ trong phiên, mất khi thoát)",
-            file=sys.stderr,
+        _say_error(
+            f"{err}. Chọn `yomiflow secrets setup --backend vault` (mật khẩu chủ) hoặc "
+            "`--backend session` (chỉ trong phiên, mất khi thoát)"
         )
         return 2
     except SecretStoreError as err:
-        print(f"error: {err}", file=sys.stderr)
+        _say_error(str(err))
         _OUT.fail(type(err).__name__, str(err))
         return exit_code_for(err)
     except KeyboardInterrupt:
@@ -1862,11 +1925,13 @@ def _serve(args: argparse.Namespace, settings: Settings) -> int:
 
     if args.host not in LOOPBACK:
         # The API spends your keys and reads your secret store: never on the network.
-        print(f"refusing to listen on {args.host}: use a loopback address", file=sys.stderr)
+        _say_error(
+            f"không nghe trên {args.host}: chỉ dùng địa chỉ loopback (127.0.0.1, localhost, ::1)"
+        )
         return ExitCode.USAGE
     bad = [o for o in args.origin if not LOOPBACK_ORIGIN.fullmatch(o)]
     if bad:
-        print(f"--origin must be a loopback http origin, got {bad[0]!r}", file=sys.stderr)
+        _say_error(f"--origin phải là một origin http loopback, không phải {bad[0]!r}")
         return ExitCode.USAGE
     # Loopback is not a guard against other local programs; the token is (as for the sidecar).
     token = secrets.token_urlsafe(32)

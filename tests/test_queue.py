@@ -132,7 +132,7 @@ def test_cli_queue_and_approve(tmp_path: Path, capsys: pytest.CaptureFixture[str
     settings, (v1, v2) = _series(tmp_path)
     data = ["--data-dir", str(settings.data_dir), "--dry-run"]
     assert cli.main([*data, "queue", "Saga"]) == 3  # waiting for approval
-    assert f"waiting for the bible of volume {v1}" in capsys.readouterr().out
+    assert f"đang chờ duyệt sổ tay của tập {v1}" in capsys.readouterr().out
     assert cli.main([*data, "approve", str(v1)]) == 0
     assert cli.main([*data, "approve", str(v1)]) == 0  # idempotent
     capsys.readouterr()

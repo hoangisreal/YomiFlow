@@ -72,7 +72,7 @@ def test_echoed_lines_count_as_untranslated(
     assert cli.main([*data, "export", "1", "-o", str(out_epub)]) == 0
     out = capsys.readouterr().out
     assert '"applied": 0' in out and '"dry_run": 10' in out
-    assert "10 segments hold a --dry-run's English echo" in out
+    assert "10 đoạn chỉ là bản chép tiếng Anh của --dry-run" in out
     with zipfile.ZipFile(out_epub) as zf:
         assert not any(b"ZZECHOZZ" in zf.read(n) for n in zf.namelist())
 
@@ -95,7 +95,7 @@ def test_a_dry_run_says_it_translated_nothing(
     out = capsys.readouterr().out
     assert "translated 10 segments" not in out
     assert "dry run: 10 segments echoed in English (not translated)" in out
-    assert "WARNING: 10 segments hold a --dry-run's English echo" in out
+    assert "cảnh báo: 10 đoạn chỉ là bản chép tiếng Anh của --dry-run" in out
     assert EpubBook.open(out_epub).metadata("language") != ["vi"]
 
 

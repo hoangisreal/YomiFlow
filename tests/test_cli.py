@@ -35,7 +35,7 @@ def test_inspect_prints_structure(tmp_path: Path, capsys: pytest.CaptureFixture[
     assert cli.main(["--data-dir", str(tmp_path / "d"), "inspect", str(_epub(tmp_path))]) == 0
     out = capsys.readouterr().out
     assert "2 chapters" in out and "total: 10 segments, 5 utterances" in out
-    assert "WARNING" not in out
+    assert "cảnh báo" not in out
 
 
 def test_inspect_reads_a_txt_book_like_import(
@@ -55,9 +55,9 @@ def test_inspect_and_import_warn_about_unsegmented_text(
     epub = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", body)])
     data = str(tmp_path / "d")
     assert cli.main(["--data-dir", data, "inspect", str(epub)]) == 0
-    assert "WARNING OEBPS/Text/c.xhtml: 24/30 letters" in capsys.readouterr().out
+    assert "cảnh báo: OEBPS/Text/c.xhtml: 24/30 chữ cái" in capsys.readouterr().out
     assert cli.main(["--data-dir", data, "import", str(epub), "--series", "S"]) == 0
-    assert "WARNING OEBPS/Text/c.xhtml" in capsys.readouterr().out
+    assert "cảnh báo: OEBPS/Text/c.xhtml" in capsys.readouterr().out
 
 
 def test_dry_run_end_to_end(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -93,7 +93,7 @@ def test_export_warns_when_lines_are_still_english(
     assert cli.main(["--data-dir", data, "import", str(_epub(tmp_path)), "--series", "S"]) == 0
     capsys.readouterr()
     assert cli.main(["--data-dir", data, "export", "1", "-o", str(tmp_path / "vi.epub")]) == 0
-    assert "have no translation yet and stay in English" in capsys.readouterr().out
+    assert "chưa có bản dịch nên vẫn là tiếng Anh" in capsys.readouterr().out
 
 
 def test_export_warns_when_volume_needs_reimport(
@@ -108,12 +108,12 @@ def test_export_warns_when_volume_needs_reimport(
     conn.execute("UPDATE volume SET pipeline_version = 0")
     assert cli.main(["--data-dir", str(data), "export", "1", "-o", out]) == 0
     printed = capsys.readouterr().out
-    assert "Reimport" not in printed and "still match" in printed
+    assert "reimport" not in printed and "mọi đoạn vẫn khớp" in printed
     conn.execute("UPDATE volume SET pipeline_version = 0")
     conn.execute("UPDATE segment SET source_hash = 'x' WHERE id = 1")
     conn.close()
     assert cli.main(["--data-dir", str(data), "export", "1", "-o", out]) == 0
-    assert "1 segments no longer match" in capsys.readouterr().out
+    assert "1 đoạn không còn khớp" in capsys.readouterr().out
 
 
 def test_retranslate_scene_exit_code_reflects_failures(
@@ -195,9 +195,9 @@ def test_cli_reports_typed_errors_without_a_traceback(
     assert cli.main(["--data-dir", data, "import", str(bad), "--series", "S"]) == 7  # bad input
     err = capsys.readouterr().err.strip()
     # Test report 2026-12-15: the class name came before every message; it stays in --json.
-    assert err.startswith("error: ") and "EpubError" not in err
+    assert err.startswith("lỗi: ") and "EpubError" not in err
     assert cli.main(["--data-dir", data, "export", "99"]) == 1
-    assert "error: volume 99" in capsys.readouterr().err
+    assert "lỗi: volume 99" in capsys.readouterr().err
 
 
 def test_same_epub_is_not_imported_twice_into_one_series(
@@ -283,7 +283,7 @@ def test_a_file_as_data_dir_and_a_folder_as_output_are_handled(
     afile.write_text("x", encoding="utf-8")
     assert cli.main(["--data-dir", str(afile), "list"]) == 2
     err = capsys.readouterr().err
-    assert "cannot use data folder" in err and "Traceback" not in err
+    assert "không dùng được thư mục dữ liệu" in err and "Traceback" not in err
     data = ["--data-dir", str(tmp_path / "d")]
     assert cli.main([*data, "import", str(_epub(tmp_path)), "--series", "S"]) == 0
     out = tmp_path / "out"

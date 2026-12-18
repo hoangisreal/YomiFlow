@@ -511,10 +511,10 @@ def test_cli_bad_config_and_lan_serve(
     cfg = tmp_path / "c.toml"
     cfg.write_text('[models]\ntranslate = "typo:m"\n')
     assert cli.main(["--config", str(cfg), "providers"]) == 2
-    assert "config error" in capsys.readouterr().err
+    assert "lỗi cấu hình" in capsys.readouterr().err
     # A mistyped --config is refused, not run silently on the defaults (a paid model).
     assert cli.main(["--config", str(tmp_path / "typo.toml"), "providers"]) == 2
-    assert "typo.toml: not found" in capsys.readouterr().err
+    assert "typo.toml: không tìm thấy" in capsys.readouterr().err
     monkeypatch.setenv("YOMIFLOW_CONFIG", str(tmp_path / "typo-env.toml"))
     assert cli.main(["providers"]) == 0  # the app may create it later: warn, do not stop
     assert "YOMIFLOW_CONFIG" in capsys.readouterr().err

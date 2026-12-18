@@ -46,7 +46,7 @@ from yomiflow.llm.errors import (
 )
 from yomiflow.llm.keys import redact
 from yomiflow.llm.pricing import Budget, has_offpeak, seconds_until_offpeak
-from yomiflow.llm.runtime import LLMRunner
+from yomiflow.llm.runtime import LLMRunner, OnRetry
 from yomiflow.llm.types import LLMRequest, Message, Thinking
 from yomiflow.qa import checks as qa_checks
 from yomiflow.store import repo
@@ -274,6 +274,8 @@ class Translator:
         self.fallback = fallback
         # (reason, model now active, route models) after a switch is applied; set by services.
         self.on_switch: Callable[[SwitchReason, str, list[str]], None] | None = None
+        # The job's retry notice, for runners built later by a route switch; set by services.
+        self.retry_notice: OnRetry | None = None
         self.thinking: Thinking = thinking
         self.concurrency = max(1, concurrency)
         self.session_cap = session_cap

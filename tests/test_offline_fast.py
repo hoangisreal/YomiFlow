@@ -4,6 +4,7 @@ answer keeps every retry it had."""
 
 from __future__ import annotations
 
+import contextlib
 import http.server
 import json
 import socket
@@ -20,6 +21,7 @@ from yf_helpers import fixture_volume
 
 from yomiflow.llm.errors import (
     ConnectionLostError,
+    RequestRejectedError,
     TransientError,
     llm_error_code,
 )
@@ -108,7 +110,9 @@ def test_a_slow_or_busy_server_keeps_every_retry() -> None:
     with pytest.raises(TransientError):
         _runner(slow, waits, seen).complete(_ask(), purpose="test")
     assert len(calls) == RetryPolicy().attempts == 6
-    assert all(r is not None and not r.lost for r in seen) and len(seen) == 5
+    retries = seen[:-1]
+    assert all(r is not None and not r.lost for r in retries) and len(retries) == 5
+    assert seen[-1] is None  # gave up: the retry line is taken back
 
 
 def test_a_retry_that_gets_through_clears_the_notice() -> None:
@@ -394,3 +398,112 @@ def test_a_server_that_drops_the_connection_is_busy_not_gone() -> None:
     assert not isinstance(err.value, ConnectionLostError)
     assert [(r.attempts, r.lost) for r in seen if r] == [(4, False)] * 3
     assert runner.reached and not runner.offline
+
+
+def test_a_call_that_gives_up_takes_its_retry_line_back() -> None:
+    def offline(_r: LLMRequest) -> str:
+        raise ConnectionLostError("không kết nối được tới mock")
+
+    waits, seen = _Waits(), list[Retrying | None]()
+    with pytest.raises(ConnectionLostError):
+        _runner(offline, waits, seen).complete(_ask(), purpose="test")
+    # The screen must not keep saying "trying again 3/3" after the call has stopped trying.
+    assert seen[-1] is None
+
+
+def test_the_unreached_limit_never_exceeds_the_policy() -> None:
+    calls: list[int] = []
+
+    def offline(_r: LLMRequest) -> str:
+        calls.append(1)
+        raise ConnectionLostError("không kết nối được tới mock")
+
+    runner = LLMRunner(MockProvider(responder=offline), retry=RetryPolicy(attempts=1))
+    with pytest.raises(ConnectionLostError):
+        runner.complete(_ask(), purpose="test")
+    assert calls == [1]  # attempts=1 turns retries off, offline or not
+
+
+def test_an_error_status_counts_as_reaching_the_server() -> None:
+    answers: list[Exception] = [
+        RequestRejectedError("mock từ chối yêu cầu (HTTP 400)"),
+        ConnectionLostError("không kết nối được tới mock"),
+    ]
+
+    def flaky(_r: LLMRequest) -> str:
+        raise answers.pop(0) if answers else ConnectionLostError("không kết nối được tới mock")
+
+    waits, seen = _Waits(), list[Retrying | None]()
+    runner = _runner(flaky, waits, seen)
+    with pytest.raises(RequestRejectedError):
+        runner.complete(_ask(), purpose="test")
+    assert runner.reached
+    # The server answered a moment ago: a lost connection now is a blip, not "offline".
+    with pytest.raises(ConnectionLostError):
+        runner.complete(_ask(), purpose="test")
+    assert not runner.offline
+    assert next(r.attempts for r in seen if r) == RetryPolicy().attempts
+
+
+def test_gemini_caps_the_connect_phase_and_keeps_the_long_read_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from google import genai
+    from google.genai import types
+
+    from yomiflow.llm import gemini
+
+    monkeypatch.setattr(gemini, "CONNECT_TIMEOUT_S", 1.0)
+    # A loopback listener whose backlog is full drops new SYNs: a connect that never answers,
+    # like a network that swallows packets, without leaving the machine.
+    with socket.socket() as srv:
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(0)
+        port = srv.getsockname()[1]
+        fill = []
+        for _ in range(4):
+            c = socket.socket()
+            c.setblocking(False)
+            with contextlib.suppress(BlockingIOError):
+                c.connect(("127.0.0.1", port))
+            fill.append(c)
+        time.sleep(0.2)
+        client = genai.Client(
+            api_key="t" * 30,
+            http_options=types.HttpOptions(
+                base_url=f"http://127.0.0.1:{port}",
+                timeout=gemini.TIMEOUT_MS,
+                client_args={
+                    "event_hooks": {"request": [gemini._short_connect]},
+                    "trust_env": False,
+                },
+            ),
+        )
+        started = time.monotonic()
+        try:
+            with pytest.raises(ConnectionLostError):
+                gemini.GeminiProvider(client=client).complete(_ask())
+        finally:
+            for c in fill:
+                c.close()
+    assert time.monotonic() - started < 15.0  # the SDK's own timeout is 300 s
+
+
+def test_gemini_connect_hook_only_shortens_the_connect_phase() -> None:
+    from yomiflow.llm import gemini
+
+    class _Req:
+        def __init__(self, timeout: Any) -> None:
+            self.extensions = {"timeout": timeout}
+
+    long = _Req({"connect": 300.0, "read": 300.0, "write": 300.0, "pool": 300.0})
+    gemini._short_connect(long)
+    assert long.extensions["timeout"] == {
+        "connect": gemini.CONNECT_TIMEOUT_S,
+        "read": 300.0,
+        "write": 300.0,
+        "pool": 300.0,
+    }
+    short = _Req({"connect": 2.0, "read": 300.0, "write": 300.0, "pool": 300.0})
+    gemini._short_connect(short)
+    assert short.extensions["timeout"]["connect"] == 2.0

@@ -40,6 +40,7 @@ from yomiflow.llm import keys
 from yomiflow.llm.cli import QuotaExhaustedError, flatten
 from yomiflow.llm.errors import (
     AccountError,
+    ConnectionLostError,
     FatalProviderError,
     LLMError,
     ProviderError,
@@ -146,13 +147,26 @@ def _get_json(url: str) -> dict[str, Any]:
             "chatgpt_refused",
             status=err.code,
         ) from None
-    except OSError as err:  # URLError, timeouts, resets: the runner retries a TransientError
+    except urllib.error.URLError as err:  # never got an answer: the network is not there
+        raise _unreachable(err.reason) from None
+    except OSError as err:  # timeouts, resets after the server answered: retried in full
         raise coded(
             TransientError(f"không kết nối được ChatGPT: {err}"),
             "chatgpt_unreachable",
             reason=str(err),
         ) from None
     return data
+
+
+def _unreachable(reason: object) -> ConnectionLostError:
+    """urllib raises URLError only while it opens the connection and sends the request (DNS,
+    refused, connect timeout, TLS), so no answer came: a lost network, which the runner gives
+    up on quickly, not a busy server."""
+    return coded(
+        ConnectionLostError(f"không kết nối được ChatGPT: {reason}"),
+        "chatgpt_unreachable",
+        reason=str(reason),
+    )
 
 
 def _post_form(url: str, form: dict[str, str]) -> tuple[int, dict[str, Any]]:
@@ -167,6 +181,8 @@ def _post_form(url: str, form: dict[str, str]) -> tuple[int, dict[str, Any]]:
             return resp.status, json.loads(resp.read() or b"{}")
     except urllib.error.HTTPError as err:
         return err.code, _error_body(err)
+    except urllib.error.URLError as err:
+        raise _unreachable(err.reason) from None
     except OSError as err:
         raise coded(
             TransientError(f"không kết nối được ChatGPT: {err}"),
@@ -544,11 +560,7 @@ class SiwcSession:
         except urllib.error.HTTPError as err:
             raise classify_error(err.code, _error_body(err)) from None
         except urllib.error.URLError as err:
-            raise coded(
-                TransientError(f"không kết nối được ChatGPT: {err.reason}"),
-                "chatgpt_unreachable",
-                reason=str(err.reason),
-            ) from None
+            raise _unreachable(err.reason) from None
         except json.JSONDecodeError:
             raise ProviderError("ChatGPT: danh sách model không đọc được") from None
         entries = data.get("data", []) if isinstance(data, dict) else []
@@ -570,11 +582,7 @@ class SiwcSession:
         except urllib.error.HTTPError as err:
             raise classify_error(err.code, _error_body(err)) from None
         except urllib.error.URLError as err:
-            raise coded(
-                TransientError(f"không kết nối được ChatGPT: {err.reason}"),
-                "chatgpt_unreachable",
-                reason=str(err.reason),
-            ) from None
+            raise _unreachable(err.reason) from None
         parts: list[str] = []
         usage = Usage()
         try:

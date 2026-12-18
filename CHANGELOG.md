@@ -12,7 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   check and links to the volume; a partly translated volume says how many lines were checked.
 - Offline, a run says "can't connect to the model" within seconds instead of sitting ~40 s on "starting": the
   progress line shows the retry at once, a connection that never opens gives up after 3 short tries (10 s connect
-  timeout), and the job ends with its own "check your network" message. A slow or busy server that does answer,
+  timeout, Gemini and ChatGPT sign-in included), and the job ends with its own "check your network" message. A slow or busy server that does answer,
   or a network blip after the run got going, keeps the full retries.
 
 ## [0.1.0] — 2026-12-17

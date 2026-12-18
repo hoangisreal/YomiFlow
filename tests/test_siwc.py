@@ -12,7 +12,7 @@ import pytest
 from fake_siwc import FakeSiwc
 
 from yomiflow.llm.cli import QuotaExhaustedError
-from yomiflow.llm.errors import FatalProviderError, TransientError
+from yomiflow.llm.errors import ConnectionLostError, FatalProviderError, TransientError
 from yomiflow.llm.siwc import (
     FIRST_REGISTRATION_CLIENT,
     Endpoints,
@@ -187,7 +187,8 @@ def test_refresh_without_new_refresh_or_id_token_keeps_the_old_ones(
 
 
 def test_network_failures_are_typed_so_the_runner_can_retry(tmp_path: Path) -> None:
-    # Nothing listens on port 1: a dropped connection must be a TransientError, not URLError.
+    # Nothing listens on port 1: typed, not URLError, and a lost network (no answer came) so
+    # the runner gives up in seconds instead of saying the model is busy.
     dead = Endpoints(issuer="http://127.0.0.1:1", api_base="http://127.0.0.1:1/v1")
     tokens = TokenSet(
         client_id="c",
@@ -197,8 +198,13 @@ def test_network_failures_are_typed_so_the_runner_can_retry(tmp_path: Path) -> N
         expires_at=0,
         subject="s",
     )
-    with pytest.raises(TransientError):
+    with pytest.raises(ConnectionLostError):
         SiwcSession(dead, tokens, lambda t: None).refresh()
+    fresh = TokenSet(**{**tokens.__dict__, "expires_at": 2**40})  # no refresh before the call
+    session = SiwcSession(dead, fresh, lambda t: None)
+    with pytest.raises(ConnectionLostError):
+        session.models()
+    assert issubclass(ConnectionLostError, TransientError)  # still retried by older callers
 
 
 def test_a_busy_callback_port_is_a_sign_in_error(fake: FakeSiwc, tmp_path: Path) -> None:

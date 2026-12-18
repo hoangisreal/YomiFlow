@@ -36,6 +36,20 @@ _THINKING_LEVEL = {
 _REFUSALS = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION", "SPII"}
 # A long scene can take minutes; without a timeout a dead connection hangs the job forever.
 TIMEOUT_MS = 300_000
+# Opening a connection takes a second at most when the network is there. The SDK sends one
+# timeout for the whole request, which httpx also uses for the connect phase, so a network that
+# drops packets silently would cost 5 minutes per try before the run could say it is offline.
+CONNECT_TIMEOUT_S = 10.0
+
+
+def _short_connect(request: Any) -> None:
+    """httpx request hook: cap the connect phase, keep the SDK's read/write/pool timeouts."""
+    timeout = request.extensions.get("timeout")
+    if not isinstance(timeout, dict):
+        return
+    connect = timeout.get("connect")
+    if connect is None or connect > CONNECT_TIMEOUT_S:
+        request.extensions["timeout"] = {**timeout, "connect": CONNECT_TIMEOUT_S}
 
 
 def _transport_errors(kind: str = "TransportError") -> tuple[type[Exception], ...]:
@@ -76,7 +90,13 @@ class GeminiProvider:
         self.name = self.profile.name
         if client is None:
             key = resolve_key(self.profile.api_key_env, self.profile.api_key_cmd, who=self.name)
-            client = genai.Client(api_key=key, http_options=types.HttpOptions(timeout=TIMEOUT_MS))
+            client = genai.Client(
+                api_key=key,
+                http_options=types.HttpOptions(
+                    timeout=TIMEOUT_MS,
+                    client_args={"event_hooks": {"request": [_short_connect]}},
+                ),
+            )
         self._client = client
 
     @property

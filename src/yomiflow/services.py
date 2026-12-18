@@ -1565,14 +1565,17 @@ def run_queue(
                 approve_bible(run, vol.id, confirm_edges=False)
             stats = translate(run, vol.id, progress=progress, cancel=cancel)
         except (LLMError, StoreError, PrescanCancelled, Cancelled) as exc:
-            result.failed, result.error = vol.id, str(exc)  # cause keeps the kind
+            error = str(exc)
+            if isinstance(exc, NotFoundError):
+                error = f"không tìm thấy {error}"  # the error names only what was missing
+            result.failed, result.error = vol.id, error  # cause keeps the kind
             result.cause = exc
             return result
         if stats.segments_failed == 0:
             result.translated.append(vol.id)
         else:
             result.failed = vol.id
-            result.error = f"{stats.segments_failed} segments failed; run the queue again to retry"
+            result.error = f"{stats.segments_failed} đoạn bị lỗi; chạy lại queue để thử lại"
             return result
     return result
 
@@ -1683,6 +1686,7 @@ def translator(
         cancel=cancel,
     )
     eng.on_switch = functools.partial(_record_switch, settings.db_path, volume_id)
+    eng.retry_notice = notice
     return eng
 
 
@@ -1858,7 +1862,8 @@ def switch_route(settings: Settings, volume_id: int, specs: list[str]) -> RouteV
         if choice.model.endswith(":free"):
             raise _free_refused(ValueError, choice, "bước dịch")
         try:
-            runner = make_runner(choice, settings, volume_id, budget)
+            # The job's retry notice, so retries on the new route show in its progress too.
+            runner = make_runner(choice, settings, volume_id, budget, eng.retry_notice)
         except (MissingAPIKeyError, LocalServerDownError) as err:
             # Keeps the cause's code ("api_key_missing", "ai_not_running") for the app.
             found = code_of(err)

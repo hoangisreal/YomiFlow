@@ -15,7 +15,10 @@ from yomiflow.llm.base import Provider
 from yomiflow.llm.errors import (
     ConnectionLostError,
     LLMError,
+    NetworkDownError,
+    ProviderError,
     RateLimitError,
+    RefusalError,
     TransientError,
     TruncatedError,
 )
@@ -174,12 +177,19 @@ class LLMRunner:
                     self.reached = True  # throttled, busy or slow: the server is there
                 unreached = lost and not self.reached
                 if unreached:
-                    limit = 1 if self.offline else self.retry.unreached_attempts
+                    # Never more than the policy allows: attempts=1 turns retries off.
+                    limit = (
+                        1
+                        if self.offline
+                        else min(self.retry.unreached_attempts, self.retry.attempts)
+                    )
                 else:
                     limit = self.retry.attempts
                 if attempt + 1 >= limit:
                     if unreached:
                         self.offline = True
+                    if retried:
+                        self._notify(None)  # no "trying again" line left over a call that gave up
                     break  # out of attempts: report now instead of waiting for nothing
                 wait = (
                     self.retry.unreached_wait(attempt)
@@ -204,6 +214,8 @@ class LLMRunner:
                 continue
             except TruncatedError as exc:
                 self.reached = True
+                if retried:
+                    self._notify(None)
                 usage = exc.usage
                 partial = (
                     LLMResult(
@@ -220,6 +232,12 @@ class LLMRunner:
                 self._record(purpose, request.model, partial, cost, type(exc).__name__)
                 raise
             except LLMError as exc:
+                if isinstance(exc, (RefusalError, ProviderError)) and not isinstance(
+                    exc, NetworkDownError
+                ):
+                    self.reached = True  # the server answered, if only with an error status
+                if retried:
+                    self._notify(None)
                 self._record(purpose, request.model, None, 0.0, type(exc).__name__)
                 raise
             self.reached = True

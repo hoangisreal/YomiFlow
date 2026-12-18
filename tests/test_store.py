@@ -66,7 +66,7 @@ def test_a_database_from_a_newer_yomiflow_is_refused(tmp_path: Path) -> None:
     raw.execute("PRAGMA user_version = 99")
     raw.commit()
     raw.close()
-    with pytest.raises(MigrationError, match="newer YomiFlow"):
+    with pytest.raises(MigrationError, match="YomiFlow mới hơn"):
         connect(tmp_path / "state.db")
     # The refused connection is closed, so the file can be replaced at once (Windows).
     (tmp_path / "state.db").rename(tmp_path / "moved.db")

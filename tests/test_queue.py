@@ -83,7 +83,7 @@ def test_archived_volumes_and_unknown_series_are_handled(tmp_path: Path) -> None
     assert result.translated == [v1]
     from yomiflow.store.errors import StoreError
 
-    with pytest.raises(StoreError, match="no series"):
+    with pytest.raises(StoreError, match="không có bộ truyện"):
         services.run_queue(settings, "Nope")
 
 

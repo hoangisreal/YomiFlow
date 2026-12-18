@@ -935,6 +935,8 @@ const vi = {
     epub_malformed:
       '{{name}} bị lỗi XHTML: khôi phục sẽ mất {{lost}} trên {{total}} ký tự. Hãy sửa tệp (ví dụ bằng Sigil) rồi thử lại',
     model_list_invalid: '{{conn}} không trả về danh sách model; hãy kiểm tra base_url',
+    db_too_new:
+      'Thư viện này do một bản YomiFlow mới hơn ghi (schema v{{schema}}, bản này biết tới v{{known}}). Hãy cập nhật YomiFlow',
   },
 }
 
@@ -1909,6 +1911,8 @@ const en: Dict = {
     epub_malformed:
       '{{name}} has broken XHTML: recovering would lose {{lost}} of {{total}} characters. Fix the file (e.g. in Sigil) and retry',
     model_list_invalid: '{{conn}} did not return a model list; check the base_url',
+    db_too_new:
+      'This library was written by a newer YomiFlow (schema v{{schema}}; this version knows v{{known}}). Update YomiFlow',
   },
 }
 

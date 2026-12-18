@@ -370,3 +370,49 @@ def test_model_refusals_and_cut_offs_are_vietnamese() -> None:
         DeepSeekProvider(client=_FakeOpenAI(_completion("content_filter"))).complete(REQ)
     with pytest.raises(TruncatedError, match="chạm giới hạn max_tokens"):
         DeepSeekProvider(client=_FakeOpenAI(_completion("length"))).complete(REQ)
+
+
+# --------------------------------------------------------------------------- the rest
+def test_a_lock_that_times_out_says_so_in_vietnamese(tmp_path: Path) -> None:
+    from yomiflow import filelock
+
+    path = tmp_path / "x.lock"
+    with filelock.held(path, timeout=1), pytest.raises(TimeoutError) as err:  # noqa: SIM117
+        with filelock.held(path, timeout=0.1):
+            pass
+    assert "bị một tiến trình khác khóa" in str(err.value)
+
+
+def test_queue_on_an_unknown_series_is_vietnamese_and_coded(tmp_path: Path) -> None:
+    from yomiflow import services
+    from yomiflow.config import Settings
+    from yomiflow.store.errors import StoreError
+
+    settings = Settings(data_dir=tmp_path).all_on("echo")
+    settings.ensure_dirs()
+    with pytest.raises(StoreError) as err:
+        services.run_queue(settings, "Không có")
+    assert str(err.value) == "không có bộ truyện tên 'Không có'"
+    assert code_of(err.value) == ("series_unknown", {"name": "Không có"})
+
+
+def test_a_newer_database_is_refused_in_vietnamese_with_a_code(tmp_path: Path) -> None:
+    from yomiflow.store.db import connect, migrate
+    from yomiflow.store.errors import MigrationError
+
+    conn = connect(tmp_path / "s.db")
+    conn.execute("PRAGMA user_version = 9999")
+    with pytest.raises(MigrationError) as err:
+        migrate(conn)
+    assert "YomiFlow mới hơn" in str(err.value)
+    assert _code(err.value) == "db_too_new"
+
+
+def test_keep_plain_english_detail_is_vietnamese(tmp_path: Path) -> None:
+    from yomiflow import services
+    from yomiflow.config import Settings
+
+    settings = Settings(data_dir=tmp_path).all_on("echo")
+    with pytest.raises(ValueError) as err:
+        services.keep_phrase(settings, 1, "the")
+    assert "tiếng Anh thường" in str(err.value) and _code(err.value) == "keep_plain_english"

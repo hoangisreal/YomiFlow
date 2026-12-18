@@ -1121,7 +1121,7 @@ def test_primary_rejecting_everything_stops_instead_of_billing_the_fallback(tmp_
     t = Translator(
         db, runner=_runner(primary), model="m", fallback=(_runner(backup), "g"), concurrency=1
     )
-    with pytest.raises(FatalProviderError, match="every request"):
+    with pytest.raises(FatalProviderError, match="từ chối mọi yêu cầu"):
         t.translate_volume(vol)
 
 

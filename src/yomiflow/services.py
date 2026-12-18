@@ -218,7 +218,7 @@ def init_secret_store(ask_password: Callable[[], str] | None = None) -> None:
         # `serve`: the vault waits for an explicit unlock (from the UI); setup would not help.
         logger.info("vault chosen but locked; keys come from env/.env until it is unlocked")
     except SecretStoreError as err:
-        logger.warning("secret store not opened: %s (run `yomiflow secrets setup`)", err)
+        logger.warning("chưa mở được kho bí mật: %s (chạy `yomiflow secrets setup`)", err)
     set_secret_store(store)
 
 
@@ -1544,7 +1544,11 @@ def run_queue(
         # Typed by a person: case and composed/decomposed letters must not matter (exact wins).
         series = repo.find_series(conn, series_name)
         if series is None:
-            raise StoreError(f"no series named {series_name!r}")
+            raise coded(
+                StoreError(f"không có bộ truyện tên {series_name!r}"),
+                "series_unknown",
+                name=series_name,
+            )
         volumes = sorted(repo.list_volumes(conn, series_id=series.id), key=lambda v: v.ordinal)
     result = QueueResult()
     for vol in volumes:
@@ -1652,7 +1656,7 @@ def translator(
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # The refusal fallback is optional; a missing key must not block the main model.
             _say_skipped(
-                'refusal fallback %s disabled: %s (fallback = "none" in config.toml turns it off)',
+                'bỏ qua model dự phòng %s: %s (đặt fallback = "none" trong config.toml để tắt hẳn)',
                 fb,
                 exc,
                 chosen=fb != Settings.model_fields["fallback"].default,
@@ -1665,7 +1669,7 @@ def translator(
             runner = make_runner(choice, settings, volume_id, budget, notice)
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # Like the refusal fallback: a chain model without a key is left out, not fatal.
-            _say_skipped("route model %s left out: %s", choice, exc, chosen=True)
+            _say_skipped("bỏ qua model %s trong tuyến: %s", choice, exc, chosen=True)
             continue
         family = model_family(choice.provider, choice.model, settings.providers)
         chain.append(RouteEntry(runner, choice.model, family))
@@ -2938,7 +2942,7 @@ def keep_phrase(settings: Settings, volume_id: int, phrase: str) -> KeptPhrase:
     if not phrase or phrase.casefold() in EN_STOPWORDS:
         # "the" kept as is would hide every English leftover and go into every prompt.
         raise coded(
-            ValueError(f"“{phrase}” is plain English, not a name or title to keep"),
+            ValueError(f"“{phrase}” là tiếng Anh thường, không phải tên hay danh xưng cần giữ"),
             "keep_plain_english",
             phrase=phrase,
         )

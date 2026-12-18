@@ -427,8 +427,7 @@ def reimport_volume(
     if src is None and encoding:
         # The library keeps an EPUB, already decoded: only the TXT itself can be read again.
         raise ValueError(
-            "--encoding only applies to a TXT file given again: reimport <id> <file.txt> "
-            "--encoding <name>"
+            "--encoding chỉ dùng được khi đưa lại tệp TXT: reimport <id> <tệp.txt> --encoding <tên>"
         )
     if src is None:
         # The stored source is always the EPUB the library keeps; the volume keeps the digest

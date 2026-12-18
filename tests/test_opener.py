@@ -83,7 +83,7 @@ class _Exit:
 def test_a_failing_opener_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("yomiflow.opener.sys.platform", "linux")
     monkeypatch.setattr("yomiflow.opener.subprocess.Popen", _Exit(3))
-    with pytest.raises(OSError, match="exited with 3"):
+    with pytest.raises(OSError, match="thoát với mã 3"):
         opener.open_link("https://example.com")
     monkeypatch.setattr("yomiflow.opener.subprocess.Popen", _Exit(0))
     opener.open_link("https://example.com")

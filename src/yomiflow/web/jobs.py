@@ -99,7 +99,7 @@ def job_fn(
         or (kind == "scene" and scene_id is None)
         or (kind == "segments" and (lines is None or lines.empty()))
     ):
-        raise UnknownJobError(f"unknown job {kind}")
+        raise UnknownJobError(f"loại việc không hợp lệ: {kind}")
 
     def run(progress: Progress, cancel: threading.Event) -> Outcome:
         if kind == "prescan":

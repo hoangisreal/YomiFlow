@@ -189,12 +189,40 @@ def _at_least_one(text: str) -> int:
     return value
 
 
+# argparse's own error texts (Python 3.14), in Vietnamese; anything not listed stays as is.
+_ARGPARSE_VI: tuple[tuple[re.Pattern[str], str], ...] = tuple(
+    (re.compile(pattern), repl)
+    for pattern, repl in (
+        (r"^unrecognized arguments: ", "tham số không nhận ra: "),
+        (r"^the following arguments are required: ", "thiếu tham số bắt buộc: "),
+        (r"^one of the arguments (.*) is required$", r"cần một trong các tham số \1"),
+        (r"^argument (\S+): ", r"tham số \1: "),
+        (
+            r"invalid choice: (.*) \(choose from (.*)\)$",
+            r"lựa chọn không hợp lệ: \1 (chọn một trong: \2)",
+        ),
+        (r"expected one argument$", "cần một giá trị"),
+        (r"expected at most one argument$", "cần nhiều nhất một giá trị"),
+        (r"expected at least one argument$", "cần ít nhất một giá trị"),
+        (r"not allowed with argument (\S+)$", r"không dùng chung được với \1"),
+        (r"ignored explicit argument (.*)$", r"không nhận giá trị \1"),
+        (r"^ambiguous option: (\S+) could match (.*)$", r"tùy chọn mơ hồ: \1 có thể là \2"),
+    )
+)
+
+
+def _argparse_vi(message: str) -> str:
+    for pattern, repl in _ARGPARSE_VI:
+        message = pattern.sub(repl, message)
+    return message
+
+
 class _Parser(argparse.ArgumentParser):
-    """argparse with the CLI's Vietnamese error prefix (subcommand parsers inherit it)."""
+    """argparse with the CLI's Vietnamese error prefix and texts (subcommands inherit it)."""
 
     def error(self, message: str) -> NoReturn:
         self.print_usage(sys.stderr)
-        self.exit(ExitCode.USAGE, f"{self.prog}: lỗi: {message}\n")
+        self.exit(ExitCode.USAGE, f"{self.prog}: lỗi: {_argparse_vi(message)}\n")
 
 
 def build_parser() -> argparse.ArgumentParser:

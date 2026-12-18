@@ -461,3 +461,28 @@ def test_a_missing_volume_is_said_in_vietnamese(
     out = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert out["error"]["type"] == "NotFoundError"  # the --json contract is unchanged
     assert out["error"]["message"] == "không tìm thấy tập 99"
+
+
+# --------------------------------------------------------------------------- argparse's own errors
+@pytest.mark.parametrize(
+    ("argv", "said"),
+    [
+        (["list", "--nope"], "tham số không nhận ra: --nope"),
+        (["run"], "thiếu tham số bắt buộc: epub, --series"),
+        (["secrets", "get"], "lựa chọn không hợp lệ: 'get' (chọn một trong:"),
+        (["export"], "thiếu tham số bắt buộc:"),
+        (["--data-dir"], "tham số --data-dir: cần một giá trị"),
+    ],
+)
+def test_argparse_errors_are_vietnamese(
+    argv: list[str], said: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from yomiflow import cli
+
+    with pytest.raises(SystemExit) as stop:
+        cli.main(argv)
+    assert stop.value.code == 2  # usage exit code unchanged
+    err = capsys.readouterr().err
+    assert ": lỗi: " in err and said in err, err
+    for english in ("unrecognized", "required", "invalid choice", "expected one"):
+        assert english not in err.split("lỗi:", 1)[1], err

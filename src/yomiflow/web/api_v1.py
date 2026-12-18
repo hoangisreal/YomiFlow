@@ -61,6 +61,7 @@ from yomiflow.web.jobs import (
     LineSelection,
     UnknownJobError,
     start_checked,
+    start_series_queue,
 )
 
 SSE_POLL_S = 0.5
@@ -174,6 +175,12 @@ class ReplaceBody(BaseModel):
     query: services.ReplaceQuery
     segment_ids: list[int]  # lines picked from the preview
     lock: bool = False  # write them as locked hand edits (default: they stay as they were)
+
+
+class QueueBody(BaseModel):
+    # What the whole series may have cost, every run included (None: only the volume cap).
+    # There is no auto-approve here: the stop for notebook review is the point (ADR-0021).
+    budget_usd: Annotated[float | None, Field(gt=0, le=100_000)] = None
 
 
 class JobStarted(BaseModel):
@@ -407,6 +414,21 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
                 lines=LineSelection(tuple(body.segment_ids), body.issue, body.note),
                 review_characters=body.review_characters,
             )
+        )
+        return JobStarted(job_id=job_id, already_running=not created)
+
+    @r.get("/series/{series_id}/queue/plan")
+    def series_queue_plan(series_id: int) -> pipeline.QueuePlan:
+        """What "translate whole series" has left: volumes, cost range, readiness."""
+        return _store_call(lambda: pipeline.queue_plan(settings, series_id))
+
+    @r.post("/series/{series_id}/queue")
+    def series_queue(series_id: int, body: QueueBody) -> JobStarted:
+        """Translate the series volume by volume (job kind ``series-queue``), stopping at the
+        first notebook not yet approved. 409 when a volume of the series runs a job or a model
+        is not connected; while it runs, volume jobs of the series get 409 too."""
+        job_id, created = _store_call(
+            lambda: start_series_queue(manager, settings, series_id, body.budget_usd)
         )
         return JobStarted(job_id=job_id, already_running=not created)
 

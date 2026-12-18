@@ -3,7 +3,7 @@
 // kho bí mật thì "mở/đóng kho").
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import type { JobKind } from './lib/volume'
+import type { JobRowKind } from './lib/volume'
 
 const vi = {
   app: { name: 'YomiFlow' },
@@ -80,6 +80,17 @@ const vi = {
     manyHint: 'Mỗi sách được nhập riêng; bộ truyện và số tập lấy từ chính sách. Nếu sai: gỡ tập đó rồi nhập lại riêng, điền bộ và số tập.',
     progress: 'Đã nhập {{done}}/{{total}}',
     advanced: 'Nâng cao',
+    queue: 'Dịch cả bộ',
+    queueAsk:
+      'Dịch cả bộ “{{series}}”: {{count}} tập chưa xong, ước tính {{range}} cho đọc trước và dịch (~{{time}}). Các tập chạy lần lượt; hàng đợi dừng ở tập đầu tiên có sổ tay chưa duyệt để bạn xem nhân vật và xưng hô. Mỗi tập vẫn tự dừng nếu vượt trần chi phí của tập. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
+    queueAskUnpriced:
+      'Dịch cả bộ “{{series}}” ({{count}} tập chưa xong): không tính được giá cho {{models}}, nên app không tự dừng được khi tiền vượt trần chi phí. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
+    queueCap: 'Ngân sách cả bộ (tùy chọn)',
+    queueCapHint: 'Tính cả {{spent}} bộ này đã tiêu. Để trống: chỉ dùng trần của từng tập.',
+    queueNothing: 'Mọi tập của bộ này đã dịch xong.',
+    queueRunning: 'Đang dịch cả bộ: tập {{ordinal}} · {{pct}}%',
+    openNotebook: 'Mở sổ tay tập {{ordinal}}',
+    openVolume: 'Mở tập {{ordinal}}',
   },
   cover: { volume: 'Tập {{n}}', fromEpub: 'Ảnh bìa lấy từ EPUB gốc' },
   status: {
@@ -101,7 +112,8 @@ const vi = {
       scene: 'dịch thử',
       sample: 'dịch thử chương đầu',
       'bible-retranslate': 'dịch lại theo sổ tay',
-    } satisfies Record<JobKind, string>,
+      'series-queue': 'dịch cả bộ',
+    } satisfies Record<JobRowKind, string>,
   },
   volume: {
     progress: '{{done}}/{{total}} đoạn đã dịch',
@@ -126,7 +138,8 @@ const vi = {
       sample: 'Dịch thử chương đầu',
       scene: 'Dịch thử một cảnh',
       'bible-retranslate': 'Dịch lại các cảnh liên quan',
-    } satisfies Record<JobKind, string>,
+      'series-queue': 'Dịch cả bộ',
+    } satisfies Record<JobRowKind, string>,
     estimate: {
       title: 'Ước tính phần còn lại',
       phase1: 'Đọc trước: {{usd}}, ~{{time}}',
@@ -185,6 +198,7 @@ const vi = {
       done: 'Xong: {{kind}}',
       failed: 'Lỗi: {{kind}}',
       cancelled: 'Đã dừng: {{kind}}',
+      review: 'Chờ bạn duyệt sổ tay: {{kind}}',
     },
     progress: {
       scene: 'Cảnh {{done}}/{{total}}',
@@ -221,6 +235,12 @@ const vi = {
       network_down: 'Mất mạng: đã tạm dừng, phần đã dịch được giữ. Có mạng lại thì bấm dịch tiếp',
       error: 'Lỗi: {{detail}}',
       interrupted: 'Ứng dụng đã đóng khi việc này đang chạy; bấm chạy lại để tiếp tục',
+      queue_done: 'Xong cả bộ: lần này dịch thêm {{translated}} tập',
+      queue_review:
+        'Chờ bạn duyệt sổ tay của tập {{ordinal}} “{{title}}”: xem nhân vật và xưng hô, bấm Duyệt sổ tay, rồi bấm Dịch cả bộ để đi tiếp',
+      queue_failed: 'Dừng ở tập {{ordinal}} “{{title}}”: {{detail}}',
+      queue_failed_lines: 'Dừng ở tập {{ordinal}} “{{title}}”: {{failed}} đoạn lỗi; bấm Dịch cả bộ để thử lại',
+      queue_budget: 'Dừng ở tập {{ordinal}} “{{title}}” vì chạm trần chi phí: {{detail}}',
     },
   },
   flow: {
@@ -741,6 +761,9 @@ const vi = {
     volume_taken: 'Bộ “{{series}}” đã có tập {{volume}}; chọn số tập khác',
     volume_out_of_range: 'Số tập phải từ 1 đến {{max}}, không phải {{volume}}',
     job_running: 'Đang có việc chạy cho tập này',
+    series_empty: 'Bộ truyện này không còn tập nào',
+    queue_volume_busy: 'Tập {{ordinal}} “{{title}}” đang có việc chạy; đợi xong hoặc dừng nó rồi bấm Dịch cả bộ',
+    series_queue_running: 'Cả bộ đang được dịch theo hàng đợi; dừng hàng đợi ở khay việc trước',
     file_too_large: 'Tệp quá lớn (giới hạn {{mb}} MB)',
     wrong_master_password: 'Sai mật khẩu chủ',
     secret_backend_choice:
@@ -1027,6 +1050,21 @@ const en: Dict = {
     manyHint: 'Each book is imported on its own; series and volume come from the book. If they are wrong, remove that volume and import it again on its own with the series and number filled in.',
     progress: 'Imported {{done}}/{{total}}',
     advanced: 'Advanced',
+    queue: 'Translate whole series',
+    queueAsk:
+      'Translate the whole series “{{series}}”: {{count}} volumes left, about {{range}} to read ahead and translate (~{{time}}). Volumes run in order; the queue stops at the first volume whose notebook is not approved yet, so you can check its characters and address. Each volume still stops at its own cost cap. Charged to your AI provider account. Start?',
+    queueAsk_one:
+      'Translate the whole series “{{series}}”: 1 volume left, about {{range}} to read ahead and translate (~{{time}}). The queue stops if its notebook is not approved yet, so you can check its characters and address. The volume still stops at its own cost cap. Charged to your AI provider account. Start?',
+    queueAskUnpriced:
+      'Translate the whole series “{{series}}” ({{count}} volumes left): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Charged to your AI provider account. Start?',
+    queueAskUnpriced_one:
+      'Translate the whole series “{{series}}” (1 volume left): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Charged to your AI provider account. Start?',
+    queueCap: 'Series budget (optional)',
+    queueCapHint: 'Counts the {{spent}} this series has already cost. Empty: only each volume’s own cap.',
+    queueNothing: 'Every volume of this series is translated.',
+    queueRunning: 'Translating the series: volume {{ordinal}} · {{pct}}%',
+    openNotebook: 'Open the notebook of volume {{ordinal}}',
+    openVolume: 'Open volume {{ordinal}}',
   },
   cover: { volume: 'Vol. {{n}}', fromEpub: 'Cover from the original EPUB' },
   status: {
@@ -1049,7 +1087,8 @@ const en: Dict = {
       scene: 'Trying a scene',
       sample: 'Trying the first chapter',
       'bible-retranslate': 'Retranslating from the notebook',
-    } satisfies Record<JobKind, string>,
+      'series-queue': 'Translating the series',
+    } satisfies Record<JobRowKind, string>,
   },
   volume: {
     progress: '{{done}}/{{total}} segments translated',
@@ -1075,7 +1114,8 @@ const en: Dict = {
       sample: 'Try the first chapter',
       scene: 'Try one scene',
       'bible-retranslate': 'Retranslate affected scenes',
-    } satisfies Record<JobKind, string>,
+      'series-queue': 'Translate whole series',
+    } satisfies Record<JobRowKind, string>,
     estimate: {
       title: 'Estimate for what is left',
       phase1: 'Read ahead: {{usd}}, ~{{time}}',
@@ -1140,6 +1180,7 @@ const en: Dict = {
       done: 'Done: {{kind}}',
       failed: 'Failed: {{kind}}',
       cancelled: 'Stopped: {{kind}}',
+      review: 'Waiting for your notebook review: {{kind}}',
     },
     progress: {
       scene: 'Scene {{done}} of {{total}}',
@@ -1176,6 +1217,12 @@ const en: Dict = {
       network_down: 'No network: paused, the translated part is kept. Continue once you are back online',
       error: 'Error: {{detail}}',
       interrupted: 'The app closed while this was running; run it again to continue',
+      queue_done: 'Series done; volumes translated this run: {{translated}}',
+      queue_review:
+        'Waiting for you to review the notebook of volume {{ordinal}} “{{title}}”: check the characters and address, press Approve notebook, then Translate whole series to go on',
+      queue_failed: 'Stopped at volume {{ordinal}} “{{title}}”: {{detail}}',
+      queue_failed_lines: 'Stopped at volume {{ordinal}} “{{title}}”: {{failed}} segments failed; press Translate whole series to retry them',
+      queue_budget: 'Stopped at volume {{ordinal}} “{{title}}” at the cost cap: {{detail}}',
     },
   },
   flow: {
@@ -1719,6 +1766,9 @@ const en: Dict = {
     volume_taken: '“{{series}}” already has volume {{volume}}; pick another number',
     volume_out_of_range: 'The volume number must be 1 to {{max}}, not {{volume}}',
     job_running: 'A job is running for this volume',
+    series_empty: 'This series has no volumes left',
+    queue_volume_busy: 'Volume {{ordinal}} “{{title}}” has a job running; wait for it or stop it, then press Translate whole series',
+    series_queue_running: 'The whole series is being translated in a queue; stop the queue in the job tray first',
     file_too_large: 'The file is too large (limit {{mb}} MB)',
     wrong_master_password: 'Wrong master password',
     secret_backend_choice:

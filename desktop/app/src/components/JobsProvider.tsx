@@ -5,7 +5,7 @@ import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { notify } from '../lib/desktop'
 import { ACTIVE, JobsContext, type JobEvent, type JobRow, type JobsState, type RouteEvent } from '../lib/jobs'
-import { jobMessage } from '../lib/outcome'
+import { jobMessage, needsReview } from '../lib/outcome'
 import { sidecar } from '../lib/sidecar'
 import { streamEvents } from '../lib/sse'
 
@@ -15,7 +15,9 @@ const LIVE_REFRESH_MS = 5000
 /** Title and body of the system notification for a job that just ended. */
 function jobNotice(job: JobRow, t: TFunction): [string, string] {
   const kind = t(`volume.actions.${job.kind}`, { defaultValue: job.kind })
-  const title = t(`jobs.notify.${job.status}`, { defaultValue: job.status, kind })
+  // A run that stopped for the notebook did not fail, nor is it done: say what it waits for.
+  const state = job.status === 'done' && needsReview(job) ? 'review' : job.status
+  const title = t(`jobs.notify.${state}`, { defaultValue: job.status, kind })
   return [title, jobMessage(job, t)]
 }
 

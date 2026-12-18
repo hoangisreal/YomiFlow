@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- "Translate whole series" on each series shelf: the app reads ahead and translates the volumes in order (like
+  `yomiflow queue`), with a cost estimate and an optional series budget before it starts, and stops at the first
+  volume whose notebook is not approved yet, with a notification and a link to that notebook. While it runs, the
+  series' volumes take no other job (ADR-0021).
+
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own
   usage errors too), and the app shows keyring, vault, API key, EPUB, model list and connection errors through

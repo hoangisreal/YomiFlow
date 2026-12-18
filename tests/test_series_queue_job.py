@@ -1,0 +1,208 @@
+"""The app's "translate whole series": a series job over services.run_series_queue (ADR-0021)."""
+
+import threading
+import time
+from pathlib import Path
+
+import pytest
+from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+from fastapi.testclient import TestClient
+
+from yomiflow import services
+from yomiflow.config import Settings
+from yomiflow.llm.errors import BudgetExceededError
+from yomiflow.project import import_epub
+from yomiflow.store import repo
+from yomiflow.store.db import connect, open_db
+from yomiflow.translate.engine import Cancelled, RunStats
+from yomiflow.web.app import create_app
+from yomiflow.web.jobs import SERIES_QUEUE, JobManager, Outcome
+
+Setup = tuple[TestClient, Settings, int, list[int]]
+
+
+def _setup(tmp_path: Path, settings: Settings, volumes: int = 2) -> Setup:
+    settings.ensure_dirs()
+    ids = []
+    with open_db(settings.db_path) as conn:
+        for n in range(1, volumes + 1):
+            body = SCENE_BREAK_BODY + f"<p>Extra line of volume {n}.</p>"
+            epub = build_epub(
+                tmp_path / f"v{n}.epub", [Chapter("c.xhtml", f"C{n}", body)], title=f"V{n}"
+            )
+            ids.append(
+                import_epub(conn, epub, books_dir=settings.books_dir, series="Saga", volume=n)
+            )
+        series_id = repo.get_volume(conn, ids[0]).series_id
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    return client, settings, series_id, ids
+
+
+@pytest.fixture
+def saga(tmp_path: Path) -> Setup:
+    return _setup(tmp_path, Settings(data_dir=tmp_path / "d").all_on("echo"))
+
+
+def _wait(client: TestClient, job_id: int) -> dict[str, object]:
+    for _ in range(400):
+        row: dict[str, object] = client.get(f"/api/v1/jobs/{job_id}").json()
+        if row["status"] != "running":
+            return row
+        time.sleep(0.05)
+    raise AssertionError("job did not finish")
+
+
+def _manager(client: TestClient) -> JobManager:
+    manager = client.app.state.jobs  # type: ignore[attr-defined]
+    assert isinstance(manager, JobManager)
+    return manager
+
+
+def test_plan_counts_what_is_left_and_unknown_series_is_404(saga: Setup) -> None:
+    client, _settings, sid, ids = saga
+    plan = client.get(f"/api/v1/series/{sid}/queue/plan").json()
+    assert plan["volumes"] == ids and plan["series_name"] == "Saga"
+    assert plan["ready"] is True and plan["spent_usd"] == 0
+    assert client.get(f"/api/v1/series/{sid + 99}/queue/plan").status_code == 404
+    assert client.post(f"/api/v1/series/{sid + 99}/queue", json={}).status_code == 404
+    assert client.post(f"/api/v1/series/{sid}/queue", json={"budget_usd": 0}).status_code == 422
+
+
+def test_queue_stops_for_review_then_finishes_the_series(saga: Setup) -> None:
+    client, settings, sid, (v1, v2) = saga
+    started = client.post(f"/api/v1/series/{sid}/queue", json={})
+    assert started.status_code == 200 and started.json()["already_running"] is False
+    row = _wait(client, started.json()["job_id"])
+    # The row points at the volume whose notebook waits, so its page shows the stop too.
+    assert (row["status"], row["kind"], row["volume_id"]) == ("done", SERIES_QUEUE, v1)
+    assert row["outcome"] == "queue_review"
+    assert row["outcome_data"] == {"volume_id": v1, "ordinal": 1, "title": "V1", "translated": 0}
+    assert client.post(f"/api/v1/volumes/{v1}/bible/approve").status_code == 200
+    row = _wait(client, client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"])
+    assert (row["outcome"], row["volume_id"]) == ("queue_review", v2)
+    assert row["outcome_data"]["translated"] == 1  # type: ignore[index]
+    services.approve_bible(settings, v2)
+    row = _wait(client, client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"])
+    assert (row["status"], row["outcome"], row["outcome_data"]) == (
+        "done",
+        "queue_done",
+        {"translated": 1},
+    )
+    assert client.get(f"/api/v1/series/{sid}/queue/plan").json()["volumes"] == []
+
+
+def test_queue_is_refused_while_a_volume_of_the_series_runs_a_job(saga: Setup) -> None:
+    client, settings, sid, (_v1, v2) = saga
+    release = threading.Event()
+
+    def hold(_p: object, _c: threading.Event) -> Outcome:
+        release.wait(10)
+        return Outcome("qa", "0 vấn đề")
+
+    job, _ = _manager(client).start_or_get(v2, "qa", hold)
+    try:
+        reply = client.post(f"/api/v1/series/{sid}/queue", json={})
+        assert reply.status_code == 409
+        assert (reply.json()["code"], reply.json()["params"]) == (
+            "queue_volume_busy",
+            {"ordinal": 2, "title": "V2"},
+        )
+    finally:
+        release.set()
+    _wait(client, job)
+    with open_db(settings.db_path) as conn:
+        kinds = {j.kind for j in repo.list_jobs(conn, volume_id=v2)}
+    assert SERIES_QUEUE not in kinds  # nothing started, nothing to fail later
+
+
+def test_running_queue_blocks_volume_jobs_and_stops_on_cancel(
+    saga: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings, sid, (v1, v2) = saga
+    services.prescan(settings, v1)
+    services.approve_bible(settings, v1)
+    entered = threading.Event()
+
+    def translate(_s: Settings, _vid: int, *, cancel: threading.Event, **_k: object) -> RunStats:
+        entered.set()
+        cancel.wait(10)
+        raise Cancelled
+
+    monkeypatch.setattr(services, "translate", translate)
+    job_id = client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"]
+    assert entered.wait(10)
+    # Every volume of the series is held, not only the one translating now.
+    for vid in (v1, v2):
+        refused = client.post(f"/api/v1/volumes/{vid}/jobs", json={"kind": "qa"})
+        assert (refused.status_code, refused.json()["code"]) == (409, "series_queue_running")
+    assert client.delete(f"/api/v1/volumes/{v2}").status_code == 409
+    again = client.post(f"/api/v1/series/{sid}/queue", json={})
+    assert again.json() == {"job_id": job_id, "already_running": True}
+    assert client.post(f"/api/v1/jobs/{job_id}/stop").status_code == 200
+    row = _wait(client, job_id)
+    assert (row["status"], row["outcome"], row["volume_id"]) == ("cancelled", "cancelled", v1)
+    # The volumes are free again.
+    assert client.post(f"/api/v1/volumes/{v2}/jobs", json={"kind": "qa"}).status_code == 200
+
+
+def test_failed_lines_and_budget_name_the_volume(
+    saga: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings, sid, (v1, _v2) = saga
+    services.prescan(settings, v1)
+    services.approve_bible(settings, v1)
+    monkeypatch.setattr(services, "translate", lambda *_a, **_k: RunStats(segments_failed=3))
+    row = _wait(client, client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"])
+    assert (row["status"], row["outcome"]) == ("failed", "queue_failed_lines")
+    data = row["outcome_data"]
+    assert isinstance(data, dict) and (data["failed"], data["ordinal"]) == (3, 1)
+
+    def broke(*_a: object, **_k: object) -> RunStats:
+        raise BudgetExceededError("hết tiền")
+
+    monkeypatch.setattr(services, "translate", broke)
+    row = _wait(client, client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"])
+    assert (row["status"], row["outcome"], row["volume_id"]) == ("failed", "queue_budget", v1)
+
+
+def test_series_budget_is_passed_to_the_queue(saga: Setup, monkeypatch: pytest.MonkeyPatch) -> None:
+    client, settings, sid, (v1, _v2) = saga
+    services.prescan(settings, v1)
+    services.approve_bible(settings, v1)
+    repo.record_llm_call(
+        connect(settings.db_path),
+        volume_id=v1,
+        purpose="translate.scene",
+        provider="p",
+        model="m",
+        cost_usd=0.5,
+    )
+    row = _wait(
+        client,
+        client.post(f"/api/v1/series/{sid}/queue", json={"budget_usd": 0.5}).json()["job_id"],
+    )
+    assert (row["status"], row["outcome"]) == ("failed", "queue_budget")
+    assert row["outcome_data"]["error_code"] == "series_budget_exceeded"  # type: ignore[index]
+
+
+def test_queue_without_a_key_is_refused_before_it_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for var in ("DEEPSEEK_API_KEY", "GEMINI_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.chdir(tmp_path)  # no ./.env from the developer's checkout
+    client, settings, sid, (v1, _v2) = _setup(tmp_path, Settings(data_dir=tmp_path / "d"))
+    plan = client.get(f"/api/v1/series/{sid}/queue/plan").json()
+    assert plan["ready"] is False
+    assert {r["stage"] for r in plan["not_ready"]} == {"translate", "prescan_map", "prescan_reduce"}
+    reply = client.post(f"/api/v1/series/{sid}/queue", json={})
+    assert reply.status_code == 409
+    with open_db(settings.db_path) as conn:
+        assert repo.list_jobs(conn, volume_id=v1) == []
+
+
+def test_cli_queue_is_unchanged_by_the_series_job(saga: Setup) -> None:
+    _client, settings, _sid, (v1, _v2) = saga
+    result = services.run_queue(settings, "saga")  # typed in another case still finds it
+    assert result.waiting_for == v1
+    assert "segments_failed" not in result.model_dump()  # --json shape as before

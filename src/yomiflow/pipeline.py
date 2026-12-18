@@ -191,6 +191,61 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
     )
 
 
+class QueuePlan(BaseModel):
+    """What the shelf asks before "Translate whole series" (reading ahead + translating every
+    volume not done yet; the queue does no pronoun fix or refine)."""
+
+    series_id: int
+    series_name: str
+    volumes: list[int]  # volumes still to do, in queue order (empty: all translated)
+    low_usd: float | None  # None: a model without a known price
+    high_usd: float | None
+    low_minutes: float
+    high_minutes: float
+    spent_usd: float  # what the whole series has cost so far (a series budget counts it)
+    unpriced: list[str]
+    ready: bool
+    not_ready: list[services.StageReadiness]
+    local: bool = False
+
+
+def queue_stages(settings: Settings, volumes: list[int]) -> tuple[services.PaidStage, ...]:
+    """The models a series queue over these volumes needs."""
+    if not volumes:
+        return ()
+    return _stages(any(_needs_prescan(settings, v) for v in volumes))
+
+
+def queue_plan(settings: Settings, series_id: int) -> QueuePlan:
+    """Sum of the per-volume estimates of what the queue has left (404: unknown series)."""
+    todo = services.queue_volumes(settings, series_id)
+    with open_db(settings.db_path) as conn:
+        series = repo.get_series(conn, series_id)
+        spent = repo.series_cost(conn, series_id)
+    ests = [services.estimate(settings, v.id) for v in todo]
+    costs = [(e.phase1_usd, e.phase2_usd) for e in ests]
+    priced = all(a is not None and b is not None for a, b in costs)
+    total = sum((a or 0.0) + (b or 0.0) for a, b in costs) if priced else None
+    minutes = sum(e.phase1_minutes + e.phase2_minutes for e in ests)
+    stages = queue_stages(settings, [v.id for v in todo])
+    not_ready = [r for r in services.stage_readiness(settings, stages) if r.status != "ready"]
+    choices = [settings.translate, settings.prescan_map, settings.prescan_reduce]
+    return QueuePlan(
+        series_id=series.id,
+        series_name=series.name,
+        volumes=[v.id for v in todo],
+        low_usd=None if total is None else round(total * RANGE[0], 2),
+        high_usd=None if total is None else round(total * RANGE[1], 2),
+        low_minutes=round(minutes * RANGE[0], 1),
+        high_minutes=round(minutes * RANGE[1], 1),
+        spent_usd=round(spent, 4),
+        unpriced=sorted({m for e in ests for m in e.unpriced}),
+        ready=not not_ready,
+        not_ready=not_ready,
+        local=all(is_local(settings, c) for c in choices),
+    )
+
+
 def _usd(value: float | None) -> float | None:
     return None if value is None else round(value, 4)
 

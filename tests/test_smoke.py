@@ -7,6 +7,7 @@ import yomiflow
 from yomiflow import cli
 
 SUBPACKAGES = [
+    "align",
     "epub",
     "segment",
     "store",

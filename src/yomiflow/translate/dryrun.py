@@ -22,6 +22,8 @@ def echo_reply(request: LLMRequest) -> str:
         return json.dumps({})
     if task == "TASK: reduce":
         return json.dumps({"characters": [], "edges": [], "glossary": []})
+    if task == "TASK: learn reference":  # align/learn.py LEARN_HEADER
+        return json.dumps({"names": [], "terms": [], "address": []})
     if task == prompt.REFINE_HEADER:
         return "OK"
     if task != prompt.TRANSLATE_HEADER:

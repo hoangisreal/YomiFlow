@@ -9,7 +9,7 @@ import { usd } from './format'
 export type JobKind = Schemas['JobBody']['kind']
 
 // Kinds that call an AI model: always confirmed first ("say what it costs", ADR-0013).
-const PAID = new Set<JobKind>(['prescan', 'translate', 'refine', 'pronoun-fix', 'scene', 'bible-retranslate', 'segments', 'pipeline', 'sample'])
+const PAID = new Set<JobKind>(['prescan', 'translate', 'refine', 'pronoun-fix', 'scene', 'bible-retranslate', 'segments', 'pipeline', 'sample', 'reference-learn'])
 
 export function useVid(): number {
   const { vid } = useParams({ strict: false }) as { vid?: string }

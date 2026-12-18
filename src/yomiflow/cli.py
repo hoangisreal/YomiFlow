@@ -136,6 +136,13 @@ PAID_COMMANDS = frozenset(
 _LONG_COMMANDS = PAID_COMMANDS - {"probe"}
 
 
+def _paid(args: argparse.Namespace) -> bool:
+    """Whether this invocation calls a model: a paid command, or a paid subcommand."""
+    if args.command == "reference":
+        return getattr(args, "reference_cmd", None) == "learn"
+    return args.command in PAID_COMMANDS
+
+
 def _spends(settings: Settings, command: str, refine_mode: str | None = None) -> bool:
     """True when a model this command uses costs money or plan quota."""
     route = [
@@ -146,6 +153,7 @@ def _spends(settings: Settings, command: str, refine_mode: str | None = None) ->
     prescan = [settings.prescan_map, settings.prescan_reduce]
     choices = {
         "prescan": prescan,
+        "reference": [settings.prescan_map],  # `reference learn` reads with the map model
         # editor mode uses prescan_reduce, or the translate model when --model is given
         "refine": [settings.translate]
         + ([settings.prescan_reduce] if refine_mode == "editor" else []),
@@ -416,6 +424,27 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("name")
 
     p = sub.add_parser(
+        "reference",
+        help="learn from your own Vietnamese translation of a volume: status (default), add, "
+        "learn (paid), examples, remove",
+    )
+    p.add_argument("volume_id", type=int)
+    ref_sub = p.add_subparsers(dest="reference_cmd")
+    rp = ref_sub.add_parser(
+        "add", help="align an EPUB/TXT translation from your disk with the volume (free, local)"
+    )
+    rp.add_argument("path", type=Path)
+    ref_sub.add_parser(
+        "learn", help="paid: names, terms and address words → notebook proposals to review"
+    )
+    rp = ref_sub.add_parser("examples", help="style examples for the translate prompt")
+    group = rp.add_mutually_exclusive_group()
+    group.add_argument("--auto", action="store_true", help="pick a few dialogue-rich passages")
+    group.add_argument("--set", nargs="+", metavar="ID", help="use these candidate ids, in order")
+    group.add_argument("--clear", action="store_true", help="no style examples")
+    ref_sub.add_parser("remove", help="delete the stored alignment (the notebook keeps entries)")
+
+    p = sub.add_parser(
         "probe", help="try a model for real: translate one fixed line (one paid call)"
     )
     # Own dest: sharing the global --model's would let this option's default (None) erase
@@ -577,6 +606,7 @@ def settings_from(args: argparse.Namespace) -> Settings:
 # --json passes on as sent; a person at the terminal reads them in the CLI's language.
 _PROGRESS_EN: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"cảnh (\d+)/(\d+)"), r"scene \1/\2"),
+    (re.compile(r"học (\d+)/(\d+)"), r"learn \1/\2"),  # reference learn (ADR-0017)
     (
         re.compile(r"chờ giờ thấp điểm DeepSeek \(~(\d+) phút\)"),
         r"waiting for DeepSeek off-peak (~\1 min)",
@@ -779,7 +809,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         return ExitCode.USAGE
     _add_file_log(settings)
     if (
-        args.command in PAID_COMMANDS
+        _paid(args)
         and not (args.yes or args.budget is not None)
         and not sys.stdin.isatty()
         and _spends(settings, args.command, getattr(args, "mode", None))
@@ -806,7 +836,7 @@ def _dispatch(args: argparse.Namespace) -> int:
     )
     handler = _COMMANDS[args.command]
     try:
-        if args.command in _LONG_COMMANDS:
+        if args.command in _LONG_COMMANDS or (_paid(args) and args.command != "probe"):
             with keep_awake(f"yomiflow {args.command}"):
                 return handler(args, settings)
         return handler(args, settings)
@@ -1287,6 +1317,72 @@ def _style(args: argparse.Namespace, settings: Settings) -> int:
         kind = "có sẵn" if p.builtin else "của bạn"
         print(f"{p.name} ({kind}) — {p.label}\n   {p.text}")
     _result(presets)
+    return 0
+
+
+def _reference(args: argparse.Namespace, settings: Settings) -> int:
+    from yomiflow import services
+
+    vid, cmd = args.volume_id, args.reference_cmd
+    if cmd == "add":
+        added = services.add_reference(settings, vid, args.path)
+        st = added.stats
+        print(
+            f"{added.file_name}: {st.chapters_matched}/{st.chapters_en} chương khớp, "
+            f"{st.paragraphs_aligned}/{st.paragraphs_en} đoạn ({st.share:.0%}) căn chắc chắn"
+        )
+        print("tệp chỉ nằm trên máy này; `reference learn` mới gửi trích đoạn cho model")
+        _result(added)
+        return 0
+    if cmd == "learn":
+        res = services.learn_from_reference(settings, vid, progress=_progress)
+        if res.dry_run:
+            print(f"--dry-run: {res.batches} lô, sổ tay không đổi")
+        else:
+            print(
+                f"sổ tay: thêm {res.added}, cập nhật {res.updated}, khớp {res.confirmed}, "
+                f"gợi ý {res.proposals} (chờ duyệt); bỏ {res.dropped} câu trả lời không có trong "
+                "bản dịch"
+            )
+        for line in res.kept:
+            print(f"  giữ lựa chọn của bạn: {line}")
+        _result(res)
+        if res.failed_batches:
+            _say_warning(
+                f"{res.failed_batches}/{res.batches} lô lỗi; chạy lại để thử lại", stream=sys.stdout
+            )
+            return 1
+        return 0
+    if cmd == "examples":
+        view_ex = services.style_examples(settings, vid)
+        if args.auto or args.set or args.clear:
+            ids = None if args.auto else ([] if args.clear else list(args.set))
+            services.set_style_examples(settings, vid, ids=ids, revision=view_ex.revision)
+            view_ex = services.style_examples(settings, vid)
+            print(f"{len(view_ex.chosen)} đoạn văn mẫu cho bộ truyện")
+        else:
+            for c in view_ex.candidates:
+                print(f"{c.id} (chương {c.chapter}, {c.words} chữ)\n   {c.target[:160]}")
+            print(f"đang dùng {len(view_ex.chosen)} đoạn văn mẫu")
+        _result(view_ex)
+        return 0
+    if cmd == "remove":
+        removed = services.remove_reference(settings, vid)
+        print("đã xóa bản căn chỉnh" if removed else "tập này chưa có bản dịch tham khảo")
+        _result({"removed": removed})
+        return 0
+    view = services.reference_view(settings, vid)
+    if view is None:
+        print(f"tập {vid} chưa có bản dịch tham khảo: `yomiflow reference {vid} add <tệp>`")
+    else:
+        st = view.stats
+        cost = f"~{view.learn_usd:.2f} USD" if view.learn_usd is not None else "chưa rõ giá"
+        print(
+            f"{view.file_name}: {st.chapters_matched}/{st.chapters_en} chương, "
+            f"{st.share:.0%} đoạn căn chắc chắn; học: {view.learn_calls} lần gọi, {cost}"
+            + (" (tập đã đổi: thêm lại tệp)" if view.stale else "")
+        )
+    _result(view)
     return 0
 
 
@@ -2001,6 +2097,7 @@ _COMMANDS = {
     "rules": _rules,
     "notebook": _notebook,
     "style": _style,
+    "reference": _reference,
     "probe": _probe,
     "remove": _remove,
     "restore": _restore,

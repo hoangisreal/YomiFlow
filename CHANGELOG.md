@@ -4,6 +4,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- Bilingual EPUB export (`yomiflow export --bilingual`, `bilingual` on `POST /api/v1/volumes/{vid}/export`, a
+  "Bilingual (English + Vietnamese)" checkbox next to Export EPUB): each translated body paragraph follows its
+  English original, which is smaller and grey (legible on e-ink). Titles, captions, list items, the TOC and the
+  metadata stay Vietnamese; untranslated lines appear once. Saved as `… (vi) (song ngữ).epub`, beside the plain
+  export.
+
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own
   usage errors too), and the app shows keyring, vault, API key, EPUB, model list and connection errors through

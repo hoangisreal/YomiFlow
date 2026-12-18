@@ -46,7 +46,8 @@ EN EPUB ──import──▶ formats/ (detect, TXT/Calibre → EPUB)  epub/ (zi
         ──fix/refine▶ fix-pronouns (lines with address findings), refine (session|editor), redo selected lines
         ──export──▶ project.py: re-segment the original DOM, match (document, position, hash), polish,
                     apply translations, translate the TOC, drop fonts without Vietnamese glyphs, lang=vi,
-                    new uuid → VI EPUB, reopened and validated
+                    new uuid → VI EPUB, reopened and validated; `--bilingual` (epub/bilingual.py) also
+                    keeps an English copy above each translated body paragraph
 ```
 `pipeline.py` chains read-ahead → translate → fix pronouns → refine → check as one job (ADR-0013).
 

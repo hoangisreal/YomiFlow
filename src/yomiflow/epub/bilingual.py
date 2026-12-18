@@ -1,0 +1,158 @@
+"""Bilingual export: each translated body paragraph is preceded by its English original.
+
+Readers use it to check a translation on their e-reader and learners to read both languages
+(the layout of bilingual_book_maker). It stays an edit of the original DOM (ADR-0001): the
+translated block is the book's own element, and the English copy is a snapshot of that same
+element taken before the translation was applied, so classes, inline formatting, ruby and links
+survive in both. Only one of the two may carry ``id``s, or links, the TOC and footnote back
+references would point at two elements; the English copy keeps them because it comes first, so
+a link lands at the start of the pair.
+"""
+
+from __future__ import annotations
+
+import posixpath
+from collections.abc import Container
+from urllib.parse import quote
+
+from lxml import etree
+
+from yomiflow.epub.book import NS, XHTML, XML_LANG, EpubBook
+
+SRC_CLASS = "yf-src"
+CSS_PATH = "yomiflow-bilingual.css"  # next to the OPF
+CSS_ID = "yomiflow-bilingual-css"
+# Smaller and grey rather than translucent: e-ink screens render opacity poorly, #555 stays
+# readable there and in night modes that invert colours. ``body .yf-src`` outranks a plain
+# ``p.calibre`` and the link comes last in <head>, so the publisher's paragraph style does not
+# undo it while indents and fonts still come from the book.
+BILINGUAL_CSS = """/* YomiFlow bilingual export: the English original above each paragraph */
+body .yf-src {
+  font-size: 0.85em;
+  color: #555555;
+  margin-top: 0.6em;
+}
+"""
+
+# Only prose blocks are doubled; list items and table cells would gain a bullet or a column.
+_PAIRED = frozenset({"p", "div", "blockquote"})
+# Titles, captions and notes stay in one language (Vietnamese): a note popup would otherwise
+# show only the English half, and a title is not prose to compare.
+_SINGLE_TYPES = frozenset(
+    {
+        "footnote",
+        "endnote",
+        "rearnote",
+        "note",
+        "title",
+        "subtitle",
+        "bridgehead",
+        "pagebreak",
+        "toc",
+        "doc-footnote",
+        "doc-endnote",
+        "doc-subtitle",
+        "doc-pagebreak",
+    }
+)
+_TITLE_TYPES = frozenset({"title", "subtitle", "bridgehead", "toc", "doc-subtitle", "doc-toc"})
+_SINGLE_ANCESTORS = frozenset({"figure", "nav", "hgroup", "header", "caption", "figcaption"})
+EPUB_TYPE = f"{{{NS['epub']}}}type"
+XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
+
+
+def _name(el: etree._Element) -> str:
+    return etree.QName(el).localname if isinstance(el.tag, str) else ""
+
+
+def pair_block(el: etree._Element, toc_ids: Container[str]) -> etree._Element | None:
+    """The block to show in both languages for a text segment's element, or None (one language).
+
+    A paragraph cut into sentence runs (unattributed spans, PIPELINE_VERSION 7) is paired as a
+    whole: the runs share one ``<p>``. A loose-text span beside blocks has no block of its own
+    and stays single. ``toc_ids`` are this document's fragments the TOC points to: such a block
+    is a chapter title styled as a paragraph.
+    """
+    if _name(el) == "span":
+        parent = el.getparent()
+        if parent is None or any(_name(c) != "span" for c in parent if isinstance(c.tag, str)):
+            return None
+        el = parent
+    if _name(el) not in _PAIRED:
+        return None
+    if _kinds(el) & _SINGLE_TYPES:
+        return None
+    for node in el.iterancestors():
+        # Inside a footnote <aside> the paragraph is doubled and the popup shows both; inside
+        # a figure, a header or a title group it is a caption or a title.
+        if _name(node) in _SINGLE_ANCESTORS or _kinds(node) & _TITLE_TYPES:
+            return None
+    if any(i in toc_ids for i in _ids(el)):
+        return None
+    return el
+
+
+def _kinds(el: etree._Element) -> set[str]:
+    return set((el.get(EPUB_TYPE) or "").split()) | set((el.get("role") or "").split())
+
+
+def _ids(el: etree._Element) -> list[str]:
+    return [i for d in el.iter() if isinstance(d.tag, str) for i in (d.get("id"),) if i]
+
+
+def add_source_copies(
+    book: EpubBook,
+    pairs: list[tuple[str, etree._Element, etree._Element]],
+    *,
+    source_lang: str,
+) -> int:
+    """Insert each English snapshot right before its translated block; returns the pair count.
+
+    ``pairs`` holds (document path, translated block in the book, English deep copy taken before
+    translating). Ids move to the English copy (see the module docstring); the copy is marked
+    ``yf-src`` and tagged with the source language, so readers hyphenate and speak it as
+    English inside a ``vi`` book. Run after :meth:`EpubBook.set_language`, which would turn the
+    copy's ``lang="en"`` into ``vi``.
+    """
+    docs: set[str] = set()
+    for path, block, source in pairs:
+        for node in block.iter():
+            if isinstance(node.tag, str):
+                for attr in ("id", XML_ID):
+                    if attr in node.attrib:
+                        del node.attrib[attr]
+        classes = (source.get("class") or "").split()
+        source.set("class", " ".join([*classes, SRC_CLASS]))
+        source.set("lang", source_lang)
+        source.set(XML_LANG, source_lang)
+        # The block's own tail (whitespace before the next block) stays after the translation.
+        source.tail = "\n"
+        block.addprevious(source)
+        docs.add(path)
+    if docs:
+        _link_stylesheet(book, sorted(docs))
+    return len(pairs)
+
+
+def _link_stylesheet(book: EpubBook, docs: list[str]) -> None:
+    css_path = posixpath.normpath(posixpath.join(posixpath.dirname(book.opf_path), CSS_PATH))
+    if book.has(css_path):
+        # A book exported by YomiFlow and imported again: refresh our own file.
+        book.write_bytes(css_path, BILINGUAL_CSS.encode())
+    else:
+        book.add_item(css_path, "text/css", BILINGUAL_CSS.encode(), item_id=CSS_ID)
+    for path in docs:
+        root = book.document(path).getroot()
+        head = root.find(f"{XHTML}head")
+        if head is None:
+            head = etree.Element(f"{XHTML}head")
+            root.insert(0, head)
+        href = quote(posixpath.relpath(css_path, posixpath.dirname(path) or "."))
+        if any(
+            _name(link) == "link" and link.get("href") == href for link in head.iter(f"{XHTML}link")
+        ):
+            continue
+        # Last in <head>: on equal specificity the later rule wins over the book's own CSS.
+        etree.SubElement(
+            head, f"{XHTML}link", {"rel": "stylesheet", "type": "text/css", "href": href}
+        )

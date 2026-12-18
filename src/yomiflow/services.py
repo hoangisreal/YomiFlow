@@ -2035,9 +2035,11 @@ def export(
     *,
     title: str | None = None,
     allow_stale: bool = True,
+    bilingual: bool = False,
 ) -> ExportReport:
     """Build the Vietnamese EPUB. ``allow_stale=False`` (the app) refuses while stale text
-    remains; the CLI keeps exporting and warns, so existing scripts do not break."""
+    remains; the CLI keeps exporting and warns, so existing scripts do not break.
+    ``bilingual`` keeps each English paragraph above its translation, in a file of its own."""
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, volume_id)
         vol = repo.get_volume(conn, volume_id)
@@ -2051,8 +2053,7 @@ def export(
                 "export_stale",
                 segments=stale,
             )
-        # Two digits so file managers list T02 before T10.
-        name = f"{_safe(vol.series_name)} - T{vol.ordinal:02d} (vi).epub"
+        name = export_filename(vol.series_name, vol.ordinal, bilingual=bilingual)
         # A folder given as the output gets the usual file name inside it, like cp does; a path
         # that does not exist and is not an .epub is a folder to create (`-o out/`); an existing
         # file is overwritten as before, whatever its name.
@@ -2060,7 +2061,22 @@ def export(
             out.is_dir() or (not out.exists() and out.suffix.lower() != ".epub")
         )
         target = (out / name if folder else out) if out else settings.out_dir / name
-        return export_volume(conn, volume_id, target, title=title, books_dir=settings.books_dir)
+        return export_volume(
+            conn,
+            volume_id,
+            target,
+            title=title,
+            books_dir=settings.books_dir,
+            bilingual=bilingual,
+        )
+
+
+def export_filename(series: str, ordinal: int, *, bilingual: bool = False) -> str:
+    """``Lantern Guild - T01 (vi).epub``; the bilingual book gets its own name so it never
+    overwrites the plain Vietnamese one in the same folder."""
+    # Two digits so file managers list T02 before T10.
+    suffix = " (song ngữ)" if bilingual else ""
+    return f"{_safe(series)} - T{ordinal:02d} (vi){suffix}.epub"
 
 
 def _safe(name: str) -> str:

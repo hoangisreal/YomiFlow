@@ -7,6 +7,7 @@ finds every block again by (document, index) and checks it by source hash before
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
 import logging
 import os
@@ -20,10 +21,12 @@ from collections import defaultdict, deque
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import unquote
 
 from lxml import etree
 from pydantic import BaseModel, Field
 
+from yomiflow.epub.bilingual import add_source_copies, pair_block
 from yomiflow.epub.book import NS, XHTML, EpubBook, resolve_href, text_of, validate_epub
 from yomiflow.epub.css import clean_book
 from yomiflow.epub.fonts import FontReport, fix_fonts
@@ -656,6 +659,8 @@ class ExportReport(BaseModel):
     pipeline_stale: bool = False  # imported by another pipeline: reimport before trusting export
     stale: int = 0  # applied segments still holding text from before a failed re-translation
     dry_run: int = 0  # written with a --dry-run's echo (English source): not counted as applied
+    bilingual: bool = False  # English original kept above each translated body paragraph
+    bilingual_pairs: int = 0  # paragraphs shown in both languages
 
 
 _TAGS = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
@@ -673,11 +678,27 @@ def export_volume(
     run_epubcheck: bool = True,
     title: str | None = None,
     books_dir: Path | None = None,
+    bilingual: bool = False,
 ) -> ExportReport:
+    """Write the Vietnamese EPUB; ``bilingual`` keeps each English body paragraph above its
+    translation (`epub/bilingual.py`)."""
     vol = repo.get_volume(conn, volume_id)
     book = EpubBook.open(source_file(vol.source_path, books_dir))
     clean_book(book)
     chapters = segment_book(book)
+    source_lang = next(iter(book.metadata("language")), "") or "en"
+    if source_lang.lower().startswith("vi"):
+        source_lang = "en"  # a mislabelled English book: the copies are still the source
+    toc_ids: dict[str, set[str]] = defaultdict(set)
+    toc_labels: set[str] = set()
+    if bilingual:
+        for entry in book.toc():
+            toc_labels.add(" ".join(entry.label.split()))
+            if entry.fragment:
+                toc_ids[entry.path].add(unquote(entry.fragment))
+    # translated block → (document, English copy taken before translating it)
+    sources: dict[etree._Element, tuple[str, etree._Element]] = {}
+    paired: dict[etree._Element, tuple[str, etree._Element]] = {}
     rows = repo.list_segments(conn, volume_id=volume_id)
     by_pos = {(r.doc_path, r.doc_index): r for r in rows}
     translations = repo.get_translations(conn, [r.id for r in rows])
@@ -685,6 +706,7 @@ def export_volume(
         output=str(out.resolve()),  # the web server resolves it against its own cwd
         imported_pipeline=vol.pipeline_version,
         pipeline_stale=vol.pipeline_version != PIPELINE_VERSION,
+        bilingual=bilingual,
     )
     labels: dict[str, str] = {}  # heading text → Vietnamese (fallback for TOC entries)
     titles: dict[str, str] = {}  # short non-heading text → Vietnamese (last resort)
@@ -713,14 +735,23 @@ def export_volume(
                 # Echoed English (after rules and polish): never written into the book.
                 report.dry_run += 1
                 continue
+            key = " ".join(seg.skeleton.plain.split())
+            block = None
+            if bilingual and seg.kind == "text" and key not in toc_labels:
+                # A paragraph that repeats a TOC label is a styled chapter title: one language.
+                block = pair_block(seg.element, toc_ids[seg.doc_path])
+                if block is not None and block not in sources:
+                    # Before the first of its runs is translated: the untouched English block.
+                    sources[block] = (seg.doc_path, copy.deepcopy(block))
             try:
                 apply_translation(seg.element, seg.skeleton, polish(row.source_text, tr.text))
             except PlaceholderError as exc:
                 report.failed.append(f"segment {row.id}: {exc}")
                 continue
+            if block is not None:
+                paired[block] = sources[block]
             report.applied += 1
             report.stale += tr.flag == "stale"
-            key = " ".join(seg.skeleton.plain.split())
             if seg.kind == "heading":
                 vi = _plain(tr.text)
                 labels[key] = vi
@@ -739,10 +770,17 @@ def export_volume(
     if report.applied:
         # A book with no translated line (a dry run, nothing translated yet) is still English.
         book.set_language("vi")
+    if paired:
+        # After set_language, which would relabel the copies' lang="en" as Vietnamese.
+        report.bilingual_pairs = add_source_copies(
+            book, [(path, vi, en) for vi, (path, en) in paired.items()], source_lang=source_lang
+        )
     # Its own identity, so reading apps and Calibre do not merge it with the English book;
     # uuid5 keeps it stable across exports (reading positions survive a re-export).
+    # The bilingual book is another book again: both can sit in one Calibre library.
     seed = book.unique_identifier() or vol.source_sha256
-    book.set_identifier(f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'yomiflow-vi:' + seed)}")
+    kind = "yomiflow-vi-bilingual:" if bilingual else "yomiflow-vi:"
+    book.set_identifier(f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, kind + seed)}")
     if title and title.strip():
         book.set_title(title.strip())
     if vol.ordinal > 0:

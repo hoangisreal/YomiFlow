@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { stepPrice } from './volume'
+import { exportFilename, stepPrice } from './volume'
 
 describe('price on a paid button', () => {
   const plan = { step_usd: { prescan: 0.0123, translate: 0.4, refine: null, 'pronoun-fix': 0 } }
@@ -13,5 +13,12 @@ describe('price on a paid button', () => {
     expect(stepPrice(plan, 'refine', 'en-US')).toBeNull()
     expect(stepPrice(plan, 'pronoun-fix', 'en-US')).toBeNull()
     expect(stepPrice(undefined, 'translate', 'en-US')).toBeNull()
+  })
+})
+
+describe('export file name', () => {
+  it('marks the bilingual book', () => {
+    expect(exportFilename('Lantern Guild', false)).toBe('Lantern Guild.epub')
+    expect(exportFilename('Lantern Guild', true)).toBe('Lantern Guild (song ngữ).epub')
   })
 })

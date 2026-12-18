@@ -619,6 +619,10 @@ const vi = {
   inbox: {
     title: 'Soát lỗi',
     empty: 'Không còn lỗi nào. Tốt lắm!',
+    emptyPartial: 'Chưa thấy lỗi nào trong {{done}}/{{total}} đoạn đã dịch.',
+    nothingYet: 'Chưa có gì để soát: tập này chưa dịch đoạn nào.',
+    nothingYetHint: 'Dịch tập này trước, rồi quay lại đây xem các chỗ cần sửa.',
+    toVolume: 'Tới trang tập',
     dismiss: 'Bỏ qua',
     rerun: 'Soát lại',
     all: 'Tất cả loại',
@@ -1541,6 +1545,10 @@ const en: Dict = {
   inbox: {
     title: 'Issue inbox',
     empty: 'No issues left. Nice!',
+    emptyPartial: 'No issues in the {{done}} of {{total}} lines translated so far.',
+    nothingYet: 'Nothing to check yet: no line of this volume is translated.',
+    nothingYetHint: 'Translate this volume first, then come back here for the lines that need a fix.',
+    toVolume: 'Go to the volume',
     dismiss: 'Dismiss',
     rerun: 'Re-check',
     all: 'All kinds',

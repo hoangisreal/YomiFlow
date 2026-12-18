@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { doneKind, written } from './finished'
+import { doneKind, inboxEmpty, written } from './finished'
 
 describe('doneKind', () => {
   it('is done only when every line was through a run', () => {
@@ -12,5 +12,19 @@ describe('doneKind', () => {
     expect(doneKind({ segments: 10, translated: 0, dry_run: 10 })).toBe('dry')
     expect(doneKind({ segments: 10, translated: 7, dry_run: 3 })).toBe('dry')
     expect(written({ segments: 10, translated: 7, dry_run: 3 })).toBe(10)
+  })
+})
+
+describe('inboxEmpty', () => {
+  it('never calls an untranslated volume free of issues', () => {
+    expect(inboxEmpty({ segments: 18, translated: 0, dry_run: 0 })).toBe('nothing')
+    // A dry run only echoed the English: still nothing checked.
+    expect(inboxEmpty({ segments: 18, translated: 0, dry_run: 18 })).toBe('nothing')
+    expect(inboxEmpty({ segments: 0, translated: 0 })).toBe('nothing')
+  })
+
+  it('says how much was checked while the volume is half done', () => {
+    expect(inboxEmpty({ segments: 18, translated: 5, dry_run: 0 })).toBe('partial')
+    expect(inboxEmpty({ segments: 18, translated: 18, dry_run: 0 })).toBe('clean')
   })
 })

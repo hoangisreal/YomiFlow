@@ -364,7 +364,7 @@ class Translator:
             try:
                 self.on_switch(reason, labels[active], labels)
             except Exception:  # a failed notice must not fail the scene
-                logger.exception("route switch notice failed")
+                logger.exception("không báo được việc đổi tuyến model")
 
     def switch_route(self, entries: Sequence[RouteEntry]) -> None:
         """Change models without stopping the job: applies from the next scene on; that
@@ -381,7 +381,7 @@ class Translator:
                 self._route, self._active, self._pending = self._pending, 0, None
                 self._reset_breaker()
                 switched = True
-                logger.warning("model route changed by the user: now %s", self._route[0].model)
+                logger.warning("người dùng đã đổi tuyến model: giờ dùng %s", self._route[0].model)
             self._tls.route, self._tls.index = self._route, self._active
         if switched:
             self._notify_switch("user", self._tls.route, 0)
@@ -402,7 +402,7 @@ class Translator:
             self._stats.model_switches += 1
             nxt = route[self._active].model
         logger.warning(
-            "%s: %s; switching to %s for the rest of the job", route[index].model, exc, nxt
+            "%s: %s; chuyển sang %s cho phần còn lại của việc", route[index].model, exc, nxt
         )
         self._notify_switch("account_error", route, index + 1)
         return True
@@ -703,7 +703,7 @@ class Translator:
             self._abort.set()
             raise
         except LLMError as exc:
-            logger.warning("refine failed for scene %d: %s", scene.id, exc)
+            logger.warning("biên tập cảnh %d thất bại: %s", scene.id, exc)
             return None
 
     def _record_unresolved(
@@ -806,7 +806,7 @@ class Translator:
                 if worse:
                     issue = "QA kém hơn bản nháp: " + "; ".join(worse)
             if issue is not None:
-                logger.warning("refine rejected seg %d: %s", seg.id, issue)
+                logger.warning("biên tập bị từ chối ở đoạn %d: %s", seg.id, issue)
                 with transaction(conn):
                     repo.record_attempt(
                         conn,
@@ -872,7 +872,7 @@ class Translator:
         ]
         build = prompt.redo_request if ctx.fix_mode == "redo" else prompt.pronoun_fix_request
         ask = build({o: findings[s.id] for o, s in targets.items()}, utterances=utt_ids)
-        label = "redo" if ctx.fix_mode == "redo" else "pronoun fix"
+        label = "dịch lại" if ctx.fix_mode == "redo" else "soát xưng hô"
         messages = [*history, Message(role="assistant", content=response)]
         messages.append(Message(role="user", content=ask))
         purpose = "translate.redo" if ctx.fix_mode == "redo" else "translate.pronoun_fix"
@@ -881,7 +881,7 @@ class Translator:
         except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
             raise  # every later scene would fail the same way; the job must say so
         except LLMError as exc:
-            logger.warning("%s for scene %d failed: %s", label, scene.id, exc)
+            logger.warning("%s cho cảnh %d thất bại: %s", label, scene.id, exc)
             return  # the old text stays; QA keeps flagging it
         accepted: dict[int, ParsedLine] = {}
         short: dict[int, ParsedLine] = {}
@@ -901,7 +901,7 @@ class Translator:
             # No cache key: a fix answers a different request than the scene translation.
             self._write(conn, seg, line.text, "llm", notes, "", None)
         if problems:
-            logger.warning("%s for scene %d rejected lines %s", label, scene.id, problems)
+            logger.warning("%s cho cảnh %d bị loại các dòng %s", label, scene.id, problems)
             with transaction(conn):
                 for ordinal, why in problems.items():
                     repo.record_attempt(
@@ -951,7 +951,7 @@ class Translator:
         except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
             raise  # every later scene would fail the same way; the job must say so
         except LLMError as exc:
-            logger.warning("self-review for scene %d failed: %s", scene.id, exc)
+            logger.warning("tự soát cảnh %d thất bại: %s", scene.id, exc)
             ok = False
         else:
             trs = repo.get_translations(conn, [s.id for s in need])
@@ -1040,11 +1040,11 @@ class Translator:
             except Cancelled:
                 pass
             except FatalProviderError as exc:
-                logger.error("chapter %d: %s; stopping the run", chapter_id, exc)
+                logger.error("chương %d: %s; dừng lượt chạy", chapter_id, exc)
                 self._abort.set()
                 errors.append(exc)
             except BaseException as exc:  # surfaced after the pool drains
-                logger.exception("chapter %d failed", chapter_id)
+                logger.exception("chương %d thất bại", chapter_id)
                 errors.append(exc)
 
         with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
@@ -1187,9 +1187,7 @@ class Translator:
                 if turn is None or not all(s.id in translations for s in need):
                     # Never translate in fix/review mode: an unfinished scene stays as it is.
                     if scene.id in replay:
-                        logger.warning(
-                            "scene %d not fully translated; fix/review skipped", scene.id
-                        )
+                        logger.warning("cảnh %d chưa dịch xong; bỏ qua bước sửa/soát", scene.id)
                         if ctx.fix is not None and ctx.fix_mode == "redo":
                             # Asked lines that were not redone: the job must not read "0 lỗi".
                             with self._lock:
@@ -1418,7 +1416,7 @@ class Translator:
             return self._call_once(conn, ctx, scene, need, request, history, keys)
         except TruncatedError as exc:
             logger.warning(
-                "scene %d: reply cut off at the output limit (%d segments); ends with %r",
+                "cảnh %d: câu trả lời bị cắt ở giới hạn đầu ra (%d đoạn); kết thúc bằng %r",
                 scene.id,
                 len(need),
                 exc.partial_text[-200:],
@@ -1518,7 +1516,7 @@ class Translator:
         rescuer, rescuer_in_route = False, False  # set when a candidate answers a refused scene
         outage = False  # the primary is down/throttled, not refusing this scene
         lost = False  # ...and could not even be reached: the network may be gone
-        reason = "rejected earlier in this session"
+        reason = "đã bị từ chối trước đó trong phiên này"
         reply: str | None = None
         if not skip_primary:
             try:
@@ -1531,14 +1529,14 @@ class Translator:
             except FatalProviderError:
                 raise
             except RefusalError:
-                reason = "refused"
+                reason = "bị từ chối"
             except (TransientError, RateLimitError) as exc:
                 # The runner already spent its retries: the provider is down or throttling.
                 # A later route model may still answer; otherwise only this scene fails
                 # (recorded, so resume retries it) instead of the error dropping the rest of the
                 # chapter. Not the breaker: an outage says nothing about the key or model.
-                logger.warning("scene %d: %s", scene.id, exc)
-                reason = f"failed after retries ({exc})"
+                logger.warning("cảnh %d: %s", scene.id, exc)
+                reason = f"thất bại sau nhiều lần thử ({exc})"
                 outage = True
                 lost = isinstance(exc, ConnectionLostError)
             except RequestRejectedError as exc:
@@ -1549,7 +1547,7 @@ class Translator:
                     self._rejected_prefixes.add(prefix)
                 self._check_breaker(prefix, exc, index, route)
             except ProviderError as exc:
-                logger.warning("scene %d: %s", scene.id, exc)
+                logger.warning("cảnh %d: %s", scene.id, exc)
                 self._check_breaker(prefix, exc, index, route)
                 self._fail(conn, need, keys, str(exc))
                 return {}
@@ -1570,17 +1568,18 @@ class Translator:
                 candidates.append((*self.fallback, False))
             if not candidates:
                 if not outage:
-                    logger.warning("scene %d %s and no fallback configured", scene.id, reason)
+                    logger.warning("cảnh %d: %s và chưa cấu hình model dự phòng", scene.id, reason)
                 elif self.fallback is not None:
                     logger.warning(
-                        "scene %d %s; the fallback only takes refused scenes, not an outage, "
-                        "and no other route model is listed; resume retries it",
+                        "cảnh %d: %s; model dự phòng chỉ nhận cảnh bị từ chối, không nhận lúc mất "
+                        "kết nối, và tuyến không còn model nào khác; chạy tiếp sẽ thử lại cảnh này",
                         scene.id,
                         reason,
                     )
                 else:
                     logger.warning(
-                        "scene %d %s; no other route model is listed; resume retries it",
+                        "cảnh %d: %s; tuyến không còn model nào khác; chạy tiếp sẽ thử lại "
+                        "cảnh này",
                         scene.id,
                         reason,
                     )
@@ -1594,7 +1593,7 @@ class Translator:
                 self._stats.fallback_scenes = len(self._fallback_ids)
             for runner, model, in_route in candidates:
                 rescuer_in_route = in_route
-                logger.warning("scene %d %s; falling back to %s", scene.id, reason, model)
+                logger.warning("cảnh %d: %s; chuyển sang %s", scene.id, reason, model)
                 try:
                     reply = self._complete(runner, model, messages, "translate.fallback")
                     break
@@ -1602,7 +1601,7 @@ class Translator:
                     if in_route:
                         # The active model is healthy; a later route model without credit
                         # only loses this refused scene its chance there.
-                        reason = f"fallback {model}: {exc}"
+                        reason = f"model dự phòng {model}: {exc}"
                         continue
                     # The legacy fallback stops the run as before, but must not read as the
                     # active model's account failing (that would switch the route).
@@ -1610,7 +1609,7 @@ class Translator:
                 except FatalProviderError:
                     raise
                 except (RefusalError, ProviderError, TransientError, RateLimitError) as exc:
-                    reason = f"fallback: {exc}"
+                    reason = f"model dự phòng: {exc}"
                     lost = lost and isinstance(exc, ConnectionLostError)
             if reply is None:
                 self._fail(conn, need, keys, reason)
@@ -1643,7 +1642,7 @@ class Translator:
                 fatal = exc  # write what was already accepted (and paid for) first
                 break
             except LLMError as exc:
-                logger.warning("repair failed for scene %d: %s", scene.id, type(exc).__name__)
+                logger.warning("sửa lỗi cảnh %d thất bại: %s", scene.id, type(exc).__name__)
                 break
             repair_msgs.append(Message(role="assistant", content=fixed))
             problems = self._accept(

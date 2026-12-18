@@ -68,8 +68,8 @@ def test_the_run_pauses_after_scenes_lose_the_network_then_resumes(
     assert scenes > NETWORK_DOWN_SCENES
     assert len(asked) <= NETWORK_DOWN_SCENES * RetryPolicy().attempts
     # The refusal fallback was configured: the log must not claim there is none.
-    assert "no fallback configured" not in caplog.text
-    assert "outage" in caplog.text or "refused scenes" in caplog.text
+    assert "chưa cấu hình model dự phòng" not in caplog.text
+    assert "không nhận lúc mất kết nối" in caplog.text
 
     stats = _translator(db, translator_responder).translate_volume(vol)
     done = repo.get_translations(conn, [s.id for s in repo.list_segments(conn, volume_id=vol)])

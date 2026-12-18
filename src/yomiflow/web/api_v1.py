@@ -250,7 +250,9 @@ class CompareBody(BaseModel):
 
 
 class PickBody(BaseModel):
-    run_id: int  # the comparison shown on the page (a newer one may have started since)
+    # The comparison shown on the page (a newer one may have started since); bounded so an id
+    # SQLite cannot hold is a 422, not a 500.
+    run_id: Annotated[int, Field(ge=1, le=2**63 - 1)]
     choice: services.CompareChoice
 
 
@@ -424,7 +426,11 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
         return JobStarted(job_id=job_id, already_running=not created)
 
     @r.get("/volumes/{vid}/compare/plan")
-    def compare_plan(vid: int, route_a: str, route_b: str) -> pipeline.ComparePlan:
+    def compare_plan(
+        vid: int,
+        route_a: Annotated[str, Query(max_length=300)],
+        route_b: Annotated[str, Query(max_length=300)],
+    ) -> pipeline.ComparePlan:
         """What comparing two models on the sample chapter costs (ADR-0020); 422 for a bad,
         free or repeated model."""
         return _edit_call(lambda: pipeline.compare_plan(settings, vid, route_a, route_b))

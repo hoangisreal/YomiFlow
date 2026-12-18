@@ -2104,6 +2104,8 @@
       "type": "string"
      },
      "run_id": {
+      "maximum": 9.223372036854776e+18,
+      "minimum": 1.0,
       "title": "Run Id",
       "type": "integer"
      }
@@ -6054,6 +6056,7 @@
       "name": "route_a",
       "required": true,
       "schema": {
+       "maxLength": 300,
        "title": "Route A",
        "type": "string"
       }
@@ -6063,6 +6066,7 @@
       "name": "route_b",
       "required": true,
       "schema": {
+       "maxLength": 300,
        "title": "Route B",
        "type": "string"
       }

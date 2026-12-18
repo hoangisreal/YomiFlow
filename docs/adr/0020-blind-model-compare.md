@@ -39,7 +39,8 @@ nudging the verdict. Translating the sample twice in the volume itself would ove
   this series" button.
 
 ## Consequences
-- A comparison temporarily needs disk space for one copy of the database.
+- A comparison temporarily needs disk space for one copy of the database. A copy left behind by an app
+  closed mid-run (its cleanup never ran) is deleted by the next comparison once it is two days old.
 - The pick says which model the reader preferred on one chapter, nothing more; it changes no setting.
 - Lines a model could not translate show as missing on its side; a cancelled or over-budget comparison stores
   nothing (what it spent is still counted on the volume).

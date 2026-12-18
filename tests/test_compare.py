@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import threading
 import time
@@ -340,6 +341,13 @@ def test_api_refusals(tmp_path: Path) -> None:
     assert pick.status_code == 404
     bad = client.post(f"/api/v1/volumes/{vid}/compare/pick", json={"run_id": 1, "choice": "C"})
     assert bad.status_code == 422
+    # An id SQLite cannot hold is a bad request, not a server error.
+    huge = client.post(f"/api/v1/volumes/{vid}/compare/pick", json={"run_id": 2**70, "choice": "A"})
+    assert huge.status_code == 422
+    long = client.get(
+        f"/api/v1/volumes/{vid}/compare/plan", params={"route_a": "x:" + "y" * 400, "route_b": PRO}
+    )
+    assert long.status_code == 422
 
 
 @pytest.mark.usefixtures("mocked")
@@ -366,3 +374,24 @@ def test_the_server_draws_which_model_is_a(
     verdict = services.pick_compare(settings, vid, run.run_id, "A")
     assert verdict.A.model == a_model
     assert next(x.a for x in run.lines if x.a)[:2] == MARK[a_model.split(":", 1)[1]]
+
+
+@pytest.mark.usefixtures("mocked")
+def test_a_copy_left_by_a_killed_comparison_is_swept_on_the_next_one(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    # The app was closed mid-comparison twice: once long ago, once just now (still running, as
+    # far as this run can tell). A folder that is not ours keeps its files whatever its age.
+    old = settings.data_dir / "compare-killed"
+    recent = settings.data_dir / "compare-running"
+    mine = settings.data_dir / "compare-notes"
+    for folder, name in ((old, "copy.scratch.db"), (recent, "copy.scratch.db"), (mine, "a.txt")):
+        folder.mkdir()
+        (folder / name).write_bytes(b"x")
+    week_ago = time.time() - 7 * 86_400
+    for path in (old / "copy.scratch.db", old, mine / "a.txt", mine):
+        os.utime(path, (week_ago, week_ago))
+
+    pipeline.compare(settings, vid, FAST, PRO)
+
+    assert not old.exists()
+    assert (recent / "copy.scratch.db").exists() and (mine / "a.txt").exists()

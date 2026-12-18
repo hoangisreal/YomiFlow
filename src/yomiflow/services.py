@@ -5,10 +5,13 @@ from __future__ import annotations
 import contextlib
 import functools
 import logging
+import os
 import secrets
+import shutil
 import sqlite3
 import tempfile
 import threading
+import time
 import weakref
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager
@@ -2024,6 +2027,30 @@ def require_compare_ready(settings: Settings, choices: tuple[ModelChoice, ModelC
         require_ready(_as_translate(settings, choice), ("translate",))
 
 
+# A comparison killed with the app (closed mid-run, power cut) leaves its scratch copy behind,
+# a full copy of the database. A live run writes its copy every scene and waits at most a night
+# for off-peak hours, so a copy untouched this long is such a leftover.
+_STALE_SCRATCH_SECONDS = 2 * 86_400
+_SCRATCH_DIR_PREFIX = "compare-"
+_SCRATCH_NAME = f"copy{repo.SCRATCH_SUFFIX}"
+
+
+def _sweep_stale_scratch(data_dir: Path) -> None:
+    """Delete scratch copies left by a comparison that never reached its own cleanup."""
+    now = time.time()
+    for folder in data_dir.glob(f"{_SCRATCH_DIR_PREFIX}*"):
+        try:
+            entries = list(folder.iterdir()) if folder.is_dir() else None
+            # Only our own folders: nothing in them but the copy and its -wal/-shm files.
+            if entries is None or any(not e.name.startswith(_SCRATCH_NAME) for e in entries):
+                continue
+            newest = max(os.stat(x).st_mtime for x in (folder, *entries))
+        except OSError:
+            continue
+        if now - newest > _STALE_SCRATCH_SECONDS:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
 def _shuffled[T](pair: tuple[T, T]) -> tuple[T, T]:
     """The pair as is or swapped, by a coin the page cannot predict."""
     return pair if secrets.randbelow(2) == 0 else (pair[1], pair[0])
@@ -2091,10 +2118,13 @@ def compare_models(
     order = _shuffled(COMPARE_LABELS)
     texts: dict[CompareLabel, dict[int, str]] = {}
     stored: dict[str, dict[str, Any]] = {}
+    _sweep_stale_scratch(settings.data_dir)
+    # ignore_cleanup_errors: a copy Windows still holds open must not turn a finished comparison
+    # into a failed one; the sweep above removes it on a later run.
     with tempfile.TemporaryDirectory(
-        dir=settings.data_dir, prefix="compare-", ignore_cleanup_errors=True
+        dir=settings.data_dir, prefix=_SCRATCH_DIR_PREFIX, ignore_cleanup_errors=True
     ) as tmp:
-        scratch = Path(tmp) / f"copy{repo.SCRATCH_SUFFIX}"
+        scratch = Path(tmp) / _SCRATCH_NAME
         with open_db(settings.db_path) as conn:
             backup_db(conn, scratch)
         for n, label in enumerate(order):

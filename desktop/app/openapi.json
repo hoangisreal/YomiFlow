@@ -636,6 +636,373 @@
     "title": "ChatGptSignIn",
     "type": "object"
    },
+   "CompareBody": {
+    "properties": {
+     "budget_usd": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Budget Usd"
+     },
+     "route_a": {
+      "maxLength": 300,
+      "title": "Route A",
+      "type": "string"
+     },
+     "route_b": {
+      "maxLength": 300,
+      "title": "Route B",
+      "type": "string"
+     }
+    },
+    "required": [
+     "route_a",
+     "route_b"
+    ],
+    "title": "CompareBody",
+    "type": "object"
+   },
+   "CompareLine": {
+    "properties": {
+     "a": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "A"
+     },
+     "b": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "B"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     }
+    },
+    "required": [
+     "segment_id",
+     "source",
+     "a",
+     "b"
+    ],
+    "title": "CompareLine",
+    "type": "object"
+   },
+   "ComparePlan": {
+    "description": "The cost question of a two-model comparison (ADR-0020): reading ahead when the notebook\nis new, then the sample chapter once per model, about twice one trial chapter.",
+    "properties": {
+     "cap_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cap Usd"
+     },
+     "chapter": {
+      "title": "Chapter",
+      "type": "string"
+     },
+     "high_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "High Usd"
+     },
+     "local": {
+      "title": "Local",
+      "type": "boolean"
+     },
+     "low_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Low Usd"
+     },
+     "needs_prescan": {
+      "title": "Needs Prescan",
+      "type": "boolean"
+     },
+     "not_ready": {
+      "items": {
+       "$ref": "#/components/schemas/StageReadiness"
+      },
+      "title": "Not Ready",
+      "type": "array"
+     },
+     "ready": {
+      "title": "Ready",
+      "type": "boolean"
+     },
+     "sample_high_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sample High Usd"
+     },
+     "sample_low_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sample Low Usd"
+     },
+     "spent_usd": {
+      "title": "Spent Usd",
+      "type": "number"
+     },
+     "unpriced": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Unpriced",
+      "type": "array"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "volume_id",
+     "chapter",
+     "needs_prescan",
+     "low_usd",
+     "high_usd",
+     "sample_low_usd",
+     "sample_high_usd",
+     "cap_usd",
+     "spent_usd",
+     "local",
+     "unpriced",
+     "ready",
+     "not_ready"
+    ],
+    "title": "ComparePlan",
+    "type": "object"
+   },
+   "CompareRun": {
+    "description": "One finished comparison. Until ``verdict`` is set nothing here says which model is A:\n``models`` is sorted by name and the per-side cost (a hint at the model) is held back.",
+    "properties": {
+     "chapter": {
+      "title": "Chapter",
+      "type": "string"
+     },
+     "chapter_id": {
+      "title": "Chapter Id",
+      "type": "integer"
+     },
+     "cost_usd": {
+      "title": "Cost Usd",
+      "type": "number"
+     },
+     "created_at": {
+      "title": "Created At",
+      "type": "string"
+     },
+     "lines": {
+      "items": {
+       "$ref": "#/components/schemas/CompareLine"
+      },
+      "title": "Lines",
+      "type": "array"
+     },
+     "models": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "run_id": {
+      "title": "Run Id",
+      "type": "integer"
+     },
+     "verdict": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CompareVerdict"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "run_id",
+     "volume_id",
+     "chapter_id",
+     "chapter",
+     "created_at",
+     "models",
+     "cost_usd",
+     "lines",
+     "verdict"
+    ],
+    "title": "CompareRun",
+    "type": "object"
+   },
+   "CompareSide": {
+    "properties": {
+     "cost_usd": {
+      "title": "Cost Usd",
+      "type": "number"
+     },
+     "failed": {
+      "title": "Failed",
+      "type": "integer"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     }
+    },
+    "required": [
+     "model",
+     "cost_usd",
+     "failed"
+    ],
+    "title": "CompareSide",
+    "type": "object"
+   },
+   "CompareState": {
+    "properties": {
+     "run": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CompareRun"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "series_last": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CompareVerdict"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "run",
+     "series_last"
+    ],
+    "title": "CompareState",
+    "type": "object"
+   },
+   "CompareVerdict": {
+    "description": "The reader's pick and, now that it is made, which model wrote each side.",
+    "properties": {
+     "A": {
+      "$ref": "#/components/schemas/CompareSide"
+     },
+     "B": {
+      "$ref": "#/components/schemas/CompareSide"
+     },
+     "chapter": {
+      "title": "Chapter",
+      "type": "string"
+     },
+     "choice": {
+      "enum": [
+       "A",
+       "B",
+       "same"
+      ],
+      "title": "Choice",
+      "type": "string"
+     },
+     "picked_at": {
+      "title": "Picked At",
+      "type": "string"
+     },
+     "run_id": {
+      "title": "Run Id",
+      "type": "integer"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     },
+     "winner": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Winner"
+     }
+    },
+    "required": [
+     "run_id",
+     "volume_id",
+     "chapter",
+     "choice",
+     "winner",
+     "A",
+     "B",
+     "picked_at"
+    ],
+    "title": "CompareVerdict",
+    "type": "object"
+   },
    "ConnectionView": {
     "properties": {
      "badge": {
@@ -1446,7 +1813,8 @@
        "refine",
        "segments",
        "pipeline",
-       "sample"
+       "sample",
+       "compare"
       ],
       "title": "Kind",
       "type": "string"
@@ -1722,6 +2090,31 @@
      "password"
     ],
     "title": "PasswordBody",
+    "type": "object"
+   },
+   "PickBody": {
+    "properties": {
+     "choice": {
+      "enum": [
+       "A",
+       "B",
+       "same"
+      ],
+      "title": "Choice",
+      "type": "string"
+     },
+     "run_id": {
+      "maximum": 9.223372036854776e+18,
+      "minimum": 1.0,
+      "title": "Run Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "run_id",
+     "choice"
+    ],
+    "title": "PickBody",
     "type": "object"
    },
    "PipelinePlan": {
@@ -5492,6 +5885,216 @@
      }
     },
     "summary": "Bible Usage Lines",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/compare": {
+   "get": {
+    "description": "The latest comparison, sides labelled A/B only until a pick; plus the series' last\nverdict (which model the reader preferred).",
+    "operationId": "compare_get_api_v1_volumes__vid__compare_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CompareState"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Compare Get",
+    "tags": [
+     "v1"
+    ]
+   },
+   "post": {
+    "description": "Start a ``compare`` job: the sample chapter by both models, stored apart from the\nvolume's translations. 422 for a bad/free/identical pair, 409 when a model is not\nconnected or the volume is archived.",
+    "operationId": "compare_start_api_v1_volumes__vid__compare_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/CompareBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobStarted"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Compare Start",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/compare/pick": {
+   "post": {
+    "description": "Record the pick (an event), then reveal each side's model and cost. The first pick\nof a run stands; 404 for a run of another volume.",
+    "operationId": "compare_pick_api_v1_volumes__vid__compare_pick_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/PickBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CompareVerdict"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Compare Pick",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/compare/plan": {
+   "get": {
+    "description": "What comparing two models on the sample chapter costs (ADR-0020); 422 for a bad,\nfree or repeated model.",
+    "operationId": "compare_plan_api_v1_volumes__vid__compare_plan_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "route_a",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Route A",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "route_b",
+      "required": true,
+      "schema": {
+       "maxLength": 300,
+       "title": "Route B",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ComparePlan"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Compare Plan",
     "tags": [
      "v1"
     ]

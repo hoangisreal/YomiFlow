@@ -55,6 +55,7 @@ from yomiflow.store import repo
 from yomiflow.store.db import open_db
 from yomiflow.store.errors import NotFoundError, StoreError
 from yomiflow.web.jobs import (
+    CompareSpec,
     JobKind,
     JobManager,
     JobWatcher,
@@ -241,6 +242,20 @@ class SegmentBody(BaseModel):
     text: str
 
 
+class CompareBody(BaseModel):
+    route_a: Annotated[str, Field(max_length=300)]  # "provider:model"
+    route_b: Annotated[str, Field(max_length=300)]
+    # This comparison's own cap in USD, on top of the volume's (the confirm dialog's figure).
+    budget_usd: Annotated[float, Field(ge=0)] | None = None
+
+
+class PickBody(BaseModel):
+    # The comparison shown on the page (a newer one may have started since); bounded so an id
+    # SQLite cannot hold is a 422, not a 500.
+    run_id: Annotated[int, Field(ge=1, le=2**63 - 1)]
+    choice: services.CompareChoice
+
+
 class ExportBody(BaseModel):
     title: str | None = None  # Vietnamese title written into the book's metadata
     # Stale segments (old text after a failed re-translation) refuse the export (409) unless
@@ -409,6 +424,39 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
             )
         )
         return JobStarted(job_id=job_id, already_running=not created)
+
+    @r.get("/volumes/{vid}/compare/plan")
+    def compare_plan(
+        vid: int,
+        route_a: Annotated[str, Query(max_length=300)],
+        route_b: Annotated[str, Query(max_length=300)],
+    ) -> pipeline.ComparePlan:
+        """What comparing two models on the sample chapter costs (ADR-0020); 422 for a bad,
+        free or repeated model."""
+        return _edit_call(lambda: pipeline.compare_plan(settings, vid, route_a, route_b))
+
+    @r.post("/volumes/{vid}/compare")
+    def compare_start(vid: int, body: CompareBody) -> JobStarted:
+        """Start a ``compare`` job: the sample chapter by both models, stored apart from the
+        volume's translations. 422 for a bad/free/identical pair, 409 when a model is not
+        connected or the volume is archived."""
+        spec = CompareSpec(body.route_a, body.route_b, body.budget_usd)
+        job_id, created = _edit_call(
+            lambda: start_checked(manager, settings, vid, "compare", compare=spec)
+        )
+        return JobStarted(job_id=job_id, already_running=not created)
+
+    @r.get("/volumes/{vid}/compare")
+    def compare_get(vid: int) -> services.CompareState:
+        """The latest comparison, sides labelled A/B only until a pick; plus the series' last
+        verdict (which model the reader preferred)."""
+        return _store_call(lambda: services.compare_state(settings, vid))
+
+    @r.post("/volumes/{vid}/compare/pick")
+    def compare_pick(vid: int, body: PickBody) -> services.CompareVerdict:
+        """Record the pick (an event), then reveal each side's model and cost. The first pick
+        of a run stands; 404 for a run of another volume."""
+        return _store_call(lambda: services.pick_compare(settings, vid, body.run_id, body.choice))
 
     @r.get("/jobs/{job_id}")
     def job(job_id: int) -> repo.JobRow:

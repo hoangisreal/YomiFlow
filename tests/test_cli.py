@@ -197,7 +197,7 @@ def test_cli_reports_typed_errors_without_a_traceback(
     # Test report 2026-12-15: the class name came before every message; it stays in --json.
     assert err.startswith("lỗi: ") and "EpubError" not in err
     assert cli.main(["--data-dir", data, "export", "99"]) == 1
-    assert "lỗi: volume 99" in capsys.readouterr().err
+    assert "lỗi: không tìm thấy tập 99" in capsys.readouterr().err
 
 
 def test_same_epub_is_not_imported_twice_into_one_series(

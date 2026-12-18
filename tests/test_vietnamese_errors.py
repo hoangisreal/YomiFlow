@@ -446,3 +446,18 @@ def test_import_race_is_a_coded_vietnamese_conflict(
     body = r.json()
     assert r.status_code == 409 and body["code"] == "import_conflict"
     assert "UNIQUE" not in body["detail"] and "vừa được nhập" in body["detail"]
+
+
+# --------------------------------------------------------------------------- missing rows
+def test_a_missing_volume_is_said_in_vietnamese(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from yomiflow import cli
+
+    data = ["--data-dir", str(tmp_path / "d")]
+    assert cli.main([*data, "export", "99"]) == 1
+    assert "lỗi: không tìm thấy tập 99" in capsys.readouterr().err
+    assert cli.main([*data, "--json", "export", "99"]) == 1
+    out = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert out["error"]["type"] == "NotFoundError"  # the --json contract is unchanged
+    assert out["error"]["message"] == "không tìm thấy tập 99"

@@ -28,7 +28,7 @@ from yomiflow.llm.errors import LLMError
 from yomiflow.llm.keys import install_log_redaction, redact
 from yomiflow.llm.profiles import PLAN_KINDS
 from yomiflow.secrets.store import SecretStoreError
-from yomiflow.store.errors import AlreadyImportedError, StoreError
+from yomiflow.store.errors import AlreadyImportedError, NotFoundError, StoreError
 
 if TYPE_CHECKING:
     from yomiflow.project import ExportReport
@@ -785,6 +785,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         # Typed errors carry no secrets (keys are named, never shown) and no traceback is useful.
         # The class name is for agents (--json "type"), not for the person reading the line.
         message = str(exc)
+        if isinstance(exc, NotFoundError):
+            message = f"không tìm thấy {message}"  # the error names only what was missing
         if isinstance(exc, AlreadyImportedError):
             message += (
                 f"; `yomiflow reimport {exc.volume_id}` để tách đoạn lại, --force để nhập thêm "

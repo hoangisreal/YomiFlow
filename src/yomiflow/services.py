@@ -351,7 +351,7 @@ def _key_profile(settings: Settings, conn_id: str) -> tuple[str, str | list[str]
     profile = settings.providers.get(conn_id)
     conn = connection_for(profile) if profile is not None else None
     if profile is None or conn is None:
-        raise NotFoundError(f"connection {conn_id}")
+        raise NotFoundError(f"kết nối {conn_id}")
     # A keyless remote endpoint is listed as api_key (not "local") but is never sent a key.
     if conn.kind != "api_key" or not profile.requires_key or not profile.api_key_env:
         raise coded(
@@ -719,7 +719,7 @@ def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
 
     profile = settings.providers.get(conn_id)
     if profile is None:
-        raise NotFoundError(f"connection {conn_id}")
+        raise NotFoundError(f"kết nối {conn_id}")
     # Built inside the try below: a missing key is raised by the constructor.
     lister: Callable[[], list[str]]
     if profile.kind == "acp":
@@ -2740,7 +2740,7 @@ def list_segment_views(
     with open_db(settings.db_path) as conn:
         repo.get_volume(conn, volume_id)
         if chapter_id is not None and repo.get_chapter(conn, chapter_id).volume_id != volume_id:
-            raise NotFoundError(f"chapter {chapter_id} of volume {volume_id}")
+            raise NotFoundError(f"chương {chapter_id} của tập {volume_id}")
         segs = (
             repo.list_segments(conn, chapter_id=chapter_id)
             if chapter_id is not None

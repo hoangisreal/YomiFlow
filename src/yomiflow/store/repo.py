@@ -291,7 +291,7 @@ def create_volume(
 
 def get_volume(conn: sqlite3.Connection, volume_id: int) -> VolumeRow:
     row = conn.execute(_VOLUME_SELECT + " WHERE v.id = ?", (volume_id,)).fetchone()
-    return VolumeRow(**dict(_one(row, f"volume {volume_id}")))
+    return VolumeRow(**dict(_one(row, f"tập {volume_id}")))
 
 
 def list_volumes(
@@ -314,7 +314,7 @@ def require_active(conn: sqlite3.Connection, volume_id: int, *, missing_ok: bool
     """Refuse work on a volume a reimport replaced: it would spend money and write the bible."""
     row = conn.execute("SELECT archived_at FROM volume WHERE id = ?", (volume_id,)).fetchone()
     if row is None and not missing_ok:
-        raise NotFoundError(f"volume {volume_id}")
+        raise NotFoundError(f"tập {volume_id}")
     if row is None or row["archived_at"] is None:
         return
     by = latest_event(conn, volume_id=volume_id, kind="replaced")
@@ -521,7 +521,7 @@ def get_chapter(conn: sqlite3.Connection, chapter_id: int) -> ChapterRow:
         "SELECT id, volume_id, ordinal, doc_path, title, token_estimate FROM chapter WHERE id = ?",
         (chapter_id,),
     ).fetchone()
-    return ChapterRow(**dict(_one(row, f"chapter {chapter_id}")))
+    return ChapterRow(**dict(_one(row, f"chương {chapter_id}")))
 
 
 def list_scenes(conn: sqlite3.Connection, chapter_id: int) -> list[SceneRow]:
@@ -537,7 +537,7 @@ def get_scene(conn: sqlite3.Connection, scene_id: int) -> SceneRow:
     row = conn.execute(
         "SELECT id, chapter_id, ordinal, token_estimate FROM scene WHERE id = ?", (scene_id,)
     ).fetchone()
-    return SceneRow(**dict(_one(row, f"scene {scene_id}")))
+    return SceneRow(**dict(_one(row, f"cảnh {scene_id}")))
 
 
 _SEGMENT_SELECT = (
@@ -577,7 +577,7 @@ def get_segments(conn: sqlite3.Connection, segment_ids: Sequence[int]) -> list[S
 
 def get_segment(conn: sqlite3.Connection, segment_id: int) -> SegmentRow:
     row = conn.execute(_SEGMENT_SELECT + "WHERE id = ?", (segment_id,)).fetchone()
-    return SegmentRow(**dict(_one(row, f"segment {segment_id}")))
+    return SegmentRow(**dict(_one(row, f"đoạn {segment_id}")))
 
 
 def list_utterances(conn: sqlite3.Connection, segment_ids: Sequence[int]) -> list[UtteranceRow]:
@@ -737,7 +737,7 @@ def set_human_translation(conn: sqlite3.Connection, *, segment_id: int, text: st
                 conn.execute(
                     "SELECT series_id FROM volume WHERE id = ?", (seg.volume_id,)
                 ).fetchone(),
-                "volume",
+                "tập",
             )["series_id"]
         )
         record_attempt(
@@ -776,7 +776,7 @@ def replace_unlocked_text(conn: sqlite3.Connection, *, segment_id: int, text: st
                 "SELECT human_locked, origin, model FROM translation WHERE segment_id = ?",
                 (segment_id,),
             ).fetchone(),
-            f"translation of segment {segment_id}",
+            f"bản dịch của đoạn {segment_id}",
         )
         if row["human_locked"]:
             raise HumanLockedError(segment_id)
@@ -1028,7 +1028,7 @@ def get_attempt(conn: sqlite3.Connection, segment_id: int, attempt_id: int) -> A
         "WHERE id = ? AND segment_id = ? AND valid = 1",
         (attempt_id, segment_id),
     ).fetchone()
-    return AttemptRow(**dict(_one(row, f"attempt {attempt_id}")))
+    return AttemptRow(**dict(_one(row, f"lần dịch {attempt_id}")))
 
 
 def call_groups(conn: sqlite3.Connection, volume_id: int) -> list[CallGroup]:
@@ -1150,7 +1150,7 @@ def save_snapshot(conn: sqlite3.Connection, *, series_id: int, digest: str, data
 
 def load_snapshot(conn: sqlite3.Connection, digest: str) -> str:
     row = conn.execute("SELECT data FROM bible_snapshot WHERE hash = ?", (digest,)).fetchone()
-    return str(_one(row, f"bible snapshot {digest}")["data"])
+    return str(_one(row, f"bản lưu sổ tay {digest}")["data"])
 
 
 # ------------------------------------------------------------------ phase 1 / phase 2 checkpoints
@@ -1348,7 +1348,7 @@ def get_qa_issue(conn: sqlite3.Connection, issue_id: int) -> QaIssueRow:
         "FROM qa_issue WHERE id = ?",
         (issue_id,),
     ).fetchone()
-    return QaIssueRow(**dict(_one(row, f"issue {issue_id}")))
+    return QaIssueRow(**dict(_one(row, f"lỗi QA {issue_id}")))
 
 
 def _last_event_id(conn: sqlite3.Connection, volume_id: int, kind: str) -> int:
@@ -1472,7 +1472,7 @@ def update_job(
 
 def get_job(conn: sqlite3.Connection, job_id: int) -> JobRow:
     row = conn.execute(_JOB_SELECT + "WHERE id = ?", (job_id,)).fetchone()
-    return _job(_one(row, f"job {job_id}"))
+    return _job(_one(row, f"việc {job_id}"))
 
 
 def list_jobs(conn: sqlite3.Connection, *, volume_id: int, limit: int = 20) -> list[JobRow]:
@@ -1537,7 +1537,7 @@ def list_rules(conn: sqlite3.Connection, *, series_id: int | None) -> list[RuleR
 
 def get_rule(conn: sqlite3.Connection, rule_id: int) -> RuleRow:
     row = conn.execute(_RULE_SELECT + "WHERE id = ?", (rule_id,)).fetchone()
-    return RuleRow(**dict(_one(row, f"rule {rule_id}")))
+    return RuleRow(**dict(_one(row, f"quy tắc {rule_id}")))
 
 
 def insert_rule(
@@ -1592,10 +1592,10 @@ def update_rule(conn: sqlite3.Connection, rule: RuleRow) -> None:
             ),
         ).rowcount
     if not changed:
-        raise NotFoundError(f"rule {rule.id}")
+        raise NotFoundError(f"quy tắc {rule.id}")
 
 
 def delete_rule(conn: sqlite3.Connection, rule_id: int) -> None:
     with transaction(conn):
         if not conn.execute("DELETE FROM replace_rule WHERE id = ?", (rule_id,)).rowcount:
-            raise NotFoundError(f"rule {rule_id}")
+            raise NotFoundError(f"quy tắc {rule_id}")

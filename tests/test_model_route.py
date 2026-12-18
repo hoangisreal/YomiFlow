@@ -276,7 +276,7 @@ def test_breaker_still_trips_after_a_switch(tmp_path: Path) -> None:
         concurrency=1,
         session_cap=1,  # one scene per session: enough distinct sessions for the breaker
     )
-    with pytest.raises(FatalProviderError, match="wrong-name rejects every request"):
+    with pytest.raises(FatalProviderError, match="wrong-name từ chối mọi yêu cầu"):
         t.translate_volume(vol)
 
 

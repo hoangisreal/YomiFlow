@@ -370,7 +370,7 @@ class Translator:
         """Change models without stopping the job: applies from the next scene on; that
         scene's session history is replayed to the new model (one cache miss)."""
         if not entries:
-            raise ValueError("a route needs at least one model")
+            raise ValueError("tuyến cần ít nhất một model")
         with self._lock:
             self._pending = list(entries)
 
@@ -1699,8 +1699,8 @@ class Translator:
             tripped = not self._primary_ok and len(self._primary_failed) >= PRIMARY_BREAKER
         if tripped:
             raise FatalProviderError(
-                f"{self.model} rejects every request ({exc}); check the key, model name and "
-                "parameters before paying the fallback for the whole book",
+                f"{self.model} từ chối mọi yêu cầu ({exc}); hãy kiểm tra khóa, tên model và "
+                "tham số trước khi trả tiền cho model dự phòng dịch cả cuốn sách",
                 exc.status,
             )
 

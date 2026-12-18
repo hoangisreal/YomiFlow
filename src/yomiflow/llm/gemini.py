@@ -120,14 +120,14 @@ class GeminiProvider:
         latency = int((time.monotonic() - started) * 1000)
         feedback = getattr(resp, "prompt_feedback", None)
         if feedback is not None and getattr(feedback, "block_reason", None):
-            raise RefusalError("gemini blocked the prompt")
+            raise RefusalError("gemini chặn yêu cầu này")
         candidates = resp.candidates or []
         if not candidates:
-            raise RefusalError("gemini returned no candidates")
+            raise RefusalError("gemini không trả về câu trả lời nào")
         cand = candidates[0]
         finish = str(getattr(cand.finish_reason, "name", cand.finish_reason or "")) or None
         if finish in _REFUSALS:
-            raise RefusalError(f"gemini finish_reason {finish}")
+            raise RefusalError(f"gemini dừng vì {finish}")
         um = resp.usage_metadata
         prompt = int(getattr(um, "prompt_token_count", 0) or 0)
         hit = int(getattr(um, "cached_content_token_count", 0) or 0)
@@ -141,7 +141,7 @@ class GeminiProvider:
             reasoning_tokens=thoughts,
         )
         if finish == "MAX_TOKENS":
-            raise TruncatedError("gemini output hit max_output_tokens", usage)
+            raise TruncatedError("câu trả lời của gemini chạm giới hạn max_output_tokens", usage)
         parts = cand.content.parts if cand.content and cand.content.parts else []
         text = "".join(p.text or "" for p in parts if not p.thought)
         return LLMResult(

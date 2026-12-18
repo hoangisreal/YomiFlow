@@ -25,6 +25,7 @@ import openai
 from openai import OpenAI
 
 from yomiflow import __version__
+from yomiflow.errors import coded
 from yomiflow.llm.errors import (
     ConnectionLostError,
     ProviderError,
@@ -189,11 +190,9 @@ class OpenAICompatProvider:
             except openai.APIStatusError, openai.APIConnectionError:
                 raise  # mapped above: rate limit, auth, timeout...
             except (openai.APIError, AttributeError, TypeError, ValueError) as exc:
-                raise ProviderError(
-                    f"{self.name}: {type(exc).__name__}: not a model list; check base_url"
-                ) from None
+                raise _not_a_model_list(self.name, type(exc).__name__) from None
         if not all(isinstance(i, str) for i in ids):
-            raise ProviderError(f"{self.name}: not a model list; check base_url")
+            raise _not_a_model_list(self.name)
         return sorted(ids)
 
     @property
@@ -239,10 +238,10 @@ class OpenAICompatProvider:
             )
         latency = int((time.monotonic() - started) * 1000)
         if not resp.choices:
-            raise ProviderError(f"{who} returned no choices")
+            raise ProviderError(f"{who} không trả về câu trả lời nào (choices rỗng)")
         choice = resp.choices[0]
         if choice.finish_reason == "content_filter":
-            raise RefusalError(f"{who} content filter")
+            raise RefusalError(f"{who}: bộ lọc nội dung đã chặn câu trả lời")
         u = resp.usage
         hit, miss = _cache_tokens(u)
         details = getattr(u, "completion_tokens_details", None)
@@ -255,7 +254,9 @@ class OpenAICompatProvider:
         )
         if choice.finish_reason == "length":
             raise TruncatedError(
-                f"{who} output hit max_tokens", usage, choice.message.content or ""
+                f"câu trả lời của {who} chạm giới hạn max_tokens",
+                usage,
+                choice.message.content or "",
             )
         return LLMResult(
             provider=self.name,
@@ -265,3 +266,13 @@ class OpenAICompatProvider:
             finish_reason=choice.finish_reason,
             latency_ms=latency,
         )
+
+
+def _not_a_model_list(who: str, kind: str = "") -> ProviderError:
+    """``GET /models`` answered with something else: usually a mistyped base_url."""
+    what = f"{kind}: " if kind else ""
+    return coded(
+        ProviderError(f"{who}: {what}không phải danh sách model; hãy kiểm tra base_url"),
+        "model_list_invalid",
+        conn=who,
+    )

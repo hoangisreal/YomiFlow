@@ -392,7 +392,7 @@ class ACPProvider:
                             return talk.result()
                         if client.violation:
                             raise self._violation(client)
-                        raise ConnectionError(f"agent exited with code {proc.returncode}")
+                        raise ConnectionError(f"agent đã thoát với mã {proc.returncode}")
                     finally:
                         for task in (talk, died):
                             task.cancel()

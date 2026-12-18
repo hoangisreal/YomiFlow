@@ -352,3 +352,21 @@ def test_plain_http_with_a_key_is_refused_in_vietnamese() -> None:
     profile = build_profiles({"gw": raw})["gw"]
     with pytest.raises(ProviderError, match="không gửi khóa API qua http thường"):
         profile.check_transport()
+
+
+# --------------------------------------------------------------------------- model adapters
+def test_model_refusals_and_cut_offs_are_vietnamese() -> None:
+    from test_llm import REQ, _completion, _FakeGenai, _FakeOpenAI, _gresp
+
+    from yomiflow.llm.deepseek import DeepSeekProvider
+    from yomiflow.llm.errors import RefusalError, TruncatedError
+    from yomiflow.llm.gemini import GeminiProvider
+
+    with pytest.raises(RefusalError, match="gemini dừng vì SAFETY"):
+        GeminiProvider(client=_FakeGenai(_gresp("SAFETY"))).complete(REQ)
+    with pytest.raises(TruncatedError, match="chạm giới hạn max_output_tokens"):
+        GeminiProvider(client=_FakeGenai(_gresp("MAX_TOKENS"))).complete(REQ)
+    with pytest.raises(RefusalError, match="bộ lọc nội dung"):
+        DeepSeekProvider(client=_FakeOpenAI(_completion("content_filter"))).complete(REQ)
+    with pytest.raises(TruncatedError, match="chạm giới hạn max_tokens"):
+        DeepSeekProvider(client=_FakeOpenAI(_completion("length"))).complete(REQ)

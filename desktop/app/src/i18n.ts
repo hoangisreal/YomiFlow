@@ -934,6 +934,7 @@ const vi = {
     epub_unparsable: 'Không đọc được {{name}} trong sách ({{reason}})',
     epub_malformed:
       '{{name}} bị lỗi XHTML: khôi phục sẽ mất {{lost}} trên {{total}} ký tự. Hãy sửa tệp (ví dụ bằng Sigil) rồi thử lại',
+    model_list_invalid: '{{conn}} không trả về danh sách model; hãy kiểm tra base_url',
   },
 }
 
@@ -1907,6 +1908,7 @@ const en: Dict = {
     epub_unparsable: 'Could not parse {{name}} in the book ({{reason}})',
     epub_malformed:
       '{{name}} has broken XHTML: recovering would lose {{lost}} of {{total}} characters. Fix the file (e.g. in Sigil) and retry',
+    model_list_invalid: '{{conn}} did not return a model list; check the base_url',
   },
 }
 

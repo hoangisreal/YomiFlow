@@ -459,3 +459,75 @@ def test_cli_lists_suggestions_as_json(
     assert cli.main([*data, "--json", "rules", str(vid), "suggest", "--min-count", "3"]) == 0
     row = json.loads(capsys.readouterr().out.splitlines()[-1])
     assert row["data"]["suggestions"] == [] and row["data"]["edited_lines"] == 4
+
+
+# ------------------------------------------------------------------ review fixes
+def test_a_rule_from_an_insertion_leaves_lines_already_written_that_way() -> None:
+    # "Rin" → "chị Rin": a line the model already wrote as "chị Rin" must not become
+    # "chị chị Rin", and it is not counted as a line the rule would change.
+    rule = proposed_rule("Rin", "chị Rin")
+    row = _rule(rule.pattern, rule.replacement, is_regex=True, case_sensitive=True)
+    assert apply_rules("x", "chị Rin gặp Rin.", [row])[0] == "chị Rin gặp chị Rin."
+    tail = proposed_rule("cười", "cười khẽ")
+    row = _rule(tail.pattern, tail.replacement, is_regex=True, case_sensitive=True)
+    assert apply_rules("x", "Cô cười khẽ rồi cười.", [row])[0] == "Cô cười khẽ rồi cười khẽ."
+    edits = [_edit(i, f"Rin {i} đến.", f"chị Rin {i} đến.") for i in range(2)]
+    machine = [MachineLine(10, "x", "chị Rin nói."), MachineLine(11, "x", "Rin nói.")]
+    [found] = suggest(edits, machine)
+    assert (found.old, found.new, found.also_changes) == ("Rin", "chị Rin", 1)
+
+
+def test_term_agreement_counts_whole_vietnamese_words_only() -> None:
+    # "ma" (ghost) sits inside "mang", "mau", "mai": those lines do not translate "night" as it.
+    edits = [
+        _edit(1, "Một con quỷ hiện ra.", "Một con ma hiện ra.", "A ghost appeared at night."),
+        _edit(2, "Con quỷ biến mất.", "Con ma biến mất.", "The ghost vanished at night."),
+    ]
+    machine = [
+        MachineLine(3, "The night was cold.", "Đêm ấy mang theo gió lạnh."),
+        MachineLine(4, "Come back before night.", "Về mau trước khi trời tối."),
+        MachineLine(5, "Every night she waited.", "Đêm nào cô cũng chờ đến mai."),
+    ]
+    [found] = suggest(edits, machine)
+    assert found.source_term == "ghost"
+
+
+def test_a_change_of_address_never_becomes_a_notebook_term() -> None:
+    # Both lines are about Kael and the edit only changes how he is addressed: "Kael" → "cậu"
+    # in the notebook would put a pronoun in place of his name in every later translation.
+    edits = [
+        _edit(1, "Anh mỉm cười.", "Cậu mỉm cười.", "Kael smiled."),
+        _edit(2, "Anh gật đầu.", "Cậu gật đầu.", "Kael nodded."),
+    ]
+    machine = [MachineLine(3, "Kael left.", "Anh rời đi.")]
+    [found] = suggest(edits, machine)
+    assert (found.old, found.new, found.source_term) == ("Anh", "Cậu", None)
+    assert (
+        suggest(
+            [
+                _edit(1, "anh ấy cười.", "cậu ấy cười.", "Kael smiled."),
+                _edit(2, "anh ấy gật đầu.", "cậu ấy gật đầu.", "Kael nodded."),
+            ],
+            [],
+        )[0].source_term
+        is None
+    )
+
+
+def test_one_suggestion_can_be_looked_up_without_computing_the_rest() -> None:
+    edits = [_edit(i, f"Chào tiền bối {i}.", f"Chào senpai {i}.") for i in range(2)]
+    edits.append(_edit(5, "Cô ấy cười.", "Cô ấy mỉm cười."))
+    [found] = suggest(edits, [], min_count=1, only=("tiền bối", "senpai"))
+    assert (found.old, found.new, found.count) == ("tiền bối", "senpai", 2)
+    assert suggest(edits, [], min_count=1, only=("không", "có")) == []
+
+
+def test_whole_word_rules_treat_vietnamese_letters_as_letters() -> None:
+    # Python's str patterns are Unicode-aware: "đ", "ê", "é" are word characters, so "\bem\b"
+    # never fires inside "đem", "xem" or "kém", and a rule ending in a diacritic stays whole.
+    rule = proposed_rule("em", "cậu")
+    row = _rule(rule.pattern, rule.replacement, is_regex=True, case_sensitive=True)
+    assert apply_rules("x", "em đem xem kém em.", [row])[0] == "cậu đem xem kém cậu."
+    rule = proposed_rule("tiền bối", "senpai")
+    row = _rule(rule.pattern, rule.replacement, is_regex=True, case_sensitive=True)
+    assert apply_rules("x", "tiền bốiđ tiền bối.", [row])[0] == "tiền bốiđ senpai."

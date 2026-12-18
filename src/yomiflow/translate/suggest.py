@@ -21,7 +21,7 @@ from difflib import SequenceMatcher
 from pydantic import BaseModel
 
 from yomiflow.bible.model import GlossaryEntry
-from yomiflow.qa.checks import EN_STOPWORDS
+from yomiflow.qa.checks import CHECKED_KINSHIP, CHECKED_PRONOUNS, EN_STOPWORDS
 from yomiflow.store.repo import RuleRow
 from yomiflow.translate.rules import apply_rules
 
@@ -29,6 +29,7 @@ from yomiflow.translate.rules import apply_rules
 _TOKEN = re.compile(r"</?t\d+/?>|\w+|[^\w\s]")
 _TAG = re.compile(r"</?t\d+/?>")
 _WORD = re.compile(r"\w")
+_WORDS = re.compile(r"\w+")
 _EN_WORD = re.compile(r"\w+(?:['’-]\w+)*")
 # Function words never make a notebook term on their own or at its edges ("the Guild").
 _FUNCTION_WORDS = (
@@ -36,6 +37,9 @@ _FUNCTION_WORDS = (
     "them their from into then than there here who do did does had been just no yes all out up s"
 )
 _STOPWORDS = EN_STOPWORDS | frozenset(_FUNCTION_WORDS.split())
+# Words of a form of address: a change made only of these ("anh" → "cậu", "anh ấy" → "cậu ấy")
+# is about who speaks to whom (the address rules), never the translation of an English term.
+_ADDRESS_WORDS = CHECKED_PRONOUNS | CHECKED_KINSHIP | frozenset({"ấy", "hắn", "nó", "họ", "chúng"})
 
 SNIPPET_CONTEXT = 30  # characters of the line shown on each side of a change
 MAX_TERM_WORDS = 4  # longest English n-gram tried as the source of a notebook term
@@ -209,9 +213,19 @@ def _regex_literal(text: str) -> str:
 
 def proposed_rule(old: str, new: str) -> ProposedRule:
     """A case-sensitive whole-word rule: a plain substring rule "anh" → "cậu" would also hit
-    "nhanh", and ignoring case would lowercase a capitalised "Tiền bối" into "senpai"."""
+    "nhanh", and ignoring case would lowercase a capitalised "Tiền bối" into "senpai".
+
+    When the new text keeps the old around it (an insertion: "Rin" → "chị Rin"), the rule skips
+    places already written that way, or a line the model got right would become "chị chị Rin".
+    """
     head = r"\b" if _WORD.match(old[0]) else ""
     tail = r"\b" if _WORD.match(old[-1]) else ""
+    if old in new:
+        at = new.index(old)
+        before, after = new[:at], new[at + len(old) :]
+        # Lookbehind needs a fixed width: an escaped literal is one.
+        head = (f"(?<!{_regex_literal(before)})" if before else "") + head
+        tail += f"(?!{_regex_literal(after)})" if after else ""
     return ProposedRule(
         pattern=head + _regex_literal(old) + tail,
         replacement=new.replace("\\", "\\\\"),
@@ -239,36 +253,81 @@ def _ngrams(source: str) -> set[str]:
     return grams
 
 
-@dataclass(frozen=True, slots=True)
-class _Line:
-    grams: frozenset[str]
-    vietnamese: str  # casefolded translation (hand edit or machine text)
+class _Corpus:
+    """Lines indexed by word, so a suggestion only searches the lines holding all its words
+    instead of every line of the series (tens of thousands) once per suggestion."""
+
+    def __init__(self, texts: Sequence[str]) -> None:
+        self.texts = texts
+        self.index: dict[str, set[int]] = defaultdict(set)
+        for i, text in enumerate(texts):
+            for word in _WORDS.findall(text):
+                self.index[word].add(i)
+
+    def count(self, pattern: str, phrase: str) -> int:
+        """Lines where ``pattern``, a whole-word pattern of ``phrase``, matches: only lines
+        holding every word of ``phrase`` are searched."""
+        compiled = re.compile(pattern)
+        hits = set.intersection(*(self.index.get(w, set()) for w in _WORDS.findall(phrase)))
+        return sum(1 for i in hits if compiled.search(self.texts[i]))
 
 
-def _source_term(
-    old: str, new: str, group: Sequence[EditedLine], lines: Sequence[_Line]
-) -> str | None:
-    """The English n-gram that every example's source contains and whose lines translate it
-    with ``old`` or ``new`` (≥ 80 %); None unless one clearly wins.
+def _whole(text: str) -> str:
+    """``text`` as a regex matching it as whole words (Unicode: "em" is not in "xem")."""
+    head = r"(?<!\w)" if _WORD.match(text[0]) else ""
+    tail = r"(?!\w)" if _WORD.match(text[-1]) else ""
+    return head + re.escape(text) + tail
+
+
+def _term_candidates(old: str, new: str, group: Sequence[EditedLine]) -> set[str]:
+    """English n-grams in every example's source that could be what ``new`` translates.
 
     A word the hand edit carries over outside ``new`` (a name, "Kael") belongs to another part
-    of the sentence, so n-grams with it are dropped: "Guild Master Kael" is not the term.
+    of the sentence, so n-grams with it are dropped: "Guild Master Kael" is not the term. A
+    change of address ("anh" → "cậu") has no term: the source's shared word is then usually
+    the person's name, and the notebook would translate that name as a pronoun.
     """
+    words = old.casefold().split() + new.casefold().split()
+    if all(w.strip(".,!?…") in _ADDRESS_WORDS for w in words):
+        return set()
     common = set.intersection(*(_ngrams(e.source) for e in group))
-    new_low, old_low = new.casefold(), old.casefold()
+    new_low = new.casefold()
     carried = {
         w.casefold()
         for e in group
         for w in _EN_WORD.findall(e.edited)
         if not re.search(rf"\b{re.escape(w.casefold())}\b", new_low)
     }
+    return {g for g in common if not any(w in carried for w in g.split())}
+
+
+def _gram_index(sources: Sequence[str], wanted: set[str]) -> dict[str, set[int]]:
+    """For each wanted n-gram, the lines whose source has it (one pass over the series)."""
+    firsts = {g.split(" ", 1)[0] for g in wanted}
+    index: dict[str, set[int]] = defaultdict(set)
+    for i, source in enumerate(sources):
+        words = [w.casefold() for w in _EN_WORD.findall(source)]
+        for at, word in enumerate(words):
+            if word not in firsts:
+                continue
+            for n in range(1, MAX_TERM_WORDS + 1):
+                gram = " ".join(words[at : at + n])
+                if gram in wanted:
+                    index[gram].add(i)
+    return index
+
+
+def _source_term(
+    candidates: set[str], index: dict[str, set[int]], agree: set[int], source: str
+) -> str | None:
+    """The candidate n-gram whose lines translate it with the change's old or new text
+    (``agree``, ≥ 80 %); None unless one clearly wins."""
     scored: list[tuple[float, int, str]] = []
-    for gram in common:
-        if any(w in carried for w in gram.split()):
+    for gram in candidates:
+        hits = index.get(gram)
+        if not hits:
             continue
-        hits = [ln for ln in lines if gram in ln.grams]
-        agree = sum(1 for ln in hits if old_low in ln.vietnamese or new_low in ln.vietnamese)
-        ratio = agree / len(hits)
+        ratio = len(hits & agree) / len(hits)
         if ratio >= TERM_MIN_AGREEMENT:
             scored.append((ratio, len(hits), gram))
     if not scored:
@@ -283,7 +342,7 @@ def _source_term(
     words = longest.split()
     surface = re.compile(
         r"\b" + r"\W+".join(re.escape(w) for w in words) + r"\b", re.IGNORECASE
-    ).search(group[0].source)
+    ).search(source)
     return surface.group() if surface else longest
 
 
@@ -297,12 +356,14 @@ def suggest(
     min_count: int = 2,
     max_examples: int = 3,
     max_words: int = 6,
+    only: tuple[str, str] | None = None,
 ) -> list[Suggestion]:
     """Repeated (old → new) corrections in ``edits``, most frequent first.
 
     ``count`` is the number of distinct edited source lines with the change (a hand edit the
     series copied onto the same sentence elsewhere counts once). Changes already handled by a
     rule, a notebook entry translated as ``new``, or dismissed by the reader are left out.
+    ``only`` computes just that one change (looking up the suggestion a click names).
     """
     seen_sources: set[str] = set()
     groups: dict[tuple[str, str], list[tuple[EditedLine, PhraseChange]]] = defaultdict(list)
@@ -313,34 +374,61 @@ def suggest(
         once: set[tuple[str, str]] = set()
         for change in phrase_changes(edit.machine, edit.edited, max_words=max_words):
             key = (change.old, change.new)
-            if key not in once:
+            if key not in once and (only is None or key == only):
                 once.add(key)
                 groups[key].append((edit, change))
 
     targets = {g.target.strip().casefold() for g in glossary if g.target.strip()}
     blocked = set(dismissed)
-    lines: list[_Line] = []  # every translated line's n-grams, built once a term is looked for
+    kept = [
+        (old, new, members)
+        for (old, new), members in groups.items()
+        if len(members) >= min_count
+        and (old, new) not in blocked
+        and new.strip().casefold() not in targets
+        and not _covered_by_rules(old, rules)
+    ]
+    if not kept:
+        return []
+
+    # Every count below is one regex pass over a joined corpus, never a loop over all lines
+    # per suggestion: a long series has tens of thousands of lines.
+    machine_text = _Corpus([m.text for m in machine])
+    candidates = {
+        (old, new): _term_candidates(old, new, [e for e, _ in members])
+        if len(members) > 1
+        else set()
+        for old, new, members in kept
+    }
+    wanted = set().union(*candidates.values())
+    index: dict[str, set[int]] = {}
+    translated: list[str] = []
+    if wanted:
+        # Every translated line (hand edit or machine text), for how the series renders a term.
+        index = _gram_index([e.source for e in edits] + [m.source for m in machine], wanted)
+        translated = [e.edited.casefold() for e in edits] + [m.text.casefold() for m in machine]
+
     out: list[Suggestion] = []
-    for (old, new), members in groups.items():
-        if len(members) < min_count or (old, new) in blocked:
-            continue
-        if new.strip().casefold() in targets:
-            continue
-        if _covered_by_rules(old, rules):
-            continue
+    for old, new, members in kept:
         rule = proposed_rule(old, new)
-        compiled = re.compile(rule.pattern)
-        also = sum(1 for m in machine if old in m.text and compiled.search(m.text))
-        group = [e for e, _ in members]
-        if not lines and len(group) > 1:
-            lines = [_Line(frozenset(_ngrams(e.source)), e.edited.casefold()) for e in edits]
-            lines += [_Line(frozenset(_ngrams(m.source)), m.text.casefold()) for m in machine]
+        term = None
+        if grams := candidates[(old, new)]:
+            low = (old.casefold(), new.casefold())
+            either = re.compile("|".join(map(_whole, low)))
+            # Only the lines of the candidate terms matter for their agreement.
+            pool = set().union(*(index.get(g, set()) for g in grams))
+            agree = {
+                i
+                for i in pool
+                if any(w in translated[i] for w in low) and either.search(translated[i])
+            }
+            term = _source_term(grams, index, agree, members[0][0].source)
         out.append(
             Suggestion(
                 old=old,
                 new=new,
                 count=len(members),
-                also_changes=also,
+                also_changes=machine_text.count(rule.pattern, old),
                 examples=[
                     SuggestionExample(
                         segment_id=e.segment_id,
@@ -351,7 +439,7 @@ def suggest(
                     for e, c in members[:max_examples]
                 ],
                 rule=rule,
-                source_term=_source_term(old, new, group, lines) if len(group) > 1 else None,
+                source_term=term,
             )
         )
     out.sort(key=lambda s: (-s.count, -s.also_changes, s.old.casefold(), s.new))

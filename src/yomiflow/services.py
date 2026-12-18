@@ -3117,7 +3117,11 @@ class SuggestionKey(BaseModel):
 
 
 def _suggestions(
-    conn: sqlite3.Connection, series_id: int, *, min_count: int
+    conn: sqlite3.Connection,
+    series_id: int,
+    *,
+    min_count: int,
+    only: tuple[str, str] | None = None,
 ) -> tuple[int, list[edit_suggest.Suggestion]]:
     edits = [
         edit_suggest.EditedLine(
@@ -3142,6 +3146,7 @@ def _suggestions(
         glossary=load_bible(conn, series_id).glossary,
         dismissed=repo.dismissed_suggestions(conn, series_id),
         min_count=min_count,
+        only=only,
     )
     return len(edits), found
 
@@ -3166,8 +3171,9 @@ def _find_suggestion(
     conn: sqlite3.Connection, series_id: int, key: SuggestionKey
 ) -> edit_suggest.Suggestion:
     # Count 1: a suggestion the page showed stays usable if a line was edited again meanwhile.
-    _edited, found = _suggestions(conn, series_id, min_count=1)
+    # Only this change is computed: at count 1 every single edit of the series is a candidate.
     old, new = repo.nfc(key.old), repo.nfc(key.new)
+    _edited, found = _suggestions(conn, series_id, min_count=1, only=(old, new))
     match = next((s for s in found if (s.old, s.new) == (old, new)), None)
     if match is None:
         raise coded(
@@ -3185,13 +3191,15 @@ def suggestion_to_rule(settings: Settings, volume_id: int, key: SuggestionKey) -
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, volume_id)
         series_id = repo.get_volume(conn, volume_id).series_id
-        found = _find_suggestion(conn, series_id, key)
-        rule_id = replace_rules.add_rule(
-            conn,
-            series_id=series_id,
-            **found.rule.model_dump(),
-            note=f"gợi ý từ {found.count} bản sửa tay: “{found.old}” → “{found.new}”",
-        )
+        # One transaction: a double click cannot add the rule twice (the second finds it gone).
+        with transaction(conn):
+            found = _find_suggestion(conn, series_id, key)
+            rule_id = replace_rules.add_rule(
+                conn,
+                series_id=series_id,
+                **found.rule.model_dump(),
+                note=f"gợi ý từ {found.count} bản sửa tay: “{found.old}” → “{found.new}”",
+            )
         return repo.get_rule(conn, rule_id)
 
 

@@ -127,12 +127,15 @@ def _cause_is(exc: BaseException, *names: str) -> bool:
 
 
 def _never_connected(exc: BaseException) -> bool:
-    """No connection was opened (DNS, refused, unreachable, connect timeout): the network or
+    """No connection was opened (DNS, refused, unreachable, connect timeout, a proxy that
+    refused the tunnel): the network or
     the server is not there. A connection that opened and then broke (ReadError, a dropped
     reply) reached the server, which is busy or flaky: that keeps the full retries."""
     if exc.__cause__ is None:
         return True  # nothing says the server answered: treat it as unreachable, as before
-    return _cause_is(exc, "ConnectError", "ConnectTimeout")
+    # ProxyError: the proxy could not, or would not, open the tunnel (offline behind a proxy,
+    # or a blocked host): the server was not reached either.
+    return _cause_is(exc, "ConnectError", "ConnectTimeout", "ProxyError")
 
 
 @contextmanager

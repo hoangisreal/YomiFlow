@@ -57,8 +57,13 @@ def _transport_errors(kind: str = "TransportError") -> tuple[type[Exception], ..
 _TRANSPORT_ERRORS = _transport_errors()
 # A slow answer is not a lost network.
 _TIMEOUT_ERRORS = _transport_errors("TimeoutException")
-# The connection never opened (DNS, refused, connect timeout): the network is not there.
-_NO_CONNECTION_ERRORS = _transport_errors("ConnectError") + _transport_errors("ConnectTimeout")
+# The connection never opened (DNS, refused, connect timeout, a proxy that refused the
+# tunnel): the network is not there.
+_NO_CONNECTION_ERRORS = (
+    _transport_errors("ConnectError")
+    + _transport_errors("ConnectTimeout")
+    + _transport_errors("ProxyError")
+)
 
 
 class GeminiProvider:

@@ -45,11 +45,13 @@ def test_a_dropped_connection_is_its_own_error() -> None:
         except httpx2.ReadError as exc:
             raise openai.APIConnectionError(request=_request()) from exc
     assert not isinstance(cut.value, ConnectionLostError)
-    with pytest.raises(ConnectionLostError), _mapped_errors("x"):
-        try:
-            raise httpx2.ConnectError("refused")
-        except httpx2.ConnectError as exc:
-            raise openai.APIConnectionError(request=_request()) from exc
+    for never_opened in (httpx2.ConnectError("refused"), httpx2.ProxyError("403 from proxy")):
+        # Refused, or a proxy that would not open the tunnel: the server was not reached.
+        with pytest.raises(ConnectionLostError), _mapped_errors("x"):
+            try:
+                raise never_opened
+            except httpx2.HTTPError as exc:
+                raise openai.APIConnectionError(request=_request()) from exc
     # A slow answer is not a lost network: it stays a plain transient error.
     with pytest.raises(TransientError) as err, _mapped_errors("x"):
         raise openai.APITimeoutError(request=_request())

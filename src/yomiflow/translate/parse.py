@@ -39,13 +39,79 @@ class Note:
         return f"⟦{self.segment}#{self.utterance}|{self.speaker}>{self.addressee}{dev}⟧"
 
 
+# Translator's notes (ADR-0019): `⟦n#tn|text⟧` at the end of line n, beside the utterance notes.
+# The ⟦…⟧ form means a note can never reach the book text, even with the option off: every ⟦…⟧
+# is cut from a line, and _NOTE_BODY never reads "tn" as an utterance.
+_TN = re.compile(r"⟦\s*(\d+)\s*#\s*tn\s*[|:]\s*([^⟧\n]*?)\s*⟧", re.IGNORECASE)
+# Without its line id (`⟦tn|…⟧`): belongs to the line it sits on.
+_TN_BARE = re.compile(r"⟦\s*tn\s*[|:]\s*([^⟧\n]*?)\s*⟧", re.IGNORECASE)
+# A note the model never closed would otherwise stay in the text and print in the book.
+_TN_UNCLOSED = re.compile(r"\s*⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟧]*$", re.IGNORECASE)
+# Far past the 40 words asked for: a runaway reply, not a note. Dropped, the line is kept.
+TN_MAX_CHARS = 600
+
+
+def clean_note_text(text: str) -> str:
+    """One line, no ⟦ ⟧ (they delimit the stored note), outer spaces trimmed."""
+    return " ".join(text.replace("⟦", "").replace("⟧", "").split())
+
+
+@dataclass(frozen=True, slots=True)
+class TranslatorNote:
+    segment: int  # the line's ordinal in its chapter, as in `[n]`
+    text: str
+
+    def render(self) -> str:
+        return f"⟦{self.segment}#tn|{self.text}⟧"
+
+
+def _note_or_none(raw: str) -> str | None:
+    text = clean_note_text(raw)
+    return text if text and len(text) <= TN_MAX_CHARS else None
+
+
+def parse_translator_notes(raw: str) -> dict[int, str]:
+    """``⟦n#tn|text⟧`` anywhere in a reply → {n: text}; the first note of a line wins, empty or
+    runaway ones are dropped. Which ids are kept is the caller's choice (the lines it asked)."""
+    out: dict[int, str] = {}
+    for m in _TN.finditer(raw):
+        text = _note_or_none(m.group(2))
+        if text is not None:
+            out.setdefault(int(m.group(1)), text)
+    return out
+
+
+def translator_note_of(notes: str) -> str | None:
+    """The translator's note kept in a stored ``translation.notes`` string, if any."""
+    found = parse_translator_notes(notes)
+    return next(iter(found.values()), None)
+
+
+def without_translator_note(notes: str) -> str:
+    """A stored notes string with its translator's note taken out (utterance notes kept)."""
+    return " ".join(_TN_BARE.sub("", _TN.sub("", notes)).split())
+
+
+def with_translator_note(notes: str, segment: int, text: str | None) -> str:
+    """Replace (or remove, with ``None``/empty) the translator's note of a stored notes string."""
+    rest = without_translator_note(notes)
+    clean = clean_note_text(text or "")
+    if not clean:
+        return rest
+    return f"{rest} {TranslatorNote(segment, clean).render()}".strip()
+
+
 @dataclass(slots=True)
 class ParsedLine:
     text: str
     notes: list[Note] = field(default_factory=list)
+    tn: TranslatorNote | None = None  # only kept by the engine when the series has notes on
 
     def notes_text(self) -> str:
-        return " ".join(n.render() for n in self.notes)
+        parts = [n.render() for n in self.notes]
+        if self.tn is not None:
+            parts.append(self.tn.render())
+        return " ".join(parts)
 
 
 def parse_notes(raw: str) -> list[Note]:
@@ -123,10 +189,17 @@ def parse_output(text: str) -> dict[int, ParsedLine]:
         else:
             body = line
         notes = parse_notes(body)
-        clean = _NOTE.sub("", body).strip()
         pl = out[current]
+        if pl.tn is None and (bare := _TN_BARE.search(body)) and (tn := _note_or_none(bare[1])):
+            pl.tn = TranslatorNote(current, tn)
+        clean = _TN_UNCLOSED.sub("", _NOTE.sub("", body)).strip()
         pl.text = f"{pl.text} {clean}".strip() if pl.text else clean
         pl.notes.extend(notes)
+    # A note names its line: it may sit on that line or on one of its own. Notes for lines the
+    # reply does not have are dropped here; the engine drops those it did not ask for.
+    for n, tn_text in parse_translator_notes(text).items():
+        if n in out:
+            out[n].tn = TranslatorNote(n, tn_text)
     return out
 
 

@@ -241,6 +241,15 @@ class SegmentBody(BaseModel):
     text: str
 
 
+class TranslatorNotesBody(BaseModel):
+    enabled: bool
+    revision: str  # from GET .../bible; 409 if the bible changed since
+
+
+class NoteBody(BaseModel):
+    text: str  # the translator's note; empty removes it
+
+
 class ExportBody(BaseModel):
     title: str | None = None  # Vietnamese title written into the book's metadata
     # Stale segments (old text after a failed re-translation) refuse the export (409) unless
@@ -474,6 +483,17 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
             )
         )
 
+    @r.put("/volumes/{vid}/bible/translator-notes")
+    def translator_notes_put(vid: int, body: TranslatorNotesBody) -> services.TranslatorNotesSaved:
+        """Turn translator's notes (EPUB footnotes) on or off for the series; lines translated
+        from now on change, earlier ones keep theirs. 409 if the bible changed since
+        ``revision``."""
+        return _store_call(
+            lambda: services.set_translator_notes(
+                settings, vid, body.enabled, revision=body.revision
+            )
+        )
+
     @r.post("/volumes/{vid}/bible/approve")
     def bible_approve(vid: int) -> services.BibleView:
         """Mark the bible reviewed (also confirms this volume's proposed edges)."""
@@ -582,6 +602,16 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
     def segment_put(sid: int, body: SegmentBody) -> services.SegmentView:
         """A hand edit: locked (``human_locked``) so no machine run overwrites it."""
         return _edit_call(lambda: services.edit_segment(settings, sid, body.text))
+
+    @r.put("/segments/{sid}/note")
+    def segment_note_put(sid: int, body: NoteBody) -> services.SegmentView:
+        """Write or change a line's translator's note by hand (the line is not locked); an
+        empty text removes it. 422 for a line not translated yet or a note too long."""
+        return _edit_call(lambda: services.set_translator_note(settings, sid, body.text))
+
+    @r.delete("/segments/{sid}/note")
+    def segment_note_delete(sid: int) -> services.SegmentView:
+        return _edit_call(lambda: services.set_translator_note(settings, sid, None))
 
     @r.post("/segments/{sid}/unlock")
     def segment_unlock(sid: int) -> services.SegmentView:

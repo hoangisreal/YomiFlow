@@ -96,6 +96,12 @@ from yomiflow.store.errors import NotFoundError, StoreError
 from yomiflow.translate import probe as model_probe
 from yomiflow.translate import rules as replace_rules
 from yomiflow.translate.engine import Cancelled, RefineMode, RouteEntry, RunStats, Translator
+from yomiflow.translate.parse import (
+    TN_MAX_CHARS,
+    clean_note_text,
+    translator_note_of,
+    with_translator_note,
+)
 
 if TYPE_CHECKING:
     from yomiflow.llm.connections import Connection
@@ -2692,6 +2698,83 @@ def set_address_style(
     )
 
 
+class TranslatorNotesSaved(BaseModel):
+    revision: str
+    translator_notes: bool
+
+
+def set_translator_notes(
+    settings: Settings, volume_id: int, enabled: bool, *, revision: str | None
+) -> TranslatorNotesSaved:
+    """Turn translator's notes on or off for the series (ADR-0019).
+
+    Only what is translated from now on changes: lines already translated keep their text and
+    notes (re-translate scenes to get notes there). Off also leaves notes out of the export.
+    """
+    with open_db(settings.db_path) as conn:
+        vol = repo.get_volume(conn, volume_id)
+        with transaction(conn):
+            old = load_bible(conn, vol.series_id)
+            if revision is not None and old.digest() != revision:
+                raise coded(
+                    BibleConflictError("sổ tay đã đổi từ lúc bạn mở; tải lại rồi sửa tiếp"),
+                    "bible_changed",
+                )
+            if old.translator_notes != enabled:
+                save_bible(
+                    conn, vol.series_id, old.model_copy(update={"translator_notes": enabled})
+                )
+            saved = load_bible(conn, vol.series_id)
+    return TranslatorNotesSaved(revision=saved.digest(), translator_notes=saved.translator_notes)
+
+
+def count_translator_notes(settings: Settings, volume_id: int) -> int:
+    """Lines of a volume that carry a translator's note."""
+    with open_db(settings.db_path) as conn:
+        return len(_noted_segments(conn, volume_id))
+
+
+def _noted_segments(conn: sqlite3.Connection, volume_id: int) -> list[int]:
+    segs = repo.list_segments(conn, volume_id=volume_id)
+    trs = repo.get_translations(conn, [s.id for s in segs])
+    return [sid for sid, t in trs.items() if translator_note_of(t.notes) is not None]
+
+
+def set_translator_note(settings: Settings, segment_id: int, text: str | None) -> SegmentView:
+    """Write, change or (empty text) delete a line's translator's note by hand.
+
+    The line is not locked: a note is not a hand edit of the text. A later machine run of an
+    unlocked line may replace the note with its own; a locked line keeps it (ADR-0019).
+    """
+    clean = clean_note_text(text or "")
+    if len(clean) > TN_MAX_CHARS:
+        raise coded(
+            ValueError(f"chú thích quá dài (tối đa {TN_MAX_CHARS} ký tự)"),
+            "translator_note_too_long",
+            max=TN_MAX_CHARS,
+        )
+    with open_db(settings.db_path) as conn:
+        seg = repo.get_segment(conn, segment_id)
+        # Read and write in one transaction: a run writing this line meanwhile must not have its
+        # utterance notes replaced by the ones read before it.
+        with transaction(conn):
+            repo.require_active(conn, seg.volume_id)
+            tr = repo.get_translations(conn, [seg.id]).get(seg.id)
+            if tr is None:
+                raise coded(
+                    ValueError("đoạn này chưa có bản dịch; dịch xong mới thêm được chú thích"),
+                    "translator_note_untranslated",
+                )
+            repo.set_translation_notes(
+                conn, segment_id=seg.id, notes=with_translator_note(tr.notes, seg.ordinal, clean)
+            )
+            # Duplicate notes are judged across the volume: recheck every noted line, not
+            # only this one, so a removed duplicate clears its twin's finding too.
+            noted = {seg.id, *_noted_segments(conn, seg.volume_id)}
+            run_qa(conn, seg.volume_id, segment_ids=sorted(noted))
+        return _one_view(conn, seg)
+
+
 class SegmentEditError(ValueError):
     """The text breaks the segment's placeholders, so it could not be written into the book."""
 
@@ -2700,6 +2783,7 @@ class SegmentView(BaseModel):
     segment: repo.SegmentRow
     translation: repo.TranslationRow | None
     issues: list[repo.QaIssueRow]  # open ones
+    translator_note: str | None = None  # read out of translation.notes (ADR-0019)
 
 
 def _segment_views(
@@ -2713,7 +2797,13 @@ def _segment_views(
         if i.segment_id is not None:
             issues.setdefault(i.segment_id, []).append(i)
     return [
-        SegmentView(segment=s, translation=trs.get(s.id), issues=issues.get(s.id, [])) for s in segs
+        SegmentView(
+            segment=s,
+            translation=(tr := trs.get(s.id)),
+            issues=issues.get(s.id, []),
+            translator_note=translator_note_of(tr.notes) if tr is not None else None,
+        )
+        for s in segs
     ]
 
 

@@ -443,7 +443,7 @@ def test_unpriced_model_warns_once(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.WARNING):
         runner.complete(REQ, purpose="t")
         runner.complete(REQ, purpose="t")
-    assert caplog.text.count("has no price") == 1
+    assert caplog.text.count("không có giá") == 1
 
 
 # ------------------------------------------------------------------ config.toml + CLI

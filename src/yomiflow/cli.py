@@ -647,11 +647,12 @@ def _say_error(message: str, *, newline: bool = False) -> None:
     """One error line for a person, in the CLI's language (ADR-0011); a leading newline ends
     a progress line first."""
     prefix = "\n" if newline else ""
-    print(f"{prefix}lỗi: {message}", file=sys.stderr)
+    # redact(): a vendor reply quoted in an error may carry part of a key (defence in depth).
+    print(f"{prefix}lỗi: {redact(message)}", file=sys.stderr)
 
 
 def _say_warning(message: str, *, stream: TextIO | None = None) -> None:
-    print(f"cảnh báo: {message}", file=stream or sys.stderr)
+    print(f"cảnh báo: {redact(message)}", file=stream or sys.stderr)
 
 
 def _not_segmented(doc: str, missing: int, total: int) -> str:

@@ -191,6 +191,9 @@ def test_gemini_tells_a_connection_that_never_opened_from_a_slow_answer() -> Non
     assert str(lost.value).startswith("không kết nối được tới gemini")
     with pytest.raises(ConnectionLostError):
         GeminiProvider(client=_FakeGenai(httpx2.ConnectError("x"))).complete(REQ)
+    with pytest.raises(TransientError) as cut:
+        GeminiProvider(client=_FakeGenai(httpx2.ReadError("x"))).complete(REQ)
+    assert not isinstance(cut.value, ConnectionLostError)
     with pytest.raises(TransientError) as slow:
         GeminiProvider(client=_FakeGenai(httpx2.ReadTimeout("x"))).complete(REQ)
     assert not isinstance(slow.value, ConnectionLostError)

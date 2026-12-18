@@ -266,11 +266,13 @@ def test_model_list_problems_come_back_as_text(
     assert missing["models"] == [] and "OPENAI_API_KEY" in missing["problem"]
 
     def slow(self: OpenAICompatProvider) -> list[str]:
-        raise RateLimitError("openai rate limited", None)
+        raise RateLimitError("openai: đang bị giới hạn tốc độ", None)
 
     monkeypatch.setattr(OpenAICompatProvider, "list_models", slow)
     monkeypatch.setenv("OPENAI_API_KEY", KEY)
-    assert "RateLimitError" in client.get("/api/v1/connections/openai/models").json()["problem"]
+    problem = client.get("/api/v1/connections/openai/models").json()["problem"]
+    # The error's own words, never a Python class name (trial report 2026-12-18).
+    assert problem == "openai: đang bị giới hạn tốc độ"
     assert client.get("/api/v1/connections/nope/models").status_code == 404
     assert client.get("/api/v1/connections/gemini/models").status_code == 409
 

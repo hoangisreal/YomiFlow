@@ -110,9 +110,9 @@ class LLMRunner:
             return
         self._warned_unpriced.add(model)
         logger.warning(
-            "%s:%s has no price, so its calls count as 0 USD and the %.2f USD budget cannot "
-            'stop them. Add [providers.%s.prices."%s"] to config.toml and set a spend limit '
-            "with the vendor.",
+            "%s:%s không có giá nên các lần gọi bị tính 0 USD và hạn mức %.2f USD "
+            'không chặn được. Thêm [providers.%s.prices."%s"] vào config.toml và đặt hạn mức '
+            "chi tiêu ở phía nhà cung cấp.",
             self.provider.name,
             model,
             self.budget.limit_usd,
@@ -237,7 +237,7 @@ class LLMRunner:
         try:
             self.on_retry(retrying)
         except Exception:  # a progress line must never turn a retry into a failure
-            logger.exception("retry notice failed")
+            logger.exception("không cập nhật được dòng tiến độ khi thử lại")
 
     def _record(
         self, purpose: str, model: str, result: LLMResult | None, cost: float, error: str | None

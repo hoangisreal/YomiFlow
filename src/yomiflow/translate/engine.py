@@ -1642,7 +1642,7 @@ class Translator:
                 fatal = exc  # write what was already accepted (and paid for) first
                 break
             except LLMError as exc:
-                logger.warning("sửa lỗi cảnh %d thất bại: %s", scene.id, type(exc).__name__)
+                logger.warning("sửa lỗi cảnh %d thất bại: %s", scene.id, exc)
                 break
             repair_msgs.append(Message(role="assistant", content=fixed))
             problems = self._accept(

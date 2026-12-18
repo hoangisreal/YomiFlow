@@ -57,7 +57,8 @@ def _transport_errors(kind: str = "TransportError") -> tuple[type[Exception], ..
 _TRANSPORT_ERRORS = _transport_errors()
 # A slow answer is not a lost network.
 _TIMEOUT_ERRORS = _transport_errors("TimeoutException")
-_CONNECT_TIMEOUT_ERRORS = _transport_errors("ConnectTimeout")
+# The connection never opened (DNS, refused, connect timeout): the network is not there.
+_NO_CONNECTION_ERRORS = _transport_errors("ConnectError") + _transport_errors("ConnectTimeout")
 
 
 class GeminiProvider:
@@ -106,7 +107,7 @@ class GeminiProvider:
             raise http_error(self.name, exc.code) from None
         except errors.ServerError as exc:
             raise TransientError(f"gemini: máy chủ bận (HTTP {exc.code})") from exc
-        except _CONNECT_TIMEOUT_ERRORS:
+        except _NO_CONNECTION_ERRORS:
             # The connection never opened: a lost network, not a slow answer.
             raise ConnectionLostError(
                 "không kết nối được tới gemini: mất mạng, bị chặn hoặc máy chủ không phản hồi"
@@ -114,9 +115,8 @@ class GeminiProvider:
         except _TIMEOUT_ERRORS:
             raise TransientError("gemini: trả lời quá chậm") from None
         except _TRANSPORT_ERRORS:
-            raise ConnectionLostError(
-                "không kết nối được tới gemini: mất mạng, bị chặn hoặc máy chủ không phản hồi"
-            ) from None
+            # Opened, then broke: the server was there, so the full retries.
+            raise TransientError("gemini: kết nối bị ngắt giữa chừng") from None
         latency = int((time.monotonic() - started) * 1000)
         feedback = getattr(resp, "prompt_feedback", None)
         if feedback is not None and getattr(feedback, "block_reason", None):

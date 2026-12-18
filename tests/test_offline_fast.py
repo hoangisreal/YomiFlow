@@ -19,7 +19,6 @@ from yf_helpers import fixture_volume
 
 from yomiflow.llm.errors import (
     ConnectionLostError,
-    LLMError,
     TransientError,
     llm_error_code,
 )
@@ -175,19 +174,26 @@ def test_the_app_gets_its_own_code_for_no_connection() -> None:
     assert app.read_text(encoding="utf-8").count("    llm_offline:") == 2  # vi and en
 
 
-def test_the_notice_keeps_the_step_and_puts_the_last_line_back() -> None:
+def test_the_notice_shows_a_retry_then_puts_the_last_line_back() -> None:
+    # As in pipeline.py: the notice wraps the step's own report, which adds "1/5 Đọc trước: ".
     lines: list[tuple[float, str]] = []
-    notice = RetryNotice(lambda frac, msg: lines.append((frac, msg)))
-    notice.report(0.0, "1/5 Đọc trước: bắt đầu")
+
+    def step(frac: float, detail: str) -> None:
+        lines.append((frac, f"1/5 Đọc trước: {detail}"))
+
+    notice = RetryNotice(step)
     notice(Retrying(attempt=1, attempts=3, wait_s=0.7, lost=True))
+    notice(None)  # before any report: back to the step's "bắt đầu", never an empty line
+    notice.report(0.4, "map 2/10")
     notice(Retrying(attempt=4, attempts=6, wait_s=3.0, lost=False))
     notice(None)
     notice(None)  # a second worker's success: nothing to put back
     assert lines == [
-        (0.0, "1/5 Đọc trước: bắt đầu"),
         (0.0, "1/5 Đọc trước: mất kết nối tới model, thử lại lần 2/3"),
-        (0.0, "1/5 Đọc trước: model bận, thử lại lần 5/6"),
         (0.0, "1/5 Đọc trước: bắt đầu"),
+        (0.4, "1/5 Đọc trước: map 2/10"),
+        (0.4, "1/5 Đọc trước: model bận, thử lại lần 5/6"),
+        (0.4, "1/5 Đọc trước: map 2/10"),
     ]
     RetryNotice(None)(Retrying(1, 3, 1.0, True))  # no job listening: nothing to do
 
@@ -220,7 +226,9 @@ def test_an_offline_prescan_says_so_in_seconds(tmp_path: Path) -> None:
     assert llm_error_code(err.value) == "llm_offline"
     assert any("mất kết nối tới model, thử lại lần 2/3" in line for line in lines)
     assert sum(waits.waits) <= 3.0
-    assert len(calls) <= RetryPolicy().unreached_attempts + 10  # then one try per chapter
+    # Then one try per remaining call (cast list, chapters), not the whole retry each.
+    chapters = len(repo.list_chapters(connect(db), vol))
+    assert len(calls) <= RetryPolicy().unreached_attempts + chapters
 
 
 def test_an_offline_job_ends_with_the_no_connection_code(tmp_path: Path) -> None:
@@ -345,6 +353,40 @@ def test_a_server_slower_than_the_read_timeout_keeps_the_full_retries(
     assert not runner.offline
 
 
-def test_an_llm_error_never_shows_a_class_name() -> None:
-    for exc in (ConnectionLostError("không kết nối được"), LLMError("lỗi")):
-        assert type(exc).__name__ not in str(exc)
+def test_a_server_that_drops_the_connection_is_busy_not_gone() -> None:
+    # It accepted the connection, so it is there: the full retries, never "offline" (review
+    # finding: the SDK raises the same APIConnectionError for a reply cut off midway).
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    listener.listen()
+    port = int(listener.getsockname()[1])
+    stop = threading.Event()
+
+    def hang_up() -> None:
+        listener.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                conn, _ = listener.accept()
+            except TimeoutError:
+                continue
+            conn.recv(65536)
+            conn.close()  # no reply at all
+
+    thread = threading.Thread(target=hang_up, daemon=True)
+    thread.start()
+    seen: list[Retrying | None] = []
+    try:
+        runner = LLMRunner(
+            OpenAICompatProvider(_profile(port)),
+            retry=RetryPolicy(attempts=4, sleep=lambda _s: None),
+            on_retry=seen.append,
+        )
+        with pytest.raises(TransientError) as err:
+            runner.complete(_ask(), purpose="test")
+    finally:
+        stop.set()
+        thread.join()
+        listener.close()
+    assert not isinstance(err.value, ConnectionLostError)
+    assert [(r.attempts, r.lost) for r in seen if r] == [(4, False)] * 3
+    assert runner.reached and not runner.offline

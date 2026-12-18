@@ -119,11 +119,20 @@ def _unreachable(who: str) -> str:
     return f"không kết nối được tới {who}: mất mạng, bị chặn hoặc máy chủ không phản hồi"
 
 
-def _connect_timed_out(exc: BaseException) -> bool:
-    """The SDK's timeout came from opening the connection (httpx ConnectTimeout), not from a
-    slow answer. Matched by name: the SDK's transport package is an implementation detail."""
+def _cause_is(exc: BaseException, *names: str) -> bool:
+    """The SDK error was raised from one of the transport's (httpx) errors of these names.
+    Matched by name: the SDK's transport package is an implementation detail."""
     cause = exc.__cause__
-    return cause is not None and any(c.__name__ == "ConnectTimeout" for c in type(cause).__mro__)
+    return cause is not None and any(c.__name__ in names for c in type(cause).__mro__)
+
+
+def _never_connected(exc: BaseException) -> bool:
+    """No connection was opened (DNS, refused, unreachable, connect timeout): the network or
+    the server is not there. A connection that opened and then broke (ReadError, a dropped
+    reply) reached the server, which is busy or flaky: that keeps the full retries."""
+    if exc.__cause__ is None:
+        return True  # nothing says the server answered: treat it as unreachable, as before
+    return _cause_is(exc, "ConnectError", "ConnectTimeout")
 
 
 @contextmanager
@@ -138,12 +147,14 @@ def _mapped_errors(who: str) -> Iterator[None]:
         raise RateLimitError(f"{who}: đang bị giới hạn tốc độ", _retry_after(exc)) from exc
     except (openai.APITimeoutError, openai.InternalServerError) as exc:
         # APITimeoutError subclasses APIConnectionError: a slow server is not a lost network...
-        if _connect_timed_out(exc):
+        if _cause_is(exc, "ConnectTimeout"):
             # ...but a connection that never opened is.
             raise ConnectionLostError(_unreachable(who)) from exc
         raise TransientError(f"{who}: máy chủ trả lời chậm hoặc lỗi tạm thời") from exc
     except openai.APIConnectionError as exc:
-        raise ConnectionLostError(_unreachable(who)) from exc
+        if _never_connected(exc):
+            raise ConnectionLostError(_unreachable(who)) from exc
+        raise TransientError(f"{who}: kết nối bị ngắt giữa chừng") from exc
     except openai.APIStatusError as exc:
         if exc.status_code in {502, 503, 504, 529}:
             raise TransientError(f"{who}: máy chủ bận (HTTP {exc.status_code})") from exc

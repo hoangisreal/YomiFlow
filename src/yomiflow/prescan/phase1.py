@@ -49,6 +49,7 @@ from yomiflow.bible.xungho import (
 )
 from yomiflow.llm.errors import (
     BudgetExceededError,
+    ConnectionLostError,
     FatalProviderError,
     LLMError,
     MissingAPIKeyError,
@@ -549,9 +550,7 @@ def fix_edges(
             max_output_tokens=8_000,
         )
     except LLMError as exc:
-        logger.warning(
-            "sửa quan hệ xưng hô thất bại (%s); các quan hệ lỗi sẽ bị bỏ", type(exc).__name__
-        )
+        logger.warning("sửa quan hệ xưng hô thất bại (%s); các quan hệ lỗi sẽ bị bỏ", exc)
         return reduced
     by_key = {(f.src, f.dst, f.chapter, f.segment): f for f in fixes.edges}
     edges = list(reduced.edges)
@@ -1070,7 +1069,7 @@ def _run(
         units = parts[ch.id]
         if len(units) > 1:
             logger.info(
-                "chapter %d has %d chars: mapping it in %d parts",
+                "chương %d dài %d ký tự: đọc trước thành %d phần",
                 ch.ordinal,
                 len(texts[ch.id]),
                 len(units),
@@ -1099,9 +1098,14 @@ def _run(
         except LLMError as exc:
             # One chapter must not block the bible: reduce works from the rest, and the
             # next run retries only this chapter (no checkpoint was written for it).
-            logger.warning("map of chapter %d failed: %s", ch.ordinal, exc)
+            logger.warning("đọc trước chương %d lỗi: %s", ch.ordinal, exc)
             with lock:
-                if first_error is None:
+                # A lost connection wins: it is what the person can fix, and the reason
+                # the other chapters failed too.
+                if first_error is None or (
+                    isinstance(exc, ConnectionLostError)
+                    and not isinstance(first_error, ConnectionLostError)
+                ):
                     first_error = exc
                 # Stored in the event and shown by the app: a vendor reply may quote the key.
                 failed[ch.ordinal] = redact(str(exc))[:300]
@@ -1134,8 +1138,9 @@ def _run(
             payload={"chapters": {str(k): v for k, v in sorted(failed.items())}},
         )
     if failed and not maps:
-        # The first chapter's own error: it keeps its kind (and so the app's message, e.g.
-        # "no connection") instead of one English line wrapping a class name.
+        # One chapter's own error (a lost connection first, else the first to fail): it keeps
+        # its kind (and so the app's message, e.g. "no connection") instead of one English
+        # line wrapping a class name.
         assert first_error is not None
         raise first_error
     before_call(reduce_model)

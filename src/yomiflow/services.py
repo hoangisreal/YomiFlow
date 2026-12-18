@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import functools
 import logging
-import re
 import sqlite3
 import threading
 import weakref
@@ -739,7 +738,7 @@ def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
     try:
         return ModelListView(models=lister(), problem="")
     except LLMError as exc:
-        return ModelListView(models=[], problem=f"{type(exc).__name__}: {exc}"[:300])
+        return ModelListView(models=[], problem=str(exc)[:300])
 
 
 def _open_store() -> SecretStore:
@@ -996,45 +995,39 @@ class RetryNotice:
 
     Without it the app sat on "bắt đầu" for the whole backoff while the network was down
     (trial report 2026-12-18). Wrap the job's progress with :meth:`report` and pass the
-    notice as a runner's ``on_retry``; parallel workers share it.
+    notice as a runner's ``on_retry``; parallel workers share it. In the pipeline the
+    progress given here is the step's own report, which adds "2/5 Dịch: " itself.
     """
 
     def __init__(self, progress: Progress | None) -> None:
         self._progress = progress
         self._lock = threading.Lock()
-        self._last: tuple[float, str] = (0.0, "")
+        # What the line said before any report of this job: the pipeline's "bắt đầu".
+        self._last: tuple[float, str] = (0.0, "bắt đầu")
         self._showing = False
 
     def report(self, frac: float, message: str) -> None:
-        with self._lock:
+        with self._lock:  # held while calling out: a stale line must never overwrite a newer
             self._last = (frac, message)
             self._showing = False
-        if self._progress is not None:
-            self._progress(frac, message)
+            if self._progress is not None:
+                self._progress(frac, message)
 
     def __call__(self, retrying: Retrying | None) -> None:
         if self._progress is None:
             return
         with self._lock:
-            frac, last = self._last
+            frac, message = self._last
             if retrying is None:
                 if not self._showing:
                     return
                 self._showing = False
-                message = last
             else:
                 self._showing = True
                 # Fixed forms: the app translates them (desktop/app/src/lib/progress.ts).
                 what = "mất kết nối tới model" if retrying.lost else "model bận"
                 message = f"{what}, thử lại lần {retrying.attempt + 1}/{retrying.attempts}"
-                step = _STEP_PREFIX.match(last)
-                if step:  # keep the pipeline's "2/5 Dịch: " so the stepper stays put
-                    message = step.group(0) + message
-        self._progress(frac, message)
-
-
-# pipeline.py's "2/5 Dịch: <detail>".
-_STEP_PREFIX = re.compile(r"^\d+/\d+ [^:]+: ")
+            self._progress(frac, message)
 
 
 def make_runner(
@@ -1572,7 +1565,7 @@ def run_queue(
                 approve_bible(run, vol.id, confirm_edges=False)
             stats = translate(run, vol.id, progress=progress, cancel=cancel)
         except (LLMError, StoreError, PrescanCancelled, Cancelled) as exc:
-            result.failed, result.error = vol.id, f"{type(exc).__name__}: {exc}"
+            result.failed, result.error = vol.id, str(exc)  # cause keeps the kind
             result.cause = exc
             return result
         if stats.segments_failed == 0:

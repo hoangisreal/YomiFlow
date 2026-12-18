@@ -101,7 +101,7 @@ def backup_db(conn: sqlite3.Connection, dest: Path | str) -> Path:
     """
     target = Path(dest)
     if target.exists():
-        raise FileExistsError(f"{target} already exists")
+        raise FileExistsError(f"{target} đã có, không ghi đè bản sao lưu")
     target.parent.mkdir(parents=True, exist_ok=True)
     copy = sqlite3.connect(target)
     try:

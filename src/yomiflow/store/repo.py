@@ -258,6 +258,11 @@ def duplicate_series(conn: sqlite3.Connection) -> list[list[SeriesRow]]:
     return [g for g in groups.values() if len(g) > 1]
 
 
+def get_series(conn: sqlite3.Connection, series_id: int) -> SeriesRow:
+    row = conn.execute("SELECT id, name FROM series WHERE id = ?", (series_id,)).fetchone()
+    return SeriesRow(**dict(_one(row, f"bộ truyện {series_id}")))
+
+
 def list_series(conn: sqlite3.Connection) -> list[SeriesRow]:
     rows = conn.execute("SELECT id, name FROM series ORDER BY name").fetchall()
     return [SeriesRow(**dict(r)) for r in rows]
@@ -1473,6 +1478,11 @@ def update_job(
 def get_job(conn: sqlite3.Connection, job_id: int) -> JobRow:
     row = conn.execute(_JOB_SELECT + "WHERE id = ?", (job_id,)).fetchone()
     return _job(_one(row, f"việc {job_id}"))
+
+
+def move_job(conn: sqlite3.Connection, job_id: int, volume_id: int) -> None:
+    """Point a series job at the volume it works on now (ADR-0021)."""
+    conn.execute("UPDATE job SET volume_id = ? WHERE id = ?", (volume_id, job_id))
 
 
 def list_jobs(conn: sqlite3.Connection, *, volume_id: int, limit: int = 20) -> list[JobRow]:

@@ -445,9 +445,10 @@ def test_an_error_status_counts_as_reaching_the_server() -> None:
     assert next(r.attempts for r in seen if r) == RetryPolicy().attempts
 
 
-def test_gemini_caps_the_connect_phase_and_keeps_the_long_read_timeout(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+# Only Linux drops SYNs to a listener with a full backlog; macOS and Windows complete or refuse
+# the connection, so there is no hanging connect to time. The hook itself is tested everywhere.
+@pytest.mark.skipif(sys.platform != "linux", reason="needs Linux's full-backlog SYN drop")
+def test_gemini_caps_the_connect_phase(monkeypatch: pytest.MonkeyPatch) -> None:
     from google import genai
     from google.genai import types
 
@@ -472,7 +473,7 @@ def test_gemini_caps_the_connect_phase_and_keeps_the_long_read_timeout(
             api_key="t" * 30,
             http_options=types.HttpOptions(
                 base_url=f"http://127.0.0.1:{port}",
-                timeout=gemini.TIMEOUT_MS,
+                timeout=20_000,  # the whole request; the connect cap must end it first
                 client_args={
                     "event_hooks": {"request": [gemini._short_connect]},
                     "trust_env": False,
@@ -486,7 +487,7 @@ def test_gemini_caps_the_connect_phase_and_keeps_the_long_read_timeout(
         finally:
             for c in fill:
                 c.close()
-    assert time.monotonic() - started < 15.0  # the SDK's own timeout is 300 s
+    assert time.monotonic() - started < 10.0  # capped at 1 s; the request timeout is 20 s
 
 
 def test_gemini_connect_hook_only_shortens_the_connect_phase() -> None:

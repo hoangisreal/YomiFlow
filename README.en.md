@@ -316,7 +316,8 @@ API keys never go in this file (the app refuses them). Key lookup order: environ
 </details>
 
 `yomiflow serve` opens a local, token-protected HTTP API at `/api/v1`, for scripts or for developing the UI in a
-browser. Guidance for coding agents: [`AGENTS.md`](AGENTS.md) and [`docs/agents/SKILL.md`](docs/agents/SKILL.md).
+browser. `yomiflow share` (or Settings → "Send books to your reader") lets KOReader / Moon+ Reader download your
+exported books over home Wi-Fi via OPDS, read-only, behind a PIN, until you stop it. Guidance for coding agents: [`AGENTS.md`](AGENTS.md) and [`docs/agents/SKILL.md`](docs/agents/SKILL.md).
 
 ## Security and privacy
 

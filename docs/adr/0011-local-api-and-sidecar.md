@@ -37,6 +37,8 @@ drifted from `/api/v1` guards and was one more attack surface.
   changed meanwhile; duplicate ids or dangling references → 422. Hand edits lock; broken placeholders → 422; edits
   on archived volumes → 409. Downloads are served only from the library's `out/` folder.
 - Destructive bulk actions recompute their targets server-side from the filter parameters.
+- The API never listens on the LAN. Sending books to a phone over OPDS is a separate, read-only, PIN-guarded
+  listener that serves only `out/` and is started by hand through `/api/v1/sharing/opds` (ADR-0016, 2026-12-18).
 - A `flock` per volume guards every paid use case; `backup` uses the SQLite backup API and runs before migrations.
 
 ## Consequences

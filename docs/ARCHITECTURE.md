@@ -69,7 +69,7 @@ EN EPUB ──import──▶ formats/ (detect, TXT/Calibre → EPUB)  epub/ (zi
 | `qa/checks.py` | `run_qa`, negative pronoun QA, `regressions` (refine guard) |
 | `llm/` | request types, runtime (retry, budget, `llm_call` log), OpenAI-compatible and Gemini clients, profiles + catalog, connections, keys, pricing, typed errors, ACP/`codex` subscription clients, Sign in with ChatGPT, mock |
 | `secrets/` | keyring, encrypted vault, session store, backend choice (ADR-0010) |
-| `web/` | `app.py` (loopback + token guard), `api_v1.py` (`/api/v1` + SSE), `jobs.py` (one background job per volume) |
+| `web/` | `app.py` (loopback + token guard), `api_v1.py` (`/api/v1` + SSE), `jobs.py` (one background job per volume), `opds.py` (opt-in read-only OPDS catalog of `out/` on the LAN, ADR-0016) |
 | `sidecar.py` | desktop sidecar entry: token on stdin, `READY <port>` (ADR-0011) |
 
 The desktop app lives in `desktop/`: `src-tauri/` (Rust shell), `app/` (React/TypeScript UI, generated API types),

@@ -25,6 +25,9 @@
   khẩu chủ (Argon2id + AES-256-GCM), hoặc chỉ trong phiên — tùy bạn chọn. Key không nằm trong file cấu hình, tham
   số dòng lệnh hay nhật ký, và giao diện không bao giờ hiển thị lại key đã lưu (chỉ 4 ký tự cuối).
 - App desktop nói chuyện với tiến trình nền cục bộ qua `127.0.0.1` bằng token ngẫu nhiên mỗi lần chạy.
+- "Gửi sách sang máy đọc (OPDS)" tắt sẵn. Khi bạn bật, các sách **đã xuất** (thư mục `out/`) được mở cho mạng nội
+  bộ, chỉ đọc, ai có mã PIN mới tải được; không có gì khác (API, khóa, sách gốc, cơ sở dữ liệu) ra mạng. Chia sẻ dừng
+  khi đóng app.
 
 ---
 
@@ -34,3 +37,5 @@ directory, the web view's folder and the keys in the OS keyring (service `YomiFl
 to remove each. Only the text you ask to translate is sent,
 and only to the AI provider you picked; that provider's data policy applies to it. API keys live in the OS
 keyring, a password-encrypted vault, or the session only. They are never written to config, argv or logs.
+"Send books to your reader (OPDS)" is off by default; when you turn it on, only the exported books (`out/`) are
+shared on the local network, read-only and behind a PIN, until you turn it off or close the app.

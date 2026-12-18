@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- Send books to a phone or e-reader over Wi-Fi: Settings → "Send books to your reader (OPDS)" (or
+  `yomiflow share`) shares the exported books read-only as an OPDS catalog that KOReader, Moon+ Reader and
+  FBReader can browse, behind a user name and a fresh PIN. Off by default, never on by itself after a restart,
+  and separate from the local API, which stays on `127.0.0.1` (ADR-0016). Port: `[run] opds_port` (8789).
+
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own
   usage errors too), and the app shows keyring, vault, API key, EPUB, model list and connection errors through

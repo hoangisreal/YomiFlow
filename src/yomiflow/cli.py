@@ -15,6 +15,7 @@ import secrets
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, TextIO
@@ -538,6 +539,14 @@ def build_parser() -> argparse.ArgumentParser:
         action="append",
         default=[],
         help="allow a browser origin over CORS, e.g. http://localhost:5173 for `pnpm dev`",
+    )
+
+    p = sub.add_parser(
+        "share",
+        help="share exported books (out/) read-only over OPDS on the home network until Ctrl+C",
+    )
+    p.add_argument(
+        "--port", type=int, default=None, help="LAN port (default: [run] opds_port, 8789)"
     )
     return parser
 
@@ -1987,6 +1996,38 @@ def _serve(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _share(args: argparse.Namespace, settings: Settings) -> int:
+    from yomiflow.web.opds import OpdsShare
+
+    port = settings.opds_port if args.port is None else args.port
+    if not 0 <= port <= 65535:  # 0: any free port
+        _say_error(f"--port phải từ 0 đến 65535, không phải {port}")
+        return ExitCode.USAGE
+    share = OpdsShare(settings.out_dir, port)
+    view = share.start()  # a taken port raises SharingError (an OSError): one line, exit 1
+    _say_warning(
+        "ai cùng mạng Wi-Fi có mã PIN đều tải được các sách đã xuất trong "
+        f"{settings.out_dir}: chỉ dùng trong mạng nhà, tắt khi xong (Ctrl+C)"
+    )
+    print("Đang chia sẻ sách qua OPDS (chỉ đọc). Thêm địa chỉ này vào KOReader / Moon+ Reader:")
+    for url in view.urls or [f"http://<địa-chỉ-IP-máy-này>:{view.port}/opds"]:
+        print(f"  {url}")
+    if not view.urls:
+        _say_warning("không tìm thấy địa chỉ mạng LAN của máy này; kiểm tra Wi-Fi")
+    print(f"Tên đăng nhập: {view.user}")
+    print(f"Mã PIN: {view.pin}")
+    try:
+        while share.status().running:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        print("\nđã dừng chia sẻ", file=sys.stderr)
+        return 0
+    finally:
+        share.stop()
+    _say_error("máy chủ OPDS đã dừng bất ngờ")
+    return 1
+
+
 _COMMANDS = {
     "status": _status,
     "inspect": _inspect,
@@ -2021,4 +2062,5 @@ _COMMANDS = {
     "secrets": _secrets,
     "chatgpt": _chatgpt,
     "serve": _serve,
+    "share": _share,
 }

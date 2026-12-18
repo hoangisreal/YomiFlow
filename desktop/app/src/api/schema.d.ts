@@ -516,6 +516,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/sharing/opds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sharing Get
+         * @description Whether exported books are shared over OPDS on the home network (ADR-0016).
+         */
+        get: operations["sharing_get_api_v1_sharing_opds_get"];
+        put?: never;
+        /**
+         * Sharing Start
+         * @description Start sharing ``out/`` read-only on the LAN with a fresh PIN; a running share is
+         *     returned unchanged. 409 ``opds_port_busy`` when the port is taken.
+         */
+        post: operations["sharing_start_api_v1_sharing_opds_post"];
+        /** Sharing Stop */
+        delete: operations["sharing_stop_api_v1_sharing_opds_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/stage-models": {
         parameters: {
             query?: never;
@@ -2446,6 +2472,22 @@ export interface components {
             password?: string | null;
         };
         /**
+         * SharingView
+         * @description What the Settings card shows: where to point the reader app and how to sign in.
+         */
+        SharingView: {
+            /** Pin */
+            pin: string | null;
+            /** Port */
+            port: number;
+            /** Running */
+            running: boolean;
+            /** Urls */
+            urls: string[];
+            /** User */
+            user: string;
+        };
+        /**
          * StageModels
          * @description ``provider:model`` per step; the chain lists what translate may switch to, in order.
          */
@@ -3620,6 +3662,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sharing_get_api_v1_sharing_opds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingView"];
+                };
+            };
+        };
+    };
+    sharing_start_api_v1_sharing_opds_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingView"];
+                };
+            };
+        };
+    };
+    sharing_stop_api_v1_sharing_opds_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingView"];
                 };
             };
         };

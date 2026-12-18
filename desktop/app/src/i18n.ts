@@ -325,6 +325,27 @@ const vi = {
     config: 'Cấu hình (config.toml) và kho bí mật',
     open: 'Mở thư mục dữ liệu',
   },
+  share: {
+    title: 'Gửi sách sang máy đọc (OPDS)',
+    intro:
+      'Cho ứng dụng đọc sách trên điện thoại hay máy đọc (KOReader, Moon+ Reader, FBReader) duyệt và tải các sách bạn đã xuất qua Wi-Fi, khỏi phải cắm cáp.',
+    warning:
+      'Ai dùng chung mạng Wi-Fi mà có mã PIN đều tải được các sách bạn đã xuất. Chỉ bật ở mạng nhà (không bật ở quán cà phê, trường học hay mạng công cộng) và tắt khi tải xong. Windows có thể hỏi có cho YomiFlow qua tường lửa: chỉ cho phép ở mạng riêng (Private).',
+    toggle: 'Chia sẻ sách đã xuất trong mạng nhà',
+    off: 'Đang tắt. Chia sẻ cũng dừng khi đóng YomiFlow và không tự bật lại lần sau.',
+    address: 'Địa chỉ danh mục',
+    noAddress: 'Không tìm thấy địa chỉ mạng của máy này. Kiểm tra Wi-Fi, rồi tắt và bật lại.',
+    user: 'Tên đăng nhập',
+    pin: 'Mã PIN',
+    pinNote: 'Mỗi lần bật có một mã PIN mới.',
+    copy: 'Chép',
+    copied: 'Đã chép',
+    howTitle: 'Thêm vào ứng dụng đọc',
+    koreader:
+      'KOReader: mở Tìm kiếm (kính lúp) → Danh mục OPDS → dấu + → dán địa chỉ, nhập tên đăng nhập và mã PIN.',
+    moon: 'Moon+ Reader: Thư viện trực tuyến (Net Library) → Thêm → dán địa chỉ, nhập tên đăng nhập và mã PIN.',
+    sameWifi: 'Điện thoại và máy tính phải dùng cùng một mạng Wi-Fi.',
+  },
   connect: {
     title: 'Chưa kết nối AI',
     body: 'Các bước dưới đây cần một AI sẵn sàng trước khi dịch. Trong Cài đặt: chọn nơi lưu khóa (hoặc mở kho bí mật), dán khóa API, rồi bấm “Dùng nhà cung cấp này cho mọi bước” (hoặc chọn model cho từng bước). Chưa tốn đồng nào.',
@@ -849,6 +870,8 @@ const vi = {
     link_refused: 'Chỉ mở được link https',
     body_too_large: 'Dữ liệu gửi lên quá lớn (giới hạn {{mb}} MB)',
     open_failed: 'Không mở được trình duyệt hay thư mục: {{reason}}',
+    opds_port_busy: 'Cổng {{port}} đang bị chương trình khác dùng; đổi opds_port trong mục [run] của config.toml',
+    opds_start_failed: 'Không bật được chia sẻ trên cổng {{port}}: {{reason}}',
     volume_replaced: 'Tập này đã được thay bằng một bản nhập lại; dùng tập mới',
     volume_twin: 'Thư viện đã có đúng sách này (T{{ordinal}}); dùng tập đó',
     invalid_request: 'Dữ liệu gửi lên không hợp lệ ({{fields}})',
@@ -1285,6 +1308,27 @@ const en: Dict = {
     data: 'Books, database, logs and exports',
     config: 'Configuration (config.toml) and the secret store',
     open: 'Open the data folder',
+  },
+  share: {
+    title: 'Send books to your reader (OPDS)',
+    intro:
+      'Lets the reading app on your phone or e-reader (KOReader, Moon+ Reader, FBReader) browse and download the books you exported over Wi-Fi, without a cable.',
+    warning:
+      'Anyone on the same Wi-Fi who has the PIN can download the books you exported. Turn it on at home only (not in a café, at school or on public Wi-Fi) and turn it off when you are done. Windows may ask whether to let YomiFlow through its firewall: allow it on private networks only.',
+    toggle: 'Share exported books on my home network',
+    off: 'Off. Sharing also stops when YomiFlow closes and does not turn itself back on.',
+    address: 'Catalog address',
+    noAddress: 'No network address was found for this computer. Check the Wi-Fi, then turn sharing off and on again.',
+    user: 'User name',
+    pin: 'PIN',
+    pinNote: 'Every time you turn it on you get a new PIN.',
+    copy: 'Copy',
+    copied: 'Copied',
+    howTitle: 'Add it to your reading app',
+    koreader:
+      'KOReader: open Search (magnifier) → OPDS catalog → + → paste the address, enter the user name and the PIN.',
+    moon: 'Moon+ Reader: Net Library → Add → paste the address, enter the user name and the PIN.',
+    sameWifi: 'The phone and the computer must be on the same Wi-Fi network.',
   },
   connect: {
     title: 'No AI connected yet',
@@ -1828,6 +1872,8 @@ const en: Dict = {
     link_refused: 'Only https links can be opened',
     body_too_large: 'The request is too large (limit {{mb}} MB)',
     open_failed: 'Could not open the browser or folder: {{reason}}',
+    opds_port_busy: 'Port {{port}} is used by another program; change opds_port under [run] in config.toml',
+    opds_start_failed: 'Could not start sharing on port {{port}}: {{reason}}',
     volume_replaced: 'This volume was replaced by a re-import; use the new one',
     volume_twin: 'The library already holds this book (volume {{ordinal}}); use that one',
     invalid_request: 'The request was not valid ({{fields}})',

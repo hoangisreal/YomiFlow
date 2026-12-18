@@ -65,7 +65,7 @@ EN EPUB ──import──▶ formats/ (detect, TXT/Calibre → EPUB)  epub/ (zi
 | `store/` | SQLite, numbered migrations, `repo` (every query, pydantic models) |
 | `bible/` | bible model and merge, pronoun lists, relation rules (`xungho.py` + `xungho.toml`), term usage, term sets, style presets |
 | `prescan/phase1.py` | cast/map/reduce prompts (`p1-v*`, `red-v*`), map checkpoints, honorific cues |
-| `translate/` | `prompt.py` (`p2-v*`, refine/review prompts), `engine.py` (`Translator`: translate, retranslate, fix, refine, redo, routes), `parse.py` (answer parser, `polish`), `rules.py` (replacement rules), `probe.py`, `dryrun.py` |
+| `translate/` | `prompt.py` (`p2-v*`, refine/review prompts), `engine.py` (`Translator`: translate, retranslate, fix, refine, redo, routes), `parse.py` (answer parser, `polish`), `rules.py` (replacement rules), `suggest.py` (rule/term suggestions from repeated hand edits), `probe.py`, `dryrun.py` |
 | `qa/checks.py` | `run_qa`, negative pronoun QA, `regressions` (refine guard) |
 | `llm/` | request types, runtime (retry, budget, `llm_call` log), OpenAI-compatible and Gemini clients, profiles + catalog, connections, keys, pricing, typed errors, ACP/`codex` subscription clients, Sign in with ChatGPT, mock |
 | `secrets/` | keyring, encrypted vault, session store, backend choice (ADR-0010) |
@@ -83,7 +83,7 @@ replacement rules) · `translation_attempt` (append-only history, including refu
 request/answer for replay) · `bible` + `bible_snapshot` (JSON) · `prescan_result` (cast/map checkpoints) ·
 `qa_issue` · `replace_rule` · `llm_call` (tokens, cache hit/miss, reasoning, USD, latency, error by `purpose`:
 `prescan.map`, `translate.scene`, `translate.review`…) · `event` (refine checkpoints, `prescan.done`,
-`bible.approved`, export…) · `job`.
+`bible.approved`, export, dismissed rule suggestions…) · `job`.
 
 Data folder (`--data-dir`/`YOMIFLOW_DATA_DIR`; default `./data` if `./data/yomiflow.db` exists, otherwise the OS
 folder via `platformdirs`: `~/.local/share/YomiFlow` · `%LOCALAPPDATA%\YomiFlow` ·

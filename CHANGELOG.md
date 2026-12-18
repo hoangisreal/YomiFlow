@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- Suggestions from your own hand edits (Tools page, `yomiflow rules <id> suggest`, `/api/v1/.../rule-suggestions`):
+  a correction you made by hand in several lines of a series (e.g. “tiền bối” → “senpai”) is offered as a
+  whole-word replacement rule, which also says how many unedited lines it would change, or as a notebook entry
+  when one English term clearly matches; dismissed suggestions stay dismissed. Free and offline: no model call.
+
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own
   usage errors too), and the app shows keyring, vault, API key, EPUB, model list and connection errors through

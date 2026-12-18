@@ -1955,6 +1955,35 @@
     "title": "ProbeView",
     "type": "object"
    },
+   "ProposedRule": {
+    "description": "The replacement rule a suggestion becomes (fields of ``services.RuleInput``).",
+    "properties": {
+     "case_sensitive": {
+      "title": "Case Sensitive",
+      "type": "boolean"
+     },
+     "is_regex": {
+      "title": "Is Regex",
+      "type": "boolean"
+     },
+     "pattern": {
+      "title": "Pattern",
+      "type": "string"
+     },
+     "replacement": {
+      "title": "Replacement",
+      "type": "string"
+     }
+    },
+    "required": [
+     "pattern",
+     "replacement",
+     "is_regex",
+     "case_sensitive"
+    ],
+    "title": "ProposedRule",
+    "type": "object"
+   },
    "ProviderBody": {
     "additionalProperties": false,
     "description": "A custom OpenAI-compatible provider as the Settings page sends it; the name is the path.",
@@ -3061,6 +3090,138 @@
      "changed_characters"
     ],
     "title": "StyleSaved",
+    "type": "object"
+   },
+   "Suggestion": {
+    "properties": {
+     "also_changes": {
+      "title": "Also Changes",
+      "type": "integer"
+     },
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "examples": {
+      "items": {
+       "$ref": "#/components/schemas/SuggestionExample"
+      },
+      "title": "Examples",
+      "type": "array"
+     },
+     "new": {
+      "title": "New",
+      "type": "string"
+     },
+     "old": {
+      "title": "Old",
+      "type": "string"
+     },
+     "rule": {
+      "$ref": "#/components/schemas/ProposedRule"
+     },
+     "source_term": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Term"
+     }
+    },
+    "required": [
+     "old",
+     "new",
+     "count",
+     "also_changes",
+     "examples",
+     "rule"
+    ],
+    "title": "Suggestion",
+    "type": "object"
+   },
+   "SuggestionExample": {
+    "properties": {
+     "after": {
+      "title": "After",
+      "type": "string"
+     },
+     "before": {
+      "title": "Before",
+      "type": "string"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "segment_id",
+     "volume_id",
+     "before",
+     "after"
+    ],
+    "title": "SuggestionExample",
+    "type": "object"
+   },
+   "SuggestionKey": {
+    "description": "One suggestion, named by its change; the server finds it again, never trusting a rule\nor term sent by the page.",
+    "properties": {
+     "new": {
+      "maxLength": 500,
+      "title": "New",
+      "type": "string"
+     },
+     "old": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Old",
+      "type": "string"
+     }
+    },
+    "required": [
+     "old",
+     "new"
+    ],
+    "title": "SuggestionKey",
+    "type": "object"
+   },
+   "SuggestionsView": {
+    "properties": {
+     "edited_lines": {
+      "title": "Edited Lines",
+      "type": "integer"
+     },
+     "min_count": {
+      "title": "Min Count",
+      "type": "integer"
+     },
+     "series_id": {
+      "title": "Series Id",
+      "type": "integer"
+     },
+     "suggestions": {
+      "items": {
+       "$ref": "#/components/schemas/Suggestion"
+      },
+      "title": "Suggestions",
+      "type": "array"
+     }
+    },
+    "required": [
+     "series_id",
+     "edited_lines",
+     "min_count",
+     "suggestions"
+    ],
+    "title": "SuggestionsView",
     "type": "object"
    },
    "TermsetImported": {
@@ -6481,6 +6642,225 @@
      }
     },
     "summary": "Route Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/rule-suggestions": {
+   "get": {
+    "description": "Changes the reader made by hand in at least ``min_count`` lines of the series, most\nfrequent first: each can become a rule or (with ``source_term``) a notebook entry.\nOffline and free.",
+    "operationId": "rule_suggestions_api_v1_volumes__vid__rule_suggestions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "min_count",
+      "required": false,
+      "schema": {
+       "default": 2,
+       "maximum": 1000,
+       "minimum": 1,
+       "title": "Min Count",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SuggestionsView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Suggestions",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/rule-suggestions/dismiss": {
+   "post": {
+    "description": "Never suggest this change again for the series.",
+    "operationId": "rule_suggestion_dismiss_api_v1_volumes__vid__rule_suggestions_dismiss_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SuggestionKey"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Suggestion Dismiss",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/rule-suggestions/glossary": {
+   "post": {
+    "description": "Add the suggestion to the series notebook as ``source_term`` → ``new``; 422\n``suggestion_no_term`` when no English term clearly maps to it.",
+    "operationId": "rule_suggestion_glossary_api_v1_volumes__vid__rule_suggestions_glossary_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SuggestionKey"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GlossaryEntry"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Suggestion Glossary",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/rule-suggestions/rule": {
+   "post": {
+    "description": "Add the suggestion as a series rule (machine text only; preview with ``rules/apply``).\n422 ``suggestion_gone`` when it is no longer suggested.",
+    "operationId": "rule_suggestion_rule_api_v1_volumes__vid__rule_suggestions_rule_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SuggestionKey"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RuleRow"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Suggestion Rule",
     "tags": [
      "v1"
     ]

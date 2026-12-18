@@ -49,13 +49,15 @@ EN EPUB ──import──▶ formats/ (detect, TXT/Calibre → EPUB)  epub/ (zi
                     new uuid → VI EPUB, reopened and validated
 ```
 `pipeline.py` chains read-ahead → translate → fix pronouns → refine → check as one job (ADR-0013).
+A `compare` job translates the sample chapter with two models in a scratch copy of the database and shows
+them as A/B, naming the models only after the reader picks (ADR-0020).
 
 ## 4. Code map (`src/yomiflow/`)
 | Path | Role |
 |---|---|
 | `cli.py` | argparse front end; global `--data-dir --model --all-models --budget --concurrency --thinking --dry-run --json`; stable exit codes (ADR-0012) |
 | `services.py` | use cases shared by the CLI and `/api/v1`; per-volume `flock` |
-| `pipeline.py` | the one-button pipeline job |
+| `pipeline.py` | the one-button pipeline job; the blind two-model comparison job |
 | `config.py` | `Settings`: model per step (`translate`, `prescan_map`, `prescan_reduce`, `fallback`), `[run]` limits, `app-settings.json` |
 | `project.py` | import / reimport / export between EPUB and store; find-and-replace |
 | `estimate.py` | cost/time estimate from measured token ratios |
@@ -83,7 +85,7 @@ replacement rules) · `translation_attempt` (append-only history, including refu
 request/answer for replay) · `bible` + `bible_snapshot` (JSON) · `prescan_result` (cast/map checkpoints) ·
 `qa_issue` · `replace_rule` · `llm_call` (tokens, cache hit/miss, reasoning, USD, latency, error by `purpose`:
 `prescan.map`, `translate.scene`, `translate.review`…) · `event` (refine checkpoints, `prescan.done`,
-`bible.approved`, export…) · `job`.
+`bible.approved`, export, `compare.run`/`compare.pick`…) · `job`.
 
 Data folder (`--data-dir`/`YOMIFLOW_DATA_DIR`; default `./data` if `./data/yomiflow.db` exists, otherwise the OS
 folder via `platformdirs`: `~/.local/share/YomiFlow` · `%LOCALAPPDATA%\YomiFlow` ·

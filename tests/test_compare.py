@@ -1,0 +1,368 @@
+"""Blind model comparison on the sample chapter (ADR-0020)."""
+
+from __future__ import annotations
+
+import sqlite3
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+from fastapi.testclient import TestClient
+from yf_helpers import translator_responder
+
+from yomiflow import pipeline, services
+from yomiflow.config import Settings
+from yomiflow.errors import code_of
+from yomiflow.llm.errors import BudgetExceededError
+from yomiflow.llm.mock import MockProvider
+from yomiflow.llm.types import LLMRequest
+from yomiflow.project import import_epub
+from yomiflow.store import repo
+from yomiflow.store.db import open_db
+from yomiflow.store.errors import NotFoundError, StoreError
+from yomiflow.translate.engine import Cancelled
+from yomiflow.web.app import create_app
+from yomiflow.web.jobs import CompareSpec, UnknownJobError, job_fn
+
+# Two priced model ids on the offline echo profile: the mock answers for both, and the price
+# table gives each call a cost so the budget and the per-side costs are real numbers.
+FAST = "echo:deepseek-flash"
+PRO = "echo:deepseek-v4-pro"
+# What each model puts in front of its lines; neither names the model.
+MARK = {"deepseek-flash": "P·", "deepseek-v4-pro": "Q·"}
+
+CONTENTS = "<h1>Contents</h1>" + "".join(f"<p>Chapter {n}</p>" for n in range(1, 7))
+
+
+def _responder(request: LLMRequest) -> str:
+    reply = translator_responder(request)
+    mark = MARK.get(request.model)
+    return reply if mark is None else reply.replace("VI·", mark)
+
+
+@pytest.fixture
+def mocked(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every runner the services build talks to the mock (no network, no key)."""
+    monkeypatch.setattr(
+        services, "make_provider", lambda *_a, **_k: MockProvider(responder=_responder)
+    )
+
+
+def _book(tmp_path: Path) -> tuple[Settings, int]:
+    settings = Settings(data_dir=tmp_path / "d").all_on("echo")
+    settings.ensure_dirs()
+    chapters = [
+        Chapter("toc.xhtml", "Contents", CONTENTS),
+        Chapter("c1.xhtml", "Chapter One", SCENE_BREAK_BODY + SCENE_BREAK_BODY),
+        Chapter("c2.xhtml", "Chapter Two", SCENE_BREAK_BODY),
+    ]
+    epub = build_epub(tmp_path / "b.epub", chapters)
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+    return settings, vid
+
+
+def _dump(conn: sqlite3.Connection, table: str) -> list[tuple[Any, ...]]:
+    query = {"translation": "SELECT * FROM translation", "scene_turn": "SELECT * FROM scene_turn"}
+    return [tuple(r) for r in conn.execute(query[table]).fetchall()]
+
+
+def _events(settings: Settings, kind: str) -> int:
+    with open_db(settings.db_path) as conn:
+        return int(conn.execute("SELECT COUNT(*) FROM event WHERE kind = ?", (kind,)).fetchone()[0])
+
+
+@pytest.mark.usefixtures("mocked")
+def test_both_models_translate_the_sample_and_the_volume_keeps_its_own(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    services.translate(settings, vid)  # the volume's own translation (mock "echo" model)
+    sample = services.sample_chapter(settings, vid)
+    with open_db(settings.db_path) as conn:
+        line = repo.list_segments(conn, chapter_id=sample.chapter_id)[1]
+    services.edit_segment(settings, line.id, "Câu tôi tự sửa.")
+    with open_db(settings.db_path) as conn:
+        before = (_dump(conn, "translation"), _dump(conn, "scene_turn"))
+
+    run = pipeline.compare(settings, vid, FAST, PRO)
+
+    with open_db(settings.db_path) as conn:
+        assert (_dump(conn, "translation"), _dump(conn, "scene_turn")) == before
+        purposes = set(repo.cost_by_purpose(conn, vid))
+    assert run.chapter == "Chapter One" and run.verdict is None
+    assert run.models == sorted([FAST, PRO]) and run.cost_usd > 0
+    assert all(x.a and x.b for x in run.lines)  # every line, the hand-edited one too
+    marks = {x.a[:2] for x in run.lines if x.a} | {x.b[:2] for x in run.lines if x.b}
+    assert marks == {"P·", "Q·"}
+    sides = {x.a[:2] for x in run.lines if x.a}, {x.b[:2] for x in run.lines if x.b}
+    assert len(sides[0]) == len(sides[1]) == 1 and sides[0] != sides[1]
+    # A comparison is counted apart from the translation (and named so on the cost breakdown).
+    assert any(p.startswith("compare.") for p in purposes)
+    assert "compare" in {c.step for c in pipeline.step_costs(settings, vid)}
+    # Its scratch copy of the database is gone.
+    assert not list(settings.data_dir.glob("compare-*"))
+
+
+@pytest.mark.usefixtures("mocked")
+def test_models_stay_hidden_until_the_pick_then_both_are_revealed(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    run = pipeline.compare(settings, vid, FAST, PRO)
+    blind = services.compare_state(settings, vid)
+    assert blind.run is not None and blind.run.verdict is None and blind.series_last is None
+    # Apart from the sorted pair, nothing in the page's data says which model is A.
+    page = blind.run.model_dump(exclude={"models"})
+    assert "deepseek" not in repr(page)
+
+    verdict = services.pick_compare(settings, vid, run.run_id, "A")
+    a_mark = next(x.a for x in run.lines if x.a)[:2]
+    assert MARK[verdict.A.model.split(":", 1)[1]] == a_mark
+    assert {verdict.A.model, verdict.B.model} == {FAST, PRO} and verdict.winner == verdict.A.model
+    assert verdict.A.cost_usd > 0 and verdict.B.cost_usd > 0
+    assert verdict.A.cost_usd + verdict.B.cost_usd == pytest.approx(run.cost_usd)
+    assert _events(settings, services.COMPARE_PICK_EVENT) == 1
+
+    seen = services.compare_state(settings, vid)
+    assert seen.run is not None and seen.run.verdict == verdict
+    assert seen.series_last == verdict
+    # The first pick stands: a second click does not record or change anything.
+    again = services.pick_compare(settings, vid, run.run_id, "B")
+    assert again == verdict and _events(settings, services.COMPARE_PICK_EVENT) == 1
+
+
+@pytest.mark.usefixtures("mocked")
+def test_about_the_same_has_no_winner_and_shows_on_the_next_volume(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    run = pipeline.compare(settings, vid, FAST, PRO)
+    verdict = services.pick_compare(settings, vid, run.run_id, "same")
+    assert verdict.choice == "same" and verdict.winner is None
+    epub = build_epub(tmp_path / "v2.epub", [Chapter("c.xhtml", "C", SCENE_BREAK_BODY)])
+    with open_db(settings.db_path) as conn:
+        other = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+    state = services.compare_state(settings, other)
+    assert state.run is None and state.series_last == verdict  # per series, not per volume
+
+
+@pytest.mark.usefixtures("mocked")
+def test_a_pick_for_a_run_of_another_volume_is_not_found(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    run = pipeline.compare(settings, vid, FAST, PRO)
+    epub = build_epub(tmp_path / "v2.epub", [Chapter("c.xhtml", "C", SCENE_BREAK_BODY)])
+    with open_db(settings.db_path) as conn:
+        other = import_epub(conn, epub, books_dir=settings.books_dir, series="T")
+    with pytest.raises(NotFoundError):
+        services.pick_compare(settings, other, run.run_id, "A")
+    with pytest.raises(NotFoundError):
+        services.pick_compare(settings, vid, run.run_id + 999, "A")
+
+
+@pytest.mark.parametrize(
+    ("a", "b", "code"),
+    [
+        (FAST, FAST, "compare_same_model"),
+        (FAST, " echo:deepseek-flash ", "compare_same_model"),
+        (FAST, "echo:some-model:free", "free_model_refused"),
+        (FAST, ":nothing", "compare_bad_model"),
+    ],
+)
+def test_bad_pairs_are_refused_before_anything_is_paid(a: str, b: str, code: str) -> None:
+    with pytest.raises(ValueError) as err:
+        services.compare_routes(a, b)
+    found = code_of(err.value)
+    assert found is not None and found[0] == code
+
+
+def test_a_compare_job_needs_its_two_models() -> None:
+    with pytest.raises(UnknownJobError):
+        job_fn(Settings(), 1, "compare")
+
+
+@pytest.mark.usefixtures("mocked")
+def test_the_budget_stops_a_comparison_and_nothing_is_stored(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    services.prescan(settings, vid)  # so the cap meets the comparison itself
+    with open_db(settings.db_path) as conn:
+        before = _dump(conn, "translation")
+    with pytest.raises(BudgetExceededError):
+        pipeline.compare(settings, vid, FAST, PRO, budget_usd=1e-9)
+    capped = settings.model_copy(update={"budget_usd": 1e-9})  # the volume's own cap holds too
+    with pytest.raises(BudgetExceededError):
+        pipeline.compare(capped, vid, FAST, PRO)
+    with open_db(settings.db_path) as conn:
+        assert _dump(conn, "translation") == before
+    assert _events(settings, services.COMPARE_RUN_EVENT) == 0
+
+
+@pytest.mark.usefixtures("mocked")
+def test_a_stopped_comparison_leaves_no_run(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    cancel = threading.Event()
+
+    def progress(_f: float, msg: str) -> None:
+        if msg.startswith("2/3"):
+            cancel.set()  # stop pressed while side A translates
+
+    with pytest.raises(Cancelled):
+        pipeline.compare(settings, vid, FAST, PRO, progress=progress, cancel=cancel)
+    assert _events(settings, services.COMPARE_RUN_EVENT) == 0
+    assert not list(settings.data_dir.glob("compare-*"))
+
+
+@pytest.mark.usefixtures("mocked")
+def test_progress_counts_three_steps_without_naming_a_model(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    seen: list[tuple[float, str]] = []
+    pipeline.compare(settings, vid, FAST, PRO, progress=lambda f, m: seen.append((f, m)))
+    steps = [m.split(":")[0] for _f, m in seen if m.endswith("bắt đầu") or m.startswith("1/3")]
+    assert steps[0] == "1/3 Đọc trước"
+    # "Lượt 1/2", never "A/B": the sides run in an order of their own, so neither the
+    # progress nor the cost climbing during one of them tells which side is which model.
+    assert {m.split(":")[0] for _f, m in seen} == {"1/3 Đọc trước", "2/3 Lượt 1", "3/3 Lượt 2"}
+    assert all("deepseek" not in m and "Bản" not in m for _f, m in seen)
+    fracs = [f for f, _m in seen]
+    assert fracs == sorted(fracs) and fracs[-1] == pytest.approx(1.0)
+
+
+def test_a_comparison_never_resets_the_real_database(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    with open_db(settings.db_path) as conn:
+        chapter = repo.list_chapters(conn, vid)[1].id
+        with pytest.raises(StoreError):
+            repo.reset_chapter_in_copy(conn, chapter)
+
+
+def test_the_plan_prices_two_trials_from_the_estimate(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path / "d")  # priced default models; nothing is called
+    settings.ensure_dirs()
+    epub = build_epub(
+        tmp_path / "b.epub",
+        [
+            Chapter("toc.xhtml", "Contents", CONTENTS),
+            Chapter("c1.xhtml", "Chapter One", SCENE_BREAK_BODY + SCENE_BREAK_BODY),
+            Chapter("c2.xhtml", "Chapter Two", SCENE_BREAK_BODY),
+        ],
+    )
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+    own = str(settings.translate)
+    plan = pipeline.compare_plan(settings, vid, own, "deepseek:deepseek-v4-pro")
+    volume = pipeline.plan(settings, vid)
+    assert plan.chapter == "Chapter One" and plan.needs_prescan
+    assert (plan.sample_low_usd, plan.sample_high_usd) == (
+        volume.sample_low_usd,
+        volume.sample_high_usd,
+    )
+    assert plan.low_usd is not None and plan.high_usd is not None
+    assert plan.sample_low_usd is not None and plan.low_usd >= plan.sample_low_usd
+    # The same model twice would cost reading ahead + two chapters: "about twice a trial".
+    same = pipeline.compare_plan(settings, vid, own, f"{own}x")
+    assert same.unpriced == [f"{own}x"] and same.low_usd is None
+    with pytest.raises(ValueError):
+        pipeline.compare_plan(settings, vid, own, own)
+
+
+def _wait(client: TestClient, job: int) -> dict[str, Any]:
+    row: dict[str, Any] = {}
+    for _ in range(500):
+        row = client.get(f"/api/v1/jobs/{job}").json()
+        if row["status"] not in ("queued", "running"):
+            break
+        time.sleep(0.02)
+    return row
+
+
+@pytest.mark.usefixtures("mocked")
+def test_api_compare_then_pick_then_reveal(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    assert client.get(f"/api/v1/volumes/{vid}/compare").json() == {
+        "run": None,
+        "series_last": None,
+    }
+    plan = client.get(
+        f"/api/v1/volumes/{vid}/compare/plan", params={"route_a": FAST, "route_b": PRO}
+    )
+    assert plan.status_code == 200 and plan.json()["ready"] is True
+    started = client.post(f"/api/v1/volumes/{vid}/compare", json={"route_a": FAST, "route_b": PRO})
+    assert started.status_code == 200
+    row = _wait(client, started.json()["job_id"])
+    assert row["kind"] == "compare" and row["status"] == "done" and row["outcome"] == "compare"
+    assert "deepseek" not in row["message"] and row["outcome_data"]["chapter"] == "Chapter One"
+
+    state = client.get(f"/api/v1/volumes/{vid}/compare").json()
+    run = state["run"]
+    assert (
+        run["verdict"] is None
+        and run["lines"]
+        and set(run["lines"][0])
+        == {
+            "segment_id",
+            "source",
+            "a",
+            "b",
+        }
+    )
+    picked = client.post(
+        f"/api/v1/volumes/{vid}/compare/pick", json={"run_id": run["run_id"], "choice": "B"}
+    )
+    assert picked.status_code == 200
+    body = picked.json()
+    assert body["choice"] == "B" and body["winner"] == body["B"]["model"]
+    assert {body["A"]["model"], body["B"]["model"]} == {FAST, PRO}
+    after = client.get(f"/api/v1/volumes/{vid}/compare").json()
+    assert after["run"]["verdict"] == body and after["series_last"] == body
+
+
+@pytest.mark.usefixtures("mocked")
+def test_api_refusals(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    same = client.post(f"/api/v1/volumes/{vid}/compare", json={"route_a": FAST, "route_b": FAST})
+    assert same.status_code == 422 and same.json()["code"] == "compare_same_model"
+    plan = client.get(
+        f"/api/v1/volumes/{vid}/compare/plan", params={"route_a": FAST, "route_b": FAST}
+    )
+    assert plan.status_code == 422
+    # A provider with no connection is refused before the cost is spent (409, as for a job).
+    missing = client.post(
+        f"/api/v1/volumes/{vid}/compare", json={"route_a": FAST, "route_b": "nope:model"}
+    )
+    assert missing.status_code == 409
+    # The generic job route cannot start a comparison without its two models.
+    assert client.post(f"/api/v1/volumes/{vid}/jobs", json={"kind": "compare"}).status_code == 422
+    for path in ("/api/v1/volumes/999/compare", "/api/v1/volumes/999/compare/plan"):
+        params = {"route_a": FAST, "route_b": PRO}
+        assert client.get(path, params=params).status_code == 404
+    gone = client.post("/api/v1/volumes/999/compare", json={"route_a": FAST, "route_b": PRO})
+    assert gone.status_code == 404
+    pick = client.post(f"/api/v1/volumes/{vid}/compare/pick", json={"run_id": 12345, "choice": "A"})
+    assert pick.status_code == 404
+    bad = client.post(f"/api/v1/volumes/{vid}/compare/pick", json={"run_id": 1, "choice": "C"})
+    assert bad.status_code == 422
+
+
+@pytest.mark.usefixtures("mocked")
+def test_the_job_outcome_names_the_chapter_and_run_but_no_model(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    fn = job_fn(settings, vid, "compare", compare=CompareSpec(FAST, PRO))
+    out = fn(lambda _f, _m: None, threading.Event())
+    state = services.compare_state(settings, vid)
+    assert state.run is not None
+    assert out.code == "compare"
+    assert out.data == {"chapter": "Chapter One", "run": state.run.run_id}
+    assert "deepseek" not in out.message
+
+
+@pytest.mark.usefixtures("mocked")
+@pytest.mark.parametrize(("coin", "a_model"), [(0, FAST), (1, PRO)])
+def test_the_server_draws_which_model_is_a(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, coin: int, a_model: str
+) -> None:
+    monkeypatch.setattr("yomiflow.services.secrets.randbelow", lambda _n: coin)
+    settings, vid = _book(tmp_path)
+    run = pipeline.compare(settings, vid, FAST, PRO)
+    assert run.models == sorted([FAST, PRO])  # the page's data is the same either way
+    verdict = services.pick_compare(settings, vid, run.run_id, "A")
+    assert verdict.A.model == a_model
+    assert next(x.a for x in run.lines if x.a)[:2] == MARK[a_model.split(":", 1)[1]]

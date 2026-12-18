@@ -4,6 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- Compare two models on the first chapter, judged blind: the volume page's "Compare two models" translates the
+  sample chapter with both (about twice one trial, quoted before anything is paid), shows the versions side by side
+  as A and B in a random order, and names the models and what each cost only after you pick the better one or
+  "about the same". The volume's own translation is not touched; the pick is remembered per series (ADR-0020).
+
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own
   usage errors too), and the app shows keyring, vault, API key, EPUB, model list and connection errors through

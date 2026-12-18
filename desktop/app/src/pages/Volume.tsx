@@ -294,6 +294,13 @@ function StepActions({ s, disabled }: { s: Summary; disabled: boolean }) {
       >
         {t('tools.title')}
       </Link>
+      <Link
+        to="/v/$vid/compare"
+        params={{ vid: String(s.volume.id) }}
+        className="inline-flex h-9 items-center rounded-full px-3.5 text-[13px] font-medium text-moss hover:bg-paper-sunk"
+      >
+        {t('flow.compare')}
+      </Link>
       {start.isError && <ErrorBox error={start.error} />}
     </>
   )
@@ -341,6 +348,18 @@ function Start({ s, plan }: { s: Summary; plan: ReturnType<typeof usePlan> }) {
               <Button variant="ghost" disabled={start.isPending || !p} onClick={tryChapter}>
                 {t('flow.try')}
               </Button>
+            )}
+            {/* Picking a model by price or hearsay is the usual way; this lets the reader judge
+                the first chapter by two models blind (ADR-0020). Nothing is paid until its own
+                cost question on that page. */}
+            {!started && (
+              <Link
+                to="/v/$vid/compare"
+                params={{ vid: String(vid) }}
+                className="inline-flex h-11 items-center rounded-full px-4 text-sm font-medium text-moss hover:bg-paper-sunk"
+              >
+                {t('flow.compare')}
+              </Link>
             )}
             <Button
               disabled={start.isPending || !p}

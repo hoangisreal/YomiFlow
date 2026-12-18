@@ -364,7 +364,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser(
         "rules",
-        help="post-translation replacement rules: list (default), add, rm, apply",
+        help="post-translation replacement rules: list (default), add, rm, apply, suggest",
     )
     p.add_argument("volume_id", type=int)
     rules_sub = p.add_subparsers(dest="rules_cmd")
@@ -382,6 +382,13 @@ def build_parser() -> argparse.ArgumentParser:
         "apply", help="change existing machine text with --write; without it only previews"
     )
     rp.add_argument("--write", action="store_true", help="really change the text")
+    rp = rules_sub.add_parser(
+        "suggest",
+        help="rules and notebook terms suggested by your repeated hand edits (free, offline)",
+    )
+    rp.add_argument(
+        "--min-count", type=int, default=2, help="lines a change must appear in (default 2)"
+    )
 
     p = sub.add_parser(
         "notebook",
@@ -1189,6 +1196,18 @@ def _rules(args: argparse.Namespace, settings: Settings) -> int:
         verb = "changed" if applied.written else "would change (preview; --write to apply)"
         print(f"{len(applied.changes)} lines {verb}")
         _result(applied)
+        return 0
+    if args.rules_cmd == "suggest":
+        found = services.rule_suggestions(settings, args.volume_id, min_count=args.min_count)
+        for sg in found.suggestions:
+            also = f", would also change {sg.also_changes} lines" if sg.also_changes else ""
+            term = f", notebook: {sg.source_term!r}" if sg.source_term else ""
+            print(f"{sg.count:>4} lines: {sg.old!r} → {sg.new!r}{also}{term}")
+            for ex in sg.examples:
+                print(f"      #{ex.segment_id}: {ex.before}\n        → {ex.after}")
+        if not found.suggestions:
+            print(f"no suggestions ({found.edited_lines} hand-edited lines compared)")
+        _result(found)
         return 0
     view = services.list_rules(settings, args.volume_id)
     for r in view.rules:

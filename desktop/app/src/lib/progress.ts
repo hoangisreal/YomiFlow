@@ -1,6 +1,7 @@
 // A running job's progress line, in the app's language. The sidecar reports a short Vietnamese or
 // English text (it is also what the CLI prints); these are its fixed forms, from
-// prescan/phase1.py, translate/engine.py and pipeline.py. Anything else is shown as sent.
+// prescan/phase1.py, translate/engine.py, pipeline.py and services.RetryNotice. Anything else
+// is shown as sent.
 import type { TFunction } from 'i18next'
 
 /** pipeline.py: "2/5 Dịch: <detail of the step>" — the step is shown by the stepper. */
@@ -12,6 +13,18 @@ const FORMS: [RegExp, string, (m: RegExpExecArray) => Record<string, number>][] 
   [/^cast list$/, 'cast', () => ({})],
   [/^reduce$/, 'reduce', () => ({})],
   [/^done$/, 'done', () => ({})],
+  [/^bắt đầu$/, 'starting', () => ({})],
+  [/^xong$/, 'done', () => ({})],
+  [
+    /^mất kết nối tới model, thử lại lần (\d+)\/(\d+)$/,
+    'retryLost',
+    (m) => ({ attempt: Number(m[1]), total: Number(m[2]) }),
+  ],
+  [
+    /^model bận, thử lại lần (\d+)\/(\d+)$/,
+    'retryBusy',
+    (m) => ({ attempt: Number(m[1]), total: Number(m[2]) }),
+  ],
   [/^chờ giờ thấp điểm DeepSeek \(~(\d+) phút\)$/, 'offpeak', (m) => ({ minutes: Number(m[1]) })],
 ]
 

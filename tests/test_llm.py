@@ -181,6 +181,22 @@ def test_gemini_refusal_and_errors() -> None:
         GeminiProvider(client=_FakeGenai(genai_errors.ServerError(503, {}))).complete(REQ)
 
 
+def test_gemini_tells_a_connection_that_never_opened_from_a_slow_answer() -> None:
+    import httpx2
+
+    from yomiflow.llm.errors import ConnectionLostError
+
+    with pytest.raises(ConnectionLostError) as lost:
+        GeminiProvider(client=_FakeGenai(httpx2.ConnectTimeout("x"))).complete(REQ)
+    assert str(lost.value).startswith("không kết nối được tới gemini")
+    with pytest.raises(ConnectionLostError):
+        GeminiProvider(client=_FakeGenai(httpx2.ConnectError("x"))).complete(REQ)
+    with pytest.raises(TransientError) as slow:
+        GeminiProvider(client=_FakeGenai(httpx2.ReadTimeout("x"))).complete(REQ)
+    assert not isinstance(slow.value, ConnectionLostError)
+    assert str(slow.value) == "gemini: trả lời quá chậm"  # no class name
+
+
 # ------------------------------------------------------------------ retry, pricing, budget
 def test_runner_retries_transient_then_records() -> None:
     sleeps: list[float] = []

@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import logging
+import re
 import sqlite3
 import threading
 import weakref
@@ -66,7 +67,7 @@ from yomiflow.llm.errors import (
 )
 from yomiflow.llm.pricing import Budget, has_offpeak, seconds_until_offpeak
 from yomiflow.llm.profiles import vendor_of
-from yomiflow.llm.runtime import LLMRunner
+from yomiflow.llm.runtime import LLMRunner, OnRetry, Retrying
 from yomiflow.llm.types import LLMResult, Thinking
 from yomiflow.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.prescan.phase1 import run_prescan
@@ -990,8 +991,58 @@ def volume_budget(conn: sqlite3.Connection, settings: Settings, volume_id: int) 
     return Budget(settings.budget_usd, spent_usd=repo.volume_cost(conn, volume_id).cost_usd)
 
 
+class RetryNotice:
+    """Puts a waiting retry in a job's progress line, then the last real line back.
+
+    Without it the app sat on "bắt đầu" for the whole backoff while the network was down
+    (trial report 2026-12-18). Wrap the job's progress with :meth:`report` and pass the
+    notice as a runner's ``on_retry``; parallel workers share it.
+    """
+
+    def __init__(self, progress: Progress | None) -> None:
+        self._progress = progress
+        self._lock = threading.Lock()
+        self._last: tuple[float, str] = (0.0, "")
+        self._showing = False
+
+    def report(self, frac: float, message: str) -> None:
+        with self._lock:
+            self._last = (frac, message)
+            self._showing = False
+        if self._progress is not None:
+            self._progress(frac, message)
+
+    def __call__(self, retrying: Retrying | None) -> None:
+        if self._progress is None:
+            return
+        with self._lock:
+            frac, last = self._last
+            if retrying is None:
+                if not self._showing:
+                    return
+                self._showing = False
+                message = last
+            else:
+                self._showing = True
+                # Fixed forms: the app translates them (desktop/app/src/lib/progress.ts).
+                what = "mất kết nối tới model" if retrying.lost else "model bận"
+                message = f"{what}, thử lại lần {retrying.attempt + 1}/{retrying.attempts}"
+                step = _STEP_PREFIX.match(last)
+                if step:  # keep the pipeline's "2/5 Dịch: " so the stepper stays put
+                    message = step.group(0) + message
+        self._progress(frac, message)
+
+
+# pipeline.py's "2/5 Dịch: <detail>".
+_STEP_PREFIX = re.compile(r"^\d+/\d+ [^:]+: ")
+
+
 def make_runner(
-    choice: ModelChoice, settings: Settings, volume_id: int | None, budget: Budget
+    choice: ModelChoice,
+    settings: Settings,
+    volume_id: int | None,
+    budget: Budget,
+    on_retry: OnRetry | None = None,
 ) -> LLMRunner:
     from yomiflow.llm.catalog import entry_for
     from yomiflow.llm.connections import app_name, local_server_down
@@ -1014,6 +1065,7 @@ def make_runner(
         make_provider(choice.provider, settings.providers),
         budget=budget,
         recorder=_Recorder(settings.db_path, volume_id),
+        on_retry=on_retry,
     )
 
 
@@ -1029,15 +1081,16 @@ def prescan(
     rules = address_rules()
     with open_db(settings.db_path) as conn:
         budget = volume_budget(conn, settings, volume_id)
+    notice = RetryNotice(progress)
     return run_prescan(
         settings.db_path,
         volume_id,
-        map_runner=make_runner(settings.prescan_map, settings, volume_id, budget),
+        map_runner=make_runner(settings.prescan_map, settings, volume_id, budget, notice),
         map_model=settings.prescan_map.model,
-        reduce_runner=make_runner(settings.prescan_reduce, settings, volume_id, budget),
+        reduce_runner=make_runner(settings.prescan_reduce, settings, volume_id, budget, notice),
         reduce_model=settings.prescan_reduce.model,
         concurrency=settings.concurrency,
-        progress=progress,
+        progress=notice.report if progress is not None else None,
         cancel=cancel,
         before_call=offpeak_gate(settings, cancel),
         rules=rules,
@@ -1589,12 +1642,13 @@ def translator(
         if choice is not None and choice.model.endswith(":free"):
             # ADR-0008: Phase 2 must not depend on rate-limited free tiers.
             raise _free_refused(ProviderError, choice, "bước dịch")
+    notice = RetryNotice(progress)
     fallback = None
     if fb is not None and model_family(fb.provider, fb.model, settings.providers) != model_family(
         tr.provider, tr.model, settings.providers
     ):
         try:
-            fallback = (make_runner(fb, settings, volume_id, budget), fb.model)
+            fallback = (make_runner(fb, settings, volume_id, budget, notice), fb.model)
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # The refusal fallback is optional; a missing key must not block the main model.
             _say_skipped(
@@ -1608,7 +1662,7 @@ def translator(
         if choice.model.endswith(":free"):
             raise _free_refused(ProviderError, choice, "bước dịch")
         try:
-            runner = make_runner(choice, settings, volume_id, budget)
+            runner = make_runner(choice, settings, volume_id, budget, notice)
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # Like the refusal fallback: a chain model without a key is left out, not fatal.
             _say_skipped("route model %s left out: %s", choice, exc, chosen=True)
@@ -1617,7 +1671,7 @@ def translator(
         chain.append(RouteEntry(runner, choice.model, family))
     eng = Translator(
         settings.db_path,
-        runner=make_runner(settings.translate, settings, volume_id, budget),
+        runner=make_runner(settings.translate, settings, volume_id, budget, notice),
         model=settings.translate.model,
         family=model_family(tr.provider, tr.model, settings.providers),
         chain=chain,
@@ -1628,7 +1682,7 @@ def translator(
         temperature=settings.temperature,
         max_output_tokens=settings.max_output_tokens,
         offpeak_only=settings.offpeak_only,
-        progress=progress,
+        progress=notice.report if progress is not None else None,
         cancel=cancel,
     )
     eng.on_switch = functools.partial(_record_switch, settings.db_path, volume_id)
@@ -1902,9 +1956,10 @@ def refine(
     choice = model or (settings.translate if mode == "session" else settings.prescan_reduce)
     if choice.model.endswith(":free"):
         raise _free_refused(ProviderError, choice, "bước biên tập")
+    notice = RetryNotice(progress)
     eng = Translator(
         settings.db_path,
-        runner=make_runner(choice, settings, volume_id, budget),
+        runner=make_runner(choice, settings, volume_id, budget, notice),
         model=choice.model,
         concurrency=settings.concurrency,
         session_cap=settings.session_token_cap,
@@ -1918,7 +1973,7 @@ def refine(
             else min(settings.max_output_tokens, REFINE_MAX_OUTPUT)
         ),
         offpeak_only=settings.offpeak_only,
-        progress=progress,
+        progress=notice.report if progress is not None else None,
         cancel=cancel,
     )
     stats = eng.refine_volume(volume_id, chapter_ids=chapter_ids, force=force, mode=mode)
@@ -2345,7 +2400,7 @@ def probe_model(settings: Settings, model: str | None = None) -> ProbeView:
             model=str(choice),
             ok=False,
             text="",
-            problem=f"{type(exc).__name__}: {exc}"[:500],
+            problem=str(exc)[:500],  # already says what failed; a class name helps no one
             latency_ms=elapsed,
             input_tokens=0,
             cache_hit_tokens=0,

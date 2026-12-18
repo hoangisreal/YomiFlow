@@ -116,6 +116,8 @@ def llm_error_code(err: LLMError) -> str:
     kinds: tuple[tuple[type[LLMError], str], ...] = (
         (MissingAPIKeyError, "llm_missing_key"),
         (RateLimitError, "llm_rate_limited"),
+        # Before TransientError, its base: "check your network" is a different fix from "wait".
+        (ConnectionLostError, "llm_offline"),
         (TransientError, "llm_unavailable"),
         (RefusalError, "llm_refused"),
         (TruncatedError, "llm_truncated"),

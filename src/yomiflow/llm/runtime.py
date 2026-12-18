@@ -12,7 +12,13 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from yomiflow.llm.base import Provider
-from yomiflow.llm.errors import LLMError, RateLimitError, TransientError, TruncatedError
+from yomiflow.llm.errors import (
+    ConnectionLostError,
+    LLMError,
+    RateLimitError,
+    TransientError,
+    TruncatedError,
+)
 from yomiflow.llm.pricing import Budget, cost_usd, estimate_cost, price_for
 from yomiflow.llm.profiles import ProviderProfile, vendor_of
 from yomiflow.llm.types import LLMRequest, LLMResult
@@ -23,11 +29,31 @@ logger = logging.getLogger(__name__)
 Recorder = Callable[[str, str, str, LLMResult | None, float, str | None], None]
 
 
+@dataclass(frozen=True)
+class Retrying:
+    """A call failed and will be tried again: what a progress line can tell the user."""
+
+    attempt: int  # the attempt that failed, from 1
+    attempts: int  # attempts this call gets in all
+    wait_s: float
+    lost: bool  # the server could not be reached at all (vs. busy, throttling or slow)
+
+
+# Called before each wait, and with None once a retried call got through.
+OnRetry = Callable[[Retrying | None], None]
+
+
 @dataclass
 class RetryPolicy:
     attempts: int = 6
     base_delay: float = 2.0
     max_delay: float = 90.0
+    # A runner that never reached its server (no network when the run starts) gives up after a
+    # few seconds instead of the whole backoff, which sat silent for ~40 s (trial report
+    # 2026-12-18). Once one call got through, a lost connection is a blip in a long run and
+    # gets the full backoff; a slow or busy server always does.
+    unreached_attempts: int = 3
+    unreached_delay: float = 1.0
     sleep: Callable[[float], None] = time.sleep
     rng: random.Random = field(default_factory=random.Random)
 
@@ -36,6 +62,10 @@ class RetryPolicy:
             return min(retry_after, self.max_delay)
         # Full jitter keeps parallel chapter workers from retrying in lockstep.
         return self.rng.uniform(0, min(self.max_delay, self.base_delay * 2**attempt))
+
+    def unreached_wait(self, attempt: int) -> float:
+        # Short and growing (≈1 s, 2 s); half jitter so parallel workers still spread out.
+        return self.unreached_delay * (attempt + 1) * self.rng.uniform(0.5, 1.0)
 
 
 class LLMRunner:
@@ -48,11 +78,19 @@ class LLMRunner:
         budget: Budget | None = None,
         retry: RetryPolicy | None = None,
         recorder: Recorder | None = None,
+        on_retry: OnRetry | None = None,
     ) -> None:
         self.provider = provider
         self.budget = budget or Budget(None)
         self.retry = retry or RetryPolicy()
         self.recorder = recorder
+        self.on_retry = on_retry
+        # Set by the first answer from the server (any answer, even an error status): from then
+        # on a lost connection is retried with the full backoff. Parallel workers share it.
+        self.reached = False
+        # Set when a call gave up without ever reaching the server: the next calls (other
+        # scenes or chapters) try once instead of waiting through the same retries again.
+        self.offline = False
         # Profiles of OpenAI-compatible providers carry user-declared prices (config.toml).
         self.prices = getattr(provider, "prices", None)
         # Off-peak discounts only on the vendor's own API (a mock or test provider: not known).
@@ -124,27 +162,48 @@ class LLMRunner:
 
     def _attempts(self, request: LLMRequest, purpose: str) -> LLMResult:
         last: LLMError | None = None
-        for attempt in range(self.retry.attempts):
+        attempt = 0
+        retried = False
+        while True:
             try:
                 result = self.provider.complete(request)
             except (RateLimitError, TransientError) as exc:
                 last = exc
-                if attempt == self.retry.attempts - 1:
+                lost = isinstance(exc, ConnectionLostError)
+                if not lost:
+                    self.reached = True  # throttled, busy or slow: the server is there
+                unreached = lost and not self.reached
+                if unreached:
+                    limit = 1 if self.offline else self.retry.unreached_attempts
+                else:
+                    limit = self.retry.attempts
+                if attempt + 1 >= limit:
+                    if unreached:
+                        self.offline = True
                     break  # out of attempts: report now instead of waiting for nothing
-                wait = self.retry.delay(
-                    attempt, exc.retry_after if isinstance(exc, RateLimitError) else None
+                wait = (
+                    self.retry.unreached_wait(attempt)
+                    if unreached
+                    else self.retry.delay(
+                        attempt, exc.retry_after if isinstance(exc, RateLimitError) else None
+                    )
                 )
                 logger.warning(
-                    "%s %s: %s (attempt %d), retrying in %.1fs",
+                    "%s %s: %s, thử lại lần %d/%d sau %.1f giây",
                     self.provider.name,
                     purpose,
-                    type(exc).__name__,
-                    attempt + 1,
+                    "không kết nối được" if lost else "máy chủ bận hoặc trả lời chậm",
+                    attempt + 2,
+                    limit,
                     wait,
                 )
+                self._notify(Retrying(attempt + 1, limit, wait, lost))
+                retried = True
                 self.retry.sleep(wait)
+                attempt += 1
                 continue
             except TruncatedError as exc:
+                self.reached = True
                 usage = exc.usage
                 partial = (
                     LLMResult(
@@ -163,10 +222,22 @@ class LLMRunner:
             except LLMError as exc:
                 self._record(purpose, request.model, None, 0.0, type(exc).__name__)
                 raise
+            self.reached = True
+            self.offline = False
+            if retried:
+                self._notify(None)
             return result
         assert last is not None
         self._record(purpose, request.model, None, 0.0, type(last).__name__)
         raise last
+
+    def _notify(self, retrying: Retrying | None) -> None:
+        if self.on_retry is None:
+            return
+        try:
+            self.on_retry(retrying)
+        except Exception:  # a progress line must never turn a retry into a failure
+            logger.exception("retry notice failed")
 
     def _record(
         self, purpose: str, model: str, result: LLMResult | None, cost: float, error: str | None

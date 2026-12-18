@@ -1050,9 +1050,10 @@ def _run(
     lock = threading.Lock()
 
     failed: dict[int, str] = {}
+    first_error: LLMError | None = None
 
     def map_one(ch: repo.ChapterRow) -> None:
-        nonlocal done
+        nonlocal done, first_error
         if cancel.is_set():
             return
         before_call(map_model)
@@ -1091,8 +1092,10 @@ def _run(
             # next run retries only this chapter (no checkpoint was written for it).
             logger.warning("map of chapter %d failed: %s", ch.ordinal, exc)
             with lock:
+                if first_error is None:
+                    first_error = exc
                 # Stored in the event and shown by the app: a vendor reply may quote the key.
-                failed[ch.ordinal] = redact(f"{type(exc).__name__}: {exc}")[:300]
+                failed[ch.ordinal] = redact(str(exc))[:300]
             return
         worker = connect(db_path)
         try:
@@ -1122,7 +1125,10 @@ def _run(
             payload={"chapters": {str(k): v for k, v in sorted(failed.items())}},
         )
     if failed and not maps:
-        raise LLMError(f"map failed for every chapter, e.g. {next(iter(failed.values()))}")
+        # The first chapter's own error: it keeps its kind (and so the app's message, e.g.
+        # "no connection") instead of one English line wrapping a class name.
+        assert first_error is not None
+        raise first_error
     before_call(reduce_model)
     progress(0.85, "reduce")
     reduced = ask_json(

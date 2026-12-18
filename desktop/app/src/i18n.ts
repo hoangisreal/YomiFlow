@@ -193,6 +193,9 @@ const vi = {
       reduce: 'Đang gộp sổ tay',
       done: 'Xong',
       offpeak: 'Chờ giờ thấp điểm DeepSeek (~{{minutes}} phút)',
+      starting: 'Đang bắt đầu…',
+      retryLost: 'Không kết nối được tới model, đang thử lại (lần {{attempt}}/{{total}})…',
+      retryBusy: 'Model bận hoặc trả lời chậm, đang thử lại (lần {{attempt}}/{{total}})…',
     },
     outcome: {
       prescan: 'Sổ tay: {{characters}} nhân vật, {{edges}} cặp xưng hô',
@@ -852,6 +855,8 @@ const vi = {
     llm_missing_key: 'Chưa có khóa API cho model này: {{reason}}',
     llm_rate_limited: 'Nhà cung cấp đang giới hạn tốc độ; thử lại sau ít phút ({{reason}})',
     llm_unavailable: 'Không gọi được model sau nhiều lần thử: mạng chập chờn hoặc máy chủ bận ({{reason}})',
+    llm_offline:
+      'Không kết nối được tới máy chủ của model: kiểm tra mạng (hoặc tường lửa, proxy) rồi bấm chạy lại. Phần đã dịch vẫn được giữ',
     llm_refused: 'Model từ chối nội dung này ({{reason}})',
     llm_truncated: 'Câu trả lời của model bị cắt giữa chừng ({{reason}})',
     llm_account: 'Tài khoản nhà cung cấp không dùng được: {{reason}}',
@@ -1103,6 +1108,9 @@ const en: Dict = {
       reduce: 'Putting the notebook together',
       done: 'Done',
       offpeak: 'Waiting for DeepSeek off-peak hours (~{{minutes}} min)',
+      starting: 'Starting…',
+      retryLost: "Can't reach the model, trying again (attempt {{attempt}}/{{total}})…",
+      retryBusy: 'The model is busy or slow, trying again (attempt {{attempt}}/{{total}})…',
     },
     outcome: {
       prescan: 'Notebook: {{characters}} characters, {{edges}} address pairs',
@@ -1786,6 +1794,8 @@ const en: Dict = {
     llm_missing_key: 'No API key for this model: {{reason}}',
     llm_rate_limited: 'The provider is rate limiting; try again in a few minutes ({{reason}})',
     llm_unavailable: 'The model could not be reached after several tries: a shaky network or a busy server ({{reason}})',
+    llm_offline:
+      "Can't connect to the model's server: check your network (or firewall, proxy), then run it again. Lines already translated are kept",
     llm_refused: 'The model refused this content ({{reason}})',
     llm_truncated: 'The model’s answer was cut off ({{reason}})',
     llm_account: 'The provider account cannot be used: {{reason}}',

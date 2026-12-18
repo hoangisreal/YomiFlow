@@ -8,9 +8,10 @@ import time
 from types import SimpleNamespace
 from typing import Any
 
+import openai
 import pytest
 
-from yomiflow.llm.openai_compat import OpenAICompatProvider, make_client
+from yomiflow.llm.openai_compat import CONNECT_TIMEOUT_S, OpenAICompatProvider, make_client
 from yomiflow.llm.profiles import ProviderProfile
 from yomiflow.llm.types import LLMRequest, Message
 
@@ -27,10 +28,25 @@ def _cloud(name: str, **fields: Any) -> ProviderProfile:
     )
 
 
+def _read_timeout(profile: ProviderProfile) -> float | None:
+    timeout = make_client(profile, "k").timeout
+    assert isinstance(timeout, openai.Timeout)
+    return timeout.read
+
+
 def test_timeout_s_reaches_the_http_client() -> None:
-    assert make_client(_local("t-local", timeout_s=1234), "k").timeout == 1234
-    assert make_client(_local("t-local-default"), "k").timeout == 900  # a CPU model is slow
-    assert make_client(_cloud("t-cloud"), "k").timeout == 600  # unchanged for cloud APIs
+    assert _read_timeout(_local("t-local", timeout_s=1234)) == 1234
+    assert _read_timeout(_local("t-local-default")) == 900  # a CPU model is slow
+    assert _read_timeout(_cloud("t-cloud")) == 600  # unchanged for cloud APIs
+
+
+def test_connecting_gives_up_long_before_a_slow_reply() -> None:
+    # Offline, a connect waited out the whole read timeout before the first retry (trial
+    # report 2026-12-18). A slow model still gets its full read time once connected.
+    timeout = make_client(_cloud("t-cloud"), "k").timeout
+    assert isinstance(timeout, openai.Timeout)
+    assert timeout.connect == CONNECT_TIMEOUT_S == 10.0
+    assert timeout.read == 600
 
 
 class _SlowClient:

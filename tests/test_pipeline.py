@@ -1878,8 +1878,10 @@ def test_account_errors_during_map_stop_phase1(tmp_path: Path) -> None:
             raise ProviderError("odd", 418)
         return translator_responder(request)
 
-    with pytest.raises(LLMError, match="every chapter"):
+    # Every chapter failed: the first chapter's own error, so the app keeps its kind and code.
+    with pytest.raises(ProviderError, match="odd") as raised:
         _prescan(db, vol, MockProvider(responder=broken), map_model="x")
+    assert raised.value.status == 418
 
 
 def test_rerun_keeps_one_proposal_against_a_reviewed_edge(tmp_path: Path) -> None:

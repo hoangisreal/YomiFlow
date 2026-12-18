@@ -46,6 +46,10 @@ logger = logging.getLogger(__name__)
 # Sent to local servers that ignore keys, so no real secret leaves for them.
 LOCAL_DUMMY_KEY = "local-no-key"
 LIST_MODELS_TIMEOUT_S = 15.0
+# Opening the connection, apart from the long wait for the answer: a dropped network then fails
+# in seconds, not after timeout_s (600 s for a cloud API). The SDK's own default is 5 s; 10 s
+# leaves room for a slow but working link (trial report 2026-12-18).
+CONNECT_TIMEOUT_S = 10.0
 
 
 def _retry_after(exc: openai.APIStatusError) -> float | None:
@@ -86,7 +90,7 @@ def make_client(
         base_url=profile.base_url,
         max_retries=0,  # retries are owned by our backoff layer
         # The profile's timeout_s (a local model on a CPU can take many minutes per scene).
-        timeout=profile.request_timeout(),
+        timeout=openai.Timeout(profile.request_timeout(), connect=CONNECT_TIMEOUT_S),
         default_headers={"User-Agent": user_agent(), **profile.headers},
         http_client=http_client,
     )
@@ -110,6 +114,17 @@ def session_id(messages: Sequence[Message]) -> str:
 _NO_CREDIT_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached"})
 
 
+def _unreachable(who: str) -> str:
+    return f"không kết nối được tới {who}: mất mạng, bị chặn hoặc máy chủ không phản hồi"
+
+
+def _connect_timed_out(exc: BaseException) -> bool:
+    """The SDK's timeout came from opening the connection (httpx ConnectTimeout), not from a
+    slow answer. Matched by name: the SDK's transport package is an implementation detail."""
+    cause = exc.__cause__
+    return cause is not None and any(c.__name__ == "ConnectTimeout" for c in type(cause).__mro__)
+
+
 @contextmanager
 def _mapped_errors(who: str) -> Iterator[None]:
     try:
@@ -119,15 +134,18 @@ def _mapped_errors(who: str) -> Iterator[None]:
             # Same as a 402 (AccountError: a model route moves on, the CLI says "hết tiền"); no
             # chained cause, like every other status error below.
             raise http_error(who, 402) from None
-        raise RateLimitError(f"{who} rate limited", _retry_after(exc)) from exc
+        raise RateLimitError(f"{who}: đang bị giới hạn tốc độ", _retry_after(exc)) from exc
     except (openai.APITimeoutError, openai.InternalServerError) as exc:
-        # APITimeoutError subclasses APIConnectionError: a slow server is not a lost network.
-        raise TransientError(f"{who} transient failure") from exc
+        # APITimeoutError subclasses APIConnectionError: a slow server is not a lost network...
+        if _connect_timed_out(exc):
+            # ...but a connection that never opened is.
+            raise ConnectionLostError(_unreachable(who)) from exc
+        raise TransientError(f"{who}: máy chủ trả lời chậm hoặc lỗi tạm thời") from exc
     except openai.APIConnectionError as exc:
-        raise ConnectionLostError(f"{who} unreachable (no network or server down)") from exc
+        raise ConnectionLostError(_unreachable(who)) from exc
     except openai.APIStatusError as exc:
         if exc.status_code in {502, 503, 504, 529}:
-            raise TransientError(f"{who} HTTP {exc.status_code}") from exc
+            raise TransientError(f"{who}: máy chủ bận (HTTP {exc.status_code})") from exc
         # Only the status, and no chained cause: vendor error bodies can echo part of the
         # key ("****abcd") and tracebacks of the cause would carry it into logs.
         raise http_error(who, exc.status_code) from None

@@ -926,6 +926,14 @@ const vi = {
     vault_recreated: 'Kho mật khẩu {{path}} vừa được tạo lại ở nơi khác; hãy mở khóa lại',
     vault_changed: 'Kho mật khẩu {{path}} đã bị thay đổi và không còn đọc được',
     vault_unwritable: 'Không ghi được kho mật khẩu {{path}} ({{reason}})',
+    epub_drm: '{{name}} bị khóa DRM; YomiFlow chỉ mở được EPUB không có DRM',
+    epub_bad_zip: 'Không đọc được {{name}} như một tệp zip ({{reason}})',
+    epub_no_container: '{{name}} thiếu META-INF/container.xml nên không phải EPUB hợp lệ',
+    epub_no_opf: '{{name}} không có tệp OPF mà container.xml trỏ tới',
+    epub_unsafe_zip: '{{name}} quá lớn hoặc nén bất thường nên không mở (chống zip bomb)',
+    epub_unparsable: 'Không đọc được {{name}} trong sách ({{reason}})',
+    epub_malformed:
+      '{{name}} bị lỗi XHTML: khôi phục sẽ mất {{lost}} trên {{total}} ký tự. Hãy sửa tệp (ví dụ bằng Sigil) rồi thử lại',
   },
 }
 
@@ -1890,6 +1898,15 @@ const en: Dict = {
     vault_recreated: 'The password vault {{path}} was re-created elsewhere; unlock it again',
     vault_changed: 'The password vault {{path}} changed and can no longer be read',
     vault_unwritable: 'Could not write the password vault {{path}} ({{reason}})',
+    epub_drm: '{{name}} is locked with DRM; YomiFlow only opens DRM-free EPUBs',
+    epub_bad_zip: '{{name}} cannot be read as a zip file ({{reason}})',
+    epub_no_container: '{{name}} has no META-INF/container.xml, so it is not a valid EPUB',
+    epub_no_opf: '{{name}} lacks the OPF file its container.xml names',
+    epub_unsafe_zip:
+      '{{name}} is too large or oddly compressed, so it is not opened (zip bomb guard)',
+    epub_unparsable: 'Could not parse {{name}} in the book ({{reason}})',
+    epub_malformed:
+      '{{name}} has broken XHTML: recovering would lose {{lost}} of {{total}} characters. Fix the file (e.g. in Sigil) and retry',
   },
 }
 

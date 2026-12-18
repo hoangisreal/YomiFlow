@@ -22,6 +22,8 @@ from urllib.parse import unquote
 
 from lxml import etree
 
+from yomiflow.errors import coded
+
 logger = logging.getLogger(__name__)
 
 NS = {
@@ -94,17 +96,22 @@ def _container_path(uri: str) -> str:
 def _check_zip(source: Path, infos: list[zipfile.ZipInfo]) -> None:
     odd = [i.filename for i in infos if i.compress_type not in _OCF_METHODS]
     if odd:  # OCF allows only stored and deflate; others also bypass bounded reads
-        raise EpubError(f"{source}: unsupported zip compression method for {odd[0]}")
+        raise _too_big(f"{source}: kiểu nén zip không được hỗ trợ ở {odd[0]}", source)
     if len(infos) > MAX_ENTRIES:
-        raise EpubError(f"{source}: {len(infos)} zip entries (limit {MAX_ENTRIES})")
+        raise _too_big(f"{source}: {len(infos)} mục trong zip (giới hạn {MAX_ENTRIES})", source)
     total = sum(i.file_size for i in infos)
     if total > MAX_UNCOMPRESSED:
-        raise EpubError(f"{source}: {total} bytes uncompressed (limit {MAX_UNCOMPRESSED})")
+        raise _too_big(f"{source}: {total} byte khi giải nén (giới hạn {MAX_UNCOMPRESSED})", source)
     for i in infos:
         if i.file_size > _RATIO_MIN_SIZE and i.file_size > MAX_RATIO * max(i.compress_size, 1):
-            raise EpubError(
-                f"{source}: {i.filename} has a compression ratio above {MAX_RATIO}:1 (zip bomb?)"
+            raise _too_big(
+                f"{source}: {i.filename} có tỉ lệ nén trên {MAX_RATIO}:1 (zip bomb?)", source
             )
+
+
+def _too_big(message: str, source: Path) -> EpubError:
+    """A zip this reader refuses to unpack (method, entry count, size, ratio)."""
+    return coded(EpubError(message), "epub_unsafe_zip", name=source.name)
 
 
 def _parser(*, recover: bool = False) -> etree.XMLParser:
@@ -260,24 +267,34 @@ def parse_xml(data: bytes, *, name: str = "<xml>") -> etree._ElementTree:
     except UnicodeDecodeError, etree.XMLSyntaxError:
         pass
     else:
-        logger.warning(
-            "%s is not well-formed (%s); repaired %d unbalanced tags", name, first_error, fixes
-        )
+        logger.warning("%s không đúng chuẩn XML (%s); đã sửa %d thẻ lệch", name, first_error, fixes)
         return tree
-    logger.warning("%s is not well-formed (%s); parsing in recover mode", name, first_error)
+    logger.warning("%s không đúng chuẩn XML (%s); đọc ở chế độ khôi phục", name, first_error)
     try:
         root = etree.fromstring(data, _parser(recover=True))
     except etree.XMLSyntaxError:  # even recover mode gives up on an empty document
         root = None
     if root is None:
-        raise EpubError(f"cannot parse {name}: {first_error}") from first_error
+        raise coded(
+            EpubError(f"không đọc được {name}: {first_error}"),
+            "epub_unparsable",
+            name=name,
+            reason=str(first_error),
+        ) from first_error
     expected, got = _body_chars(data), _dom_chars(root)
     # Recover mode can drop everything after the error; translating the rest silently would
     # publish a book with missing pages.
     if expected - got > max(20, expected // 200):
-        raise EpubError(
-            f"{name}: malformed XHTML ({first_error}); recovering would lose "
-            f"{expected - got} of {expected} characters. Fix the file (e.g. in Sigil) and retry."
+        raise coded(
+            EpubError(
+                f"{name}: XHTML bị lỗi ({first_error}); khôi phục sẽ làm mất "
+                f"{expected - got} trên {expected} ký tự. Hãy sửa tệp (ví dụ bằng Sigil) "
+                "rồi thử lại."
+            ),
+            "epub_malformed",
+            name=name,
+            lost=expected - got,
+            total=expected,
         )
     return etree.ElementTree(root)
 
@@ -353,14 +370,27 @@ class EpubBook:
                 entries = {i.filename: _Entry(i, _read_entry(zf, i)) for i in infos}
                 order = [i.filename for i in infos]
         except (*ZIP_ERRORS, OSError) as exc:
-            raise EpubError(f"{source}: not a readable zip file ({exc})") from exc
+            raise coded(
+                EpubError(f"{source}: không đọc được tệp zip ({exc})"),
+                "epub_bad_zip",
+                name=source.name,
+                reason=str(exc),
+            ) from exc
         container = entries.get("META-INF/container.xml")
         if container is None:
-            raise EpubError(f"{source}: missing META-INF/container.xml")
+            raise coded(
+                EpubError(f"{source}: thiếu META-INF/container.xml"),
+                "epub_no_container",
+                name=source.name,
+            )
         rootfile = parse_xml(container.data, name="container.xml").find(".//container:rootfile", NS)
         opf_path = rootfile.get("full-path") if rootfile is not None else None
         if not opf_path or opf_path not in entries:
-            raise EpubError(f"{source}: OPF not found ({opf_path!r})")
+            raise coded(
+                EpubError(f"{source}: không tìm thấy tệp OPF ({opf_path!r})"),
+                "epub_no_opf",
+                name=source.name,
+            )
         opf = parse_xml(entries[opf_path].data, name=opf_path)
         manifest: dict[str, ManifestItem] = {}
         for item in opf.iterfind(".//opf:manifest/opf:item", NS):
@@ -395,7 +425,7 @@ class EpubBook:
         try:
             return self._entries[path].data
         except KeyError as exc:
-            raise EpubError(f"no entry {path!r} in {self.source}") from exc
+            raise EpubError(f"không có mục {path!r} trong {self.source}") from exc
 
     def item_by_path(self, path: str) -> ManifestItem | None:
         return next((i for i in self.manifest.values() if i.path == path), None)
@@ -431,9 +461,13 @@ class EpubBook:
             else:
                 drm.append(uri)
         if drm:
-            raise EpubError(
-                f"{self.source}: encrypted with DRM ({len(drm)} files, e.g. {drm[0]}); "
-                "YomiFlow only opens DRM-free EPUBs"
+            raise coded(
+                EpubError(
+                    f"{self.source}: sách bị khóa DRM ({len(drm)} tệp, ví dụ {drm[0]}); "
+                    "YomiFlow chỉ mở được EPUB không có DRM"
+                ),
+                "epub_drm",
+                name=self.source.name,
             )
 
     def _identifier_element(self) -> etree._Element | None:
@@ -547,7 +581,7 @@ class EpubBook:
     def write_bytes(self, path: str, data: bytes) -> None:
         """Replace the content of an existing entry (e.g. a rewritten stylesheet)."""
         if path not in self._entries:
-            raise EpubError(f"no entry {path!r} to replace")
+            raise EpubError(f"không có mục {path!r} để thay")
         self._docs.pop(path, None)
         self._entries[path].data = data
         self._replaced.add(path)
@@ -615,7 +649,7 @@ class EpubBook:
                     ncx_root.set(XML_LANG, lang)
         metadata = self.opf.find(".//opf:metadata", NS)
         if metadata is None:
-            raise EpubError("OPF has no <metadata>")
+            raise EpubError("tệp OPF không có <metadata>")
         langs = metadata.findall("dc:language", NS)
         if not langs:
             el = etree.SubElement(metadata, f"{{{NS['dc']}}}language")
@@ -658,7 +692,7 @@ class EpubBook:
         """
         metadata = self.opf.find(".//opf:metadata", NS)
         if metadata is None:
-            raise EpubError("OPF has no <metadata>")
+            raise EpubError("tệp OPF không có <metadata>")
         old_ids = set()
         for el in list(metadata.iterfind("opf:meta", NS)):
             if el.get("property") == "belongs-to-collection":
@@ -685,7 +719,7 @@ class EpubBook:
     def set_title(self, title: str) -> None:
         titles = self.opf.findall(".//opf:metadata/dc:title", NS)
         if not titles:
-            raise EpubError("OPF has no <dc:title>")
+            raise EpubError("tệp OPF không có <dc:title>")
         titles[0].text = title
         self._opf_dirty = True
 
@@ -699,7 +733,7 @@ class EpubBook:
         package = self.opf.getroot()
         metadata = self.opf.find(".//opf:metadata", NS)
         if metadata is None:
-            raise EpubError("OPF has no <metadata>")
+            raise EpubError("tệp OPF không có <metadata>")
         target = self._identifier_element()
         if target is None:
             target = etree.SubElement(metadata, f"{{{NS['dc']}}}identifier")

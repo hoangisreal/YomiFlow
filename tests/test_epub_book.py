@@ -186,7 +186,7 @@ def test_void_rule_does_not_apply_to_non_html_xml() -> None:
 def test_unrepairable_text_loss_is_an_error() -> None:
     # A broken attribute swallows the rest of the document: refuse instead of dropping text.
     body = '<p class="a>First.</p>' + "<p>More text that would vanish.</p>" * 5
-    with pytest.raises(EpubError, match="lose"):
+    with pytest.raises(EpubError, match="làm mất"):
         parse_xml(_DOC.format(body).encode(), name="worse.xhtml")
 
 
@@ -202,14 +202,14 @@ def test_zip_limits_are_checked_before_reading(
         for info in zin.infolist():
             zout.writestr(info, zin.read(info))
         zout.writestr("OEBPS/zeros.bin", b"\0" * (4 << 20), zipfile.ZIP_DEFLATED)
-    with pytest.raises(EpubError, match="compression ratio"):
+    with pytest.raises(EpubError, match="tỉ lệ nén"):
         EpubBook.open(bomb)
     monkeypatch.setattr(book_mod, "MAX_ENTRIES", 3)
-    with pytest.raises(EpubError, match="entries"):
+    with pytest.raises(EpubError, match="mục trong zip"):
         EpubBook.open(src)
     monkeypatch.setattr(book_mod, "MAX_ENTRIES", 10_000)
     monkeypatch.setattr(book_mod, "MAX_UNCOMPRESSED", 100)
-    with pytest.raises(EpubError, match="uncompressed"):
+    with pytest.raises(EpubError, match="khi giải nén"):
         EpubBook.open(src)
 
 
@@ -246,7 +246,7 @@ def test_compression_methods_outside_ocf_are_refused(tmp_path: Path) -> None:
         for info in zin.infolist():
             zout.writestr(info, zin.read(info))
         zout.writestr("OEBPS/x.bin", b"abc", zipfile.ZIP_BZIP2)
-    with pytest.raises(EpubError, match="compression"):
+    with pytest.raises(EpubError, match="kiểu nén zip"):
         EpubBook.open(odd)
 
 

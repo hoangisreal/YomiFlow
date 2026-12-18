@@ -265,3 +265,90 @@ def test_the_cli_console_handler_gets_the_vietnamese_format(
         assert console.formatter.verbose is True
     finally:
         root.removeHandler(console)
+
+
+# --------------------------------------------------------------------------- books and config
+def _drm_epub(tmp_path: Path) -> Path:
+    import zipfile
+
+    from epub_builder import Chapter, build_epub
+
+    src = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", "<p>x</p>")])
+    out = tmp_path / "drm.epub"
+    enc = (
+        '<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" '
+        'xmlns:enc="http://www.w3.org/2001/04/xmlenc#"><enc:EncryptedData>'
+        '<enc:EncryptionMethod Algorithm="http://www.w3.org/2001/04/xmlenc#aes128-cbc"/>'
+        '<enc:CipherData><enc:CipherReference URI="OEBPS/c.xhtml"/></enc:CipherData>'
+        "</enc:EncryptedData></encryption>"
+    )
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(out, "w") as zout:
+        for info in zin.infolist():
+            zout.writestr(info, zin.read(info))
+        zout.writestr("META-INF/encryption.xml", enc)
+    return out
+
+
+def test_epub_refusals_are_vietnamese_and_coded(tmp_path: Path) -> None:
+    import zipfile
+
+    from yomiflow.epub.book import EpubBook, EpubError
+
+    with pytest.raises(EpubError) as drm:
+        EpubBook.open(_drm_epub(tmp_path))
+    assert "DRM" in str(drm.value) and "chỉ mở được EPUB không có DRM" in str(drm.value)
+    assert code_of(drm.value) == ("epub_drm", {"name": "drm.epub"})
+    bare = tmp_path / "bare.epub"
+    with zipfile.ZipFile(bare, "w") as zf:
+        zf.writestr("mimetype", "application/epub+zip")
+    with pytest.raises(EpubError) as missing:
+        EpubBook.open(bare)
+    assert "thiếu META-INF/container.xml" in str(missing.value)
+    assert _code(missing.value) == "epub_no_container"
+
+
+@pytest.mark.parametrize(
+    ("data", "words"),
+    [
+        ({"bogus": {}}, "mục không hợp lệ"),
+        ({"run": {"nope": 1}}, "[run] chỉ nhận"),
+        ({"models": {"translate": []}}, "chỉ dùng được cho translate"),
+        ({"models": {"translate": ":x"}}, "model phải có dạng provider:model"),
+    ],
+)
+def test_config_errors_are_vietnamese(data: dict[str, Any], words: str) -> None:
+    from yomiflow.config import ConfigError, Settings
+
+    with pytest.raises(ConfigError) as err:
+        Settings.from_config(data)
+    assert words in str(err.value)
+
+
+@pytest.mark.parametrize(
+    ("fields", "words"),
+    [
+        ({"base_url": "ftp://host/v1"}, "base_url phải là URL http(s)"),
+        ({"base_url": "https://u:p@host/v1"}, "không được chứa tên người dùng"),
+        ({"base_url": "https://host/v1?x=1"}, "không được chứa query"),
+        ({"base_url": "https://host/v1", "headers": {"Authorization": "x"}}, "kho bí mật"),
+        ({"base_url": "https://host/v1", "headers": {"X Bad": "x"}}, "tên header"),
+    ],
+)
+def test_provider_profile_errors_are_vietnamese(fields: dict[str, Any], words: str) -> None:
+    from yomiflow.llm.errors import ProviderError
+    from yomiflow.llm.profiles import build_profiles
+
+    profile = {"kind": "openai", "api_key_env": "YF_GW_API_KEY", **fields}
+    with pytest.raises(ProviderError) as err:
+        build_profiles({"gw": profile})
+    assert words in str(err.value)
+
+
+def test_plain_http_with_a_key_is_refused_in_vietnamese() -> None:
+    from yomiflow.llm.errors import ProviderError
+    from yomiflow.llm.profiles import build_profiles
+
+    raw = {"kind": "openai", "api_key_env": "YF_GW_API_KEY", "base_url": "http://example.com/v1"}
+    profile = build_profiles({"gw": raw})["gw"]
+    with pytest.raises(ProviderError, match="không gửi khóa API qua http thường"):
+        profile.check_transport()

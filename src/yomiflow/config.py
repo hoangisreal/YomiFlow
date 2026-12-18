@@ -96,7 +96,7 @@ class ModelChoice(BaseModel):
         """``provider:model``; the model id may itself contain ``:`` or ``/`` (OpenRouter)."""
         provider, _, model = spec.strip().partition(":")
         if not provider:
-            raise ConfigError(f"model must be provider:model, got {spec!r}")
+            raise ConfigError(f"model phải có dạng provider:model, không phải {spec!r}")
         return cls(provider=provider, model=model or provider)
 
     def __str__(self) -> str:
@@ -192,21 +192,21 @@ class Settings(BaseModel):
     def from_config(cls, data: dict[str, Any], *, source: str = "config.toml") -> Settings:
         unknown = set(data) - {"models", "providers", "run"}
         if unknown:
-            raise ConfigError(f"{source}: unknown sections {sorted(unknown)}")
+            raise ConfigError(f"{source}: mục không hợp lệ {sorted(unknown)}")
         try:
             update: dict[str, Any] = {"providers": build_profiles(data.get("providers"))}
         except ProviderError as exc:
             raise ConfigError(f"{source}: {exc}") from None
         models = data.get("models", {})
         if set(models) - set(STAGES):
-            raise ConfigError(f"{source}: [models] accepts only {', '.join(STAGES)}")
+            raise ConfigError(f"{source}: [models] chỉ nhận {', '.join(STAGES)}")
         for stage, spec in models.items():
             if isinstance(spec, list):
                 # An ordered route: primary first, then the models to switch to (M1b, translate).
                 if stage != "translate" or not spec:
                     raise ConfigError(
-                        f"{source}: [models] {stage}: a list (primary + chain) is only "
-                        "supported for translate and must not be empty"
+                        f"{source}: [models] {stage}: danh sách (model chính + các model dự "
+                        "phòng) chỉ dùng được cho translate và không được để trống"
                     )
                 update[stage] = ModelChoice.parse(str(spec[0]))
                 update["translate_chain"] = tuple(ModelChoice.parse(str(s)) for s in spec[1:])
@@ -217,7 +217,7 @@ class Settings(BaseModel):
         run = data.get("run", {})
         allowed = set(RUN_KEYS)
         if set(run) - allowed:
-            raise ConfigError(f"{source}: [run] accepts only {', '.join(RUN_KEYS)}")
+            raise ConfigError(f"{source}: [run] chỉ nhận {', '.join(RUN_KEYS)}")
         update.update(run)
         try:
             settings = cls(**update)
@@ -277,7 +277,7 @@ def _read_toml(path: Path) -> dict[str, Any]:
     except FileNotFoundError:
         return {}
     except OSError as exc:
-        raise ConfigError(f"cannot read {path}: {exc.strerror}") from None
+        raise ConfigError(f"không đọc được {path}: {exc.strerror}") from None
     _warn_if_writable_by_others(path)
     try:
         return tomllib.loads(raw.decode("utf-8"))
@@ -338,7 +338,7 @@ def load_app_settings(path: Path) -> dict[str, Any]:
     except FileNotFoundError:
         return {}
     except (OSError, UnicodeDecodeError) as exc:
-        raise ConfigError(f"cannot read {path}: {exc}") from None
+        raise ConfigError(f"không đọc được {path}: {exc}") from None
     # It decides which URL a custom provider's key goes to: same ownership checks as config.toml.
     _warn_if_writable_by_others(path)
     try:
@@ -346,7 +346,7 @@ def load_app_settings(path: Path) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise ConfigError(f"{path}: {exc}") from None
     if not isinstance(data, dict):
-        raise ConfigError(f"{path}: must be a JSON object")
+        raise ConfigError(f"{path}: phải là một đối tượng JSON")
     return data
 
 
@@ -378,13 +378,13 @@ def merge_app_settings(
         return toml
     unknown = set(app) - APP_SECTIONS
     if unknown:
-        raise ConfigError(f"{source}: unknown sections {sorted(unknown)}")
+        raise ConfigError(f"{source}: mục không hợp lệ {sorted(unknown)}")
     merged = dict(toml)
     hand_made = toml.get("providers", {})
     providers = dict(hand_made)
     raw_providers = app.get("providers", {})
     if not isinstance(raw_providers, dict):
-        raise ConfigError(f"{source}: providers must be an object")
+        raise ConfigError(f"{source}: providers phải là một đối tượng")
     # Key entries already owned by someone: a custom provider must never share one.
     taken = {p.api_key_env for p in PRESETS.values() if p.api_key_env}
     # Non-strings are left to build_profiles, which reports them as a config error.
@@ -397,20 +397,20 @@ def merge_app_settings(
         providers[name] = _custom_provider(name, fields, hand_made, source)
         if providers[name]["api_key_env"] in taken:
             raise ConfigError(
-                f"{source}: provider {name!r}: its key entry "
-                f"{providers[name]['api_key_env']} is used by another provider"
+                f"{source}: provider {name!r}: mục khóa (key entry) "
+                f"{providers[name]['api_key_env']} đã thuộc về nhà cung cấp khác"
             )
     if providers:
         merged["providers"] = providers
     models = app.get("models", {})
     if not isinstance(models, dict):
-        raise ConfigError(f"{source}: models must be an object")
+        raise ConfigError(f"{source}: models phải là một đối tượng")
     if models:
         # The app's file wins per stage: it holds what the user last picked in the UI.
         merged["models"] = {**toml.get("models", {}), **models}
     run = app.get("run", {})
     if not isinstance(run, dict) or set(run) - APP_RUN_KEYS:
-        raise ConfigError(f"{source}: run accepts only {', '.join(sorted(APP_RUN_KEYS))}")
+        raise ConfigError(f"{source}: run chỉ nhận {', '.join(sorted(APP_RUN_KEYS))}")
     if run:
         merged["run"] = {**toml.get("run", {}), **run}
     return merged
@@ -421,18 +421,18 @@ def _custom_provider(
 ) -> dict[str, Any]:
     where = f"{source}: provider {name!r}"
     if not CUSTOM_NAME.fullmatch(name):
-        raise ConfigError(f"{where}: name must be lowercase letters, digits and '-' (≤ 32)")
+        raise ConfigError(f"{where}: tên chỉ gồm chữ thường, số và '-' (≤ 32 ký tự)")
     if name in PRESETS or name in RESERVED_NAMES:
-        raise ConfigError(f"{where}: is a built-in provider; pick another name")
+        raise ConfigError(f"{where}: là nhà cung cấp có sẵn; hãy chọn tên khác")
     if name in hand_made:
-        raise ConfigError(f"{where}: already defined in config.toml; edit it there")
+        raise ConfigError(f"{where}: đã khai báo trong config.toml; hãy sửa ở đó")
     if not isinstance(fields, dict):
-        raise ConfigError(f"{where}: must be an object")
+        raise ConfigError(f"{where}: phải là một đối tượng")
     refused = set(fields) - APP_PROVIDER_FIELDS
     if refused:
-        raise ConfigError(f"{where}: fields not allowed here: {sorted(refused)}")
+        raise ConfigError(f"{where}: không cho phép các trường {sorted(refused)} ở đây")
     if not fields.get("base_url"):
-        raise ConfigError(f"{where}: base_url is required")
+        raise ConfigError(f"{where}: cần có base_url")
     return {**fields, "kind": "openai", "api_key_env": custom_key_env(name)}
 
 
@@ -445,9 +445,12 @@ def _warn_if_writable_by_others(path: Path) -> None:
     except OSError:
         return
     if st.st_uid != os.getuid():
-        logger.warning("%s is owned by another user; api_key_cmd in it can run as you", path)
+        logger.warning(
+            "%s thuộc về người dùng khác; api_key_cmd trong đó có thể chạy dưới quyền của bạn",
+            path,
+        )
     if st.st_mode & (stat.S_IWGRP | stat.S_IWOTH):
-        logger.warning("%s is writable by other users; run: chmod 600 %s", path, path)
+        logger.warning("người dùng khác ghi được vào %s; hãy chạy: chmod 600 %s", path, path)
     sticky = parent.st_mode & stat.S_ISVTX
     if parent.st_mode & (stat.S_IWGRP | stat.S_IWOTH) and not sticky:
-        logger.warning("%s is writable by other users, who could replace the config", path.parent)
+        logger.warning("người dùng khác ghi được vào %s và có thể thay tệp cấu hình", path.parent)

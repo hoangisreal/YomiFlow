@@ -240,7 +240,7 @@ def test_profiles_merge_presets_and_reject_keys_in_config() -> None:
 
 def test_keys_only_travel_over_https_or_loopback() -> None:
     remote = build_profiles({"p": {"base_url": "http://llm.example/v1", "api_key_env": "K"}})
-    with pytest.raises(ProviderError, match="plain http"):
+    with pytest.raises(ProviderError, match="http thường"):
         remote["p"].check_transport()
     local = build_profiles({"p": {"base_url": "http://127.0.0.1:8080/v1", "api_key_env": "K"}})
     local["p"].check_transport()

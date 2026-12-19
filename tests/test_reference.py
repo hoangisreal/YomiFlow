@@ -488,3 +488,46 @@ def test_cli_only_learning_is_paid() -> None:
     learn_args = cli.build_parser().parse_args(["reference", "1", "learn"])
     add_args = cli.build_parser().parse_args(["reference", "1", "add", "x.epub"])
     assert cli._paid(learn_args) and not cli._paid(add_args)
+
+
+# ---------------------------------------------------------------- review fixes
+def test_a_wide_count_difference_stays_fast_and_small() -> None:
+    # A translator who splits 600 of 2000 paragraphs: the band used to grow with the count
+    # difference, making the work O(n * m) (minutes and gigabytes).
+    en = [f"Paragraph {i} goes on for a while, like a real one does." for i in range(2000)]
+    vi: list[str] = []
+    for i in range(2000):
+        if i % 10 < 3:
+            vi += [f"Đoạn {i} phần một.", f"Đoạn {i} phần hai kéo dài thêm."]
+        else:
+            vi.append(f"Đoạn {i} kéo dài một lúc, như một đoạn thật.")
+    started = time.monotonic()
+    beads = align_paragraphs(en, vi)
+    assert time.monotonic() - started < 20
+    assert sorted(i for b in beads for i in b.en) == list(range(2000))
+    assert sorted(j for b in beads for j in b.vi) == list(range(len(vi)))
+
+
+def test_decomposed_vietnamese_from_the_model_still_matches() -> None:
+    import unicodedata
+
+    nfd = unicodedata.normalize("NFD", "tớ")
+    assert nfd != "tớ" and learn._str(nfd) == "tớ"
+    assert learn._norm(nfd) == learn._norm("tớ")
+
+
+def test_learning_something_new_needs_the_notebook_reviewed_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vid = _volume(tmp_path)
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    with open_db(settings.db_path) as conn:
+        repo.add_event(conn, volume_id=vid, kind="prescan.done", payload={})
+        repo.approve_bible(conn, vid)
+        assert repo.bible_approved(conn, vid)
+    _mock_runner(monkeypatch, MockProvider(responder=_reply))
+    services.learn_from_reference(settings, vid)
+    with open_db(settings.db_path) as conn:
+        assert not repo.bible_approved(conn, vid)
+        repo.approve_bible(conn, vid)
+        assert repo.bible_approved(conn, vid)

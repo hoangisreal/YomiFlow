@@ -1370,9 +1370,15 @@ def approve_bible(conn: sqlite3.Connection, volume_id: int) -> bool:
     return True
 
 
+# Events after which the notebook holds new entries nobody reviewed: Phase 1, and learning
+# from the user's reference translation when it added or changed something (ADR-0017).
+REVIEW_EVENTS = ("prescan.done", "bible.review_needed")
+
+
 def bible_approved(conn: sqlite3.Connection, volume_id: int) -> bool:
     approved = _last_event_id(conn, volume_id, "bible.approved")
-    return approved > 0 and approved > _last_event_id(conn, volume_id, "prescan.done")
+    changed = max(_last_event_id(conn, volume_id, kind) for kind in REVIEW_EVENTS)
+    return approved > 0 and approved > changed
 
 
 def phase1_done(conn: sqlite3.Connection, volume_id: int) -> bool:

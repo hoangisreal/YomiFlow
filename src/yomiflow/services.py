@@ -3288,6 +3288,10 @@ def learn_from_reference(
                     **merged.model_dump(exclude={"kept"}),
                 },
             )
+            if merged.added or merged.updated or merged.proposals:
+                # New or changed suggestions need the same review as Phase 1's: an approved
+                # volume goes back to waiting for approval before it is translated.
+                repo.add_event(conn, volume_id=volume_id, kind="bible.review_needed", payload={})
     report(1.0, "xong")
     return LearnResult(
         batches=len(groups),

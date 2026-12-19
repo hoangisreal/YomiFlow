@@ -14,6 +14,7 @@ import math
 import re
 import sqlite3
 import threading
+import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -91,6 +92,10 @@ Return JSON only, exactly in this shape (every list may be empty):
 
 
 def _str(v: object) -> object:
+    # NFC like the reference text (reader.py): a model may answer "tớ" as t + o + combining
+    # marks, which would fail every comparison and land in the notebook as a lookalike.
+    if isinstance(v, str):
+        return unicodedata.normalize("NFC", v)
     return "" if v is None else v
 
 
@@ -195,7 +200,8 @@ _NORM = str.maketrans(
 
 
 def _norm(text: str) -> str:
-    return " ".join(text.translate(_NORM).casefold().split())
+    # casefold() can decompose (e.g. "ẞ"), so NFC comes last, after it.
+    return unicodedata.normalize("NFC", " ".join(text.translate(_NORM).casefold().split()))
 
 
 def _has_word(haystack: str, word: str) -> bool:

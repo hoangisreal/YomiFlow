@@ -35,6 +35,10 @@ _CHAPTER_SKIP = 1.5
 # Chapters whose lengths differ this much (log of the corrected ratio) are not the same text.
 _CHAPTER_MAX_LOG = 1.0
 _BAND_MIN = 40  # paragraph DP only looks this far off the diagonal (plus the count difference)
+# ...but never further: the band follows the proportional diagonal (i * m / n), so a wide
+# count difference needs no wider band, and an uncapped one made the work O(n * m) (a
+# translator who splits 600 of 2000 paragraphs took minutes and gigabytes).
+_BAND_MAX = 100
 
 # Characters before a capital that mean it opens a sentence, a quote or a clause.
 _OPENERS = frozenset(".!?…“\"‘'-:(\u2013\u2014")
@@ -117,11 +121,23 @@ def align_paragraphs(
     len_vi = [len(t) for t in vi]
     anc_en = [anchors(t) for t in en]
     anc_vi = [anchors(t) for t in vi]
-    band = max(_BAND_MIN, abs(n - m) + _BAND_MIN // 2)
+    band = max(_BAND_MIN, min(abs(n - m) + _BAND_MIN // 2, _BAND_MAX))
     inf = math.inf
-    cost = [[inf] * (m + 1) for _ in range(n + 1)]
-    back: list[list[tuple[int, int] | None]] = [[None] * (m + 1) for _ in range(n + 1)]
-    cost[0][0] = 0.0
+    # Only the band is stored (row i covers columns lo[i]..lo[i] + len - 1): memory and time
+    # stay O(n * band) whatever the counts, instead of a full (n + 1) x (m + 1) table.
+    lo: list[int] = []
+    cost: list[list[float]] = []
+    back: list[list[tuple[int, int] | None]] = []
+    for i in range(n + 1):
+        centre = int(i * m / n)
+        first, last = max(0, centre - band), min(m, centre + band)
+        lo.append(first)
+        cost.append([inf] * (last - first + 1))
+        back.append([None] * (last - first + 1))
+
+    def at(i: int, j: int) -> float:
+        k = j - lo[i]
+        return cost[i][k] if 0 <= k < len(cost[i]) else inf
 
     def step(i: int, j: int, di: int, dj: int) -> float:
         prior = _PRIOR[(di, dj)]
@@ -136,28 +152,30 @@ def align_paragraphs(
         return prior + length + (0.0 if sim is None else _ANCHOR_WEIGHT * (1.0 - sim))
 
     for i in range(n + 1):
-        centre = i * m / n
-        lo = max(0, int(centre) - band)
-        hi = min(m, int(centre) + band)
-        for j in range(lo, hi + 1):
+        for k in range(len(cost[i])):
+            j = lo[i] + k
             if i == 0 and j == 0:
+                cost[0][k] = 0.0
                 continue
             best, arg = inf, None
             for di, dj in _PRIOR:
-                if di > i or dj > j or cost[i - di][j - dj] == inf:
+                if di > i or dj > j:
                     continue
-                total = cost[i - di][j - dj] + step(i, j, di, dj)
+                prev = at(i - di, j - dj)
+                if prev == inf:
+                    continue
+                total = prev + step(i, j, di, dj)
                 # Ties go to the move listed first (1-1): the same input always gives the
                 # same answer.
                 if total < best:
                     best, arg = total, (di, dj)
-            cost[i][j], back[i][j] = best, arg
-    if cost[n][m] == inf:  # outside the band: everything unpaired rather than a crash
+            cost[i][k], back[i][k] = best, arg
+    if at(n, m) == inf:  # outside the band: everything unpaired rather than a crash
         return [Bead((i,), (), 0.0) for i in range(n)] + [Bead((), (j,), 0.0) for j in range(m)]
     beads: list[Bead] = []
     i, j = n, m
     while i or j:
-        move = back[i][j]
+        move = back[i][j - lo[i]]
         assert move is not None
         di, dj = move
         e = tuple(range(i - di, i))

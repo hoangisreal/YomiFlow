@@ -99,6 +99,7 @@ from yomiflow.translate.engine import Cancelled, RefineMode, RouteEntry, RunStat
 from yomiflow.translate.parse import (
     TN_MAX_CHARS,
     clean_note_text,
+    note_has_placeholder,
     translator_note_of,
     with_translator_note,
 )
@@ -2746,6 +2747,11 @@ def set_translator_note(settings: Settings, segment_id: int, text: str | None) -
     The line is not locked: a note is not a hand edit of the text. A later machine run of an
     unlocked line may replace the note with its own; a locked line keeps it (ADR-0019).
     """
+    if note_has_placeholder(text or ""):
+        raise coded(
+            ValueError("chú thích không được chứa thẻ định dạng như <t1>"),
+            "translator_note_placeholder",
+        )
     clean = clean_note_text(text or "")
     if len(clean) > TN_MAX_CHARS:
         raise coded(

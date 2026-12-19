@@ -65,8 +65,15 @@ class TranslatorNote:
         return f"⟦{self.segment}#tn|{self.text}⟧"
 
 
+def note_has_placeholder(text: str) -> bool:
+    """Whether a note carries a ``<tN>`` tag: printed as is in the footnote, and the export's
+    validation reports it as a leaked placeholder."""
+    return _TAG.search(text) is not None
+
+
 def _note_or_none(raw: str) -> str | None:
-    text = clean_note_text(raw)
+    # The model sees the source's <tN> tags and may quote one; a note has no markup to keep.
+    text = clean_note_text(_TAG.sub("", raw))
     return text if text and len(text) <= TN_MAX_CHARS else None
 
 

@@ -23,16 +23,18 @@ bytes (provider prefix caches, `translation_cache` keys), not in the scene check
   key covers the system prompt, so on and off can never share an entry anyway.
 - **Parsing never fails a line.** Every `⟦…⟧` was already cut from the text, so a note can never reach the book even
   when the option is off. `parse_output` reads `⟦n#tn|…⟧` anywhere in the reply (on its line or a line of its own),
-  `⟦tn|…⟧` without an id for the line it sits on, drops empty notes, notes over 600 characters, notes for ids the
-  reply does not have, and an unclosed `⟦n#tn|…` (cut from the text). The engine keeps notes only for the lines it
-  asked for, and none at all while the option is off.
+  `⟦tn|…⟧` without an id for the line it sits on, strips `<tN>` tags from a note (the API refuses them), drops
+  empty notes, notes over 600 characters, notes for ids the reply does not have, and an unclosed `⟦n#tn|…` (cut
+  from the text). The engine keeps notes only for the lines it asked for, and none at all while the option is off.
 - **Cap in code.** At most `TRANSLATOR_NOTES_PER_CHAPTER` = 5 notes per chapter, counting notes already stored on
-  the chapter's other lines. Over the cap the earliest lines keep theirs and later ones are dropped: a term is best
-  explained where the reader first meets it. The prompt asks for fewer (usually none).
+  the chapter's other lines (a line that failed this run keeps its stored note, so it counts). Over the cap the
+  earliest lines keep theirs and later ones are dropped: a term is best explained where the reader first meets it.
+  The prompt asks for fewer (usually none).
 - **Storage.** The note is stored in `translation.notes` as one more `⟦n#tn|…⟧` token beside the utterance notes,
   and the translation cache keeps it with the line. Utterance-note parsing ignores it, reimport renumbers it with
   the others, replayed scene turns show it. `repo.set_translation_notes` changes only the notes, so a note edited
-  or deleted by hand (`PUT`/`DELETE /segments/{sid}/note`, the editor) does not lock the line. Notes come from the
+  or deleted by hand (`PUT`/`DELETE /segments/{sid}/note`, the editor) does not lock the line, and it is left out
+  of the refine/review checkpoint hash, so editing it does not pay for a second refine. Notes come from the
   translation pass only: pronoun fix, redo, self-review and refine keep the stored note as it is (`_merge_notes`).
 - **Hand edits.** Machine writes never touch a `human_locked` row (ADR-0007), so a note on a hand-edited line is
   kept through any later run. A note on an unlocked line is machine output like its text: retranslating that scene

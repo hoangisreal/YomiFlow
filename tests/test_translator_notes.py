@@ -457,3 +457,93 @@ def test_cli_turns_notes_on_and_off(tmp_path: Path, capsys: pytest.CaptureFixtur
     assert '"translator_notes":false' in last.replace(" ", "")
     with pytest.raises(SystemExit):
         cli.main(["--data-dir", data, "translator-notes", "1", "maybe"])
+
+
+# ---------------------------------------------------------------- review fixes
+
+
+def test_a_failed_line_keeps_its_note_and_it_counts_toward_the_cap(tmp_path: Path) -> None:
+    """A line the retranslation could not redo keeps its stored note (stale text and all), so
+    that note still takes a place under the chapter's cap."""
+    db, conn, vol = fixture_volume(tmp_path)
+    _set_notes(conn, vol, True)
+    _translate(db, vol, MockProvider(responder=_noting))
+    ch1 = repo.list_chapters(conn, vol)[0]
+    segs = {s.ordinal: s for s in repo.list_segments(conn, chapter_id=ch1.id)}
+    for o in (6, 7):  # hand-written notes beyond the cap: never dropped by a machine run
+        tr = repo.get_translations(conn, [segs[o].id])[segs[o].id]
+        repo.set_translation_notes(
+            conn, segment_id=segs[o].id, notes=with_translator_note(tr.notes, o, f"Tay {o}")
+        )
+    assert [o for o, n in _notes_by_ordinal(conn, ch1.id).items() if n] == [1, 2, 3, 4, 5, 6, 7]
+
+    def drops_line_2(request: LLMRequest) -> str:
+        return re.sub(r"^\[2\] .*$\n?", "", _noting(request), flags=re.M)
+
+    runner = LLMRunner(MockProvider(responder=drops_line_2), retry=NO_SLEEP)
+    Translator(db, runner=runner, model="mock-model", concurrency=1).retranslate_scene(
+        segs[2].scene_id
+    )
+    assert repo.get_translations(conn, [segs[2].id])[segs[2].id].flag == "stale"
+    noted = [o for o, n in _notes_by_ordinal(conn, ch1.id).items() if n]
+    # 2 (kept, not redone), 5, 6, 7 are stored: one place is left, for line 1.
+    assert noted == [1, 2, 5, 6, 7]
+
+
+def test_editing_a_note_does_not_make_refine_redo_the_scene(svc: tuple[Settings, int]) -> None:
+    from yomiflow.translate.engine import _draft_hash
+
+    settings, vid = svc
+    seg = _segs(settings, vid)[2]
+    with open_db(settings.db_path) as conn:
+        before = _draft_hash(conn, seg.scene_id)
+    services.set_translator_note(settings, seg.id, "Ghi chú.")
+    with open_db(settings.db_path) as conn:
+        assert _draft_hash(conn, seg.scene_id) == before
+
+
+def test_placeholders_never_reach_a_note(svc: tuple[Settings, int]) -> None:
+    out = parse_output("[1] Một. ⟦1#tn|Chữ <t1>onigiri</t1> là cơm nắm.⟧")
+    assert out[1].tn is not None and out[1].tn.text == "Chữ onigiri là cơm nắm."
+    settings, vid = svc
+    sid = _segs(settings, vid)[1].id
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    reply = client.put(f"/api/v1/segments/{sid}/note", json={"text": "a <t1>b</t1>"})
+    assert reply.status_code == 422 and reply.json()["code"] == "translator_note_placeholder"
+    assert services.count_translator_notes(settings, vid) == 0
+
+
+def test_notes_on_a_long_paragraph_split_in_runs_sit_after_their_own_run(tmp_path: Path) -> None:
+    from yomiflow.segment.structure import SEGMENT_MAX_CHARS
+
+    sentence = "The road went on and on under the grey sky of the north. "
+    first = sentence * (SEGMENT_MAX_CHARS // len(sentence))
+    body = f"<h1>Chapter One</h1>\n<p>{first}Then it ended at the sea.</p>"
+    settings = Settings(data_dir=tmp_path / "data").all_on("echo")
+    settings.ensure_dirs()
+    epub = build_epub(tmp_path / "b.epub", [Chapter("c1.xhtml", "Chapter One", body)])
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="Fixture")
+        runs = [s for s in repo.list_segments(conn, volume_id=vid) if s.kind == "text"]
+        assert len(runs) >= 2  # one <p>, several segments
+        for s in runs:
+            repo.write_machine_translation(
+                conn,
+                segment_id=s.id,
+                text=f"VI{s.ordinal}.",
+                origin="llm",
+                model="m",
+                cache_key=None,
+            )
+    services.set_translator_notes(settings, vid, True, revision=None)
+    for s in runs:
+        services.set_translator_note(settings, s.id, f"Ghi chú {s.ordinal}.")
+    with open_db(settings.db_path) as conn:
+        report = export_volume(conn, vid, tmp_path / "out.epub", run_epubcheck=False)
+    assert report.translator_notes == len(runs) and not report.validation_warnings
+    root = _doc(EpubBook.open(tmp_path / "out.epub"), "c1.xhtml")
+    para = next(p for p in root.iter(f"{XHTML}p") if "VI" in text_of(p))
+    text = "".join(str(t) for t in para.itertext())
+    # Each mark follows its own run's text, before the next run starts.
+    expected = "".join(f"VI{s.ordinal}.{n}" for n, s in enumerate(runs, start=1))
+    assert text.replace(" ", "") == expected

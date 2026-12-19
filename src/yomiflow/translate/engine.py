@@ -66,6 +66,7 @@ from yomiflow.translate.parse import (
     polish,
     refine_problem,
     translator_note_of,
+    without_translator_note,
 )
 
 logger = logging.getLogger(__name__)
@@ -157,6 +158,10 @@ def estimate_output_tokens(source_text: str, notes: int = 0) -> float:
     return OUTPUT_PER_SOURCE_TOKEN * len(source_text) / 4 + 4 + 8 * notes
 
 
+def _without_tn(notes: str) -> str:
+    return notes if translator_note_of(notes) is None else without_translator_note(notes)
+
+
 def _draft_hash(conn: sqlite3.Connection, scene_id: int) -> str:
     """Digest of a scene's current translations (text, notes, lock) for refine checkpoints.
 
@@ -165,8 +170,12 @@ def _draft_hash(conn: sqlite3.Connection, scene_id: int) -> str:
     """
     segs = repo.list_segments(conn, scene_id=scene_id)
     trs = repo.get_translations(conn, [s.id for s in segs])
+    # The translator's note is left out (only when there is one, so older checkpoints hold):
+    # refine never touches it, and editing it by hand must not pay for a second refine.
     parts = [
-        f"{s.id}\x1f{t.text}\x1f{t.notes}\x1f{int(t.human_locked)}" if (t := trs.get(s.id)) else ""
+        f"{s.id}\x1f{t.text}\x1f{_without_tn(t.notes)}\x1f{int(t.human_locked)}"
+        if (t := trs.get(s.id))
+        else ""
         for s in segs
     ]
     return hashlib.sha256("\x1e".join(parts).encode()).hexdigest()[:24]
@@ -1702,7 +1711,9 @@ class Translator:
             return
         chapter_id = by_ord[with_note[0]].chapter_id
         others = [s.id for s in repo.list_segments(conn, chapter_id=chapter_id)]
-        rewritten = {s.id for s in by_ord.values()}
+        # Only the lines written now: a line that failed keeps its stored note (and stale
+        # text), so that note still takes a place under the cap.
+        rewritten = {by_ord[o].id for o in accepted}
         stored = repo.get_translations(conn, [i for i in others if i not in rewritten])
         used = sum(1 for t in stored.values() if translator_note_of(t.notes) is not None)
         room = max(0, prompt.TRANSLATOR_NOTES_PER_CHAPTER - used)

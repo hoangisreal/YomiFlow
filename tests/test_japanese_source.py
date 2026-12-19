@@ -274,3 +274,52 @@ def test_cli_detects_and_overrides_the_source_language(
     conn.close()
     with pytest.raises(SystemExit):
         cli.main(["--data-dir", data, "import", epub, "--series", "J", "--source-lang", "fr"])
+
+
+def test_export_turns_style_elements_and_attributes_horizontal(tmp_path: Path) -> None:
+    """Vertical layout set in a document's own <style> or a style="" attribute goes too."""
+    src = build_epub(
+        tmp_path / "ja.epub",
+        [
+            Chapter(
+                "c1.xhtml",
+                "第一章",
+                f'<div style="-epub-writing-mode: vertical-rl; color: red">{JA_BODY}</div>',
+                lang="ja",
+                head_extra="<style>body { -webkit-writing-mode: VERTICAL-RL !important; }</style>",
+            )
+        ],
+        css="p { margin: 0; }\n",
+        language="ja",
+        page_progression="rtl",
+    )
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(conn, src, books_dir=tmp_path / "b", series="J")
+    _translate_all(conn, vol)
+    export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    with zipfile.ZipFile(tmp_path / "vi.epub") as zf:
+        doc = zf.read("OEBPS/Text/c1.xhtml").decode()
+    assert "vertical" not in doc.lower()
+    assert "-webkit-writing-mode: horizontal-tb !important" in doc
+    assert 'style="-epub-writing-mode: horizontal-tb; color: red"' in doc
+
+
+def test_ruby_inside_inline_markup_never_reaches_the_export(tmp_path: Path) -> None:
+    body = (
+        "<p>彼は<em><ruby>聖剣<rp>（</rp><rt>せいけん</rt><rp>）</rp></ruby>を抜いた</em>。"
+        "それは<ruby><rb>光</rb><rt>ひかり</rt></ruby>だった。</p>"
+    )
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(
+        conn, _ja_epub(tmp_path / "ja.epub", body=body), books_dir=tmp_path / "b", series="J"
+    )
+    (seg,) = repo.list_segments(conn, volume_id=vol)
+    assert (
+        seg.source_text == "彼は<t1>｜聖剣《せいけん》を抜いた</t1>。それは｜光《ひかり》だった。"
+    )
+    _translate_all(conn, vol)
+    report = export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    assert report.applied == 1 and not report.failed
+    with zipfile.ZipFile(tmp_path / "vi.epub") as zf:
+        doc = zf.read("OEBPS/Text/c1.xhtml").decode()
+    assert "<ruby" not in doc and "<rt" not in doc and "せいけん" not in doc and "ひかり" not in doc

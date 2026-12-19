@@ -366,16 +366,18 @@ def refine_scene_request(
     return "\n\n".join(out)
 
 
-# Version constants of the Japanese texts (ADR-0018): separate, so a Japanese change never
-# re-runs English volumes and the other way round. Keys are the English constants.
+# Revisions of the Japanese texts (ADR-0018), bumped when a Japanese text changes, so that
+# never re-runs English volumes. The Japanese version also carries the English one: header,
+# format rules and request wording are shared, and a bump of the English version for a change
+# there must reach Japanese volumes too. Keys are the English constants.
 JA_VERSIONS = {
-    PROMPT_VERSION: "p2-ja-v1",
-    REFINE_PROMPT_VERSION: "ref-ja-v1",
-    REVIEW_VERSION: "rev-ja-v1",
-    REDO_VERSION: "redo-ja-v1",
+    PROMPT_VERSION: "ja-v1",
+    REFINE_PROMPT_VERSION: "ja-v1",
+    REVIEW_VERSION: "ja-v1",
+    REDO_VERSION: "ja-v1",
 }
 
 
 def version_for(version: str, lang: str) -> str:
-    """The prompt version in force for a volume's source language."""
-    return JA_VERSIONS[version] if _ja(lang) else version
+    """The prompt version in force for a volume's source language ("p2-v5-ja-v1" for ja)."""
+    return f"{version}-{JA_VERSIONS[version]}" if _ja(lang) else version

@@ -73,7 +73,7 @@ def test_japanese_prompts_name_the_source_and_carry_their_own_versions() -> None
     assert en == prompt.system_prompt(bible, "en") and en != ja
     assert prompt.STYLE_GUIDE_JA in ja and "Hepburn" in ja
     assert prompt.version_for(prompt.PROMPT_VERSION, "en") == prompt.PROMPT_VERSION
-    assert prompt.version_for(prompt.PROMPT_VERSION, "ja") == "p2-ja-v1"
+    assert prompt.version_for(prompt.PROMPT_VERSION, "ja") == f"{prompt.PROMPT_VERSION}-ja-v1"
     assert phase1.REDUCE_SYSTEM_JA.startswith("TASK: reduce")
     assert phase1.JA_CUES_GUIDE in phase1.REDUCE_SYSTEM_JA
     assert phase1.CAST_SYSTEM_JA.startswith("TASK: cast")
@@ -81,6 +81,21 @@ def test_japanese_prompts_name_the_source_and_carry_their_own_versions() -> None
 
 
 # ------------------------------------------------------------------- prescan hints
+def test_japanese_versions_follow_the_shared_english_text() -> None:
+    # The Japanese prompts reuse English-side text (header, format rules, request wording, the
+    # reduce prompt it is a variant of): a bump of the English version for a change there must
+    # move the Japanese cache key too, or a Japanese volume reuses replies to the old prompt.
+    for version in (
+        prompt.PROMPT_VERSION,
+        prompt.REFINE_PROMPT_VERSION,
+        prompt.REVIEW_VERSION,
+        prompt.REDO_VERSION,
+    ):
+        ja = prompt.version_for(version, "ja")
+        assert ja.startswith(version + "-") and "ja" in ja
+    assert phase1.REDUCE_VERSION_JA.startswith(phase1.REDUCE_VERSION + "-")
+
+
 def test_address_cues_count_pronouns_and_honorifics_in_dialogue() -> None:
     maps = {
         1: ChapterFacts(

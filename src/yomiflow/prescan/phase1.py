@@ -75,7 +75,8 @@ MAP_MAX_CHARS = 120_000
 # quarter of the characters. Own prompt versions, so a Japanese change never re-maps English
 # volumes (and the English texts stay byte-identical).
 PROMPT_VERSION_JA = "p1-ja-v1"
-REDUCE_VERSION_JA = "red-ja-v1"
+# The Japanese reduce prompt is a variant of the English one: its version follows it.
+REDUCE_VERSION_JA = f"{REDUCE_VERSION}-ja-v1"
 CAST_MAX_CHARS_JA = 90_000
 MAP_MAX_CHARS_JA = 30_000
 # The prompt's hard limits fit in ~6k tokens; good replies measured 0.1-4.1k. A higher cap only

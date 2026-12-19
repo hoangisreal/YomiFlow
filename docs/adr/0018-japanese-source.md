@@ -30,12 +30,17 @@ base, and never `<rt>`/`<rp>` text as text to translate; on apply the whole `<ru
 the reading cannot leak into the export. English output is byte-identical (fingerprint test), but
 `PIPELINE_VERSION` goes to 9 so a volume segmented by an older build is never matched with a Japanese-aware one
 without the usual check. Effect on existing volumes: none for English (export re-segments, every segment still
-matches, and the export silently re-stamps the version, as for v8); a Japanese book imported before this change is
+matches, and the first export re-stamps the version, with one CLI note, as for v8: no re-segmentation,
+translations, caches and checkpoints untouched); a Japanese book imported before this change is
 `en` and keeps its English segmentation until reimported with `--source-lang ja`.
 
 **Prompts.** English prompt constants are untouched (a test pins their SHA-256 to the previous release).
 Japanese wording lives in separate constants with their own versions, so caches and checkpoints never mix:
-`p1-ja-v1` (cast/map), `red-ja-v1` (reduce), `p2-ja-v1` (translate), `ref-ja-v1`, `rev-ja-v1`, `redo-ja-v1`.
+`p1-ja-v1` (cast/map, written for Japanese on their own). Prompts that share text with the English ones (the
+translate header, format rules and request wording; the reduce prompt, a variant of the English one) carry the
+English version plus a Japanese revision: `p2-v5-ja-v1` (translate), `ref-v5-ja-v1`, `rev-v4-ja-v1`,
+`redo-v1-ja-v1`, `red-v4-ja-v1`, so bumping the English version for a change in shared text also renews the
+Japanese cache keys, and a Japanese-only change bumps only the `-ja-v*` part.
 `version_for(version, lang)` picks the tag; the English path calls the same functions with `lang="en"` and gets
 the same strings as before. The Japanese reduce prompt is the English one with a few phrases swapped and the
 cue guide added (`_variant`), which raises at import if the English text ever drifts, so its rules are not

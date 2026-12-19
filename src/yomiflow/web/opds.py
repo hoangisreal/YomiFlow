@@ -30,6 +30,7 @@ import sys
 import threading
 import time
 import zipfile
+import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -95,8 +96,24 @@ _EXPORT_NAME = re.compile(r"^(?P<series>.+?) - T(?P<ordinal>\d{1,4}) \(vi\)$")
 _BOOK_ID = re.compile(r"^[0-9a-f]{16}$")
 _SERIES_ID = re.compile(r"^[0-9a-f]{12}$")
 # Characters XML 1.0 cannot carry: a stray one in a title would make the whole feed invalid.
-_NOT_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+# Lone surrogates come from a Linux file name that is not UTF-8 (surrogateescape).
+_NOT_XML = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]")
 _MAX_OPF = 2 << 20
+# A title or author longer than this is cut: a crafted OPF could otherwise put megabytes into
+# every feed (and into the metadata cache) per book.
+MAX_TEXT = 500
+# What reading someone else's zip can raise besides OSError: an encrypted entry (RuntimeError),
+# a corrupt deflate stream (zlib.error), a truncated one (EOFError). Any file dropped into out/
+# must cost only its own entry, never the whole catalog.
+_BROKEN_ZIP = (
+    OSError,
+    zipfile.BadZipFile,
+    EpubError,
+    RuntimeError,
+    ValueError,
+    EOFError,
+    zlib.error,
+)
 
 
 class SharingError(OSError):
@@ -139,11 +156,12 @@ class Book:
 
 
 def _digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    # surrogatepass: a non-UTF-8 file name still gets a stable id instead of failing the scan.
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _clean(text: str) -> str:
-    return _NOT_XML.sub("", text).strip()
+    return _NOT_XML.sub("", text).strip()[:MAX_TEXT]
 
 
 @lru_cache(maxsize=512)
@@ -162,7 +180,7 @@ def _epub_meta(path: str, stamp: str) -> tuple[str | None, str | None]:
             if opf_data is None:
                 return None, None
             opf = parse_xml(opf_data, name=str(opf_path))
-    except (OSError, zipfile.BadZipFile, EpubError) as exc:
+    except _BROKEN_ZIP as exc:
         logger.info("OPDS: no metadata for %s: %s", path, exc)
         return None, None
     title = opf.findtext(".//opf:metadata/dc:title", None, NS)
@@ -218,10 +236,30 @@ def scan_books(out_dir: Path) -> list[Book]:
 def content_disposition(filename: str) -> str:
     """``attachment`` with an ASCII fallback name and the real one per RFC 5987/6266."""
     ascii_name = "".join(c if 32 <= ord(c) < 127 and c not in '"\\' else "_" for c in filename)
-    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(filename, safe='')}"
+    # surrogateescape: a non-UTF-8 Linux file name goes out as its original bytes.
+    encoded = quote(filename, safe="", errors="surrogateescape")
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{encoded}"
 
 
 # ---------------------------------------------------------------------------- the feeds
+
+
+def _cover_of(book: Book) -> tuple[bytes, str] | None:
+    """The cover, or None also when the zip is broken (``epub.cover`` only expects the
+    validated books of books/, not whatever sits in out/)."""
+    try:
+        return read_cover(book.path, book.stamp)
+    except _BROKEN_ZIP as exc:
+        logger.info("OPDS: no cover for %s: %s", book.path, exc)
+        return None
+
+
+def _has_cover(book: Book) -> bool:
+    try:
+        return has_cover(book.path, book.stamp)
+    except _BROKEN_ZIP as exc:
+        logger.info("OPDS: no cover for %s: %s", book.path, exc)
+        return False
 
 
 def _stamp(when: datetime) -> str:
@@ -291,7 +329,7 @@ def acquisition_feed(feed_id: str, title: str, self_href: str, books: list[Book]
         _sub(entry, f"{{{DCTERMS_NS}}}language", "vi")
         if book.ordinal is not None:
             _sub(entry, "summary", f"{book.series} · Tập {book.ordinal}", type="text")
-        if has_cover(book.path, book.stamp):
+        if _has_cover(book):
             cover = f"/opds/cover/{book.id}"
             _sub(entry, "link", rel=REL_IMAGE, href=cover)
             _sub(entry, "link", rel=REL_THUMBNAIL, href=cover)
@@ -418,7 +456,7 @@ def _too_many(left: float) -> Response:
 def create_opds_app(
     out_dir: Path, pin: str, *, clock: Callable[[], float] = time.monotonic
 ) -> ASGIApp:
-    """The OPDS listener's whole surface: four GET routes over ``out_dir`` behind Basic auth."""
+    """The OPDS listener's whole surface: six GET routes over ``out_dir`` behind Basic auth."""
 
     def feed(body: bytes, kind: str) -> Response:
         return Response(body, media_type=kind)
@@ -461,7 +499,7 @@ def create_opds_app(
 
     async def cover(request: Request) -> Response:
         found = find(str(request.path_params["bid"]))
-        image = read_cover(found.path, found.stamp) if found else None
+        image = _cover_of(found) if found else None
         if image is None:
             return PlainTextResponse("không có bìa", 404)
         data, kind = image

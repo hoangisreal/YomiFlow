@@ -2,9 +2,12 @@
 serves only the EPUBs in the library's out/ folder, started and stopped through /api/v1."""
 
 import base64
+import os
 import socket
+import sys
 import urllib.error
 import urllib.request
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -176,6 +179,62 @@ def test_content_disposition_escapes_quotes() -> None:
     header = opds.content_disposition('a"b\\c ổ.epub')
     assert header.startswith('attachment; filename="a_b_c _.epub"; ')
     assert header.endswith("filename*=UTF-8''a%22b%5Cc%20%E1%BB%95.epub")
+
+
+def _broken_epubs(folder: Path) -> None:
+    """Two files no exporter writes but a user may drop into out/: an entry flagged as
+    encrypted, and a deflate stream that does not decompress."""
+    container = (
+        b'<?xml version="1.0"?><container version="1.0" '
+        b'xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles>'
+        b'<rootfile full-path="c.opf" media-type="application/oebps-package+xml"/>'
+        b"</rootfiles></container>"
+    )
+    locked = folder / "locked.epub"
+    with zipfile.ZipFile(locked, "w") as zf:
+        zf.writestr("META-INF/container.xml", container)
+    data = bytearray(locked.read_bytes())
+    for magic, flags in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+        at = data.find(magic)
+        data[at + flags] |= 1  # general purpose bit 0: encrypted
+    locked.write_bytes(bytes(data))
+    garbled = folder / "garbled.epub"
+    with zipfile.ZipFile(garbled, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("META-INF/container.xml", container * 20)
+    data = bytearray(garbled.read_bytes())
+    data[60:80] = b"\xff" * 20
+    garbled.write_bytes(bytes(data))
+
+
+def test_a_broken_epub_does_not_break_the_catalog(client: StarletteClient, out: Path) -> None:
+    _broken_epubs(out)
+    feed = _feed(client, "/opds/all")
+    titles = [e.findtext(f"{ATOM}title") for e in _entries(feed)]
+    assert {"locked", "garbled"} <= set(titles) and len(titles) == 6
+    for book in opds.scan_books(out):
+        if book.title in {"locked", "garbled"}:
+            assert client.get(f"/opds/cover/{book.id}", headers=_auth()).status_code == 404
+
+
+def test_huge_metadata_is_cut(tmp_path: Path) -> None:
+    build_epub(tmp_path / "big.epub", CHAPTERS, title="T" * 100_000)
+    (book,) = opds.scan_books(tmp_path)
+    assert len(book.title) <= opds.MAX_TEXT
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux allows non-UTF-8 file names")
+def test_a_file_name_that_is_not_utf8_does_not_break_the_catalog(
+    client: StarletteClient, out: Path
+) -> None:
+    odd = os.fsencode(out) + b"/T\xff - T03 (vi).epub"
+    with open(odd, "wb") as fh:
+        fh.write((out / "Hoa Gió - T01 (vi).epub").read_bytes())
+    feed = _feed(client, "/opds/all")
+    assert len(_entries(feed)) == 5
+    for href in _book_links(feed):
+        reply = client.get(href, headers=_auth())
+        assert reply.status_code == 200, href
+        assert "\r" not in reply.headers["content-disposition"]
 
 
 # ---------------------------------------------------------------------------- path safety

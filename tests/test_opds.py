@@ -345,6 +345,37 @@ def test_every_route_needs_the_pin(client: StarletteClient) -> None:
     assert client.get("/", headers=_auth(), follow_redirects=False).status_code == 302
 
 
+def test_the_pin_comes_before_any_route_method_or_404(client: StarletteClient, out: Path) -> None:
+    """Nothing, not even whether a path or method exists, is answered before the PIN."""
+    book_id = opds.scan_books(out)[0].id
+    for method, path in [
+        ("HEAD", "/opds"),
+        ("HEAD", f"/opds/book/{book_id}.epub"),
+        ("GET", f"/opds/cover/{book_id}"),
+        ("GET", "/nope"),
+        ("POST", "/opds"),
+        ("OPTIONS", "/opds"),
+        ("PUT", f"/opds/book/{book_id}.epub"),
+    ]:
+        reply = client.request(method, path)
+        assert reply.status_code == 401, (method, path)
+        assert reply.headers["cache-control"] == "no-store"
+        assert "access-control-allow-origin" not in reply.headers
+    assert client.head(f"/opds/book/{book_id}.epub", headers=_auth()).status_code == 200
+
+
+def test_the_lockout_table_stays_bounded() -> None:
+    """A LAN host cycling through many source addresses must not grow memory without end."""
+    clock = Clock()
+    lockout = opds.Lockout(clock)
+    for n in range(opds.MAX_TRACKED * 2):
+        address = f"10.{n >> 16 & 255}.{n >> 8 & 255}.{n & 255}"
+        for _ in range(opds.MAX_FAILURES if n % 2 else 1):
+            lockout.failed(address)
+    assert len(lockout._failures) <= opds.MAX_TRACKED
+    assert len(lockout._locked) <= opds.MAX_TRACKED
+
+
 @pytest.mark.parametrize(
     "header",
     [

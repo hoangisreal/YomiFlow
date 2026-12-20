@@ -309,8 +309,11 @@ function Suggestions({ vid, check }: { vid: number; check: RulesCheck }) {
   const toRule = useMutation({
     mutationFn: async (s: Suggestion) =>
       unwrap(await (await api()).POST('/api/v1/volumes/{vid}/rule-suggestions/rule', { params: { path: { vid } }, body: pick(s) })),
-    onSuccess: () => {
+    onMutate: () => {
       toTerm.reset()
+      dismiss.reset()
+    },
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: key })
       void qc.invalidateQueries({ queryKey: ['volume', vid, 'rules'] })
       check.mutate(false)
@@ -321,8 +324,11 @@ function Suggestions({ vid, check }: { vid: number; check: RulesCheck }) {
       unwrap(
         await (await api()).POST('/api/v1/volumes/{vid}/rule-suggestions/glossary', { params: { path: { vid } }, body: pick(s) }),
       ),
-    onSuccess: () => {
+    onMutate: () => {
       toRule.reset()
+      dismiss.reset()
+    },
+    onSuccess: () => {
       void qc.invalidateQueries({ queryKey: key })
       void qc.invalidateQueries({ queryKey: ['volume', vid, 'bible'] })
     },
@@ -332,6 +338,10 @@ function Suggestions({ vid, check }: { vid: number; check: RulesCheck }) {
       unwrapVoid(
         await (await api()).POST('/api/v1/volumes/{vid}/rule-suggestions/dismiss', { params: { path: { vid } }, body: pick(s) }),
       ),
+    onMutate: () => {
+      toRule.reset()
+      toTerm.reset()
+    },
     onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
   })
   const busy = toRule.isPending || toTerm.isPending || dismiss.isPending

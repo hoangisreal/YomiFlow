@@ -531,3 +531,57 @@ def test_whole_word_rules_treat_vietnamese_letters_as_letters() -> None:
     rule = proposed_rule("tiền bối", "senpai")
     row = _rule(rule.pattern, rule.replacement, is_regex=True, case_sensitive=True)
     assert apply_rules("x", "tiền bốiđ tiền bối.", [row])[0] == "tiền bốiđ senpai."
+
+
+def test_disabling_a_suggested_regex_rule_keeps_it_suppressed() -> None:
+    edits = [_edit(i, f"Chào tiền bối {i}.", f"Chào senpai {i}.") for i in range(2)]
+    proposed = proposed_rule("tiền bối", "senpai")
+    off = _rule(
+        proposed.pattern,
+        proposed.replacement,
+        is_regex=True,
+        case_sensitive=True,
+        enabled=False,
+    )
+    assert suggest(edits, [], rules=[off]) == []
+
+
+def test_extended_address_words_never_become_notebook_terms() -> None:
+    for old, new in (("Anh", "Chú"), ("Cô", "Nàng"), ("anh", "ngài"), ("ông", "lão")):
+        edits = [
+            _edit(1, f"{old} mỉm cười.", f"{new} mỉm cười.", "Kael smiled."),
+            _edit(2, f"{old} gật đầu.", f"{new} gật đầu.", "Kael nodded."),
+        ]
+        [found] = suggest(edits, [])
+        assert found.source_term is None, (old, new)
+
+
+def test_self_repeating_insertion_skips_already_doubled_text() -> None:
+    rule = proposed_rule("Rin", "Rin Rin")
+    row = _rule(rule.pattern, rule.replacement, is_regex=True, case_sensitive=True)
+    assert apply_rules("x", "Rin Rin gặp Rin.", [row])[0] == "Rin Rin gặp Rin Rin."
+
+
+def test_copied_edits_do_not_inflate_term_agreement() -> None:
+    edits = [
+        _edit(1, "Thủ lĩnh hội đến.", "Hội trưởng đến.", "The Guild Master came.", key="k1"),
+        _edit(2, "Thủ lĩnh hội đến.", "Hội trưởng đến.", "The Guild Master came.", key="k1"),
+        _edit(3, "Thủ lĩnh hội đi.", "Hội trưởng đi.", "The Guild Master left.", key="k3"),
+    ]
+    machine = [MachineLine(4, "The Guild Master slept.", "Ông chủ ngủ.")]
+    # With k1 counted once, agreement is 2/3 (< 0.8), not 3/4.
+    [found] = suggest(edits, machine)
+    assert found.source_term is None
+
+
+def test_archived_volume_refuses_rule_and_glossary_actions(
+    settings: Settings, tmp_path: Path
+) -> None:
+    vid = _seed(settings, tmp_path)
+    with open_db(settings.db_path) as conn:
+        repo.archive_volume(conn, vid)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    base = f"/api/v1/volumes/{vid}/rule-suggestions"
+    key = {"old": "tiền bối", "new": "senpai"}
+    assert client.post(base + "/rule", json=key).status_code == 409
+    assert client.post(base + "/glossary", json=key).status_code == 409

@@ -39,7 +39,40 @@ _FUNCTION_WORDS = (
 _STOPWORDS = EN_STOPWORDS | frozenset(_FUNCTION_WORDS.split())
 # Words of a form of address: a change made only of these ("anh" → "cậu", "anh ấy" → "cậu ấy")
 # is about who speaks to whom (the address rules), never the translation of an English term.
-_ADDRESS_WORDS = CHECKED_PRONOUNS | CHECKED_KINSHIP | frozenset({"ấy", "hắn", "nó", "họ", "chúng"})
+_ADDRESS_WORDS = (
+    CHECKED_PRONOUNS
+    | CHECKED_KINSHIP
+    | frozenset(
+        {
+            "ấy",
+            "hắn",
+            "nó",
+            "họ",
+            "chúng",
+            "chú",
+            "bác",
+            "dì",
+            "dượng",
+            "mợ",
+            "cháu",
+            "con",
+            "ngài",
+            "nàng",
+            "chàng",
+            "huynh",
+            "đệ",
+            "tỷ",
+            "muội",
+            "gã",
+            "lão",
+            "mụ",
+            "ả",
+            "y",
+            "thằng",
+            "đứa",
+        }
+    )
+)
 
 SNIPPET_CONTEXT = 30  # characters of the line shown on each side of a change
 MAX_TERM_WORDS = 4  # longest English n-gram tried as the source of a notebook term
@@ -223,6 +256,12 @@ def proposed_rule(old: str, new: str) -> ProposedRule:
     if old in new:
         at = new.index(old)
         before, after = new[:at], new[at + len(old) :]
+        # Self-repeating insertion ("Rin" → "Rin Rin"): also guard the last copy's prefix so
+        # the second word in an already-written "Rin Rin" is not expanded again.
+        if new.count(old) > 1:
+            last = new.rfind(old)
+            before = before or new[:last]
+            after = after or new[last + len(old) :]
         # Lookbehind needs a fixed width: an escaped literal is one.
         head = (f"(?<!{_regex_literal(before)})" if before else "") + head
         tail += f"(?!{_regex_literal(after)})" if after else ""
@@ -234,9 +273,14 @@ def proposed_rule(old: str, new: str) -> ProposedRule:
     )
 
 
-def _covered_by_rules(old: str, rules: Sequence[RuleRow]) -> bool:
+def _covered_by_rules(old: str, new: str, rules: Sequence[RuleRow]) -> bool:
     """A rule already rewrites this phrase, or one the reader wrote targets it (even if off)."""
-    if any(not r.is_regex and r.pattern.casefold() == old.casefold() for r in rules):
+    proposed = proposed_rule(old, new).pattern
+    if any(
+        (not r.is_regex and r.pattern.casefold() == old.casefold())
+        or (r.is_regex and r.pattern == proposed)
+        for r in rules
+    ):
         return True
     return apply_rules(old, old, rules)[0] != old
 
@@ -366,11 +410,13 @@ def suggest(
     ``only`` computes just that one change (looking up the suggestion a click names).
     """
     seen_sources: set[str] = set()
+    unique_edits: list[EditedLine] = []
     groups: dict[tuple[str, str], list[tuple[EditedLine, PhraseChange]]] = defaultdict(list)
     for edit in edits:
         if edit.source_key in seen_sources or edit.machine == edit.edited:
             continue
         seen_sources.add(edit.source_key)
+        unique_edits.append(edit)
         once: set[tuple[str, str]] = set()
         for change in phrase_changes(edit.machine, edit.edited, max_words=max_words):
             key = (change.old, change.new)
@@ -386,7 +432,7 @@ def suggest(
         if len(members) >= min_count
         and (old, new) not in blocked
         and new.strip().casefold() not in targets
-        and not _covered_by_rules(old, rules)
+        and not _covered_by_rules(old, new, rules)
     ]
     if not kept:
         return []
@@ -404,9 +450,11 @@ def suggest(
     index: dict[str, set[int]] = {}
     translated: list[str] = []
     if wanted:
-        # Every translated line (hand edit or machine text), for how the series renders a term.
-        index = _gram_index([e.source for e in edits] + [m.source for m in machine], wanted)
-        translated = [e.edited.casefold() for e in edits] + [m.text.casefold() for m in machine]
+        # Every distinct translated line (hand edit or machine text), for term agreement.
+        index = _gram_index([e.source for e in unique_edits] + [m.source for m in machine], wanted)
+        translated = [e.edited.casefold() for e in unique_edits] + [
+            m.text.casefold() for m in machine
+        ]
 
     out: list[Suggestion] = []
     for old, new, members in kept:

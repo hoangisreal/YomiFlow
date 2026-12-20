@@ -1194,14 +1194,15 @@ SUGGESTION_DISMISSED = "rule_suggestion_dismissed"
 def dismiss_suggestion(
     conn: sqlite3.Connection, *, volume_id: int, series_id: int, old: str, new: str
 ) -> None:
-    if (nfc(old), nfc(new)) in dismissed_suggestions(conn, series_id):
-        return
+    key = (nfc(old), nfc(new))
     with transaction(conn):
+        if key in dismissed_suggestions(conn, series_id):
+            return
         add_event(
             conn,
             volume_id=volume_id,
             kind=SUGGESTION_DISMISSED,
-            payload={"series_id": series_id, "old": nfc(old), "new": nfc(new)},
+            payload={"series_id": series_id, "old": key[0], "new": key[1]},
         )
 
 

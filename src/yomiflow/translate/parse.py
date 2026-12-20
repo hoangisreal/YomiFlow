@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from yomiflow.segment.placeholder import (
+    XML_BAD,
     PlaceholderError,
     skeleton_from_text,
     unescape,
@@ -66,8 +67,9 @@ TN_MAX_CHARS = 600
 
 
 def clean_note_text(text: str) -> str:
-    """One line, no ⟦ ⟧ (they delimit the stored note), outer spaces trimmed."""
-    return " ".join(text.replace("⟦", "").replace("⟧", "").split())
+    """One line, no ⟦ ⟧ (they delimit the stored note), no XML-forbidden control chars."""
+    stripped = XML_BAD.sub("", text).replace("⟦", "").replace("⟧", "")
+    return " ".join(stripped.split())
 
 
 @dataclass(frozen=True, slots=True)
@@ -184,6 +186,7 @@ def parse_output(text: str) -> dict[int, ParsedLine]:
     """``[n] text ⟦notes⟧`` lines → {n: ParsedLine}; commentary never reaches the book."""
     out: dict[int, ParsedLine] = {}
     current: int | None = None
+    in_unclosed_tn = False
     text = _TN_WRAPPED.sub(_unwrap_note, text)
     lines = [raw.strip().strip("`") for raw in text.splitlines()]
     lines = [ln for ln in lines if ln]
@@ -191,15 +194,23 @@ def parse_output(text: str) -> dict[int, ParsedLine]:
     for i, line in enumerate(lines):
         if _UNRESOLVED.match(line):  # a reviewer's doubt, never book text (parse_unresolved)
             current = None
+            in_unclosed_tn = False
             continue
         m = _LINE.match(line)
         if m:
+            in_unclosed_tn = False
             current = int(m.group(1))
             body = m.group(2)
             if current in out:  # a duplicate id: keep the first, the model repeated itself
                 current = None
                 continue
             out[current] = ParsedLine("")
+        elif in_unclosed_tn:
+            # Skip continuation lines of a broken multiline translator's note until a closing ⟧
+            # or the next [n] line, so a quoted word inside the note never leaks into the book.
+            if "⟧" in line:
+                in_unclosed_tn = False
+            continue
         elif current is None or not _continues(
             line,
             current,
@@ -214,7 +225,11 @@ def parse_output(text: str) -> dict[int, ParsedLine]:
         pl = out[current]
         if pl.tn is None and (bare := _TN_BARE.search(body)) and (tn := _note_or_none(bare[1])):
             pl.tn = TranslatorNote(current, tn)
-        clean = _TN_UNCLOSED.sub("", _NOTE.sub("", body)).strip()
+        no_notes = _NOTE.sub("", body)
+        if _TN_UNCLOSED.search(no_notes):
+            in_unclosed_tn = True
+            no_notes = _TN_UNCLOSED.sub("", no_notes)
+        clean = no_notes.replace("⟧", "").strip()
         pl.text = f"{pl.text} {clean}".strip() if pl.text else clean
         pl.notes.extend(notes)
     # A note names its line: it may sit on that line or on one of its own. Notes for lines the

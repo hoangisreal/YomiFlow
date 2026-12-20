@@ -596,8 +596,13 @@ function TranslatorNote({ sid, vid, note, notesOn }: { sid: number; vid: number;
   const { t } = useTranslation()
   const qc = useQueryClient()
   const [text, setText] = useState<string | null>(null) // null: not editing
-  const done = () => {
+  const discard = () => {
     setText(null)
+    save.reset()
+    remove.reset()
+  }
+  const done = () => {
+    discard()
     void qc.invalidateQueries({ queryKey: ['volume', vid] })
   }
   const save = useMutation({
@@ -626,7 +631,7 @@ function TranslatorNote({ sid, vid, note, notesOn }: { sid: number; vid: number;
           <Button size="sm" onClick={() => save.mutate(text)} disabled={save.isPending} pending={save.isPending}>
             {t('editor.noteSave')}
           </Button>
-          <Button variant="ghost" size="sm" onClick={() => setText(null)}>
+          <Button variant="ghost" size="sm" onClick={discard}>
             {t('editor.discard')}
           </Button>
         </div>

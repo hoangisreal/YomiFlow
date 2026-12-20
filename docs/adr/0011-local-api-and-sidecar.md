@@ -21,7 +21,8 @@ drifted from `/api/v1` guards and was one more attack surface.
   with volume cost; each (re)connect gets a snapshot (running jobs + latest 20). The client reads it with `fetch` +
   a stream reader because `EventSource` cannot send an `Authorization` header; the token is never in a URL.
 - Only the first `JobManager` holding `<data>/jobs.lock` marks stale `running` jobs as failed, so serve and the
-  sidecar can share a database. One job per volume.
+  sidecar can share a database. One job per volume; a series queue job holds every volume of its series while it
+  runs (ADR-0021, 2026-12-18).
 - A finished job carries a stable `outcome` code plus `outcome_data` numbers (e.g. `pipeline_review`,
   `{"pairs": 2}`; stale rows get `interrupted`). Clients branch and translate on these; `message` stays the
   Vietnamese text for the CLI, for running-job progress and for codes a client does not know yet.
@@ -37,6 +38,8 @@ drifted from `/api/v1` guards and was one more attack surface.
   changed meanwhile; duplicate ids or dangling references → 422. Hand edits lock; broken placeholders → 422; edits
   on archived volumes → 409. Downloads are served only from the library's `out/` folder.
 - Destructive bulk actions recompute their targets server-side from the filter parameters.
+- The API never listens on the LAN. Sending books to a phone over OPDS is a separate, read-only, PIN-guarded
+  listener that serves only `out/` and is started by hand through `/api/v1/sharing/opds` (ADR-0016, 2026-12-18).
 - A `flock` per volume guards every paid use case; `backup` uses the SQLite backup API and runs before migrations.
 
 ## Consequences

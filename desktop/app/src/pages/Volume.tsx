@@ -26,7 +26,7 @@ import { jobMessage, needsReview, stoppedOnErrors } from '../lib/outcome'
 import { progressText, STEP_MESSAGE } from '../lib/progress'
 import { dropIssue, issuePageKey, useIssuePage, type IssueFilter, type IssueItem, type IssuePage } from '../lib/issuePage'
 import { suggestKeep, TEACHABLE } from '../lib/issues'
-import { stepPrice, usePlan, useStartJob, useVid } from '../lib/volume'
+import { exportFilename, stepPrice, usePlan, useStartJob, useVid } from '../lib/volume'
 
 const STEP_KEYS = ['prescan', 'translate', 'pronoun-fix', 'refine', 'qa'] as const
 // The steps of a trial chapter (pipeline.SAMPLE_STEPS); kinds whose message counts steps.
@@ -294,6 +294,13 @@ function StepActions({ s, disabled }: { s: Summary; disabled: boolean }) {
       >
         {t('tools.title')}
       </Link>
+      <Link
+        to="/v/$vid/compare"
+        params={{ vid: String(s.volume.id) }}
+        className="inline-flex h-9 items-center rounded-full px-3.5 text-[13px] font-medium text-moss hover:bg-paper-sunk"
+      >
+        {t('flow.compare')}
+      </Link>
       {start.isError && <ErrorBox error={start.error} />}
     </>
   )
@@ -341,6 +348,18 @@ function Start({ s, plan }: { s: Summary; plan: ReturnType<typeof usePlan> }) {
               <Button variant="ghost" disabled={start.isPending || !p} onClick={tryChapter}>
                 {t('flow.try')}
               </Button>
+            )}
+            {/* Picking a model by price or hearsay is the usual way; this lets the reader judge
+                the first chapter by two models blind (ADR-0020). Nothing is paid until its own
+                cost question on that page. */}
+            {!started && (
+              <Link
+                to="/v/$vid/compare"
+                params={{ vid: String(vid) }}
+                className="inline-flex h-11 items-center rounded-full px-4 text-sm font-medium text-moss hover:bg-paper-sunk"
+              >
+                {t('flow.compare')}
+              </Link>
             )}
             <Button
               disabled={start.isPending || !p}
@@ -709,12 +728,14 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
   })
   // The Vietnamese title goes into the book's metadata (dc:title); empty keeps the original.
   const [title, setTitle] = useState('')
+  // Off by default: the bilingual book is for checking or learning, the plain one for reading.
+  const [bilingual, setBilingual] = useState(false)
   const doExport = useMutation({
     mutationFn: async (allowStale: boolean) =>
       unwrap(
         await (await api()).POST('/api/v1/volumes/{vid}/export', {
           params: { path: { vid } },
-          body: { allow_stale: allowStale, title: title.trim() || null },
+          body: { allow_stale: allowStale, title: title.trim() || null, bilingual },
         }),
       ),
     onSuccess: () => {
@@ -725,7 +746,10 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
   })
   // Keyed by its volume: the router reuses this page across $vid, so an old "saved to" line
   // must not show on another volume (nor after a newer export, which resets it).
-  const save = useMutation({ mutationFn: (forVid: number) => saveExport(forVid, `${s.volume.title}.epub`) })
+  const save = useMutation({
+    mutationFn: (forVid: number) =>
+      saveExport(forVid, exportFilename(s.volume.title, exported.data?.report?.bilingual ?? false)),
+  })
   const savedPath = save.variables === vid ? save.data : null
   const stale = s.stale ?? 0
   // Stale text (a failed re-translation kept the old version) is shipped only once confirmed;
@@ -756,6 +780,18 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
         />
         <span className="mt-1 block text-xs text-ink-muted">{t('volume.exportTitleHint')}</span>
       </label>
+      <label className="flex max-w-md cursor-pointer items-start gap-3">
+        <input
+          type="checkbox"
+          className="mt-0.5 size-4 accent-moss"
+          checked={bilingual}
+          onChange={(e) => setBilingual(e.target.checked)}
+        />
+        <span>
+          <span className="font-medium">{t('volume.exportBilingual')}</span>
+          <span className="block text-xs text-ink-muted">{t('volume.exportBilingualHint')}</span>
+        </span>
+      </label>
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant={primary ? 'primary' : 'ghost'}
@@ -775,6 +811,9 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
         <p className="text-ink-muted">
           {t('volume.exported', { applied: exported.data.report.applied, check: exported.data.report.epubcheck ?? '—' })}
         </p>
+      )}
+      {exported.data?.report?.bilingual && (
+        <p className="text-ink-muted">{t('volume.exportedBilingual', { count: exported.data.report.bilingual_pairs ?? 0 })}</p>
       )}
       {(exported.data?.report?.untranslated ?? 0) > 0 && (
         <p className="text-amber">{t('volume.exportUntranslated', { count: exported.data?.report?.untranslated })}</p>

@@ -18,7 +18,7 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from lxml import etree
 
@@ -586,33 +586,33 @@ class EpubBook:
         self._entries[path].data = data
         self._replaced.add(path)
 
-    def add_item(self, item_id: str, path: str, media_type: str, data: bytes) -> ManifestItem:
-        """Add a new file to the zip and the manifest (the translator's-notes stylesheet).
+    def add_item(self, path: str, media_type: str, data: bytes, *, item_id: str) -> ManifestItem:
+        """Add a new file to the zip and the manifest (e.g. a stylesheet added on export).
 
-        ``item_id`` gets a numeric suffix when the book already uses it; ``path`` must be free.
+        ``item_id`` gets a numeric suffix if the manifest already uses it; ``path`` must be new.
         """
         if path in self._entries:
             raise EpubError(f"mục {path!r} đã có trong sách")
-        base, n = item_id, 1
-        while item_id in self.manifest:
+        metadata_dir = posixpath.dirname(self.opf_path)
+        href = quote(posixpath.relpath(path, metadata_dir or "."))
+        unique, n = item_id, 1
+        while unique in self.manifest:
             n += 1
-            item_id = f"{base}-{n}"
-        manifest_el = self.opf.find(".//opf:manifest", NS)
-        if manifest_el is None:
+            unique = f"{item_id}-{n}"
+        manifest = self.opf.find(".//opf:manifest", NS)
+        if manifest is None:
             raise EpubError("tệp OPF không có <manifest>")
-        opf_dir = posixpath.dirname(self.opf_path)
-        href = posixpath.relpath(path, opf_dir) if opf_dir else path
-        el = etree.SubElement(manifest_el, f"{{{NS['opf']}}}item")
-        el.set("id", item_id)
-        el.set("href", href)
-        el.set("media-type", media_type)
-        # The OPF's own timestamp: the same book exports to the same bytes every time.
-        stamp = self._entries[self.opf_path].info.date_time
-        self._entries[path] = _Entry(zipfile.ZipInfo(path, date_time=stamp), data)
+        etree.SubElement(
+            manifest,
+            f"{{{NS['opf']}}}item",
+            {"id": unique, "href": href, "media-type": media_type},
+        )
+        item = ManifestItem(id=unique, href=href, media_type=media_type, path=path)
+        self.manifest[unique] = item
+        # ZipInfo's fixed 1980 date: re-exporting the same book does not change this entry.
+        self._entries[path] = _Entry(zipfile.ZipInfo(path), data)
         self._order.append(path)
         self._replaced.add(path)
-        item = ManifestItem(id=item_id, href=href, media_type=media_type, path=path)
-        self.manifest[item_id] = item
         self._opf_dirty = True
         return item
 

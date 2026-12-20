@@ -1380,10 +1380,21 @@ class Translator:
         if ctx.use_cache and not forced and need and not written:
             hits = {s.id: repo.cache_get(conn, keys[s.id]) for s in need}
             if all(h is not None for h in hits.values()):
+                room = self._note_room(conn, ctx, need[0].chapter_id, {s.id for s in need})
                 for s in need:
                     h = hits[s.id]
                     assert h is not None
-                    self._write(conn, s, h.text, "cache", h.notes, keys[s.id], None)
+                    note_text = h.notes
+                    if translator_note_of(note_text) is not None:
+                        if room > 0:
+                            room -= 1
+                        else:
+                            logger.info(
+                                "đoạn %d: bỏ chú thích từ bộ đệm (quá số chú thích của chương)",
+                                s.ordinal,
+                            )
+                            note_text = without_translator_note(note_text)
+                    self._write(conn, s, h.text, "cache", note_text, keys[s.id], None)
                     final[s.ordinal] = ParsedLine(h.text)
                 with self._lock:
                     self._stats.segments_cached += len(need)
@@ -1689,6 +1700,18 @@ class Translator:
             raise fatal
         return accepted
 
+    def _note_room(
+        self, conn: sqlite3.Connection, ctx: _Ctx, chapter_id: int, rewritten: set[int]
+    ) -> int:
+        if not ctx.bible.translator_notes:
+            return 0
+        others = [s.id for s in repo.list_segments(conn, chapter_id=chapter_id)]
+        # Only lines written now are excluded: a line that failed keeps its stored note (and
+        # stale text), so that note still takes a place under the cap.
+        stored = repo.get_translations(conn, [i for i in others if i not in rewritten])
+        used = sum(1 for t in stored.values() if translator_note_of(t.notes) is not None)
+        return max(0, prompt.TRANSLATOR_NOTES_PER_CHAPTER - used)
+
     def _limit_translator_notes(
         self,
         conn: sqlite3.Connection,
@@ -1709,14 +1732,9 @@ class Translator:
             for o in with_note:
                 accepted[o].tn = None
             return
-        chapter_id = by_ord[with_note[0]].chapter_id
-        others = [s.id for s in repo.list_segments(conn, chapter_id=chapter_id)]
-        # Only the lines written now: a line that failed keeps its stored note (and stale
-        # text), so that note still takes a place under the cap.
-        rewritten = {by_ord[o].id for o in accepted}
-        stored = repo.get_translations(conn, [i for i in others if i not in rewritten])
-        used = sum(1 for t in stored.values() if translator_note_of(t.notes) is not None)
-        room = max(0, prompt.TRANSLATOR_NOTES_PER_CHAPTER - used)
+        room = self._note_room(
+            conn, ctx, by_ord[with_note[0]].chapter_id, {by_ord[o].id for o in accepted}
+        )
         for o in with_note[room:]:
             logger.info("đoạn %d: bỏ chú thích người dịch (quá số chú thích của chương)", o)
             accepted[o].tn = None

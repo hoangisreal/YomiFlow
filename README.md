@@ -262,6 +262,7 @@ uv run yomiflow qa 1                                   # soát lỗi, in hộp t
 uv run yomiflow refine 1 [--mode session|editor]       # biên tập chỉ trả phần sửa, có điểm lưu
 uv run yomiflow fix-pronouns 1                         # dịch lại các đoạn có cảnh báo xưng hô
 uv run yomiflow export 1 -o out.epub                   # xuất EPUB 3 tiếng Việt
+uv run yomiflow export 1 --bilingual                  # song ngữ: đoạn tiếng Anh ngay trên bản dịch
 ```
 </details>
 
@@ -305,6 +306,8 @@ Khóa API không bao giờ nằm trong tệp này (app từ chối). Thứ tự 
 </details>
 
 `yomiflow serve` mở HTTP API `/api/v1` cục bộ có token, cho script hoặc phát triển giao diện trong trình duyệt.
+`yomiflow share` (hoặc Cài đặt → "Gửi sách sang máy đọc") cho KOReader / Moon+ Reader tải sách đã xuất qua Wi-Fi
+nhà bằng OPDS, có mã PIN, chỉ đọc, tắt khi đóng.
 Hướng dẫn cho agent lập trình: [`AGENTS.md`](AGENTS.md) và [`docs/agents/SKILL.md`](docs/agents/SKILL.md).
 
 ## Bảo mật và quyền riêng tư

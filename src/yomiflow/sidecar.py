@@ -132,10 +132,11 @@ def main() -> int:
     port = sock.getsockname()[1]
     # log_config=None: uvicorn adds no handlers of its own, so its records (500 tracebacks
     # included) reach the root handler that install_log_redaction() filtered above.
+    app = create_app(
+        token, origins=allowed_origins(os.environ.get(DEV_ORIGIN_ENV)), settings=settings
+    )
     config = uvicorn.Config(
-        create_app(
-            token, origins=allowed_origins(os.environ.get(DEV_ORIGIN_ENV)), settings=settings
-        ),
+        app,
         log_level="warning",
         lifespan="off",
         log_config=None,
@@ -146,7 +147,10 @@ def main() -> int:
     server = uvicorn.Server(config)
     threading.Thread(target=_watch_stdin, args=(server,), daemon=True).start()
     print(f"READY {port}", flush=True)
-    server.run(sockets=[sock])
+    try:
+        server.run(sockets=[sock])
+    finally:
+        app.state.opds_share.stop()
     return 0
 
 

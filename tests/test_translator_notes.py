@@ -668,3 +668,83 @@ def test_notes_on_a_long_paragraph_split_in_runs_sit_after_their_own_run(tmp_pat
     # Each mark follows its own run's text, before the next run starts.
     expected = "".join(f"VI{s.ordinal}.{n}" for n, s in enumerate(runs, start=1))
     assert text.replace(" ", "") == expected
+
+
+def test_control_chars_in_notes_are_stripped_before_export(
+    svc: tuple[Settings, int], tmp_path: Path
+) -> None:
+    settings, vid = svc
+    seg = _segs(settings, vid)[1]
+    services.set_translator_notes(settings, vid, True, revision=None)
+    services.set_translator_note(settings, seg.id, "Cơm\x07 nắm\x00 ngon\ufffe.")
+    with open_db(settings.db_path) as conn:
+        report = export_volume(conn, vid, tmp_path / "clean.epub", run_epubcheck=False)
+    assert report.translator_notes == 1 and not report.validation_warnings
+    raw = _doc(EpubBook.open(tmp_path / "clean.epub"), "c1.xhtml")
+    assert "Cơm nắm ngon." in text_of(raw)
+
+
+def test_unclosed_multiline_note_never_leaks_quoted_continuation() -> None:
+    reply = "[3] Ba con mèo. ⟦3#tn|Chơi chữ:\n“Neko” nghĩa là mèo.\n[4] Bốn."
+    out = parse_output(reply)
+    assert out[3].text == "Ba con mèo." and out[4].text == "Bốn."
+    stray = "[3] Ba. ⟦3#tn|Dòng 1\n[4] Bốn.⟧"
+    out2 = parse_output(stray)
+    assert out2[3].text == "Ba." and out2[4].text == "Bốn."
+
+
+def test_cache_hit_enforces_per_chapter_note_cap(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    _set_notes(conn, vol, True)
+    ch1 = repo.list_chapters(conn, vol)[0]
+    _translate(db, vol, MockProvider(responder=_noting))
+    segs = repo.list_segments(conn, chapter_id=ch1.id)
+    # Remove scene turns & translations for scene 1 (its cache rows still hold notes), then add
+    # manual notes on other lines until 4 notes already exist outside scene 1.
+    scene1 = [s for s in segs if s.scene_id == segs[0].scene_id]
+    rest = [s for s in segs if s.scene_id != segs[0].scene_id]
+    for s in scene1:
+        conn.execute("DELETE FROM translation WHERE segment_id = ?", (s.id,))
+    conn.execute("DELETE FROM scene_turn WHERE scene_id = ?", (segs[0].scene_id,))
+    kept = 0
+    for s in rest:
+        tr = repo.get_translations(conn, [s.id]).get(s.id)
+        if kept < 4 and tr is not None:
+            note = with_translator_note(tr.notes, s.ordinal, f"Tay {kept}.")
+            repo.set_translation_notes(conn, segment_id=s.id, notes=note)
+            kept += 1
+        elif tr is not None:
+            repo.set_translation_notes(
+                conn, segment_id=s.id, notes=without_translator_note(tr.notes)
+            )
+    assert kept == 4
+    # Re-translate: scene 1 hits translation_cache (0 LLM calls) and gets only 1 remaining note.
+    provider = MockProvider(responder=_noting)
+    _translate(db, vol, provider)
+    assert provider.calls == []
+    kept_notes = [n for n in _notes_by_ordinal(conn, ch1.id).values() if n]
+    assert len(kept_notes) == prompt.TRANSLATOR_NOTES_PER_CHAPTER
+
+
+def test_bilingual_export_keeps_translator_notes_on_vietnamese_only(
+    svc: tuple[Settings, int], tmp_path: Path
+) -> None:
+    from yomiflow.epub.bilingual import SRC_CLASS
+
+    settings, vid = svc
+    seg = _segs(settings, vid)[1]
+    services.set_translator_notes(settings, vid, True, revision=None)
+    services.set_translator_note(settings, seg.id, "Chú thích thử.")
+    with open_db(settings.db_path) as conn:
+        report = export_volume(conn, vid, tmp_path / "bi.epub", run_epubcheck=False, bilingual=True)
+    assert report.translator_notes == 1 and report.bilingual_pairs >= 1
+    assert not report.validation_warnings
+    root = _doc(EpubBook.open(tmp_path / "bi.epub"), "c1.xhtml")
+    for src in root.iter():
+        if isinstance(src.tag, str) and SRC_CLASS in (src.get("class") or "").split():
+            assert "yf-noteref" not in etree.tostring(src, encoding="unicode")
+    refs = [a for a in root.iter(f"{XHTML}a") if "yf-noteref" in (a.get("class") or "").split()]
+    assert len(refs) == 1
+    # Translator's note aside itself stays Vietnamese-only (not doubled by bilingual export).
+    asides = [el for el in root.iter(f"{XHTML}aside") if "yf-tn" in (el.get("class") or "").split()]
+    assert len(asides) == 1 and len(asides[0].findall(f"{XHTML}p")) == 1

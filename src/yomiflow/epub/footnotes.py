@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from lxml import etree
 
 from yomiflow.epub.book import NS, XHTML, EpubBook
+from yomiflow.segment.placeholder import XML_BAD
 
 EPUB_TYPE = "{" + NS["epub"] + "}type"
 CSS_NAME = "yomiflow-notes.css"
@@ -80,7 +81,8 @@ class FootnoteWriter:
         """Mark ``block`` (already translated) with a note; False when the document has no
         ``<body>`` to put the note list in, so no dangling link is written either."""
         doc = self._doc(doc_path)
-        if doc is None or not text.strip():
+        safe = XML_BAD.sub("", text).strip()
+        if doc is None or not safe:
             return False
         n = self._free_number(doc)
         sup = self._el(block, "sup", class_="yf-noteref-sup")
@@ -104,7 +106,7 @@ class FootnoteWriter:
         p = self._el(aside, "p")
         back = self._el(p, "a", href=f"#yf-tnref-{n}", class_="yf-tn-back")
         back.text = str(n)
-        back.tail = ". " + text.strip()
+        back.tail = ". " + safe
         doc.asides.append(aside)
         self.count += 1
         return True
@@ -132,7 +134,7 @@ class FootnoteWriter:
             n += 1
             stem = f"yomiflow-notes-{n}.css"
             path = posixpath.join(base, stem) if base else stem
-        self.book.add_item("yf-tn-css", path, "text/css", CSS.encode("utf-8"))
+        self.book.add_item(path, "text/css", CSS.encode("utf-8"), item_id="yf-tn-css")
         return path
 
     def _link(self, doc_path: str, css_path: str) -> None:

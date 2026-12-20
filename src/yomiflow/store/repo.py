@@ -258,6 +258,11 @@ def duplicate_series(conn: sqlite3.Connection) -> list[list[SeriesRow]]:
     return [g for g in groups.values() if len(g) > 1]
 
 
+def get_series(conn: sqlite3.Connection, series_id: int) -> SeriesRow:
+    row = conn.execute("SELECT id, name FROM series WHERE id = ?", (series_id,)).fetchone()
+    return SeriesRow(**dict(_one(row, f"bộ truyện {series_id}")))
+
+
 def list_series(conn: sqlite3.Connection) -> list[SeriesRow]:
     rows = conn.execute("SELECT id, name FROM series ORDER BY name").fetchall()
     return [SeriesRow(**dict(r)) for r in rows]
@@ -708,6 +713,60 @@ def write_machine_translation(
     return True
 
 
+class HandEditRow(_Row):
+    segment_id: int
+    volume_id: int
+    source_hash: str
+    plain_text: str
+    text: str  # the reader's text
+    machine_text: str | None  # the model's text they replaced (None = never translated by one)
+
+
+class MachineLineRow(_Row):
+    segment_id: int
+    plain_text: str
+    text: str
+
+
+# The machine text a hand edit replaced is the newest valid machine attempt of the line (a hand
+# edit clears ``raw_text``, and the attempt log is append-only). A line a reimport carried over
+# has no attempt of its own: fall back to the newest attempt for the same source in the series.
+# The literals mirror MACHINE_ORIGINS; the dry-run echo is the English source, never a baseline.
+_HAND_EDITS = (
+    "SELECT s.id AS segment_id, s.volume_id, s.source_hash, s.plain_text, t.text, COALESCE("
+    "(SELECT a.text FROM translation_attempt a WHERE a.segment_id = s.id AND a.valid = 1 "
+    " AND a.origin IN ('llm', 'fallback', 'cache') AND COALESCE(a.model, '') <> :echo "
+    " ORDER BY a.id DESC LIMIT 1), "
+    "(SELECT a.text FROM translation_attempt a JOIN segment s2 ON s2.id = a.segment_id "
+    " JOIN volume v2 ON v2.id = s2.volume_id "
+    " WHERE s2.source_hash = s.source_hash AND v2.series_id = v.series_id AND a.valid = 1 "
+    " AND a.origin IN ('llm', 'fallback', 'cache') AND COALESCE(a.model, '') <> :echo "
+    " ORDER BY a.id DESC LIMIT 1)) AS machine_text "
+    "FROM translation t JOIN segment s ON s.id = t.segment_id JOIN volume v ON v.id = s.volume_id "
+    "WHERE v.series_id = :series AND v.archived_at IS NULL AND t.origin IN ('human', 'override') "
+    "ORDER BY v.ordinal, s.chapter_id, s.ordinal"
+)
+
+
+def hand_edits(conn: sqlite3.Connection, series_id: int) -> list[HandEditRow]:
+    """Hand-edited lines of a series' active volumes with the machine text each replaced."""
+    rows = conn.execute(_HAND_EDITS, {"series": series_id, "echo": DRY_RUN_MODEL}).fetchall()
+    return [HandEditRow(**dict(r)) for r in rows]
+
+
+def machine_lines(conn: sqlite3.Connection, series_id: int) -> list[MachineLineRow]:
+    """Unlocked machine text of a series' active volumes: what a new replacement rule rewrites."""
+    rows = conn.execute(
+        "SELECT s.id AS segment_id, s.plain_text, t.text FROM translation t "
+        "JOIN segment s ON s.id = t.segment_id JOIN volume v ON v.id = s.volume_id "
+        "WHERE v.series_id = ? AND v.archived_at IS NULL AND t.human_locked = 0 "
+        "AND t.origin IN ('llm', 'fallback', 'cache') AND COALESCE(t.model, '') <> ? "
+        "ORDER BY v.ordinal, s.chapter_id, s.ordinal",
+        (series_id, DRY_RUN_MODEL),
+    ).fetchall()
+    return [MachineLineRow(**dict(r)) for r in rows]
+
+
 def flag_stale(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> None:
     """Mark machine text that a re-translation failed to replace (kept, but out of date)."""
     conn.execute(
@@ -1093,11 +1152,13 @@ def cost_by_purpose(conn: sqlite3.Connection, volume_id: int) -> dict[str, float
 
 def add_event(
     conn: sqlite3.Connection, *, volume_id: int | None, kind: str, payload: dict[str, Any]
-) -> None:
-    conn.execute(
+) -> int:
+    """Append an event; returns its id (a later event can point back to it)."""
+    cur = conn.execute(
         "INSERT INTO event (volume_id, kind, payload) VALUES (?, ?, ?)",
         (volume_id, kind, json.dumps(payload, ensure_ascii=False)),
     )
+    return int(cur.lastrowid or 0)
 
 
 def latest_event(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> dict[str, Any] | None:
@@ -1134,6 +1195,84 @@ def events_after(conn: sqlite3.Connection, *, after_id: int, kind: str) -> list[
     return [EventRow(**{**dict(r), "payload": json.loads(r["payload"])}) for r in rows]
 
 
+_EVENT_SELECT = "SELECT e.id, e.volume_id, e.kind, e.payload, e.created_at FROM event e "
+
+
+def _event_row(row: sqlite3.Row) -> EventRow:
+    return EventRow(**{**dict(row), "payload": json.loads(row["payload"])})
+
+
+def get_event(conn: sqlite3.Connection, event_id: int, *, kind: str) -> EventRow:
+    """One event of ``kind`` by id; NotFoundError for another kind (ids come from a page)."""
+    row = conn.execute(_EVENT_SELECT + "WHERE e.id = ? AND e.kind = ?", (event_id, kind))
+    return _event_row(_one(row.fetchone(), f"sự kiện {event_id}"))
+
+
+def latest_event_row(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> EventRow | None:
+    """The newest event of ``kind`` for a volume, with its id and time."""
+    row = conn.execute(
+        _EVENT_SELECT + "WHERE e.volume_id = ? AND e.kind = ? ORDER BY e.id DESC LIMIT 1",
+        (volume_id, kind),
+    ).fetchone()
+    return None if row is None else _event_row(row)
+
+
+def latest_series_event(conn: sqlite3.Connection, *, series_id: int, kind: str) -> EventRow | None:
+    """The newest event of ``kind`` on any volume of a series (archived ones included)."""
+    row = conn.execute(
+        _EVENT_SELECT + "JOIN volume v ON v.id = e.volume_id "
+        "WHERE v.series_id = ? AND e.kind = ? ORDER BY e.id DESC LIMIT 1",
+        (series_id, kind),
+    ).fetchone()
+    return None if row is None else _event_row(row)
+
+
+def event_answering(conn: sqlite3.Connection, *, kind: str, event_id: int) -> EventRow | None:
+    """The first event of ``kind`` whose payload names ``event_id`` as its ``ref``."""
+    row = conn.execute(
+        _EVENT_SELECT + "WHERE e.kind = ? AND json_extract(e.payload, '$.ref') = ? "
+        "ORDER BY e.id LIMIT 1",
+        (kind, event_id),
+    ).fetchone()
+    return None if row is None else _event_row(row)
+
+
+# A scratch copy of the database is named so; :func:`reset_chapter_in_copy` refuses any other.
+SCRATCH_SUFFIX = ".scratch.db"
+
+
+def reset_chapter_in_copy(conn: sqlite3.Connection, chapter_id: int) -> None:
+    """Make a chapter untranslated again, hand edits included, in a scratch COPY of the
+    database (a model comparison translates it there from nothing).
+
+    This is the one place that drops ``human_locked`` text, so it checks which file it is
+    writing: the real database is refused before anything is touched.
+    """
+    files = [str(r["file"]) for r in conn.execute("PRAGMA database_list") if r["name"] == "main"]
+    if not files or not files[0].endswith(SCRATCH_SUFFIX):
+        raise StoreError("chỉ được xoá bản dịch trong bản sao tạm của cơ sở dữ liệu")
+    with transaction(conn):
+        # Unlock first: the triggers refuse to delete a locked row (they guard the real DB).
+        conn.execute(
+            "UPDATE translation SET human_locked = 0 "
+            "WHERE segment_id IN (SELECT id FROM segment WHERE chapter_id = ?)",
+            (chapter_id,),
+        )
+        conn.execute(
+            "DELETE FROM translation "
+            "WHERE segment_id IN (SELECT id FROM segment WHERE chapter_id = ?)",
+            (chapter_id,),
+        )
+        conn.execute(
+            "DELETE FROM scene_turn WHERE scene_id IN (SELECT id FROM scene WHERE chapter_id = ?)",
+            (chapter_id,),
+        )
+        # cache_key omits the provider name: clear cached rows in the scratch copy so comparing
+        # two providers with the same model id (or a model already used on this volume) translates
+        # fresh instead of serving the other side's output at $0.
+        conn.execute("DELETE FROM translation_cache")
+
+
 def list_events(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> list[dict[str, Any]]:
     """Payloads of every event of ``kind`` for a volume, oldest first."""
     rows = conn.execute(
@@ -1141,6 +1280,36 @@ def list_events(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> list[
         (volume_id, kind),
     ).fetchall()
     return [json.loads(r["payload"]) for r in rows]
+
+
+# A dismissed rule suggestion is a series-wide choice kept in the event log, not a table of its
+# own: it is append-only like the log, and needs no migration.
+SUGGESTION_DISMISSED = "rule_suggestion_dismissed"
+
+
+def dismiss_suggestion(
+    conn: sqlite3.Connection, *, volume_id: int, series_id: int, old: str, new: str
+) -> None:
+    key = (nfc(old), nfc(new))
+    with transaction(conn):
+        if key in dismissed_suggestions(conn, series_id):
+            return
+        add_event(
+            conn,
+            volume_id=volume_id,
+            kind=SUGGESTION_DISMISSED,
+            payload={"series_id": series_id, "old": key[0], "new": key[1]},
+        )
+
+
+def dismissed_suggestions(conn: sqlite3.Connection, series_id: int) -> set[tuple[str, str]]:
+    """(old, new) corrections the reader asked not to be suggested again for this series."""
+    rows = conn.execute(
+        "SELECT json_extract(payload, '$.old') AS old, json_extract(payload, '$.new') AS new "
+        "FROM event WHERE kind = ? AND json_extract(payload, '$.series_id') = ?",
+        (SUGGESTION_DISMISSED, series_id),
+    ).fetchall()
+    return {(str(r["old"]), str(r["new"])) for r in rows}
 
 
 # ------------------------------------------------------------------ bible JSON + snapshots
@@ -1489,6 +1658,11 @@ def update_job(
 def get_job(conn: sqlite3.Connection, job_id: int) -> JobRow:
     row = conn.execute(_JOB_SELECT + "WHERE id = ?", (job_id,)).fetchone()
     return _job(_one(row, f"việc {job_id}"))
+
+
+def move_job(conn: sqlite3.Connection, job_id: int, volume_id: int) -> None:
+    """Point a series job at the volume it works on now (ADR-0021)."""
+    conn.execute("UPDATE job SET volume_id = ? WHERE id = ?", (volume_id, job_id))
 
 
 def list_jobs(conn: sqlite3.Connection, *, volume_id: int, limit: int = 20) -> list[JobRow]:

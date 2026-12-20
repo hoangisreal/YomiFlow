@@ -27,7 +27,8 @@ const LEGACY_STOPPED = 'dừng sau bước dịch'
 /** The run stopped so the user can check the characters or flagged address pairs. */
 export function needsReview(job: JobOutcome): boolean {
   if (!job.outcome) return job.message.startsWith(LEGACY_REVIEW)
-  return job.outcome === 'pipeline_review' || job.outcome === 'pipeline_review_pairs'
+  // queue_review: the whole-series queue stopped at a notebook (ADR-0021).
+  return job.outcome === 'pipeline_review' || job.outcome === 'pipeline_review_pairs' || job.outcome === 'queue_review'
 }
 
 /** The run stopped after translating because some segments failed. */

@@ -116,7 +116,7 @@ function canList(conn: Conn | undefined): boolean {
   return Boolean(conn.base_url) && (conn.kind === 'api_key' || conn.kind === 'local')
 }
 
-function ModelPicker({
+export function ModelPicker({
   label,
   name,
   value,

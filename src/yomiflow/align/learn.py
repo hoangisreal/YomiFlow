@@ -401,11 +401,17 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
             report.added += 1
         elif (current.self_term, current.other_term) == (self_term, other_term):
             current.evidence = list(dict.fromkeys(current.evidence + evidence))[:6]
+            changed_call = False
             if current.status == "proposed" and current.terms_from != "user":
                 # Seen in the translation: a Phase 1 rerun must not change these words now.
                 current.terms_from = REFERENCE
-                current.call_name = current.call_name or call
-            report.confirmed += 1
+                if not current.call_name and call:
+                    current.call_name = call
+                    changed_call = True
+            if changed_call:
+                report.updated += 1
+            else:
+                report.confirmed += 1
         elif current.status != "proposed" or current.terms_from == "user":
             if not any(
                 (p.src, p.dst, p.self_term, p.other_term) == (src.id, dst_id, self_term, other_term)
@@ -455,13 +461,16 @@ def ask_batches(
     replies: dict[int, LearnReply] = {}
     failed: list[LLMError] = []
     lock = threading.Lock()
+    stop = threading.Event()
     done = 0
 
     def one(k: int) -> None:
         nonlocal done
-        if cancel.is_set():
+        if cancel.is_set() or stop.is_set():
             return
         before_call(model)
+        if cancel.is_set() or stop.is_set():
+            return
         try:
             reply = ask_json(
                 runner,
@@ -473,6 +482,7 @@ def ask_batches(
                 max_output_tokens=MAX_OUTPUT_TOKENS,
             )
         except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
+            stop.set()
             raise  # every other batch would fail the same way
         except LLMError as exc:
             logger.warning("học từ bản dịch: lô %d lỗi: %s", k + 1, exc)

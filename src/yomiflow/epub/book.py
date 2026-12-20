@@ -18,7 +18,7 @@ import zipfile
 import zlib
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 from lxml import etree
 
@@ -585,6 +585,36 @@ class EpubBook:
         self._docs.pop(path, None)
         self._entries[path].data = data
         self._replaced.add(path)
+
+    def add_item(self, path: str, media_type: str, data: bytes, *, item_id: str) -> ManifestItem:
+        """Add a new file to the zip and the manifest (e.g. a stylesheet added on export).
+
+        ``item_id`` gets a numeric suffix if the manifest already uses it; ``path`` must be new.
+        """
+        if path in self._entries:
+            raise EpubError(f"mục {path!r} đã có trong sách")
+        metadata_dir = posixpath.dirname(self.opf_path)
+        href = quote(posixpath.relpath(path, metadata_dir or "."))
+        unique, n = item_id, 1
+        while unique in self.manifest:
+            n += 1
+            unique = f"{item_id}-{n}"
+        manifest = self.opf.find(".//opf:manifest", NS)
+        if manifest is None:
+            raise EpubError("tệp OPF không có <manifest>")
+        etree.SubElement(
+            manifest,
+            f"{{{NS['opf']}}}item",
+            {"id": unique, "href": href, "media-type": media_type},
+        )
+        item = ManifestItem(id=unique, href=href, media_type=media_type, path=path)
+        self.manifest[unique] = item
+        # ZipInfo's fixed 1980 date: re-exporting the same book does not change this entry.
+        self._entries[path] = _Entry(zipfile.ZipInfo(path), data)
+        self._order.append(path)
+        self._replaced.add(path)
+        self._opf_dirty = True
+        return item
 
     def remove_item(self, item_id: str) -> None:
         """Drop a manifest item and its zip entry (used for fonts we strip)."""

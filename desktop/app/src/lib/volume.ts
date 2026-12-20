@@ -7,6 +7,8 @@ import { useConfirm } from './confirm'
 import { usd } from './format'
 
 export type JobKind = Schemas['JobBody']['kind']
+/** Every kind a job row can carry: the volume kinds plus the series queue (lib/seriesQueue). */
+export type JobRowKind = JobKind | 'series-queue'
 
 // Kinds that call an AI model: always confirmed first ("say what it costs", ADR-0013).
 const PAID = new Set<JobKind>(['prescan', 'translate', 'refine', 'pronoun-fix', 'scene', 'bible-retranslate', 'segments', 'pipeline', 'sample', 'reference-learn'])
@@ -66,6 +68,13 @@ export function usePlan(vid: number) {
 }
 
 type StepPrices = { step_usd?: Record<string, number | null> } | undefined
+
+/** Name of a browser download of the export (the desktop shell saves the sidecar's own file
+ * name). A bilingual book is marked like the sidecar marks it, so both copies can sit side by
+ * side in Downloads. */
+export function exportFilename(title: string, bilingual: boolean): string {
+  return `${title}${bilingual ? ' (song ngữ)' : ''}.epub`
+}
 
 /** "≈ 0,12 US$" for a paid step's button, or null when there is nothing to quote (no known
  * price: a subscription, an unpriced model; or a free step such as a dry run). */

@@ -481,6 +481,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/segments/{sid}/note": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Segment Note Put
+         * @description Write or change a line's translator's note by hand (the line is not locked); an
+         *     empty text removes it. 422 for a line not translated yet or a note too long.
+         */
+        put: operations["segment_note_put_api_v1_segments__sid__note_put"];
+        post?: never;
+        /** Segment Note Delete */
+        delete: operations["segment_note_delete_api_v1_segments__sid__note_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/segments/{sid}/unlock": {
         parameters: {
             query?: never;
@@ -492,6 +514,48 @@ export interface paths {
         put?: never;
         /** Segment Unlock */
         post: operations["segment_unlock_api_v1_segments__sid__unlock_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/series/{series_id}/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Series Queue
+         * @description Translate the series volume by volume (job kind ``series-queue``), stopping at the
+         *     first notebook not yet approved. 409 when a volume of the series runs a job or a model
+         *     is not connected; while it runs, volume jobs of the series get 409 too.
+         */
+        post: operations["series_queue_api_v1_series__series_id__queue_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/series/{series_id}/queue/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Series Queue Plan
+         * @description What "translate whole series" has left: volumes, cost range, readiness.
+         */
+        get: operations["series_queue_plan_api_v1_series__series_id__queue_plan_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -511,6 +575,32 @@ export interface paths {
         put: operations["budget_put_api_v1_settings_budget_put"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/sharing/opds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sharing Get
+         * @description Whether exported books are shared over OPDS on the home network (ADR-0016).
+         */
+        get: operations["sharing_get_api_v1_sharing_opds_get"];
+        put?: never;
+        /**
+         * Sharing Start
+         * @description Start sharing ``out/`` read-only on the LAN with a fresh PIN; a running share is
+         *     returned unchanged. 409 ``opds_port_busy`` when the port is taken.
+         */
+        post: operations["sharing_start_api_v1_sharing_opds_post"];
+        /** Sharing Stop */
+        delete: operations["sharing_stop_api_v1_sharing_opds_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -764,6 +854,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/bible/translator-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Translator Notes Put
+         * @description Turn translator's notes (EPUB footnotes) on or off for the series; lines translated
+         *     from now on change, earlier ones keep theirs. 409 if the bible changed since
+         *     ``revision``.
+         */
+        put: operations["translator_notes_put_api_v1_volumes__vid__bible_translator_notes_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/bible/usage": {
         parameters: {
             query?: never;
@@ -796,6 +908,75 @@ export interface paths {
          * @description The lines mentioning one entry (``key`` = character id or glossary source).
          */
         get: operations["bible_usage_lines_api_v1_volumes__vid__bible_usage_lines_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Get
+         * @description The latest comparison, sides labelled A/B only until a pick; plus the series' last
+         *     verdict (which model the reader preferred).
+         */
+        get: operations["compare_get_api_v1_volumes__vid__compare_get"];
+        put?: never;
+        /**
+         * Compare Start
+         * @description Start a ``compare`` job: the sample chapter by both models, stored apart from the
+         *     volume's translations. 422 for a bad/free/identical pair, 409 when a model is not
+         *     connected or the volume is archived.
+         */
+        post: operations["compare_start_api_v1_volumes__vid__compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/compare/pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Pick
+         * @description Record the pick (an event), then reveal each side's model and cost. The first pick
+         *     of a run stands; 404 for a run of another volume.
+         */
+        post: operations["compare_pick_api_v1_volumes__vid__compare_pick_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/compare/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Plan
+         * @description What comparing two models on the sample chapter costs (ADR-0020); 422 for a bad,
+         *     free or repeated model.
+         */
+        get: operations["compare_plan_api_v1_volumes__vid__compare_plan_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1204,6 +1385,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/rule-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rule Suggestions
+         * @description Changes the reader made by hand in at least ``min_count`` lines of the series, most
+         *     frequent first: each can become a rule or (with ``source_term``) a notebook entry.
+         *     Offline and free.
+         */
+        get: operations["rule_suggestions_api_v1_volumes__vid__rule_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/rule-suggestions/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rule Suggestion Dismiss
+         * @description Never suggest this change again for the series.
+         */
+        post: operations["rule_suggestion_dismiss_api_v1_volumes__vid__rule_suggestions_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/rule-suggestions/glossary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rule Suggestion Glossary
+         * @description Add the suggestion to the series notebook as ``source_term`` → ``new``; 422
+         *     ``suggestion_no_term`` when no English term clearly maps to it.
+         */
+        post: operations["rule_suggestion_glossary_api_v1_volumes__vid__rule_suggestions_glossary_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/rule-suggestions/rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rule Suggestion Rule
+         * @description Add the suggestion as a series rule (machine text only; preview with ``rules/apply``).
+         *     422 ``suggestion_gone`` when it is no longer suggested.
+         */
+        post: operations["rule_suggestion_rule_api_v1_volumes__vid__rule_suggestions_rule_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/rules": {
         parameters: {
             query?: never;
@@ -1470,6 +1735,11 @@ export interface components {
              * @default
              */
             style_notes: string;
+            /**
+             * Translator Notes
+             * @default false
+             */
+            translator_notes: boolean;
         };
         /** BibleBody */
         BibleBody: {
@@ -1644,6 +1914,120 @@ export interface components {
              * @default
              */
             url: string;
+        };
+        /** CompareBody */
+        CompareBody: {
+            /** Budget Usd */
+            budget_usd?: number | null;
+            /** Route A */
+            route_a: string;
+            /** Route B */
+            route_b: string;
+        };
+        /** CompareLine */
+        CompareLine: {
+            /** A */
+            a: string | null;
+            /** B */
+            b: string | null;
+            /** Segment Id */
+            segment_id: number;
+            /** Source */
+            source: string;
+        };
+        /**
+         * ComparePlan
+         * @description The cost question of a two-model comparison (ADR-0020): reading ahead when the notebook
+         *     is new, then the sample chapter once per model, about twice one trial chapter.
+         */
+        ComparePlan: {
+            /** Cap Usd */
+            cap_usd: number | null;
+            /** Chapter */
+            chapter: string;
+            /** High Usd */
+            high_usd: number | null;
+            /** Local */
+            local: boolean;
+            /** Low Usd */
+            low_usd: number | null;
+            /** Needs Prescan */
+            needs_prescan: boolean;
+            /** Not Ready */
+            not_ready: components["schemas"]["StageReadiness"][];
+            /** Ready */
+            ready: boolean;
+            /** Sample High Usd */
+            sample_high_usd: number | null;
+            /** Sample Low Usd */
+            sample_low_usd: number | null;
+            /** Spent Usd */
+            spent_usd: number;
+            /** Unpriced */
+            unpriced: string[];
+            /** Volume Id */
+            volume_id: number;
+        };
+        /**
+         * CompareRun
+         * @description One finished comparison. Until ``verdict`` is set nothing here says which model is A:
+         *     ``models`` is sorted by name and the per-side cost (a hint at the model) is held back.
+         */
+        CompareRun: {
+            /** Chapter */
+            chapter: string;
+            /** Chapter Id */
+            chapter_id: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Created At */
+            created_at: string;
+            /** Lines */
+            lines: components["schemas"]["CompareLine"][];
+            /** Models */
+            models: string[];
+            /** Run Id */
+            run_id: number;
+            verdict: components["schemas"]["CompareVerdict"] | null;
+            /** Volume Id */
+            volume_id: number;
+        };
+        /** CompareSide */
+        CompareSide: {
+            /** Cost Usd */
+            cost_usd: number;
+            /** Failed */
+            failed: number;
+            /** Model */
+            model: string;
+        };
+        /** CompareState */
+        CompareState: {
+            run: components["schemas"]["CompareRun"] | null;
+            series_last: components["schemas"]["CompareVerdict"] | null;
+        };
+        /**
+         * CompareVerdict
+         * @description The reader's pick and, now that it is made, which model wrote each side.
+         */
+        CompareVerdict: {
+            A: components["schemas"]["CompareSide"];
+            B: components["schemas"]["CompareSide"];
+            /** Chapter */
+            chapter: string;
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "A" | "B" | "same";
+            /** Picked At */
+            picked_at: string;
+            /** Run Id */
+            run_id: number;
+            /** Volume Id */
+            volume_id: number;
+            /** Winner */
+            winner: string | null;
         };
         /** ConnectionView */
         ConnectionView: {
@@ -1848,6 +2232,11 @@ export interface components {
              * @default false
              */
             allow_stale: boolean;
+            /**
+             * Bilingual
+             * @default false
+             */
+            bilingual: boolean;
             /** Title */
             title?: string | null;
         };
@@ -1858,6 +2247,16 @@ export interface components {
              * @default 0
              */
             applied: number;
+            /**
+             * Bilingual
+             * @default false
+             */
+            bilingual: boolean;
+            /**
+             * Bilingual Pairs
+             * @default 0
+             */
+            bilingual_pairs: number;
             /**
              * Dry Run
              * @default 0
@@ -1898,6 +2297,11 @@ export interface components {
              * @default 0
              */
             stale: number;
+            /**
+             * Translator Notes
+             * @default 0
+             */
+            translator_notes: number;
             /**
              * Untranslated
              * @default 0
@@ -2012,7 +2416,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "segments" | "pipeline" | "sample" | "reference-learn";
+            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "segments" | "pipeline" | "sample" | "reference-learn" | "compare";
             /**
              * Note
              * @default
@@ -2098,6 +2502,11 @@ export interface components {
             /** Outer Entry */
             outer_entry: string;
         };
+        /** NoteBody */
+        NoteBody: {
+            /** Text */
+            text: string;
+        };
         /**
          * NotebookUsage
          * @description Per-entry line counts for one volume, plus names nested inside other entries' names.
@@ -2112,6 +2521,16 @@ export interface components {
         PasswordBody: {
             /** Password */
             password: string;
+        };
+        /** PickBody */
+        PickBody: {
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "A" | "B" | "same";
+            /** Run Id */
+            run_id: number;
         };
         /**
          * PipelinePlan
@@ -2200,6 +2619,20 @@ export interface components {
             text: string;
         };
         /**
+         * ProposedRule
+         * @description The replacement rule a suggestion becomes (fields of ``services.RuleInput``).
+         */
+        ProposedRule: {
+            /** Case Sensitive */
+            case_sensitive: boolean;
+            /** Is Regex */
+            is_regex: boolean;
+            /** Pattern */
+            pattern: string;
+            /** Replacement */
+            replacement: string;
+        };
+        /**
          * ProviderBody
          * @description A custom OpenAI-compatible provider as the Settings page sends it; the name is the path.
          */
@@ -2246,6 +2679,45 @@ export interface components {
         QaRuleBody: {
             /** On */
             on: boolean;
+        };
+        /** QueueBody */
+        QueueBody: {
+            /** Budget Usd */
+            budget_usd?: number | null;
+        };
+        /**
+         * QueuePlan
+         * @description What the shelf asks before "Translate whole series" (reading ahead + translating every
+         *     volume not done yet; the queue does no pronoun fix or refine).
+         */
+        QueuePlan: {
+            /** High Minutes */
+            high_minutes: number;
+            /** High Usd */
+            high_usd: number | null;
+            /**
+             * Local
+             * @default false
+             */
+            local: boolean;
+            /** Low Minutes */
+            low_minutes: number;
+            /** Low Usd */
+            low_usd: number | null;
+            /** Not Ready */
+            not_ready: components["schemas"]["StageReadiness"][];
+            /** Ready */
+            ready: boolean;
+            /** Series Id */
+            series_id: number;
+            /** Series Name */
+            series_name: string;
+            /** Spent Usd */
+            spent_usd: number;
+            /** Unpriced */
+            unpriced: string[];
+            /** Volumes */
+            volumes: number[];
         };
         /** ReferenceRemoved */
         ReferenceRemoved: {
@@ -2590,6 +3062,8 @@ export interface components {
             issues: components["schemas"]["QaIssueRow"][];
             segment: components["schemas"]["SegmentRow"];
             translation: components["schemas"]["TranslationRow"] | null;
+            /** Translator Note */
+            translator_note?: string | null;
         };
         /** SetupBody */
         SetupBody: {
@@ -2597,6 +3071,22 @@ export interface components {
             backend?: ("keyring" | "vault" | "session") | null;
             /** Password */
             password?: string | null;
+        };
+        /**
+         * SharingView
+         * @description What the Settings card shows: where to point the reader app and how to sign in.
+         */
+        SharingView: {
+            /** Pin */
+            pin: string | null;
+            /** Port */
+            port: number;
+            /** Running */
+            running: boolean;
+            /** Urls */
+            urls: string[];
+            /** User */
+            user: string;
         };
         /**
          * StageModels
@@ -2695,6 +3185,55 @@ export interface components {
             /** Revision */
             revision: string;
         };
+        /** Suggestion */
+        Suggestion: {
+            /** Also Changes */
+            also_changes: number;
+            /** Count */
+            count: number;
+            /** Examples */
+            examples: components["schemas"]["SuggestionExample"][];
+            /** New */
+            new: string;
+            /** Old */
+            old: string;
+            rule: components["schemas"]["ProposedRule"];
+            /** Source Term */
+            source_term?: string | null;
+        };
+        /** SuggestionExample */
+        SuggestionExample: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** Segment Id */
+            segment_id: number;
+            /** Volume Id */
+            volume_id: number;
+        };
+        /**
+         * SuggestionKey
+         * @description One suggestion, named by its change; the server finds it again, never trusting a rule
+         *     or term sent by the page.
+         */
+        SuggestionKey: {
+            /** New */
+            new: string;
+            /** Old */
+            old: string;
+        };
+        /** SuggestionsView */
+        SuggestionsView: {
+            /** Edited Lines */
+            edited_lines: number;
+            /** Min Count */
+            min_count: number;
+            /** Series Id */
+            series_id: number;
+            /** Suggestions */
+            suggestions: components["schemas"]["Suggestion"][];
+        };
         /** TermsetImported */
         TermsetImported: {
             /** Added */
@@ -2735,6 +3274,20 @@ export interface components {
             text: string;
             /** Updated At */
             updated_at: string;
+        };
+        /** TranslatorNotesBody */
+        TranslatorNotesBody: {
+            /** Enabled */
+            enabled: boolean;
+            /** Revision */
+            revision: string;
+        };
+        /** TranslatorNotesSaved */
+        TranslatorNotesSaved: {
+            /** Revision */
+            revision: string;
+            /** Translator Notes */
+            translator_notes: boolean;
         };
         /** ValidationError */
         ValidationError: {
@@ -3705,6 +4258,72 @@ export interface operations {
             };
         };
     };
+    segment_note_put_api_v1_segments__sid__note_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NoteBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SegmentView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    segment_note_delete_api_v1_segments__sid__note_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                sid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SegmentView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     segment_unlock_api_v1_segments__sid__unlock_post: {
         parameters: {
             query?: never;
@@ -3723,6 +4342,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SegmentView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    series_queue_api_v1_series__series_id__queue_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    series_queue_plan_api_v1_series__series_id__queue_plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueuePlan"];
                 };
             };
             /** @description Validation Error */
@@ -3785,6 +4470,66 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sharing_get_api_v1_sharing_opds_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingView"];
+                };
+            };
+        };
+    };
+    sharing_start_api_v1_sharing_opds_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingView"];
+                };
+            };
+        };
+    };
+    sharing_stop_api_v1_sharing_opds_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharingView"];
                 };
             };
         };
@@ -4279,6 +5024,41 @@ export interface operations {
             };
         };
     };
+    translator_notes_put_api_v1_volumes__vid__bible_translator_notes_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TranslatorNotesBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TranslatorNotesSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     bible_usage_api_v1_volumes__vid__bible_usage_get: {
         parameters: {
             query?: never;
@@ -4332,6 +5112,141 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EntryLine"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_get_api_v1_volumes__vid__compare_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_start_api_v1_volumes__vid__compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompareBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_pick_api_v1_volumes__vid__compare_pick_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PickBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareVerdict"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_plan_api_v1_volumes__vid__compare_plan_get: {
+        parameters: {
+            query: {
+                route_a: string;
+                route_b: string;
+            };
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComparePlan"];
                 };
             };
             /** @description Validation Error */
@@ -5123,6 +6038,143 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RouteView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rule_suggestions_api_v1_volumes__vid__rule_suggestions_get: {
+        parameters: {
+            query?: {
+                min_count?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionsView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rule_suggestion_dismiss_api_v1_volumes__vid__rule_suggestions_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rule_suggestion_glossary_api_v1_volumes__vid__rule_suggestions_glossary_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlossaryEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rule_suggestion_rule_api_v1_volumes__vid__rule_suggestions_rule_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleRow"];
                 };
             };
             /** @description Validation Error */

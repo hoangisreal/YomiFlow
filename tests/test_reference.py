@@ -585,3 +585,105 @@ def test_a_txt_of_unknown_encoding_asks_for_utf8(tmp_path: Path) -> None:
         read_reference(txt)
     assert code_of(err.value) == ("reference_encoding", {})
     assert "UTF-8" in str(err.value)
+
+
+def test_phase1_rerun_keeps_reference_proposals() -> None:
+    prop = Edge(
+        src="rin",
+        dst="tomo",
+        self_term="tớ",
+        other_term="cậu",
+        source_volume=1,
+        terms_from=REFERENCE,
+    )
+    old = Bible(
+        series="S",
+        characters=[
+            Character(id="rin", code="rn", name="Rin"),
+            Character(id="tomo", code="tm", name="Tomo"),
+        ],
+        edges=[Edge(src="rin", dst="tomo", self_term="tôi", other_term="bạn", status="confirmed")],
+        proposals=[prop],
+    )
+    merged = merge_bibles(old, Bible(series="S"), volume=1, replace=True)
+    assert [(p.self_term, p.other_term) for p in merged.proposals] == [("tớ", "cậu")]
+
+
+def test_call_name_change_on_matching_edge_counts_as_updated() -> None:
+    bible = Bible(
+        series="S",
+        characters=[
+            Character(id="rin", code="rn", name="Rin"),
+            Character(id="tomo", code="tm", name="Tomo"),
+        ],
+        edges=[Edge(src="rin", dst="tomo", self_term="tôi", other_term="cậu", source_volume=1)],
+    )
+    tally = learn.Tally()
+    tally.address[("rin", "tomo")] = Counter({("tôi", "cậu", "Tomo-kun"): 2})
+    report = learn.merge_learned(bible, tally, volume=1)
+    assert report.updated == 1 and report.confirmed == 0
+    assert bible.edges[0].call_name == "Tomo-kun"
+
+
+def test_ask_batches_stops_queued_batches_on_fatal_error() -> None:
+    import threading
+
+    from yomiflow.llm.errors import FatalProviderError
+    from yomiflow.llm.mock import MockProvider
+    from yomiflow.llm.runtime import LLMRunner, RetryPolicy
+
+    seen: list[int] = []
+
+    def boom(_req: object) -> str:
+        seen.append(1)
+        raise FatalProviderError("bad key")
+
+    runner = LLMRunner(MockProvider(responder=boom), retry=RetryPolicy(attempts=1))
+    groups = [[learn.PairText(chapter=1, en="a", vi="b")] for _ in range(6)]
+    with pytest.raises(FatalProviderError):
+        learn.ask_batches(
+            runner,
+            "m",
+            groups,
+            ["Rin"],
+            concurrency=1,
+            progress=lambda _f, _m: None,
+            cancel=threading.Event(),
+            before_call=lambda _m: None,
+        )
+    assert len(seen) == 1
+
+
+def test_reference_upload_rejects_over_256mb_with_413(tmp_path: Path) -> None:
+    from yomiflow.align.reader import MAX_REFERENCE_BYTES
+
+    settings, vid = _volume(tmp_path)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    reply = client.post(
+        f"/api/v1/volumes/{vid}/reference",
+        headers={"content-length": str(MAX_REFERENCE_BYTES + (128 << 10))},
+        content=b"",
+    )
+    assert reply.status_code == 413 and reply.json()["code"] == "reference_too_large"
+
+
+def test_learn_refuses_free_model_and_prompt_versions_stay_distinct(tmp_path: Path) -> None:
+    from yomiflow.llm.errors import ProviderError
+    from yomiflow.translate import prompt
+
+    settings, vid = _volume(tmp_path)
+    settings = settings.model_copy(
+        update={"prescan_map": ModelChoice(provider="openrouter", model="foo/bar:free")}
+    )
+    with pytest.raises(ProviderError) as err:
+        services.learn_from_reference(settings, vid)
+    found = code_of(err.value)
+    assert found is not None and found[0] == "free_model_refused"
+
+    plain = Bible(series="S")
+    notes_only = Bible(series="S", translator_notes=True)
+    ex = StyleExample(source="Hi.", target="Chào.", chapter=1)
+    ex_only = Bible(series="S", style_examples=[ex])
+    both = Bible(series="S", translator_notes=True, style_examples=[ex])
+    versions = {prompt.prompt_version(b) for b in (plain, notes_only, ex_only, both)}
+    assert len(versions) == 4 and prompt.prompt_version(plain) == "p2-v5"

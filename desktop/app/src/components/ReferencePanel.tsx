@@ -7,7 +7,15 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, upload, type Schemas } from '../api/client'
 import { useConfirm } from '../lib/confirm'
-import { alignedPercent, chosenIds, learnPrice, MAX_EXAMPLES, REFERENCE_ACCEPT, togglePick } from '../lib/reference'
+import {
+  alignedPercent,
+  chosenIds,
+  learnPrice,
+  MAX_EXAMPLES,
+  otherChosenCount,
+  REFERENCE_ACCEPT,
+  togglePick,
+} from '../lib/reference'
 import { useStartJob } from '../lib/volume'
 import { Button, ErrorBox, Loading, Panel, StatusChip } from './ui'
 
@@ -40,15 +48,18 @@ export function ReferencePanel({ vid }: { vid: number }) {
 
   const view = ref.data
   const price = view ? learnPrice(view, i18n.language) : null
-  const learn = () =>
-    view &&
-    start.mutate({
-      kind: 'reference-learn',
-      ask: t('reference.learnAsk', {
-        calls: view.learn_calls,
-        cost: price ?? t('volume.estimate.unknown'),
-      }),
+  const learn = () => {
+    if (!view) return
+    const first = t('reference.learnAsk', {
+      calls: view.learn_calls,
+      cost: price ?? t('volume.estimate.unknown'),
     })
+    const ask =
+      view.learn_usd == null
+        ? [first, t('flow.askUnpricedAgain', { models: t('volume.estimate.unknown') })]
+        : first
+    start.mutate({ kind: 'reference-learn', ask })
+  }
 
   return (
     <Panel title={t('reference.title')}>
@@ -142,6 +153,7 @@ function StyleExamples({ vid }: { vid: number }) {
   if (examples.isPending) return <Loading />
   if (examples.isError) return <ErrorBox error={examples.error} onRetry={() => void examples.refetch()} />
   const data = examples.data
+  const otherChosen = otherChosenCount(data)
   const ticked = pick ?? chosenIds(data)
   const busy = save.isPending || examples.isFetching
   return (
@@ -150,6 +162,9 @@ function StyleExamples({ vid }: { vid: number }) {
       <p className="text-xs text-ink-muted">
         {t('reference.examplesHint', { count: data.chosen.length, max: MAX_EXAMPLES })}
       </p>
+      {otherChosen > 0 && (
+        <p className="text-xs text-amber">{t('reference.examplesOtherVolume', { count: otherChosen })}</p>
+      )}
       <div className="flex flex-wrap gap-2">
         <Button variant="ghost" size="sm" disabled={busy || data.candidates.length === 0} onClick={() => save.mutate(null)}>
           {t('reference.examplesAuto')}
@@ -157,7 +172,7 @@ function StyleExamples({ vid }: { vid: number }) {
         <Button variant="ghost" size="sm" disabled={busy || data.chosen.length === 0} onClick={() => save.mutate([])}>
           {t('reference.examplesClear')}
         </Button>
-        {pick !== null && (
+        {pick !== null && otherChosen === 0 && (
           <Button size="sm" disabled={busy} onClick={() => save.mutate(pick)}>
             {t('reference.examplesSave', { count: pick.length })}
           </Button>
@@ -179,7 +194,7 @@ function StyleExamples({ vid }: { vid: number }) {
                     <input
                       type="checkbox"
                       checked={on}
-                      disabled={busy || (!on && ticked.length >= MAX_EXAMPLES)}
+                      disabled={busy || otherChosen > 0 || (!on && ticked.length >= MAX_EXAMPLES)}
                       onChange={() => setPick(togglePick(ticked, c.id))}
                       className="mt-1"
                     />

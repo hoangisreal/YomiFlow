@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -131,9 +132,15 @@ def build_alignment(
 def save_alignment(data_dir: Path, alignment: ReferenceAlignment) -> Path:
     path = reference_path(data_dir, alignment.volume_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(alignment.model_dump_json(), encoding="utf-8")
-    os.replace(tmp, path)  # a crash mid-write keeps the previous file whole
+    fd, name = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    tmp = Path(name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(alignment.model_dump_json())
+        os.replace(tmp, path)  # a crash mid-write keeps the previous file whole
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
     return path
 
 

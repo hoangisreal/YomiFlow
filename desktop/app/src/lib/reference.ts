@@ -28,6 +28,12 @@ export function chosenIds(view: Examples): string[] {
   return view.candidates.filter((c) => used.has(`${c.source}\u0000${c.target}`)).map((c) => c.id)
 }
 
+/** Chosen passages that came from another volume (not present in this volume's candidates). */
+export function otherChosenCount(view: Examples): number {
+  const here = new Set(view.candidates.map((c) => `${c.source}\u0000${c.target}`))
+  return view.chosen.filter((x) => !here.has(`${x.source}\u0000${x.target}`)).length
+}
+
 /** Tick or untick one candidate; a sixth tick is refused (returns the pick unchanged). */
 export function togglePick(ids: string[], id: string): string[] {
   if (ids.includes(id)) return ids.filter((x) => x !== id)

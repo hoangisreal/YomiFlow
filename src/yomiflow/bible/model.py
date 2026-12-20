@@ -135,6 +135,9 @@ class Bible(_Model):
     style_notes: str = ""
     # Address-term convention; left out of the JSON while "modern" so old digests hold.
     address_style: AddressStyle = Field(default="modern", exclude_if=lambda v: v == "modern")
+    # Translator's notes (ADR-0019): off by default and left out of the JSON while off, so the
+    # digest, the system prompt and every cache key stay what they were before the option.
+    translator_notes: bool = Field(default=False, exclude_if=lambda v: not v)
     characters: list[Character] = Field(default_factory=list)
     edges: list[Edge] = Field(default_factory=list)
     glossary: list[GlossaryEntry] = Field(default_factory=list)
@@ -378,7 +381,11 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
                 e.source_volume == volume and e.status == "proposed" and e.terms_from != REFERENCE
             )
         ]
-        merged.proposals = [p for p in merged.proposals if p.source_volume != volume]
+        merged.proposals = [
+            p
+            for p in merged.proposals
+            if not (p.source_volume == volume and p.terms_from != REFERENCE)
+        ]
     id_map: dict[str, str] = {}
     for nc in new.characters:
         existing = _same_person(merged, nc)

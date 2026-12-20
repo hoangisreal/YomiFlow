@@ -18,10 +18,12 @@ writes the library. Opening anything to the LAN is therefore a security decision
 - **Only `out/`.** The catalog lists the `.epub` files under the library's export folder, the same folder
   `/api/v1` already serves downloads from. Hidden files (the exporter's temp files) and anything whose real path
   leaves `out/` (symlinks) are skipped. A client names a book only by an opaque id the feed handed out
-  (16 hex digits of a hash of its relative path), looked up in a fresh listing: no client-supplied path ever
-  reaches the file system, so there is nothing to traverse. Series and volume come from the export file name
-  (`<series> - T02 (vi).epub`); title, author and cover from the EPUB itself, read with the bounded zip reads of
-  `epub/`. No database access.
+  (16 hex digits of a hash of its relative path), looked up in the latest listing (reused only while that file
+  is still a regular file at the same real path with the same size and mtime, rescanned otherwise): no
+  client-supplied path ever reaches the file system, so there is nothing to traverse. Series and volume come from
+  the export file name (`<series> - T02 (vi).epub`); title, author and cover from the EPUB itself, read with the
+  bounded zip reads of `epub/`, once per file version (a memo pruned to the files present, so a large library
+  stays fast). Feeds list `out/` again on every request. No database access.
 - **Feeds:** OPDS 1.2 Atom built with lxml (`application/atom+xml;profile=opds-catalog;kind=navigation|acquisition`),
   links as absolute paths so they work whatever host name the reader used; files as `application/epub+zip` with
   `Content-Disposition` carrying an ASCII fallback and the UTF-8 name (RFC 5987/6266).

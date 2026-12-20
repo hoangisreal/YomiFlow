@@ -583,6 +583,18 @@ const vi = {
     rulesWrite: 'Ghi thay đổi',
     rulesWriteAsk: 'Ghi {{count}} thay đổi vào bản dịch máy?',
     rulesWritten: 'Đã ghi {{count}} đoạn.',
+    suggestions: 'Gợi ý từ bản sửa của bạn',
+    suggestionsHint:
+      'Những chỗ bạn sửa tay giống nhau nhiều lần trong bộ truyện. Thêm thành quy tắc để sửa luôn bản dịch máy, hoặc đưa vào sổ tay để các lần dịch sau dùng đúng từ.',
+    noSuggestions: 'Chưa có gợi ý nào ({{count}} đoạn sửa tay đã so).',
+    suggestionCount: 'sửa ở {{count}} đoạn',
+    suggestionAlso: 'quy tắc sẽ đổi thêm {{count}} đoạn chưa sửa',
+    suggestionTerm: 'Tiếng Anh: {{term}}',
+    suggestionToRule: 'Thêm thành quy tắc',
+    suggestionToNotebook: 'Thêm vào sổ tay',
+    suggestionDismiss: 'Bỏ qua',
+    suggestionRuleAdded: 'Đã thêm quy tắc “{{old}}” → “{{new}}”. Xem trước các đoạn nó đổi ở mục quy tắc bên dưới rồi bấm Ghi thay đổi.',
+    suggestionTermAdded: 'Đã thêm “{{source}}” → “{{target}}” vào sổ tay. Sổ tay chỉ áp cho các lần dịch sau.',
   },
   reader: {
     mode: 'Cách xem',
@@ -925,6 +937,8 @@ const vi = {
     edge_missing: 'Sổ tay không có cặp xưng hô “{{key}}”',
     edge_duplicate: 'Cặp xưng hô “{{key}}” bị trùng trong sổ tay; sửa ở bảng cặp trước',
     keep_plain_english: '“{{phrase}}” là tiếng Anh thường, không phải tên hay danh xưng cần giữ',
+    suggestion_gone: 'Gợi ý “{{old}}” → “{{new}}” không còn nữa (đã có quy tắc, mục sổ tay hoặc đã bỏ qua)',
+    suggestion_no_term: 'Không rõ từ tiếng Anh nào ứng với “{{new}}”; hãy thêm thành quy tắc',
     api_key_missing:
       'Chưa có khóa API cho {{who}}: thêm khóa trong Cài đặt → Kết nối AI, hoặc đặt biến môi trường {{env}}',
     api_key_no_source:
@@ -1579,6 +1593,21 @@ const en: Dict = {
     rulesWriteAsk_one: 'Write {{count}} change to the machine translation?',
     rulesWritten: 'Wrote {{count}} lines.',
     rulesWritten_one: 'Wrote {{count}} line.',
+    suggestions: 'Suggestions from your edits',
+    suggestionsHint:
+      'Changes you made by hand again and again in this series. Add one as a rule to fix the machine translation too, or put it in the notebook so later translations use your word.',
+    noSuggestions: 'No suggestions yet ({{count}} hand-edited lines compared).',
+    noSuggestions_one: 'No suggestions yet ({{count}} hand-edited line compared).',
+    suggestionCount: 'changed in {{count}} lines',
+    suggestionCount_one: 'changed in {{count}} line',
+    suggestionAlso: 'the rule would also change {{count}} unedited lines',
+    suggestionAlso_one: 'the rule would also change {{count}} unedited line',
+    suggestionTerm: 'English: {{term}}',
+    suggestionToRule: 'Add as rule',
+    suggestionToNotebook: 'Add to notebook',
+    suggestionDismiss: 'Dismiss',
+    suggestionRuleAdded: 'Added the rule “{{old}}” → “{{new}}”. The rules below preview the lines it changes; press Write changes to apply.',
+    suggestionTermAdded: 'Added “{{source}}” → “{{target}}” to the notebook. The notebook only steers later translations.',
   },
   reader: {
     mode: 'View',
@@ -1932,6 +1961,8 @@ const en: Dict = {
     edge_duplicate:
       'Address pair “{{key}}” appears twice in the notebook; fix it in the pairs table first',
     keep_plain_english: '“{{phrase}}” is plain English, not a name or title to keep',
+    suggestion_gone: 'The suggestion “{{old}}” → “{{new}}” is gone (a rule or notebook entry covers it, or it was dismissed)',
+    suggestion_no_term: 'No English term clearly matches “{{new}}”; add it as a rule instead',
     api_key_missing:
       'No API key for {{who}}: add one in Settings → AI connections, or set the {{env}} environment variable',
     api_key_no_source:

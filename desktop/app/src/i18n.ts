@@ -330,7 +330,7 @@ const vi = {
     intro:
       'Cho ứng dụng đọc sách trên điện thoại hay máy đọc (KOReader, Moon+ Reader, FBReader) duyệt và tải các sách bạn đã xuất qua Wi-Fi, khỏi phải cắm cáp.',
     warning:
-      'Ai dùng chung mạng Wi-Fi mà có mã PIN đều tải được các sách bạn đã xuất. Chỉ bật ở mạng nhà (không bật ở quán cà phê, trường học hay mạng công cộng) và tắt khi tải xong. Windows có thể hỏi có cho YomiFlow qua tường lửa: chỉ cho phép ở mạng riêng (Private).',
+      'Ai dùng chung mạng Wi-Fi mà có mã PIN đều tải được các sách bạn đã xuất. Kết nối không được mã hóa (HTTP thường): người khác trong cùng mạng có thể đọc được mã PIN và sách khi đang truyền. Vì vậy chỉ bật ở mạng nhà (không bật ở quán cà phê, trường học hay mạng công cộng) và tắt khi tải xong. Windows có thể hỏi có cho YomiFlow đi qua tường lửa không: chỉ cho phép ở mạng riêng (Private).',
     toggle: 'Chia sẻ sách đã xuất trong mạng nhà',
     off: 'Đang tắt. Chia sẻ cũng dừng khi đóng YomiFlow và không tự bật lại lần sau.',
     address: 'Địa chỉ danh mục',
@@ -1314,7 +1314,7 @@ const en: Dict = {
     intro:
       'Lets the reading app on your phone or e-reader (KOReader, Moon+ Reader, FBReader) browse and download the books you exported over Wi-Fi, without a cable.',
     warning:
-      'Anyone on the same Wi-Fi who has the PIN can download the books you exported. Turn it on at home only (not in a café, at school or on public Wi-Fi) and turn it off when you are done. Windows may ask whether to let YomiFlow through its firewall: allow it on private networks only.',
+      'Anyone on the same Wi-Fi who has the PIN can download the books you exported. The connection is not encrypted (plain HTTP): others on the same network could read the PIN and the books in transit. So turn it on at home only (not in a café, at school or on public Wi-Fi) and turn it off when you are done. Windows may ask whether to let YomiFlow through its firewall: allow it on private networks only.',
     toggle: 'Share exported books on my home network',
     off: 'Off. Sharing also stops when YomiFlow closes and does not turn itself back on.',
     address: 'Catalog address',

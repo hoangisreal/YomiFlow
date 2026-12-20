@@ -531,4 +531,5 @@ def test_cli_share_prints_address_user_and_pin(
     assert "Mã PIN: " in captured.out
     assert "http://192.168.1.20:" in captured.out and "/opds" in captured.out
     assert "cảnh báo: ai cùng mạng Wi-Fi" in captured.err
+    assert "không mã hóa" in captured.err  # plain HTTP: the PIN can be read off the air
     assert "đã dừng chia sẻ" in captured.err

@@ -2007,7 +2007,8 @@ def _share(args: argparse.Namespace, settings: Settings) -> int:
     view = share.start()  # a taken port raises SharingError (an OSError): one line, exit 1
     _say_warning(
         "ai cùng mạng Wi-Fi có mã PIN đều tải được các sách đã xuất trong "
-        f"{settings.out_dir}: chỉ dùng trong mạng nhà, tắt khi xong (Ctrl+C)"
+        f"{settings.out_dir}; kết nối không mã hóa (HTTP), người khác trong mạng có thể đọc "
+        "được mã PIN: chỉ dùng trong mạng nhà, tắt khi xong (Ctrl+C)"
     )
     print("Đang chia sẻ sách qua OPDS (chỉ đọc). Thêm địa chỉ này vào KOReader / Moon+ Reader:")
     for url in view.urls or [f"http://<địa-chỉ-IP-máy-này>:{view.port}/opds"]:

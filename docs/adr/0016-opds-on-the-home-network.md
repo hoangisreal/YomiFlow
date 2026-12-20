@@ -51,7 +51,7 @@ writes the library. Opening anything to the LAN is therefore a security decision
 - **Sniffing:** plain HTTP, so Basic credentials and books cross the Wi-Fi unencrypted; someone who can read the
   traffic (open Wi-Fi, a shared WPA2 password and a captured handshake) can read the PIN. TLS would need a
   certificate the reader apps would refuse anyway (self-signed). Accepted for a home network; the card and CLI say
-  "home network only", and the PIN dies with the session.
+  the connection is not encrypted and is for the home network only, and the PIN dies with the session.
 - **DNS rebinding / malicious web pages:** the danger ADR-0011 guards against is a page in the user's own browser
   driving an API that trusts the network position. Here the network position grants nothing: the browser has no
   Basic credentials for this realm (the user types the PIN into the reader app, never into a browser), so a

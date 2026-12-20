@@ -623,8 +623,8 @@ const vi = {
     noteSave: 'Lưu chú thích',
     noteEdit: 'Sửa chú thích',
     noteDelete: 'Xóa chú thích',
-    noteHint: 'In thành chú thích cuối trang khi xuất EPUB. Sửa chú thích không khóa dòng dịch.',
-    noteOff: 'Bộ này đang tắt chú thích của người dịch: chú thích không được in khi xuất.',
+    noteHint: 'Khi xuất EPUB, chú thích nằm ở cuối chương (ứng dụng đọc thường hiện thành ô nổi). Sửa chú thích không khóa đoạn dịch.',
+    noteOff: 'Bộ truyện này đang tắt chú thích của người dịch nên chú thích sẽ không có trong EPUB xuất ra.',
   },
   inbox: {
     title: 'Soát lỗi',
@@ -732,7 +732,7 @@ const vi = {
     styleHint: 'Đổi sẽ tính lại các cặp do bảng quy tắc chọn; cặp bạn tự gõ giữ nguyên.',
     translatorNotes: 'Chú thích của người dịch',
     translatorNotesHint:
-      'AI được thêm vài chú thích ngắn (món ăn, kính ngữ, chơi chữ) thành chú thích cuối trang trong EPUB. Chỉ áp dụng cho đoạn dịch từ giờ; tốn thêm chút phí.',
+      'Cho AI thêm vài chú thích ngắn (món ăn, kính ngữ, chơi chữ), in ở cuối chương trong EPUB. Chỉ áp dụng cho các đoạn dịch từ giờ trở đi; tốn thêm chút phí.',
     approved: 'Đã duyệt',
     approve: 'Duyệt sổ tay',
     characters: 'Nhân vật',
@@ -1609,7 +1609,7 @@ const en: Dict = {
     noteSave: 'Save note',
     noteEdit: 'Edit note',
     noteDelete: 'Delete note',
-    noteHint: 'Printed as a footnote in the exported EPUB. Editing a note does not lock the line.',
+    noteHint: 'Exported as a footnote at the end of the chapter (reading apps usually show it as a pop-up). Editing a note does not lock the line.',
     noteOff: "Translator's notes are off for this series: notes are left out of the export.",
   },
   inbox: {
@@ -1724,7 +1724,7 @@ const en: Dict = {
     styleHint: 'Switching re-derives the pairs the rule table chose; pairs you typed stay.',
     translatorNotes: "Translator's notes",
     translatorNotesHint:
-      'The AI may add a few short notes (foods, honorifics, puns), exported as EPUB footnotes. Only lines translated from now on; costs slightly more.',
+      'Let the AI add a few short notes (foods, honorifics, puns), exported as footnotes at the end of each chapter. Applies only to lines translated from now on; costs slightly more.',
     approved: 'Approved',
     approve: 'Approve notebook',
     characters: 'Characters',

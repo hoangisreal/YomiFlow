@@ -50,6 +50,11 @@ writes the library. Opening anything to the LAN is therefore a security decision
   PIN they get 401s; guessing 31^8 ≈ 8.5·10^11 PINs at 5 tries per 5 minutes per address is out of reach even
   from a whole /24. With the PIN they can download the exported books and nothing else: no API, no writes, no
   source books, database, logs or secrets, which live outside `out/`.
+- **Every interface, not only the Wi-Fi:** the listener binds `0.0.0.0`, so a computer with a public IPv4 address
+  and no router or firewall in front (some campus and hotel networks) is reachable from the internet while sharing
+  is on. The PIN and the per-address lockout still hold, and sharing is off unless turned on by hand; the card
+  says not to turn it on outside the home. Binding only the routed address was not adopted: it changes when the
+  laptop moves between networks while sharing is on.
 - **Sniffing:** plain HTTP, so Basic credentials and books cross the Wi-Fi unencrypted; someone who can read the
   traffic (open Wi-Fi, a shared WPA2 password and a captured handshake) can read the PIN. TLS would need a
   certificate the reader apps would refuse anyway (self-signed). Accepted for a home network; the card and CLI say

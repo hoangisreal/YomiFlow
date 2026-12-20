@@ -9,8 +9,6 @@
 
 <br>
 
-[![Bản mới nhất](https://img.shields.io/github/v/release/hoangisreal/YomiFlow?label=b%E1%BA%A3n%20m%E1%BB%9Bi&color=2E5E4E)](https://github.com/hoangisreal/YomiFlow/releases/latest)
-[![Kiểm thử](https://img.shields.io/github/actions/workflow/status/hoangisreal/YomiFlow/tests.yml?branch=main&label=ki%E1%BB%83m%20th%E1%BB%AD)](https://github.com/hoangisreal/YomiFlow/actions/workflows/tests.yml)
 [![Windows · macOS · Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-x64%20%2B%20ARM-5B544A)](docs/INSTALL.md)
 [![Giấy phép AGPL-3.0](https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-AGPL--3.0-22201C)](LICENSE)
 
@@ -27,10 +25,11 @@
 
 <br>
 
-YomiFlow là app desktop chạy **trên máy bạn**, dịch light novel EPUB tiếng Anh sang EPUB 3 tiếng Việt bằng mô hình
-AI bạn chọn. Trước khi dịch, app đọc cả tập để lập **sổ tay nhân vật và cách xưng hô** (`tôi/cậu`, `tớ/cậu`,
-`anh/em`, `em/chị`…), nên ai gọi ai thế nào vẫn giữ đúng từ chương đầu đến tập cuối. Bản xuất giữ nguyên CSS, tranh
-minh họa, mục lục và chú thích của sách gốc, đọc được ngay trên KOReader, Moon+ Reader, Foliate hay Apple Books.
+YomiFlow là app desktop chạy **trên máy bạn**, dịch light novel EPUB tiếng Anh hoặc tiếng Nhật sang EPUB 3 tiếng
+Việt bằng mô hình AI bạn chọn. Trước khi dịch, app đọc cả tập để lập **sổ tay nhân vật và cách xưng hô** (`tôi/cậu`,
+`tớ/cậu`, `anh/em`, `em/chị`…), nên ai gọi ai thế nào vẫn giữ đúng từ chương đầu đến tập cuối. Bản xuất giữ nguyên CSS,
+tranh minh họa, mục lục và chú thích của sách gốc (có tùy chọn xuất **song ngữ** và **chú thích người dịch**), đọc được
+ngay trên KOReader, Moon+ Reader, Foliate hay Apple Books.
 
 <div align="center">
 <picture>
@@ -95,7 +94,8 @@ cảnh, bỏ qua được nếu là báo nhầm, và dịch lại được cả 
 
 ### Chọn mô hình tùy ý
 DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter và hơn 20 nhà cung cấp API khác; model trên máy (Ollama, LM
-Studio); hoặc gói subscription qua công cụ chính chủ (`codex`, `agy`), không tốn tiền API.
+Studio); hoặc gói subscription qua công cụ chính chủ (`codex`, `agy`), không tốn tiền API. Có **So sánh hai model**
+chấm mù ngay chương đầu và tùy chỉnh **mức suy luận (effort)** trong Cài đặt.
 
 </td>
 </tr>
@@ -280,7 +280,7 @@ uv run yomiflow backup                                 # sao lưu cơ sở dữ 
 ```
 
 Tùy chọn chung, đặt trước tên lệnh: `--model provider:model`, `--all-models provider:model`, `--budget 5`,
-`--concurrency 4`, `--thinking off|low|medium|high`, `--data-dir <thư mục>`, `--dry-run`.
+`--concurrency 4`, `--thinking off|low|high`, `--data-dir <thư mục>`, `--dry-run`.
 </details>
 
 <details>

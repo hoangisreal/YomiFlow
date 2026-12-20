@@ -9,8 +9,6 @@
 
 <br>
 
-[![Latest release](https://img.shields.io/github/v/release/hoangisreal/YomiFlow?label=release&color=2E5E4E)](https://github.com/hoangisreal/YomiFlow/releases/latest)
-[![Tests](https://img.shields.io/github/actions/workflow/status/hoangisreal/YomiFlow/tests.yml?branch=main&label=tests)](https://github.com/hoangisreal/YomiFlow/actions/workflows/tests.yml)
 [![Windows · macOS · Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-x64%20%2B%20ARM-5B544A)](docs/INSTALL.md)
 [![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-22201C)](LICENSE)
 
@@ -31,11 +29,12 @@
 > The app's interface and most of the docs are in Vietnamese. [`README.md`](README.md) is the main version of this
 > page; this one is a translation.
 
-YomiFlow is a desktop app that runs **on your own computer** and translates English light-novel EPUBs into
+YomiFlow is a desktop app that runs **on your own computer** and translates English or Japanese light-novel EPUBs into
 Vietnamese EPUB 3 with the AI model you choose. Before translating, it reads the whole volume to build a **character
 notebook with forms of address** (`tôi/cậu`, `tớ/cậu`, `anh/em`, `em/chị`…), so who calls whom what stays right from
 the first chapter to the last volume. The output keeps the original book's CSS, illustrations, table of contents and
-footnotes, and opens straight away in KOReader, Moon+ Reader, Foliate or Apple Books.
+footnotes (with optional **bilingual export** and **translator's notes**), and opens straight away in KOReader, Moon+
+Reader, Foliate or Apple Books.
 
 <div align="center">
 <picture>
@@ -102,7 +101,8 @@ re-translated at once.
 
 ### Any model you like
 DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter and 20+ other API providers; local models (Ollama, LM Studio); or a
-subscription plan through its official tool (`codex`, `agy`), with no API charges.
+subscription plan through its official tool (`codex`, `agy`), with no API charges. Includes blind **Compare two
+models** on the first chapter and configurable **reasoning effort** in Settings.
 
 </td>
 </tr>
@@ -291,7 +291,7 @@ uv run yomiflow backup                                 # back up the database
 ```
 
 Global options, placed before the command name: `--model provider:model`, `--all-models provider:model`,
-`--budget 5`, `--concurrency 4`, `--thinking off|low|medium|high`, `--data-dir <dir>`, `--dry-run`.
+`--budget 5`, `--concurrency 4`, `--thinking off|low|high`, `--data-dir <dir>`, `--dry-run`.
 </details>
 
 <details>

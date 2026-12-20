@@ -57,3 +57,4 @@ bible needs review.
 - Don't read or print API keys or `.env` files; keys come from the user's secret store.
 - Don't edit the database or the books under the data dir; use the commands.
 - Don't loop on exit 4/5/6: they need the user.
+- Don't run `share` unless the user asks: it opens the exported books to the local network (ADR-0016).

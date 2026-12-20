@@ -664,6 +664,7 @@ class ExportReport(BaseModel):
 
 
 _TAGS = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
+_BCP47 = re.compile(r"^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$")
 
 
 def _plain(text: str) -> str:
@@ -686,16 +687,20 @@ def export_volume(
     book = EpubBook.open(source_file(vol.source_path, books_dir))
     clean_book(book)
     chapters = segment_book(book)
-    source_lang = next(iter(book.metadata("language")), "") or "en"
+    raw_lang = next(iter(book.metadata("language")), "").strip().replace("_", "-")
+    source_lang = raw_lang if _BCP47.fullmatch(raw_lang) else "en"
     if source_lang.lower().startswith("vi"):
         source_lang = "en"  # a mislabelled English book: the copies are still the source
     toc_ids: dict[str, set[str]] = defaultdict(set)
-    toc_labels: set[str] = set()
+    toc_labels: dict[str, set[str]] = defaultdict(set)
     if bilingual:
         for entry in book.toc():
-            toc_labels.add(" ".join(entry.label.split()))
             if entry.fragment:
                 toc_ids[entry.path].add(unquote(entry.fragment))
+            else:
+                # Only whole-document entries match by text, and only inside their own file so a
+                # title like "Wait" never suppresses prose with the same words elsewhere.
+                toc_labels[entry.path].add(" ".join(entry.label.split()))
     # translated block → (document, English copy taken before translating it)
     sources: dict[etree._Element, tuple[str, etree._Element]] = {}
     paired: dict[etree._Element, tuple[str, etree._Element]] = {}
@@ -739,7 +744,7 @@ def export_volume(
                 continue
             key = " ".join(seg.skeleton.plain.split())
             block = None
-            if bilingual and seg.kind == "text" and key not in toc_labels:
+            if bilingual and seg.kind == "text" and key not in toc_labels[seg.doc_path]:
                 # A paragraph that repeats a TOC label is a styled chapter title: one language.
                 block = pair_block(seg.element, toc_ids[seg.doc_path])
                 if block is not None and block not in sources:

@@ -39,7 +39,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from yomiflow import __version__, opener, pipeline, services
-from yomiflow.bible.model import Bible
+from yomiflow.bible.model import Bible, GlossaryEntry
 from yomiflow.bible.xungho import AddressStyle, Relation
 from yomiflow.config import Settings
 from yomiflow.epub.book import EpubError
@@ -61,7 +61,9 @@ from yomiflow.web.jobs import (
     LineSelection,
     UnknownJobError,
     start_checked,
+    start_series_queue,
 )
+from yomiflow.web.opds import OpdsShare, SharingError, SharingView
 
 SSE_POLL_S = 0.5
 SSE_HEARTBEAT_S = 15.0
@@ -176,6 +178,12 @@ class ReplaceBody(BaseModel):
     lock: bool = False  # write them as locked hand edits (default: they stay as they were)
 
 
+class QueueBody(BaseModel):
+    # What the whole series may have cost, every run included (None: only the volume cap).
+    # There is no auto-approve here: the stop for notebook review is the point (ADR-0021).
+    budget_usd: Annotated[float | None, Field(gt=0, le=100_000)] = None
+
+
 class JobStarted(BaseModel):
     job_id: int
     already_running: bool  # one job per volume: the running one is returned instead
@@ -281,8 +289,9 @@ def _sse(event: str, data: str) -> str:
     return f"event: {event}\ndata: {data}\n\n"
 
 
-def router(settings: Settings, manager: JobManager) -> APIRouter:
+def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = None) -> APIRouter:
     r = APIRouter(prefix="/api/v1", tags=["v1"])
+    share = sharing or OpdsShare(settings.out_dir, settings.opds_port)
 
     @r.get("/volumes")
     def volumes() -> list[services.VolumeCard]:
@@ -409,6 +418,21 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
                 lines=LineSelection(tuple(body.segment_ids), body.issue, body.note),
                 review_characters=body.review_characters,
             )
+        )
+        return JobStarted(job_id=job_id, already_running=not created)
+
+    @r.get("/series/{series_id}/queue/plan")
+    def series_queue_plan(series_id: int) -> pipeline.QueuePlan:
+        """What "translate whole series" has left: volumes, cost range, readiness."""
+        return _store_call(lambda: pipeline.queue_plan(settings, series_id))
+
+    @r.post("/series/{series_id}/queue")
+    def series_queue(series_id: int, body: QueueBody) -> JobStarted:
+        """Translate the series volume by volume (job kind ``series-queue``), stopping at the
+        first notebook not yet approved. 409 when a volume of the series runs a job or a model
+        is not connected; while it runs, volume jobs of the series get 409 too."""
+        job_id, created = _store_call(
+            lambda: start_series_queue(manager, settings, series_id, body.budget_usd)
         )
         return JobStarted(job_id=job_id, already_running=not created)
 
@@ -674,6 +698,37 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
             raise _job_running()
         return _store_call(lambda: services.apply_rules(settings, vid, write=write))
 
+    @r.get("/volumes/{vid}/rule-suggestions")
+    def rule_suggestions(
+        vid: int,
+        min_count: Annotated[int, Query(ge=1, le=1000)] = 2,
+        limit: Annotated[int, Query(ge=1, le=200)] = services.SUGGESTION_LIMIT,
+    ) -> services.SuggestionsView:
+        """Changes the reader made by hand in at least ``min_count`` lines of the series, most
+        frequent first: each can become a rule or (with ``source_term``) a notebook entry.
+        Offline and free."""
+        return _store_call(
+            lambda: services.rule_suggestions(settings, vid, min_count=min_count, limit=limit)
+        )
+
+    @r.post("/volumes/{vid}/rule-suggestions/rule", status_code=201)
+    def rule_suggestion_rule(vid: int, body: services.SuggestionKey) -> repo.RuleRow:
+        """Add the suggestion as a series rule (machine text only; preview with ``rules/apply``).
+        422 ``suggestion_gone`` when it is no longer suggested."""
+        return _edit_call(lambda: services.suggestion_to_rule(settings, vid, body))
+
+    @r.post("/volumes/{vid}/rule-suggestions/glossary", status_code=201)
+    def rule_suggestion_glossary(vid: int, body: services.SuggestionKey) -> GlossaryEntry:
+        """Add the suggestion to the series notebook as ``source_term`` → ``new``; 422
+        ``suggestion_no_term`` when no English term clearly maps to it."""
+        return _edit_call(lambda: services.suggestion_to_glossary(settings, vid, body))
+
+    @r.post("/volumes/{vid}/rule-suggestions/dismiss", status_code=204)
+    def rule_suggestion_dismiss(vid: int, body: services.SuggestionKey) -> Response:
+        """Never suggest this change again for the series."""
+        _store_call(lambda: services.dismiss_suggestion(settings, vid, body))
+        return Response(status_code=204)
+
     @r.get("/volumes/{vid}/export")
     def export_last(vid: int) -> services.ExportView:
         return _store_call(lambda: services.last_export(settings, vid)[0])
@@ -809,6 +864,26 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
     def open_downloads() -> None:
         """Show the Downloads folder, where exports are saved, in the file manager."""
         _opened(lambda: opener.open_folder(services.downloads_dir()))
+
+    @r.get("/sharing/opds")
+    def sharing_get() -> SharingView:
+        """Whether exported books are shared over OPDS on the home network (ADR-0016)."""
+        return share.status()
+
+    @r.post("/sharing/opds")
+    def sharing_start() -> SharingView:
+        """Start sharing ``out/`` read-only on the LAN with a fresh PIN; a running share is
+        returned unchanged. 409 ``opds_port_busy`` when the port is taken."""
+        try:
+            return share.start()
+        except SharingError as err:
+            found = code_of(err)
+            status = 409 if found and found[0] == "opds_port_busy" else 503
+            raise _http(status, err) from None
+
+    @r.delete("/sharing/opds")
+    def sharing_stop() -> SharingView:
+        return share.stop()
 
     @r.get("/folders")
     def folders() -> services.FoldersView:
@@ -976,7 +1051,9 @@ class UploadLimit:
 
 def install(app: FastAPI, settings: Settings, manager: JobManager) -> None:
     """Mount the v1 routes and their error handling on ``serve`` or the sidecar."""
-    app.include_router(router(settings, manager))
+    # Kept on the app so `serve` stops sharing when it shuts down.
+    app.state.opds_share = OpdsShare(settings.out_dir, settings.opds_port)
+    app.include_router(router(settings, manager, app.state.opds_share))
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_middleware(UploadLimit)

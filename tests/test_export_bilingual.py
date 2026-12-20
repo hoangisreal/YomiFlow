@@ -76,8 +76,8 @@ def exported(tmp_path: Path) -> tuple[EpubBook, Path, int]:
     out = tmp_path / "bi.epub"
     report = export_volume(conn, vid, out, run_epubcheck=False, books_dir=books, bilingual=True)
     assert report.bilingual and not report.failed and not report.validation_warnings
-    # p1, ruby, noteref, blockquote, long paragraph (one pair for its runs), far, footnote
-    assert report.bilingual_pairs == 7
+    # p1, ruby, noteref, blockquote, long paragraph (one pair for its runs), far (notes stay VI)
+    assert report.bilingual_pairs == 6
     return EpubBook.open(out), out, report.bilingual_pairs
 
 
@@ -88,7 +88,7 @@ def test_each_translated_paragraph_reads_english_then_vietnamese(
     assert validate_epub(out) == []
     body = _body(book, "ch01.xhtml")
     sources = [el for el in body.iter() if isinstance(el.tag, str) and _is_src(el)]
-    assert len(sources) == pairs - 1  # the seventh is in ch02
+    assert len(sources) == pairs - 1  # the sixth is in ch02
     for src in sources:
         vi = src.getnext()
         assert vi is not None and vi.tag == src.tag and not _is_src(vi)
@@ -126,7 +126,7 @@ def test_ids_stay_unique_and_links_keep_working(exported: tuple[EpubBook, Path, 
     aside = body.find(f"{XHTML}aside")
     assert aside is not None and aside.get("id") == "fn1"
     note = aside.findall(f"{XHTML}p")
-    assert [_is_src(p) for p in note] == [True, False]  # the popup shows both
+    assert [_is_src(p) for p in note] == [False]  # note blocks stay Vietnamese-only
     assert all(a.get("href") == "#ref1" for p in note for a in p.iter(f"{XHTML}a"))
     far = _body(book, "ch02.xhtml").find(".//*[@id='far']")
     assert far is not None and _is_src(far)
@@ -284,7 +284,7 @@ def test_api_flag(tmp_path: Path) -> None:
     r = client.post(url, json={"bilingual": True})
     assert r.status_code == 200, r.text
     report = r.json()["report"]
-    assert report["bilingual"] is True and report["bilingual_pairs"] == 7
+    assert report["bilingual"] is True and report["bilingual_pairs"] == 6
     assert report["output"].endswith("Lantern Guild - T01 (vi) (song ngữ).epub")
     assert r.json()["downloadable"] is True
     plain = client.post(url, json={}).json()["report"]
@@ -293,3 +293,76 @@ def test_api_flag(tmp_path: Path) -> None:
         client.post(f"/api/v1/volumes/{vid + 99}/export", json={"bilingual": True}).status_code
         == 404
     )
+
+
+def test_toc_label_only_suppresses_matching_text_in_its_own_chapter(tmp_path: Path) -> None:
+    epub = build_epub(
+        tmp_path / "src.epub",
+        [
+            Chapter("ch01.xhtml", "Chapter One", "<p>Wait</p>"),
+            Chapter("ch02.xhtml", "Wait", '<p class="chapter-title">Wait</p><p>Next.</p>'),
+        ],
+    )
+    conn = connect(tmp_path / "state.db")
+    vid = import_epub(conn, epub, books_dir=tmp_path / "books", series="Lantern Guild")
+    for seg in repo.list_segments(conn, volume_id=vid):
+        repo.set_human_translation(conn, segment_id=seg.id, text="VI·" + seg.source_text)
+    out = tmp_path / "bi.epub"
+    report = export_volume(
+        conn, vid, out, run_epubcheck=False, books_dir=tmp_path / "books", bilingual=True
+    )
+    assert report.bilingual_pairs == 2  # prose "Wait" in ch01 and "Next." in ch02
+    ch1 = [_flat(el) for el in _blocks(_body(EpubBook.open(out), "ch01.xhtml"))]
+    assert ch1 == ["Wait", "VI·Wait"]
+
+
+def test_source_lang_xml_id_and_failed_placeholder_edge_cases(tmp_path: Path) -> None:
+    raw = build_epub(
+        tmp_path / "raw.epub",
+        [
+            Chapter(
+                "ch01.xhtml",
+                "One",
+                '<p xml:id="x1">Hello <em>there</em>.</p><p>Bad <em>markup</em>.</p>',
+            )
+        ],
+    )
+    epub = tmp_path / "ja.epub"
+    with zipfile.ZipFile(raw) as src_zf, zipfile.ZipFile(epub, "w") as dst_zf:
+        for info in src_zf.infolist():
+            data = src_zf.read(info.filename)
+            if info.filename.endswith(".opf"):
+                data = data.replace(
+                    b"<dc:language>en</dc:language>", b"<dc:language>ja</dc:language>"
+                )
+            dst_zf.writestr(info, data)
+    conn = connect(tmp_path / "state.db")
+    vid = import_epub(conn, epub, books_dir=tmp_path / "books", series="Lantern Guild")
+    segs = repo.list_segments(conn, volume_id=vid)
+    repo.set_human_translation(conn, segment_id=segs[0].id, text="VI·" + segs[0].source_text)
+    # Missing placeholder on the second paragraph: must fail cleanly with no orphan .yf-src.
+    repo.set_human_translation(conn, segment_id=segs[1].id, text="VI broken")
+    out = tmp_path / "bi.epub"
+    report = export_volume(
+        conn, vid, out, run_epubcheck=False, books_dir=tmp_path / "books", bilingual=True
+    )
+    assert report.bilingual_pairs == 1 and len(report.failed) == 1
+    body = _body(EpubBook.open(out), "ch01.xhtml")
+    src = next(el for el in body if _is_src(el))
+    xml_id = "{http://www.w3.org/XML/1998/namespace}id"
+    assert src.get("lang") == src.get(xml_id.replace("id", "lang")) == "ja"
+    vi_el = src.getnext()
+    assert src.get(xml_id) == "x1" and vi_el is not None and vi_el.get(xml_id) is None
+    assert len([el for el in body if _is_src(el)]) == 1
+
+    # Re-exporting an already bilingual EPUB refreshes the stylesheet without duplicating it.
+    vid2 = import_epub(conn, out, books_dir=tmp_path / "books", series="Lantern Guild")
+    out2 = tmp_path / "bi2.epub"
+    for seg in repo.list_segments(conn, volume_id=vid2):
+        repo.set_human_translation(conn, segment_id=seg.id, text="VI2·" + seg.source_text)
+    export_volume(
+        conn, vid2, out2, run_epubcheck=False, books_dir=tmp_path / "books", bilingual=True
+    )
+    book2 = EpubBook.open(out2)
+    css = [i for i in book2.manifest.values() if i.path.endswith(CSS_PATH)]
+    assert len(css) == 1

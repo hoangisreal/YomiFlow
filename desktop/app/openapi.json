@@ -1970,6 +1970,35 @@
     "title": "ProbeView",
     "type": "object"
    },
+   "ProposedRule": {
+    "description": "The replacement rule a suggestion becomes (fields of ``services.RuleInput``).",
+    "properties": {
+     "case_sensitive": {
+      "title": "Case Sensitive",
+      "type": "boolean"
+     },
+     "is_regex": {
+      "title": "Is Regex",
+      "type": "boolean"
+     },
+     "pattern": {
+      "title": "Pattern",
+      "type": "string"
+     },
+     "replacement": {
+      "title": "Replacement",
+      "type": "string"
+     }
+    },
+    "required": [
+     "pattern",
+     "replacement",
+     "is_regex",
+     "case_sensitive"
+    ],
+    "title": "ProposedRule",
+    "type": "object"
+   },
    "ProviderBody": {
     "additionalProperties": false,
     "description": "A custom OpenAI-compatible provider as the Settings page sends it; the name is the path.",
@@ -2083,6 +2112,117 @@
      "on"
     ],
     "title": "QaRuleBody",
+    "type": "object"
+   },
+   "QueueBody": {
+    "properties": {
+     "budget_usd": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "maximum": 100000.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Budget Usd"
+     }
+    },
+    "title": "QueueBody",
+    "type": "object"
+   },
+   "QueuePlan": {
+    "description": "What the shelf asks before \"Translate whole series\" (reading ahead + translating every\nvolume not done yet; the queue does no pronoun fix or refine).",
+    "properties": {
+     "high_minutes": {
+      "title": "High Minutes",
+      "type": "number"
+     },
+     "high_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "High Usd"
+     },
+     "local": {
+      "default": false,
+      "title": "Local",
+      "type": "boolean"
+     },
+     "low_minutes": {
+      "title": "Low Minutes",
+      "type": "number"
+     },
+     "low_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Low Usd"
+     },
+     "not_ready": {
+      "items": {
+       "$ref": "#/components/schemas/StageReadiness"
+      },
+      "title": "Not Ready",
+      "type": "array"
+     },
+     "ready": {
+      "title": "Ready",
+      "type": "boolean"
+     },
+     "series_id": {
+      "title": "Series Id",
+      "type": "integer"
+     },
+     "series_name": {
+      "title": "Series Name",
+      "type": "string"
+     },
+     "spent_usd": {
+      "title": "Spent Usd",
+      "type": "number"
+     },
+     "unpriced": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Unpriced",
+      "type": "array"
+     },
+     "volumes": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Volumes",
+      "type": "array"
+     }
+    },
+    "required": [
+     "series_id",
+     "series_name",
+     "volumes",
+     "low_usd",
+     "high_usd",
+     "low_minutes",
+     "high_minutes",
+     "spent_usd",
+     "unpriced",
+     "ready",
+     "not_ready"
+    ],
+    "title": "QueuePlan",
     "type": "object"
    },
    "Relation": {
@@ -2872,6 +3012,50 @@
     "title": "SetupBody",
     "type": "object"
    },
+   "SharingView": {
+    "description": "What the Settings card shows: where to point the reader app and how to sign in.",
+    "properties": {
+     "pin": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pin"
+     },
+     "port": {
+      "title": "Port",
+      "type": "integer"
+     },
+     "running": {
+      "title": "Running",
+      "type": "boolean"
+     },
+     "urls": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Urls",
+      "type": "array"
+     },
+     "user": {
+      "title": "User",
+      "type": "string"
+     }
+    },
+    "required": [
+     "running",
+     "urls",
+     "port",
+     "user",
+     "pin"
+    ],
+    "title": "SharingView",
+    "type": "object"
+   },
    "StageModels": {
     "additionalProperties": false,
     "description": "``provider:model`` per step; the chain lists what translate may switch to, in order.",
@@ -3076,6 +3260,138 @@
      "changed_characters"
     ],
     "title": "StyleSaved",
+    "type": "object"
+   },
+   "Suggestion": {
+    "properties": {
+     "also_changes": {
+      "title": "Also Changes",
+      "type": "integer"
+     },
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "examples": {
+      "items": {
+       "$ref": "#/components/schemas/SuggestionExample"
+      },
+      "title": "Examples",
+      "type": "array"
+     },
+     "new": {
+      "title": "New",
+      "type": "string"
+     },
+     "old": {
+      "title": "Old",
+      "type": "string"
+     },
+     "rule": {
+      "$ref": "#/components/schemas/ProposedRule"
+     },
+     "source_term": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Term"
+     }
+    },
+    "required": [
+     "old",
+     "new",
+     "count",
+     "also_changes",
+     "examples",
+     "rule"
+    ],
+    "title": "Suggestion",
+    "type": "object"
+   },
+   "SuggestionExample": {
+    "properties": {
+     "after": {
+      "title": "After",
+      "type": "string"
+     },
+     "before": {
+      "title": "Before",
+      "type": "string"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "segment_id",
+     "volume_id",
+     "before",
+     "after"
+    ],
+    "title": "SuggestionExample",
+    "type": "object"
+   },
+   "SuggestionKey": {
+    "description": "One suggestion, named by its change; the server finds it again, never trusting a rule\nor term sent by the page.",
+    "properties": {
+     "new": {
+      "maxLength": 500,
+      "title": "New",
+      "type": "string"
+     },
+     "old": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Old",
+      "type": "string"
+     }
+    },
+    "required": [
+     "old",
+     "new"
+    ],
+    "title": "SuggestionKey",
+    "type": "object"
+   },
+   "SuggestionsView": {
+    "properties": {
+     "edited_lines": {
+      "title": "Edited Lines",
+      "type": "integer"
+     },
+     "min_count": {
+      "title": "Min Count",
+      "type": "integer"
+     },
+     "series_id": {
+      "title": "Series Id",
+      "type": "integer"
+     },
+     "suggestions": {
+      "items": {
+       "$ref": "#/components/schemas/Suggestion"
+      },
+      "title": "Suggestions",
+      "type": "array"
+     }
+    },
+    "required": [
+     "series_id",
+     "edited_lines",
+     "min_count",
+     "suggestions"
+    ],
+    "title": "SuggestionsView",
     "type": "object"
    },
    "TermsetImported": {
@@ -4663,6 +4979,102 @@
     ]
    }
   },
+  "/api/v1/series/{series_id}/queue": {
+   "post": {
+    "description": "Translate the series volume by volume (job kind ``series-queue``), stopping at the\nfirst notebook not yet approved. 409 when a volume of the series runs a job or a model\nis not connected; while it runs, volume jobs of the series get 409 too.",
+    "operationId": "series_queue_api_v1_series__series_id__queue_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "series_id",
+      "required": true,
+      "schema": {
+       "title": "Series Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/QueueBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobStarted"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Series Queue",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/series/{series_id}/queue/plan": {
+   "get": {
+    "description": "What \"translate whole series\" has left: volumes, cost range, readiness.",
+    "operationId": "series_queue_plan_api_v1_series__series_id__queue_plan_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "series_id",
+      "required": true,
+      "schema": {
+       "title": "Series Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/QueuePlan"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Series Queue Plan",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
   "/api/v1/settings/budget": {
    "get": {
     "operationId": "budget_get_api_v1_settings_budget_get",
@@ -4726,6 +5138,67 @@
      }
     },
     "summary": "Budget Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/sharing/opds": {
+   "delete": {
+    "operationId": "sharing_stop_api_v1_sharing_opds_delete",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SharingView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Sharing Stop",
+    "tags": [
+     "v1"
+    ]
+   },
+   "get": {
+    "description": "Whether exported books are shared over OPDS on the home network (ADR-0016).",
+    "operationId": "sharing_get_api_v1_sharing_opds_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SharingView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Sharing Get",
+    "tags": [
+     "v1"
+    ]
+   },
+   "post": {
+    "description": "Start sharing ``out/`` read-only on the LAN with a fresh PIN; a running share is\nreturned unchanged. 409 ``opds_port_busy`` when the port is taken.",
+    "operationId": "sharing_start_api_v1_sharing_opds_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SharingView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Sharing Start",
     "tags": [
      "v1"
     ]
@@ -6496,6 +6969,225 @@
      }
     },
     "summary": "Route Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/rule-suggestions": {
+   "get": {
+    "description": "Changes the reader made by hand in at least ``min_count`` lines of the series, most\nfrequent first: each can become a rule or (with ``source_term``) a notebook entry.\nOffline and free.",
+    "operationId": "rule_suggestions_api_v1_volumes__vid__rule_suggestions_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "min_count",
+      "required": false,
+      "schema": {
+       "default": 2,
+       "maximum": 1000,
+       "minimum": 1,
+       "title": "Min Count",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SuggestionsView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Suggestions",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/rule-suggestions/dismiss": {
+   "post": {
+    "description": "Never suggest this change again for the series.",
+    "operationId": "rule_suggestion_dismiss_api_v1_volumes__vid__rule_suggestions_dismiss_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SuggestionKey"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Suggestion Dismiss",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/rule-suggestions/glossary": {
+   "post": {
+    "description": "Add the suggestion to the series notebook as ``source_term`` → ``new``; 422\n``suggestion_no_term`` when no English term clearly maps to it.",
+    "operationId": "rule_suggestion_glossary_api_v1_volumes__vid__rule_suggestions_glossary_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SuggestionKey"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GlossaryEntry"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Suggestion Glossary",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/rule-suggestions/rule": {
+   "post": {
+    "description": "Add the suggestion as a series rule (machine text only; preview with ``rules/apply``).\n422 ``suggestion_gone`` when it is no longer suggested.",
+    "operationId": "rule_suggestion_rule_api_v1_volumes__vid__rule_suggestions_rule_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SuggestionKey"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RuleRow"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Rule Suggestion Rule",
     "tags": [
      "v1"
     ]

@@ -53,9 +53,10 @@ _SINGLE_TYPES = frozenset(
         "doc-endnote",
         "doc-subtitle",
         "doc-pagebreak",
+        "doc-toc",
     }
 )
-_TITLE_TYPES = frozenset({"title", "subtitle", "bridgehead", "toc", "doc-subtitle", "doc-toc"})
+_ANCESTOR_TYPES = _SINGLE_TYPES - {"pagebreak", "doc-pagebreak"}
 _SINGLE_ANCESTORS = frozenset({"figure", "nav", "hgroup", "header", "caption", "figcaption"})
 EPUB_TYPE = f"{{{NS['epub']}}}type"
 XML_ID = "{http://www.w3.org/XML/1998/namespace}id"
@@ -83,9 +84,9 @@ def pair_block(el: etree._Element, toc_ids: Container[str]) -> etree._Element | 
     if _kinds(el) & _SINGLE_TYPES:
         return None
     for node in el.iterancestors():
-        # Inside a footnote <aside> the paragraph is doubled and the popup shows both; inside
-        # a figure, a header or a title group it is a caption or a title.
-        if _name(node) in _SINGLE_ANCESTORS or _kinds(node) & _TITLE_TYPES:
+        # Inside a note <aside>, figure, header or title group the paragraph stays single
+        # (matches ADR-0007 and <p epub:type="footnote">).
+        if _name(node) in _SINGLE_ANCESTORS or _kinds(node) & _ANCESTOR_TYPES:
             return None
     if any(i in toc_ids for i in _ids(el)):
         return None
@@ -97,7 +98,14 @@ def _kinds(el: etree._Element) -> set[str]:
 
 
 def _ids(el: etree._Element) -> list[str]:
-    return [i for d in el.iter() if isinstance(d.tag, str) for i in (d.get("id"),) if i]
+    return [
+        i
+        for d in el.iter()
+        if isinstance(d.tag, str)
+        for attr in ("id", XML_ID)
+        for i in (d.get(attr),)
+        if i
+    ]
 
 
 def add_source_copies(

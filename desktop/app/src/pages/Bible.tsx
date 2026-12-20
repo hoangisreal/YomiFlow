@@ -599,7 +599,7 @@ function AddressLine({
       aria-label={t(`bible.relationPart.${String(field)}`, { defaultValue: String(field) })}
       value={rel[field]}
       onChange={(e) => setRel({ ...rel, [field]: e.target.value as Relation[K] })}
-      className="h-9 w-full max-w-72 rounded-lg border border-line bg-paper-raised px-2 text-xs text-ink focus:border-moss focus:outline-none focus-visible:outline-2 focus-visible:outline-focus"
+      className="h-9 min-w-36 flex-1 basis-36 rounded-lg border border-line bg-paper-raised px-2 text-xs text-ink focus:border-moss focus:outline-none focus-visible:outline-2 focus-visible:outline-focus"
     >
       {choices.map((k) => (
         <option key={k} value={k}>
@@ -626,7 +626,7 @@ function AddressLine({
         )}
       </td>
       <td className="py-2 pr-4">
-        <div className="flex flex-wrap gap-1">
+        <div className="flex flex-wrap gap-1.5">
           {select('bond', BOND)}
           {select('age', AGE)}
           {select('tone', TONE)}

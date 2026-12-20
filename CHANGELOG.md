@@ -2,7 +2,7 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
-## [Unreleased]
+## [0.1.1] — 2026-12-20
 
 ### Added
 - Translate from the Japanese original (ADR-0018): a volume's source language (English or Japanese) is read from
@@ -44,7 +44,20 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   volume whose notebook is not approved yet, with a notification and a link to that notebook. While it runs, the
   series' volumes take no other job (ADR-0021).
 
+- Reasoning effort setting in Settings (`[run] thinking`: `off` / `low` / `high`, default `off`, mapped to lowest
+  available level on agents such as `agy` instead of silently defaulting to `high`).
+- Desktop UI/UX polish: 4 accessible tabs in Settings with recommended secret store pre-selected, compact
+  standalone bookshelf grid with status filter chips, grid-based 2-column Volume layout above 768px with live
+  bilingual filename preview and collapsible `epubcheck` output, per-chapter QA warning badges with Next issue
+  jump and chapter pager in Editor, readable character names in Inbox, auto-suggested second model in Compare,
+  neutral disabled primary buttons, furigana toggle & `<tN>` editing hint in Japanese side-by-side mode, and
+  cleaner Bible relation dropdowns.
+
 ### Fixed
+- Real-trial bugfixes: isolate Calibre subprocesses from active virtualenvs, strip Aozora ruby marks from
+  Japanese chapter titles across Editor/Volume/QuickSearch, use Japanese length ratio and numeric-only anchors
+  for Japanese reference alignment, append `(song ngữ)` to exported bilingual EPUB `<dc:title>` unless set
+  explicitly, and align CLI `--thinking` choices with `off`/`low`/`high`.
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own
   usage errors too), and the app shows keyring, vault, API key, EPUB, model list and connection errors through
   stable codes in Vietnamese or English, without Python class names.

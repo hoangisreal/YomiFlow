@@ -763,6 +763,8 @@ const vi = {
     discard: 'Bỏ sửa',
     showTags: 'Xem thẻ',
     hideTags: 'Ẩn thẻ',
+    keepTagsHint: 'Giữ nguyên thẻ <tN> khi sửa.',
+    showRuby: 'Hiện furigana',
     saveHint: 'Ctrl+Enter để lưu và sang đoạn sau',
     sourceCol: 'Bản gốc · {{lang}}',
     targetCol: 'Bản dịch · Tiếng Việt',
@@ -823,9 +825,9 @@ const vi = {
     },
     age: {
       unknown: 'Chưa rõ',
-      older: 'A ở vai trên B (lớn tuổi hơn, lớp trên, bề trên)',
-      same: 'Ngang vai (cùng tuổi / cùng khối)',
-      younger: 'A ở vai dưới B (nhỏ tuổi hơn, lớp dưới, bề dưới)',
+      older: 'A trên B (lớn tuổi / lớp trên)',
+      same: 'Ngang vai (cùng tuổi / lớp)',
+      younger: 'A dưới B (nhỏ tuổi / lớp dưới)',
     },
     tone: {
       unknown: 'Chưa rõ',
@@ -1958,6 +1960,8 @@ const en: Dict = {
     discard: 'Discard edit',
     showTags: 'Show tags',
     hideTags: 'Hide tags',
+    keepTagsHint: 'Keep <tN> tags when editing.',
+    showRuby: 'Show furigana',
     saveHint: 'Ctrl+Enter saves and moves on',
     sourceCol: 'Source · {{lang}}',
     targetCol: 'Translation · Vietnamese',
@@ -2021,9 +2025,9 @@ const en: Dict = {
     },
     age: {
       unknown: 'Unknown',
-      older: 'A above B (older, senior year, superior)',
-      same: 'Equals (same age / same year)',
-      younger: 'A below B (younger, junior year, inferior)',
+      older: 'A above B (older / senior)',
+      same: 'Equals (same age / year)',
+      younger: 'A below B (younger / junior)',
     },
     tone: {
       unknown: 'Unknown',

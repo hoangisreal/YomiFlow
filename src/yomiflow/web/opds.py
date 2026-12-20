@@ -680,6 +680,9 @@ class OpdsShare:
                 lifespan="off",
                 # The lockout keys on the socket's peer; a forwarded-for header must not move it.
                 proxy_headers=False,
+                # Nothing here speaks WebSocket: without this an Upgrade request would reach
+                # the websockets handshake parser before the PIN is checked.
+                ws="none",
                 server_header=False,
                 limit_concurrency=32,
                 timeout_keep_alive=5,

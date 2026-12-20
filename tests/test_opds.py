@@ -491,6 +491,24 @@ def test_sharing_starts_and_stops_through_the_api(api: TestClient) -> None:
     api.delete("/api/v1/sharing/opds")
 
 
+def test_a_websocket_upgrade_is_plain_http_that_needs_the_pin(out: Path) -> None:
+    """No WebSocket stack on the LAN port: an Upgrade request meets the same 401 as any other,
+    instead of reaching a handshake parser before the PIN is checked."""
+    share = opds.OpdsShare(out, 0)
+    port = share.start().port
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+            conn.sendall(
+                b"GET /opds HTTP/1.1\r\nHost: lan\r\nConnection: Upgrade\r\n"
+                b"Upgrade: websocket\r\nSec-WebSocket-Version: 13\r\n"
+                b"Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+            )
+            status_line = conn.recv(4096).split(b"\r\n", 1)[0]
+    finally:
+        share.stop()
+    assert status_line == b"HTTP/1.1 401 Unauthorized"
+
+
 def test_a_busy_port_is_a_coded_409(out: Path) -> None:
     with socket.socket() as taken:
         taken.bind(("0.0.0.0", 0))

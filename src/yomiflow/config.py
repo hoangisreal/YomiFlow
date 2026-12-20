@@ -114,6 +114,7 @@ RUN_KEYS = (
     "session_token_cap",
     "max_output_tokens",
     "offpeak_only",
+    "opds_port",
 )
 
 
@@ -138,6 +139,8 @@ class Settings(BaseModel):
     max_output_tokens: int = Field(default=16_000, ge=1_000)
     # Pause DeepSeek calls in its full-price hours (half price off-peak); other models ignore it.
     offpeak_only: bool = False
+    # "Send books to your reader" (ADR-0016): the LAN port of the OPDS listener when it is on.
+    opds_port: int = Field(default=8789, ge=1024, le=65535)
     providers: dict[str, ProviderProfile] = Field(default_factory=lambda: dict(PRESETS))
     # Where config.toml was read from (``serve --config``), so the Settings page writes its
     # app-settings.json beside that file and not beside the default one.

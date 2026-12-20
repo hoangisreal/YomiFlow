@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Added
+- Send books to a phone or e-reader over Wi-Fi: Settings → "Send books to your reader (OPDS)" (or
+  `yomiflow share`) shares the exported books read-only as an OPDS catalog that KOReader, Moon+ Reader and
+  FBReader can browse, behind a user name and a fresh PIN. Off by default, never on by itself after a restart,
+  and separate from the local API, which stays on `127.0.0.1` (ADR-0016). Port: `[run] opds_port` (8789).
 - Suggestions from your own hand edits (Tools page, `yomiflow rules <id> suggest`, `/api/v1/.../rule-suggestions`):
   a correction you made by hand in several lines of a series (e.g. “tiền bối” → “senpai”) is offered as a
   whole-word replacement rule, which also says how many unedited lines it would change, or as a notebook entry

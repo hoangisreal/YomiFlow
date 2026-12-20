@@ -63,6 +63,7 @@ from yomiflow.web.jobs import (
     start_checked,
     start_series_queue,
 )
+from yomiflow.web.opds import OpdsShare, SharingError, SharingView
 
 SSE_POLL_S = 0.5
 SSE_HEARTBEAT_S = 15.0
@@ -286,8 +287,9 @@ def _sse(event: str, data: str) -> str:
     return f"event: {event}\ndata: {data}\n\n"
 
 
-def router(settings: Settings, manager: JobManager) -> APIRouter:
+def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = None) -> APIRouter:
     r = APIRouter(prefix="/api/v1", tags=["v1"])
+    share = sharing or OpdsShare(settings.out_dir, settings.opds_port)
 
     @r.get("/volumes")
     def volumes() -> list[services.VolumeCard]:
@@ -860,6 +862,26 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
         """Show the Downloads folder, where exports are saved, in the file manager."""
         _opened(lambda: opener.open_folder(services.downloads_dir()))
 
+    @r.get("/sharing/opds")
+    def sharing_get() -> SharingView:
+        """Whether exported books are shared over OPDS on the home network (ADR-0016)."""
+        return share.status()
+
+    @r.post("/sharing/opds")
+    def sharing_start() -> SharingView:
+        """Start sharing ``out/`` read-only on the LAN with a fresh PIN; a running share is
+        returned unchanged. 409 ``opds_port_busy`` when the port is taken."""
+        try:
+            return share.start()
+        except SharingError as err:
+            found = code_of(err)
+            status = 409 if found and found[0] == "opds_port_busy" else 503
+            raise _http(status, err) from None
+
+    @r.delete("/sharing/opds")
+    def sharing_stop() -> SharingView:
+        return share.stop()
+
     @r.get("/folders")
     def folders() -> services.FoldersView:
         return services.folders(settings)
@@ -1026,7 +1048,9 @@ class UploadLimit:
 
 def install(app: FastAPI, settings: Settings, manager: JobManager) -> None:
     """Mount the v1 routes and their error handling on ``serve`` or the sidecar."""
-    app.include_router(router(settings, manager))
+    # Kept on the app so `serve` stops sharing when it shuts down.
+    app.state.opds_share = OpdsShare(settings.out_dir, settings.opds_port)
+    app.include_router(router(settings, manager, app.state.opds_share))
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_middleware(UploadLimit)

@@ -2997,6 +2997,50 @@
     "title": "SetupBody",
     "type": "object"
    },
+   "SharingView": {
+    "description": "What the Settings card shows: where to point the reader app and how to sign in.",
+    "properties": {
+     "pin": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pin"
+     },
+     "port": {
+      "title": "Port",
+      "type": "integer"
+     },
+     "running": {
+      "title": "Running",
+      "type": "boolean"
+     },
+     "urls": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Urls",
+      "type": "array"
+     },
+     "user": {
+      "title": "User",
+      "type": "string"
+     }
+    },
+    "required": [
+     "running",
+     "urls",
+     "port",
+     "user",
+     "pin"
+    ],
+    "title": "SharingView",
+    "type": "object"
+   },
    "StageModels": {
     "additionalProperties": false,
     "description": "``provider:model`` per step; the chain lists what translate may switch to, in order.",
@@ -5079,6 +5123,67 @@
      }
     },
     "summary": "Budget Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/sharing/opds": {
+   "delete": {
+    "operationId": "sharing_stop_api_v1_sharing_opds_delete",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SharingView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Sharing Stop",
+    "tags": [
+     "v1"
+    ]
+   },
+   "get": {
+    "description": "Whether exported books are shared over OPDS on the home network (ADR-0016).",
+    "operationId": "sharing_get_api_v1_sharing_opds_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SharingView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Sharing Get",
+    "tags": [
+     "v1"
+    ]
+   },
+   "post": {
+    "description": "Start sharing ``out/`` read-only on the LAN with a fresh PIN; a running share is\nreturned unchanged. 409 ``opds_port_busy`` when the port is taken.",
+    "operationId": "sharing_start_api_v1_sharing_opds_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SharingView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Sharing Start",
     "tags": [
      "v1"
     ]

@@ -351,3 +351,19 @@ def test_an_english_line_with_no_letters_is_left_alone(tmp_path: Path) -> None:
     export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
     with zipfile.ZipFile(tmp_path / "vi.epub") as zf:
         assert "<p>「……」</p>" in zf.read("OEBPS/Text/c1.xhtml").decode()
+
+
+def test_resumed_run_refuses_another_source_language(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Rerunning ``run`` resumes the imported volume: a --source-lang it does not have must not
+    be dropped silently (a paid run would translate with the wrong language)."""
+    from yomiflow import cli
+
+    epub = str(_ja_epub(tmp_path / "ja.epub"))
+    data = ["--data-dir", str(tmp_path / "d"), "--dry-run"]
+    assert cli.main([*data, "run", epub, "--series", "J"]) == 0
+    capsys.readouterr()
+    assert cli.main([*data, "run", epub, "--series", "J", "--source-lang", "en"]) == 2
+    assert "reimport 1 --source-lang en" in capsys.readouterr().err
+    assert cli.main([*data, "run", epub, "--series", "J", "--source-lang", "ja"]) == 0

@@ -1727,6 +1727,23 @@ def _run(args: argparse.Namespace, settings: Settings) -> int:
             # Rerunning the same command is how an interrupted run resumes (Ctrl-C says so):
             # the earlier volume keeps its checkpoints, so continue it rather than refuse.
             vol, resumed = exc.volume_id, True
+            have = repo.get_volume(conn, vol).source_lang
+            want = _source_lang(args)
+            if want is not None and want != have:
+                # The volume is segmented for its own language: resuming it would translate
+                # with the other one in mind (ADR-0018). Changing it is a reimport.
+                from yomiflow.errors import coded
+
+                raise coded(
+                    ValueError(
+                        f"tập {vol} đã được nhập với ngôn ngữ gốc {have}; muốn đổi sang {want}, "
+                        f"chạy: yomiflow reimport {vol} --source-lang {want}"
+                    ),
+                    "source_lang_mismatch",
+                    volume=vol,
+                    have=have,
+                    want=want,
+                ) from None
         dry = settings.prescan_map.provider == repo.DRY_RUN_MODEL
         prescanned = repo.prescan_done(conn, vol, dry_run=dry) is not None
     print(f"resuming volume {vol}" if resumed else f"imported volume {vol}")

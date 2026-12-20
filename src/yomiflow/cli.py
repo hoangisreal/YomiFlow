@@ -290,7 +290,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--thinking",
-        choices=("off", "low", "medium", "high"),
+        choices=("off", "low", "high"),
         help="reasoning effort for translate/refine (overrides config.toml [run])",
     )
     parser.add_argument("-v", "--verbose", action="store_true")

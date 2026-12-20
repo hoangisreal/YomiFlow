@@ -404,6 +404,7 @@ export function Editor() {
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as { chapter?: number; segment?: number }
   const [onlyIssues, setOnlyIssues] = useState(false)
+  const [showRuby, setShowRuby] = useState(false)
   const [sideIssueCursor, setSideIssueCursor] = useState(-1)
   // "Bản in thử": read the translation as a book by default; the side-by-side rows
   // are one click away for line-by-line work.
@@ -552,6 +553,12 @@ export function Editor() {
           <input type="checkbox" className="size-4 accent-moss" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} />
           {t('editor.onlyIssues')}
         </label>
+        {summary.data.volume.source_lang === 'ja' && (
+          <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4 accent-moss" checked={showRuby} onChange={(e) => setShowRuby(e.target.checked)} />
+            {t('editor.showRuby')}
+          </label>
+        )}
       </EditorBar>
       <div className="mx-auto max-w-[1120px] animate-rise space-y-2 px-5 py-6 lg:px-12">
         {/* The bar shows the chapter in small type; screen readers still get a page heading. */}
@@ -578,6 +585,7 @@ export function Editor() {
               edit={drafts.get(v.segment.id) ?? null}
               setDraft={setDraft}
               notesOn={notesOn}
+              showRuby={showRuby}
               lazy
             />
           ))}
@@ -598,6 +606,7 @@ const SegmentRow = memo(function SegmentRow({
   setDraft,
   onNext,
   notesOn,
+  showRuby = true,
   lazy = false,
 }: {
   view: SegmentView
@@ -607,6 +616,7 @@ const SegmentRow = memo(function SegmentRow({
   setDraft: SetDraft
   onNext?: () => void
   notesOn: boolean
+  showRuby?: boolean
   lazy?: boolean
 }) {
   const { t } = useTranslation()
@@ -663,13 +673,18 @@ const SegmentRow = memo(function SegmentRow({
       className={`grid grid-cols-2 gap-7 rounded-xl px-3 py-4 transition-colors duration-150 ${dirty ? 'bg-paper-raised ring-1 ring-amber' : 'hover:bg-paper-sunk/60'} ${lazy && !dirty && !focused ? LAZY_ROW : ''}`}
     >
       <div className="min-w-0 space-y-2">
-        <p className="text-reading-en whitespace-pre-wrap text-ink-muted">{view.segment.plain_text}</p>
+        <p className="text-reading-en whitespace-pre-wrap text-ink-muted">
+          {showRuby ? view.segment.plain_text : plainChapterTitle(view.segment.plain_text)}
+        </p>
         {/* The save is checked against these tags (422 otherwise), so they stay one click away. */}
         {hasTags && (
           <>
-            <Button variant="quiet" size="sm" className="-ml-3.5" aria-expanded={tags} onClick={() => setTags(!tags)}>
-              {tags ? t('editor.hideTags') : t('editor.showTags')}
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button variant="quiet" size="sm" className="-ml-3.5" aria-expanded={tags} onClick={() => setTags(!tags)}>
+                {tags ? t('editor.hideTags') : t('editor.showTags')}
+              </Button>
+              <span className="text-xs text-ink-muted">{t('editor.keepTagsHint')}</span>
+            </div>
             {tags && <code className="block text-xs break-words whitespace-pre-wrap text-ink-muted">{view.segment.source_text}</code>}
           </>
         )}

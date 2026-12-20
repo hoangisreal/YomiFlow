@@ -29,7 +29,7 @@ from yomiflow.epub.book import EpubBook
 from yomiflow.epub.css import clean_book, horizontal_css
 from yomiflow.project import export_volume, import_epub, reimport_volume
 from yomiflow.segment.placeholder import build_skeleton, ruby_text
-from yomiflow.segment.structure import Segment, estimate_tokens, segment_book
+from yomiflow.segment.structure import Segment, estimate_tokens, segment_book, split_utterances
 from yomiflow.store import repo
 from yomiflow.store.db import connect
 
@@ -367,3 +367,34 @@ def test_resumed_run_refuses_another_source_language(
     assert cli.main([*data, "run", epub, "--series", "J", "--source-lang", "en"]) == 2
     assert "reimport 1 --source-lang en" in capsys.readouterr().err
     assert cli.main([*data, "run", epub, "--series", "J", "--source-lang", "ja"]) == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("「彼は『行くな』と言った」と彼女は笑った。", [("speech", "「彼は『行くな』と言った」")]),
+        ("「まだ終わってない", [("speech", "「まだ終わってない")]),  # unclosed: to the end
+        ("「行こう」「うん」", [("speech", "「行こう」"), ("speech", "「うん」")]),
+        ("「……」", []),  # nothing said: no utterance to attribute
+        ("――そして、誰もいなくなった。", []),
+        ("「ﾊﾛｰ😀」", [("speech", "「ﾊﾛｰ😀」")]),  # half-width katakana and emoji
+        ("（なんで……）", [("thought", "（なんで……）")]),
+        ("棚には『魔法の書』があった。", []),  # a title in narration is no voice
+    ],
+)
+def test_japanese_utterance_edge_cases(text: str, want: list[tuple[str, str]]) -> None:
+    assert [(u.kind, u.text) for u in split_utterances(text, lang="ja")] == want
+
+
+def test_detection_on_mixed_books() -> None:
+    en = "The knight raised her sword and the crowd fell silent at once. " * 60
+    lyrics = "「さくら さくら やよいの そらは」"
+    # An English book quoting a Japanese song is still English, labelled or not.
+    assert source_lang.detect("en", en + lyrics) == "en"
+    assert source_lang.detect("ja", en + lyrics) == "en"  # metadata copied from the original
+    ja = "「おはよう」と彼女は言った。今日はいい天気だ。" * 40
+    # A Japanese book with an English copyright page in front is still Japanese.
+    assert (
+        source_lang.detect("ja", "Copyright 2026 Example Press. All rights reserved. " + ja) == "ja"
+    )
+    assert source_lang.detect(None, "Copyright 2026. " * 5 + ja) == "ja"

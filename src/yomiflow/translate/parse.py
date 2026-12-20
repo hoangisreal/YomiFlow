@@ -11,6 +11,7 @@ from yomiflow.segment.placeholder import (
     unescape,
     validate,
 )
+from yomiflow.source_lang import strip_ruby
 
 # An echoed "VI:"/"EN:" label from the refine input must never reach the book.
 _LINE = re.compile(r"^\s*\[(\d+)\]\s?(?:(?:VI|EN)\s*:\s*)?(.*)$")
@@ -162,7 +163,10 @@ def _plain_len(text: str) -> int:
 
 
 def _source_len(text: str, lang: str) -> float:
-    return _plain_len(text) * (JA_LENGTH_SCALE if lang == "ja" else 1)
+    if lang == "ja":
+        # Furigana readings (｜base《reading》) are shown to the model, not translated.
+        return _plain_len(strip_ruby(text)) * JA_LENGTH_SCALE
+    return _plain_len(text)
 
 
 def length_problem(

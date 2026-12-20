@@ -221,6 +221,15 @@ def test_length_check_scales_japanese_characters() -> None:
     assert length_problem(ja, cut) is None  # the English rule misses the cut
     assert length_problem(ja, cut, lang="ja") == SHORT
     assert length_problem(ja, full, lang="ja") is None
+    # Furigana readings are shown to the model, not translated: they do not count.
+    ruby = (
+        "｜聖剣《エクスカリバー》が｜輝《かがや》いた。"
+        "｜魔王《まおう》の｜城《しろ》に｜光《ひかり》が｜満《み》ちた。"
+    )
+    assert (
+        length_problem(ruby, "Thánh kiếm sáng rực. Ánh sáng tràn ngập lâu đài Ma Vương.", lang="ja")
+        is None
+    )
 
 
 # ------------------------------------------------------------------- name matching

@@ -7,9 +7,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Added
 - Learn from an existing translation (ADR-0017): add a Vietnamese EPUB/TXT of a volume from your own disk; YomiFlow
   pairs its paragraphs with the English and, as a paid step you confirm, proposes character names, terms and forms
-  of address with quotes as evidence (never over your own choices). Up to five passages can serve as style examples
-  in the translation prompt (`p2-v6`; unchanged when none are set). The file stays on your computer; excerpts go to
-  the model provider only when learning or as examples. CLI: `yomiflow reference <vid> add|learn|examples|remove`.
+  of address with quotes as evidence (never over your own choices; the notebook then needs approving again). Up to
+  five passages can serve as style examples in the translation prompt (`p2-v6`; unchanged when none are set). The
+  file stays on your computer; excerpts go to the model provider only when learning or as examples. CLI: `yomiflow
+  reference <vid> add|learn|examples|remove`.
 
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own

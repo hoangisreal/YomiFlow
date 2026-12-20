@@ -33,7 +33,10 @@ out with every translate request, so the app says both where the user adds the f
 - **Merged as proposals, never over the user:** new entries are `proposed` with `origin: "reference"` and up to three
   quotes as evidence; confirmed or pinned entries and user-set address pairs are kept and the disagreement is listed
   (address: an edge proposal). Phase 1 reruns keep reference words (merge rules treat `terms_from: "reference"` and
-  `origin: "reference"` like the user's choice for wording). A dry run (echo model) changes nothing.
+  `origin: "reference"` like the user's choice for wording). Words for a later volume that differ from an earlier
+  volume's unreviewed edge start a new anchor rather than rewrite it. A learn run that adds, changes or proposes
+  anything records a `bible.review_needed` event: `repo.bible_approved` (used by the queue, the pipeline and the
+  app) then wants a fresh approval, as after Phase 1. A dry run (echo model) changes nothing.
 - **Style examples:** up to 5 pairs (30-120 words, high confidence, with dialogue) auto-picked one per chapter or
   chosen by the user, stored in the bible (`style_examples`, so exporting a notebook carries them). The translate
   system prompt appends a "Văn mẫu" section only when there are examples: `PROMPT_VERSION` is `p2-v6`, and the prompt

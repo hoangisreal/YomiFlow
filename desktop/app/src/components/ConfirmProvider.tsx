@@ -1,7 +1,7 @@
 // The dialog behind `useConfirm` (lib/confirm): one per app, asked in the page, never natively.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ConfirmContext, parseBudget, type Ask, type BudgetAsk, type OnNavigate } from '../lib/confirm'
+import { ConfirmContext, parseBudget, type Ask, type BudgetAsk, type CapAsk, type OnNavigate } from '../lib/confirm'
 import { BOX, Button } from './ui'
 
 export function ConfirmProvider({ children, onNavigate }: { children: ReactNode; onNavigate?: OnNavigate }) {
@@ -11,6 +11,8 @@ export function ConfirmProvider({ children, onNavigate }: { children: ReactNode;
   const settle = useRef<((ok: boolean) => void) | null>(null)
   const [message, setMessage] = useState('')
   const [budget, setBudget] = useState<BudgetAsk | null>(null)
+  const [cap, setCap] = useState<CapAsk | null>(null)
+  const [capTyped, setCapTyped] = useState('')
   const [typed, setTyped] = useState('')
   const [problem, setProblem] = useState('')
   const [saving, setSaving] = useState(false)
@@ -27,6 +29,8 @@ export function ConfirmProvider({ children, onNavigate }: { children: ReactNode;
     setMessage(text)
     setBudget(opts?.budget ?? null)
     setTyped(opts?.budget ? String(opts.budget.usd) : '')
+    setCap(opts?.cap ?? null)
+    setCapTyped('')
     setProblem('')
     dialog.current?.showModal()
     // Start on "Cancel": a held Enter from the button that asked must not answer "yes".
@@ -39,6 +43,12 @@ export function ConfirmProvider({ children, onNavigate }: { children: ReactNode;
   // "Yes" saves a changed cap first; a refused one keeps the question open with the reason.
   const yes = async () => {
     const mine = settle.current // a save in flight must not answer a later question
+    if (cap) {
+      const raw = capTyped.trim()
+      const usd = raw === '' ? null : parseBudget(raw)
+      if (raw !== '' && usd === null) return setProblem(t('budget.invalid'))
+      cap.onValue(usd)
+    }
     if (budget) {
       if (typed.trim() === String(budget.usd)) return close(true) // unchanged: whatever config says
       const usd = parseBudget(typed)
@@ -98,6 +108,23 @@ export function ConfirmProvider({ children, onNavigate }: { children: ReactNode;
               />
               <span className="text-ink-muted">USD</span>
             </span>
+            {problem && <span role="alert" className="mt-1 block text-rust">{problem}</span>}
+          </label>
+        )}
+        {cap && (
+          <label className="mt-4 block text-sm">
+            <span className="font-medium">{cap.label}</span>
+            <span className="mt-1 flex items-center gap-2">
+              <input
+                inputMode="decimal"
+                aria-label={cap.label}
+                value={capTyped}
+                onChange={(e) => setCapTyped(e.target.value)}
+                className={`${BOX} w-32`}
+              />
+              <span className="text-ink-muted">USD</span>
+            </span>
+            {cap.hint && <span className="mt-1 block text-xs text-ink-muted">{cap.hint}</span>}
             {problem && <span role="alert" className="mt-1 block text-rust">{problem}</span>}
           </label>
         )}

@@ -138,7 +138,16 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
   const start = useMutation({
     mutationFn: async () => {
       if (!p || !words) return null
-      if (!(await confirm(t('compare.ask', { chapter: p.chapter, range: words.range })))) return null
+      const questions =
+        p.unpriced.length > 0
+          ? [
+              t('flow.askUnpriced', { models: p.unpriced.join(', ') }),
+              t('flow.askUnpricedAgain', { models: p.unpriced.join(', ') }),
+            ]
+          : [t('compare.ask', { chapter: p.chapter, range: words.range })]
+      for (const question of questions) {
+        if (!(await confirm(question))) return null
+      }
       return unwrap(
         await (await api()).POST('/api/v1/volumes/{vid}/compare', {
           params: { path: { vid } },
@@ -155,6 +164,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
 
   if (saved.isPending || conns.isPending) return <Loading />
   if (saved.isError) return <ErrorBox error={saved.error} onRetry={() => void saved.refetch()} />
+  if (conns.isError) return <ErrorBox error={conns.error} onRetry={() => void conns.refetch()} />
   const list = conns.data ?? []
   return (
     <Panel>

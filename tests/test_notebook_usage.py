@@ -193,6 +193,26 @@ def test_cli_notebook(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Non
     assert "s1: 2" in capsys.readouterr().out
 
 
+def test_cli_action_before_the_volume_also_works(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Trial 2026-12-18: the help said "usage (default)", so `notebook usage 1` was typed and
+    # failed with argparse's English "invalid int value".
+    settings, vid = _setup(tmp_path)
+    data = ["--data-dir", str(settings.data_dir)]
+    assert cli.main([*data, "notebook", "usage", str(vid)]) == 0
+    assert "guild hall: 1 dòng" in capsys.readouterr().out
+    assert cli.main([*data, "notebook", str(vid), "usage"]) == 0
+    assert "guild hall: 1 dòng" in capsys.readouterr().out
+    assert cli.main([*data, "notebook", "termsets", str(vid)]) == 0
+    assert cli.main([*data, "rules", "list", str(vid)]) == 0
+    assert cli.main([*data, "style", "list", str(vid)]) == 0
+    capsys.readouterr()
+    with pytest.raises(SystemExit):
+        cli.main(["notebook", "--help"])
+    assert "yomiflow notebook VOLUME_ID [usage|lines" in capsys.readouterr().out
+
+
 def test_a_non_utf8_termset_is_reported_not_a_crash(tmp_path: Path) -> None:
     # Excel's plain "CSV" on Windows is cp1252: listing must not 500, importing explains.
     path = termset_path(tmp_path, "excel")

@@ -25,7 +25,7 @@ from yomiflow import services
 from yomiflow.config import ModelChoice, Settings
 from yomiflow.errors import coded
 from yomiflow.estimate import SECONDS_PER_KTOK, is_local, phase2_cost
-from yomiflow.llm.profiles import vendor_of
+from yomiflow.llm.profiles import PLAN_KINDS, vendor_of
 from yomiflow.store import repo
 from yomiflow.store.db import open_db, transaction
 from yomiflow.store.errors import StoreError
@@ -188,6 +188,61 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
             "pronoun-fix": None if whole is None else _usd(whole * FIX_RATIO),
             "refine": None if whole is None else _usd(whole * REFINE_RATIO),
         },
+    )
+
+
+class QueuePlan(BaseModel):
+    """What the shelf asks before "Translate whole series" (reading ahead + translating every
+    volume not done yet; the queue does no pronoun fix or refine)."""
+
+    series_id: int
+    series_name: str
+    volumes: list[int]  # volumes still to do, in queue order (empty: all translated)
+    low_usd: float | None  # None: a model without a known price
+    high_usd: float | None
+    low_minutes: float
+    high_minutes: float
+    spent_usd: float  # what the whole series has cost so far (a series budget counts it)
+    unpriced: list[str]
+    ready: bool
+    not_ready: list[services.StageReadiness]
+    local: bool = False
+
+
+def queue_stages(settings: Settings, volumes: list[int]) -> tuple[services.PaidStage, ...]:
+    """The models a series queue over these volumes needs."""
+    if not volumes:
+        return ()
+    return _stages(any(_needs_prescan(settings, v) for v in volumes))
+
+
+def queue_plan(settings: Settings, series_id: int) -> QueuePlan:
+    """Sum of the per-volume estimates of what the queue has left (404: unknown series)."""
+    todo = services.queue_volumes(settings, series_id)
+    with open_db(settings.db_path) as conn:
+        series = repo.get_series(conn, series_id)
+        spent = repo.series_cost(conn, series_id)
+    ests = [services.estimate(settings, v.id) for v in todo]
+    costs = [(e.phase1_usd, e.phase2_usd) for e in ests]
+    priced = all(a is not None and b is not None for a, b in costs)
+    total = sum((a or 0.0) + (b or 0.0) for a, b in costs) if priced else None
+    minutes = sum(e.phase1_minutes + e.phase2_minutes for e in ests)
+    stages = queue_stages(settings, [v.id for v in todo])
+    not_ready = [r for r in services.stage_readiness(settings, stages) if r.status != "ready"]
+    choices = [settings.translate, settings.prescan_map, settings.prescan_reduce]
+    return QueuePlan(
+        series_id=series.id,
+        series_name=series.name,
+        volumes=[v.id for v in todo],
+        low_usd=None if total is None else round(total * RANGE[0], 2),
+        high_usd=None if total is None else round(total * RANGE[1], 2),
+        low_minutes=round(minutes * RANGE[0], 1),
+        high_minutes=round(minutes * RANGE[1], 1),
+        spent_usd=round(spent, 4),
+        unpriced=sorted({m for e in ests for m in e.unpriced}),
+        ready=not not_ready,
+        not_ready=not_ready,
+        local=all(is_local(settings, c) for c in choices),
     )
 
 
@@ -389,6 +444,11 @@ def _chapter_cost(settings: Settings, choice: ModelChoice, tokens: float) -> flo
     )
 
 
+def _is_plan(settings: Settings, choice: ModelChoice) -> bool:
+    profile = settings.providers.get(choice.provider)
+    return profile is not None and profile.kind in PLAN_KINDS
+
+
 def compare_plan(settings: Settings, volume_id: int, spec_a: str, spec_b: str) -> ComparePlan:
     """What :func:`compare` will cost, from the same estimate as the volume plan."""
     choices = services.compare_routes(spec_a, spec_b)
@@ -406,7 +466,20 @@ def compare_plan(settings: Settings, volume_id: int, spec_a: str, spec_b: str) -
     readiness = services.compare_readiness(settings, choices)
     if needs_prescan:
         readiness += services.stage_readiness(settings, services.PRESCAN_STAGES)
-    unpriced = [str(c) for c, cost in zip(choices, sides, strict=True) if cost is None]
+    # Exclude subscription providers (quota, not money) and settings.translate (never called).
+    stages = [
+        *((settings.prescan_map, settings.prescan_reduce) if needs_prescan else ()),
+        *choices,
+    ]
+    unpriced = sorted(
+        {
+            str(c)
+            for c in stages
+            if not _is_plan(settings, c)
+            and not is_local(settings, c)
+            and _chapter_cost(settings, c, max(1.0, tokens)) is None
+        }
+    )
     return ComparePlan(
         volume_id=volume_id,
         chapter=sample.title,
@@ -422,7 +495,7 @@ def compare_plan(settings: Settings, volume_id: int, spec_a: str, spec_b: str) -
             not needs_prescan
             or all(is_local(settings, c) for c in (settings.prescan_map, settings.prescan_reduce))
         ),
-        unpriced=[*(est.unpriced if needs_prescan else []), *unpriced],
+        unpriced=unpriced,
         ready=all(r.status == "ready" for r in readiness),
         not_ready=[r for r in readiness if r.status != "ready"],
     )

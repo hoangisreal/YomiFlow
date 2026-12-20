@@ -3,7 +3,7 @@
 // kho bí mật thì "mở/đóng kho").
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
-import type { JobKind } from './lib/volume'
+import type { JobRowKind } from './lib/volume'
 
 const vi = {
   app: { name: 'YomiFlow' },
@@ -80,6 +80,17 @@ const vi = {
     manyHint: 'Mỗi sách được nhập riêng; bộ truyện và số tập lấy từ chính sách. Nếu sai: gỡ tập đó rồi nhập lại riêng, điền bộ và số tập.',
     progress: 'Đã nhập {{done}}/{{total}}',
     advanced: 'Nâng cao',
+    queue: 'Dịch cả bộ',
+    queueAsk:
+      'Dịch cả bộ “{{series}}”: {{count}} tập chưa xong, ước tính {{range}} cho đọc trước và dịch (~{{time}}). Các tập chạy lần lượt; hàng đợi dừng ở tập đầu tiên có sổ tay chưa duyệt để bạn xem nhân vật và xưng hô. Mỗi tập vẫn tự dừng nếu vượt trần chi phí của tập. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
+    queueAskUnpriced:
+      'Dịch cả bộ “{{series}}” ({{count}} tập chưa xong): không tính được giá cho {{models}}, nên app không tự dừng được khi tiền vượt trần chi phí. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
+    queueCap: 'Ngân sách cả bộ (tùy chọn)',
+    queueCapHint: 'Tính cả {{spent}} bộ này đã tiêu. Để trống: chỉ dùng trần của từng tập.',
+    queueNothing: 'Mọi tập của bộ này đã dịch xong.',
+    queueRunning: 'Đang dịch cả bộ: tập {{ordinal}} · {{pct}}%',
+    openNotebook: 'Mở sổ tay tập {{ordinal}}',
+    openVolume: 'Mở tập {{ordinal}}',
   },
   cover: { volume: 'Tập {{n}}', fromEpub: 'Ảnh bìa lấy từ EPUB gốc' },
   status: {
@@ -102,7 +113,8 @@ const vi = {
       sample: 'dịch thử chương đầu',
       compare: 'so sánh hai model',
       'bible-retranslate': 'dịch lại theo sổ tay',
-    } satisfies Record<JobKind, string>,
+      'series-queue': 'dịch cả bộ',
+    } satisfies Record<JobRowKind, string>,
   },
   volume: {
     progress: '{{done}}/{{total}} đoạn đã dịch',
@@ -128,7 +140,8 @@ const vi = {
       compare: 'So sánh hai model',
       scene: 'Dịch thử một cảnh',
       'bible-retranslate': 'Dịch lại các cảnh liên quan',
-    } satisfies Record<JobKind, string>,
+      'series-queue': 'Dịch cả bộ',
+    } satisfies Record<JobRowKind, string>,
     estimate: {
       title: 'Ước tính phần còn lại',
       phase1: 'Đọc trước: {{usd}}, ~{{time}}',
@@ -150,6 +163,10 @@ const vi = {
     openFolder: 'Mở thư mục',
     exportTitle: 'Tên sách tiếng Việt (ghi vào EPUB)',
     exportTitleHint: 'Máy đọc sách hiện tên này. Để trống thì giữ tên gốc.',
+    exportBilingual: 'Song ngữ (Anh + Việt)',
+    exportBilingualHint:
+      'Mỗi đoạn tiếng Anh nằm ngay trên bản dịch, chữ nhỏ và xám hơn: để soát bản dịch trên máy đọc sách hoặc để học. Lưu thành tệp riêng “… (song ngữ).epub”.',
+    exportedBilingual: 'Bản xuất này là song ngữ: {{count}} đoạn có cả tiếng Anh.',
     exported: 'Đã xuất: {{applied}} đoạn; epubcheck: {{check}}',
     exportUntranslated: '{{count}} đoạn chưa dịch vẫn để tiếng Anh trong bản xuất.',
     exportDryRun: '{{count}} đoạn chỉ là bản chạy thử (dry run), chưa dịch thật: bản xuất để nguyên tiếng Anh.',
@@ -187,6 +204,7 @@ const vi = {
       done: 'Xong: {{kind}}',
       failed: 'Lỗi: {{kind}}',
       cancelled: 'Đã dừng: {{kind}}',
+      review: 'Chờ bạn duyệt sổ tay: {{kind}}',
     },
     progress: {
       scene: 'Cảnh {{done}}/{{total}}',
@@ -224,6 +242,12 @@ const vi = {
       network_down: 'Mất mạng: đã tạm dừng, phần đã dịch được giữ. Có mạng lại thì bấm dịch tiếp',
       error: 'Lỗi: {{detail}}',
       interrupted: 'Ứng dụng đã đóng khi việc này đang chạy; bấm chạy lại để tiếp tục',
+      queue_done: 'Xong cả bộ: lần này dịch thêm {{translated}} tập',
+      queue_review:
+        'Chờ bạn duyệt sổ tay của tập {{ordinal}} “{{title}}”: xem nhân vật và xưng hô, bấm Duyệt sổ tay, rồi bấm Dịch cả bộ để đi tiếp',
+      queue_failed: 'Dừng ở tập {{ordinal}} “{{title}}”: {{detail}}',
+      queue_failed_lines: 'Dừng ở tập {{ordinal}} “{{title}}”: {{failed}} đoạn lỗi; bấm Dịch cả bộ để thử lại',
+      queue_budget: 'Dừng ở tập {{ordinal}} “{{title}}” vì chạm trần chi phí: {{detail}}',
     },
   },
   flow: {
@@ -366,6 +390,27 @@ const vi = {
     data: 'Sách, cơ sở dữ liệu, nhật ký và bản xuất',
     config: 'Cấu hình (config.toml) và kho bí mật',
     open: 'Mở thư mục dữ liệu',
+  },
+  share: {
+    title: 'Gửi sách sang máy đọc (OPDS)',
+    intro:
+      'Cho ứng dụng đọc sách trên điện thoại hay máy đọc (KOReader, Moon+ Reader, FBReader) duyệt và tải các sách bạn đã xuất qua Wi-Fi, khỏi phải cắm cáp.',
+    warning:
+      'Ai dùng chung mạng Wi-Fi mà có mã PIN đều tải được các sách bạn đã xuất. Kết nối không được mã hóa (HTTP thường): người khác trong cùng mạng có thể đọc được mã PIN và sách khi đang truyền. Vì vậy chỉ bật ở mạng nhà (không bật ở quán cà phê, trường học hay mạng công cộng) và tắt khi tải xong. Windows có thể hỏi có cho YomiFlow đi qua tường lửa không: chỉ cho phép ở mạng riêng (Private).',
+    toggle: 'Chia sẻ sách đã xuất trong mạng nhà',
+    off: 'Đang tắt. Chia sẻ cũng dừng khi đóng YomiFlow và không tự bật lại lần sau.',
+    address: 'Địa chỉ danh mục',
+    noAddress: 'Không tìm thấy địa chỉ mạng của máy này. Kiểm tra Wi-Fi, rồi tắt và bật lại.',
+    user: 'Tên đăng nhập',
+    pin: 'Mã PIN',
+    pinNote: 'Mỗi lần bật có một mã PIN mới.',
+    copy: 'Chép',
+    copied: 'Đã chép',
+    howTitle: 'Thêm vào ứng dụng đọc',
+    koreader:
+      'KOReader: mở Tìm kiếm (kính lúp) → Danh mục OPDS → dấu + → dán địa chỉ, nhập tên đăng nhập và mã PIN.',
+    moon: 'Moon+ Reader: Thư viện trực tuyến (Net Library) → Thêm → dán địa chỉ, nhập tên đăng nhập và mã PIN.',
+    sameWifi: 'Điện thoại và máy tính phải dùng cùng một mạng Wi-Fi.',
   },
   connect: {
     title: 'Chưa kết nối AI',
@@ -605,6 +650,18 @@ const vi = {
     rulesWrite: 'Ghi thay đổi',
     rulesWriteAsk: 'Ghi {{count}} thay đổi vào bản dịch máy?',
     rulesWritten: 'Đã ghi {{count}} đoạn.',
+    suggestions: 'Gợi ý từ bản sửa của bạn',
+    suggestionsHint:
+      'Những chỗ bạn sửa tay giống nhau nhiều lần trong bộ truyện. Thêm thành quy tắc để sửa luôn bản dịch máy, hoặc đưa vào sổ tay để các lần dịch sau dùng đúng từ.',
+    noSuggestions: 'Chưa có gợi ý nào ({{count}} đoạn sửa tay đã so).',
+    suggestionCount: 'sửa ở {{count}} đoạn',
+    suggestionAlso: 'quy tắc sẽ đổi thêm {{count}} đoạn chưa sửa',
+    suggestionTerm: 'Tiếng Anh: {{term}}',
+    suggestionToRule: 'Thêm thành quy tắc',
+    suggestionToNotebook: 'Thêm vào sổ tay',
+    suggestionDismiss: 'Bỏ qua',
+    suggestionRuleAdded: 'Đã thêm quy tắc “{{old}}” → “{{new}}”. Xem trước các đoạn nó đổi ở mục quy tắc bên dưới rồi bấm Ghi thay đổi.',
+    suggestionTermAdded: 'Đã thêm “{{source}}” → “{{target}}” vào sổ tay. Sổ tay chỉ áp cho các lần dịch sau.',
   },
   reader: {
     mode: 'Cách xem',
@@ -783,6 +840,9 @@ const vi = {
     volume_taken: 'Bộ “{{series}}” đã có tập {{volume}}; chọn số tập khác',
     volume_out_of_range: 'Số tập phải từ 1 đến {{max}}, không phải {{volume}}',
     job_running: 'Đang có việc chạy cho tập này',
+    series_empty: 'Bộ truyện này không còn tập nào',
+    queue_volume_busy: 'Tập {{ordinal}} “{{title}}” đang có việc chạy; đợi xong hoặc dừng nó rồi bấm Dịch cả bộ',
+    series_queue_running: 'Cả bộ đang được dịch theo hàng đợi; dừng hàng đợi ở khay việc trước',
     file_too_large: 'Tệp quá lớn (giới hạn {{mb}} MB)',
     wrong_master_password: 'Sai mật khẩu chủ',
     secret_backend_choice:
@@ -893,6 +953,8 @@ const vi = {
     link_refused: 'Chỉ mở được link https',
     body_too_large: 'Dữ liệu gửi lên quá lớn (giới hạn {{mb}} MB)',
     open_failed: 'Không mở được trình duyệt hay thư mục: {{reason}}',
+    opds_port_busy: 'Cổng {{port}} đang bị chương trình khác dùng; đổi opds_port trong mục [run] của config.toml',
+    opds_start_failed: 'Không bật được chia sẻ trên cổng {{port}}: {{reason}}',
     volume_replaced: 'Tập này đã được thay bằng một bản nhập lại; dùng tập mới',
     volume_twin: 'Thư viện đã có đúng sách này (T{{ordinal}}); dùng tập đó',
     invalid_request: 'Dữ liệu gửi lên không hợp lệ ({{fields}})',
@@ -946,6 +1008,8 @@ const vi = {
     edge_missing: 'Sổ tay không có cặp xưng hô “{{key}}”',
     edge_duplicate: 'Cặp xưng hô “{{key}}” bị trùng trong sổ tay; sửa ở bảng cặp trước',
     keep_plain_english: '“{{phrase}}” là tiếng Anh thường, không phải tên hay danh xưng cần giữ',
+    suggestion_gone: 'Gợi ý “{{old}}” → “{{new}}” không còn nữa (đã có quy tắc, mục sổ tay hoặc đã bỏ qua)',
+    suggestion_no_term: 'Không rõ từ tiếng Anh nào ứng với “{{new}}”; hãy thêm thành quy tắc',
     api_key_missing:
       'Chưa có khóa API cho {{who}}: thêm khóa trong Cài đặt → Kết nối AI, hoặc đặt biến môi trường {{env}}',
     api_key_no_source:
@@ -1071,6 +1135,21 @@ const en: Dict = {
     manyHint: 'Each book is imported on its own; series and volume come from the book. If they are wrong, remove that volume and import it again on its own with the series and number filled in.',
     progress: 'Imported {{done}}/{{total}}',
     advanced: 'Advanced',
+    queue: 'Translate whole series',
+    queueAsk:
+      'Translate the whole series “{{series}}”: {{count}} volumes left, about {{range}} to read ahead and translate (~{{time}}). Volumes run in order; the queue stops at the first volume whose notebook is not approved yet, so you can check its characters and address. Each volume still stops at its own cost cap. Charged to your AI provider account. Start?',
+    queueAsk_one:
+      'Translate the whole series “{{series}}”: 1 volume left, about {{range}} to read ahead and translate (~{{time}}). The queue stops if its notebook is not approved yet, so you can check its characters and address. The volume still stops at its own cost cap. Charged to your AI provider account. Start?',
+    queueAskUnpriced:
+      'Translate the whole series “{{series}}” ({{count}} volumes left): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Charged to your AI provider account. Start?',
+    queueAskUnpriced_one:
+      'Translate the whole series “{{series}}” (1 volume left): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Charged to your AI provider account. Start?',
+    queueCap: 'Series budget (optional)',
+    queueCapHint: 'Counts the {{spent}} this series has already cost. Empty: only each volume’s own cap.',
+    queueNothing: 'Every volume of this series is translated.',
+    queueRunning: 'Translating the series: volume {{ordinal}} · {{pct}}%',
+    openNotebook: 'Open the notebook of volume {{ordinal}}',
+    openVolume: 'Open volume {{ordinal}}',
   },
   cover: { volume: 'Vol. {{n}}', fromEpub: 'Cover from the original EPUB' },
   status: {
@@ -1094,7 +1173,8 @@ const en: Dict = {
       sample: 'Trying the first chapter',
       compare: 'comparing two models',
       'bible-retranslate': 'Retranslating from the notebook',
-    } satisfies Record<JobKind, string>,
+      'series-queue': 'Translating the series',
+    } satisfies Record<JobRowKind, string>,
   },
   volume: {
     progress: '{{done}}/{{total}} segments translated',
@@ -1121,7 +1201,8 @@ const en: Dict = {
       compare: 'Compare two models',
       scene: 'Try one scene',
       'bible-retranslate': 'Retranslate affected scenes',
-    } satisfies Record<JobKind, string>,
+      'series-queue': 'Translate whole series',
+    } satisfies Record<JobRowKind, string>,
     estimate: {
       title: 'Estimate for what is left',
       phase1: 'Read ahead: {{usd}}, ~{{time}}',
@@ -1143,6 +1224,11 @@ const en: Dict = {
     openFolder: 'Open folder',
     exportTitle: 'Vietnamese book title (written into the EPUB)',
     exportTitleHint: 'E-readers show this name. Leave it empty to keep the original title.',
+    exportBilingual: 'Bilingual (English + Vietnamese)',
+    exportBilingualHint:
+      'Each English paragraph sits right above its translation, smaller and grey: for checking the translation on an e-reader or for learning. Saved as its own file “… (song ngữ).epub”.',
+    exportedBilingual: 'This export is bilingual: {{count}} paragraphs also show the English.',
+    exportedBilingual_one: 'This export is bilingual: {{count}} paragraph also shows the English.',
     exported: 'Exported: {{applied}} segments; epubcheck: {{check}}',
     exportUntranslated: '{{count}} segments are not translated yet and stay in English in the export.',
     exportUntranslated_one: '{{count}} segment is not translated yet and stays in English in the export.',
@@ -1186,6 +1272,7 @@ const en: Dict = {
       done: 'Done: {{kind}}',
       failed: 'Failed: {{kind}}',
       cancelled: 'Stopped: {{kind}}',
+      review: 'Waiting for your notebook review: {{kind}}',
     },
     progress: {
       scene: 'Scene {{done}} of {{total}}',
@@ -1223,6 +1310,12 @@ const en: Dict = {
       network_down: 'No network: paused, the translated part is kept. Continue once you are back online',
       error: 'Error: {{detail}}',
       interrupted: 'The app closed while this was running; run it again to continue',
+      queue_done: 'Series done; volumes translated this run: {{translated}}',
+      queue_review:
+        'Waiting for you to review the notebook of volume {{ordinal}} “{{title}}”: check the characters and address, press Approve notebook, then Translate whole series to go on',
+      queue_failed: 'Stopped at volume {{ordinal}} “{{title}}”: {{detail}}',
+      queue_failed_lines: 'Stopped at volume {{ordinal}} “{{title}}”: {{failed}} segments failed; press Translate whole series to retry them',
+      queue_budget: 'Stopped at volume {{ordinal}} “{{title}}” at the cost cap: {{detail}}',
     },
   },
   flow: {
@@ -1372,6 +1465,27 @@ const en: Dict = {
     data: 'Books, database, logs and exports',
     config: 'Configuration (config.toml) and the secret store',
     open: 'Open the data folder',
+  },
+  share: {
+    title: 'Send books to your reader (OPDS)',
+    intro:
+      'Lets the reading app on your phone or e-reader (KOReader, Moon+ Reader, FBReader) browse and download the books you exported over Wi-Fi, without a cable.',
+    warning:
+      'Anyone on the same Wi-Fi who has the PIN can download the books you exported. The connection is not encrypted (plain HTTP): others on the same network could read the PIN and the books in transit. So turn it on at home only (not in a café, at school or on public Wi-Fi) and turn it off when you are done. Windows may ask whether to let YomiFlow through its firewall: allow it on private networks only.',
+    toggle: 'Share exported books on my home network',
+    off: 'Off. Sharing also stops when YomiFlow closes and does not turn itself back on.',
+    address: 'Catalog address',
+    noAddress: 'No network address was found for this computer. Check the Wi-Fi, then turn sharing off and on again.',
+    user: 'User name',
+    pin: 'PIN',
+    pinNote: 'Every time you turn it on you get a new PIN.',
+    copy: 'Copy',
+    copied: 'Copied',
+    howTitle: 'Add it to your reading app',
+    koreader:
+      'KOReader: open Search (magnifier) → OPDS catalog → + → paste the address, enter the user name and the PIN.',
+    moon: 'Moon+ Reader: Net Library → Add → paste the address, enter the user name and the PIN.',
+    sameWifi: 'The phone and the computer must be on the same Wi-Fi network.',
   },
   connect: {
     title: 'No AI connected yet',
@@ -1619,6 +1733,21 @@ const en: Dict = {
     rulesWriteAsk_one: 'Write {{count}} change to the machine translation?',
     rulesWritten: 'Wrote {{count}} lines.',
     rulesWritten_one: 'Wrote {{count}} line.',
+    suggestions: 'Suggestions from your edits',
+    suggestionsHint:
+      'Changes you made by hand again and again in this series. Add one as a rule to fix the machine translation too, or put it in the notebook so later translations use your word.',
+    noSuggestions: 'No suggestions yet ({{count}} hand-edited lines compared).',
+    noSuggestions_one: 'No suggestions yet ({{count}} hand-edited line compared).',
+    suggestionCount: 'changed in {{count}} lines',
+    suggestionCount_one: 'changed in {{count}} line',
+    suggestionAlso: 'the rule would also change {{count}} unedited lines',
+    suggestionAlso_one: 'the rule would also change {{count}} unedited line',
+    suggestionTerm: 'English: {{term}}',
+    suggestionToRule: 'Add as rule',
+    suggestionToNotebook: 'Add to notebook',
+    suggestionDismiss: 'Dismiss',
+    suggestionRuleAdded: 'Added the rule “{{old}}” → “{{new}}”. The rules below preview the lines it changes; press Write changes to apply.',
+    suggestionTermAdded: 'Added “{{source}}” → “{{target}}” to the notebook. The notebook only steers later translations.',
   },
   reader: {
     mode: 'View',
@@ -1806,6 +1935,9 @@ const en: Dict = {
     volume_taken: '“{{series}}” already has volume {{volume}}; pick another number',
     volume_out_of_range: 'The volume number must be 1 to {{max}}, not {{volume}}',
     job_running: 'A job is running for this volume',
+    series_empty: 'This series has no volumes left',
+    queue_volume_busy: 'Volume {{ordinal}} “{{title}}” has a job running; wait for it or stop it, then press Translate whole series',
+    series_queue_running: 'The whole series is being translated in a queue; stop the queue in the job tray first',
     file_too_large: 'The file is too large (limit {{mb}} MB)',
     wrong_master_password: 'Wrong master password',
     secret_backend_choice:
@@ -1917,6 +2049,8 @@ const en: Dict = {
     link_refused: 'Only https links can be opened',
     body_too_large: 'The request is too large (limit {{mb}} MB)',
     open_failed: 'Could not open the browser or folder: {{reason}}',
+    opds_port_busy: 'Port {{port}} is used by another program; change opds_port under [run] in config.toml',
+    opds_start_failed: 'Could not start sharing on port {{port}}: {{reason}}',
     volume_replaced: 'This volume was replaced by a re-import; use the new one',
     volume_twin: 'The library already holds this book (volume {{ordinal}}); use that one',
     invalid_request: 'The request was not valid ({{fields}})',
@@ -1971,6 +2105,8 @@ const en: Dict = {
     edge_duplicate:
       'Address pair “{{key}}” appears twice in the notebook; fix it in the pairs table first',
     keep_plain_english: '“{{phrase}}” is plain English, not a name or title to keep',
+    suggestion_gone: 'The suggestion “{{old}}” → “{{new}}” is gone (a rule or notebook entry covers it, or it was dismissed)',
+    suggestion_no_term: 'No English term clearly matches “{{new}}”; add it as a rule instead',
     api_key_missing:
       'No API key for {{who}}: add one in Settings → AI connections, or set the {{env}} environment variable',
     api_key_no_source:

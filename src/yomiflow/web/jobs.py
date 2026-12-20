@@ -22,6 +22,7 @@ from yomiflow.llm.keys import redact
 from yomiflow.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.store import repo
 from yomiflow.store.db import connect, open_db
+from yomiflow.store.errors import StoreError
 from yomiflow.translate.engine import Cancelled
 
 logger = logging.getLogger(__name__)
@@ -37,6 +38,9 @@ class Outcome:
     code: str
     message: str
     data: dict[str, int | str] = field(default_factory=dict)
+    # A series queue reports a volume that failed or hit the budget as an outcome of its own
+    # (it names the volume), yet the job must read as failed, not done.
+    status: Literal["done", "failed"] = "done"
 
 
 def _error_data(exc: BaseException, detail: str) -> Params:
@@ -306,6 +310,121 @@ def _stages_for(settings: Settings, vid: int, kind: str) -> tuple[services.PaidS
     return ("translate",)  # every redo, pronoun fix and refine (session) use it
 
 
+# A job kind of its own, outside JobKind: it is started for a series (POST
+# /series/{id}/queue), never through a volume's job route (ADR-0021).
+SERIES_QUEUE = "series-queue"
+# Share of one volume's slot on the series progress bar taken by reading ahead.
+_PRESCAN_SHARE = 0.2
+
+MoveTo = Callable[[int], None]
+
+
+def series_queue_fn(
+    settings: Settings,
+    series_id: int,
+    todo: list[repo.VolumeRow],
+    budget_usd: float | None,
+    move: MoveTo,
+) -> JobFn:
+    """The app's "translate whole series": :func:`services.run_series_queue` without
+    auto-approve (the stop for notebook review is the point), its row following the volume it
+    is on, its progress spread over the volumes it had left when it started."""
+    slot = {v.id: i for i, v in enumerate(todo)}
+    width = 1.0 / max(1, len(todo))
+
+    def run(progress: Progress, cancel: threading.Event) -> Outcome:
+        span = [0.0, width]  # [start, width] of the step that runs now
+
+        def on_step(vid: int, step: services.QueueStep) -> None:
+            move(vid)
+            start = slot.get(vid, 0) * width
+            if step == "prescan":
+                span[:] = [start, width * _PRESCAN_SHARE]
+            else:
+                span[:] = [start + width * _PRESCAN_SHARE, width * (1 - _PRESCAN_SHARE)]
+            progress(span[0], "bắt đầu")
+
+        def step_progress(frac: float, message: str) -> None:
+            progress(span[0] + span[1] * min(max(frac, 0.0), 1.0), message)
+
+        res = services.run_series_queue(
+            settings,
+            series_id,
+            progress=step_progress,
+            cancel=cancel,
+            series_budget_usd=budget_usd,
+            on_step=on_step,
+            # Only what the manager holds: a volume imported since the start is held by no one.
+            only=set(slot),
+        )
+        done = len(res.translated)
+        at = res.waiting_for if res.waiting_for is not None else res.failed
+        if at is None:
+            return Outcome("queue_done", f"xong cả bộ: dịch {done} tập", {"translated": done})
+        move(at)
+        with open_db(settings.db_path) as conn:
+            vol = repo.get_volume(conn, at)
+        where: dict[str, int | str] = {
+            "volume_id": vol.id,
+            "ordinal": vol.ordinal,
+            "title": vol.title,
+            "translated": done,
+        }
+        name = f"tập {vol.ordinal} “{vol.title}”"
+        if res.waiting_for is not None:
+            return Outcome(
+                "queue_review",
+                f"chờ duyệt sổ tay của {name}: duyệt xong bấm dịch cả bộ lại",
+                where,
+            )
+        cause = res.cause
+        if isinstance(cause, Cancelled | PrescanCancelled | NetworkDownError):
+            raise cause  # stopped or paused like any job: the manager says so
+        if cause is None:  # lines failed: a rerun retries only those
+            data = {**where, "failed": res.segments_failed, "detail": res.error}
+            return Outcome(
+                "queue_failed_lines",
+                f"dừng ở {name}: {res.error}",
+                data,
+                status="failed",
+            )
+        data = {**_error_data(cause, res.error), **where}
+        if isinstance(cause, BudgetExceededError):
+            return Outcome("queue_budget", f"dừng ở {name}: {res.error}", data, status="failed")
+        if isinstance(cause, LLMError) and "error_code" not in data:
+            data.update(error_code=llm_error_code(cause), reason=res.error)
+        return Outcome("queue_failed", f"dừng ở {name}: {res.error}", data, status="failed")
+
+    return run
+
+
+def start_series_queue(
+    manager: JobManager, settings: Settings, series_id: int, budget_usd: float | None
+) -> tuple[int, bool]:
+    """Start (or return the running) queue of a series → ``(job id, created)``.
+
+    NotFoundError for an unknown series; StoreError (409) when the series has no volume left
+    or one of its volumes already runs a job; ModelNotReadyError when a model it needs has no
+    key yet."""
+    with open_db(settings.db_path) as conn:
+        repo.get_series(conn, series_id)
+        volumes = sorted(repo.list_volumes(conn, series_id=series_id), key=lambda v: v.ordinal)
+    if not volumes:
+        raise coded(StoreError("bộ truyện này không còn tập nào"), "series_empty")
+    running = manager.running_series(series_id)
+    if running is not None:
+        return running, False
+    todo = services.queue_volumes(settings, series_id)
+    services.require_ready(settings, pipeline.queue_stages(settings, [v.id for v in todo]))
+    first = (todo or volumes)[0].id
+    return manager.start_series(
+        series_id,
+        [v.id for v in volumes],
+        first,
+        lambda move: series_queue_fn(settings, series_id, todo, budget_usd, move),
+    )
+
+
 class JobEvent(BaseModel):
     """One SSE ``job`` event: the job row plus what its volume has cost so far."""
 
@@ -378,6 +497,10 @@ class JobManager:
         self.db_path = db_path
         self._cancel: dict[int, threading.Event] = {}
         self._running: dict[int, int] = {}  # volume_id -> job_id
+        # A series queue holds every volume of its series (ADR-0021): series_id -> job_id, and
+        # job_id -> the volumes it holds, so a volume job there is refused, not merged into it.
+        self._series: dict[int, int] = {}
+        self._held: dict[int, tuple[int, ...]] = {}
         self._lock = threading.Lock()
         # Only the first live manager on a data dir may call 'running' rows stale: serve and
         # the desktop sidecar can share one DB, and failing the other's live jobs would show
@@ -396,6 +519,10 @@ class JobManager:
     def running(self, volume_id: int) -> int | None:
         with self._lock:
             return self._running.get(volume_id)
+
+    def running_series(self, series_id: int) -> int | None:
+        with self._lock:
+            return self._series.get(series_id)
 
     @contextmanager
     def settings_write(self) -> Iterator[None]:
@@ -428,27 +555,84 @@ class JobManager:
         """Like :meth:`start`, plus whether a new job was created (decided under the lock)."""
         with self._lock:
             if volume_id in self._running:
-                return self._running[volume_id], False
+                held = self._running[volume_id]
+                if held in self._held:
+                    # Merging into the queue would answer "already running" for a job the
+                    # user did not ask for; say the series is busy instead.
+                    raise coded(
+                        StoreError("cả bộ đang được dịch theo hàng đợi; dừng hàng đợi trước"),
+                        "series_queue_running",
+                    )
+                return held, False
             with open_db(self.db_path) as conn:
                 job_id = repo.start_job(conn, volume_id=volume_id, kind=kind)
             cancel = threading.Event()
             self._cancel[job_id] = cancel
             self._running[volume_id] = job_id
+        self._spawn(job_id, (volume_id,), fn, cancel)
+        return job_id, True
+
+    def start_series(
+        self,
+        series_id: int,
+        volume_ids: list[int],
+        first: int,
+        make: Callable[[MoveTo], JobFn],
+    ) -> tuple[int, bool]:
+        """Start a series queue holding every volume in ``volume_ids``; its row starts on
+        ``first``. Returns the running queue of the series if there is one; refuses (coded
+        StoreError) while any of those volumes runs a job of its own."""
+        with self._lock:
+            if series_id in self._series:
+                return self._series[series_id], False
+            busy = [v for v in volume_ids if v in self._running]
+            if busy:
+                with open_db(self.db_path) as conn:
+                    vol = repo.get_volume(conn, busy[0])
+                raise coded(
+                    StoreError(
+                        f"tập {vol.ordinal} “{vol.title}” đang có việc chạy; đợi xong hoặc "
+                        "dừng nó rồi dịch cả bộ"
+                    ),
+                    "queue_volume_busy",
+                    ordinal=vol.ordinal,
+                    title=vol.title,
+                )
+            with open_db(self.db_path) as conn:
+                job_id = repo.start_job(conn, volume_id=first, kind=SERIES_QUEUE)
+            cancel = threading.Event()
+            self._cancel[job_id] = cancel
+            self._series[series_id] = job_id
+            self._held[job_id] = tuple(volume_ids)
+            for v in volume_ids:
+                self._running[v] = job_id
+
+        def move(vid: int) -> None:
+            with open_db(self.db_path) as conn:
+                repo.move_job(conn, job_id, vid)
+
+        self._spawn(job_id, tuple(volume_ids), make(move), cancel)
+        return job_id, True
+
+    def _spawn(
+        self, job_id: int, volume_ids: tuple[int, ...], fn: JobFn, cancel: threading.Event
+    ) -> None:
         thread = threading.Thread(
             target=self._run,
-            args=(job_id, volume_id, fn, cancel),
+            args=(job_id, volume_ids, fn, cancel),
             name=f"job-{job_id}",
             daemon=True,
         )
         thread.start()
-        return job_id, True
 
     def stop(self, job_id: int) -> None:
         event = self._cancel.get(job_id)
         if event is not None:
             event.set()
 
-    def _run(self, job_id: int, volume_id: int, fn: JobFn, cancel: threading.Event) -> None:
+    def _run(
+        self, job_id: int, volume_ids: tuple[int, ...], fn: JobFn, cancel: threading.Event
+    ) -> None:
         conn = connect(self.db_path)
         write_lock = threading.Lock()  # progress is reported from several worker threads
 
@@ -472,7 +656,7 @@ class JobManager:
         try:
             with keep_awake(f"YomiFlow job {job_id}"):
                 outcome = fn(progress, cancel)
-            finish(outcome, "done", progress=1.0)
+            finish(outcome, outcome.status, progress=1.0 if outcome.status == "done" else None)
         except Cancelled, PrescanCancelled:
             finish(Outcome("cancelled", "đã dừng (đã lưu tiến độ)"), "cancelled")
         except BudgetExceededError as exc:
@@ -493,5 +677,8 @@ class JobManager:
         finally:
             conn.close()
             with self._lock:
-                self._running.pop(volume_id, None)
+                for vid in volume_ids:
+                    self._running.pop(vid, None)
                 self._cancel.pop(job_id, None)
+                self._held.pop(job_id, None)
+                self._series = {s: j for s, j in self._series.items() if j != job_id}

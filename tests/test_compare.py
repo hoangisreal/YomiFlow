@@ -165,6 +165,9 @@ def test_a_pick_for_a_run_of_another_volume_is_not_found(tmp_path: Path) -> None
         (FAST, " echo:deepseek-flash ", "compare_same_model"),
         (FAST, "echo:some-model:free", "free_model_refused"),
         (FAST, ":nothing", "compare_bad_model"),
+        (FAST, "echo", "compare_bad_model"),
+        (FAST, "echo:", "compare_bad_model"),
+        (FAST, "echo: ", "compare_bad_model"),
     ],
 )
 def test_bad_pairs_are_refused_before_anything_is_paid(a: str, b: str, code: str) -> None:
@@ -395,3 +398,53 @@ def test_a_copy_left_by_a_killed_comparison_is_swept_on_the_next_one(tmp_path: P
 
     assert not old.exists()
     assert (recent / "copy.scratch.db").exists() and (mine / "a.txt").exists()
+
+
+def test_same_model_id_on_two_providers_does_not_hit_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow.llm.profiles import ProviderProfile
+
+    settings, vid = _book(tmp_path)
+    providers = {
+        **settings.providers,
+        "alt": ProviderProfile(name="alt", kind="echo", requires_key=False),
+    }
+    settings = settings.model_copy(update={"providers": providers})
+
+    def provider_for(name: str, _profiles: Any) -> MockProvider:
+        def answer(req: LLMRequest) -> str:
+            return translator_responder(req).replace("VI·", f"{name}·")
+
+        return MockProvider(responder=answer)
+
+    monkeypatch.setattr(services, "make_provider", provider_for)
+    run = pipeline.compare(settings, vid, "echo:deepseek-flash", "alt:deepseek-flash")
+    verdict = services.pick_compare(settings, vid, run.run_id, "A")
+    assert verdict.A.cost_usd > 0 and verdict.B.cost_usd > 0
+    marks_a = {x.a[:4] for x in run.lines if x.a}
+    marks_b = {x.b[:4] for x in run.lines if x.b}
+    assert marks_a != marks_b
+
+
+def test_compare_plan_excludes_translate_from_unpriced_and_bounds_budget(tmp_path: Path) -> None:
+    from yomiflow.config import ModelChoice
+
+    settings, vid = _book(tmp_path)
+    # Volume translate model is unpriced, but compare never runs it.
+    settings = settings.model_copy(
+        update={"translate": ModelChoice(provider="echo", model="unknown-local-x")}
+    )
+    plan = pipeline.compare_plan(settings, vid, FAST, PRO)
+    assert "echo:unknown-local-x" not in plan.unpriced
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    bad = client.post(
+        f"/api/v1/volumes/{vid}/compare",
+        json={"route_a": FAST, "route_b": PRO, "budget_usd": 100_001},
+    )
+    assert bad.status_code == 422
+    nan_bad = client.post(
+        f"/api/v1/volumes/{vid}/compare",
+        json={"route_a": FAST, "route_b": PRO, "budget_usd": "inf"},
+    )
+    assert nan_bad.status_code == 422

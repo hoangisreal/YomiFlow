@@ -9,6 +9,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   sample chapter with both (about twice one trial, quoted before anything is paid), shows the versions side by side
   as A and B in a random order, and names the models and what each cost only after you pick the better one or
   "about the same". The volume's own translation is not touched; the pick is remembered per series (ADR-0020).
+- Bilingual EPUB export (`yomiflow export --bilingual`, `bilingual` on `POST /api/v1/volumes/{vid}/export`, a
+  "Bilingual (English + Vietnamese)" checkbox next to Export EPUB): each translated body paragraph follows its
+  English original, which is smaller and grey (legible on e-ink). Titles, captions, list items, the TOC and the
+  metadata stay Vietnamese; untranslated lines appear once. Saved as `… (vi) (song ngữ).epub`, beside the plain
+  export.
+- Send books to a phone or e-reader over Wi-Fi: Settings → "Send books to your reader (OPDS)" (or
+  `yomiflow share`) shares the exported books read-only as an OPDS catalog that KOReader, Moon+ Reader and
+  FBReader can browse, behind a user name and a fresh PIN. Off by default, never on by itself after a restart,
+  and separate from the local API, which stays on `127.0.0.1` (ADR-0016). Port: `[run] opds_port` (8789).
+- Suggestions from your own hand edits (Tools page, `yomiflow rules <id> suggest`, `/api/v1/.../rule-suggestions`):
+  a correction you made by hand in several lines of a series (e.g. “tiền bối” → “senpai”) is offered as a
+  whole-word replacement rule, which also says how many unedited lines it would change, or as a notebook entry
+  when one English term clearly matches; dismissed suggestions stay dismissed. Free and offline: no model call.
+- "Translate whole series" on each series shelf: the app reads ahead and translates the volumes in order (like
+  `yomiflow queue`), with a cost estimate and an optional series budget before it starts, and stops at the first
+  volume whose notebook is not approved yet, with a notification and a link to that notebook. While it runs, the
+  series' volumes take no other job (ADR-0021).
 
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own

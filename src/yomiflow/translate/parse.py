@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 
 from yomiflow.segment.placeholder import (
+    XML_BAD,
     PlaceholderError,
     skeleton_from_text,
     unescape,
@@ -39,13 +40,101 @@ class Note:
         return f"⟦{self.segment}#{self.utterance}|{self.speaker}>{self.addressee}{dev}⟧"
 
 
+# Translator's notes (ADR-0019): `⟦n#tn|text⟧` at the end of line n, beside the utterance notes.
+# The ⟦…⟧ form means a note can never reach the book text, even with the option off: every ⟦…⟧
+# is cut from a line, and _NOTE_BODY never reads "tn" as an utterance.
+_TN = re.compile(r"⟦\s*(\d+)\s*#\s*tn\s*[|:]\s*([^⟧\n]*?)\s*⟧", re.IGNORECASE)
+# Without its line id (`⟦tn|…⟧`): belongs to the line it sits on.
+_TN_BARE = re.compile(r"⟦\s*tn\s*[|:]\s*([^⟧\n]*?)\s*⟧", re.IGNORECASE)
+# A note the model never closed would otherwise stay in the text and print in the book.
+_TN_UNCLOSED = re.compile(r"\s*⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟧]*$", re.IGNORECASE)
+# A note the model wrapped over several lines: joined back onto its line before the reply is
+# split, or its second half would read as a continuation of the line and print in the book.
+# Never across a numbered line (`[n]`): an unclosed ⟦ must not swallow the lines after it.
+_TN_WRAPPED = re.compile(r"⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟦⟧]*⟧", re.IGNORECASE)
+_NUMBERED_LINE = re.compile(r"\n[\s`]*\[\d+\]")
+
+
+def _unwrap_note(m: re.Match[str]) -> str:
+    span = m.group()
+    if "\n" not in span or _NUMBERED_LINE.search(span):
+        return span
+    return " ".join(span.split())
+
+
+# Far past the 40 words asked for: a runaway reply, not a note. Dropped, the line is kept.
+TN_MAX_CHARS = 600
+
+
+def clean_note_text(text: str) -> str:
+    """One line, no ⟦ ⟧ (they delimit the stored note), no XML-forbidden control chars."""
+    stripped = XML_BAD.sub("", text).replace("⟦", "").replace("⟧", "")
+    return " ".join(stripped.split())
+
+
+@dataclass(frozen=True, slots=True)
+class TranslatorNote:
+    segment: int  # the line's ordinal in its chapter, as in `[n]`
+    text: str
+
+    def render(self) -> str:
+        return f"⟦{self.segment}#tn|{self.text}⟧"
+
+
+def note_has_placeholder(text: str) -> bool:
+    """Whether a note carries a ``<tN>`` tag: printed as is in the footnote, and the export's
+    validation reports it as a leaked placeholder."""
+    return _TAG.search(text) is not None
+
+
+def _note_or_none(raw: str) -> str | None:
+    # The model sees the source's <tN> tags and may quote one; a note has no markup to keep.
+    text = clean_note_text(_TAG.sub("", raw))
+    return text if text and len(text) <= TN_MAX_CHARS else None
+
+
+def parse_translator_notes(raw: str) -> dict[int, str]:
+    """``⟦n#tn|text⟧`` anywhere in a reply → {n: text}; the first note of a line wins, empty or
+    runaway ones are dropped. Which ids are kept is the caller's choice (the lines it asked)."""
+    out: dict[int, str] = {}
+    for m in _TN.finditer(raw):
+        text = _note_or_none(m.group(2))
+        if text is not None:
+            out.setdefault(int(m.group(1)), text)
+    return out
+
+
+def translator_note_of(notes: str) -> str | None:
+    """The translator's note kept in a stored ``translation.notes`` string, if any."""
+    found = parse_translator_notes(notes)
+    return next(iter(found.values()), None)
+
+
+def without_translator_note(notes: str) -> str:
+    """A stored notes string with its translator's note taken out (utterance notes kept)."""
+    return " ".join(_TN_BARE.sub("", _TN.sub("", notes)).split())
+
+
+def with_translator_note(notes: str, segment: int, text: str | None) -> str:
+    """Replace (or remove, with ``None``/empty) the translator's note of a stored notes string."""
+    rest = without_translator_note(notes)
+    clean = clean_note_text(text or "")
+    if not clean:
+        return rest
+    return f"{rest} {TranslatorNote(segment, clean).render()}".strip()
+
+
 @dataclass(slots=True)
 class ParsedLine:
     text: str
     notes: list[Note] = field(default_factory=list)
+    tn: TranslatorNote | None = None  # only kept by the engine when the series has notes on
 
     def notes_text(self) -> str:
-        return " ".join(n.render() for n in self.notes)
+        parts = [n.render() for n in self.notes]
+        if self.tn is not None:
+            parts.append(self.tn.render())
+        return " ".join(parts)
 
 
 def parse_notes(raw: str) -> list[Note]:
@@ -97,21 +186,31 @@ def parse_output(text: str) -> dict[int, ParsedLine]:
     """``[n] text ⟦notes⟧`` lines → {n: ParsedLine}; commentary never reaches the book."""
     out: dict[int, ParsedLine] = {}
     current: int | None = None
+    in_unclosed_tn = False
+    text = _TN_WRAPPED.sub(_unwrap_note, text)
     lines = [raw.strip().strip("`") for raw in text.splitlines()]
     lines = [ln for ln in lines if ln]
     ids = [int(m.group(1)) if (m := _LINE.match(ln)) else None for ln in lines]
     for i, line in enumerate(lines):
         if _UNRESOLVED.match(line):  # a reviewer's doubt, never book text (parse_unresolved)
             current = None
+            in_unclosed_tn = False
             continue
         m = _LINE.match(line)
         if m:
+            in_unclosed_tn = False
             current = int(m.group(1))
             body = m.group(2)
             if current in out:  # a duplicate id: keep the first, the model repeated itself
                 current = None
                 continue
             out[current] = ParsedLine("")
+        elif in_unclosed_tn:
+            # Skip continuation lines of a broken multiline translator's note until a closing ⟧
+            # or the next [n] line, so a quoted word inside the note never leaks into the book.
+            if "⟧" in line:
+                in_unclosed_tn = False
+            continue
         elif current is None or not _continues(
             line,
             current,
@@ -123,10 +222,21 @@ def parse_output(text: str) -> dict[int, ParsedLine]:
         else:
             body = line
         notes = parse_notes(body)
-        clean = _NOTE.sub("", body).strip()
         pl = out[current]
+        if pl.tn is None and (bare := _TN_BARE.search(body)) and (tn := _note_or_none(bare[1])):
+            pl.tn = TranslatorNote(current, tn)
+        no_notes = _NOTE.sub("", body)
+        if _TN_UNCLOSED.search(no_notes):
+            in_unclosed_tn = True
+            no_notes = _TN_UNCLOSED.sub("", no_notes)
+        clean = no_notes.replace("⟧", "").strip()
         pl.text = f"{pl.text} {clean}".strip() if pl.text else clean
         pl.notes.extend(notes)
+    # A note names its line: it may sit on that line or on one of its own. Notes for lines the
+    # reply does not have are dropped here; the engine drops those it did not ask for.
+    for n, tn_text in parse_translator_notes(text).items():
+        if n in out:
+            out[n].tn = TranslatorNote(n, tn_text)
     return out
 
 

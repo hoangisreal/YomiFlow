@@ -45,9 +45,10 @@ EN EPUB ──import──▶ formats/ (detect, TXT/Calibre → EPUB)  epub/ (zi
                     pronouns forbidden by the active edge, echo, volume-level drift → issue inbox
         ──fix/refine▶ fix-pronouns (lines with address findings), refine (session|editor), redo selected lines
         ──export──▶ project.py: re-segment the original DOM, match (document, position, hash), polish,
-                    apply translations, translate the TOC, drop fonts without Vietnamese glyphs, lang=vi,
-                    new uuid → VI EPUB, reopened and validated; `--bilingual` (epub/bilingual.py) also
-                    keeps an English copy above each translated body paragraph
+                    apply translations, translator's notes as footnotes (opt-in, ADR-0019), translate the
+                    TOC, drop fonts without Vietnamese glyphs, lang=vi, new uuid → VI EPUB, reopened and
+                    validated; `--bilingual` (epub/bilingual.py) also keeps an English copy above each
+                    translated body paragraph
 ```
 `pipeline.py` chains read-ahead → translate → fix pronouns → refine → check as one job (ADR-0013).
 A `compare` job translates the sample chapter with two models in a scratch copy of the database and shows
@@ -63,7 +64,7 @@ them as A/B, naming the models only after the reader picks (ADR-0020).
 | `project.py` | import / reimport / export between EPUB and store; find-and-replace |
 | `estimate.py` | cost/time estimate from measured token ratios |
 | `formats/` | content sniffing, TXT → EPUB, Calibre conversion |
-| `epub/` | read/write EPUB in place, computed style and span cleanup, Vietnamese glyph check, covers |
+| `epub/` | read/write EPUB in place, computed style and span cleanup, Vietnamese glyph check, covers, translator's-note footnotes (`footnotes.py`) |
 | `segment/` | `structure.py` (segments, scenes, utterances, `PIPELINE_VERSION`), `placeholder.py` (skeleton, apply, validate) |
 | `store/` | SQLite, numbered migrations, `repo` (every query, pydantic models) |
 | `bible/` | bible model and merge, pronoun lists, relation rules (`xungho.py` + `xungho.toml`), term usage, term sets, style presets |
@@ -80,7 +81,8 @@ The desktop app lives in `desktop/`: `src-tauri/` (Rust shell), `app/` (React/Ty
 
 ## 5. Storage (SQLite `yomiflow.db`)
 Tables: `series volume chapter scene segment utterance` (book structure) · `translation` (current text; `origin`
-llm/cache/fallback/human/override; `human_locked`; speech `notes`; `flag` stale/fallback; `raw_text` before
+llm/cache/fallback/human/override; `human_locked`; speech `notes` plus the optional
+translator's note `⟦n#tn|…⟧` (ADR-0019); `flag` stale/fallback; `raw_text` before
 replacement rules) · `translation_attempt` (append-only history, including refused `valid=0` attempts) ·
 `human_override` (hand edits by `source_hash` across volumes) · `translation_cache` · `scene_turn` (each scene's
 request/answer for replay) · `bible` + `bible_snapshot` (JSON) · `prescan_result` (cast/map checkpoints) ·

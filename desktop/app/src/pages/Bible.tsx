@@ -78,6 +78,18 @@ export function Bible() {
       void qc.invalidateQueries({ queryKey: ['volume', vid] })
     },
   })
+  // Translator's notes (ADR-0019): off by default; only lines translated afterwards change, so
+  // there is no retranslate banner to show.
+  const notes = useMutation({
+    mutationFn: async (enabled: boolean) =>
+      unwrap(
+        await (await api()).PUT('/api/v1/volumes/{vid}/bible/translator-notes', {
+          params: { path: { vid } },
+          body: { enabled, revision: bible.data?.revision ?? '' },
+        }),
+      ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }),
+  })
   // Hand edits (a Vietnamese name, a term's target): the whole bible goes back with its
   // revision, so a Phase 1 merge or another tab's change is refused (409), never overwritten.
   const save = useMutation({
@@ -140,6 +152,18 @@ export function Bible() {
         <span className="text-xs text-ink-muted">{t('bible.styleHint')}</span>
       </label>
       {style.isError && <ErrorBox error={style.error} />}
+      <label className="flex flex-wrap items-center gap-3 text-sm">
+        <input
+          type="checkbox"
+          className="size-4 accent-moss"
+          checked={b.translator_notes ?? false}
+          disabled={notes.isPending || bible.isFetching}
+          onChange={(e) => notes.mutate(e.target.checked)}
+        />
+        <span className="font-medium">{t('bible.translatorNotes')}</span>
+        <span className="text-xs text-ink-muted">{t('bible.translatorNotesHint')}</span>
+      </label>
+      {notes.isError && <ErrorBox error={notes.error} />}
       {characters.length === 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-(--radius-card) bg-amber-soft px-5 py-4 text-sm text-amber">
           <span className="min-w-0 flex-1">{t('bible.noCharacters')}</span>

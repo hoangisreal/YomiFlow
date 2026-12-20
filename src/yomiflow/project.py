@@ -26,10 +26,12 @@ from urllib.parse import unquote
 from lxml import etree
 from pydantic import BaseModel, Field
 
+from yomiflow.bible.io import load_bible
 from yomiflow.epub.bilingual import add_source_copies, drop_untranslated_runs, pair_block
 from yomiflow.epub.book import NS, XHTML, EpubBook, resolve_href, text_of, validate_epub
 from yomiflow.epub.css import clean_book
 from yomiflow.epub.fonts import FontReport, fix_fonts
+from yomiflow.epub.footnotes import FootnoteWriter
 from yomiflow.errors import coded
 from yomiflow.formats.errors import FormatError
 from yomiflow.llm.keys import scrubbed_env
@@ -52,7 +54,7 @@ from yomiflow.store import repo
 from yomiflow.store.db import transaction
 from yomiflow.store.errors import AlreadyImportedError, VolumeTakenError
 from yomiflow.translate import prompt
-from yomiflow.translate.parse import check_line, polish
+from yomiflow.translate.parse import check_line, polish, translator_note_of
 
 logger = logging.getLogger(__name__)
 
@@ -659,6 +661,7 @@ class ExportReport(BaseModel):
     pipeline_stale: bool = False  # imported by another pipeline: reimport before trusting export
     stale: int = 0  # applied segments still holding text from before a failed re-translation
     dry_run: int = 0  # written with a --dry-run's echo (English source): not counted as applied
+    translator_notes: int = 0  # footnotes written (0 while the series has notes off, ADR-0019)
     bilingual: bool = False  # English original kept above each translated body paragraph
     bilingual_pairs: int = 0  # paragraphs shown in both languages
 
@@ -709,6 +712,8 @@ def export_volume(
     rows = repo.list_segments(conn, volume_id=volume_id)
     by_pos = {(r.doc_path, r.doc_index): r for r in rows}
     translations = repo.get_translations(conn, [r.id for r in rows])
+    # Notes off: no writer, so the book is byte for byte what it was before the option.
+    notes = FootnoteWriter(book) if load_bible(conn, vol.series_id).translator_notes else None
     report = ExportReport(
         output=str(out.resolve()),  # the web server resolves it against its own cwd
         imported_pipeline=vol.pipeline_version,
@@ -761,6 +766,8 @@ def export_volume(
                     runs_done[block].add(seg.element)
             report.applied += 1
             report.stale += tr.flag == "stale"
+            if notes is not None and (note := translator_note_of(tr.notes)) is not None:
+                notes.add(seg.doc_path, seg.element, note)
             if seg.kind == "heading":
                 vi = _plain(tr.text)
                 labels[key] = vi
@@ -770,6 +777,8 @@ def export_volume(
                 titles.setdefault(key, _plain(tr.text))
     # Stored segments the current pipeline no longer produces would vanish from the book.
     report.mismatched += sum(1 for r in rows if (r.doc_path, r.doc_index) not in seen)
+    if notes is not None:
+        report.translator_notes = notes.finish()
     _translate_toc(book, anchors, {**titles, **labels})
     fonts: FontReport = fix_fonts(book)
     report.fonts = {

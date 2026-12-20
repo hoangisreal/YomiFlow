@@ -56,13 +56,17 @@ from yomiflow.translate import prompt, rules
 from yomiflow.translate.parse import (
     SHORT,
     ParsedLine,
+    TranslatorNote,
     check_line,
     length_problem,
     parse_notes,
     parse_output,
+    parse_translator_notes,
     parse_unresolved,
     polish,
     refine_problem,
+    translator_note_of,
+    without_translator_note,
 )
 
 logger = logging.getLogger(__name__)
@@ -154,6 +158,10 @@ def estimate_output_tokens(source_text: str, notes: int = 0) -> float:
     return OUTPUT_PER_SOURCE_TOKEN * len(source_text) / 4 + 4 + 8 * notes
 
 
+def _without_tn(notes: str) -> str:
+    return notes if translator_note_of(notes) is None else without_translator_note(notes)
+
+
 def _draft_hash(conn: sqlite3.Connection, scene_id: int) -> str:
     """Digest of a scene's current translations (text, notes, lock) for refine checkpoints.
 
@@ -162,8 +170,12 @@ def _draft_hash(conn: sqlite3.Connection, scene_id: int) -> str:
     """
     segs = repo.list_segments(conn, scene_id=scene_id)
     trs = repo.get_translations(conn, [s.id for s in segs])
+    # The translator's note is left out (only when there is one, so older checkpoints hold):
+    # refine never touches it, and editing it by hand must not pay for a second refine.
     parts = [
-        f"{s.id}\x1f{t.text}\x1f{t.notes}\x1f{int(t.human_locked)}" if (t := trs.get(s.id)) else ""
+        f"{s.id}\x1f{t.text}\x1f{_without_tn(t.notes)}\x1f{int(t.human_locked)}"
+        if (t := trs.get(s.id))
+        else ""
         for s in segs
     ]
     return hashlib.sha256("\x1e".join(parts).encode()).hexdigest()[:24]
@@ -212,11 +224,17 @@ def _merge_notes(old: str, line: ParsedLine) -> str:
     """The fixed line's notes, completed with stored ones for utterances it left out.
 
     Pronoun QA reads the notes; a reply that drops them would make the warning vanish without
-    the pronoun being fixed.
+    the pronoun being fixed. The stored translator's note is kept as it is: notes come from the
+    translation pass only (ADR-0019), so a fix, review or refine reply neither adds, rewrites
+    nor drops one.
     """
     have = {(n.segment, n.utterance) for n in line.notes}
     kept = [n for n in parse_notes(old) if (n.segment, n.utterance) not in have]
-    return " ".join(n.render() for n in sorted([*line.notes, *kept], key=lambda n: n.utterance))
+    merged = " ".join(n.render() for n in sorted([*line.notes, *kept], key=lambda n: n.utterance))
+    stored = next(iter(parse_translator_notes(old).items()), None)
+    if stored is None:
+        return merged
+    return f"{merged} {TranslatorNote(*stored).render()}".strip()
 
 
 # Sessions in which the primary failed, with no success yet, before the run stops.
@@ -1351,7 +1369,7 @@ class Translator:
         keys = {
             s.id: repo.cache_key(
                 source_text=s.source_text,
-                prompt_version=prompt.PROMPT_VERSION,
+                prompt_version=prompt.prompt_version(ctx.bible),
                 model=self.model,
                 context_hash=context_hash,
             )
@@ -1362,10 +1380,21 @@ class Translator:
         if ctx.use_cache and not forced and need and not written:
             hits = {s.id: repo.cache_get(conn, keys[s.id]) for s in need}
             if all(h is not None for h in hits.values()):
+                room = self._note_room(conn, ctx, need[0].chapter_id, {s.id for s in need})
                 for s in need:
                     h = hits[s.id]
                     assert h is not None
-                    self._write(conn, s, h.text, "cache", h.notes, keys[s.id], None)
+                    note_text = h.notes
+                    if translator_note_of(note_text) is not None:
+                        if room > 0:
+                            room -= 1
+                        else:
+                            logger.info(
+                                "đoạn %d: bỏ chú thích từ bộ đệm (quá số chú thích của chương)",
+                                s.ordinal,
+                            )
+                            note_text = without_translator_note(note_text)
+                    self._write(conn, s, h.text, "cache", note_text, keys[s.id], None)
                     final[s.ordinal] = ParsedLine(h.text)
                 with self._lock:
                     self._stats.segments_cached += len(need)
@@ -1657,6 +1686,7 @@ class Translator:
             accepted[n] = short[n]
             del problems[n]
 
+        self._limit_translator_notes(conn, ctx, by_ord, accepted)
         flag = "fallback" if origin == "fallback" else None
         for ordinal, line in accepted.items():
             seg = by_ord[ordinal]
@@ -1669,6 +1699,45 @@ class Translator:
         if fatal is not None:
             raise fatal
         return accepted
+
+    def _note_room(
+        self, conn: sqlite3.Connection, ctx: _Ctx, chapter_id: int, rewritten: set[int]
+    ) -> int:
+        if not ctx.bible.translator_notes:
+            return 0
+        others = [s.id for s in repo.list_segments(conn, chapter_id=chapter_id)]
+        # Only lines written now are excluded: a line that failed keeps its stored note (and
+        # stale text), so that note still takes a place under the cap.
+        stored = repo.get_translations(conn, [i for i in others if i not in rewritten])
+        used = sum(1 for t in stored.values() if translator_note_of(t.notes) is not None)
+        return max(0, prompt.TRANSLATOR_NOTES_PER_CHAPTER - used)
+
+    def _limit_translator_notes(
+        self,
+        conn: sqlite3.Connection,
+        ctx: _Ctx,
+        by_ord: dict[int, repo.SegmentRow],
+        accepted: dict[int, ParsedLine],
+    ) -> None:
+        """Keep the notes the series asked for, at most TRANSLATOR_NOTES_PER_CHAPTER a chapter.
+
+        With notes off nothing is kept, so the stored text is what it was before the option
+        (ADR-0019). Over the cap the earliest lines keep theirs: a term is best explained where
+        the reader first meets it. Lines being rewritten now do not count their old notes.
+        """
+        with_note = sorted(o for o, line in accepted.items() if line.tn is not None)
+        if not with_note:
+            return
+        if not ctx.bible.translator_notes:
+            for o in with_note:
+                accepted[o].tn = None
+            return
+        room = self._note_room(
+            conn, ctx, by_ord[with_note[0]].chapter_id, {by_ord[o].id for o in accepted}
+        )
+        for o in with_note[room:]:
+            logger.info("đoạn %d: bỏ chú thích người dịch (quá số chú thích của chương)", o)
+            accepted[o].tn = None
 
     def _count_lost(self, lost: bool) -> None:
         """Count scenes in a row that reached no model; past the limit, pause the run."""

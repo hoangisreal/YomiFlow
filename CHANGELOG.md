@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Added
+- Translator's notes as EPUB footnotes, off by default (notebook page, or `yomiflow translator-notes <id> on`):
+  the AI may add a few short Vietnamese notes per chapter (foods, honorifics, puns), at most 5 kept per chapter;
+  they export as EPUB 3 footnotes (a superscript link and a pop-up note at the end of the chapter). Notes can be
+  edited or deleted in the editor; a hand-edited line keeps its note; QA flags notes over 40 words and repeated
+  ones. With the option off the prompt, the caches and the exported book are exactly what they were.
 - Compare two models on the first chapter, judged blind: the volume page's "Compare two models" translates the
   sample chapter with both (about twice one trial, quoted before anything is paid), shows the versions side by side
   as A and B in a random order, and names the models and what each cost only after you pick the better one or

@@ -587,7 +587,7 @@ class EpubBook:
         self._replaced.add(path)
 
     def add_item(self, path: str, media_type: str, data: bytes, *, item_id: str) -> ManifestItem:
-        """Add a new file to the zip and the manifest (e.g. the bilingual stylesheet).
+        """Add a new file to the zip and the manifest (e.g. a stylesheet added on export).
 
         ``item_id`` gets a numeric suffix if the manifest already uses it; ``path`` must be new.
         """

@@ -276,6 +276,11 @@
       "default": "",
       "title": "Style Notes",
       "type": "string"
+     },
+     "translator_notes": {
+      "default": false,
+      "title": "Translator Notes",
+      "type": "boolean"
      }
     },
     "required": [
@@ -1553,6 +1558,11 @@
       "title": "Stale",
       "type": "integer"
      },
+     "translator_notes": {
+      "default": 0,
+      "title": "Translator Notes",
+      "type": "integer"
+     },
      "untranslated": {
       "default": 0,
       "title": "Untranslated",
@@ -2068,6 +2078,19 @@
      "outer_entry"
     ],
     "title": "NestedNameView",
+    "type": "object"
+   },
+   "NoteBody": {
+    "properties": {
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "NoteBody",
     "type": "object"
    },
    "NotebookUsage": {
@@ -3363,6 +3386,17 @@
         "type": "null"
        }
       ]
+     },
+     "translator_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Translator Note"
      }
     },
     "required": [
@@ -3930,6 +3964,42 @@
      "updated_at"
     ],
     "title": "TranslationRow",
+    "type": "object"
+   },
+   "TranslatorNotesBody": {
+    "properties": {
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "enabled",
+     "revision"
+    ],
+    "title": "TranslatorNotesBody",
+    "type": "object"
+   },
+   "TranslatorNotesSaved": {
+    "properties": {
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "translator_notes": {
+      "title": "Translator Notes",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "revision",
+     "translator_notes"
+    ],
+    "title": "TranslatorNotesSaved",
     "type": "object"
    },
    "ValidationError": {
@@ -5331,6 +5401,99 @@
     ]
    }
   },
+  "/api/v1/segments/{sid}/note": {
+   "delete": {
+    "operationId": "segment_note_delete_api_v1_segments__sid__note_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "title": "Sid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SegmentView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Segment Note Delete",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "description": "Write or change a line's translator's note by hand (the line is not locked); an\nempty text removes it. 422 for a line not translated yet or a note too long.",
+    "operationId": "segment_note_put_api_v1_segments__sid__note_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "sid",
+      "required": true,
+      "schema": {
+       "title": "Sid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/NoteBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SegmentView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Segment Note Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
   "/api/v1/segments/{sid}/unlock": {
    "post": {
     "operationId": "segment_unlock_api_v1_segments__sid__unlock_post",
@@ -6250,6 +6413,59 @@
      }
     },
     "summary": "Style Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/translator-notes": {
+   "put": {
+    "description": "Turn translator's notes (EPUB footnotes) on or off for the series; lines translated\nfrom now on change, earlier ones keep theirs. 409 if the bible changed since\n``revision``.",
+    "operationId": "translator_notes_put_api_v1_volumes__vid__bible_translator_notes_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/TranslatorNotesBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/TranslatorNotesSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Translator Notes Put",
     "tags": [
      "v1"
     ]

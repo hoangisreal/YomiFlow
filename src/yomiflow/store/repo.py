@@ -872,6 +872,22 @@ def unlock_translation(conn: sqlite3.Connection, *, segment_id: int) -> None:
         )
 
 
+def set_translation_notes(conn: sqlite3.Connection, *, segment_id: int, notes: str) -> None:
+    """Replace a line's notes only (a translator's note written or removed by hand, ADR-0019).
+
+    Text, origin and lock stay as they are: a note is not a hand edit of the line, so it does not
+    lock it, and on a locked line the lock triggers allow it because the origin stays human.
+    """
+    with transaction(conn):
+        cur = conn.execute(
+            "UPDATE translation SET notes = ?, "
+            "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE segment_id = ?",
+            (notes, segment_id),
+        )
+        if cur.rowcount == 0:
+            raise NotFoundError(f"bản dịch của đoạn {segment_id}")
+
+
 def apply_overrides(conn: sqlite3.Connection, *, volume_id: int) -> int:
     """Lock segments whose source text the user already fixed elsewhere in the series."""
     with transaction(conn):

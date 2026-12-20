@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Added
+- Compare two models on the first chapter, judged blind: the volume page's "Compare two models" translates the
+  sample chapter with both (about twice one trial, quoted before anything is paid), shows the versions side by side
+  as A and B in a random order, and names the models and what each cost only after you pick the better one or
+  "about the same". The volume's own translation is not touched; the pick is remembered per series (ADR-0020).
 - Bilingual EPUB export (`yomiflow export --bilingual`, `bilingual` on `POST /api/v1/volumes/{vid}/export`, a
   "Bilingual (English + Vietnamese)" checkbox next to Export EPUB): each translated body paragraph follows its
   English original, which is smaller and grey (legible on e-ink). Titles, captions, list items, the TOC and the

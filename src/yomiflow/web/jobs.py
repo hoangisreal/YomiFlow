@@ -67,6 +67,7 @@ JobKind = Literal[
     "segments",
     "pipeline",
     "sample",  # a trial: read ahead, translate the first real chapter, check it
+    "compare",  # the sample chapter by two models, judged blind (ADR-0020)
 ]
 JOB_KINDS: frozenset[str] = frozenset(get_args(JobKind))
 
@@ -87,6 +88,15 @@ class LineSelection:
         return not self.segment_ids and not self.issue_code
 
 
+@dataclass(frozen=True)
+class CompareSpec:
+    """The two models (``provider:model``) a ``compare`` job translates the sample with."""
+
+    route_a: str
+    route_b: str
+    budget_usd: float | None = None  # this run's cap on top of the volume's own
+
+
 def job_fn(
     settings: Settings,
     vid: int,
@@ -96,12 +106,14 @@ def job_fn(
     chars: str = "",
     lines: LineSelection | None = None,
     review_characters: bool = False,
+    compare: CompareSpec | None = None,
 ) -> JobFn:
     """The work behind a job kind, for ``/api/v1`` (serve, sidecar)."""
     if (
         kind not in JOB_KINDS
         or (kind == "scene" and scene_id is None)
         or (kind == "segments" and (lines is None or lines.empty()))
+        or (kind == "compare" and compare is None)
     ):
         raise UnknownJobError(f"loại việc không hợp lệ: {kind}")
 
@@ -188,6 +200,22 @@ def job_fn(
                 f"dịch lại {st.segments_written} dòng, lỗi {st.segments_failed}",
                 {"written": st.segments_written, "failed": st.segments_failed},
             )
+        if kind == "compare" and compare is not None:
+            run = pipeline.compare(
+                settings,
+                vid,
+                compare.route_a,
+                compare.route_b,
+                budget_usd=compare.budget_usd,
+                progress=progress,
+                cancel=cancel,
+            )
+            # No model names here: the job row is on screen before the reader picks.
+            return Outcome(
+                "compare",
+                f"so sánh hai model trên “{run.chapter}”: chọn bản hay hơn để biết model nào",
+                {"chapter": run.chapter, "run": run.run_id},
+            )
         if kind in ("pipeline", "sample"):
             sample = services.sample_chapter(settings, vid) if kind == "sample" else None
             res = pipeline.run(
@@ -240,6 +268,7 @@ def start_checked(
     chars: str = "",
     lines: LineSelection | None = None,
     review_characters: bool = False,
+    compare: CompareSpec | None = None,
 ) -> tuple[int, bool]:
     """Start a job on an active volume → ``(job id, created)``; NotFoundError for an unknown
     id, StoreError for an archived one (an old tab must not spend money on a replaced
@@ -255,11 +284,17 @@ def start_checked(
         chars=chars,
         lines=lines,
         review_characters=review_characters,
+        compare=compare,
     )
+    if compare is not None:
+        # Identical, free or malformed models are refused even while another job runs.
+        choices = services.compare_routes(compare.route_a, compare.route_b)
     if manager.running(vid) is None:
         # A missing key would only fail inside the job, after the cost question; say it now.
         # A running job is returned as is below, whatever its models.
         services.require_ready(settings, _stages_for(settings, vid, kind))
+        if compare is not None:
+            services.require_compare_ready(settings, choices)
     return manager.start_or_get(vid, kind, fn)
 
 
@@ -270,6 +305,8 @@ def _stages_for(settings: Settings, vid: int, kind: str) -> tuple[services.PaidS
         return services.PRESCAN_STAGES
     if kind in ("pipeline", "sample"):
         return pipeline.paid_stages(settings, vid)
+    if kind == "compare":
+        return pipeline.compare_stages(settings, vid)  # plus its own two models
     return ("translate",)  # every redo, pronoun fix and refine (session) use it
 
 

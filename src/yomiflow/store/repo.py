@@ -1136,11 +1136,13 @@ def cost_by_purpose(conn: sqlite3.Connection, volume_id: int) -> dict[str, float
 
 def add_event(
     conn: sqlite3.Connection, *, volume_id: int | None, kind: str, payload: dict[str, Any]
-) -> None:
-    conn.execute(
+) -> int:
+    """Append an event; returns its id (a later event can point back to it)."""
+    cur = conn.execute(
         "INSERT INTO event (volume_id, kind, payload) VALUES (?, ?, ?)",
         (volume_id, kind, json.dumps(payload, ensure_ascii=False)),
     )
+    return int(cur.lastrowid or 0)
 
 
 def latest_event(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> dict[str, Any] | None:
@@ -1175,6 +1177,84 @@ def events_after(conn: sqlite3.Connection, *, after_id: int, kind: str) -> list[
         (after_id, kind),
     ).fetchall()
     return [EventRow(**{**dict(r), "payload": json.loads(r["payload"])}) for r in rows]
+
+
+_EVENT_SELECT = "SELECT e.id, e.volume_id, e.kind, e.payload, e.created_at FROM event e "
+
+
+def _event_row(row: sqlite3.Row) -> EventRow:
+    return EventRow(**{**dict(row), "payload": json.loads(row["payload"])})
+
+
+def get_event(conn: sqlite3.Connection, event_id: int, *, kind: str) -> EventRow:
+    """One event of ``kind`` by id; NotFoundError for another kind (ids come from a page)."""
+    row = conn.execute(_EVENT_SELECT + "WHERE e.id = ? AND e.kind = ?", (event_id, kind))
+    return _event_row(_one(row.fetchone(), f"sự kiện {event_id}"))
+
+
+def latest_event_row(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> EventRow | None:
+    """The newest event of ``kind`` for a volume, with its id and time."""
+    row = conn.execute(
+        _EVENT_SELECT + "WHERE e.volume_id = ? AND e.kind = ? ORDER BY e.id DESC LIMIT 1",
+        (volume_id, kind),
+    ).fetchone()
+    return None if row is None else _event_row(row)
+
+
+def latest_series_event(conn: sqlite3.Connection, *, series_id: int, kind: str) -> EventRow | None:
+    """The newest event of ``kind`` on any volume of a series (archived ones included)."""
+    row = conn.execute(
+        _EVENT_SELECT + "JOIN volume v ON v.id = e.volume_id "
+        "WHERE v.series_id = ? AND e.kind = ? ORDER BY e.id DESC LIMIT 1",
+        (series_id, kind),
+    ).fetchone()
+    return None if row is None else _event_row(row)
+
+
+def event_answering(conn: sqlite3.Connection, *, kind: str, event_id: int) -> EventRow | None:
+    """The first event of ``kind`` whose payload names ``event_id`` as its ``ref``."""
+    row = conn.execute(
+        _EVENT_SELECT + "WHERE e.kind = ? AND json_extract(e.payload, '$.ref') = ? "
+        "ORDER BY e.id LIMIT 1",
+        (kind, event_id),
+    ).fetchone()
+    return None if row is None else _event_row(row)
+
+
+# A scratch copy of the database is named so; :func:`reset_chapter_in_copy` refuses any other.
+SCRATCH_SUFFIX = ".scratch.db"
+
+
+def reset_chapter_in_copy(conn: sqlite3.Connection, chapter_id: int) -> None:
+    """Make a chapter untranslated again, hand edits included, in a scratch COPY of the
+    database (a model comparison translates it there from nothing).
+
+    This is the one place that drops ``human_locked`` text, so it checks which file it is
+    writing: the real database is refused before anything is touched.
+    """
+    files = [str(r["file"]) for r in conn.execute("PRAGMA database_list") if r["name"] == "main"]
+    if not files or not files[0].endswith(SCRATCH_SUFFIX):
+        raise StoreError("chỉ được xoá bản dịch trong bản sao tạm của cơ sở dữ liệu")
+    with transaction(conn):
+        # Unlock first: the triggers refuse to delete a locked row (they guard the real DB).
+        conn.execute(
+            "UPDATE translation SET human_locked = 0 "
+            "WHERE segment_id IN (SELECT id FROM segment WHERE chapter_id = ?)",
+            (chapter_id,),
+        )
+        conn.execute(
+            "DELETE FROM translation "
+            "WHERE segment_id IN (SELECT id FROM segment WHERE chapter_id = ?)",
+            (chapter_id,),
+        )
+        conn.execute(
+            "DELETE FROM scene_turn WHERE scene_id IN (SELECT id FROM scene WHERE chapter_id = ?)",
+            (chapter_id,),
+        )
+        # cache_key omits the provider name: clear cached rows in the scratch copy so comparing
+        # two providers with the same model id (or a model already used on this volume) translates
+        # fresh instead of serving the other side's output at $0.
+        conn.execute("DELETE FROM translation_cache")
 
 
 def list_events(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> list[dict[str, Any]]:

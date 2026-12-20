@@ -18,6 +18,7 @@ const Bible = lazyRouteComponent(() => import('./pages/Bible'), 'Bible')
 const Editor = lazyRouteComponent(() => import('./pages/Editor'), 'Editor')
 const Inbox = lazyRouteComponent(() => import('./pages/Inbox'), 'Inbox')
 const Tools = lazyRouteComponent(() => import('./pages/Tools'), 'Tools')
+const Compare = lazyRouteComponent(() => import('./pages/Compare'), 'Compare')
 
 const root = createRootRoute({ component: Shell })
 
@@ -41,6 +42,7 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: '/v/$vid/editor', component: Editor, validateSearch: numberSearch }),
   createRoute({ getParentRoute: () => root, path: '/v/$vid/inbox', component: Inbox }),
   createRoute({ getParentRoute: () => root, path: '/v/$vid/tools', component: Tools }),
+  createRoute({ getParentRoute: () => root, path: '/v/$vid/compare', component: Compare }),
 ]
 
 export const router = createRouter({

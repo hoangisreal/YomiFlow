@@ -872,6 +872,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Get
+         * @description The latest comparison, sides labelled A/B only until a pick; plus the series' last
+         *     verdict (which model the reader preferred).
+         */
+        get: operations["compare_get_api_v1_volumes__vid__compare_get"];
+        put?: never;
+        /**
+         * Compare Start
+         * @description Start a ``compare`` job: the sample chapter by both models, stored apart from the
+         *     volume's translations. 422 for a bad/free/identical pair, 409 when a model is not
+         *     connected or the volume is archived.
+         */
+        post: operations["compare_start_api_v1_volumes__vid__compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/compare/pick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Compare Pick
+         * @description Record the pick (an event), then reveal each side's model and cost. The first pick
+         *     of a run stands; 404 for a run of another volume.
+         */
+        post: operations["compare_pick_api_v1_volumes__vid__compare_pick_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/compare/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Plan
+         * @description What comparing two models on the sample chapter costs (ADR-0020); 422 for a bad,
+         *     free or repeated model.
+         */
+        get: operations["compare_plan_api_v1_volumes__vid__compare_plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/cover": {
         parameters: {
             query?: never;
@@ -1723,6 +1792,120 @@ export interface components {
              */
             url: string;
         };
+        /** CompareBody */
+        CompareBody: {
+            /** Budget Usd */
+            budget_usd?: number | null;
+            /** Route A */
+            route_a: string;
+            /** Route B */
+            route_b: string;
+        };
+        /** CompareLine */
+        CompareLine: {
+            /** A */
+            a: string | null;
+            /** B */
+            b: string | null;
+            /** Segment Id */
+            segment_id: number;
+            /** Source */
+            source: string;
+        };
+        /**
+         * ComparePlan
+         * @description The cost question of a two-model comparison (ADR-0020): reading ahead when the notebook
+         *     is new, then the sample chapter once per model, about twice one trial chapter.
+         */
+        ComparePlan: {
+            /** Cap Usd */
+            cap_usd: number | null;
+            /** Chapter */
+            chapter: string;
+            /** High Usd */
+            high_usd: number | null;
+            /** Local */
+            local: boolean;
+            /** Low Usd */
+            low_usd: number | null;
+            /** Needs Prescan */
+            needs_prescan: boolean;
+            /** Not Ready */
+            not_ready: components["schemas"]["StageReadiness"][];
+            /** Ready */
+            ready: boolean;
+            /** Sample High Usd */
+            sample_high_usd: number | null;
+            /** Sample Low Usd */
+            sample_low_usd: number | null;
+            /** Spent Usd */
+            spent_usd: number;
+            /** Unpriced */
+            unpriced: string[];
+            /** Volume Id */
+            volume_id: number;
+        };
+        /**
+         * CompareRun
+         * @description One finished comparison. Until ``verdict`` is set nothing here says which model is A:
+         *     ``models`` is sorted by name and the per-side cost (a hint at the model) is held back.
+         */
+        CompareRun: {
+            /** Chapter */
+            chapter: string;
+            /** Chapter Id */
+            chapter_id: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Created At */
+            created_at: string;
+            /** Lines */
+            lines: components["schemas"]["CompareLine"][];
+            /** Models */
+            models: string[];
+            /** Run Id */
+            run_id: number;
+            verdict: components["schemas"]["CompareVerdict"] | null;
+            /** Volume Id */
+            volume_id: number;
+        };
+        /** CompareSide */
+        CompareSide: {
+            /** Cost Usd */
+            cost_usd: number;
+            /** Failed */
+            failed: number;
+            /** Model */
+            model: string;
+        };
+        /** CompareState */
+        CompareState: {
+            run: components["schemas"]["CompareRun"] | null;
+            series_last: components["schemas"]["CompareVerdict"] | null;
+        };
+        /**
+         * CompareVerdict
+         * @description The reader's pick and, now that it is made, which model wrote each side.
+         */
+        CompareVerdict: {
+            A: components["schemas"]["CompareSide"];
+            B: components["schemas"]["CompareSide"];
+            /** Chapter */
+            chapter: string;
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "A" | "B" | "same";
+            /** Picked At */
+            picked_at: string;
+            /** Run Id */
+            run_id: number;
+            /** Volume Id */
+            volume_id: number;
+            /** Winner */
+            winner: string | null;
+        };
         /** ConnectionView */
         ConnectionView: {
             /** Badge */
@@ -2066,7 +2249,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "segments" | "pipeline" | "sample";
+            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "segments" | "pipeline" | "sample" | "compare";
             /**
              * Note
              * @default
@@ -2166,6 +2349,16 @@ export interface components {
         PasswordBody: {
             /** Password */
             password: string;
+        };
+        /** PickBody */
+        PickBody: {
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "A" | "B" | "same";
+            /** Run Id */
+            run_id: number;
         };
         /**
          * PipelinePlan
@@ -4578,6 +4771,141 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EntryLine"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_get_api_v1_volumes__vid__compare_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_start_api_v1_volumes__vid__compare_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CompareBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_pick_api_v1_volumes__vid__compare_pick_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PickBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareVerdict"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    compare_plan_api_v1_volumes__vid__compare_plan_get: {
+        parameters: {
+            query: {
+                route_a: string;
+                route_b: string;
+            };
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComparePlan"];
                 };
             };
             /** @description Validation Error */

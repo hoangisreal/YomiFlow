@@ -574,3 +574,14 @@ def test_a_reimported_volume_shows_its_translation_as_stale(tmp_path: Path) -> N
     services.add_reference(settings, new, _vi_file(tmp_path))
     fresh = services.reference_view(settings, new)
     assert fresh is not None and not fresh.stale
+
+
+def test_a_txt_of_unknown_encoding_asks_for_utf8(tmp_path: Path) -> None:
+    # There is no encoding choice for a reference file: the import's "pick an encoding"
+    # advice would send the user looking for an option that does not exist here.
+    txt = tmp_path / "ban-dich.txt"
+    txt.write_bytes(bytes(range(0x80, 0x100)) * 40)
+    with pytest.raises(FormatError) as err:
+        read_reference(txt)
+    assert code_of(err.value) == ("reference_encoding", {})
+    assert "UTF-8" in str(err.value)

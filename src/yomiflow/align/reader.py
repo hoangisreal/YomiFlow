@@ -15,8 +15,8 @@ from pathlib import Path
 
 from yomiflow.epub.book import EpubBook
 from yomiflow.epub.css import clean_book
-from yomiflow.errors import coded
-from yomiflow.formats import FormatError, ensure_epub, probe
+from yomiflow.errors import code_of, coded
+from yomiflow.formats import EncodingError, FormatError, ensure_epub, probe
 from yomiflow.segment.structure import segment_book
 
 # A fan translation with illustrations is far below this; it stops a disk image picked by
@@ -71,7 +71,18 @@ def read_reference(path: Path, *, name: str | None = None) -> list[RefChapter]:
         # MOBI/DOCX would need Calibre; one copy of the book in EPUB or TXT is enough here.
         raise coded(FormatError("bản dịch tham khảo phải là tệp EPUB hoặc TXT"), "reference_format")
     with tempfile.TemporaryDirectory(prefix="yf-ref-") as work:
-        converted = ensure_epub(path, Path(work), name=name)
+        try:
+            converted = ensure_epub(path, Path(work), name=name)
+        except EncodingError as exc:
+            if code_of(exc) != ("text_encoding_unknown", {}):
+                raise
+            # The import's advice ("pick an encoding") names an option this file has not got.
+            raise coded(
+                FormatError(
+                    "không nhận ra bảng mã của tệp TXT; lưu lại tệp dạng UTF-8 rồi thử lại"
+                ),
+                "reference_encoding",
+            ) from exc
         book = EpubBook.open(converted.path)
         clean_book(book)
         chapters = [

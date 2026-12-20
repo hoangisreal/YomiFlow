@@ -430,7 +430,7 @@ def _check_segment(
                     "warning",
                     TN_LONG,
                     f"Chú thích của người dịch dài {words} từ "
-                    f"(nên dưới {TRANSLATOR_NOTE_MAX_WORDS})",
+                    f"(nên tối đa {TRANSLATOR_NOTE_MAX_WORDS} từ)",
                 )
             )
     vi = plain(tr.text)
@@ -920,11 +920,14 @@ TN_DUP = "translator_note_dup"
 
 
 def translator_note_dupes(
-    segs: list[repo.SegmentRow], translations: dict[int, repo.TranslationRow]
+    segs: list[repo.SegmentRow],
+    translations: dict[int, repo.TranslationRow],
+    chapters: dict[int, int],
 ) -> list[Issue]:
     """Lines whose note repeats, word for word, a note of an earlier line of the volume: the
-    reader saw it already (the model explains the same food in every chapter)."""
-    first: dict[str, int] = {}
+    reader saw it already (the model explains the same food in every chapter). ``chapters``
+    maps chapter id to ordinal, to name the first line the way the editor shows it."""
+    first: dict[str, repo.SegmentRow] = {}
     out: list[Issue] = []
     for s in segs:  # reading order
         tr = translations.get(s.id)
@@ -932,18 +935,18 @@ def translator_note_dupes(
         if note is None:
             continue
         key = " ".join(note.casefold().split()).rstrip(".!…")
-        if key in first:
+        if (seen := first.get(key)) is not None:
             out.append(
                 Issue(
                     s.id,
                     "warning",
                     TN_DUP,
-                    f"Chú thích của người dịch lặp lại chú thích ở đoạn {first[key]}: "
-                    f"“{note[:60]}”",
+                    "Chú thích của người dịch lặp lại chú thích ở chương "
+                    f"{chapters.get(seen.chapter_id, 1)} đoạn {seen.ordinal}: “{note[:60]}”",
                 )
             )
         else:
-            first[key] = s.id
+            first[key] = s
     return out
 
 
@@ -988,7 +991,9 @@ def run_qa(
             else repo.get_translations(conn, [s.id for s in every])
         )
         checked = {s.id for s in segs}
-        issues += [i for i in translator_note_dupes(every, every_tr) if i.segment_id in checked]
+        issues += [
+            i for i in translator_note_dupes(every, every_tr, chapters) if i.segment_id in checked
+        ]
     if segment_ids is None:
         issues += _volume_issues(segs, translations, bible, issues)
         issues += pronoun_flips(segs, translations, utts, bible, volume.ordinal, chapters)

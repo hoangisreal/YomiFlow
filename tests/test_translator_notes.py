@@ -314,6 +314,10 @@ def test_qa_flags_long_and_repeated_notes_only_while_on(svc: tuple[Settings, int
     services.set_translator_notes(settings, vid, True, revision=None)
     on = codes()
     assert TN_DUP in on.get(b.id, set()) and TN_DUP not in on.get(a.id, set())
+    with open_db(settings.db_path) as conn:
+        dup = next(i for i in repo.list_qa_issues(conn, volume_id=vid) if i.code == TN_DUP)
+    # Named as the editor shows it (chapter and line), not by a database id.
+    assert f"ở chương 1 đoạn {a.ordinal}:" in dup.message
     assert TN_LONG in on.get(c.id, set())
     # A recheck of a few lines still judges repeats against the whole volume.
     with open_db(settings.db_path) as conn:

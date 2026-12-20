@@ -303,16 +303,43 @@ def _split_long(el: etree._Element, lang: SourceLang = "en") -> list[etree._Elem
         text(tail)
     runs: list[list[str | etree._Element]] = [[]]
     size = 0
+    ja_depth = {"「": 0, "『": 0, "（": 0}
+    split_at: int | None = None
     for it in items:
         n = len(it) if isinstance(it, str) else len(text_of(it))
         starts_sentence = isinstance(it, str) and (
             not runs[-1] or (isinstance(runs[-1][-1], str) and _ends_sentence(runs[-1][-1], lang))
         )
-        if runs[-1] and size + n > limit and starts_sentence:
-            runs.append([])
-            size = 0
+        at_top = not any(ja_depth.values())
+        if runs[-1] and size + n > limit:
+            if lang != "ja":
+                if starts_sentence:
+                    runs.append([])
+                    size = 0
+            elif starts_sentence and at_top:
+                runs.append([])
+                size = 0
+                split_at = None
+            elif split_at is not None:
+                # Prefer cutting at the last sentence end outside Japanese brackets so a quote
+                # stays intact unless it alone exceeds the limit.
+                tail_run = runs[-1][split_at:]
+                del runs[-1][split_at:]
+                runs.append(tail_run)
+                size = sum(len(x) if isinstance(x, str) else len(text_of(x)) for x in tail_run)
+                split_at = None
+                if size + n > limit and starts_sentence:
+                    runs.append([])
+                    size = 0
+            elif starts_sentence:
+                runs.append([])
+                size = 0
+        elif lang == "ja" and runs[-1] and starts_sentence and at_top:
+            split_at = len(runs[-1])
         runs[-1].append(it)
         size += n
+        if lang == "ja":
+            _track_ja_depth(ja_depth, it if isinstance(it, str) else text_of(it))
     if len(runs) < 2:
         _refill(el, items)  # the tails taken out above go back
         return []
@@ -334,6 +361,17 @@ def _split_long(el: etree._Element, lang: SourceLang = "en") -> list[etree._Elem
             span.tail = gap
         spans.append(span)
     return spans
+
+
+_JA_CLOSE = {"」": "「", "』": "『", "）": "（"}
+
+
+def _track_ja_depth(counts: dict[str, int], text: str) -> None:
+    for ch in text:
+        if ch in counts:
+            counts[ch] += 1
+        elif (opener := _JA_CLOSE.get(ch)) is not None and counts[opener] > 0:
+            counts[opener] -= 1
 
 
 def _ends_sentence(text: str, lang: SourceLang) -> bool:

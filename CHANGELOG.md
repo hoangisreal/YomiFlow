@@ -11,6 +11,38 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   leaking it into the export, get Japanese-aware read-ahead (pronoun and honorific hints such as 俺, 僕, -senpai),
   prompts (Hepburn names, honorifics kept as -san/-senpai), QA (Japanese left in a line) and length checks, and
   export as horizontal left-to-right Vietnamese. English books are unchanged.
+- Learn from an existing translation (ADR-0017): add a Vietnamese EPUB/TXT of a volume from your own disk; YomiFlow
+  pairs its paragraphs with the English and, as a paid step you confirm, proposes character names, terms and forms
+  of address with quotes as evidence (never over your own choices; the notebook then needs approving again). Up to
+  five passages can serve as style examples in the translation prompt (`p2-v7`; unchanged when none are set). The
+  file stays on your computer; excerpts go to the model provider only when learning or as examples. CLI: `yomiflow
+  reference <vid> add|learn|examples|remove`.
+- Translator's notes as EPUB footnotes, off by default (notebook page, or `yomiflow translator-notes <id> on`):
+  the AI may add a few short Vietnamese notes per chapter (foods, honorifics, puns), at most 5 kept per chapter;
+  they export as EPUB 3 footnotes (a superscript link and a pop-up note at the end of the chapter). Notes can be
+  edited or deleted in the editor; a hand-edited line keeps its note; QA flags notes over 40 words and repeated
+  ones. With the option off the prompt, the caches and the exported book are exactly what they were.
+- Compare two models on the first chapter, judged blind: the volume page's "Compare two models" translates the
+  sample chapter with both (about twice one trial, quoted before anything is paid), shows the versions side by side
+  as A and B in a random order, and names the models and what each cost only after you pick the better one or
+  "about the same". The volume's own translation is not touched; the pick is remembered per series (ADR-0020).
+- Bilingual EPUB export (`yomiflow export --bilingual`, `bilingual` on `POST /api/v1/volumes/{vid}/export`, a
+  "Bilingual (English + Vietnamese)" checkbox next to Export EPUB): each translated body paragraph follows its
+  English original, which is smaller and grey (legible on e-ink). Titles, captions, list items, the TOC and the
+  metadata stay Vietnamese; untranslated lines appear once. Saved as `… (vi) (song ngữ).epub`, beside the plain
+  export.
+- Send books to a phone or e-reader over Wi-Fi: Settings → "Send books to your reader (OPDS)" (or
+  `yomiflow share`) shares the exported books read-only as an OPDS catalog that KOReader, Moon+ Reader and
+  FBReader can browse, behind a user name and a fresh PIN. Off by default, never on by itself after a restart,
+  and separate from the local API, which stays on `127.0.0.1` (ADR-0016). Port: `[run] opds_port` (8789).
+- Suggestions from your own hand edits (Tools page, `yomiflow rules <id> suggest`, `/api/v1/.../rule-suggestions`):
+  a correction you made by hand in several lines of a series (e.g. “tiền bối” → “senpai”) is offered as a
+  whole-word replacement rule, which also says how many unedited lines it would change, or as a notebook entry
+  when one English term clearly matches; dismissed suggestions stay dismissed. Free and offline: no model call.
+- "Translate whole series" on each series shelf: the app reads ahead and translates the volumes in order (like
+  `yomiflow queue`), with a cost estimate and an optional series budget before it starts, and stops at the first
+  volume whose notebook is not approved yet, with a notification and a link to that notebook. While it runs, the
+  series' volumes take no other job (ADR-0021).
 
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own

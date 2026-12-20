@@ -1,0 +1,59 @@
+// "Dịch cả bộ" from the shelf (ADR-0021): one series job runs the volumes in order and stops at
+// the first notebook not yet approved. Its row points at the volume it is on, so the shelf finds
+// it among the jobs of its volumes.
+import type { TFunction } from 'i18next'
+import type { Schemas } from '../api/client'
+import { duration, usd } from './format'
+import { ACTIVE, type JobEvent, type JobRow } from './jobs'
+
+export const SERIES_QUEUE = 'series-queue'
+
+type QueuePlan = Schemas['QueuePlan']
+
+/** The questions asked before the queue starts, in order (any "no" stops). As for one volume,
+ * a model without a known price cannot be stopped by a cap: say so and ask twice. */
+export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string[] {
+  const series = p.series_name
+  const count = p.volumes.length
+  if (p.unpriced.length > 0) {
+    const models = p.unpriced.join(', ')
+    return [t('library.queueAskUnpriced', { series, count, models }), t('flow.askUnpricedAgain', { models })]
+  }
+  const priced = p.low_usd !== null && p.high_usd !== null
+  const range = p.local
+    ? t('flow.local')
+    : priced && p.high_usd === 0
+      ? t('flow.free')
+      : priced
+        ? `${usd(p.low_usd ?? 0, lang)}–${usd(p.high_usd ?? 0, lang)}`
+        : t('flow.unpriced')
+  const time = `${duration(p.low_minutes * 60, t)}–${duration(p.high_minutes * 60, t)}`
+  return [t('library.queueAsk', { series, count, range, time })]
+}
+
+/** The newest series job of these volumes. */
+export function latestQueueJob(jobs: Record<number, JobEvent>, volumeIds: number[]): JobRow | undefined {
+  const mine = new Set(volumeIds)
+  return Object.values(jobs)
+    .map((e) => e.job)
+    .filter((j) => j.kind === SERIES_QUEUE && mine.has(j.volume_id))
+    .sort((a, b) => b.id - a.id)[0]
+}
+
+export interface QueueStop {
+  job: JobRow
+  volumeId: number
+  /** Where the reader goes next: the notebook to approve, or the volume that failed. */
+  page: 'bible' | 'volume'
+}
+
+/** Why the series' last queue stopped short, while that still matters: a later job on the same
+ * volume (the reader went on by hand) or a new queue retires it. */
+export function queueStop(jobs: Record<number, JobEvent>, volumeIds: number[]): QueueStop | null {
+  const job = latestQueueJob(jobs, volumeIds)
+  if (!job || ACTIVE.has(job.status) || job.outcome === 'queue_done' || job.status === 'cancelled') return null
+  const volumeId = Number(job.outcome_data?.volume_id ?? job.volume_id)
+  const later = Object.values(jobs).some((e) => e.job.id > job.id && e.job.volume_id === volumeId)
+  if (later) return null
+  return { job, volumeId, page: job.outcome === 'queue_review' ? 'bible' : 'volume' }
+}

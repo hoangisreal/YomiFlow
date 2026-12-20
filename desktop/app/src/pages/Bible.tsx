@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { CheckIcon, LockIcon } from '../components/icons'
 import { BOX, Button, ErrorBox, Loading, Page, Panel, SELECT, StatusChip } from '../components/ui'
+import { ReferencePanel } from '../components/ReferencePanel'
 import { VolumeCrumb } from '../components/VolumeCrumb'
 import { withNameVi, withTarget } from '../lib/bible'
 import { useConfirm } from '../lib/confirm'
@@ -78,6 +79,18 @@ export function Bible() {
       void qc.invalidateQueries({ queryKey: ['volume', vid] })
     },
   })
+  // Translator's notes (ADR-0019): off by default; only lines translated afterwards change, so
+  // there is no retranslate banner to show.
+  const notes = useMutation({
+    mutationFn: async (enabled: boolean) =>
+      unwrap(
+        await (await api()).PUT('/api/v1/volumes/{vid}/bible/translator-notes', {
+          params: { path: { vid } },
+          body: { enabled, revision: bible.data?.revision ?? '' },
+        }),
+      ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }),
+  })
   // Hand edits (a Vietnamese name, a term's target): the whole bible goes back with its
   // revision, so a Phase 1 merge or another tab's change is refused (409), never overwritten.
   const save = useMutation({
@@ -140,6 +153,18 @@ export function Bible() {
         <span className="text-xs text-ink-muted">{t('bible.styleHint')}</span>
       </label>
       {style.isError && <ErrorBox error={style.error} />}
+      <label className="flex flex-wrap items-center gap-3 text-sm">
+        <input
+          type="checkbox"
+          className="size-4 accent-moss"
+          checked={b.translator_notes ?? false}
+          disabled={notes.isPending || bible.isFetching}
+          onChange={(e) => notes.mutate(e.target.checked)}
+        />
+        <span className="font-medium">{t('bible.translatorNotes')}</span>
+        <span className="text-xs text-ink-muted">{t('bible.translatorNotesHint')}</span>
+      </label>
+      {notes.isError && <ErrorBox error={notes.error} />}
       {characters.length === 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-(--radius-card) bg-amber-soft px-5 py-4 text-sm text-amber">
           <span className="min-w-0 flex-1">{t('bible.noCharacters')}</span>
@@ -255,6 +280,7 @@ export function Bible() {
                 <StatusChip tone={g.status === 'proposed' ? 'idle' : 'done'}>
                   {t(`bible.status.${g.status}`, { defaultValue: g.status })}
                 </StatusChip>
+                {g.origin === 'reference' && <FromReference evidence={g.evidence ?? []} />}
                 {u && <span className="text-xs text-ink-muted">{t('bible.lines', { count: u.hits })}</span>}
                 {u?.missing ? <span className="text-xs text-rust">{t('bible.missing', { count: u.missing })}</span> : null}
               </li>
@@ -266,6 +292,7 @@ export function Bible() {
       </Panel>
 
       <StyleNotes vid={vid} notes={b.style_notes ?? ''} revision={bible.data.revision} stale={bible.isFetching} />
+      <ReferencePanel vid={vid} />
     </Page>
   )
 }
@@ -307,6 +334,7 @@ function CharacterCard({
           {c.code}
           {hits !== undefined && ` · ${t('bible.lines', { count: hits })}`}
         </p>
+        {c.origin === 'reference' && <FromReference evidence={c.evidence ?? []} />}
         {c.descriptor && (
           <button
             type="button"
@@ -319,6 +347,16 @@ function CharacterCard({
         )}
       </div>
     </li>
+  )
+}
+
+/** Learned from the user's own translation (ADR-0017); hovering shows the lines it came from. */
+function FromReference({ evidence }: { evidence: string[] }) {
+  const { t } = useTranslation()
+  return (
+    <StatusChip tone="idle" className="mt-1">
+      <span title={evidence.length ? evidence.join('\n') : undefined}>{t('bible.fromReference')}</span>
+    </StatusChip>
   )
 }
 
@@ -581,6 +619,11 @@ function AddressLine({
       <td className="py-3 pr-4">
         {row.self_term} / {row.other_term}
         {row.call_name && <span className="text-ink-muted"> ({row.call_name})</span>}
+        {row.terms_from === 'reference' && (
+          <span className="block">
+            <FromReference evidence={[]} />
+          </span>
+        )}
       </td>
       <td className="py-2 pr-4">
         <div className="flex flex-wrap gap-1">

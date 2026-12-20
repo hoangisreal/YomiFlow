@@ -22,7 +22,8 @@ from yomiflow.bible.model import GROUP, Bible, Edge, edge_key
 from yomiflow.segment.structure import SPEECH_QUOTES
 from yomiflow.source_lang import JA_RUN, JA_SCRIPT, strip_ruby
 from yomiflow.store import repo
-from yomiflow.translate.parse import check_line, parse_notes
+from yomiflow.translate.parse import check_line, parse_notes, translator_note_of
+from yomiflow.translate.prompt import TRANSLATOR_NOTE_MAX_WORDS
 
 _TAGS = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?", re.UNICODE)
@@ -287,15 +288,17 @@ _HONORIFIC = re.compile(r"-(?:san|chan|kun|sama|senpai|sensei|dono|nee|nii|tan)$
 JA_LENGTH_MIN, JA_LENGTH_MAX = 1.3, 7.5
 JA_LENGTH_MIN_CHARS = 15
 JA_ECHO_SHARE = 0.5
-# The model's furigana notation (``｜gốc《cách đọc》``) copied into the line.
-_RUBY_MARK = re.compile(r"[｜《》]")
+# The model's furigana notation (``｜gốc《cách đọc》``) or JP brackets copied into the line.
+_RUBY_MARK = re.compile(r"[｜《》「」『』]")
 
 
 def japanese_leftovers(vi: str) -> list[str]:
-    """Runs of kana/kanji (and furigana marks) left in a translation. Names do not count: a
-    Vietnamese line writes them in Latin letters (phrases kept on purpose are removed first)."""
+    """Runs of kana/kanji (and furigana or Japanese bracket marks) left in a translation. Names
+    do not count: a Vietnamese line writes them in Latin letters (phrases kept on purpose are
+    removed first)."""
     runs = list(dict.fromkeys(JA_RUN.findall(vi)))
-    return runs + (["｜《》"] if _RUBY_MARK.search(vi) else [])
+    marks = list(dict.fromkeys(_RUBY_MARK.findall(vi)))
+    return runs + (["".join(marks)] if marks else [])
 
 
 def is_japanese_echo(vi: str) -> bool:
@@ -444,6 +447,18 @@ def _check_segment(
         )
     if tr.human_locked:
         return issues  # the user's own wording is not second-guessed beyond format
+    if bible.translator_notes and (tn_text := translator_note_of(tr.notes)) is not None:
+        words = len(tn_text.split())
+        if words > TRANSLATOR_NOTE_MAX_WORDS:
+            issues.append(
+                Issue(
+                    sid,
+                    "warning",
+                    TN_LONG,
+                    f"Chú thích của người dịch dài {words} từ "
+                    f"(nên tối đa {TRANSLATOR_NOTE_MAX_WORDS} từ)",
+                )
+            )
     vi = plain(tr.text)
     en = seg.plain_text
     kept = keep_phrases(bible)
@@ -967,6 +982,43 @@ def refine_pushback(conn: sqlite3.Connection, volume_id: int, bible: Bible) -> d
     }
 
 
+# Translator's notes (ADR-0019): checked only while the series has them on, because the export
+# leaves them out otherwise. Not switchable: they only show up for readers who asked for notes.
+TN_LONG = "translator_note_long"
+TN_DUP = "translator_note_dup"
+
+
+def translator_note_dupes(
+    segs: list[repo.SegmentRow],
+    translations: dict[int, repo.TranslationRow],
+    chapters: dict[int, int],
+) -> list[Issue]:
+    """Lines whose note repeats, word for word, a note of an earlier line of the volume: the
+    reader saw it already (the model explains the same food in every chapter). ``chapters``
+    maps chapter id to ordinal, to name the first line the way the editor shows it."""
+    first: dict[str, repo.SegmentRow] = {}
+    out: list[Issue] = []
+    for s in segs:  # reading order
+        tr = translations.get(s.id)
+        note = translator_note_of(tr.notes) if tr is not None else None
+        if note is None:
+            continue
+        key = " ".join(note.casefold().split()).rstrip(".!…")
+        if (seen := first.get(key)) is not None:
+            out.append(
+                Issue(
+                    s.id,
+                    "warning",
+                    TN_DUP,
+                    "Chú thích của người dịch lặp lại chú thích ở chương "
+                    f"{chapters.get(seen.chapter_id, 1)} đoạn {seen.ordinal}: “{note[:60]}”",
+                )
+            )
+        else:
+            first[key] = s
+    return out
+
+
 def run_qa(
     conn: sqlite3.Connection, volume_id: int, *, segment_ids: list[int] | None = None
 ) -> list[Issue]:
@@ -1000,6 +1052,18 @@ def run_qa(
             volume.source_lang,
         )
     issues += unresolved_issues(conn, volume_id, translations)
+    if bible.translator_notes:
+        # A repeat is judged against the whole volume even when only some lines are rechecked.
+        every = segs if segment_ids is None else repo.list_segments(conn, volume_id=volume_id)
+        every_tr = (
+            translations
+            if segment_ids is None
+            else repo.get_translations(conn, [s.id for s in every])
+        )
+        checked = {s.id for s in segs}
+        issues += [
+            i for i in translator_note_dupes(every, every_tr, chapters) if i.segment_id in checked
+        ]
     if segment_ids is None:
         issues += _volume_issues(segs, translations, bible, issues)
         issues += pronoun_flips(segs, translations, utts, bible, volume.ordinal, chapters)

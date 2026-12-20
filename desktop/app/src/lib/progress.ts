@@ -25,6 +25,8 @@ const FORMS: [RegExp, string, (m: RegExpExecArray) => Record<string, number>][] 
     'retryBusy',
     (m) => ({ attempt: Number(m[1]), total: Number(m[2]) }),
   ],
+  // services.learn_from_reference (ADR-0017): one batch of paired paragraphs.
+  [/^học (\d+)\/(\d+)$/, 'learn', (m) => ({ done: Number(m[1]), total: Number(m[2]) })],
   [/^chờ giờ thấp điểm DeepSeek \(~(\d+) phút\)$/, 'offpeak', (m) => ({ minutes: Number(m[1]) })],
 ]
 

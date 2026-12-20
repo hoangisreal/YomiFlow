@@ -398,3 +398,54 @@ def test_detection_on_mixed_books() -> None:
         source_lang.detect("ja", "Copyright 2026 Example Press. All rights reserved. " + ja) == "ja"
     )
     assert source_lang.detect(None, "Copyright 2026. " * 5 + ja) == "ja"
+
+
+def test_japanese_ruby_with_gaiji_image_keeps_placeholder() -> None:
+    block = _el('<ruby><img class="gaiji" src="g1.png" alt=""/><rt>しか</rt></ruby>が来た。')
+    ja = build_skeleton(block, ruby_inline=True)
+    assert "<t" in ja.text and ja.text.endswith("が来た。")
+    assert any(d.tag.endswith("}img") for tok in ja.tokens.values() for d in tok.template.iter())
+
+
+def test_reimport_switching_source_language_drops_old_prescan(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "s.db")
+    books = tmp_path / "books"
+    vol = import_epub(conn, _ja_epub(tmp_path / "ja.epub"), books_dir=books, series="J")
+    repo.add_event(conn, volume_id=vol, kind="prescan.done", payload={"prompt_version": "p1-ja-v1"})
+    repo.add_event(conn, volume_id=vol, kind="bible.approved", payload={})
+    switched = reimport_volume(conn, vol, None, books_dir=books, source_lang="en")
+    assert repo.get_volume(conn, switched.volume_id).source_lang == "en"
+    assert repo.latest_event(conn, volume_id=switched.volume_id, kind="prescan.done") is None
+    assert not repo.bible_approved(conn, switched.volume_id)
+
+
+def test_long_japanese_paragraph_prefers_breaking_outside_quotes(tmp_path: Path) -> None:
+    lead = "これは前提となる説明の文であり、静かな朝の出来事を丁寧に描写している。" * 10
+    quote = "「" + "ここで長い台詞が始まるので途中で切らないでほしい。" * 10 + "」"
+    tail = "そして物語は穏やかに次の場面へと移っていくのだった。"
+    segs = _segments(_ja_epub(tmp_path / "quote.epub", body=f"<p>{lead}{quote}{tail}</p>"), "ja")
+    assert len(segs) >= 2
+    assert segs[0].skeleton.plain == lead
+    assert quote in segs[1].skeleton.plain
+    assert "".join(s.skeleton.plain for s in segs) == lead + quote + tail
+    # A single monologue longer than SEGMENT_MAX_CHARS_JA still splits at a sentence end.
+    mono = "「" + "これはとても長い独白の一文で、まだまだ話が続いていく。" * 30 + "」"
+    mono_segs = _segments(_ja_epub(tmp_path / "mono.epub", body=f"<p>{mono}</p>"), "ja")
+    assert len(mono_segs) > 1
+    assert all(len(s.skeleton.plain) <= 600 for s in mono_segs)
+
+
+def test_bilingual_export_of_japanese_book_preserves_source_marks_and_lang(tmp_path: Path) -> None:
+    body = "<p>「行こう」</p>\n<p>「……」</p>\n<p>「うん」</p>"
+    src = _ja_epub(tmp_path / "ja.epub", language="vi", body=body)
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(conn, src, books_dir=tmp_path / "b", series="J", source_lang="ja")
+    _translate_all(conn, vol)
+    out = tmp_path / "bi.epub"
+    report = export_volume(conn, vol, out, run_epubcheck=False, bilingual=True)
+    assert report.bilingual and report.bilingual_pairs == 2
+    with zipfile.ZipFile(out) as zf:
+        doc = zf.read("OEBPS/Text/c1.xhtml").decode()
+    assert "<p>“…”</p>" in doc
+    assert 'class="yf-src"' in doc and 'lang="ja"' in doc
+    assert "「行こう」" in doc and "「うん」" in doc

@@ -19,7 +19,13 @@ from yomiflow.bible.model import (
     render_glossary,
 )
 
-PROMPT_VERSION = "p2-v5"
+# p2-v6 adds the translator's-notes section (ADR-0019); p2-v7 adds style examples from a
+# reference translation (ADR-0017). Neither is sent unless opted in, so a plain series still
+# gets the exact p2-v5 bytes and keeps that version in its cache keys.
+PROMPT_VERSION = "p2-v7"
+NOTES_PROMPT_VERSION = "p2-v6"
+EXAMPLES_PROMPT_VERSION = "p2-v7-ex"
+PLAIN_PROMPT_VERSION = "p2-v5"
 REFINE_PROMPT_VERSION = "ref-v5"
 ACK = "Đã đọc."
 TRANSLATE_HEADER = "TASK: translate"
@@ -126,11 +132,41 @@ def _ja(lang: str) -> bool:
     return lang == "ja"
 
 
+# Notes per chapter the engine keeps (ADR-0019); the prompt asks for fewer, the code enforces.
+TRANSLATOR_NOTES_PER_CHAPTER = 5
+TRANSLATOR_NOTE_MAX_WORDS = 40
+
+TRANSLATOR_NOTES_RULES = f"""## Chú thích của người dịch (tùy chọn)
+- Được thêm chú thích ngắn cho người đọc ở cuối dòng của đoạn cần chú thích, sau các ghi chú lời
+  nói, đúng dạng `⟦n#tn|nội dung⟧` (n là số của chính đoạn đó). Mỗi đoạn tối đa một chú thích.
+- Chỉ chú thích điều người đọc Việt không tự hiểu được: chơi chữ không giữ được khi dịch, món ăn,
+  kính ngữ, phong tục, tham chiếu văn hóa Nhật. Không chú thích điều đã rõ trong câu hay đã chú
+  thích trước đó.
+- Rất ít: thường không có, nhiều nhất {TRANSLATOR_NOTES_PER_CHAPTER} chú thích cả chương.
+  Viết bằng tiếng Việt, không quá {TRANSLATOR_NOTE_MAX_WORDS} từ, trên một dòng, không dùng
+  dấu ⟦ ⟧ bên trong.
+Ví dụ:
+[14] Cô ấy đưa tôi một hộp onigiri. ⟦14#tn|Onigiri: cơm nắm kiểu Nhật, thường bọc rong biển.⟧"""
+
+
+def prompt_version(bible: Bible) -> str:
+    """Version of the system prompt this bible gets: every combination of opt-in sections gets
+    its own cache key, while a plain series keeps the p2-v5 bytes and version unchanged."""
+    if bible.translator_notes and bible.style_examples:
+        return PROMPT_VERSION
+    if bible.style_examples:
+        return EXAMPLES_PROMPT_VERSION
+    if bible.translator_notes:
+        return NOTES_PROMPT_VERSION
+    return PLAIN_PROMPT_VERSION
+
+
 def system_prompt(bible: Bible, lang: str = "en") -> str:
     parts = [
         TRANSLATE_HEADER,
         STYLE_GUIDE_JA if _ja(lang) else STYLE_GUIDE,
         FORMAT_RULES,
+        *([TRANSLATOR_NOTES_RULES] if bible.translator_notes else []),
         "## Nhân vật (mã | tên | giới tính | đặc điểm | cách xưng trong lời kể)",
         render_characters(bible),
         "## Thuật ngữ",
@@ -138,7 +174,32 @@ def system_prompt(bible: Bible, lang: str = "en") -> str:
     ]
     if bible.style_notes.strip():
         parts += ["## Ghi chú của biên tập", bible.style_notes.strip()]
+    if bible.style_examples:
+        # Only when the series has some: without them the prompt is byte-identical to p2-v5,
+        # so the user's earlier translations and caches of other series are unaffected.
+        parts += [STYLE_EXAMPLES_HEADING, render_style_examples(bible, lang)]
     return "\n\n".join(parts)
+
+
+STYLE_EXAMPLES_HEADING = "## Văn mẫu của bộ truyện"
+
+
+def render_style_examples(bible: Bible, lang: str = "en") -> str:
+    """The user's chosen passages of an earlier Vietnamese translation (ADR-0017).
+
+    Labelled as voice and address to imitate, never text to reuse: the passages come from
+    another book of the series, so copying a sentence would be wrong anyway.
+    """
+    src = SOURCE_LABEL.get(lang, "EN")
+    lines = [
+        "Trích bản dịch tiếng Việt các tập trước mà người đọc đã quen. Bắt chước giọng văn, nhịp "
+        "câu, cách xưng hô và cách gọi tên; KHÔNG chép lại câu nào."
+    ]
+    for n, ex in enumerate(bible.style_examples, start=1):
+        lines.append(
+            f"Mẫu {n}\n{src}: {' '.join(ex.source.split())}\nVI: {' '.join(ex.target.split())}"
+        )
+    return "\n\n".join(lines)
 
 
 def chapter_message(
@@ -371,6 +432,9 @@ def refine_scene_request(
 # format rules and request wording are shared, and a bump of the English version for a change
 # there must reach Japanese volumes too. Keys are the English constants.
 JA_VERSIONS = {
+    PLAIN_PROMPT_VERSION: "ja-v1",
+    NOTES_PROMPT_VERSION: "ja-v1",
+    EXAMPLES_PROMPT_VERSION: "ja-v1",
     PROMPT_VERSION: "ja-v1",
     REFINE_PROMPT_VERSION: "ja-v1",
     REVIEW_VERSION: "ja-v1",

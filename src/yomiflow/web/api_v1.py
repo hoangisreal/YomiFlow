@@ -8,6 +8,7 @@ Status codes: 404 unknown id · 409 not possible in the current state · 423 vau
 
 import asyncio
 import os
+import re
 import sqlite3
 import tempfile
 from collections.abc import AsyncIterator, Callable
@@ -39,7 +40,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from yomiflow import __version__, opener, pipeline, services
-from yomiflow.bible.model import Bible
+from yomiflow.align.reader import MAX_REFERENCE_BYTES
+from yomiflow.bible.model import Bible, GlossaryEntry
 from yomiflow.bible.xungho import AddressStyle, Relation
 from yomiflow.config import Settings
 from yomiflow.epub.book import EpubError
@@ -55,13 +57,16 @@ from yomiflow.store import repo
 from yomiflow.store.db import open_db
 from yomiflow.store.errors import NotFoundError, StoreError
 from yomiflow.web.jobs import (
+    CompareSpec,
     JobKind,
     JobManager,
     JobWatcher,
     LineSelection,
     UnknownJobError,
     start_checked,
+    start_series_queue,
 )
+from yomiflow.web.opds import OpdsShare, SharingError, SharingView
 
 SSE_POLL_S = 0.5
 SSE_HEARTBEAT_S = 15.0
@@ -176,6 +181,12 @@ class ReplaceBody(BaseModel):
     lock: bool = False  # write them as locked hand edits (default: they stay as they were)
 
 
+class QueueBody(BaseModel):
+    # What the whole series may have cost, every run included (None: only the volume cap).
+    # There is no auto-approve here: the stop for notebook review is the point (ADR-0021).
+    budget_usd: Annotated[float | None, Field(gt=0, le=100_000)] = None
+
+
 class JobStarted(BaseModel):
     job_id: int
     already_running: bool  # one job per volume: the running one is returned instead
@@ -237,8 +248,41 @@ class StyleBody(BaseModel):
     revision: str  # from GET .../bible; 409 if the bible changed since
 
 
+class ExamplesBody(BaseModel):
+    # Candidate ids in the order to show them; null = pick automatically, [] = no examples.
+    ids: Annotated[list[str], Field(max_length=20)] | None
+    revision: str  # from GET .../reference/examples; 409 if the bible changed since
+
+
+class ReferenceRemoved(BaseModel):
+    removed: bool
+
+
 class SegmentBody(BaseModel):
     text: str
+
+
+class TranslatorNotesBody(BaseModel):
+    enabled: bool
+    revision: str  # from GET .../bible; 409 if the bible changed since
+
+
+class NoteBody(BaseModel):
+    text: str  # the translator's note; empty removes it
+
+
+class CompareBody(BaseModel):
+    route_a: Annotated[str, Field(max_length=300)]  # "provider:model"
+    route_b: Annotated[str, Field(max_length=300)]
+    # This comparison's own cap in USD, on top of the volume's (the confirm dialog's figure).
+    budget_usd: Annotated[float, Field(ge=0, le=100_000, allow_inf_nan=False)] | None = None
+
+
+class PickBody(BaseModel):
+    # The comparison shown on the page (a newer one may have started since); bounded so an id
+    # SQLite cannot hold is a 422, not a 500.
+    run_id: Annotated[int, Field(ge=1, le=2**63 - 1)]
+    choice: services.CompareChoice
 
 
 class ExportBody(BaseModel):
@@ -246,13 +290,17 @@ class ExportBody(BaseModel):
     # Stale segments (old text after a failed re-translation) refuse the export (409) unless
     # the user confirmed shipping them.
     allow_stale: bool = False
+    # Keep each English body paragraph above its Vietnamese translation (separate file name).
+    bilingual: bool = False
 
 
 MAX_UPLOAD = 512 << 20  # bytes; real light-novel EPUBs are far smaller
 
 
-def _save_upload(data_dir: Path, file: UploadFile) -> Path:
-    """Copy an upload to a temp file in the data dir, stopping at MAX_UPLOAD (413)."""
+def _save_upload(
+    data_dir: Path, file: UploadFile, *, limit: int = MAX_UPLOAD, code: str = "file_too_large"
+) -> Path:
+    """Copy an upload to a temp file in the data dir, stopping at ``limit`` (413)."""
     data_dir.mkdir(parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(dir=data_dir, suffix=".upload")
     path = Path(name)
@@ -261,17 +309,17 @@ def _save_upload(data_dir: Path, file: UploadFile) -> Path:
         with os.fdopen(fd, "wb") as tmp:
             while chunk := file.file.read(1 << 20):
                 copied += len(chunk)
-                if copied > MAX_UPLOAD:  # a lying Content-Length must not fill the disk
+                if copied > limit:  # a lying Content-Length must not fill the disk
                     break
                 tmp.write(chunk)
     except BaseException:
         # Closed first (Windows cannot delete an open file); a full disk keeps no partial copy.
         path.unlink(missing_ok=True)
         raise
-    if copied > MAX_UPLOAD:
+    if copied > limit:
         path.unlink(missing_ok=True)
-        detail = f"tệp quá lớn (giới hạn {MAX_UPLOAD >> 20} MB)"
-        raise _http(413, None, detail, "file_too_large", mb=MAX_UPLOAD >> 20)
+        detail = f"tệp quá lớn (giới hạn {limit >> 20} MB)"
+        raise _http(413, None, detail, code, mb=limit >> 20)
     return path
 
 
@@ -279,8 +327,9 @@ def _sse(event: str, data: str) -> str:
     return f"event: {event}\ndata: {data}\n\n"
 
 
-def router(settings: Settings, manager: JobManager) -> APIRouter:
+def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = None) -> APIRouter:
     r = APIRouter(prefix="/api/v1", tags=["v1"])
+    share = sharing or OpdsShare(settings.out_dir, settings.opds_port)
 
     @r.get("/volumes")
     def volumes() -> list[services.VolumeCard]:
@@ -413,6 +462,54 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
         )
         return JobStarted(job_id=job_id, already_running=not created)
 
+    @r.get("/volumes/{vid}/compare/plan")
+    def compare_plan(
+        vid: int,
+        route_a: Annotated[str, Query(max_length=300)],
+        route_b: Annotated[str, Query(max_length=300)],
+    ) -> pipeline.ComparePlan:
+        """What comparing two models on the sample chapter costs (ADR-0020); 422 for a bad,
+        free or repeated model."""
+        return _edit_call(lambda: pipeline.compare_plan(settings, vid, route_a, route_b))
+
+    @r.post("/volumes/{vid}/compare")
+    def compare_start(vid: int, body: CompareBody) -> JobStarted:
+        """Start a ``compare`` job: the sample chapter by both models, stored apart from the
+        volume's translations. 422 for a bad/free/identical pair, 409 when a model is not
+        connected or the volume is archived."""
+        spec = CompareSpec(body.route_a, body.route_b, body.budget_usd)
+        job_id, created = _edit_call(
+            lambda: start_checked(manager, settings, vid, "compare", compare=spec)
+        )
+        return JobStarted(job_id=job_id, already_running=not created)
+
+    @r.get("/volumes/{vid}/compare")
+    def compare_get(vid: int) -> services.CompareState:
+        """The latest comparison, sides labelled A/B only until a pick; plus the series' last
+        verdict (which model the reader preferred)."""
+        return _store_call(lambda: services.compare_state(settings, vid))
+
+    @r.post("/volumes/{vid}/compare/pick")
+    def compare_pick(vid: int, body: PickBody) -> services.CompareVerdict:
+        """Record the pick (an event), then reveal each side's model and cost. The first pick
+        of a run stands; 404 for a run of another volume."""
+        return _store_call(lambda: services.pick_compare(settings, vid, body.run_id, body.choice))
+
+    @r.get("/series/{series_id}/queue/plan")
+    def series_queue_plan(series_id: int) -> pipeline.QueuePlan:
+        """What "translate whole series" has left: volumes, cost range, readiness."""
+        return _store_call(lambda: pipeline.queue_plan(settings, series_id))
+
+    @r.post("/series/{series_id}/queue")
+    def series_queue(series_id: int, body: QueueBody) -> JobStarted:
+        """Translate the series volume by volume (job kind ``series-queue``), stopping at the
+        first notebook not yet approved. 409 when a volume of the series runs a job or a model
+        is not connected; while it runs, volume jobs of the series get 409 too."""
+        job_id, created = _store_call(
+            lambda: start_series_queue(manager, settings, series_id, body.budget_usd)
+        )
+        return JobStarted(job_id=job_id, already_running=not created)
+
     @r.get("/jobs/{job_id}")
     def job(job_id: int) -> repo.JobRow:
         def read() -> repo.JobRow:
@@ -451,6 +548,57 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
             lambda: services.replace_bible(settings, vid, body.bible, revision=body.revision)
         )
 
+    @r.post("/volumes/{vid}/reference", status_code=201)
+    def reference_add(vid: int, file: Annotated[UploadFile, File()]) -> services.ReferenceView:
+        """Align the user's own Vietnamese translation of this volume (EPUB or TXT, from their
+        disk). Nothing goes to a model here; the file's paragraphs stay in the data folder.
+        404 unknown volume, 409 removed volume, 413 too large, 422 not a usable or matching
+        translation (``code`` says which)."""
+
+        def check_active() -> None:
+            with open_db(settings.db_path) as conn:
+                repo.require_active(conn, vid)
+
+        _store_call(check_active)
+        tmp = _save_upload(
+            settings.data_dir, file, limit=MAX_REFERENCE_BYTES, code="reference_too_large"
+        )
+        try:
+            return _store_call(
+                lambda: services.add_reference(settings, vid, tmp, name=file.filename or None)
+            )
+        except (EpubError, FormatError) as err:
+            found = code_of(err)
+            status = 413 if found and found[0] == "reference_too_large" else 422
+            raise _http(status, err) from None
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    @r.get("/volumes/{vid}/reference")
+    def reference(vid: int) -> services.ReferenceView | None:
+        """The stored alignment's numbers and what learning from it would cost; null = none."""
+        return _store_call(lambda: services.reference_view(settings, vid))
+
+    @r.delete("/volumes/{vid}/reference")
+    def reference_remove(vid: int) -> ReferenceRemoved:
+        """Delete the stored alignment (what was learnt stays in the notebook)."""
+        return ReferenceRemoved(
+            removed=_store_call(lambda: services.remove_reference(settings, vid))
+        )
+
+    @r.get("/volumes/{vid}/reference/examples")
+    def reference_examples(vid: int) -> services.ExamplesView:
+        """Passages that could serve as style examples, and the series' current ones; 409
+        (``reference_missing``) without a reference translation."""
+        return _store_call(lambda: services.style_examples(settings, vid))
+
+    @r.put("/volumes/{vid}/reference/examples")
+    def reference_examples_put(vid: int, body: ExamplesBody) -> services.BibleSaved:
+        """Set the series' style examples (sent to the model with every translated scene)."""
+        return _edit_call(
+            lambda: services.set_style_examples(settings, vid, ids=body.ids, revision=body.revision)
+        )
+
     @r.get("/volumes/{vid}/bible/address")
     def address(vid: int) -> services.AddressReview:
         """Address edges to review: unsure ones first, then the pairs that talk most. 422 when
@@ -474,6 +622,17 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
         return _store_call(
             lambda: services.set_address_style(
                 settings, vid, body.address_style, revision=body.revision
+            )
+        )
+
+    @r.put("/volumes/{vid}/bible/translator-notes")
+    def translator_notes_put(vid: int, body: TranslatorNotesBody) -> services.TranslatorNotesSaved:
+        """Turn translator's notes (EPUB footnotes) on or off for the series; lines translated
+        from now on change, earlier ones keep theirs. 409 if the bible changed since
+        ``revision``."""
+        return _store_call(
+            lambda: services.set_translator_notes(
+                settings, vid, body.enabled, revision=body.revision
             )
         )
 
@@ -586,6 +745,16 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
         """A hand edit: locked (``human_locked``) so no machine run overwrites it."""
         return _edit_call(lambda: services.edit_segment(settings, sid, body.text))
 
+    @r.put("/segments/{sid}/note")
+    def segment_note_put(sid: int, body: NoteBody) -> services.SegmentView:
+        """Write or change a line's translator's note by hand (the line is not locked); an
+        empty text removes it. 422 for a line not translated yet or a note too long."""
+        return _edit_call(lambda: services.set_translator_note(settings, sid, body.text))
+
+    @r.delete("/segments/{sid}/note")
+    def segment_note_delete(sid: int) -> services.SegmentView:
+        return _edit_call(lambda: services.set_translator_note(settings, sid, None))
+
     @r.post("/segments/{sid}/unlock")
     def segment_unlock(sid: int) -> services.SegmentView:
         return _store_call(lambda: services.unlock_segment(settings, sid))
@@ -675,6 +844,37 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
             raise _job_running()
         return _store_call(lambda: services.apply_rules(settings, vid, write=write))
 
+    @r.get("/volumes/{vid}/rule-suggestions")
+    def rule_suggestions(
+        vid: int,
+        min_count: Annotated[int, Query(ge=1, le=1000)] = 2,
+        limit: Annotated[int, Query(ge=1, le=200)] = services.SUGGESTION_LIMIT,
+    ) -> services.SuggestionsView:
+        """Changes the reader made by hand in at least ``min_count`` lines of the series, most
+        frequent first: each can become a rule or (with ``source_term``) a notebook entry.
+        Offline and free."""
+        return _store_call(
+            lambda: services.rule_suggestions(settings, vid, min_count=min_count, limit=limit)
+        )
+
+    @r.post("/volumes/{vid}/rule-suggestions/rule", status_code=201)
+    def rule_suggestion_rule(vid: int, body: services.SuggestionKey) -> repo.RuleRow:
+        """Add the suggestion as a series rule (machine text only; preview with ``rules/apply``).
+        422 ``suggestion_gone`` when it is no longer suggested."""
+        return _edit_call(lambda: services.suggestion_to_rule(settings, vid, body))
+
+    @r.post("/volumes/{vid}/rule-suggestions/glossary", status_code=201)
+    def rule_suggestion_glossary(vid: int, body: services.SuggestionKey) -> GlossaryEntry:
+        """Add the suggestion to the series notebook as ``source_term`` → ``new``; 422
+        ``suggestion_no_term`` when no English term clearly maps to it."""
+        return _edit_call(lambda: services.suggestion_to_glossary(settings, vid, body))
+
+    @r.post("/volumes/{vid}/rule-suggestions/dismiss", status_code=204)
+    def rule_suggestion_dismiss(vid: int, body: services.SuggestionKey) -> Response:
+        """Never suggest this change again for the series."""
+        _store_call(lambda: services.dismiss_suggestion(settings, vid, body))
+        return Response(status_code=204)
+
     @r.get("/volumes/{vid}/export")
     def export_last(vid: int) -> services.ExportView:
         return _store_call(lambda: services.last_export(settings, vid)[0])
@@ -687,7 +887,8 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
         def run() -> services.ExportView:
             title = ((body.title if body else None) or "").strip() or None
             allow = body.allow_stale if body else False
-            services.export(settings, vid, title=title, allow_stale=allow)
+            bilingual = body.bilingual if body else False
+            services.export(settings, vid, title=title, allow_stale=allow, bilingual=bilingual)
             return services.last_export(settings, vid)[0]
 
         return _store_call(run)
@@ -810,6 +1011,26 @@ def router(settings: Settings, manager: JobManager) -> APIRouter:
         """Show the Downloads folder, where exports are saved, in the file manager."""
         _opened(lambda: opener.open_folder(services.downloads_dir()))
 
+    @r.get("/sharing/opds")
+    def sharing_get() -> SharingView:
+        """Whether exported books are shared over OPDS on the home network (ADR-0016)."""
+        return share.status()
+
+    @r.post("/sharing/opds")
+    def sharing_start() -> SharingView:
+        """Start sharing ``out/`` read-only on the LAN with a fresh PIN; a running share is
+        returned unchanged. 409 ``opds_port_busy`` when the port is taken."""
+        try:
+            return share.start()
+        except SharingError as err:
+            found = code_of(err)
+            status = 409 if found and found[0] == "opds_port_busy" else 503
+            raise _http(status, err) from None
+
+    @r.delete("/sharing/opds")
+    def sharing_stop() -> SharingView:
+        return share.stop()
+
     @r.get("/folders")
     def folders() -> services.FoldersView:
         return services.folders(settings)
@@ -896,7 +1117,13 @@ async def _validation_error(request: Request, exc: Exception) -> Response:
 
 
 UPLOAD_PATHS = frozenset({"/api/v1/volumes/import"})
+# Uploads under a volume id: a reference translation (ADR-0017).
+_UPLOAD_PATTERN = re.compile(r"/api/v1/volumes/\d+/reference")
 MAX_JSON_BODY = 8 << 20  # bytes
+
+
+def _is_upload(path: str) -> bool:
+    return path in UPLOAD_PATHS or _UPLOAD_PATTERN.fullmatch(path) is not None
 
 
 async def _buffered(receive: Receive, limit: int) -> tuple[int, Receive, bool]:
@@ -941,7 +1168,7 @@ class UploadLimit:
         if (
             scope["type"] == "http"
             and scope["method"] in {"POST", "PUT", "PATCH"}
-            and scope["path"] not in UPLOAD_PATHS
+            and not (scope["method"] == "POST" and _is_upload(scope["path"]))
         ):
             # JSON bodies (a whole notebook is a few hundred KB): refuse a huge one by its
             # length instead of parsing it in memory.
@@ -959,13 +1186,16 @@ class UploadLimit:
                 }
                 await JSONResponse(body, status_code=413)(scope, receive, send)
                 return
-        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] in UPLOAD_PATHS:
+        if scope["type"] == "http" and scope["method"] == "POST" and _is_upload(scope["path"]):
+            is_ref = _UPLOAD_PATTERN.fullmatch(scope["path"]) is not None
+            cap = MAX_REFERENCE_BYTES if is_ref else MAX_UPLOAD
+            err_code = "reference_too_large" if is_ref else "file_too_large"
             length = Headers(scope=scope).get("content-length", "")
-            if not length.isdigit() or int(length) > MAX_UPLOAD + (64 << 10):  # + form fields
-                mb = MAX_UPLOAD >> 20
+            if not length.isdigit() or int(length) > cap + (64 << 10):  # + form fields
+                mb = cap >> 20
                 body = {
                     "detail": f"tệp quá lớn (giới hạn {mb} MB)",
-                    "code": "file_too_large",
+                    "code": err_code,
                     "params": {"mb": mb},
                 }
                 deny = JSONResponse(body, status_code=413)
@@ -976,7 +1206,9 @@ class UploadLimit:
 
 def install(app: FastAPI, settings: Settings, manager: JobManager) -> None:
     """Mount the v1 routes and their error handling on ``serve`` or the sidecar."""
-    app.include_router(router(settings, manager))
+    # Kept on the app so `serve` stops sharing when it shuts down.
+    app.state.opds_share = OpdsShare(settings.out_dir, settings.opds_port)
+    app.include_router(router(settings, manager, app.state.opds_share))
     app.add_exception_handler(RequestValidationError, _validation_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_middleware(UploadLimit)

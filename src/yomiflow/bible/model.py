@@ -14,7 +14,7 @@ import logging
 import re
 import unicodedata
 from collections.abc import Sequence
-from typing import Literal
+from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -24,8 +24,14 @@ from yomiflow.source_lang import JA_SCRIPT, strip_ruby
 logger = logging.getLogger(__name__)
 
 Status = Literal["proposed", "confirmed", "pinned"]
+# Where an unreviewed value came from: "" = Phase 1 or a person, "reference" = the Vietnamese
+# translation the user supplied (ADR-0017). A rerun of Phase 1 does not replace such a value.
+Origin = Literal["", "reference"]
 Gender = Literal["male", "female", "unknown", "other"]
 GROUP = "*group"
+REFERENCE: Final = (
+    "reference"  # ``Edge.terms_from`` / ``origin`` of values learnt from a translation
+)
 
 
 class _Model(BaseModel):
@@ -46,6 +52,9 @@ class Character(_Model):
     status: Status = "proposed"
     # Codes of characters merged into this one: stored utterance notes still use them.
     old_codes: list[str] = Field(default_factory=list)
+    # Left out of the JSON while empty, so bibles saved before them keep their digest.
+    origin: Origin = Field(default="", exclude_if=lambda v: v == "")
+    evidence: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
 
     def names(self) -> list[str]:
         return [n for n in [self.name, *self.aliases] if n]
@@ -97,6 +106,21 @@ class GlossaryEntry(_Model):
     category: str = "term"
     status: Status = "proposed"
     note: str = ""
+    origin: Origin = Field(default="", exclude_if=lambda v: v == "")
+    evidence: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
+
+
+# Style examples go into every translate request's cached prefix: a few short passages.
+MAX_STYLE_EXAMPLES = 5
+MAX_EXAMPLE_CHARS = 1200
+
+
+class StyleExample(_Model):
+    """A short passage of the user's reference translation: English and how it was rendered."""
+
+    source: str
+    target: str
+    chapter: int | None = None  # where it came from, for the reviewer
 
 
 class ScenePov(_Model):
@@ -112,11 +136,16 @@ class Bible(_Model):
     style_notes: str = ""
     # Address-term convention; left out of the JSON while "modern" so old digests hold.
     address_style: AddressStyle = Field(default="modern", exclude_if=lambda v: v == "modern")
+    # Translator's notes (ADR-0019): off by default and left out of the JSON while off, so the
+    # digest, the system prompt and every cache key stay what they were before the option.
+    translator_notes: bool = Field(default=False, exclude_if=lambda v: not v)
     characters: list[Character] = Field(default_factory=list)
     edges: list[Edge] = Field(default_factory=list)
     glossary: list[GlossaryEntry] = Field(default_factory=list)
     pov: list[ScenePov] = Field(default_factory=list)
     proposals: list[Edge] = Field(default_factory=list)  # suggestions that conflict with pins
+    # Passages from the user's reference translation shown to the translator (ADR-0017).
+    style_examples: list[StyleExample] = Field(default_factory=list, exclude_if=lambda v: not v)
 
     # ---------------------------------------------------------------- lookups
     def by_id(self, ref: str) -> Character | None:
@@ -352,10 +381,19 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
     # stacking edges with different anchors next to it; reviewed edges stay. A partial
     # run (a chapter map failed) does not replace: it would drop that chapter's edges.
     if replace:
+        # Edges learnt from the user's reference translation are not this run's output.
         merged.edges = [
-            e for e in merged.edges if not (e.source_volume == volume and e.status == "proposed")
+            e
+            for e in merged.edges
+            if not (
+                e.source_volume == volume and e.status == "proposed" and e.terms_from != REFERENCE
+            )
         ]
-        merged.proposals = [p for p in merged.proposals if p.source_volume != volume]
+        merged.proposals = [
+            p
+            for p in merged.proposals
+            if not (p.source_volume == volume and p.terms_from != REFERENCE)
+        ]
     id_map: dict[str, str] = {}
     for nc in new.characters:
         existing = _same_person(merged, nc)
@@ -385,7 +423,8 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
         if existing.status == "proposed":
             for field in ("name_vi", "descriptor", "narrator_self", "ref_in_narration"):
                 value = getattr(nc, field)
-                if value:
+                # A name taken from the user's reference translation beats the model's guess.
+                if value and not (field == "name_vi" and existing.origin == REFERENCE):
                     setattr(existing, field, value)
             if nc.gender != "unknown":
                 existing.gender = nc.gender
@@ -412,11 +451,15 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
             current.evidence = list(dict.fromkeys(current.evidence + edge.evidence))[:6]
             # Same words, fresh facts: an unreviewed edge takes them (a bible from before
             # red-v3 would otherwise never get relations); a reviewed one keeps its own.
-            if current.status == "proposed" and edge.relation is not None:
+            if current.terms_from == REFERENCE:
+                # The reference's words stay; the relation is still useful to the reviewer.
+                current.relation = current.relation or edge.relation
+            elif current.status == "proposed" and edge.relation is not None:
                 current.relation, current.terms_from = edge.relation, edge.terms_from
                 current.suggested = edge.suggested  # the model's pair travels with its facts
-        elif current.status != "proposed":
-            # A reviewed edge is the user's decision: a later volume may only suggest a change.
+        elif current.status != "proposed" or current.terms_from == REFERENCE:
+            # A reviewed edge is the user's decision, and words seen in the user's reference
+            # translation are evidence a model's guess does not outweigh: only suggest.
             merged.proposals.append(edge)
         elif current.anchor_key() == edge.anchor_key():
             merged.edges[merged.edges.index(current)] = edge
@@ -427,7 +470,7 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
         cur_g = next((g for g in merged.glossary if g.source.lower() == ng.source.lower()), None)
         if cur_g is None:
             merged.glossary.append(ng)
-        elif cur_g.status == "proposed":
+        elif cur_g.status == "proposed" and cur_g.origin != REFERENCE:
             cur_g.target = ng.target
     # A rerun replaces this volume's proposed narrators instead of stacking them; reviewed stay.
     merged.pov = [p for p in merged.pov if p.volume != volume or p.status != "proposed"]
@@ -518,6 +561,13 @@ def bible_problems(bible: Bible) -> list[str]:
     for p in bible.pov:
         if p.character and p.character not in known:
             problems.append(f"người kể chương {p.chapter}: không có nhân vật {p.character!r}")
+    if len(bible.style_examples) > MAX_STYLE_EXAMPLES:
+        problems.append(f"quá {MAX_STYLE_EXAMPLES} đoạn văn mẫu")
+    if any(
+        len(x.source) > MAX_EXAMPLE_CHARS or len(x.target) > MAX_EXAMPLE_CHARS
+        for x in bible.style_examples
+    ):
+        problems.append(f"đoạn văn mẫu dài quá {MAX_EXAMPLE_CHARS} ký tự")
     return problems
 
 

@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { BookCover } from '../components/BookCover'
 import { ArrowLeftIcon, LockIcon } from '../components/icons'
-import { Button, ErrorBox, Loading, SELECT_SM, StatusChip } from '../components/ui'
+import { Button, ErrorBox, Loading, SELECT_SM, StatusChip, TEXTAREA } from '../components/ui'
 import { useConfirm } from '../lib/confirm'
 import { issueLabel, originLabel } from '../lib/issues'
 import { useVid } from '../lib/volume'
@@ -141,6 +141,7 @@ function Reader({
   drafts,
   setDraft,
   onSide,
+  notesOn,
 }: {
   vol: VolumeRow
   chapters: Chapter[]
@@ -153,6 +154,7 @@ function Reader({
   drafts: Drafts
   setDraft: SetDraft
   onSide: () => void
+  notesOn: boolean
 }) {
   const { t } = useTranslation()
   const navigate = useNavigate()
@@ -214,6 +216,7 @@ function Reader({
                 nextId={rows[idx + 1]?.segment.id ?? null}
                 setOpen={setOpen}
                 setDraft={setDraft}
+                notesOn={notesOn}
               />
             ))}
           </div>
@@ -234,6 +237,7 @@ const Paragraph = memo(function Paragraph({
   nextId,
   setOpen,
   setDraft,
+  notesOn,
 }: {
   view: SegmentView
   vid: number
@@ -242,6 +246,7 @@ const Paragraph = memo(function Paragraph({
   nextId: number | null
   setOpen: (sid: number | null) => void
   setDraft: SetDraft
+  notesOn: boolean
 }) {
   const { t } = useTranslation()
   const sid = v.segment.id
@@ -266,9 +271,23 @@ const Paragraph = memo(function Paragraph({
           <span className="ml-2 align-middle font-sans text-xs text-amber">{t('reader.unsaved')}</span>
         )}
       </p>
+      {/* The note reads under its paragraph, small, as the footnote will in the book. */}
+      {v.translator_note && !isOpen && (
+        <p className="px-3 pt-0.5 font-sans text-xs text-ink-muted">
+          <span className="font-medium">{t('editor.note')}:</span> {v.translator_note}
+        </p>
+      )}
       {isOpen && (
         <ul className="my-3">
-          <SegmentRow view={v} vid={vid} focused edit={draft} setDraft={setDraft} onNext={() => setOpen(nextId)} />
+          <SegmentRow
+            view={v}
+            vid={vid}
+            focused
+            edit={draft}
+            setDraft={setDraft}
+            onNext={() => setOpen(nextId)}
+            notesOn={notesOn}
+          />
         </ul>
       )}
     </div>
@@ -324,6 +343,12 @@ export function Editor() {
   })
   const resolving = needOwner && owner.isPending
   const chapter = search.chapter ?? (resolving ? undefined : (owner.data ?? summary.data?.chapters[0]?.id))
+  // Shared with the notebook page (same key): only whether translator's notes are on is read.
+  const bible = useQuery({
+    queryKey: ['volume', vid, 'bible'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes/{vid}/bible', { params: { path: { vid } } })),
+  })
+  const notesOn = bible.data?.bible.translator_notes ?? false
   const segs = useQuery({
     enabled: chapter !== undefined,
     queryKey: ['volume', vid, 'segments', chapter],
@@ -360,6 +385,7 @@ export function Editor() {
         drafts={drafts}
         setDraft={setDraft}
         onSide={() => setMode('side')}
+        notesOn={notesOn}
       />
     )
   }
@@ -413,6 +439,7 @@ export function Editor() {
               focused={search.segment === v.segment.id}
               edit={drafts.get(v.segment.id) ?? null}
               setDraft={setDraft}
+              notesOn={notesOn}
               lazy
             />
           ))}
@@ -431,6 +458,7 @@ const SegmentRow = memo(function SegmentRow({
   edit,
   setDraft,
   onNext,
+  notesOn,
   lazy = false,
 }: {
   view: SegmentView
@@ -439,6 +467,7 @@ const SegmentRow = memo(function SegmentRow({
   edit: Draft | null
   setDraft: SetDraft
   onNext?: () => void
+  notesOn: boolean
   lazy?: boolean
 }) {
   const { t } = useTranslation()
@@ -558,11 +587,87 @@ const SegmentRow = memo(function SegmentRow({
           </ul>
         )}
         {save.isError && <ErrorBox error={save.error} />}
+        {tr && <TranslatorNote sid={view.segment.id} vid={vid} note={view.translator_note ?? null} notesOn={notesOn} />}
         {tr && <Layers sid={view.segment.id} vid={vid} current={tr.text} />}
       </div>
     </li>
   )
 })
+
+// The line's translator's note (ADR-0019): shown, edited or deleted here. Saving a note does
+// not lock the line; it only changes the note.
+function TranslatorNote({ sid, vid, note, notesOn }: { sid: number; vid: number; note: string | null; notesOn: boolean }) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const [text, setText] = useState<string | null>(null) // null: not editing
+  const discard = () => {
+    setText(null)
+    save.reset()
+    remove.reset()
+  }
+  const done = () => {
+    discard()
+    void qc.invalidateQueries({ queryKey: ['volume', vid] })
+  }
+  const save = useMutation({
+    mutationFn: async (value: string) =>
+      unwrap(await (await api()).PUT('/api/v1/segments/{sid}/note', { params: { path: { sid } }, body: { text: value } })),
+    onSuccess: done,
+  })
+  const remove = useMutation({
+    mutationFn: async () =>
+      unwrap(await (await api()).DELETE('/api/v1/segments/{sid}/note', { params: { path: { sid } } })),
+    onSuccess: done,
+  })
+  const error = save.isError ? save.error : remove.isError ? remove.error : null
+  if (text !== null) {
+    return (
+      <div className="space-y-2 text-xs">
+        <textarea
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          rows={2}
+          aria-label={t('editor.note')}
+          className={TEXTAREA}
+        />
+        <p className="text-ink-muted">{t('editor.noteHint')}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => save.mutate(text)} disabled={save.isPending} pending={save.isPending}>
+            {t('editor.noteSave')}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={discard}>
+            {t('editor.discard')}
+          </Button>
+        </div>
+        {error !== null && <ErrorBox error={error} />}
+      </div>
+    )
+  }
+  if (note === null) {
+    // Adding one only makes sense while the series prints notes.
+    return notesOn ? (
+      <Button variant="quiet" size="sm" className="-ml-3.5" onClick={() => setText('')}>
+        {t('editor.noteAdd')}
+      </Button>
+    ) : null
+  }
+  return (
+    <div className="space-y-1 rounded-[10px] border border-line bg-paper p-3 text-xs">
+      <p className="font-medium text-ink-muted">{t('editor.note')}</p>
+      <p className="whitespace-pre-wrap">{note}</p>
+      {!notesOn && <p className="text-ink-muted">{t('editor.noteOff')}</p>}
+      <div className="flex flex-wrap gap-2">
+        <Button variant="ghost" size="sm" onClick={() => setText(note)}>
+          {t('editor.noteEdit')}
+        </Button>
+        <Button variant="quiet" size="sm" onClick={() => remove.mutate()} disabled={remove.isPending} pending={remove.isPending}>
+          {t('editor.noteDelete')}
+        </Button>
+      </div>
+      {error !== null && <ErrorBox error={error} />}
+    </div>
+  )
+}
 
 // Review Desk layers: Source (left column) / Draft = the first valid machine text / Final = what
 // is stored now. Fetched on open only; every attempt can be restored (a restore locks the line).

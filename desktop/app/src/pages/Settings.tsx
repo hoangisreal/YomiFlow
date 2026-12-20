@@ -13,6 +13,7 @@ import { MIN_NEW_PASSWORD, newPasswordProblem, recommendedStore, STORE_CHOICES, 
 import { setAutoFold, useAutoFold } from '../lib/sidebar'
 import { setTheme, THEMES, useTheme, type Theme } from '../lib/theme'
 import { Connections, OutLink } from './settings/Connections'
+import { Share } from './settings/Share'
 import { StageModels } from './settings/StageModels'
 
 export function Settings() {
@@ -53,6 +54,7 @@ export function Settings() {
       <BudgetCard />
       <Probe />
       <Folders />
+      <Share />
       {inDesktop() && <Updates />}
     </Page>
   )

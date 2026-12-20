@@ -16,6 +16,8 @@ Only the latest release is supported with security fixes.
 ## What is in scope
 - The local API of the desktop sidecar and `yomiflow serve` (`127.0.0.1`, per-launch bearer token, Host and
   origin checks, upload size limits).
+- The opt-in OPDS listener on the LAN (`web/opds.py`, ADR-0016): read-only, `out/` only, Basic auth with a
+  per-start PIN and a lockout per address, no `/api/v1` on that port.
 - Secret storage: OS keyring, the password vault (`secrets/vault.py`), log and error redaction of API keys.
 - EPUB/TXT import and export: path traversal, zip bombs, XML entity expansion, script injection into the
   exported book.

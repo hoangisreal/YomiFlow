@@ -273,6 +273,7 @@ uv run yomiflow qa 1                                   # run QA, print the inbox
 uv run yomiflow refine 1 [--mode session|editor]       # editor pass that returns only changes, checkpointed
 uv run yomiflow fix-pronouns 1                         # re-translate segments with address warnings
 uv run yomiflow export 1 -o out.epub                   # export Vietnamese EPUB 3
+uv run yomiflow export 1 --bilingual                  # bilingual: English paragraph above each translation
 ```
 </details>
 
@@ -316,7 +317,8 @@ API keys never go in this file (the app refuses them). Key lookup order: environ
 </details>
 
 `yomiflow serve` opens a local, token-protected HTTP API at `/api/v1`, for scripts or for developing the UI in a
-browser. Guidance for coding agents: [`AGENTS.md`](AGENTS.md) and [`docs/agents/SKILL.md`](docs/agents/SKILL.md).
+browser. `yomiflow share` (or Settings → "Send books to your reader") lets KOReader / Moon+ Reader download your
+exported books over home Wi-Fi via OPDS, read-only, behind a PIN, until you stop it. Guidance for coding agents: [`AGENTS.md`](AGENTS.md) and [`docs/agents/SKILL.md`](docs/agents/SKILL.md).
 
 ## Security and privacy
 

@@ -815,7 +815,7 @@ def _norm_evidence(text: str) -> str:
     return " ".join(text.translate(_NORM_QUOTE).casefold().split())
 
 
-def verify_chapter_facts(facts: ChapterFacts, text: str) -> ChapterFacts:
+def verify_chapter_facts(facts: ChapterFacts, text: str, *, ja: bool = False) -> ChapterFacts:
     """Drop map interactions whose quoted evidence does not exist in ``text`` (Trucheman pattern).
 
     Prevents hallucinated dialogue quotes from fast map models from poisoning the reduce step
@@ -823,16 +823,20 @@ def verify_chapter_facts(facts: ChapterFacts, text: str) -> ChapterFacts:
     """
     if not facts.interactions or not text:
         return facts
-    haystack = _norm_evidence(text)
+    haystack = _norm_evidence(strip_ruby(text) if ja else text)
+    strip_chars = "\"' .「」『』。" if ja else "\"' ."
     kept: list[Interaction] = []
     dropped = 0
     for it in facts.interactions:
-        q = _norm_evidence(it.quote).strip("\"' .")
+        raw_q = strip_ruby(it.quote) if ja else it.quote
+        q = _norm_evidence(raw_q).strip(strip_chars)
         if len(q) < MIN_VERIFIED_QUOTE_CHARS:
             kept.append(it)
             continue
         if "..." in q:
-            pieces = [p.strip("\"' .") for p in q.split("...") if len(p.strip("\"' .")) >= 8]
+            pieces = [
+                p.strip(strip_chars) for p in q.split("...") if len(p.strip(strip_chars)) >= 8
+            ]
             found = bool(pieces) and all(p in haystack for p in pieces)
         else:
             found = q in haystack
@@ -1261,7 +1265,7 @@ def _run(
         cached = repo.get_prescan(conn, volume_id=volume_id, stage=stage_of(ch), chapter_id=ch.id)
         if cached is not None:
             maps[ch.ordinal] = verify_chapter_facts(
-                ChapterFacts.model_validate_json(cached), texts[ch.id]
+                ChapterFacts.model_validate_json(cached), texts[ch.id], ja=ja
             )
         else:
             todo.append(ch)
@@ -1306,7 +1310,7 @@ def _run(
                         for n, unit in enumerate(units, start=1)
                     ]
                 )
-            facts = verify_chapter_facts(facts, texts[ch.id])
+            facts = verify_chapter_facts(facts, texts[ch.id], ja=ja)
         except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
             raise  # every other chapter would fail the same way
         except LLMError as exc:

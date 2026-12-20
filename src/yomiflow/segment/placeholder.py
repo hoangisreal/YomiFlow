@@ -93,6 +93,7 @@ def _template(el: etree._Element, *, deep: bool) -> etree._Element:
 
 
 _RUBY_SKIP = frozenset({"rt", "rp", "rtc"})
+_RUBY_MEDIA = frozenset({"img", "image", "svg"})
 
 
 def ruby_text(ruby: etree._Element) -> str:
@@ -131,7 +132,11 @@ def build_skeleton(block: etree._Element, *, ruby_inline: bool = False) -> Skele
                 if child.tail:
                     parts.append(escape(child.tail))
                 continue
-            if ruby_inline and local_name(child) == "ruby":
+            if (
+                ruby_inline
+                and local_name(child) == "ruby"
+                and not any(local_name(d) in _RUBY_MEDIA for d in child.iter())
+            ):
                 parts.append(escape(ruby_text(child)))
                 if child.tail:
                     parts.append(escape(child.tail))

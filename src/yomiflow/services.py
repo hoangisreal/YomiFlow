@@ -5,10 +5,15 @@ from __future__ import annotations
 import contextlib
 import functools
 import logging
+import os
+import secrets
+import shutil
 import sqlite3
+import tempfile
 import threading
+import time
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -19,14 +24,30 @@ import platformdirs
 from pydantic import BaseModel, ConfigDict, Field
 
 from yomiflow import filelock
+from yomiflow.align import learn as ref_learn
+from yomiflow.align.reader import read_reference
+from yomiflow.align.store import (
+    MIN_ALIGNED_SHARE,
+    ReferenceAlignment,
+    ReferenceStats,
+    build_alignment,
+    delete_alignment,
+    load_alignment,
+    reference_path,
+    save_alignment,
+)
 from yomiflow.bible import style_presets, termsets
 from yomiflow.bible import usage as bible_usage
 from yomiflow.bible.io import load_bible, save_bible
 from yomiflow.bible.model import (
     GROUP,
+    MAX_STYLE_EXAMPLES,
+    REFERENCE,
     Bible,
     Edge,
+    GlossaryEntry,
     Status,
+    StyleExample,
     apply_style,
     bible_problems,
     changed_characters,
@@ -56,6 +77,7 @@ from yomiflow.config import (
 from yomiflow.epub.cover import has_cover
 from yomiflow.errors import code_of, coded
 from yomiflow.estimate import Estimate, estimate_volume
+from yomiflow.formats.errors import FormatError
 from yomiflow.llm.base import make_provider, model_family
 from yomiflow.llm.errors import (
     BudgetExceededError,
@@ -64,7 +86,13 @@ from yomiflow.llm.errors import (
     MissingAPIKeyError,
     ProviderError,
 )
-from yomiflow.llm.pricing import Budget, has_offpeak, seconds_until_offpeak
+from yomiflow.llm.pricing import (
+    Budget,
+    estimate_cost,
+    has_offpeak,
+    price_for,
+    seconds_until_offpeak,
+)
 from yomiflow.llm.profiles import vendor_of
 from yomiflow.llm.runtime import LLMRunner, OnRetry, Retrying
 from yomiflow.llm.types import LLMResult, Thinking
@@ -92,11 +120,19 @@ from yomiflow.qa.checks import (
 )
 from yomiflow.source_lang import SourceLang
 from yomiflow.store import repo
-from yomiflow.store.db import connect, open_db, transaction
+from yomiflow.store.db import backup_db, connect, open_db, transaction
 from yomiflow.store.errors import NotFoundError, StoreError
 from yomiflow.translate import probe as model_probe
 from yomiflow.translate import rules as replace_rules
+from yomiflow.translate import suggest as edit_suggest
 from yomiflow.translate.engine import Cancelled, RefineMode, RouteEntry, RunStats, Translator
+from yomiflow.translate.parse import (
+    TN_MAX_CHARS,
+    clean_note_text,
+    note_has_placeholder,
+    translator_note_of,
+    with_translator_note,
+)
 
 if TYPE_CHECKING:
     from yomiflow.llm.connections import Connection
@@ -161,12 +197,14 @@ def _locked[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
 class _Recorder:
     """Writes one ``llm_call`` row per call; shared by worker threads."""
 
-    def __init__(self, db_path: Path, volume_id: int | None) -> None:
+    def __init__(self, db_path: Path, volume_id: int | None, purpose_prefix: str = "") -> None:
         self._conn = connect(db_path)
         # Runners are built per call and dropped; close the connection with the recorder.
         weakref.finalize(self, self._conn.close)
         self._lock = threading.Lock()
         self._volume_id = volume_id
+        # "compare.": calls of a model comparison count apart from the volume's translation.
+        self._prefix = purpose_prefix
 
     def __call__(
         self,
@@ -182,7 +220,7 @@ class _Recorder:
             repo.record_llm_call(
                 self._conn,
                 volume_id=self._volume_id,
-                purpose=purpose,
+                purpose=self._prefix + purpose,
                 provider=provider,
                 model=model,
                 input_tokens=u.input_tokens if u else 0,
@@ -1037,6 +1075,8 @@ def make_runner(
     volume_id: int | None,
     budget: Budget,
     on_retry: OnRetry | None = None,
+    *,
+    purpose_prefix: str = "",
 ) -> LLMRunner:
     from yomiflow.llm.catalog import entry_for
     from yomiflow.llm.connections import app_name, local_server_down
@@ -1058,7 +1098,7 @@ def make_runner(
     return LLMRunner(
         make_provider(choice.provider, settings.providers),
         budget=budget,
-        recorder=_Recorder(settings.db_path, volume_id),
+        recorder=_Recorder(settings.db_path, volume_id, purpose_prefix),
         on_retry=on_retry,
     )
 
@@ -1287,6 +1327,7 @@ def reimport(
             source_lang=source_lang,
         )
         run_qa(conn, report.volume_id)
+    _carry_reference(settings, volume_id, report.volume_id)
     return report
 
 
@@ -1514,6 +1555,9 @@ class QueueResult(BaseModel):
     waiting_for: int | None = None  # the volume whose bible needs your review
     failed: int | None = None  # the volume where a run stopped with an error
     error: str = ""
+    # When ``failed`` stopped on failed lines (no ``cause`` then); for the app's series job,
+    # not serialized so the CLI's --json stays as it was.
+    segments_failed: int = Field(default=0, exclude=True)
     # The exception behind ``failed``, so the CLI can give it its own exit code (budget,
     # quota, key); not serialized.
     cause: Exception | None = Field(default=None, exclude=True)
@@ -1549,27 +1593,75 @@ def run_queue(
                 "series_unknown",
                 name=series_name,
             )
-        volumes = sorted(repo.list_volumes(conn, series_id=series.id), key=lambda v: v.ordinal)
+    return run_series_queue(
+        settings,
+        series.id,
+        auto_approve=auto_approve,
+        progress=progress,
+        cancel=cancel,
+        series_budget_usd=series_budget_usd,
+    )
+
+
+QueueStep = Literal["prescan", "translate"]
+
+
+def queue_volumes(settings: Settings, series_id: int) -> list[repo.VolumeRow]:
+    """The series' active volumes the queue still has work on, in order (404: no series)."""
+    with open_db(settings.db_path) as conn:
+        repo.get_series(conn, series_id)
+        volumes = sorted(repo.list_volumes(conn, series_id=series_id), key=lambda v: v.ordinal)
+        return [v for v in volumes if not _queue_finished(conn, settings, v)]
+
+
+def _queue_finished(conn: sqlite3.Connection, settings: Settings, vol: repo.VolumeRow) -> bool:
+    dry = settings.translate.provider == repo.DRY_RUN_MODEL
+    # A --dry-run marks a volume translated and read ahead with echo: not done for real.
+    return vol.status == "translated" and (dry or not repo.has_dry_run(conn, vol.id))
+
+
+def run_series_queue(
+    settings: Settings,
+    series_id: int,
+    *,
+    auto_approve: bool = False,
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+    series_budget_usd: float | None = None,
+    on_step: Callable[[int, QueueStep], None] | None = None,
+    only: Collection[int] | None = None,
+) -> QueueResult:
+    """:func:`run_queue` by series id; ``on_step(volume_id, step)`` is told before each paid
+    step, so the app's series job can follow the volume it is on (ADR-0021). ``only``: the
+    volumes the app's job holds; one imported after it started is not its to translate."""
+    with open_db(settings.db_path) as conn:
+        repo.get_series(conn, series_id)
+        volumes = sorted(repo.list_volumes(conn, series_id=series_id), key=lambda v: v.ordinal)
+    if only is not None:
+        volumes = [v for v in volumes if v.id in only]
     result = QueueResult()
     for vol in volumes:
         with open_db(settings.db_path) as conn:
             vol = repo.get_volume(conn, vol.id)
             dry = settings.translate.provider == repo.DRY_RUN_MODEL
-            # A --dry-run marks a volume translated and read ahead with echo: not done for real.
-            finished = vol.status == "translated" and (dry or not repo.has_dry_run(conn, vol.id))
+            finished = _queue_finished(conn, settings, vol)
             have_bible = repo.prescan_done(conn, vol.id, dry_run=dry) is not None
             approved = repo.bible_approved(conn, vol.id)
         if finished:
             continue
         try:
-            run = _within_series_budget(settings, series.id, vol.id, series_budget_usd)
+            run = _within_series_budget(settings, series_id, vol.id, series_budget_usd)
             if not have_bible:
+                if on_step is not None:
+                    on_step(vol.id, "prescan")
                 prescan(run, vol.id, progress=progress, cancel=cancel)
             if not approved:
                 if not auto_approve:
                     result.waiting_for = vol.id
                     return result
                 approve_bible(run, vol.id, confirm_edges=False)
+            if on_step is not None:
+                on_step(vol.id, "translate")
             stats = translate(run, vol.id, progress=progress, cancel=cancel)
         except (LLMError, StoreError, PrescanCancelled, Cancelled) as exc:
             error = str(exc)
@@ -1582,6 +1674,7 @@ def run_queue(
             result.translated.append(vol.id)
         else:
             result.failed = vol.id
+            result.segments_failed = stats.segments_failed
             result.error = f"{stats.segments_failed} đoạn bị lỗi; chạy lại queue để thử lại"
             return result
     return result
@@ -1926,6 +2019,330 @@ def sample_chapter(settings: Settings, volume_id: int) -> SampleChoice:
     )
 
 
+# ------------------------------------------------------------------ blind model comparison
+# ADR-0020: the sample chapter is translated by two models, each in a scratch copy of the
+# database, and shown as A and B in an order drawn here; which model wrote which side is told
+# only once the reader has picked. The volume's own translations are never touched.
+COMPARE_RUN_EVENT = "compare.run"
+COMPARE_PICK_EVENT = "compare.pick"
+# llm_call.purpose prefix: a comparison's cost is counted apart from the volume's translation.
+COMPARE_PURPOSE = "compare."
+CompareLabel = Literal["A", "B"]
+CompareChoice = Literal["A", "B", "same"]
+COMPARE_LABELS: tuple[CompareLabel, CompareLabel] = ("A", "B")
+
+
+class CompareSide(BaseModel):
+    model: str  # provider:model
+    cost_usd: float  # what this side's translation cost (0 when served from the cache)
+    failed: int  # lines the model gave no usable text for
+
+
+class CompareLine(BaseModel):
+    segment_id: int
+    source: str  # the English line as plain text (placeholder tags stay in a and b)
+    a: str | None  # None: no usable line from that model
+    b: str | None
+
+
+class CompareVerdict(BaseModel):
+    """The reader's pick and, now that it is made, which model wrote each side."""
+
+    run_id: int
+    volume_id: int
+    chapter: str
+    choice: CompareChoice
+    winner: str | None  # model of the side picked; None for "about the same"
+    A: CompareSide
+    B: CompareSide
+    picked_at: str
+
+
+class CompareRun(BaseModel):
+    """One finished comparison. Until ``verdict`` is set nothing here says which model is A:
+    ``models`` is sorted by name and the per-side cost (a hint at the model) is held back."""
+
+    run_id: int
+    volume_id: int
+    chapter_id: int
+    chapter: str
+    created_at: str
+    models: list[str]
+    cost_usd: float  # both sides together
+    lines: list[CompareLine]
+    verdict: CompareVerdict | None
+
+
+class CompareState(BaseModel):
+    run: CompareRun | None  # the volume's latest comparison
+    series_last: CompareVerdict | None  # the latest pick on any volume of the series
+
+
+def compare_routes(spec_a: str, spec_b: str) -> tuple[ModelChoice, ModelChoice]:
+    """The two models of a comparison; ValueError (422) for a bad, free or repeated one."""
+    from yomiflow.config import ConfigError
+
+    choices: list[ModelChoice] = []
+    for spec in (spec_a, spec_b):
+        raw = spec.strip()
+        if ":" not in raw or not raw.split(":", 1)[1].strip():
+            raise coded(
+                ValueError(f"model phải có dạng nhà cung cấp:model, không phải {spec!r}"),
+                "compare_bad_model",
+                model=spec,
+            )
+        try:
+            choice = ModelChoice.parse(raw)
+        except ConfigError as err:
+            raise coded(ValueError(str(err)), "compare_bad_model", model=spec) from None
+        if choice.model.endswith(":free"):
+            raise _free_refused(ValueError, choice, "bước dịch")
+        choices.append(choice)
+    first, second = choices
+    if first == second:
+        raise coded(
+            ValueError(f"hai bên phải là hai model khác nhau (cả hai đều là {first})"),
+            "compare_same_model",
+            model=str(first),
+        )
+    return first, second
+
+
+def _as_translate(settings: Settings, choice: ModelChoice) -> Settings:
+    return settings.model_copy(update={"translate": choice})
+
+
+def compare_readiness(
+    settings: Settings, choices: tuple[ModelChoice, ModelChoice]
+) -> list[StageReadiness]:
+    """Whether each compared model can run here (key, store, binary), like a translate step."""
+    return [r for c in choices for r in stage_readiness(_as_translate(settings, c), ("translate",))]
+
+
+def require_compare_ready(settings: Settings, choices: tuple[ModelChoice, ModelChoice]) -> None:
+    """ModelNotReadyError (409) before the cost question, as :func:`require_ready` does."""
+    for choice in choices:
+        require_ready(_as_translate(settings, choice), ("translate",))
+
+
+# A comparison killed with the app (closed mid-run, power cut) leaves its scratch copy behind,
+# a full copy of the database. A live run writes its copy every scene and waits at most a night
+# for off-peak hours, so a copy untouched this long is such a leftover.
+_STALE_SCRATCH_SECONDS = 2 * 86_400
+_SCRATCH_DIR_PREFIX = "compare-"
+_SCRATCH_NAME = f"copy{repo.SCRATCH_SUFFIX}"
+
+
+def _sweep_stale_scratch(data_dir: Path) -> None:
+    """Delete scratch copies left by a comparison that never reached its own cleanup."""
+    now = time.time()
+    for folder in data_dir.glob(f"{_SCRATCH_DIR_PREFIX}*"):
+        try:
+            entries = list(folder.iterdir()) if folder.is_dir() else None
+            # Only our own folders: nothing in them but the copy and its -wal/-shm files.
+            if entries is None or any(not e.name.startswith(_SCRATCH_NAME) for e in entries):
+                continue
+            newest = max(os.stat(x).st_mtime for x in (folder, *entries))
+        except OSError:
+            continue
+        if now - newest > _STALE_SCRATCH_SECONDS:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def _shuffled[T](pair: tuple[T, T]) -> tuple[T, T]:
+    """The pair as is or swapped, by a coin the page cannot predict."""
+    return pair if secrets.randbelow(2) == 0 else (pair[1], pair[0])
+
+
+def _compare_translator(
+    settings: Settings,
+    volume_id: int,
+    db_path: Path,
+    choice: ModelChoice,
+    budget: Budget,
+    progress: Progress | None,
+    cancel: threading.Event | None,
+) -> Translator:
+    """One model alone: no chain and no refusal fallback, whose lines would put a third model
+    into a side the reader judges as this one."""
+    notice = RetryNotice(progress)
+    runner = make_runner(
+        choice, settings, volume_id, budget, notice, purpose_prefix=COMPARE_PURPOSE
+    )
+    eng = Translator(
+        db_path,
+        runner=runner,
+        model=choice.model,
+        family=model_family(choice.provider, choice.model, settings.providers),
+        concurrency=settings.concurrency,
+        session_cap=settings.session_token_cap,
+        thinking=settings.thinking,
+        temperature=settings.temperature,
+        max_output_tokens=settings.max_output_tokens,
+        offpeak_only=settings.offpeak_only,
+        progress=notice.report if progress is not None else None,
+        cancel=cancel,
+    )
+    eng.retry_notice = notice
+    return eng
+
+
+@_locked
+def compare_models(
+    settings: Settings,
+    volume_id: int,
+    spec_a: str,
+    spec_b: str,
+    *,
+    progress: Callable[[int], Progress | None] | None = None,
+    cancel: threading.Event | None = None,
+) -> CompareRun:
+    """Translate the sample chapter with two models and store both versions, unnamed.
+
+    Each side runs the normal Phase 2 engine (same prompt, same notebook) on a scratch copy of
+    the database whose sample chapter is reset to untranslated, so both start from the same
+    state and nothing the reader has, hand edits included, is read as an answer or overwritten.
+    Calls are recorded against the volume (``compare.*``) and share one budget from
+    :func:`volume_budget`. ``progress(n)`` gives the reporter for the n-th translation (0, 1).
+    """
+    first, second = compare_routes(spec_a, spec_b)
+    sample = sample_chapter(settings, volume_id)
+    with open_db(settings.db_path) as conn:
+        budget = volume_budget(conn, settings, volume_id)
+    # Drawn here and stored with the run: the page learns the order only from a pick.
+    sides = dict(zip(COMPARE_LABELS, _shuffled((first, second)), strict=True))
+    # The sides also run in an order of their own: the live cost and progress of a run would
+    # otherwise tell which side is the dearer model before the reader has judged.
+    order = _shuffled(COMPARE_LABELS)
+    texts: dict[CompareLabel, dict[int, str]] = {}
+    stored: dict[str, dict[str, Any]] = {}
+    _sweep_stale_scratch(settings.data_dir)
+    # ignore_cleanup_errors: a copy Windows still holds open must not turn a finished comparison
+    # into a failed one; the sweep above removes it on a later run.
+    with tempfile.TemporaryDirectory(
+        dir=settings.data_dir, prefix=_SCRATCH_DIR_PREFIX, ignore_cleanup_errors=True
+    ) as tmp:
+        scratch = Path(tmp) / _SCRATCH_NAME
+        with open_db(settings.db_path) as conn:
+            backup_db(conn, scratch)
+        for n, label in enumerate(order):
+            choice = sides[label]
+            if cancel is not None and cancel.is_set():
+                raise Cancelled
+            with open_db(scratch) as conn:
+                repo.reset_chapter_in_copy(conn, sample.chapter_id)
+            eng = _compare_translator(
+                settings,
+                volume_id,
+                scratch,
+                choice,
+                budget,
+                progress(n) if progress is not None else None,
+                cancel,
+            )
+            with open_db(settings.db_path) as conn:
+                before = repo.volume_cost(conn, volume_id).cost_usd
+            stats = eng.translate_volume(volume_id, chapter_ids=[sample.chapter_id])
+            with open_db(settings.db_path) as conn:
+                cost = repo.volume_cost(conn, volume_id).cost_usd - before
+            with open_db(scratch) as conn:
+                ids = [s.id for s in repo.list_segments(conn, chapter_id=sample.chapter_id)]
+                texts[label] = {sid: t.text for sid, t in repo.get_translations(conn, ids).items()}
+            stored[label] = CompareSide(
+                model=str(choice), cost_usd=round(cost, 6), failed=stats.segments_failed
+            ).model_dump()
+    with open_db(settings.db_path) as conn:
+        segs = repo.list_segments(conn, chapter_id=sample.chapter_id)
+        payload = {
+            "chapter_id": sample.chapter_id,
+            "chapter": sample.title,
+            "sides": stored,
+            "lines": [[s.id, texts["A"].get(s.id), texts["B"].get(s.id)] for s in segs],
+        }
+        with transaction(conn):
+            run_id = repo.add_event(
+                conn, volume_id=volume_id, kind=COMPARE_RUN_EVENT, payload=payload
+            )
+        return _compare_run(conn, repo.get_event(conn, run_id, kind=COMPARE_RUN_EVENT))
+
+
+def _verdict(row: repo.EventRow) -> CompareVerdict:
+    p = row.payload
+    return CompareVerdict(
+        run_id=int(p["ref"]),
+        volume_id=row.volume_id or 0,
+        chapter=str(p.get("chapter", "")),
+        choice=p["choice"],
+        winner=p.get("winner"),
+        A=CompareSide(**p["A"]),
+        B=CompareSide(**p["B"]),
+        picked_at=row.created_at,
+    )
+
+
+def _compare_run(conn: sqlite3.Connection, row: repo.EventRow) -> CompareRun:
+    p = row.payload
+    chapter_id = int(p["chapter_id"])
+    source = {s.id: s.plain_text for s in repo.list_segments(conn, chapter_id=chapter_id)}
+    sides = p["sides"]
+    pick = repo.event_answering(conn, kind=COMPARE_PICK_EVENT, event_id=row.id)
+    return CompareRun(
+        run_id=row.id,
+        volume_id=row.volume_id or 0,
+        chapter_id=chapter_id,
+        chapter=str(p["chapter"]),
+        created_at=row.created_at,
+        models=sorted(str(sides[k]["model"]) for k in COMPARE_LABELS),
+        cost_usd=round(sum(float(sides[k]["cost_usd"]) for k in COMPARE_LABELS), 6),
+        lines=[
+            CompareLine(segment_id=sid, source=source.get(sid, ""), a=a, b=b)
+            for sid, a, b in p["lines"]
+        ],
+        verdict=None if pick is None else _verdict(pick),
+    )
+
+
+def compare_state(settings: Settings, volume_id: int) -> CompareState:
+    """The volume's latest comparison (blind until picked) and the series' latest verdict."""
+    with open_db(settings.db_path) as conn:
+        volume = repo.get_volume(conn, volume_id)
+        row = repo.latest_event_row(conn, volume_id=volume_id, kind=COMPARE_RUN_EVENT)
+        last = repo.latest_series_event(conn, series_id=volume.series_id, kind=COMPARE_PICK_EVENT)
+        return CompareState(
+            run=None if row is None else _compare_run(conn, row),
+            series_last=None if last is None else _verdict(last),
+        )
+
+
+def pick_compare(
+    settings: Settings, volume_id: int, run_id: int, choice: CompareChoice
+) -> CompareVerdict:
+    """Record the reader's pick as an event, then reveal both sides. The first pick of a run
+    stands: asking again (a double click, a second window) returns it unchanged."""
+    with open_db(settings.db_path) as conn, transaction(conn):
+        row = repo.get_event(conn, run_id, kind=COMPARE_RUN_EVENT)
+        if row.volume_id != volume_id:
+            raise NotFoundError(f"lượt so sánh {run_id}")
+        done = repo.event_answering(conn, kind=COMPARE_PICK_EVENT, event_id=run_id)
+        if done is None:
+            sides = row.payload["sides"]
+            pick_id = repo.add_event(
+                conn,
+                volume_id=volume_id,
+                kind=COMPARE_PICK_EVENT,
+                payload={
+                    "ref": run_id,
+                    "choice": choice,
+                    "winner": None if choice == "same" else sides[choice]["model"],
+                    "chapter": row.payload["chapter"],
+                    "A": sides["A"],
+                    "B": sides["B"],
+                },
+            )
+            done = repo.get_event(conn, pick_id, kind=COMPARE_PICK_EVENT)
+        return _verdict(done)
+
+
 @_locked
 def translate(
     settings: Settings,
@@ -2042,9 +2459,11 @@ def export(
     *,
     title: str | None = None,
     allow_stale: bool = True,
+    bilingual: bool = False,
 ) -> ExportReport:
     """Build the Vietnamese EPUB. ``allow_stale=False`` (the app) refuses while stale text
-    remains; the CLI keeps exporting and warns, so existing scripts do not break."""
+    remains; the CLI keeps exporting and warns, so existing scripts do not break.
+    ``bilingual`` keeps each English paragraph above its translation, in a file of its own."""
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, volume_id)
         vol = repo.get_volume(conn, volume_id)
@@ -2058,8 +2477,7 @@ def export(
                 "export_stale",
                 segments=stale,
             )
-        # Two digits so file managers list T02 before T10.
-        name = f"{_safe(vol.series_name)} - T{vol.ordinal:02d} (vi).epub"
+        name = export_filename(vol.series_name, vol.ordinal, bilingual=bilingual)
         # A folder given as the output gets the usual file name inside it, like cp does; a path
         # that does not exist and is not an .epub is a folder to create (`-o out/`); an existing
         # file is overwritten as before, whatever its name.
@@ -2067,7 +2485,22 @@ def export(
             out.is_dir() or (not out.exists() and out.suffix.lower() != ".epub")
         )
         target = (out / name if folder else out) if out else settings.out_dir / name
-        return export_volume(conn, volume_id, target, title=title, books_dir=settings.books_dir)
+        return export_volume(
+            conn,
+            volume_id,
+            target,
+            title=title,
+            books_dir=settings.books_dir,
+            bilingual=bilingual,
+        )
+
+
+def export_filename(series: str, ordinal: int, *, bilingual: bool = False) -> str:
+    """``Lantern Guild - T01 (vi).epub``; the bilingual book gets its own name so it never
+    overwrites the plain Vietnamese one in the same folder."""
+    # Two digits so file managers list T02 before T10.
+    suffix = " (song ngữ)" if bilingual else ""
+    return f"{_safe(series)} - T{ordinal:02d} (vi){suffix}.epub"
 
 
 def _safe(name: str) -> str:
@@ -2522,6 +2955,8 @@ def _terms_source(edge: Edge, labels: dict[str, str]) -> str:
         return "Bạn chọn"
     if edge.terms_from == "llm":
         return "Model đoán"
+    if edge.terms_from == REFERENCE:
+        return "Bản dịch tham khảo"
     return "Chưa có quan hệ"  # a bible from before relations existed
 
 
@@ -2699,6 +3134,88 @@ def set_address_style(
     )
 
 
+class TranslatorNotesSaved(BaseModel):
+    revision: str
+    translator_notes: bool
+
+
+def set_translator_notes(
+    settings: Settings, volume_id: int, enabled: bool, *, revision: str | None
+) -> TranslatorNotesSaved:
+    """Turn translator's notes on or off for the series (ADR-0019).
+
+    Only what is translated from now on changes: lines already translated keep their text and
+    notes (re-translate scenes to get notes there). Off also leaves notes out of the export.
+    """
+    with open_db(settings.db_path) as conn:
+        vol = repo.get_volume(conn, volume_id)
+        with transaction(conn):
+            old = load_bible(conn, vol.series_id)
+            if revision is not None and old.digest() != revision:
+                raise coded(
+                    BibleConflictError("sổ tay đã đổi từ lúc bạn mở; tải lại rồi sửa tiếp"),
+                    "bible_changed",
+                )
+            if old.translator_notes != enabled:
+                save_bible(
+                    conn, vol.series_id, old.model_copy(update={"translator_notes": enabled})
+                )
+            saved = load_bible(conn, vol.series_id)
+    return TranslatorNotesSaved(revision=saved.digest(), translator_notes=saved.translator_notes)
+
+
+def count_translator_notes(settings: Settings, volume_id: int) -> int:
+    """Lines of a volume that carry a translator's note."""
+    with open_db(settings.db_path) as conn:
+        return len(_noted_segments(conn, volume_id))
+
+
+def _noted_segments(conn: sqlite3.Connection, volume_id: int) -> list[int]:
+    segs = repo.list_segments(conn, volume_id=volume_id)
+    trs = repo.get_translations(conn, [s.id for s in segs])
+    return [sid for sid, t in trs.items() if translator_note_of(t.notes) is not None]
+
+
+def set_translator_note(settings: Settings, segment_id: int, text: str | None) -> SegmentView:
+    """Write, change or (empty text) delete a line's translator's note by hand.
+
+    The line is not locked: a note is not a hand edit of the text. A later machine run of an
+    unlocked line may replace the note with its own; a locked line keeps it (ADR-0019).
+    """
+    if note_has_placeholder(text or ""):
+        raise coded(
+            ValueError("chú thích không được chứa thẻ định dạng như <t1>"),
+            "translator_note_placeholder",
+        )
+    clean = clean_note_text(text or "")
+    if len(clean) > TN_MAX_CHARS:
+        raise coded(
+            ValueError(f"chú thích quá dài (tối đa {TN_MAX_CHARS} ký tự)"),
+            "translator_note_too_long",
+            max=TN_MAX_CHARS,
+        )
+    with open_db(settings.db_path) as conn:
+        seg = repo.get_segment(conn, segment_id)
+        # Read and write in one transaction: a run writing this line meanwhile must not have its
+        # utterance notes replaced by the ones read before it.
+        with transaction(conn):
+            repo.require_active(conn, seg.volume_id)
+            tr = repo.get_translations(conn, [seg.id]).get(seg.id)
+            if tr is None:
+                raise coded(
+                    ValueError("đoạn này chưa có bản dịch; dịch xong mới thêm được chú thích"),
+                    "translator_note_untranslated",
+                )
+            repo.set_translation_notes(
+                conn, segment_id=seg.id, notes=with_translator_note(tr.notes, seg.ordinal, clean)
+            )
+            # Duplicate notes are judged across the volume: recheck every noted line, not
+            # only this one, so a removed duplicate clears its twin's finding too.
+            noted = {seg.id, *_noted_segments(conn, seg.volume_id)}
+            run_qa(conn, seg.volume_id, segment_ids=sorted(noted))
+        return _one_view(conn, seg)
+
+
 class SegmentEditError(ValueError):
     """The text breaks the segment's placeholders, so it could not be written into the book."""
 
@@ -2707,6 +3224,7 @@ class SegmentView(BaseModel):
     segment: repo.SegmentRow
     translation: repo.TranslationRow | None
     issues: list[repo.QaIssueRow]  # open ones
+    translator_note: str | None = None  # read out of translation.notes (ADR-0019)
 
 
 def _segment_views(
@@ -2720,7 +3238,13 @@ def _segment_views(
         if i.segment_id is not None:
             issues.setdefault(i.segment_id, []).append(i)
     return [
-        SegmentView(segment=s, translation=trs.get(s.id), issues=issues.get(s.id, [])) for s in segs
+        SegmentView(
+            segment=s,
+            translation=(tr := trs.get(s.id)),
+            issues=issues.get(s.id, []),
+            translator_note=translator_note_of(tr.notes) if tr is not None else None,
+        )
+        for s in segs
     ]
 
 
@@ -3100,3 +3624,445 @@ def apply_rules(settings: Settings, volume_id: int, *, write: bool) -> RulesAppl
     with volume_lock(settings, volume_id), open_db(settings.db_path) as conn:
         repo.require_active(conn, volume_id)
         return run(conn)
+
+
+# ------------------------------------------------------------------ reference translation
+# ADR-0017: a Vietnamese translation the user owns, read from their disk and aligned with the
+# English volume; its excerpts reach a model only through ``learn_from_reference`` (paid, asked
+# first) and the style examples the user keeps.
+
+
+class ReferenceView(BaseModel):
+    file_name: str
+    added_at: str
+    stats: ReferenceStats
+    stale: bool  # the English volume changed since (reimport): add the file again
+    learn_calls: int  # what learning would send: calls and tokens, priced when known
+    learn_input_tokens: int
+    learn_usd: float | None
+    learned_at: str | None  # the last learn run, if any
+    examples: int  # style examples the series has now
+
+
+def _reference_view(
+    conn: sqlite3.Connection, settings: Settings, volume_id: int, alignment: ReferenceAlignment
+) -> ReferenceView:
+    vol = repo.get_volume(conn, volume_id)
+    calls, tokens_in, tokens_out = ref_learn.estimate_tokens(ref_learn.learn_pairs(conn, alignment))
+    choice = settings.prescan_map
+    profile = settings.providers.get(choice.provider)
+    extra, vendor = (profile.prices if profile else None), vendor_of(profile)
+    usd = (
+        None
+        if price_for(choice.model, extra=extra, vendor=vendor) is None
+        else round(estimate_cost(choice.model, tokens_in, tokens_out, extra, vendor), 4)
+    )
+    learned = repo.latest_event(conn, volume_id=vol.id, kind=REFERENCE_EVENT)
+    return ReferenceView(
+        file_name=alignment.file_name,
+        added_at=alignment.added_at,
+        stats=alignment.stats,
+        stale=_stale(alignment, vol),
+        learn_calls=calls,
+        learn_input_tokens=tokens_in,
+        learn_usd=usd,
+        learned_at=(learned or {}).get("at"),
+        examples=len(load_bible(conn, vol.series_id).style_examples),
+    )
+
+
+REFERENCE_EVENT = "reference.learned"
+
+
+class ReferenceMismatchError(FormatError):
+    """The file does not read as a translation of this volume."""
+
+
+def add_reference(
+    settings: Settings, volume_id: int, path: Path, *, name: str | None = None
+) -> ReferenceView:
+    """Read the user's Vietnamese translation of this volume and align it (no model, no cost).
+
+    Replaces an earlier file of the same volume. Refuses a file that is not Vietnamese or does
+    not line up with the volume (another volume of the series, another book).
+    """
+    with open_db(settings.db_path) as conn:
+        repo.require_active(conn, volume_id)
+    chapters = read_reference(path, name=name)
+    display_name = Path(name).name if name else path.name
+    with open_db(settings.db_path) as conn:
+        alignment = build_alignment(conn, volume_id, chapters, file_name=display_name)
+        if alignment.stats.share < MIN_ALIGNED_SHARE:
+            pct = round(alignment.stats.share * 100)
+            raise coded(
+                ReferenceMismatchError(
+                    f"bản dịch chỉ khớp {pct}% đoạn của tập này: có phải bản dịch của tập khác?"
+                ),
+                "reference_mismatch",
+                percent=pct,
+            )
+        save_alignment(settings.data_dir, alignment)
+        return _reference_view(conn, settings, volume_id, alignment)
+
+
+def _alignment(settings: Settings, volume_id: int) -> ReferenceAlignment:
+    found = load_alignment(settings.data_dir, volume_id)
+    if found is None:
+        raise coded(
+            StoreError(f"tập {volume_id} chưa có bản dịch tham khảo; thêm tệp trước"),
+            "reference_missing",
+        )
+    return found
+
+
+def _stale(alignment: ReferenceAlignment, vol: repo.VolumeRow) -> bool:
+    # Its segment ids belong to the volume it was aligned with: a reimport makes a new volume
+    # (the pairing follows it, see ``_carry_reference``) even when the book is the same.
+    return alignment.volume_id != vol.id or alignment.volume_sha256 != vol.source_sha256
+
+
+def _refuse_stale(alignment: ReferenceAlignment, vol: repo.VolumeRow) -> None:
+    if _stale(alignment, vol):
+        raise coded(
+            StoreError("tập đã được nhập lại từ lúc thêm bản dịch; thêm lại tệp bản dịch"),
+            "reference_stale",
+        )
+
+
+def _carry_reference(settings: Settings, old_id: int, new_id: int) -> None:
+    """A reimport replaces the volume: move its pairing along, where it reads as stale (the
+    panel asks for the file again) instead of staying behind as a copy nobody can see."""
+    old, new = reference_path(settings.data_dir, old_id), reference_path(settings.data_dir, new_id)
+    if old.is_file() and not new.exists():
+        old.replace(new)
+
+
+def reference_view(settings: Settings, volume_id: int) -> ReferenceView | None:
+    with open_db(settings.db_path) as conn:
+        repo.get_volume(conn, volume_id)  # NotFoundError for an unknown id
+        alignment = load_alignment(settings.data_dir, volume_id)
+        if alignment is None:
+            return None
+        return _reference_view(conn, settings, volume_id, alignment)
+
+
+def remove_reference(settings: Settings, volume_id: int) -> bool:
+    """Delete the stored alignment (the user's copy of the text). The notebook keeps what was
+    learnt, and the style examples stay until the user clears them."""
+    with open_db(settings.db_path) as conn:
+        repo.get_volume(conn, volume_id)
+    return delete_alignment(settings.data_dir, volume_id)
+
+
+class LearnResult(BaseModel):
+    batches: int
+    failed_batches: int
+    dropped: int  # answers that did not match the text they quoted
+    added: int
+    updated: int
+    confirmed: int
+    proposals: int
+    kept: list[str]  # where the translation differs from what you chose (nothing changed)
+    dry_run: bool
+
+
+@_locked
+def learn_from_reference(
+    settings: Settings,
+    volume_id: int,
+    *,
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+) -> LearnResult:
+    """Paid: read names, terms and address words from the aligned pairs into the notebook as
+    proposals (ADR-0017). Uses the Phase 1 map model, the volume budget and the volume lock."""
+    if settings.prescan_map.model.endswith(":free"):
+        raise _free_refused(ProviderError, settings.prescan_map, "bước học từ bản dịch tham khảo")
+    alignment = _alignment(settings, volume_id)
+    with open_db(settings.db_path) as conn:
+        repo.require_active(conn, volume_id)
+        vol = repo.get_volume(conn, volume_id)
+        _refuse_stale(alignment, vol)
+        budget = volume_budget(conn, settings, volume_id)
+        groups = ref_learn.batches(ref_learn.learn_pairs(conn, alignment))
+        known = [c.name for c in load_bible(conn, vol.series_id).characters]
+    notice = RetryNotice(progress)
+    runner = make_runner(settings.prescan_map, settings, volume_id, budget, notice)
+    report = notice.report if progress is not None else (lambda _f, _m: None)
+    report(0.02, "bắt đầu")
+    tally, failed = ref_learn.ask_batches(
+        runner,
+        settings.prescan_map.model,
+        groups,
+        known,
+        concurrency=settings.concurrency,
+        progress=report,
+        cancel=cancel or threading.Event(),
+        before_call=offpeak_gate(settings, cancel) or (lambda _m: None),
+    )
+    dry = runner.provider.name == repo.DRY_RUN_MODEL
+    merged = ref_learn.MergeReport()
+    if not dry:  # a --dry-run reads nothing: it must not touch the notebook
+        with open_db(settings.db_path) as conn, transaction(conn):
+            bible = load_bible(conn, vol.series_id)
+            merged = ref_learn.merge_learned(bible, tally, volume=vol.ordinal)
+            save_bible(conn, vol.series_id, bible)
+            repo.add_event(
+                conn,
+                volume_id=volume_id,
+                kind=REFERENCE_EVENT,
+                payload={
+                    "at": _utcnow().isoformat(timespec="seconds"),
+                    "version": ref_learn.LEARN_VERSION,
+                    "batches": len(groups),
+                    "failed_batches": failed,
+                    **merged.model_dump(exclude={"kept"}),
+                },
+            )
+            if merged.added or merged.updated or merged.proposals:
+                # New or changed suggestions need the same review as Phase 1's: an approved
+                # volume goes back to waiting for approval before it is translated.
+                repo.add_event(conn, volume_id=volume_id, kind="bible.review_needed", payload={})
+    report(1.0, "xong")
+    return LearnResult(
+        batches=len(groups),
+        failed_batches=failed,
+        dropped=tally.dropped,
+        added=merged.added,
+        updated=merged.updated,
+        confirmed=merged.confirmed,
+        proposals=merged.proposals,
+        kept=merged.kept,
+        dry_run=dry,
+    )
+
+
+class ExamplesView(BaseModel):
+    candidates: list[ref_learn.ExampleCandidate]  # best first; at most MAX_CANDIDATES
+    chosen: list[StyleExample]  # what the series' translate prompt shows now
+    revision: str  # the bible's digest: a change is refused if the bible moved on
+
+
+MAX_CANDIDATES = 30
+
+
+def style_examples(settings: Settings, volume_id: int) -> ExamplesView:
+    alignment = _alignment(settings, volume_id)
+    with open_db(settings.db_path) as conn:
+        vol = repo.get_volume(conn, volume_id)
+        _refuse_stale(alignment, vol)
+        bible = load_bible(conn, vol.series_id)
+        candidates = ref_learn.example_candidates(conn, alignment)
+    top = candidates[:MAX_CANDIDATES]
+    # Keep chosen examples from this volume's alignment in the list even past MAX_CANDIDATES,
+    # so saving another tick never drops them silently.
+    shown_keys = {(c.source, c.target) for c in top}
+    chosen_keys = {(e.source, e.target) for e in bible.style_examples}
+    extras = [
+        c
+        for c in candidates[MAX_CANDIDATES:]
+        if (c.source, c.target) in chosen_keys and (c.source, c.target) not in shown_keys
+    ]
+    return ExamplesView(
+        candidates=[*top, *extras],
+        chosen=bible.style_examples,
+        revision=bible.digest(),
+    )
+
+
+def set_style_examples(
+    settings: Settings,
+    volume_id: int,
+    *,
+    ids: list[str] | None,
+    revision: str | None,
+) -> BibleSaved:
+    """Set the series' style examples: the candidates ``ids`` in that order, ``None`` = pick
+    automatically, ``[]`` = none (the translate prompt is then exactly as without the feature).
+    """
+    with open_db(settings.db_path) as conn:
+        vol = repo.get_volume(conn, volume_id)
+        chosen: list[StyleExample] = []
+        if ids is None or ids:
+            alignment = _alignment(settings, volume_id)
+            _refuse_stale(alignment, vol)
+            candidates = ref_learn.example_candidates(conn, alignment)
+            if ids is None:
+                picked = ref_learn.auto_examples(candidates)
+            else:
+                by_id = {c.id: c for c in candidates}
+                missing = [i for i in ids if i not in by_id]
+                if missing:
+                    raise coded(
+                        ValueError(f"không có đoạn mẫu: {', '.join(missing)}"),
+                        "example_unknown",
+                        ids=", ".join(missing),
+                    )
+                if len(ids) > MAX_STYLE_EXAMPLES:
+                    raise coded(
+                        ValueError(f"chọn tối đa {MAX_STYLE_EXAMPLES} đoạn văn mẫu"),
+                        "examples_too_many",
+                        max=MAX_STYLE_EXAMPLES,
+                    )
+                picked = [by_id[i] for i in dict.fromkeys(ids)]
+            chosen = ref_learn.as_examples(picked)
+        with transaction(conn):
+            bible = load_bible(conn, vol.series_id)
+            if revision is not None and bible.digest() != revision:
+                raise coded(
+                    BibleConflictError("sổ tay đã đổi từ lúc bạn mở; tải lại rồi sửa tiếp"),
+                    "bible_changed",
+                )
+            bible.style_examples = chosen
+            save_bible(conn, vol.series_id, bible)
+            saved = load_bible(conn, vol.series_id)
+    # Examples change how every scene reads, not one character: nothing to list for redoing.
+    return BibleSaved(revision=saved.digest(), changed_characters=[])
+
+
+# ------------------------------------------------------------------ suggestions from hand edits
+SUGGESTION_LIMIT = 50
+
+
+class SuggestionsView(BaseModel):
+    series_id: int
+    edited_lines: int  # hand-edited lines compared (with the machine text they replaced)
+    min_count: int
+    suggestions: list[edit_suggest.Suggestion]
+
+
+class SuggestionKey(BaseModel):
+    """One suggestion, named by its change; the server finds it again, never trusting a rule
+    or term sent by the page."""
+
+    old: Annotated[str, Field(min_length=1, max_length=500)]
+    new: Annotated[str, Field(max_length=500)]
+
+
+def _suggestions(
+    conn: sqlite3.Connection,
+    series_id: int,
+    *,
+    min_count: int,
+    only: tuple[str, str] | None = None,
+) -> tuple[int, list[edit_suggest.Suggestion]]:
+    edits = [
+        edit_suggest.EditedLine(
+            segment_id=e.segment_id,
+            volume_id=e.volume_id,
+            source_key=e.source_hash,
+            source=e.plain_text,
+            machine=e.machine_text,
+            edited=e.text,
+        )
+        for e in repo.hand_edits(conn, series_id)
+        if e.machine_text is not None
+    ]
+    machine = [
+        edit_suggest.MachineLine(segment_id=m.segment_id, source=m.plain_text, text=m.text)
+        for m in repo.machine_lines(conn, series_id)
+    ]
+    found = edit_suggest.suggest(
+        edits,
+        machine,
+        rules=repo.list_rules(conn, series_id=series_id),
+        glossary=load_bible(conn, series_id).glossary,
+        dismissed=repo.dismissed_suggestions(conn, series_id),
+        min_count=min_count,
+        only=only,
+    )
+    return len(edits), found
+
+
+def rule_suggestions(
+    settings: Settings, volume_id: int, *, min_count: int = 2, limit: int = SUGGESTION_LIMIT
+) -> SuggestionsView:
+    """Corrections the reader made by hand again and again in the volume's series, as rules or
+    notebook terms to add (free: no model call)."""
+    with open_db(settings.db_path) as conn:
+        series_id = repo.get_volume(conn, volume_id).series_id
+        edited, found = _suggestions(conn, series_id, min_count=max(1, min_count))
+    return SuggestionsView(
+        series_id=series_id,
+        edited_lines=edited,
+        min_count=max(1, min_count),
+        suggestions=found[:limit],
+    )
+
+
+def _find_suggestion(
+    conn: sqlite3.Connection, series_id: int, key: SuggestionKey
+) -> edit_suggest.Suggestion:
+    # Count 1: a suggestion the page showed stays usable if a line was edited again meanwhile.
+    # Only this change is computed: at count 1 every single edit of the series is a candidate.
+    old, new = repo.nfc(key.old), repo.nfc(key.new)
+    _edited, found = _suggestions(conn, series_id, min_count=1, only=(old, new))
+    match = next((s for s in found if (s.old, s.new) == (old, new)), None)
+    if match is None:
+        raise coded(
+            ValueError(f"không còn gợi ý “{key.old}” → “{key.new}” (đã có quy tắc hoặc đã bỏ qua)"),
+            "suggestion_gone",
+            old=key.old,
+            new=key.new,
+        )
+    return match
+
+
+def suggestion_to_rule(settings: Settings, volume_id: int, key: SuggestionKey) -> repo.RuleRow:
+    """Add the suggestion as a series rule (whole word, case-sensitive). Like any rule it only
+    rewrites machine text; the existing preview (``apply_rules``) shows what it changes."""
+    with open_db(settings.db_path) as conn:
+        repo.require_active(conn, volume_id)
+        series_id = repo.get_volume(conn, volume_id).series_id
+        # One transaction: a double click cannot add the rule twice (the second finds it gone).
+        with transaction(conn):
+            found = _find_suggestion(conn, series_id, key)
+            rule_id = replace_rules.add_rule(
+                conn,
+                series_id=series_id,
+                **found.rule.model_dump(),
+                note=f"gợi ý từ {found.count} bản sửa tay: “{found.old}” → “{found.new}”",
+            )
+        return repo.get_rule(conn, rule_id)
+
+
+def suggestion_to_glossary(settings: Settings, volume_id: int, key: SuggestionKey) -> GlossaryEntry:
+    """Put the suggestion in the series notebook as ``source_term`` → ``new`` (confirmed: the
+    reader chose it). Only when the English term was found; the notebook steers new
+    translations, it does not rewrite existing text (a rule does)."""
+    with open_db(settings.db_path) as conn:
+        repo.require_active(conn, volume_id)
+        series_id = repo.get_volume(conn, volume_id).series_id
+        with transaction(conn):
+            found = _find_suggestion(conn, series_id, key)
+            if found.source_term is None:
+                raise coded(
+                    ValueError(
+                        f"không rõ từ tiếng Anh nào ứng với “{found.new}”; hãy thêm quy tắc"
+                    ),
+                    "suggestion_no_term",
+                    new=found.new,
+                )
+            bible = load_bible(conn, series_id)
+            term = found.source_term
+            # The reader's choice replaces what the notebook said for the same English term.
+            same = [g for g in bible.glossary if g.source.strip().casefold() == term.casefold()]
+            entry = GlossaryEntry(
+                source=same[0].source.strip() if same else term,
+                target=found.new,
+                category=same[0].category if same else "term",
+                status="confirmed",
+                note=same[0].note if same else "",
+            )
+            bible.glossary = [g for g in bible.glossary if g not in same] + [entry]
+            save_bible(conn, series_id, bible)
+    return entry
+
+
+def dismiss_suggestion(settings: Settings, volume_id: int, key: SuggestionKey) -> None:
+    """Never suggest this change again for the volume's series."""
+    with open_db(settings.db_path) as conn:
+        series_id = repo.get_volume(conn, volume_id).series_id
+        repo.dismiss_suggestion(
+            conn, volume_id=volume_id, series_id=series_id, old=key.old, new=key.new
+        )

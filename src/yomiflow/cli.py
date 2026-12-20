@@ -15,6 +15,7 @@ import secrets
 import sys
 import tempfile
 import threading
+import time
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, TextIO
@@ -146,6 +147,13 @@ PAID_COMMANDS = frozenset(
 _LONG_COMMANDS = PAID_COMMANDS - {"probe"}
 
 
+def _paid(args: argparse.Namespace) -> bool:
+    """Whether this invocation calls a model: a paid command, or a paid subcommand."""
+    if args.command == "reference":
+        return getattr(args, "reference_cmd", None) == "learn"
+    return args.command in PAID_COMMANDS
+
+
 def _spends(settings: Settings, command: str, refine_mode: str | None = None) -> bool:
     """True when a model this command uses costs money or plan quota."""
     route = [
@@ -156,6 +164,7 @@ def _spends(settings: Settings, command: str, refine_mode: str | None = None) ->
     prescan = [settings.prescan_map, settings.prescan_reduce]
     choices = {
         "prescan": prescan,
+        "reference": [settings.prescan_map],  # `reference learn` reads with the map model
         # editor mode uses prescan_reduce, or the translate model when --model is given
         "refine": [settings.translate]
         + ([settings.prescan_reduce] if refine_mode == "editor" else []),
@@ -208,9 +217,16 @@ _ARGPARSE_VI: tuple[tuple[re.Pattern[str], str], ...] = tuple(
         (r"^one of the arguments (.*) is required$", r"cần một trong các tham số \1"),
         (r"^argument (\S+): ", r"tham số \1: "),
         (
+            r"invalid choice: (.*), maybe you meant (.*)\? \(choose from (.*)\)$",
+            r"lựa chọn không hợp lệ: \1, có phải ý bạn là \2? (chọn một trong: \3)",
+        ),
+        (
             r"invalid choice: (.*) \(choose from (.*)\)$",
             r"lựa chọn không hợp lệ: \1 (chọn một trong: \2)",
         ),
+        (r"invalid int value: (.*)$", r"không phải số nguyên: \1"),
+        (r"invalid float value: (.*)$", r"không phải số: \1"),
+        (r"invalid (\S+) value: (.*)$", r"giá trị không hợp lệ: \2"),
         (r"expected one argument$", "cần một giá trị"),
         (r"expected at most one argument$", "cần nhiều nhất một giá trị"),
         (r"expected at least one argument$", "cần ít nhất một giá trị"),
@@ -372,6 +388,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p = sub.add_parser(
+        "translator-notes",
+        help="translator's notes as EPUB footnotes for the series (off by default)",
+    )
+    p.add_argument("volume_id", type=int)
+    p.add_argument("state", nargs="?", choices=["on", "off"], help="omit to show the current one")
+
+    p = sub.add_parser(
         "bible-retranslate",
         help="retranslate every scene where these characters appear (after a notebook change)",
     )
@@ -380,10 +403,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser(
         "rules",
-        help="post-translation replacement rules: list (default), add, rm, apply",
+        help="post-translation replacement rules: list (default), add, rm, apply, suggest",
+        usage="yomiflow rules VOLUME_ID [list|add|rm|preview|apply|suggest] ...",
     )
     p.add_argument("volume_id", type=int)
     rules_sub = p.add_subparsers(dest="rules_cmd")
+    rules_sub.add_parser("list", help="list the rules (the default)")
     rp = rules_sub.add_parser("add", help="append a rule (machine text only, never hand edits)")
     rp.add_argument("pattern")
     rp.add_argument("replacement")
@@ -398,14 +423,23 @@ def build_parser() -> argparse.ArgumentParser:
         "apply", help="change existing machine text with --write; without it only previews"
     )
     rp.add_argument("--write", action="store_true", help="really change the text")
+    rp = rules_sub.add_parser(
+        "suggest",
+        help="rules and notebook terms suggested by your repeated hand edits (free, offline)",
+    )
+    rp.add_argument(
+        "--min-count", type=int, default=2, help="lines a change must appear in (default 2)"
+    )
 
     p = sub.add_parser(
         "notebook",
         help="notebook stats and shared term sets: usage (default), lines, termsets, "
         "import, export",
+        usage="yomiflow notebook VOLUME_ID [usage|lines|termsets|import|export] ...",
     )
     p.add_argument("volume_id", type=int)
     nb_sub = p.add_subparsers(dest="notebook_cmd")
+    nb_sub.add_parser("usage", help="how often each notebook entry appears (the default)")
     np_ = nb_sub.add_parser("lines", help="lines of this volume mentioning one entry")
     np_.add_argument("kind", choices=["character", "term"])
     np_.add_argument("key", help="character id or glossary source")
@@ -418,10 +452,13 @@ def build_parser() -> argparse.ArgumentParser:
     np_.add_argument("--overwrite", action="store_true")
 
     p = sub.add_parser(
-        "style", help="style-note presets: list (default), apply to a series, save, rm"
+        "style",
+        help="style-note presets: list (default), apply to a series, save, rm",
+        usage="yomiflow style VOLUME_ID [list|apply|save|rm] ...",
     )
     p.add_argument("volume_id", type=int)
     st_sub = p.add_subparsers(dest="style_cmd")
+    st_sub.add_parser("list", help="list the presets (the default)")
     sp = st_sub.add_parser("apply", help="fill the series' style notes from a preset")
     sp.add_argument("name")
     sp.add_argument("--append", action="store_true", help="add after the current notes")
@@ -430,6 +467,27 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("text")
     sp = st_sub.add_parser("rm", help="delete one of your presets")
     sp.add_argument("name")
+
+    p = sub.add_parser(
+        "reference",
+        help="learn from your own Vietnamese translation of a volume: status (default), add, "
+        "learn (paid), examples, remove",
+    )
+    p.add_argument("volume_id", type=int)
+    ref_sub = p.add_subparsers(dest="reference_cmd")
+    rp = ref_sub.add_parser(
+        "add", help="align an EPUB/TXT translation from your disk with the volume (free, local)"
+    )
+    rp.add_argument("path", type=Path)
+    ref_sub.add_parser(
+        "learn", help="paid: names, terms and address words → notebook proposals to review"
+    )
+    rp = ref_sub.add_parser("examples", help="style examples for the translate prompt")
+    group = rp.add_mutually_exclusive_group()
+    group.add_argument("--auto", action="store_true", help="pick a few dialogue-rich passages")
+    group.add_argument("--set", nargs="+", metavar="ID", help="use these candidate ids, in order")
+    group.add_argument("--clear", action="store_true", help="no style examples")
+    ref_sub.add_parser("remove", help="delete the stored alignment (the notebook keeps entries)")
 
     p = sub.add_parser(
         "probe", help="try a model for real: translate one fixed line (one paid call)"
@@ -505,6 +563,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="an .epub file, or a folder (created if missing) that gets '<series> - T01 (vi).epub'",
     )
     p.add_argument("--title", help="Vietnamese title for the exported book")
+    p.add_argument(
+        "--bilingual",
+        action="store_true",
+        help="keep each English paragraph above its translation; file '... (vi) (song ngữ).epub'",
+    )
 
     p = sub.add_parser(
         "reimport", help="re-segment a volume (its source or a fixed EPUB), keeping translations"
@@ -564,6 +627,14 @@ def build_parser() -> argparse.ArgumentParser:
         default=[],
         help="allow a browser origin over CORS, e.g. http://localhost:5173 for `pnpm dev`",
     )
+
+    p = sub.add_parser(
+        "share",
+        help="share exported books (out/) read-only over OPDS on the home network until Ctrl+C",
+    )
+    p.add_argument(
+        "--port", type=int, default=None, help="LAN port (default: [run] opds_port, 8789)"
+    )
     return parser
 
 
@@ -602,6 +673,7 @@ def settings_from(args: argparse.Namespace) -> Settings:
 # --json passes on as sent; a person at the terminal reads them in the CLI's language.
 _PROGRESS_EN: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"cảnh (\d+)/(\d+)"), r"scene \1/\2"),
+    (re.compile(r"học (\d+)/(\d+)"), r"learn \1/\2"),  # reference learn (ADR-0017)
     (
         re.compile(r"chờ giờ thấp điểm DeepSeek \(~(\d+) phút\)"),
         r"waiting for DeepSeek off-peak (~\1 min)",
@@ -723,7 +795,7 @@ def _console_logging(*, verbose: bool) -> None:
 def main(argv: Sequence[str] | None = None) -> int:
     _utf8_streams()
     parser = build_parser()
-    raw = list(sys.argv[1:] if argv is None else argv)
+    raw = _volume_first(list(sys.argv[1:] if argv is None else argv))
     # --json/--yes are global but agents put them after the subcommand too: accept both.
     json_mode = "--json" in raw
     yes = "--yes" in raw
@@ -762,6 +834,26 @@ def main(argv: Sequence[str] | None = None) -> int:
         _OUT.fail("Error", "xem stderr")
     _OUT.emit(_final(args.command, code))
     return code
+
+
+# Commands written `<command> VOLUME_ID <action>`; people also type `<command> <action> VOLUME_ID`.
+_VOLUME_FIRST: dict[str, frozenset[str]] = {
+    "rules": frozenset({"list", "add", "rm", "preview", "apply", "suggest"}),
+    "notebook": frozenset({"usage", "lines", "termsets", "import", "export"}),
+    "style": frozenset({"list", "apply", "save", "rm"}),
+}
+
+
+def _volume_first(raw: list[str]) -> list[str]:
+    """Accept `notebook usage 1` as `notebook 1 usage` (the help used to read that way)."""
+    for i, token in enumerate(raw[:-2]):
+        actions = _VOLUME_FIRST.get(token)
+        if actions is None or (i and raw[i - 1] == "--data-dir"):
+            continue
+        if raw[i + 1] in actions and raw[i + 2].isdigit():
+            raw[i + 1], raw[i + 2] = raw[i + 2], raw[i + 1]
+        break
+    return raw
 
 
 def _final(command: str | None, code: int) -> dict[str, Any]:
@@ -804,7 +896,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         return ExitCode.USAGE
     _add_file_log(settings)
     if (
-        args.command in PAID_COMMANDS
+        _paid(args)
         and not (args.yes or args.budget is not None)
         and not sys.stdin.isatty()
         and _spends(settings, args.command, getattr(args, "mode", None))
@@ -831,7 +923,7 @@ def _dispatch(args: argparse.Namespace) -> int:
     )
     handler = _COMMANDS[args.command]
     try:
-        if args.command in _LONG_COMMANDS:
+        if args.command in _LONG_COMMANDS or (_paid(args) and args.command != "probe"):
             with keep_awake(f"yomiflow {args.command}"):
                 return handler(args, settings)
         return handler(args, settings)
@@ -1153,6 +1245,23 @@ def _approve(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _translator_notes(args: argparse.Namespace, settings: Settings) -> int:
+    from yomiflow import services
+
+    if args.state is not None:
+        services.set_translator_notes(settings, args.volume_id, args.state == "on", revision=None)
+    enabled = services.bible_view(settings, args.volume_id).bible.translator_notes
+    count = services.count_translator_notes(settings, args.volume_id)
+    state = "bật" if enabled else "tắt"
+    print(f"chú thích của người dịch: {state}; {count} đoạn của tập này có chú thích")
+    if args.state == "on":
+        print(
+            "chỉ các đoạn dịch từ giờ mới có chú thích; muốn có ở chương đã dịch thì dịch lại cảnh"
+        )
+    _result({"translator_notes": enabled, "notes": count})
+    return 0
+
+
 def _address_style(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow import services
 
@@ -1224,6 +1333,18 @@ def _rules(args: argparse.Namespace, settings: Settings) -> int:
         verb = "changed" if applied.written else "would change (preview; --write to apply)"
         print(f"{len(applied.changes)} lines {verb}")
         _result(applied)
+        return 0
+    if args.rules_cmd == "suggest":
+        found = services.rule_suggestions(settings, args.volume_id, min_count=args.min_count)
+        for sg in found.suggestions:
+            also = f", would also change {sg.also_changes} lines" if sg.also_changes else ""
+            term = f", notebook: {sg.source_term!r}" if sg.source_term else ""
+            print(f"{sg.count:>4} lines: {sg.old!r} → {sg.new!r}{also}{term}")
+            for ex in sg.examples:
+                print(f"      #{ex.segment_id}: {ex.before}\n        → {ex.after}")
+        if not found.suggestions:
+            print(f"no suggestions ({found.edited_lines} hand-edited lines compared)")
+        _result(found)
         return 0
     view = services.list_rules(settings, args.volume_id)
     for r in view.rules:
@@ -1322,6 +1443,72 @@ def _style(args: argparse.Namespace, settings: Settings) -> int:
         kind = "có sẵn" if p.builtin else "của bạn"
         print(f"{p.name} ({kind}) — {p.label}\n   {p.text}")
     _result(presets)
+    return 0
+
+
+def _reference(args: argparse.Namespace, settings: Settings) -> int:
+    from yomiflow import services
+
+    vid, cmd = args.volume_id, args.reference_cmd
+    if cmd == "add":
+        added = services.add_reference(settings, vid, args.path)
+        st = added.stats
+        print(
+            f"{added.file_name}: {st.chapters_matched}/{st.chapters_en} chương khớp, "
+            f"{st.paragraphs_aligned}/{st.paragraphs_en} đoạn ({st.share:.0%}) căn chắc chắn"
+        )
+        print("tệp chỉ nằm trên máy này; `reference learn` mới gửi trích đoạn cho model")
+        _result(added)
+        return 0
+    if cmd == "learn":
+        res = services.learn_from_reference(settings, vid, progress=_progress)
+        if res.dry_run:
+            print(f"--dry-run: {res.batches} lô, sổ tay không đổi")
+        else:
+            print(
+                f"sổ tay: thêm {res.added}, cập nhật {res.updated}, khớp {res.confirmed}, "
+                f"gợi ý {res.proposals} (chờ duyệt); bỏ {res.dropped} câu trả lời không có trong "
+                "bản dịch"
+            )
+        for line in res.kept:
+            print(f"  giữ lựa chọn của bạn: {line}")
+        _result(res)
+        if res.failed_batches:
+            _say_warning(
+                f"{res.failed_batches}/{res.batches} lô lỗi; chạy lại để thử lại", stream=sys.stdout
+            )
+            return 1
+        return 0
+    if cmd == "examples":
+        view_ex = services.style_examples(settings, vid)
+        if args.auto or args.set or args.clear:
+            ids = None if args.auto else ([] if args.clear else list(args.set))
+            services.set_style_examples(settings, vid, ids=ids, revision=view_ex.revision)
+            view_ex = services.style_examples(settings, vid)
+            print(f"{len(view_ex.chosen)} đoạn văn mẫu cho bộ truyện")
+        else:
+            for c in view_ex.candidates:
+                print(f"{c.id} (chương {c.chapter}, {c.words} chữ)\n   {c.target[:160]}")
+            print(f"đang dùng {len(view_ex.chosen)} đoạn văn mẫu")
+        _result(view_ex)
+        return 0
+    if cmd == "remove":
+        removed = services.remove_reference(settings, vid)
+        print("đã xóa bản căn chỉnh" if removed else "tập này chưa có bản dịch tham khảo")
+        _result({"removed": removed})
+        return 0
+    view = services.reference_view(settings, vid)
+    if view is None:
+        print(f"tập {vid} chưa có bản dịch tham khảo: `yomiflow reference {vid} add <tệp>`")
+    else:
+        st = view.stats
+        cost = f"~{view.learn_usd:.2f} USD" if view.learn_usd is not None else "chưa rõ giá"
+        print(
+            f"{view.file_name}: {st.chapters_matched}/{st.chapters_en} chương, "
+            f"{st.share:.0%} đoạn căn chắc chắn; học: {view.learn_calls} lần gọi, {cost}"
+            + (" (tập đã đổi: thêm lại tệp)" if view.stale else "")
+        )
+    _result(view)
     return 0
 
 
@@ -1520,7 +1707,9 @@ def _qa(args: argparse.Namespace, settings: Settings) -> int:
 def _export(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow import services
 
-    report = services.export(settings, args.volume_id, args.output, title=args.title)
+    report = services.export(
+        settings, args.volume_id, args.output, title=args.title, bilingual=args.bilingual
+    )
     print(report.model_dump_json(indent=2))
     _warn_export(report)
     _result(report)
@@ -2045,6 +2234,39 @@ def _serve(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _share(args: argparse.Namespace, settings: Settings) -> int:
+    from yomiflow.web.opds import OpdsShare
+
+    port = settings.opds_port if args.port is None else args.port
+    if not 0 <= port <= 65535:  # 0: any free port
+        _say_error(f"--port phải từ 0 đến 65535, không phải {port}")
+        return ExitCode.USAGE
+    share = OpdsShare(settings.out_dir, port)
+    view = share.start()  # a taken port raises SharingError (an OSError): one line, exit 1
+    _say_warning(
+        "ai cùng mạng Wi-Fi có mã PIN đều tải được các sách đã xuất trong "
+        f"{settings.out_dir}; kết nối không mã hóa (HTTP), người khác trong mạng có thể đọc "
+        "được mã PIN: chỉ dùng trong mạng nhà, tắt khi xong (Ctrl+C)"
+    )
+    print("Đang chia sẻ sách qua OPDS (chỉ đọc). Thêm địa chỉ này vào KOReader / Moon+ Reader:")
+    for url in view.urls or [f"http://<địa-chỉ-IP-máy-này>:{view.port}/opds"]:
+        print(f"  {url}")
+    if not view.urls:
+        _say_warning("không tìm thấy địa chỉ mạng LAN của máy này; kiểm tra Wi-Fi")
+    print(f"Tên đăng nhập: {view.user}")
+    print(f"Mã PIN: {view.pin}")
+    try:
+        while share.status().running:
+            time.sleep(0.5)
+    except KeyboardInterrupt:
+        print("\nđã dừng chia sẻ", file=sys.stderr)
+        return 0
+    finally:
+        share.stop()
+    _say_error("máy chủ OPDS đã dừng bất ngờ")
+    return 1
+
+
 _COMMANDS = {
     "status": _status,
     "inspect": _inspect,
@@ -2055,10 +2277,12 @@ _COMMANDS = {
     "queue": _queue,
     "approve": _approve,
     "address-style": _address_style,
+    "translator-notes": _translator_notes,
     "bible-retranslate": _bible_retranslate,
     "rules": _rules,
     "notebook": _notebook,
     "style": _style,
+    "reference": _reference,
     "probe": _probe,
     "remove": _remove,
     "restore": _restore,
@@ -2079,4 +2303,5 @@ _COMMANDS = {
     "secrets": _secrets,
     "chatgpt": _chatgpt,
     "serve": _serve,
+    "share": _share,
 }

@@ -86,6 +86,9 @@ def test_japanese_versions_follow_the_shared_english_text() -> None:
     # reduce prompt it is a variant of): a bump of the English version for a change there must
     # move the Japanese cache key too, or a Japanese volume reuses replies to the old prompt.
     for version in (
+        prompt.PLAIN_PROMPT_VERSION,
+        prompt.NOTES_PROMPT_VERSION,
+        prompt.EXAMPLES_PROMPT_VERSION,
         prompt.PROMPT_VERSION,
         prompt.REFINE_PROMPT_VERSION,
         prompt.REVIEW_VERSION,
@@ -177,8 +180,27 @@ def test_japanese_leftovers_and_echo() -> None:
     assert japanese_leftovers("Lời chào của Rin.") == []
     assert japanese_leftovers("Tomo đáp: “俺 không ngủ được”.") == ["俺"]
     assert japanese_leftovers("Mizuki ｜水城《みずき》") == ["水城", "みずき", "｜《》"]
+    assert japanese_leftovers("「Xin chào」") == ["「」"]
     assert is_japanese_echo("「俺は全然だよ」とトモは答えた。")
     assert not is_japanese_echo("“Tôi chẳng ngủ được gì cả,” Tomo đáp, tay cầm 俺.")
+
+
+def test_verify_chapter_facts_strips_ruby_and_jp_brackets_for_japanese() -> None:
+    text = "「｜水城《みずき》さん、明日の朝に駅の前で待っているからね。」"
+    quote = "「水城さん、明日の朝に駅の前で待っているからね。」"
+    facts = ChapterFacts(
+        interactions=[Interaction(speaker="Tomo", addressee="Rin", segment=1, quote=quote)]
+    )
+    assert phase1.verify_chapter_facts(facts, text, ja=True).interactions == facts.interactions
+    # Without ja=True, the furigana notation breaks exact matching of the 20-char quote.
+    assert phase1.verify_chapter_facts(facts, text, ja=False).interactions == []
+
+
+def test_normalize_quotes_converts_straight_quotes_for_japanese_source() -> None:
+    from yomiflow.translate.parse import normalize_quotes
+
+    assert normalize_quotes("「おはよう」", '"Chào buổi sáng."') == "“Chào buổi sáng.”"
+    assert normalize_quotes("『魔法の書』", '"Cuốn Sách Ma Thuật"') == "“Cuốn Sách Ma Thuật”"
 
 
 def test_qa_of_a_japanese_volume(tmp_path: Path) -> None:

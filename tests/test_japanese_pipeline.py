@@ -240,3 +240,6 @@ def test_names_and_terms_in_japanese_script_match_inside_words() -> None:
     matcher = TermMatcher(["魔法の書", "Guild", "ギルド"])
     assert matcher.found("ギルドの酒場には『魔法の書』があった。") == {"魔法の書", "ギルド"}
     assert matcher.found("The guildhall") == set()  # Latin terms keep whole-word matching
+    # Mono-ruby (one reading per kanji) must not hide a name or a term.
+    assert bible.present_characters("｜水《みず》｜城《き》リンが来た。") == {"rin"}
+    assert TermMatcher(["魔法の書"]).found("｜魔《ま》｜法《ほう》の書") == {"魔法の書"}

@@ -19,7 +19,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from yomiflow.bible.xungho import AddressStyle, Relation, Resolved, Rule, resolve
-from yomiflow.source_lang import JA_SCRIPT
+from yomiflow.source_lang import JA_SCRIPT, strip_ruby
 
 logger = logging.getLogger(__name__)
 
@@ -175,12 +175,14 @@ class Bible(_Model):
 
     def present_characters(self, text: str) -> set[str]:
         low = text.lower()
+        # Furigana marks split a name ("｜水《みず》｜城《き》"): match Japanese names bare.
+        bare = strip_ruby(low)
         found: set[str] = set()
         for c in self.characters:
             for name in c.names():
                 # Japanese runs words together: "水城" in "水城リンが" (ADR-0018).
                 if (
-                    name.lower() in low
+                    name.lower() in bare
                     if JA_SCRIPT.search(name)
                     else re.search(rf"(?<!\w){re.escape(name.lower())}(?!\w)", low)
                 ):

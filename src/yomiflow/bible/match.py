@@ -16,7 +16,7 @@ import re
 import unicodedata
 from collections.abc import Iterable
 
-from yomiflow.source_lang import JA_SCRIPT
+from yomiflow.source_lang import JA_SCRIPT, strip_ruby
 
 _WORD = re.compile(r"\w")
 type _Trie = dict[str, _Trie]
@@ -87,7 +87,9 @@ class TermMatcher:
 
     def _found(self, text: str) -> set[str]:
         text = unicodedata.normalize("NFC", text)
-        hits = {t for t in self._japanese if t in text.lower()} if self._japanese else set()
+        # Furigana marks (``｜水《みず》｜城《き》``) split a Japanese term: match the bare text.
+        bare = strip_ruby(text.lower()) if self._japanese else ""
+        hits = {t for t in self._japanese if t in bare}
         if self._pattern is None:
             return hits
         for m in self._pattern.finditer(text):

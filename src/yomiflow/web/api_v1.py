@@ -551,6 +551,7 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
         disk). Nothing goes to a model here; the file's paragraphs stay in the data folder.
         404 unknown volume, 409 removed volume, 413 too large, 422 not a usable or matching
         translation (``code`` says which)."""
+
         def check_active() -> None:
             with open_db(settings.db_path) as conn:
                 repo.require_active(conn, vid)

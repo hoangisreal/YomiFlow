@@ -167,6 +167,55 @@ def test_cover_is_linked_only_when_the_book_has_one(client: StarletteClient) -> 
     assert reply.headers["content-type"] == "image/png" and reply.content == PNG
 
 
+def test_a_large_library_reads_each_zip_once(
+    client: StarletteClient, out: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Readers fetch a cover per entry, each a lookup by id: with a few hundred books, rereading
+    every zip on every request (or an LRU smaller than the library) made a page of covers take
+    seconds. Each file is read once until it changes; a changed or removed file is noticed."""
+    metas: list[str] = []
+    real_meta = opds._epub_meta
+
+    def counted(path: str) -> tuple[str | None, str | None]:
+        metas.append(path)
+        return real_meta(path)
+
+    monkeypatch.setattr(opds, "_epub_meta", counted)
+    covers = [
+        str(link.get("href"))
+        for link in _feed(client, "/opds/all").iter(f"{ATOM}link")
+        if link.get("rel") == opds.REL_IMAGE
+    ]
+    assert len(metas) == 4
+    for _ in range(3):
+        _feed(client, "/opds/all")
+        _feed(client, "/opds")
+        assert client.get(covers[0], headers=_auth()).status_code == 200
+        for href in _book_links(_feed(client, "/opds/all")):
+            assert client.get(href, headers=_auth()).status_code == 200
+    assert len(metas) == 4
+    changed = out / "Trăng Lạnh - T01 (vi).epub"
+    build_epub(changed, CHAPTERS, title="Trăng lạnh, bản sửa")
+    os.utime(changed, ns=(1, 1))  # a different stamp even on a coarse clock
+    titles = [e.findtext(f"{ATOM}title") for e in _entries(_feed(client, "/opds/all"))]
+    assert "Trăng lạnh, bản sửa" in titles and len(metas) == 5
+    (out / "ghi chú.epub").unlink()
+    assert len(_entries(_feed(client, "/opds/all"))) == 3
+
+
+def test_a_download_rechecks_the_file_it_listed(client: StarletteClient, out: Path) -> None:
+    href = _book_links(_feed(client, "/opds/all"))[0]
+    target = out / "Hoa Gió - T01 (vi).epub"
+    target.unlink()
+    assert client.get(href, headers=_auth()).status_code == 404
+    elsewhere = build_epub(out.parent / "books" / "secret.epub", CHAPTERS, title="Bản gốc")
+    try:
+        target.symlink_to(elsewhere)
+    except OSError:
+        pytest.skip("no symlinks on this system")
+    assert client.get(href, headers=_auth()).status_code == 404
+
+
 def test_characters_xml_cannot_carry_are_dropped(out: Path) -> None:
     (book, *_rest) = opds.scan_books(out)
     odd = opds.Book(**{**book.__dict__, "title": "Tập\x01 một\x1f", "author": "A\x0bB"})

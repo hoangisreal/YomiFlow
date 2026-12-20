@@ -26,6 +26,7 @@ import logging
 import re
 import secrets
 import socket
+import stat
 import sys
 import threading
 import time
@@ -34,7 +35,6 @@ import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from functools import lru_cache
 from pathlib import Path
 from typing import cast
 from urllib.parse import quote
@@ -149,6 +149,7 @@ class Book:
     updated: datetime
     size: int
     stamp: str  # changes whenever the file does: keys the metadata and cover caches
+    cover: bool = False
 
     @property
     def series_id(self) -> str:
@@ -164,11 +165,15 @@ def _clean(text: str) -> str:
     return _NOT_XML.sub("", text).strip()[:MAX_TEXT]
 
 
-@lru_cache(maxsize=512)
-def _epub_meta(path: str, stamp: str) -> tuple[str | None, str | None]:
+# What one EPUB said, by real path: (stamp, title, author, has a cover). Kept per listener and
+# pruned to the files of the last scan, so it never outgrows the library: an LRU smaller than the
+# library missed on every entry of every feed (a page of covers took seconds at 1,000 books).
+Memo = dict[str, tuple[str, str | None, str | None, bool]]
+
+
+def _epub_meta(path: str) -> tuple[str | None, str | None]:
     """``dc:title`` and the first ``dc:creator`` of an EPUB, read straight from the zip with the
-    same bounded reads as the rest of ``epub/``. ``stamp`` only keys the cache."""
-    del stamp
+    same bounded reads as the rest of ``epub/``."""
     try:
         with zipfile.ZipFile(path) as zf:
             container = _read(zf, "META-INF/container.xml", _MAX_OPF)
@@ -188,18 +193,22 @@ def _epub_meta(path: str, stamp: str) -> tuple[str | None, str | None]:
     return (_clean(title) or None) if title else None, (_clean(author) or None) if author else None
 
 
-def scan_books(out_dir: Path) -> list[Book]:
+def scan_books(out_dir: Path, memo: Memo | None = None) -> list[Book]:
     """Every ``.epub`` under ``out_dir``, sorted by series then volume.
 
-    Read again on each request so a new export shows up at once. Hidden files (the exporter's
+    Listed again on each feed request so a new export shows up at once; a zip is opened only
+    when ``memo`` has nothing for its current stamp. Hidden files (the exporter's
     ``.yomiflow-*.epub`` temp files) are skipped, and so is anything whose real path leaves
     ``out_dir`` (a symlink): the id names a file found here, never a path a client sent.
     """
+    memo = {} if memo is None else memo
     try:
         root = out_dir.resolve(strict=True)
     except OSError:
+        memo.clear()
         return []
     books: list[Book] = []
+    seen: set[str] = set()
     for path in root.rglob("*"):
         rel = path.relative_to(root)
         if any(part.startswith(".") for part in rel.parts) or path.suffix.lower() != ".epub":
@@ -212,7 +221,12 @@ def scan_books(out_dir: Path) -> list[Book]:
         if not real.is_relative_to(root) or not real.is_file():
             continue
         stamp = f"{st.st_mtime_ns}-{st.st_size}"
-        title, author = _epub_meta(str(real), stamp)
+        key = str(real)
+        seen.add(key)
+        known = memo.get(key)
+        if known is None or known[0] != stamp:
+            known = memo[key] = (stamp, *_epub_meta(key), _has_cover(real, stamp))
+        _, title, author, cover = known
         named = _EXPORT_NAME.match(path.stem)
         books.append(
             Book(
@@ -225,8 +239,11 @@ def scan_books(out_dir: Path) -> list[Book]:
                 updated=datetime.fromtimestamp(st.st_mtime, UTC),
                 size=st.st_size,
                 stamp=stamp,
+                cover=cover,
             )
         )
+    for gone in memo.keys() - seen:
+        del memo[gone]
     books.sort(
         key=lambda b: (b.series == OTHER_SERIES, b.series.casefold(), b.ordinal or 0, b.title)
     )
@@ -254,12 +271,24 @@ def _cover_of(book: Book) -> tuple[bytes, str] | None:
         return None
 
 
-def _has_cover(book: Book) -> bool:
+def _has_cover(path: Path, stamp: str) -> bool:
     try:
-        return has_cover(book.path, book.stamp)
+        return has_cover(path, stamp)
     except _BROKEN_ZIP as exc:
-        logger.info("OPDS: no cover for %s: %s", book.path, exc)
+        logger.info("OPDS: no cover for %s: %s", path, exc)
         return False
+
+
+def _unchanged(book: Book) -> bool:
+    """Whether the file a listing found is still that regular file, at that real path (no
+    symlink put anywhere on it since): a download or cover by id may then skip a rescan."""
+    try:
+        if book.path.resolve(strict=True) != book.path:
+            return False
+        st = book.path.stat()
+    except OSError:
+        return False
+    return stat.S_ISREG(st.st_mode) and f"{st.st_mtime_ns}-{st.st_size}" == book.stamp
 
 
 def _stamp(when: datetime) -> str:
@@ -329,7 +358,7 @@ def acquisition_feed(feed_id: str, title: str, self_href: str, books: list[Book]
         _sub(entry, f"{{{DCTERMS_NS}}}language", "vi")
         if book.ordinal is not None:
             _sub(entry, "summary", f"{book.series} · Tập {book.ordinal}", type="text")
-        if _has_cover(book):
+        if book.cover:
             cover = f"/opds/cover/{book.id}"
             _sub(entry, "link", rel=REL_IMAGE, href=cover)
             _sub(entry, "link", rel=REL_THUMBNAIL, href=cover)
@@ -461,16 +490,31 @@ def create_opds_app(
     def feed(body: bytes, kind: str) -> Response:
         return Response(body, media_type=kind)
 
+    # Only the listener's own event loop touches these (async routes), so no lock is needed.
+    memo: Memo = {}
+    listed: dict[str, Book] = {}
+
+    def scan() -> list[Book]:
+        books = scan_books(out_dir, memo)
+        listed.clear()
+        listed.update((b.id, b) for b in books)
+        return books
+
     def find(book_id: str) -> Book | None:
         if not _BOOK_ID.fullmatch(book_id):
             return None
-        return next((b for b in scan_books(out_dir) if b.id == book_id), None)
+        # A reader fetches one cover per entry right after a feed: reuse that listing while
+        # the file is unchanged instead of walking out/ again for each.
+        known = listed.get(book_id)
+        if known is not None and _unchanged(known):
+            return known
+        return next((b for b in scan() if b.id == book_id), None)
 
     async def start(_request: Request) -> Response:
-        return feed(navigation_feed(scan_books(out_dir)), NAVIGATION)
+        return feed(navigation_feed(scan()), NAVIGATION)
 
     async def everything(_request: Request) -> Response:
-        books = scan_books(out_dir)
+        books = scan()
         return feed(
             acquisition_feed("urn:yomiflow:opds:all", "Tất cả sách", "/opds/all", books),
             ACQUISITION,
@@ -480,7 +524,7 @@ def create_opds_app(
         sid = str(request.path_params["sid"])
         if not _SERIES_ID.fullmatch(sid):
             return PlainTextResponse("không có bộ này", 404)
-        books = [b for b in scan_books(out_dir) if b.series_id == sid]
+        books = [b for b in scan() if b.series_id == sid]
         if not books:
             return PlainTextResponse("không có bộ này", 404)
         href = f"/opds/series/{sid}"

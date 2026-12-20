@@ -20,8 +20,9 @@ out with every translate request, so the app says both where the user adds the f
   for a translator's page or a missing chapter); paragraphs by Gale-Church (1-1, 1-2, 2-1, 1-0, 0-1) with the
   volume's own length ratio and an anchor bonus. Each bead gets a confidence in [0, 1].
 - **Stored as a JSON file, not a table:** `data/references/volume-<id>.json` with segment ids, the Vietnamese
-  paragraphs of matched chapters and per-pair scores. No migration. The uploaded file is not kept. A volume
-  reimported since has a different digest: the alignment reads as stale until the file is added again.
+  paragraphs of matched chapters and per-pair scores. No migration. The uploaded file is not kept. A reimport makes a
+  new volume (new segment ids), so the file moves to the new volume and reads as stale until the file is added
+  again: learning and examples refuse it, and no copy is left behind under the old id.
 - **Wrong book is refused:** under 45% of English paragraphs paired with confidence ≥ 0.5 means another volume
   (synthetic: right book ~0.9, wrong ~0.2-0.3); nothing is saved.
 - **Learning is a paid job** (`reference-learn`, CLI `reference <vid> learn`) reusing Phase 1's machinery: the

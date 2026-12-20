@@ -28,6 +28,7 @@ from yomiflow.align.store import (
     build_alignment,
     delete_alignment,
     load_alignment,
+    reference_path,
     save_alignment,
 )
 from yomiflow.bible import style_presets, termsets
@@ -1301,6 +1302,7 @@ def reimport(
             force=force,
         )
         run_qa(conn, report.volume_id)
+    _carry_reference(settings, volume_id, report.volume_id)
     return report
 
 
@@ -3137,9 +3139,9 @@ class ReferenceView(BaseModel):
 
 
 def _reference_view(
-    conn: sqlite3.Connection, settings: Settings, alignment: ReferenceAlignment
+    conn: sqlite3.Connection, settings: Settings, volume_id: int, alignment: ReferenceAlignment
 ) -> ReferenceView:
-    vol = repo.get_volume(conn, alignment.volume_id)
+    vol = repo.get_volume(conn, volume_id)
     calls, tokens_in, tokens_out = ref_learn.estimate_tokens(ref_learn.learn_pairs(conn, alignment))
     choice = settings.prescan_map
     profile = settings.providers.get(choice.provider)
@@ -3154,7 +3156,7 @@ def _reference_view(
         file_name=alignment.file_name,
         added_at=alignment.added_at,
         stats=alignment.stats,
-        stale=alignment.volume_sha256 != vol.source_sha256,
+        stale=_stale(alignment, vol),
         learn_calls=calls,
         learn_input_tokens=tokens_in,
         learn_usd=usd,
@@ -3193,7 +3195,7 @@ def add_reference(
                 percent=pct,
             )
         save_alignment(settings.data_dir, alignment)
-        return _reference_view(conn, settings, alignment)
+        return _reference_view(conn, settings, volume_id, alignment)
 
 
 def _alignment(settings: Settings, volume_id: int) -> ReferenceAlignment:
@@ -3206,11 +3208,35 @@ def _alignment(settings: Settings, volume_id: int) -> ReferenceAlignment:
     return found
 
 
+def _stale(alignment: ReferenceAlignment, vol: repo.VolumeRow) -> bool:
+    # Its segment ids belong to the volume it was aligned with: a reimport makes a new volume
+    # (the pairing follows it, see ``_carry_reference``) even when the book is the same.
+    return alignment.volume_id != vol.id or alignment.volume_sha256 != vol.source_sha256
+
+
+def _refuse_stale(alignment: ReferenceAlignment, vol: repo.VolumeRow) -> None:
+    if _stale(alignment, vol):
+        raise coded(
+            StoreError("tập đã được nhập lại từ lúc thêm bản dịch; thêm lại tệp bản dịch"),
+            "reference_stale",
+        )
+
+
+def _carry_reference(settings: Settings, old_id: int, new_id: int) -> None:
+    """A reimport replaces the volume: move its pairing along, where it reads as stale (the
+    panel asks for the file again) instead of staying behind as a copy nobody can see."""
+    old, new = reference_path(settings.data_dir, old_id), reference_path(settings.data_dir, new_id)
+    if old.is_file() and not new.exists():
+        old.replace(new)
+
+
 def reference_view(settings: Settings, volume_id: int) -> ReferenceView | None:
     with open_db(settings.db_path) as conn:
         repo.get_volume(conn, volume_id)  # NotFoundError for an unknown id
         alignment = load_alignment(settings.data_dir, volume_id)
-        return None if alignment is None else _reference_view(conn, settings, alignment)
+        if alignment is None:
+            return None
+        return _reference_view(conn, settings, volume_id, alignment)
 
 
 def remove_reference(settings: Settings, volume_id: int) -> bool:
@@ -3247,11 +3273,7 @@ def learn_from_reference(
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, volume_id)
         vol = repo.get_volume(conn, volume_id)
-        if alignment.volume_sha256 != vol.source_sha256:
-            raise coded(
-                StoreError("tập đã được nhập lại từ lúc thêm bản dịch; thêm lại tệp bản dịch"),
-                "reference_stale",
-            )
+        _refuse_stale(alignment, vol)
         budget = volume_budget(conn, settings, volume_id)
         groups = ref_learn.batches(ref_learn.learn_pairs(conn, alignment))
         known = [c.name for c in load_bible(conn, vol.series_id).characters]
@@ -3318,7 +3340,9 @@ MAX_CANDIDATES = 30
 def style_examples(settings: Settings, volume_id: int) -> ExamplesView:
     alignment = _alignment(settings, volume_id)
     with open_db(settings.db_path) as conn:
-        bible = load_bible(conn, repo.get_volume(conn, volume_id).series_id)
+        vol = repo.get_volume(conn, volume_id)
+        _refuse_stale(alignment, vol)
+        bible = load_bible(conn, vol.series_id)
         candidates = ref_learn.example_candidates(conn, alignment)
     return ExamplesView(
         candidates=candidates[:MAX_CANDIDATES],
@@ -3341,7 +3365,9 @@ def set_style_examples(
         vol = repo.get_volume(conn, volume_id)
         chosen: list[StyleExample] = []
         if ids is None or ids:
-            candidates = ref_learn.example_candidates(conn, _alignment(settings, volume_id))
+            alignment = _alignment(settings, volume_id)
+            _refuse_stale(alignment, vol)
+            candidates = ref_learn.example_candidates(conn, alignment)
             if ids is None:
                 picked = ref_learn.auto_examples(candidates)
             else:

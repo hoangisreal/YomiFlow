@@ -552,3 +552,25 @@ def test_a_later_volumes_words_start_a_new_anchor_instead_of_rewriting_an_earlie
     assert later is not None and (later.self_term, later.other_term) == ("anh", "em")
     assert later.terms_from == REFERENCE and later.anchor is not None
     assert report.added == 1 and report.updated == 0
+
+
+def test_a_reimported_volume_shows_its_translation_as_stale(tmp_path: Path) -> None:
+    # A reimport makes a new volume (new segment ids): the pairing follows it so the panel
+    # says "add the file again" instead of silently forgetting it, and leaves no orphan copy.
+    settings, vid = _volume(tmp_path)
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    new = services.reimport(settings, vid, force=True).volume_id
+    assert new != vid
+    assert not reference_path(settings.data_dir, vid).exists()
+    view = services.reference_view(settings, new)
+    assert view is not None and view.stale
+    for call in (
+        lambda: services.learn_from_reference(settings, new),
+        lambda: services.style_examples(settings, new),
+    ):
+        with pytest.raises(StoreError) as err:
+            call()
+        assert code_of(err.value) == ("reference_stale", {})
+    services.add_reference(settings, new, _vi_file(tmp_path))
+    fresh = services.reference_view(settings, new)
+    assert fresh is not None and not fresh.stale

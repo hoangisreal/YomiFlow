@@ -576,6 +576,41 @@ def test_a_failed_line_keeps_its_note_and_it_counts_toward_the_cap(tmp_path: Pat
     assert noted == [1, 2, 5, 6, 7]
 
 
+def test_the_cap_holds_on_resume_and_a_second_resume_changes_nothing(tmp_path: Path) -> None:
+    """Scene 1 fails, later scenes take their notes; the resumed scene gets only what is left
+    under the cap, earliest line first, and resuming again rewrites nothing."""
+    db, conn, vol = fixture_volume(tmp_path)
+    _set_notes(conn, vol, True)
+    ch1 = repo.list_chapters(conn, vol)[0]
+
+    def fails_scene_1(request: LLMRequest) -> str:
+        last = request.messages[-1].content
+        if request.messages[0].content.startswith("TASK: translate") and (
+            last.startswith("Cảnh 1.") or not last.startswith("Cảnh")
+        ):
+            return "Xin lỗi, tôi không dịch được."  # scene 1 and its repair rounds
+        return _noting(request)
+
+    _translate(db, vol, MockProvider(responder=fails_scene_1))
+    first = _notes_by_ordinal(conn, ch1.id)
+    first_scene = repo.list_scenes(conn, ch1.id)[0].id
+    segs = repo.list_segments(conn, chapter_id=ch1.id)
+    scene_1 = {s.ordinal for s in segs if s.scene_id == first_scene}
+    assert scene_1 and not scene_1 & set(first)  # scene 1 was not translated
+    later = [o for o, n in first.items() if n]
+    assert 0 < len(later) < prompt.TRANSLATOR_NOTES_PER_CHAPTER
+
+    _translate(db, vol, MockProvider(responder=_noting))
+    resumed = _notes_by_ordinal(conn, ch1.id)
+    kept = [o for o, n in resumed.items() if n]
+    room = prompt.TRANSLATOR_NOTES_PER_CHAPTER - len(later)
+    assert kept == sorted([*sorted(scene_1)[:room], *later])
+    assert len(kept) == prompt.TRANSLATOR_NOTES_PER_CHAPTER
+
+    _translate(db, vol, MockProvider(responder=_noting))
+    assert _notes_by_ordinal(conn, ch1.id) == resumed
+
+
 def test_editing_a_note_does_not_make_refine_redo_the_scene(svc: tuple[Settings, int]) -> None:
     from yomiflow.translate.engine import _draft_hash
 

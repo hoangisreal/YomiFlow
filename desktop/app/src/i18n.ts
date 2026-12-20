@@ -161,6 +161,10 @@ const vi = {
     openFolder: 'Mở thư mục',
     exportTitle: 'Tên sách tiếng Việt (ghi vào EPUB)',
     exportTitleHint: 'Máy đọc sách hiện tên này. Để trống thì giữ tên gốc.',
+    exportBilingual: 'Song ngữ (Anh + Việt)',
+    exportBilingualHint:
+      'Mỗi đoạn tiếng Anh nằm ngay trên bản dịch, chữ nhỏ và xám hơn: để soát bản dịch trên máy đọc sách hoặc để học. Lưu thành tệp riêng “… (song ngữ).epub”.',
+    exportedBilingual: 'Bản xuất này là song ngữ: {{count}} đoạn có cả tiếng Anh.',
     exported: 'Đã xuất: {{applied}} đoạn; epubcheck: {{check}}',
     exportUntranslated: '{{count}} đoạn chưa dịch vẫn để tiếng Anh trong bản xuất.',
     exportDryRun: '{{count}} đoạn chỉ là bản chạy thử (dry run), chưa dịch thật: bản xuất để nguyên tiếng Anh.',
@@ -1174,6 +1178,11 @@ const en: Dict = {
     openFolder: 'Open folder',
     exportTitle: 'Vietnamese book title (written into the EPUB)',
     exportTitleHint: 'E-readers show this name. Leave it empty to keep the original title.',
+    exportBilingual: 'Bilingual (English + Vietnamese)',
+    exportBilingualHint:
+      'Each English paragraph sits right above its translation, smaller and grey: for checking the translation on an e-reader or for learning. Saved as its own file “… (song ngữ).epub”.',
+    exportedBilingual: 'This export is bilingual: {{count}} paragraphs also show the English.',
+    exportedBilingual_one: 'This export is bilingual: {{count}} paragraph also shows the English.',
     exported: 'Exported: {{applied}} segments; epubcheck: {{check}}',
     exportUntranslated: '{{count}} segments are not translated yet and stay in English in the export.',
     exportUntranslated_one: '{{count}} segment is not translated yet and stays in English in the export.',

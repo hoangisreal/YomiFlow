@@ -511,6 +511,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="an .epub file, or a folder (created if missing) that gets '<series> - T01 (vi).epub'",
     )
     p.add_argument("--title", help="Vietnamese title for the exported book")
+    p.add_argument(
+        "--bilingual",
+        action="store_true",
+        help="keep each English paragraph above its translation; file '... (vi) (song ngữ).epub'",
+    )
 
     p = sub.add_parser(
         "reimport", help="re-segment a volume (its source or a fixed EPUB), keeping translations"
@@ -1547,7 +1552,9 @@ def _qa(args: argparse.Namespace, settings: Settings) -> int:
 def _export(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow import services
 
-    report = services.export(settings, args.volume_id, args.output, title=args.title)
+    report = services.export(
+        settings, args.volume_id, args.output, title=args.title, bilingual=args.bilingual
+    )
     print(report.model_dump_json(indent=2))
     _warn_export(report)
     _result(report)

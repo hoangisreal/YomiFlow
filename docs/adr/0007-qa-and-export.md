@@ -21,5 +21,12 @@
   `epubcheck`.
 - `stale` segments block export over `/api/v1` (409 with a count) unless `allow_stale`; the CLI exports with a
   warning. The export report includes `stale`.
+- **Bilingual export** (opt-in, 2026-12-18): still an edit of the original DOM (ADR-0001). Each translated
+  `p`/`div`/`blockquote` body block gets a deep copy of its English self, taken before the translation is
+  applied, inserted right before it with class `yf-src`, `lang="en"` and a small grey style in an added
+  `yomiflow-bilingual.css`. Ids move to the English copy so every link, footnote and TOC anchor points at one
+  element. Headings, captions, list items/table cells, note blocks and paragraphs the TOC points to stay
+  Vietnamese only; `dc:language` stays `vi`. It gets its own uuid5 identifier and is named
+  `… (vi) (song ngữ).epub`, so it sits beside the plain export in a folder or a Calibre library.
 - The Review Desk's three layers (Source / Draft = first valid machine translation / Final = current) are built
   from `translation_attempt`, no extra table.

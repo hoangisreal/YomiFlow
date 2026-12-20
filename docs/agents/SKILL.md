@@ -47,6 +47,7 @@ yomiflow --json approve 1                                       # only after the
 yomiflow --json --budget 2 translate 1                          # resumable; exit 1 = some segments failed
 yomiflow --json qa 1                                            # data = list of issues
 yomiflow --json export 1 -o "out.epub"                          # data.output
+yomiflow --json export 1 --bilingual                            # EN above VI; "… (vi) (song ngữ).epub"
 yomiflow --json status 1                                        # progress, cost, recent jobs, duplicate_series
 ```
 Whole series: `yomiflow --json --budget 5 queue "Series name"` stops with exit 3 at each volume whose

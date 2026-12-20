@@ -262,6 +262,7 @@ uv run yomiflow qa 1                                   # soát lỗi, in hộp t
 uv run yomiflow refine 1 [--mode session|editor]       # biên tập chỉ trả phần sửa, có điểm lưu
 uv run yomiflow fix-pronouns 1                         # dịch lại các đoạn có cảnh báo xưng hô
 uv run yomiflow export 1 -o out.epub                   # xuất EPUB 3 tiếng Việt
+uv run yomiflow export 1 --bilingual                  # song ngữ: đoạn tiếng Anh ngay trên bản dịch
 ```
 </details>
 

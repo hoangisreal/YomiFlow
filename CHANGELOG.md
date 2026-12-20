@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Added
+- Bilingual EPUB export (`yomiflow export --bilingual`, `bilingual` on `POST /api/v1/volumes/{vid}/export`, a
+  "Bilingual (English + Vietnamese)" checkbox next to Export EPUB): each translated body paragraph follows its
+  English original, which is smaller and grey (legible on e-ink). Titles, captions, list items, the TOC and the
+  metadata stay Vietnamese; untranslated lines appear once. Saved as `… (vi) (song ngữ).epub`, beside the plain
+  export.
 - Send books to a phone or e-reader over Wi-Fi: Settings → "Send books to your reader (OPDS)" (or
   `yomiflow share`) shares the exported books read-only as an OPDS catalog that KOReader, Moon+ Reader and
   FBReader can browse, behind a user name and a fresh PIN. Off by default, never on by itself after a restart,

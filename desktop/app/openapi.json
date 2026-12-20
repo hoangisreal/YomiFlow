@@ -1086,6 +1086,11 @@
       "title": "Allow Stale",
       "type": "boolean"
      },
+     "bilingual": {
+      "default": false,
+      "title": "Bilingual",
+      "type": "boolean"
+     },
      "title": {
       "anyOf": [
        {
@@ -1106,6 +1111,16 @@
      "applied": {
       "default": 0,
       "title": "Applied",
+      "type": "integer"
+     },
+     "bilingual": {
+      "default": false,
+      "title": "Bilingual",
+      "type": "boolean"
+     },
+     "bilingual_pairs": {
+      "default": 0,
+      "title": "Bilingual Pairs",
       "type": "integer"
      },
      "dry_run": {

@@ -254,6 +254,8 @@ class ExportBody(BaseModel):
     # Stale segments (old text after a failed re-translation) refuse the export (409) unless
     # the user confirmed shipping them.
     allow_stale: bool = False
+    # Keep each English body paragraph above its Vietnamese translation (separate file name).
+    bilingual: bool = False
 
 
 MAX_UPLOAD = 512 << 20  # bytes; real light-novel EPUBs are far smaller
@@ -739,7 +741,8 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
         def run() -> services.ExportView:
             title = ((body.title if body else None) or "").strip() or None
             allow = body.allow_stale if body else False
-            services.export(settings, vid, title=title, allow_stale=allow)
+            bilingual = body.bilingual if body else False
+            services.export(settings, vid, title=title, allow_stale=allow, bilingual=bilingual)
             return services.last_export(settings, vid)[0]
 
         return _store_call(run)

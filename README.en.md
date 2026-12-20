@@ -273,6 +273,7 @@ uv run yomiflow qa 1                                   # run QA, print the inbox
 uv run yomiflow refine 1 [--mode session|editor]       # editor pass that returns only changes, checkpointed
 uv run yomiflow fix-pronouns 1                         # re-translate segments with address warnings
 uv run yomiflow export 1 -o out.epub                   # export Vietnamese EPUB 3
+uv run yomiflow export 1 --bilingual                  # bilingual: English paragraph above each translation
 ```
 </details>
 

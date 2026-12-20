@@ -44,6 +44,7 @@ from yomiflow.segment.structure import (
     Segment,
     coverage_gaps,
     segment_book,
+    vietnamese_marks,
 )
 from yomiflow.source_lang import SourceLang, detect
 from yomiflow.store import repo
@@ -792,6 +793,7 @@ def export_volume(
         if lang == "ja":
             # Vietnamese reads left to right in horizontal lines (ADR-0018).
             make_horizontal(book)
+            vietnamese_marks(book)
     # Its own identity, so reading apps and Calibre do not merge it with the English book;
     # uuid5 keeps it stable across exports (reading positions survive a re-export).
     seed = book.unique_identifier() or vol.source_sha256

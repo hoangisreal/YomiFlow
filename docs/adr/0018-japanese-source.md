@@ -72,7 +72,8 @@ measured on real books).
 break-all` and `line-break: anywhere` (set for kana, ruinous for Latin words) become `normal`; the spine's
 `page-progression-direction` becomes `ltr` and `primary-writing-mode` `horizontal-lr`. `text-combine-upright` is
 left alone: it does nothing in horizontal text. `dc:language` becomes `vi`, and inner `xml:lang="ja"` marks go
-as `en` marks did.
+as `en` marks did. A line with no letters (「……」, a silent reply) is no segment, so nothing translates
+it: export swaps its marks for the Vietnamese ones (“…”, ?!).
 
 ## Consequences
 - One more dimension in tests: a synthetic Japanese chapter (`tests/epub_builder.py: JA_BODY`) and vertical CSS

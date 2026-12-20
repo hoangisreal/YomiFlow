@@ -323,3 +323,31 @@ def test_ruby_inside_inline_markup_never_reaches_the_export(tmp_path: Path) -> N
     with zipfile.ZipFile(tmp_path / "vi.epub") as zf:
         doc = zf.read("OEBPS/Text/c1.xhtml").decode()
     assert "<ruby" not in doc and "<rt" not in doc and "せいけん" not in doc and "ひかり" not in doc
+
+
+def test_a_line_with_no_letters_gets_vietnamese_marks(tmp_path: Path) -> None:
+    """「……」 (a silent reply) has nothing to translate, so it is no segment; the export must
+    not ship Japanese brackets in the Vietnamese book."""
+    body = "<p>「行こう」</p>\n<p>「……」</p>\n<p>　『！？』</p>\n<p>◇　◇　◇</p>\n<p>「うん」</p>"
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(
+        conn, _ja_epub(tmp_path / "ja.epub", body=body), books_dir=tmp_path / "b", series="J"
+    )
+    assert len(repo.list_segments(conn, volume_id=vol)) == 2
+    _translate_all(conn, vol)
+    export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    with zipfile.ZipFile(tmp_path / "vi.epub") as zf:
+        doc = zf.read("OEBPS/Text/c1.xhtml").decode()
+    assert "<p>“…”</p>" in doc and "<p>\u3000“?!”</p>" in doc and "◇" in doc
+    assert not set("「」『』！？") & set(doc)
+
+
+def test_an_english_line_with_no_letters_is_left_alone(tmp_path: Path) -> None:
+    body = "<p>“Go,” she said.</p>\n<p>「……」</p>"
+    src = build_epub(tmp_path / "en.epub", [Chapter("c1.xhtml", "One", body)])
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(conn, src, books_dir=tmp_path / "b", series="E")
+    _translate_all(conn, vol)
+    export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    with zipfile.ZipFile(tmp_path / "vi.epub") as zf:
+        assert "<p>「……」</p>" in zf.read("OEBPS/Text/c1.xhtml").decode()

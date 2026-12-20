@@ -459,6 +459,58 @@ class CoverageGap:
     missing: int  # letters outside every segment
 
 
+# Japanese marks in a block with no letters ("「……」", a silent reply): such a block is no segment,
+# so nothing translates it; export swaps its marks for the Vietnamese ones the prompt asks for
+# (STYLE_GUIDE_JA), or a Vietnamese book would show Japanese brackets (ADR-0018).
+_JA_MARKS = (
+    ("！？", "?!"),
+    ("？！", "?!"),
+    ("……", "…"),
+    ("「", "“"),
+    ("」", "”"),
+    ("『", "“"),
+    ("』", "”"),
+    ("！", "!"),
+    ("？", "?"),
+    ("。", "."),
+    ("、", ","),
+    ("（", "("),
+    ("）", ")"),
+)
+_JA_MARK = re.compile("|".join(re.escape(a) for a, _ in _JA_MARKS))
+_VI_MARK = dict(_JA_MARKS)
+
+
+def vietnamese_marks(book: EpubBook) -> int:
+    """Swap Japanese punctuation for Vietnamese in the blocks that have no letters (and so were
+    never translated). Returns how many blocks changed."""
+
+    def swap(text: str | None) -> str | None:
+        return _JA_MARK.sub(lambda m: _VI_MARK[m.group(0)], text) if text else text
+
+    changed = 0
+    for item in book.spine_documents():
+        body = book.document(item.path).getroot().find(f"{XHTML}body")
+        if body is None:
+            continue
+        for el in body.iter():
+            if (
+                not isinstance(el.tag, str)
+                or local_name(el) not in LEAF_BLOCKS | CONTAINER_BLOCKS
+                or _has_block_child(el)
+                or _has_words(el)
+                or not _JA_MARK.search(text_of(el))
+            ):
+                continue
+            el.text = swap(el.text)
+            for node in el.iterdescendants():
+                node.tail = swap(node.tail)
+                if isinstance(node.tag, str):
+                    node.text = swap(node.text)
+            changed += 1
+    return changed
+
+
 def coverage_gaps(
     book: EpubBook, chapters: list[Chapter], *, tolerance: float = 0.01
 ) -> list[CoverageGap]:

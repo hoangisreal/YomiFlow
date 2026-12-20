@@ -280,6 +280,20 @@ def test_notes_are_written_edited_and_deleted_by_hand(svc: tuple[Settings, int])
         services.set_translator_note(settings, seg.id, "x" * (TN_MAX_CHARS + 1))
 
 
+def test_a_hand_edit_after_the_note_keeps_it(svc: tuple[Settings, int]) -> None:
+    settings, vid = svc
+    seg = _segs(settings, vid)[2]
+    services.set_translator_note(settings, seg.id, "Ghi chú.")
+    view = services.edit_segment(settings, seg.id, "Bản sửa tay.")
+    assert view.translation is not None and view.translation.human_locked
+    assert view.translator_note == "Ghi chú."
+    # A note on a locked line can still be changed by hand; the lock stays.
+    view = services.set_translator_note(settings, seg.id, "Ghi chú khác.")
+    assert view.translation is not None and view.translation.human_locked
+    assert view.translation.text == "Bản sửa tay." and view.translator_note == "Ghi chú khác."
+    assert services.unlock_segment(settings, seg.id).translator_note == "Ghi chú khác."
+
+
 def test_qa_flags_long_and_repeated_notes_only_while_on(svc: tuple[Settings, int]) -> None:
     settings, vid = svc
     a, b, c = _segs(settings, vid)[1:4]
@@ -379,6 +393,62 @@ def test_export_is_unchanged_when_off_or_without_notes(
         assert book.names() == plain.names()
         for name in plain.names():
             assert book.read_bytes(name) == plain.read_bytes(name), (other, name)
+
+
+def test_footnote_ids_never_clash_with_the_books_own(tmp_path: Path) -> None:
+    """A book with its own footnotes, ids that look like ours and a stylesheet of our name."""
+    from epub_builder import Resource
+
+    body = """<h1>Chapter One</h1>
+<p id="yf-tn-1">The morning was quiet.<a epub:type="noteref" href="#fn1" id="yf-tnref-2">1</a></p>
+<p>“Good morning,” said Rin.</p>
+<aside epub:type="footnote" id="fn1"><p>A note the author wrote.</p></aside>"""
+    settings = Settings(data_dir=tmp_path / "data").all_on("echo")
+    settings.ensure_dirs()
+    clash = Resource("yomiflow-notes.css", "text/css", b"p { color: red; }", "yf-tn-css")
+    epub = build_epub(
+        tmp_path / "b.epub", [Chapter("c1.xhtml", "Chapter One", body)], resources=[clash]
+    )
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="Fixture")
+        segs = repo.list_segments(conn, volume_id=vid)
+        for s in segs:
+            repo.write_machine_translation(
+                conn,
+                segment_id=s.id,
+                text="VI·" + s.source_text,
+                origin="llm",
+                model="m",
+                cache_key=None,
+            )
+    services.set_translator_notes(settings, vid, True, revision=None)
+    for s in segs:  # the author's own footnote is a line too: it may carry a note as well
+        services.set_translator_note(settings, s.id, f"Ghi chú {s.ordinal}.")
+    with open_db(settings.db_path) as conn:
+        report = export_volume(conn, vid, tmp_path / "out.epub", run_epubcheck=False)
+    assert report.translator_notes == len(segs) and not report.validation_warnings
+    book = EpubBook.open(tmp_path / "out.epub")
+    root = _doc(book, "c1.xhtml")
+    ids = [el.get("id") for el in root.iter() if isinstance(el.tag, str) and el.get("id")]
+    assert len(ids) == len(set(ids))
+    refs = [a for a in root.iter(f"{XHTML}a") if a.get("class") == "yf-noteref"]
+    # Every mark points at an aside of ours, and its aside points back at it.
+    for ref in refs:
+        href = ref.get("href")
+        assert href is not None
+        target = next(el for el in root.iter() if el.get("id") == href[1:])
+        assert target.get("class") == "yf-tn" and target.get(EPUB_TYPE) == "footnote"
+        back = target.find(f".//{XHTML}a")
+        assert back is not None and back.get("href") == f"#{ref.get('id')}"
+    assert "yf-tn-1" not in {r.get("href", "")[1:] for r in refs}
+    # The book's own stylesheet of that name is left alone; ours gets another name and id.
+    css = sorted(i.path for i in book.manifest.values() if "yomiflow-notes" in i.path)
+    assert css == ["OEBPS/yomiflow-notes-2.css", "OEBPS/yomiflow-notes.css"]
+    assert book.read_bytes(css[1]) == b"p { color: red; }"
+    assert any(
+        (ln.get("href") or "").endswith("yomiflow-notes-2.css") for ln in root.iter(f"{XHTML}link")
+    )
+    assert len({i.id for i in book.manifest.values()}) == len(book.manifest)
 
 
 def test_epub2_books_get_plain_links(tmp_path: Path) -> None:

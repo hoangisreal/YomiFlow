@@ -7,6 +7,8 @@ import { useConfirm } from './confirm'
 import { usd } from './format'
 
 export type JobKind = Schemas['JobBody']['kind']
+/** Every kind a job row can carry: the volume kinds plus the series queue (lib/seriesQueue). */
+export type JobRowKind = JobKind | 'series-queue'
 
 // Kinds that call an AI model: always confirmed first ("say what it costs", ADR-0013).
 const PAID = new Set<JobKind>(['prescan', 'translate', 'refine', 'pronoun-fix', 'scene', 'bible-retranslate', 'segments', 'pipeline', 'sample'])

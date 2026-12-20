@@ -498,6 +498,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/series/{series_id}/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Series Queue
+         * @description Translate the series volume by volume (job kind ``series-queue``), stopping at the
+         *     first notebook not yet approved. 409 when a volume of the series runs a job or a model
+         *     is not connected; while it runs, volume jobs of the series get 409 too.
+         */
+        post: operations["series_queue_api_v1_series__series_id__queue_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/series/{series_id}/queue/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Series Queue Plan
+         * @description What "translate whole series" has left: volumes, cost range, readiness.
+         */
+        get: operations["series_queue_plan_api_v1_series__series_id__queue_plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/budget": {
         parameters: {
             query?: never;
@@ -2232,6 +2274,45 @@ export interface components {
             /** On */
             on: boolean;
         };
+        /** QueueBody */
+        QueueBody: {
+            /** Budget Usd */
+            budget_usd?: number | null;
+        };
+        /**
+         * QueuePlan
+         * @description What the shelf asks before "Translate whole series" (reading ahead + translating every
+         *     volume not done yet; the queue does no pronoun fix or refine).
+         */
+        QueuePlan: {
+            /** High Minutes */
+            high_minutes: number;
+            /** High Usd */
+            high_usd: number | null;
+            /**
+             * Local
+             * @default false
+             */
+            local: boolean;
+            /** Low Minutes */
+            low_minutes: number;
+            /** Low Usd */
+            low_usd: number | null;
+            /** Not Ready */
+            not_ready: components["schemas"]["StageReadiness"][];
+            /** Ready */
+            ready: boolean;
+            /** Series Id */
+            series_id: number;
+            /** Series Name */
+            series_name: string;
+            /** Spent Usd */
+            spent_usd: number;
+            /** Unpriced */
+            unpriced: string[];
+            /** Volumes */
+            volumes: number[];
+        };
         /**
          * Relation
          * @description What A is to B, seen from A (one direction of a pair).
@@ -3705,6 +3786,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SegmentView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    series_queue_api_v1_series__series_id__queue_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    series_queue_plan_api_v1_series__series_id__queue_plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueuePlan"];
                 };
             };
             /** @description Validation Error */

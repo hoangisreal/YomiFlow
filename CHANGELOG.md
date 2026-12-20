@@ -9,6 +9,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   a correction you made by hand in several lines of a series (e.g. “tiền bối” → “senpai”) is offered as a
   whole-word replacement rule, which also says how many unedited lines it would change, or as a notebook entry
   when one English term clearly matches; dismissed suggestions stay dismissed. Free and offline: no model call.
+- "Translate whole series" on each series shelf: the app reads ahead and translates the volumes in order (like
+  `yomiflow queue`), with a cost estimate and an optional series budget before it starts, and stops at the first
+  volume whose notebook is not approved yet, with a notification and a link to that notebook. While it runs, the
+  series' volumes take no other job (ADR-0021).
 
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own

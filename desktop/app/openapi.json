@@ -2099,6 +2099,117 @@
     "title": "QaRuleBody",
     "type": "object"
    },
+   "QueueBody": {
+    "properties": {
+     "budget_usd": {
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "maximum": 100000.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Budget Usd"
+     }
+    },
+    "title": "QueueBody",
+    "type": "object"
+   },
+   "QueuePlan": {
+    "description": "What the shelf asks before \"Translate whole series\" (reading ahead + translating every\nvolume not done yet; the queue does no pronoun fix or refine).",
+    "properties": {
+     "high_minutes": {
+      "title": "High Minutes",
+      "type": "number"
+     },
+     "high_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "High Usd"
+     },
+     "local": {
+      "default": false,
+      "title": "Local",
+      "type": "boolean"
+     },
+     "low_minutes": {
+      "title": "Low Minutes",
+      "type": "number"
+     },
+     "low_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Low Usd"
+     },
+     "not_ready": {
+      "items": {
+       "$ref": "#/components/schemas/StageReadiness"
+      },
+      "title": "Not Ready",
+      "type": "array"
+     },
+     "ready": {
+      "title": "Ready",
+      "type": "boolean"
+     },
+     "series_id": {
+      "title": "Series Id",
+      "type": "integer"
+     },
+     "series_name": {
+      "title": "Series Name",
+      "type": "string"
+     },
+     "spent_usd": {
+      "title": "Spent Usd",
+      "type": "number"
+     },
+     "unpriced": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Unpriced",
+      "type": "array"
+     },
+     "volumes": {
+      "items": {
+       "type": "integer"
+      },
+      "title": "Volumes",
+      "type": "array"
+     }
+    },
+    "required": [
+     "series_id",
+     "series_name",
+     "volumes",
+     "low_usd",
+     "high_usd",
+     "low_minutes",
+     "high_minutes",
+     "spent_usd",
+     "unpriced",
+     "ready",
+     "not_ready"
+    ],
+    "title": "QueuePlan",
+    "type": "object"
+   },
    "Relation": {
     "description": "What A is to B, seen from A (one direction of a pair).",
     "properties": {
@@ -4804,6 +4915,102 @@
      }
     },
     "summary": "Segment Unlock",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/series/{series_id}/queue": {
+   "post": {
+    "description": "Translate the series volume by volume (job kind ``series-queue``), stopping at the\nfirst notebook not yet approved. 409 when a volume of the series runs a job or a model\nis not connected; while it runs, volume jobs of the series get 409 too.",
+    "operationId": "series_queue_api_v1_series__series_id__queue_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "series_id",
+      "required": true,
+      "schema": {
+       "title": "Series Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/QueueBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobStarted"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Series Queue",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/series/{series_id}/queue/plan": {
+   "get": {
+    "description": "What \"translate whole series\" has left: volumes, cost range, readiness.",
+    "operationId": "series_queue_plan_api_v1_series__series_id__queue_plan_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "series_id",
+      "required": true,
+      "schema": {
+       "title": "Series Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/QueuePlan"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Series Queue Plan",
     "tags": [
      "v1"
     ]

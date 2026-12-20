@@ -8,7 +8,7 @@ import logging
 import sqlite3
 import threading
 import weakref
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1509,6 +1509,9 @@ class QueueResult(BaseModel):
     waiting_for: int | None = None  # the volume whose bible needs your review
     failed: int | None = None  # the volume where a run stopped with an error
     error: str = ""
+    # When ``failed`` stopped on failed lines (no ``cause`` then); for the app's series job,
+    # not serialized so the CLI's --json stays as it was.
+    segments_failed: int = Field(default=0, exclude=True)
     # The exception behind ``failed``, so the CLI can give it its own exit code (budget,
     # quota, key); not serialized.
     cause: Exception | None = Field(default=None, exclude=True)
@@ -1544,27 +1547,75 @@ def run_queue(
                 "series_unknown",
                 name=series_name,
             )
-        volumes = sorted(repo.list_volumes(conn, series_id=series.id), key=lambda v: v.ordinal)
+    return run_series_queue(
+        settings,
+        series.id,
+        auto_approve=auto_approve,
+        progress=progress,
+        cancel=cancel,
+        series_budget_usd=series_budget_usd,
+    )
+
+
+QueueStep = Literal["prescan", "translate"]
+
+
+def queue_volumes(settings: Settings, series_id: int) -> list[repo.VolumeRow]:
+    """The series' active volumes the queue still has work on, in order (404: no series)."""
+    with open_db(settings.db_path) as conn:
+        repo.get_series(conn, series_id)
+        volumes = sorted(repo.list_volumes(conn, series_id=series_id), key=lambda v: v.ordinal)
+        return [v for v in volumes if not _queue_finished(conn, settings, v)]
+
+
+def _queue_finished(conn: sqlite3.Connection, settings: Settings, vol: repo.VolumeRow) -> bool:
+    dry = settings.translate.provider == repo.DRY_RUN_MODEL
+    # A --dry-run marks a volume translated and read ahead with echo: not done for real.
+    return vol.status == "translated" and (dry or not repo.has_dry_run(conn, vol.id))
+
+
+def run_series_queue(
+    settings: Settings,
+    series_id: int,
+    *,
+    auto_approve: bool = False,
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+    series_budget_usd: float | None = None,
+    on_step: Callable[[int, QueueStep], None] | None = None,
+    only: Collection[int] | None = None,
+) -> QueueResult:
+    """:func:`run_queue` by series id; ``on_step(volume_id, step)`` is told before each paid
+    step, so the app's series job can follow the volume it is on (ADR-0021). ``only``: the
+    volumes the app's job holds; one imported after it started is not its to translate."""
+    with open_db(settings.db_path) as conn:
+        repo.get_series(conn, series_id)
+        volumes = sorted(repo.list_volumes(conn, series_id=series_id), key=lambda v: v.ordinal)
+    if only is not None:
+        volumes = [v for v in volumes if v.id in only]
     result = QueueResult()
     for vol in volumes:
         with open_db(settings.db_path) as conn:
             vol = repo.get_volume(conn, vol.id)
             dry = settings.translate.provider == repo.DRY_RUN_MODEL
-            # A --dry-run marks a volume translated and read ahead with echo: not done for real.
-            finished = vol.status == "translated" and (dry or not repo.has_dry_run(conn, vol.id))
+            finished = _queue_finished(conn, settings, vol)
             have_bible = repo.prescan_done(conn, vol.id, dry_run=dry) is not None
             approved = repo.bible_approved(conn, vol.id)
         if finished:
             continue
         try:
-            run = _within_series_budget(settings, series.id, vol.id, series_budget_usd)
+            run = _within_series_budget(settings, series_id, vol.id, series_budget_usd)
             if not have_bible:
+                if on_step is not None:
+                    on_step(vol.id, "prescan")
                 prescan(run, vol.id, progress=progress, cancel=cancel)
             if not approved:
                 if not auto_approve:
                     result.waiting_for = vol.id
                     return result
                 approve_bible(run, vol.id, confirm_edges=False)
+            if on_step is not None:
+                on_step(vol.id, "translate")
             stats = translate(run, vol.id, progress=progress, cancel=cancel)
         except (LLMError, StoreError, PrescanCancelled, Cancelled) as exc:
             error = str(exc)
@@ -1577,6 +1628,7 @@ def run_queue(
             result.translated.append(vol.id)
         else:
             result.failed = vol.id
+            result.segments_failed = stats.segments_failed
             result.error = f"{stats.segments_failed} đoạn bị lỗi; chạy lại queue để thử lại"
             return result
     return result

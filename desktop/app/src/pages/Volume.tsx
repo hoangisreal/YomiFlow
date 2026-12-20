@@ -85,7 +85,11 @@ export function Volume() {
             </Overline>
             <h1 className="mt-1 text-title">{v.title}</h1>
             <p className="mt-2 text-sm text-ink-muted">
-              {t('volume.meta', { chapters: s.chapters.length, segments: s.segments })}
+              {t('volume.meta', {
+                source: t(`volume.sourceLang.${v.source_lang === 'ja' ? 'ja' : 'en'}`),
+                chapters: s.chapters.length,
+                segments: s.segments,
+              })}
               {characters !== undefined && ` · ${t('volume.characters', { count: characters })}`}
             </p>
           </div>

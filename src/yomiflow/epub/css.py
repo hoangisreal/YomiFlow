@@ -9,6 +9,7 @@ becomes a placeholder rather than silently losing formatting.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
@@ -319,6 +320,63 @@ def document_stylesheets(book: EpubBook, doc_path: str, tree: etree._ElementTree
         elif el.tag == f"{XHTML}style":
             sheets += _with_imports(book, el.text or "", doc_path, frozenset())
     return sheets
+
+
+# Vertical and right-to-left layout of a Japanese book, rewritten for a Vietnamese one (ADR-0018):
+# ``writing-mode`` (with the -epub-/-webkit- prefixes and the old tb-rl values) becomes
+# horizontal, and line breaking that suits Japanese but splits Vietnamese words mid-word
+# (``word-break: break-all``, ``line-break: anywhere``) becomes normal. Anything else
+# Japanese-specific (``text-combine-upright``, ``text-orientation``, emphasis marks) is harmless
+# in horizontal text and stays. Text substitution keeps every other byte of the sheet as it was.
+_VERTICAL = re.compile(
+    r"(?P<prop>(?<![\w-])(?:-(?:epub|webkit|moz|ms)-)?writing-mode\s*:\s*)"
+    r"(?P<value>vertical-rl|vertical-lr|sideways-rl|sideways-lr|tb-rl|tb-lr|tb)\b",
+    re.IGNORECASE,
+)
+_BREAK_ALL = re.compile(
+    r"(?P<prop>(?<![\w-])(?:-(?:epub|webkit)-)?(?:word-break\s*:\s*(?=break-all)"
+    r"|line-break\s*:\s*(?=anywhere)))(?P<value>break-all|anywhere)\b",
+    re.IGNORECASE,
+)
+
+
+def horizontal_css(text: str) -> tuple[str, int]:
+    """``text`` with vertical writing and Japanese line breaking turned off; (text, changes)."""
+    out, n = _VERTICAL.subn(lambda m: m.group("prop") + "horizontal-tb", text)
+    out, k = _BREAK_ALL.subn(lambda m: m.group("prop") + "normal", out)
+    return out, n + k
+
+
+def make_horizontal(book: EpubBook) -> int:
+    """Rewrite a vertical, right-to-left book for horizontal left-to-right reading: stylesheets,
+    ``<style>`` elements, ``style`` attributes and the OPF. Returns how many places changed."""
+    changed = book.set_left_to_right()
+    for item in book.manifest.values():
+        if item.media_type == "text/css" and book.has(item.path):
+            # surrogateescape: a sheet in another encoding (Shift_JIS) round-trips byte for byte.
+            text = book.read_bytes(item.path).decode("utf-8", errors="surrogateescape")
+            new, n = horizontal_css(text)
+            if n:
+                book.write_bytes(item.path, new.encode("utf-8", errors="surrogateescape"))
+                changed += n
+    docs = [i.path for i in book.manifest.values() if i.is_xhtml and book.has(i.path)]
+    for path in docs:
+        root = book.document(path).getroot()
+        for el in root.iter():
+            if not isinstance(el.tag, str):
+                continue
+            if el.tag == f"{XHTML}style" and el.text:
+                el.text, n = horizontal_css(el.text)
+                changed += n
+            style = el.get("style")
+            if style:
+                new, n = horizontal_css(style)
+                if n:
+                    el.set("style", new)
+                    changed += n
+    if changed:
+        logger.info("chuyển %d thiết lập chữ dọc / phải sang trái thành chữ ngang", changed)
+    return changed
 
 
 @dataclass

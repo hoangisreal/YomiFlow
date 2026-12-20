@@ -118,6 +118,7 @@ from yomiflow.qa.checks import (
     refine_pushback,
     run_qa,
 )
+from yomiflow.source_lang import SourceLang
 from yomiflow.store import repo
 from yomiflow.store.db import backup_db, connect, open_db, transaction
 from yomiflow.store.errors import NotFoundError, StoreError
@@ -1134,6 +1135,7 @@ class Imported(BaseModel):
     volume_id: int
     chapters: int
     segments: int
+    source_lang: str = "en"  # what import detected or was told (ADR-0018)
 
 
 def import_book(
@@ -1145,6 +1147,7 @@ def import_book(
     title: str | None = None,
     encoding: str | None = None,
     source_name: str | None = None,
+    source_lang: SourceLang | None = None,
 ) -> Imported:
     """Add a book (EPUB, TXT, or via Calibre) to the library; see ``project.import_epub``."""
     from yomiflow.project import import_epub
@@ -1160,11 +1163,13 @@ def import_book(
             session_cap=settings.session_token_cap,
             encoding=encoding,
             source_name=source_name,
+            source_lang=source_lang,
         )
         return Imported(
             volume_id=vid,
             chapters=len(repo.list_chapters(conn, vid)),
             segments=len(repo.list_segments(conn, volume_id=vid)),
+            source_lang=repo.get_volume(conn, vid).source_lang,
         )
 
 
@@ -1306,6 +1311,7 @@ def reimport(
     encoding: str | None = None,
     source_name: str | None = None,
     force: bool = False,
+    source_lang: SourceLang | None = None,
 ) -> ReimportReport:
     """Re-segment a volume (stored source or a fixed book), carry translations, run QA."""
     with open_db(settings.db_path) as conn:
@@ -1318,6 +1324,7 @@ def reimport(
             encoding=encoding,
             source_name=source_name,
             force=force,
+            source_lang=source_lang,
         )
         run_qa(conn, report.volume_id)
     _carry_reference(settings, volume_id, report.volume_id)

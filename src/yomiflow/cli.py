@@ -33,8 +33,18 @@ from yomiflow.store.errors import AlreadyImportedError, NotFoundError, StoreErro
 
 if TYPE_CHECKING:
     from yomiflow.project import ExportReport
+    from yomiflow.source_lang import SourceLang
     from yomiflow.store.repo import VolumeRow
     from yomiflow.translate.engine import RunStats
+
+
+_SOURCE_LANG_HELP = "language of the book: auto (default: dc:language and the text), en, ja"
+
+
+def _source_lang(args: argparse.Namespace) -> SourceLang | None:
+    """``--source-lang``: None lets import detect it (reimport: keep the volume's)."""
+    value = getattr(args, "source_lang", "auto")
+    return None if value == "auto" else ("ja" if value == "ja" else "en")
 
 
 def _volume_number(text: str) -> int:
@@ -303,6 +313,9 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("inspect", help="show chapters/scenes/segments of a book (no state)")
     p.add_argument("epub", type=Path)
     p.add_argument("--encoding", help="text encoding of a TXT file (default: detect)")
+    p.add_argument(
+        "--source-lang", choices=["auto", "en", "ja"], default="auto", help=_SOURCE_LANG_HELP
+    )
 
     p = sub.add_parser(
         "import", help="add a book to the library (EPUB, TXT; MOBI/AZW3/DOCX/FB2 via Calibre)"
@@ -312,6 +325,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--volume", type=_volume_number, help="1-9999 (default: from the title)")
     p.add_argument("--title")
     p.add_argument("--encoding", help="text encoding of a TXT file (default: detect)")
+    p.add_argument(
+        "--source-lang", choices=["auto", "en", "ja"], default="auto", help=_SOURCE_LANG_HELP
+    )
     p.add_argument(
         "--force", action="store_true", help="import even if this file is already in the series"
     )
@@ -560,6 +576,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("epub", type=Path, nargs="?", help="fixed book (e.g. Sigil); default: source")
     p.add_argument("--encoding", help="text encoding of a TXT file (default: detect)")
     p.add_argument(
+        "--source-lang",
+        choices=["auto", "en", "ja"],
+        default="auto",
+        help="language of the book: auto (default: keep the volume's), en, ja",
+    )
+    p.add_argument(
         "--force", action="store_true", help="replace the volume even with a book that differs"
     )
 
@@ -569,6 +591,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--volume", type=_volume_number, help="1-9999 (default: from the title)")
     p.add_argument("-o", "--output", type=Path)
     p.add_argument("--encoding", help="text encoding of a TXT file (default: detect)")
+    p.add_argument(
+        "--source-lang", choices=["auto", "en", "ja"], default="auto", help=_SOURCE_LANG_HELP
+    )
 
     sub.add_parser(
         "providers", help="list providers, models per stage and where each key would come from"
@@ -937,6 +962,7 @@ def _inspect(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.epub.css import clean_book
     from yomiflow.epub.fonts import fix_fonts
     from yomiflow.formats import ensure_epub
+    from yomiflow.project import book_language
     from yomiflow.segment.structure import coverage_gaps, segment_book
 
     # Same conversion as import (TXT, DOCX…): inspect must accept what import accepts.
@@ -944,10 +970,11 @@ def _inspect(args: argparse.Namespace, settings: Settings) -> int:
         converted = ensure_epub(args.epub, Path(work), encoding=args.encoding)
         book = EpubBook.open(converted.path)
     report = clean_book(book)
-    chapters = segment_book(book, cap=settings.session_token_cap)
+    lang = _source_lang(args) or book_language(book)
+    chapters = segment_book(book, cap=settings.session_token_cap, lang=lang)
     gaps = coverage_gaps(book, chapters)
     fonts = fix_fonts(book)
-    print(f"{book.title}: {len(chapters)} chapters")
+    print(f"{book.title}: {len(chapters)} chapters, source language {lang}")
     print(
         f"span cleanup: inline {report.inline_before} -> {report.inline_after} "
         f"(unwrapped {report.unwrapped}, merged {report.merged}, kept {report.kept_uncertain})"
@@ -988,16 +1015,24 @@ def _import(args: argparse.Namespace, settings: Settings) -> int:
             session_cap=settings.session_token_cap,
             force=args.force,
             encoding=args.encoding,
+            source_lang=_source_lang(args),
         )
         chapters = repo.list_chapters(conn, vol)
         segs = repo.list_segments(conn, volume_id=vol)
         coverage = repo.latest_event(conn, volume_id=vol, kind="coverage")
-    print(f"volume {vol}: {len(chapters)} chapters, {len(segs)} segments")
+        lang = repo.get_volume(conn, vol).source_lang
+    print(f"volume {vol}: {len(chapters)} chapters, {len(segs)} segments, source language {lang}")
     gaps = (coverage or {}).get("documents", [])
     for doc in gaps:
         _say_warning(_not_segmented(doc["doc"], doc["missing"], doc["total"]), stream=sys.stdout)
     _result(
-        {"volume_id": vol, "chapters": len(chapters), "segments": len(segs), "coverage_gaps": gaps}
+        {
+            "volume_id": vol,
+            "chapters": len(chapters),
+            "segments": len(segs),
+            "source_lang": lang,
+            "coverage_gaps": gaps,
+        }
     )
     return 0
 
@@ -1827,7 +1862,12 @@ def _reimport(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow import services
 
     r = services.reimport(
-        settings, args.volume_id, args.epub, encoding=args.encoding, force=args.force
+        settings,
+        args.volume_id,
+        args.epub,
+        encoding=args.encoding,
+        force=args.force,
+        source_lang=_source_lang(args),
     )
     print(
         f"volume {r.volume_id} replaces volume {r.archived_volume_id} (archived): "
@@ -1870,11 +1910,29 @@ def _run(args: argparse.Namespace, settings: Settings) -> int:
                 volume=args.volume,
                 session_cap=settings.session_token_cap,
                 encoding=args.encoding,
+                source_lang=_source_lang(args),
             )
         except AlreadyImportedError as exc:
             # Rerunning the same command is how an interrupted run resumes (Ctrl-C says so):
             # the earlier volume keeps its checkpoints, so continue it rather than refuse.
             vol, resumed = exc.volume_id, True
+            have = repo.get_volume(conn, vol).source_lang
+            want = _source_lang(args)
+            if want is not None and want != have:
+                # The volume is segmented for its own language: resuming it would translate
+                # with the other one in mind (ADR-0018). Changing it is a reimport.
+                from yomiflow.errors import coded
+
+                raise coded(
+                    ValueError(
+                        f"tập {vol} đã được nhập với ngôn ngữ gốc {have}; muốn đổi sang {want}, "
+                        f"chạy: yomiflow reimport {vol} --source-lang {want}"
+                    ),
+                    "source_lang_mismatch",
+                    volume=vol,
+                    have=have,
+                    want=want,
+                ) from None
         dry = settings.prescan_map.provider == repo.DRY_RUN_MODEL
         prescanned = repo.prescan_done(conn, vol, dry_run=dry) is not None
     print(f"resuming volume {vol}" if resumed else f"imported volume {vol}")

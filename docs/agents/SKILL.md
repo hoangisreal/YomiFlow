@@ -1,6 +1,6 @@
 ---
 name: yomiflow
-description: Translate English light-novel EPUBs into Vietnamese EPUB 3 with the local `yomiflow` CLI. Use when asked to import, translate, check the status of, QA or export a light-novel volume, or to drive YomiFlow from a script. Covers the --json output contract, exit codes and the paid-command confirmation.
+description: Translate English (or Japanese original) light-novel EPUBs into Vietnamese EPUB 3 with the local `yomiflow` CLI. Use when asked to import, translate, check the status of, QA or export a light-novel volume, or to drive YomiFlow from a script. Covers the --json output contract, exit codes and the paid-command confirmation.
 ---
 
 # Driving YomiFlow from an agent
@@ -40,6 +40,7 @@ Never start a paid command without the user's go-ahead and a budget.
 ```bash
 yomiflow --json import book.epub --series "Series name"        # data.volume_id
 yomiflow --json import book.txt --series "S" --encoding cp1252  # TXT; MOBI/AZW3/DOCX need Calibre
+yomiflow --json import ja.epub --series "S" --source-lang ja      # Japanese original (default: detected)
 yomiflow --json estimate 1
 yomiflow --json --budget 2 prescan 1                            # Phase 1: characters & pronouns
 yomiflow --json bible 1 --review                                # pronoun pairs; needs_review first

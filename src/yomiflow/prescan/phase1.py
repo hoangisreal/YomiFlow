@@ -58,6 +58,7 @@ from yomiflow.llm.errors import (
 from yomiflow.llm.jsonout import ask_json
 from yomiflow.llm.keys import redact
 from yomiflow.llm.runtime import LLMRunner
+from yomiflow.source_lang import strip_ruby
 from yomiflow.store import repo
 from yomiflow.store.db import connect, transaction
 
@@ -70,6 +71,14 @@ PROMPT_VERSION = "p1-v7"
 REDUCE_VERSION = "red-v4"  # v4: bond master_servant, age = vai vế (2026-12-12)
 CAST_MAX_CHARS = 360_000  # ~90k tokens of English: enough to see every recurring name
 MAP_MAX_CHARS = 120_000
+# Japanese sources (ADR-0018): about one token per character, so the same token windows hold a
+# quarter of the characters. Own prompt versions, so a Japanese change never re-maps English
+# volumes (and the English texts stay byte-identical).
+PROMPT_VERSION_JA = "p1-ja-v1"
+# The Japanese reduce prompt is a variant of the English one: its version follows it.
+REDUCE_VERSION_JA = f"{REDUCE_VERSION}-ja-v1"
+CAST_MAX_CHARS_JA = 90_000
+MAP_MAX_CHARS_JA = 30_000
 # The prompt's hard limits fit in ~6k tokens; good replies measured 0.1-4.1k. A higher cap only
 # lets a looping reply burn more before it is cut (one measured run: 16k and 12k tokens on two chapters,
 # ~45% of the map bill); a truncated reply is re-mapped in halves anyway.
@@ -324,6 +333,67 @@ Ví dụ cạnh (bạn cùng lớp): {"src":"Mori Aoi","dst":"Sato Haruto","rela
 "tone":"warm"},"self_term":"","other_term":"","call_name":"Sato-kun","chapter":null,"segment":null,
 "trigger":"","evidence":["\"Sato-kun, ...\""]}"""
 
+CAST_SYSTEM_JA = """TASK: cast
+You prepare a Vietnamese translation of a Japanese light novel, read in the original Japanese.
+List every character who speaks or is spoken to, merging nicknames, titles and honorific
+variants (e.g. "リン様", "お嬢様", "先輩") into one entry with aliases.
+"name" is the romanised name in modified Hepburn without macrons, family name first as in the
+original (佐藤春斗 → "Sato Haruto", 龍司 → "Ryuji"), the way English editions write it; a
+character listed under "Known characters" keeps exactly that name. "aliases" MUST include the
+Japanese spellings (full name, family name, given name, kana nicknames): they are how the
+character is found in the text.
+Return JSON only:
+{"narrator": "<name of the first-person narrator or null>",
+ "characters": [{"name": "...", "aliases": ["..."], "gender": "male|female|unknown|other",
+                 "descriptor": "age / role / relation to others, max 15 words, in English"}]}"""
+
+MAP_SYSTEM_JA = """TASK: map
+You extract facts from ONE chapter of a Japanese light novel (original Japanese text) for a
+Vietnamese translator. Paragraphs are numbered [n]; ｜base《reading》 is furigana. Use the cast
+list to normalise names (use the canonical romanised name). Report:
+- present: characters appearing in the chapter
+- narrator: first-person narrator of this chapter (or null)
+- interactions: who speaks TO whom. One entry per speaker→addressee pair per distinct way of
+  talking (max ~3 per pair): segment number, a short quote copied exactly from the Japanese
+  text, how they address the other and themselves IN JAPANESE AS WRITTEN with romaji, the name
+  first ('calls her "佐藤先輩" (Sato-senpai); self "俺" (ore)'), tone: polite, casual, teasing
+  (they bicker, mock or nag each other like family), rude, intimate, formal, childish, cold
+  (deliberately distant). The first-person pronoun (俺, 僕, 私, あたし, わたくし, 拙者, わし…) and the
+  name suffix (さん, くん, ちゃん, 先輩, 様, 先生, 殿, or a bare name) are the strongest signals: always
+  record them. Honorifics like さん/くん between classmates are normal, not a sign of formality;
+  です/ます speech is politeness. Use "*group" as addressee when talking to several people.
+- changes: moments where the relationship or way of addressing changes (segment + event)
+- terms: proper nouns other than people (places, skills, items, organisations, titles), written
+  as in the Japanese text
+- facts: short facts about characters useful for choosing Vietnamese pronouns (age, school year,
+  rank, kinship), in English
+Hard limits (the reply must stay short): at most 3 interactions per speaker→addressee pair and
+at most 60 interactions in total, keeping the most telling ones; quotes at most 25 characters;
+at most 15 changes, 30 terms and 30 facts. Never list every line of dialogue.
+Return JSON only, exactly in this shape (these key names, every list may be empty):
+{"present": ["<name>"],
+ "narrator": "<name or null>",
+ "interactions": [{"speaker": "<name>", "addressee": "<name or *group>", "segment": <n>,
+                   "quote": "<short quote>", "address": "<how they call the other / self>",
+                   "tone": "polite|casual|teasing|rude|intimate|formal|childish|cold"}],
+ "changes": [{"a": "<name>", "b": "<name>", "segment": <n>, "event": "<what changed>"}],
+ "terms": [{"term": "<proper noun>", "category": "place|skill|item|organisation|title|term",
+            "context": "<few words>"}],
+ "facts": [{"character": "<name>", "fact": "<short fact>"}]}"""
+
+JA_CUES_GUIDE = """Nguồn là nguyên bản tiếng Nhật — tín hiệu xưng hô (mục "Japanese address cues" do máy đếm từ
+nguyên văn, và trường address của interactions):
+- Kính ngữ người nói gắn vào tên người nghe: X先輩 → A là hậu bối (senior_junior, A younger); X先生 → teacher (A
+  younger; cũng dùng cho bác sĩ, tác giả); X様/お嬢様/ご主人様/殿下/陛下 từ người hầu, cấp dưới → master_servant (A
+  younger); X殿 → trang trọng, giọng cổ; Xさん → lịch sự hoặc chưa thân; Xくん → bạn nam cùng lứa hoặc người dưới;
+  Xちゃん → thân mật, thường với người nhỏ tuổi hơn hoặc bạn gái thân; gọi tên trống không (yobisute) → rất thân
+  hoặc suồng sã/bề trên; お兄ちゃん/お姉ちゃん/兄さん/姉さん → anh chị (ruột, hoặc người lớn tuổi hơn).
+- Đại từ tự xưng: 俺/オレ (nam, suồng sã → tone rough hoặc teasing với bạn bè), 僕 (nam, nhẹ nhàng/lịch sự), 私 (trung
+  tính, lịch sự; nữ thường dùng), あたし (nữ, thân mật), わたくし (rất trang trọng, tiểu thư), うち (nữ, giọng
+  Kansai), 拙者 (võ sĩ, giọng cổ), わし/儂 (ông già), 余/朕/妾 (vua chúa, quý tộc giọng cổ → phong cách cổ trang).
+  Đây là giọng của A, không tự quyết bond; dùng cùng kính ngữ và facts để chọn relation.
+- Nói thể です/ます với người cùng lứa là lịch sự/giữ khoảng cách; bỏ kính ngữ và thể ます là thân."""
+
 EDGE_FIX_SYSTEM = """TASK: fix edges
 Các cạnh xưng hô dưới đây có self_term hoặc other_term để trống hoặc không phải từ xưng hô tiếng Việt (có thể
 là tên hoặc kính ngữ Nhật); "relation" (nếu có) là quan hệ A→B đã biết. Sửa từng cạnh: self_term/other_term là từ xưng hô tiếng Việt (tôi, tớ, mình, tao, mày, cậu,
@@ -332,6 +402,47 @@ bạn cùng tuổi/cùng khối (kể cả nam–nữ) là học sinh thì mặc
 hoặc là người lớn), KHÔNG dùng anh/em nếu không phải người yêu,
 tiền bối–hậu bối hay anh em ruột; chuyển tên/kính ngữ sang call_name. Giữ nguyên src, dst, chapter, segment.
 Chỉ trả JSON: {"edges":[{"src","dst","self_term","other_term","call_name","chapter","segment","trigger"}]}"""
+
+
+def _variant(text: str, swaps: Sequence[tuple[str, str]]) -> str:
+    """``text`` with each English-source phrase swapped for its Japanese-source one. A phrase
+    that is no longer there raises at import: the English prompt changed, look at both."""
+    for old, new in swaps:
+        if old not in text:
+            raise ValueError(f"REDUCE_SYSTEM no longer contains {old[:40]!r}")
+        text = text.replace(old, new)
+    return text
+
+
+REDUCE_SYSTEM_JA = _variant(
+    REDUCE_SYSTEM,
+    [
+        (
+            "light novel Nhật (bản tiếng Anh) sang tiếng Việt. Từ danh sách nhân vật và dữ kiện\n"
+            "tiếng Anh theo chương",
+            "light novel Nhật (đọc nguyên bản tiếng Nhật) sang tiếng Việt. Từ danh sách nhân vật\n"
+            "và dữ kiện theo chương",
+        ),
+        (
+            'giữ nguyên như bản Anh ("Sato-kun", "Senpai", "Onii-chan")',
+            'viết La-tinh như bản tiếng Anh vẫn viết (佐藤くん → "Sato-kun", 先輩 → "Senpai", お兄ちゃん →\n'
+            '  "Onii-chan")',
+        ),
+        (
+            "evidence: 1–2 trích dẫn tiếng Anh ngắn làm bằng chứng.",
+            "evidence: 1–2 trích dẫn tiếng Nhật ngắn (chép đúng nguyên văn) làm bằng chứng.",
+        ),
+        (
+            '"I/you" của bản tiếng Anh không nói gì.',
+            "đại từ tự xưng (俺/僕/私…) nói về giọng, không tự quyết quan hệ.",
+        ),
+        ("\n\nBước 4 — tự kiểm tra", "\n\n" + JA_CUES_GUIDE + "\n\nBước 4 — tự kiểm tra"),
+        (
+            "src/dst dùng tên tiếng Anh chuẩn.",
+            "src/dst dùng tên La-tinh chuẩn trong danh sách nhân vật.",
+        ),
+    ],
+)
 
 
 # ---------------------------------------------------------------------------- helpers
@@ -411,8 +522,11 @@ class _Cue:
     bond_to: str = ""  # … and become this one
 
 
-def _end(words: str) -> re.Pattern[str]:
+def _end(words: str, ja: str = "") -> re.Pattern[str]:
     # The honorific ends the call name: "Mori-senpai", "Senpai"; "Senpaiko" is a name.
+    # Japanese script has no separator: "佐藤先輩" (a call name the model left unromanised).
+    if ja:
+        return re.compile(rf"(?:(?:^|[\s-])(?:{words})|(?:{ja}))$", re.IGNORECASE)
     return re.compile(rf"(?:^|[\s-])(?:{words})$", re.IGNORECASE)
 
 
@@ -420,7 +534,7 @@ def _end(words: str) -> re.Pattern[str]:
 # Bare "-sama" is no cue at all: shop staff say it to customers (ADR-0004).
 _CUES = (
     _Cue(
-        _end(r"senpai|sempai"),
+        _end(r"senpai|sempai", "先輩|せんぱい|センパイ"),
         None,
         skip=frozenset({"sibling", "parent_child", "teacher"}),
         bond_from=frozenset({"classmate"}),
@@ -430,7 +544,8 @@ _CUES = (
     _Cue(
         _end(
             r"o?nii(?:-?(?:chan|san|sama|tan))?|o?nee(?:-?(?:chan|san|sama|tan))?"
-            r"|aniki|aneki|aniue|aneue|big (?:brother|bro|sister|sis)"
+            r"|aniki|aneki|aniue|aneue|big (?:brother|bro|sister|sis)",
+            "お?[兄姉](?:ちゃん|さん|様|さま|貴|上)|お?(?:にい|ねえ|にぃ|ねぇ)(?:ちゃん|さん|さま)",
         ),
         None,
         skip=frozenset({"parent_child", "teacher", "lovers", "master_servant"}),
@@ -440,14 +555,15 @@ _CUES = (
         _end(
             r"my lord|milord|milady|my lady|your (?:highness|majesty|grace|excellency)"
             r"|young (?:master|lady|mistress)|ojou-?sama|bocchama|botchan|goshujin-?sama"
-            r"|hime-?sama|ou-?sama|denka|heika"
+            r"|hime-?sama|ou-?sama|denka|heika",
+            "お嬢(?:様|さま)|ご主人(?:様|さま)|旦那様|若様|坊ちゃま|坊っちゃん|姫様|王様|殿下|陛下",
         ),
         frozenset({"unknown", "stranger", "work", "master_servant"}),
         bond_from=frozenset({"unknown", "stranger", "work"}),
         bond_to="master_servant",
     ),
     # Doctors and authors are "sensei" too: the age moves, the bond stays.
-    _Cue(_end(r"sensei"), None, skip=frozenset({"sibling", "parent_child", "lovers"})),
+    _Cue(_end(r"sensei", "先生"), None, skip=frozenset({"sibling", "parent_child", "lovers"})),
 )
 
 
@@ -584,7 +700,13 @@ def merge_facts(parts: list[ChapterFacts]) -> ChapterFacts:
 
 
 def _map_text(
-    runner: LLMRunner, model: str, cast_text: str, heading: str, text: str, depth: int = 0
+    runner: LLMRunner,
+    model: str,
+    cast_text: str,
+    heading: str,
+    text: str,
+    depth: int = 0,
+    system: str = MAP_SYSTEM,
 ) -> ChapterFacts:
     """Map one chapter; if the reply is cut off, map each half and merge (up to 4 pieces).
 
@@ -595,7 +717,7 @@ def _map_text(
         return ask_json(
             runner,
             model=model,
-            system=MAP_SYSTEM,
+            system=system,
             user=f"# Cast\n{cast_text}\n\n# {heading}\n{text}",
             schema=ChapterFacts,
             purpose="prescan.map",
@@ -611,7 +733,9 @@ def _map_text(
         halves = ("\n".join(lines[:mid]), "\n".join(lines[mid:]))
         return merge_facts(
             [
-                _map_text(runner, model, cast_text, f"{heading} (part {n})", half, depth + 1)
+                _map_text(
+                    runner, model, cast_text, f"{heading} (part {n})", half, depth + 1, system
+                )
                 for n, half in enumerate(halves, start=1)
             ]
         )
@@ -691,7 +815,7 @@ def _norm_evidence(text: str) -> str:
     return " ".join(text.translate(_NORM_QUOTE).casefold().split())
 
 
-def verify_chapter_facts(facts: ChapterFacts, text: str) -> ChapterFacts:
+def verify_chapter_facts(facts: ChapterFacts, text: str, *, ja: bool = False) -> ChapterFacts:
     """Drop map interactions whose quoted evidence does not exist in ``text`` (Trucheman pattern).
 
     Prevents hallucinated dialogue quotes from fast map models from poisoning the reduce step
@@ -699,16 +823,20 @@ def verify_chapter_facts(facts: ChapterFacts, text: str) -> ChapterFacts:
     """
     if not facts.interactions or not text:
         return facts
-    haystack = _norm_evidence(text)
+    haystack = _norm_evidence(strip_ruby(text) if ja else text)
+    strip_chars = "\"' .「」『』。" if ja else "\"' ."
     kept: list[Interaction] = []
     dropped = 0
     for it in facts.interactions:
-        q = _norm_evidence(it.quote).strip("\"' .")
+        raw_q = strip_ruby(it.quote) if ja else it.quote
+        q = _norm_evidence(raw_q).strip(strip_chars)
         if len(q) < MIN_VERIFIED_QUOTE_CHARS:
             kept.append(it)
             continue
         if "..." in q:
-            pieces = [p.strip("\"' .") for p in q.split("...") if len(p.strip("\"' .")) >= 8]
+            pieces = [
+                p.strip(strip_chars) for p in q.split("...") if len(p.strip(strip_chars)) >= 8
+            ]
             found = bool(pieces) and all(p in haystack for p in pieces)
         else:
             found = q in haystack
@@ -766,8 +894,74 @@ def address_shifts(maps: dict[int, ChapterFacts]) -> list[str]:
     return hints[:MAX_SHIFT_HINTS]
 
 
+# Counted from the original text for Japanese sources (ADR-0018): first-person pronouns and
+# name suffixes in each mapped interaction's paragraph. 余, 我 and うち are left out: as parts of
+# everyday words (余計, 我慢, うちの) they would be counted as pronouns.
+_JA_SELF = re.compile(
+    r"俺|オレ|おれ|僕|ボク|ぼく|わたくし|私|わたし|あたし|アタシ|あたい|拙者|わし|儂|わらわ|妾|吾輩|わがはい|オイラ|おいら"
+)
+_JA_NAME_CHARS = "\u30a1-\u30fa\u30fc\u4e00-\u9fff\u3005"
+_JA_BARE_CALL = re.compile(
+    rf"(?<![{_JA_NAME_CHARS}])(?:先輩|せんぱい|センパイ|お兄ちゃん|お兄さん|お兄様|兄さん|兄貴|お姉ちゃん"
+    r"|お姉さん|お姉様|姉さん|姉貴|お嬢様|ご主人様|旦那様|先生)"
+)
+_JA_SUFFIXED = re.compile(
+    rf"(?<![{_JA_NAME_CHARS}])[{_JA_NAME_CHARS}]{{1,6}}"
+    r"(?:さん|くん|君|ちゃん|先輩|せんぱい|様|さま|先生|殿|たん)"
+)
+_JA_DIALOGUE = re.compile(r"「([^」]*)」?")
+MAX_JA_CUES_PER_PAIR = 4
+
+
+def japanese_address_cues(
+    maps: dict[int, ChapterFacts], lines: dict[tuple[int, int], str]
+) -> list[str]:
+    """Per speaker → addressee: the self pronouns and called forms found in the dialogue of
+    the paragraphs the map cited for that pair (``lines``: (chapter, segment) → plain text).
+
+    The map model names who speaks; the code counts the words, so a pair's "俺" or "先輩"
+    reaches reduce even when the model's own address note left it out.
+    """
+    selfs: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+    calls: dict[tuple[str, str], Counter[str]] = defaultdict(Counter)
+    for ch_no, facts_ in maps.items():
+        seen: set[tuple[str, str, int]] = set()
+        for it in facts_.interactions:
+            key = (it.speaker, it.addressee, it.segment)
+            text = lines.get((ch_no, it.segment))
+            if not it.speaker or not it.addressee or text is None or key in seen:
+                continue
+            seen.add(key)
+            text = strip_ruby(text)
+            speech = " ".join(_JA_DIALOGUE.findall(text)) or text
+            pair = (it.speaker, it.addressee)
+            selfs[pair].update(_JA_SELF.findall(speech))
+            taken: list[tuple[int, int]] = []
+            for m in _JA_BARE_CALL.finditer(speech):
+                calls[pair][m.group(0)] += 1
+                taken.append(m.span())
+            for m in _JA_SUFFIXED.finditer(speech):
+                if not any(a < m.end() and m.start() < b for a, b in taken):
+                    calls[pair][m.group(0)] += 1
+    out: list[str] = []
+    for pair in sorted(set(selfs) | set(calls)):
+        parts = []
+        if selfs[pair]:
+            top = selfs[pair].most_common(MAX_JA_CUES_PER_PAIR)
+            parts.append("tự xưng " + ", ".join(f"{w}×{n}" for w, n in top))
+        if calls[pair]:
+            top = calls[pair].most_common(MAX_JA_CUES_PER_PAIR)
+            parts.append("gọi " + ", ".join(f"{w}×{n}" for w, n in top))
+        if parts:
+            out.append(f"- {pair[0]} → {pair[1]}: {'; '.join(parts)}")
+    return out
+
+
 def _aggregate(
-    cast: CastList, maps: dict[int, ChapterFacts], established: Sequence[str] = ()
+    cast: CastList,
+    maps: dict[int, ChapterFacts],
+    established: Sequence[str] = (),
+    ja_cues: Sequence[str] = (),
 ) -> str:
     """Compact digest of all map results (plus earlier volumes' edges) for the reduce prompt."""
     pairs: dict[tuple[str, str], list[str]] = defaultdict(list)
@@ -810,6 +1004,9 @@ def _aggregate(
     out += [f"- {h}" for h in address_shifts(maps)] or ["- none"]
     out.append("# Terms")
     out += [f"- {t} ({info})" for t, info in terms.items()]
+    if ja_cues:
+        out.append("# Japanese address cues (counted by code from the original text)")
+        out += list(ja_cues)
     if established:
         out.append("# Established edges (earlier volumes)")
         out += list(established)
@@ -1008,13 +1205,19 @@ def _run(
     rules: Sequence[Rule],
 ) -> Bible:
     volume = repo.get_volume(conn, volume_id)
+    ja = volume.source_lang == "ja"
     chapters = repo.list_chapters(conn, volume_id)
-    parts = {ch.id: split_for_map(chapter_scenes(conn, ch.id)) for ch in chapters}
+    map_limit = MAP_MAX_CHARS_JA if ja else MAP_MAX_CHARS
+    parts = {ch.id: split_for_map(chapter_scenes(conn, ch.id), map_limit) for ch in chapters}
     texts = {cid: "\n".join(p) for cid, p in parts.items()}
+    prompt_version, reduce_version = (
+        (PROMPT_VERSION_JA, REDUCE_VERSION_JA) if ja else (PROMPT_VERSION, REDUCE_VERSION)
+    )
+    cast_system, map_system = (CAST_SYSTEM_JA, MAP_SYSTEM_JA) if ja else (CAST_SYSTEM, MAP_SYSTEM)
 
     # Checkpoints carry the prompt version and model: results of an older prompt or another
     # model must not be reused silently. Untagged ones from before are simply ignored.
-    tag = f"@{PROMPT_VERSION}@{map_model}"
+    tag = f"@{prompt_version}@{map_model}"
     cast_stage, map_stage = "cast" + tag, "map" + tag
 
     def stage_of(ch: repo.ChapterRow) -> str:
@@ -1029,11 +1232,23 @@ def _run(
     raw = repo.get_prescan(conn, volume_id=volume_id, stage=cast_stage)
     if raw is None:
         before_call(map_model)
+        sample = _sample(
+            [texts[ch.id] for ch in chapters], CAST_MAX_CHARS_JA if ja else CAST_MAX_CHARS
+        )
+        if ja:
+            # Earlier volumes (often from the English edition) named the cast already: a
+            # Japanese volume must reuse those names, or the notebook splits each person in two.
+            known_cast = [
+                f"- {c.name} (aka {', '.join(c.aliases) or '-'})"
+                for c in load_bible(conn, volume.series_id).characters
+            ]
+            if known_cast:
+                sample = "# Known characters\n" + "\n".join(known_cast) + "\n\n# Text\n" + sample
         cast = ask_json(
             map_runner,
             model=map_model,
-            system=CAST_SYSTEM,
-            user=_sample([texts[ch.id] for ch in chapters], CAST_MAX_CHARS),
+            system=cast_system,
+            user=sample,
             schema=CastList,
             purpose="prescan.cast",
         )
@@ -1050,7 +1265,7 @@ def _run(
         cached = repo.get_prescan(conn, volume_id=volume_id, stage=stage_of(ch), chapter_id=ch.id)
         if cached is not None:
             maps[ch.ordinal] = verify_chapter_facts(
-                ChapterFacts.model_validate_json(cached), texts[ch.id]
+                ChapterFacts.model_validate_json(cached), texts[ch.id], ja=ja
             )
         else:
             todo.append(ch)
@@ -1078,7 +1293,9 @@ def _run(
             # Segment numbers stay chapter-wide, so the parts' facts merge like the halves of a
             # truncated reply and reduce still sees one chapter.
             if len(units) == 1:
-                facts = _map_text(map_runner, map_model, cast_text, heading, units[0])
+                facts = _map_text(
+                    map_runner, map_model, cast_text, heading, units[0], system=map_system
+                )
             else:
                 facts = merge_facts(
                     [
@@ -1088,11 +1305,12 @@ def _run(
                             cast_text,
                             f"{heading} (part {n}/{len(units)})",
                             unit,
+                            system=map_system,
                         )
                         for n, unit in enumerate(units, start=1)
                     ]
                 )
-            facts = verify_chapter_facts(facts, texts[ch.id])
+            facts = verify_chapter_facts(facts, texts[ch.id], ja=ja)
         except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
             raise  # every other chapter would fail the same way
         except LLMError as exc:
@@ -1145,12 +1363,23 @@ def _run(
         raise first_error
     before_call(reduce_model)
     progress(0.85, "reduce")
+    ja_cues: list[str] = []
+    if ja:
+        lines = {
+            (ch.ordinal, seg.ordinal): seg.plain_text
+            for ch in chapters
+            for seg in repo.list_segments(conn, chapter_id=ch.id)
+        }
+        ja_cues = japanese_address_cues(maps, lines)
     reduced = ask_json(
         reduce_runner,
         model=reduce_model,
-        system=REDUCE_SYSTEM,
+        system=REDUCE_SYSTEM_JA if ja else REDUCE_SYSTEM,
         user=_aggregate(
-            cast, maps, established_edges(load_bible(conn, volume.series_id), volume.ordinal)
+            cast,
+            maps,
+            established_edges(load_bible(conn, volume.series_id), volume.ordinal),
+            ja_cues,
         ),
         schema=Reduced,
         purpose="prescan.reduce",
@@ -1206,8 +1435,8 @@ def _run(
             "characters": len(merged.characters),
             "edges": len(merged.edges),
             "map_failed": sorted(failed),  # shown by CLI and the web job; rerun to retry
-            "prompt_version": PROMPT_VERSION,
-            "reduce_version": REDUCE_VERSION,
+            "prompt_version": prompt_version,
+            "reduce_version": reduce_version,
             # A --dry-run notebook is empty: a paid run must read ahead again (repo.prescan_done).
             "dry_run": dry,
             "pair_lines": pair_lines(merged, maps),

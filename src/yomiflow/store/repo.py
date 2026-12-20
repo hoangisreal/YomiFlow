@@ -17,6 +17,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from yomiflow.errors import coded
+from yomiflow.source_lang import EVENT_KIND as SOURCE_LANG_EVENT
 from yomiflow.store.db import transaction
 from yomiflow.store.errors import HumanLockedError, NotFoundError, StoreError
 
@@ -49,6 +50,9 @@ class VolumeRow(_Row):
     created_at: str
     pipeline_version: int
     archived_at: str | None = None
+    # "en" or "ja" (ADR-0018): kept as a ``source.lang`` event, so no migration; a volume
+    # without one (every volume made before) is English.
+    source_lang: str = "en"
 
 
 class ChapterRow(_Row):
@@ -270,9 +274,16 @@ def list_series(conn: sqlite3.Connection) -> list[SeriesRow]:
 
 _VOLUME_SELECT = (
     "SELECT v.id, v.series_id, s.name AS series_name, v.ordinal, v.title, v.source_path, "
-    "v.source_sha256, v.status, v.created_at, v.pipeline_version, v.archived_at "
+    "v.source_sha256, v.status, v.created_at, v.pipeline_version, v.archived_at, "
+    "COALESCE((SELECT json_extract(e.payload, '$.lang') FROM event e WHERE e.volume_id = v.id "
+    f"AND e.kind = '{SOURCE_LANG_EVENT}' ORDER BY e.id DESC LIMIT 1), 'en') AS source_lang "
     "FROM volume v JOIN series s ON s.id = v.series_id"
 )
+
+
+def set_source_lang(conn: sqlite3.Connection, volume_id: int, lang: str) -> None:
+    """Record the language a volume is translated from (ADR-0018); the newest record wins."""
+    add_event(conn, volume_id=volume_id, kind=SOURCE_LANG_EVENT, payload={"lang": lang})
 
 
 def create_volume(

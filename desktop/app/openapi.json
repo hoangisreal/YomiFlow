@@ -395,6 +395,16 @@
       "title": "Series",
       "type": "string"
      },
+     "source_lang": {
+      "default": "auto",
+      "enum": [
+       "auto",
+       "en",
+       "ja"
+      ],
+      "title": "Source Lang",
+      "type": "string"
+     },
      "title": {
       "anyOf": [
        {
@@ -1664,7 +1674,7 @@
       "type": "object"
      },
      "imported_pipeline": {
-      "default": 8,
+      "default": 9,
       "title": "Imported Pipeline",
       "type": "integer"
      },
@@ -1678,7 +1688,7 @@
       "type": "string"
      },
      "pipeline": {
-      "default": 8,
+      "default": 9,
       "title": "Pipeline",
       "type": "integer"
      },
@@ -1835,6 +1845,11 @@
      "segments": {
       "title": "Segments",
       "type": "integer"
+     },
+     "source_lang": {
+      "default": "en",
+      "title": "Source Lang",
+      "type": "string"
      },
      "volume_id": {
       "title": "Volume Id",
@@ -4395,6 +4410,11 @@
       "title": "Series Name",
       "type": "string"
      },
+     "source_lang": {
+      "default": "en",
+      "title": "Source Lang",
+      "type": "string"
+     },
      "source_path": {
       "title": "Source Path",
       "type": "string"
@@ -4471,6 +4491,11 @@
      },
      "series_name": {
       "title": "Series Name",
+      "type": "string"
+     },
+     "source_lang": {
+      "default": "en",
+      "title": "Source Lang",
       "type": "string"
      },
      "source_path": {
@@ -6285,7 +6310,7 @@
   },
   "/api/v1/volumes/import": {
    "post": {
-    "description": "Add a book (EPUB, TXT; MOBI/AZW3/DOCX/FB2 via Calibre). 409 duplicate in the\nseries, 413 too large, 422 not a usable book (``detail`` says why: encoding, DRM…).",
+    "description": "Add a book (EPUB, TXT; MOBI/AZW3/DOCX/FB2 via Calibre). 409 duplicate in the\nseries, 413 too large, 422 not a usable book (``detail`` says why: encoding, DRM…).\n``source_lang`` is the book's language; ``auto`` reads it from the book (ADR-0018).",
     "operationId": "volume_import_api_v1_volumes_import_post",
     "requestBody": {
      "content": {

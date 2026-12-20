@@ -650,12 +650,13 @@ class EpubBook:
         )
         self._replaced.add(ENCRYPTION)
 
-    def set_language(self, lang: str) -> None:
+    def set_language(self, lang: str, *, source: str = "en") -> None:
         """Set ``lang``/``xml:lang`` on every spine document and ``dc:language`` in the OPF.
 
-        English marks on inner elements (``<body lang="en">``, ``<p xml:lang="en-US">``) change
-        too, or reading apps hyphenate and speak Vietnamese with English rules; other languages
-        (a Japanese name in ``lang="ja"``) are left alone.
+        Marks of the ``source`` language on inner elements (``<body lang="en">``,
+        ``<p xml:lang="en-US">``) change too, or reading apps hyphenate and speak Vietnamese
+        with English rules (or break lines as Japanese); other languages (a Japanese name in
+        ``lang="ja"`` inside an English book) are left alone.
         """
         docs = [i.path for i in self.spine_documents()]
         docs += [i.path for i in self.manifest.values() if "nav" in i.properties]
@@ -670,12 +671,12 @@ class EpubBook:
                     continue
                 for attr in ("lang", XML_LANG):
                     value = el.get(attr)
-                    if value is not None and value.lower().split("-")[0] == "en":
+                    if value is not None and value.lower().split("-")[0] == source:
                         el.set(attr, lang)
         for item in self.manifest.values():
             if item.media_type == "application/x-dtbncx+xml" and self.has(item.path):
                 ncx_root = self.document(item.path).getroot()
-                if (ncx_root.get(XML_LANG) or "en").lower().split("-")[0] == "en":
+                if (ncx_root.get(XML_LANG) or source).lower().split("-")[0] == source:
                     ncx_root.set(XML_LANG, lang)
         metadata = self.opf.find(".//opf:metadata", NS)
         if metadata is None:
@@ -691,6 +692,23 @@ class EpubBook:
         if package.get(XML_LANG):
             package.set(XML_LANG, lang)
         self._opf_dirty = True
+
+    def set_left_to_right(self) -> int:
+        """Turn pages left to right: ``page-progression-direction`` on the spine and Kindle's
+        ``primary-writing-mode`` meta (a Japanese book is right to left and vertical).
+        Returns how many settings changed."""
+        changed = 0
+        spine = self.opf.find(".//opf:spine", NS)
+        if spine is not None and spine.get("page-progression-direction") == "rtl":
+            spine.set("page-progression-direction", "ltr")
+            changed += 1
+        for meta in self.opf.iterfind(".//opf:metadata/opf:meta[@name='primary-writing-mode']", NS):
+            if (meta.get("content") or "").startswith("vertical"):
+                meta.set("content", "horizontal-lr")
+                changed += 1
+        if changed:
+            self._opf_dirty = True
+        return changed
 
     def series(self) -> tuple[str, int] | None:
         """(series name, position) from the EPUB 3 collection, else Calibre's meta."""

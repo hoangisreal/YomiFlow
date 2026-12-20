@@ -92,7 +92,35 @@ def _template(el: etree._Element, *, deep: bool) -> etree._Element:
     return tpl
 
 
-def build_skeleton(block: etree._Element) -> Skeleton:
+_RUBY_SKIP = frozenset({"rt", "rp", "rtc"})
+_RUBY_MEDIA = frozenset({"img", "image", "svg"})
+
+
+def ruby_text(ruby: etree._Element) -> str:
+    """A ``<ruby>`` as plain text for the model: ``｜base《reading》`` (Aozora Bunko notation,
+    which models know), or the bare base when the annotation has no letters (emphasis dots,
+    an empty ``<rt>``) or repeats the base. ADR-0018."""
+
+    def base(el: etree._Element) -> str:
+        out = [el.text or ""] if local_name(el) not in _RUBY_SKIP else []
+        for child in el:
+            if isinstance(child.tag, str) and local_name(child) not in _RUBY_SKIP:
+                out.append(base(child))
+            out.append(child.tail or "")
+        return "".join(out)
+
+    text = base(ruby)
+    reading = "".join(
+        "".join(str(t) for t in rt.itertext()) for rt in ruby.iter() if local_name(rt) == "rt"
+    ).strip()
+    if not any(c.isalpha() for c in reading) or reading == text.strip():
+        return text
+    return f"｜{text.strip()}《{reading}》"
+
+
+def build_skeleton(block: etree._Element, *, ruby_inline: bool = False) -> Skeleton:
+    """``ruby_inline`` (Japanese sources): a ``<ruby>`` becomes text, not a placeholder, so the
+    translation replaces it and its reading never lands above Vietnamese words."""
     sk = Skeleton("")
     parts: list[str] = []
 
@@ -101,6 +129,15 @@ def build_skeleton(block: etree._Element) -> Skeleton:
             parts.append(escape(el.text))
         for child in el:
             if not isinstance(child.tag, str):  # comments / PIs inside prose are dropped
+                if child.tail:
+                    parts.append(escape(child.tail))
+                continue
+            if (
+                ruby_inline
+                and local_name(child) == "ruby"
+                and not any(local_name(d) in _RUBY_MEDIA for d in child.iter())
+            ):
+                parts.append(escape(ruby_text(child)))
                 if child.tail:
                     parts.append(escape(child.tail))
                 continue

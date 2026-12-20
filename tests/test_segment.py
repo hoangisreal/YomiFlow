@@ -376,6 +376,8 @@ PIPELINE_FINGERPRINTS = {
     7: "ba7e0567ff9eac92",
     # script/style/noscript/template inside prose are copied whole; the corpus has none.
     8: "ba7e0567ff9eac92",
+    # Japanese sources (ADR-0018); English output is the same.
+    9: "ba7e0567ff9eac92",
 }
 
 

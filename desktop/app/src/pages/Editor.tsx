@@ -421,7 +421,11 @@ export function Editor() {
         {segs.isPending && <Loading />}
         {segs.isError && <ErrorBox error={segs.error} />}
         <div className="grid grid-cols-2 gap-7 px-3 text-overline text-ink-muted">
-          <span>{t('editor.sourceCol')}</span>
+          <span>
+            {t('editor.sourceCol', {
+              lang: t(`library.sourceLangs.${summary.data.volume.source_lang === 'ja' ? 'ja' : 'en'}`),
+            })}
+          </span>
           <span>{t('editor.targetCol')}</span>
         </div>
         <ul className="space-y-1">

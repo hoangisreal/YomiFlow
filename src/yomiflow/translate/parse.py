@@ -12,6 +12,7 @@ from yomiflow.segment.placeholder import (
     unescape,
     validate,
 )
+from yomiflow.source_lang import strip_ruby
 
 # An echoed "VI:"/"EN:" label from the refine input must never reach the book.
 _LINE = re.compile(r"^\s*\[(\d+)\]\s?(?:(?:VI|EN)\s*:\s*)?(.*)$")
@@ -262,23 +263,35 @@ SHORT = "quá ngắn so với nguồn, có thể thiếu ý"
 MERGED = "dài bất thường và đoạn kế bị thiếu, có thể đã gộp đoạn kế vào đây"
 
 
+# A Japanese source is denser: Vietnamese runs ~3.2 characters per source character (ADR-0018).
+# Source lengths are scaled by this before the comparisons above, which were measured on English.
+JA_LENGTH_SCALE = 3.2
+
+
 def _plain_len(text: str) -> int:
     return len(" ".join(unescape(_TAG.sub("", text)).split()))
 
 
+def _source_len(text: str, lang: str) -> float:
+    if lang == "ja":
+        # Furigana readings (｜base《reading》) are shown to the model, not translated.
+        return _plain_len(strip_ruby(text)) * JA_LENGTH_SCALE
+    return _plain_len(text)
+
+
 def length_problem(
-    source_text: str, translated: str, *, missing_next: str | None = None
+    source_text: str, translated: str, *, missing_next: str | None = None, lang: str = "en"
 ) -> str | None:
     """SHORT or MERGED when the length of a valid line looks like lost or swallowed text.
 
     ``missing_next`` is the source of the directly following segment when the reply lacks it.
     """
-    src, out = _plain_len(source_text), _plain_len(translated)
+    src, out = _source_len(source_text, lang), _plain_len(translated)
     if not src:
         return None
     if missing_next is not None:
         excess = out - src
-        if excess >= max(MIN_MERGED_EXCESS, _plain_len(missing_next) / 2):
+        if excess >= max(MIN_MERGED_EXCESS, _source_len(missing_next, lang) / 2):
             return MERGED
     if src >= MIN_CHECKED_CHARS and out < MIN_LENGTH_RATIO * src:
         return SHORT
@@ -288,11 +301,12 @@ def length_problem(
 def normalize_quotes(source_text: str, translated: str) -> str:
     """Convert balanced ASCII straight quotes ``"..."`` to curly ``“...”`` when source uses them.
 
-    Models occasionally slip from ``“...”`` to ``"..."`` mid-chapter. Placeholder tags carry no
-    attributes (only ``<tN>``/``</tN>``/``<tN/>``), so pairing straight quotes across the text
-    cannot break markup; unbalanced counts are left untouched for QA to flag.
+    Models occasionally slip from ``“...”`` (or Japanese ``「...」``/``『...』``) to ``"..."``
+    mid-chapter. Placeholder tags carry no attributes (only ``<tN>``/``</tN>``/``<tN/>``), so
+    pairing straight quotes across the text cannot break markup; unbalanced counts are left
+    untouched for QA to flag.
     """
-    if '"' not in translated or ("“" not in source_text and "”" not in source_text):
+    if '"' not in translated or not any(q in source_text for q in "“”「」『』"):
         return translated
     if translated.count('"') % 2 != 0:
         return translated
@@ -375,7 +389,9 @@ REFINE_MIN_DRAFT_RATIO = 0.55
 REFINE_MIN_SOURCE_RATIO = 0.75
 
 
-def refine_problem(old_text: str, new_text: str, *, source_text: str | None = None) -> str | None:
+def refine_problem(
+    old_text: str, new_text: str, *, source_text: str | None = None, lang: str = "en"
+) -> str | None:
     """Refuse refine replies that look like meta-commentary or severe deletion collapse."""
     old_plain = " ".join(unescape(_TAG.sub("", old_text)).split())
     new_plain = " ".join(unescape(_TAG.sub("", new_text)).split())
@@ -387,7 +403,7 @@ def refine_problem(old_text: str, new_text: str, *, source_text: str | None = No
         and len(new_plain) < REFINE_MIN_DRAFT_RATIO * len(old_plain)
         and (
             source_text is None
-            or len(new_plain) < REFINE_MIN_SOURCE_RATIO * _plain_len(source_text)
+            or len(new_plain) < REFINE_MIN_SOURCE_RATIO * _source_len(source_text, lang)
         )
     ):
         return "bản sửa bị cắt cụt so với bản nháp"

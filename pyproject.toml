@@ -74,7 +74,8 @@ extend-exclude = ["research", ".claude"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
 # Curly single quotes are book punctuation (‘speech’, don’t) that the segmenter must handle.
-allowed-confusables = ["‘", "’"]
+# Full-width Japanese punctuation (！？（）) and the ruby mark ｜《》 are what Japanese sources use.
+allowed-confusables = ["‘", "’", "！", "？", "（", "）", "｜"]
 
 [tool.mypy]
 python_version = "3.14"
@@ -96,3 +97,5 @@ ignore_missing_imports = true
 "src/yomiflow/prescan/phase1.py" = ["E501", "RUF001"]
 # Full-width digits/asterisks and dashes are real heading and scene-break marks in LN TXT files.
 "src/yomiflow/formats/txt.py" = ["RUF001"]
+# Expected prescan hints quote phase1's "俺×3" counts.
+"tests/test_japanese_pipeline.py" = ["RUF001"]

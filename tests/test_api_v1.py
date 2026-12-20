@@ -647,6 +647,35 @@ def test_import_without_series_infers_it_from_the_epub_title(
     assert [v["series_name"] for v in vols] == ["Starfall Academy"]
 
 
+def test_import_reads_or_takes_the_source_language(client: TestClient, tmp_path: Path) -> None:
+    body = "<p>「おはよう」とリンは言った。小さな町の朝は静かだった。</p>"
+    epub = build_epub(
+        tmp_path / "ja.epub", [Chapter("c1.xhtml", "一", body, lang="ja")], language="ja"
+    )
+
+    def send(series: str, **extra: str) -> dict[str, object]:
+        r = client.post(
+            "/api/v1/volumes/import",
+            files={"file": ("ja.epub", epub.read_bytes(), "application/epub+zip")},
+            data={"series": series, **extra},
+        )
+        assert r.status_code == 201, r.text
+        got: dict[str, object] = r.json()
+        return got
+
+    auto = send("A")
+    assert auto["source_lang"] == "ja"
+    vol = client.get(f"/api/v1/volumes/{auto['volume_id']}").json()
+    assert vol["volume"]["source_lang"] == "ja"
+    assert send("B", source_lang="en")["source_lang"] == "en"
+    bad = client.post(
+        "/api/v1/volumes/import",
+        files={"file": ("ja.epub", epub.read_bytes(), "application/epub+zip")},
+        data={"series": "C", "source_lang": "fr"},
+    )
+    assert bad.status_code == 422
+
+
 def test_import_estimate_and_remove_a_volume(client: TestClient, tmp_path: Path) -> None:
     epub = build_epub(tmp_path / "b.epub", [Chapter("c1.xhtml", "One", SCENE_BREAK_BODY)])
     r = client.post(

@@ -20,6 +20,7 @@ from yomiflow.bible.io import load_bible
 from yomiflow.bible.match import TermMatcher
 from yomiflow.bible.model import GROUP, Bible, Edge, edge_key
 from yomiflow.segment.structure import SPEECH_QUOTES
+from yomiflow.source_lang import JA_RUN, JA_SCRIPT, strip_ruby
 from yomiflow.store import repo
 from yomiflow.translate.parse import check_line, parse_notes, translator_note_of
 from yomiflow.translate.prompt import TRANSLATOR_NOTE_MAX_WORDS
@@ -281,6 +282,29 @@ _VI_LETTER = re.compile("[ảạăằắẳẵặầấẩẫậẻẽẹềế�
 _LATIN_WORD = re.compile(r"[A-Za-z][A-Za-z'-]*")
 _HONORIFIC = re.compile(r"-(?:san|chan|kun|sama|senpai|sensei|dono|nee|nii|tan)$", re.IGNORECASE)
 
+# Japanese sources (ADR-0018). Lengths compare characters (Japanese has no words): Vietnamese
+# runs ~3.2 characters per kana/kanji, so these bounds sit as far around it as the English ones
+# sit around ~1.0. A line half or more in kana/kanji was not translated.
+JA_LENGTH_MIN, JA_LENGTH_MAX = 1.3, 7.5
+JA_LENGTH_MIN_CHARS = 15
+JA_ECHO_SHARE = 0.5
+# The model's furigana notation (``｜gốc《cách đọc》``) or JP brackets copied into the line.
+_RUBY_MARK = re.compile(r"[｜《》「」『』]")
+
+
+def japanese_leftovers(vi: str) -> list[str]:
+    """Runs of kana/kanji (and furigana or Japanese bracket marks) left in a translation. Names
+    do not count: a Vietnamese line writes them in Latin letters (phrases kept on purpose are
+    removed first)."""
+    runs = list(dict.fromkeys(JA_RUN.findall(vi)))
+    marks = list(dict.fromkeys(_RUBY_MARK.findall(vi)))
+    return runs + (["".join(marks)] if marks else [])
+
+
+def is_japanese_echo(vi: str) -> bool:
+    letters = sum(1 for c in vi if c.isalpha())
+    return letters > 0 and len(JA_SCRIPT.findall(vi)) / letters >= JA_ECHO_SHARE
+
 
 @dataclass(frozen=True, slots=True)
 class Issue:
@@ -387,11 +411,13 @@ def _check_segment(
     chapter_ordinal: dict[int, int],
     allowed_words: set[str],
     glossary: ActiveGlossary | None = None,
+    lang: str = "en",
 ) -> list[Issue]:
     sid = seg.id
     if tr is None:
+        source = "tiếng Nhật" if lang == "ja" else "tiếng Anh"
         return [
-            Issue(sid, "error", "untranslated", "Chưa có bản dịch (sẽ giữ tiếng Anh khi xuất).")
+            Issue(sid, "error", "untranslated", f"Chưa có bản dịch (sẽ giữ {source} khi xuất).")
         ]
     issues: list[Issue] = []
     problem = check_line(seg.source_text, tr.text)
@@ -437,20 +463,25 @@ def _check_segment(
     en = seg.plain_text
     kept = keep_phrases(bible)
     vi_rest, en_rest = (without_kept(vi, kept), without_kept(en, kept)) if kept else (vi, en)
-    left = english_leftovers(vi_rest, allowed_words)
-    if is_echo(en_rest, vi_rest, allowed_words):
-        # Replaces the "english" warning: the whole line is untranslated, not a few words.
-        issues.append(
-            Issue(sid, "error", "echo", "AI chưa dịch thật: bản dịch gần như là bản gốc.")
-        )
-    elif len(left) >= 2:
-        issues.append(Issue(sid, "warning", "english", f"Còn sót tiếng Anh: {', '.join(left[:5])}"))
-    if len(en) >= 40 and vi:
-        ratio = len(vi) / len(en)
-        if not LENGTH_MIN <= ratio <= LENGTH_MAX:
+    if lang == "ja":
+        issues += _japanese_left(sid, vi, vi_rest, en)
+    else:
+        left = english_leftovers(vi_rest, allowed_words)
+        if is_echo(en_rest, vi_rest, allowed_words):
+            # Replaces the "english" warning: the whole line is untranslated, not a few words.
             issues.append(
-                Issue(sid, "warning", "length", f"Tỷ lệ độ dài VI/EN = {ratio:.2f} bất thường")
+                Issue(sid, "error", "echo", "AI chưa dịch thật: bản dịch gần như là bản gốc.")
             )
+        elif len(left) >= 2:
+            issues.append(
+                Issue(sid, "warning", "english", f"Còn sót tiếng Anh: {', '.join(left[:5])}")
+            )
+        if len(en) >= 40 and vi:
+            ratio = len(vi) / len(en)
+            if not LENGTH_MIN <= ratio <= LENGTH_MAX:
+                issues.append(
+                    Issue(sid, "warning", "length", f"Tỷ lệ độ dài VI/EN = {ratio:.2f} bất thường")
+                )
     if m := _REPEAT.search(vi):
         issues.append(Issue(sid, "warning", "repeat", f"Lặp chữ: “{m.group(0)[:40]}”"))
     if en.count("“") == en.count("”") and vi.count("“") != vi.count("”"):
@@ -512,6 +543,31 @@ def _check_segment(
         if target.lower() not in vi_low:
             issues.append(
                 Issue(sid, "warning", "glossary", f"Thiếu thuật ngữ đã chốt: {source} → {target}")
+            )
+    return issues
+
+
+def _japanese_left(sid: int, vi: str, vi_rest: str, ja: str) -> list[Issue]:
+    """The Japanese counterparts of the echo, "english" and length checks (ADR-0018)."""
+    issues: list[Issue] = []
+    left = japanese_leftovers(vi_rest)
+    ja = strip_ruby(ja)  # furigana is shown to the model, not translated twice
+    if is_japanese_echo(vi_rest):
+        issues.append(
+            Issue(sid, "error", "echo", "AI chưa dịch thật: bản dịch gần như là bản gốc.")
+        )
+    elif left:
+        issues.append(Issue(sid, "warning", "japanese", f"Còn sót chữ Nhật: {', '.join(left[:5])}"))
+    if len(ja) >= JA_LENGTH_MIN_CHARS and vi:
+        ratio = len(vi) / len(ja)
+        if not JA_LENGTH_MIN <= ratio <= JA_LENGTH_MAX:
+            issues.append(
+                Issue(
+                    sid,
+                    "warning",
+                    "length",
+                    f"Tỷ lệ độ dài VI/JA = {ratio:.2f} ký tự bất thường",
+                )
             )
     return issues
 
@@ -597,7 +653,17 @@ def without_kept(text: str, phrases: list[str]) -> str:
 # is worse than the draft it replaces (in one blind review a chapter fell to 4.5/10 when the
 # refine model rewrote "tôi" as "tớ").
 REGRESSION_CODES = frozenset(
-    {"placeholder", "quotes", "utterances", "pronoun", "english", "echo", "repeat", "glossary"}
+    {
+        "placeholder",
+        "quotes",
+        "utterances",
+        "pronoun",
+        "english",
+        "japanese",
+        "echo",
+        "repeat",
+        "glossary",
+    }
 )
 _ITEMWISE_REGRESSION_CODES = ("pronoun", "glossary")
 # Style checks a reader may switch off per series (repo.set_qa_rule). The rest guard the book
@@ -607,6 +673,7 @@ _ITEMWISE_REGRESSION_CODES = ("pronoun", "glossary")
 SWITCHABLE_CODES = frozenset(
     {
         "english",
+        "japanese",
         "pronoun",
         "pronoun_flip",
         "quotes",
@@ -633,13 +700,15 @@ def regressions(
     volume_ordinal: int,
     chapter_ordinal: dict[int, int],
     allowed: set[str],
+    *,
+    lang: str = "en",
 ) -> list[str]:
     """QA messages the candidate has beyond the draft's, for the codes in REGRESSION_CODES."""
 
     def counts(tr: repo.TranslationRow) -> dict[str, list[str]]:
         out: dict[str, list[str]] = {}
         for i in _check_segment(
-            seg, tr, utterances, bible, volume_ordinal, chapter_ordinal, allowed
+            seg, tr, utterances, bible, volume_ordinal, chapter_ordinal, allowed, lang=lang
         ):
             if i.code in REGRESSION_CODES:
                 out.setdefault(i.code, []).append(i.message)
@@ -980,6 +1049,7 @@ def run_qa(
             chapters,
             allowed,
             glossary,
+            volume.source_lang,
         )
     issues += unresolved_issues(conn, volume_id, translations)
     if bible.translator_notes:

@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Added
+- Translate from the Japanese original (ADR-0018): a volume's source language (English or Japanese) is read from
+  the book at import, or set with `--source-lang` (import, run, reimport, inspect) or in the app's import sheet,
+  and shown on the volume page. Japanese books are split on 「」『』 and 。！？, show furigana to the model without
+  leaking it into the export, get Japanese-aware read-ahead (pronoun and honorific hints such as 俺, 僕, -senpai),
+  prompts (Hepburn names, honorifics kept as -san/-senpai), QA (Japanese left in a line) and length checks, and
+  export as horizontal left-to-right Vietnamese. English books are unchanged.
 - Learn from an existing translation (ADR-0017): add a Vietnamese EPUB/TXT of a volume from your own disk; YomiFlow
   pairs its paragraphs with the English and, as a paid step you confirm, proposes character names, terms and forms
   of address with quotes as evidence (never over your own choices; the notebook then needs approving again). Up to

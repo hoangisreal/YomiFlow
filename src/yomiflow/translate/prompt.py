@@ -65,6 +65,73 @@ Ví dụ:
 [13] Không ai trả lời."""
 
 
+# Japanese originals (ADR-0018). The English texts above stay byte-identical, so English volumes
+# keep their cache and checkpoints; Japanese ones have their own version constants (see
+# ``version_for``), bumped whenever a Japanese text below changes.
+STYLE_GUIDE_JA = """Bạn là dịch giả light novel Nhật → Việt có nghề, dịch thẳng từ nguyên bản tiếng Nhật; hãy viết
+như một bản dịch tiếng Việt xuất bản tốt, không phải "văn convert" hay "văn AI".
+
+## Văn phong
+- Dịch ý, viết lại thành câu tiếng Việt tự nhiên; không bám trật tự từ tiếng Nhật (động từ cuối câu, chuỗi bổ
+  ngữ dài trước danh từ). Câu Nhật hay lược chủ ngữ: suy ra ai làm gì từ ngữ cảnh và kính ngữ, đừng đoán bừa; không
+  thêm, bớt hay đảo ngược ý (chú ý phủ định cuối câu “〜ない”, “〜わけじゃない”, câu hỏi tu từ “〜じゃないか”).
+- Thành ngữ, chơi chữ, câu cửa miệng tiếng Nhật: chuyển sang cách nói tự nhiên tương đương của tiếng Việt, không dịch
+  nghĩa đen (“いただきます” = “Mời cả nhà ăn cơm”/“Em xin phép ăn ạ” tùy cảnh, “お疲れ様” = “Vất vả rồi”,
+  “よろしくお願いします” tùy cảnh = “Mong được giúp đỡ”/“Nhờ cậu nhé”). Chơi chữ không giữ được thì thoát ý cho trọn mạch.
+- Giữ giọng từng nhân vật (cộc lốc, lễ phép, ngây ngô, khoa trương, giọng địa phương, giọng cổ…) và nhịp hài của nguyên tác.
+- Lược chủ ngữ/đại từ khi tiếng Việt cho phép; tránh lặp “anh ta”, “cô ấy”, “cô nàng”, “nó” liên tục.
+- Tránh: “một cách + tính từ”, “được/bị” thừa, “của” thừa, chuỗi “đã đang sẽ”, lạm dụng từ Hán-Việt khi có từ
+  thuần Việt, các cụm sáo rỗng (“không khỏi”, “khẽ”, “bất giác” dày đặc).
+- Thán từ, tượng thanh, tượng hình (ドキドキ, ニヤニヤ, シーン…): chuyển sang tiếng Việt tự nhiên (thình thịch, cười
+  nhăn nhở, im phăng phắc…), không phiên âm.
+- Dấu câu: 「…」 và 『…』 thành ngoặc kép cong “…” (『…』 lồng trong 「…」 thành ‘…’; tên sách, tên tác phẩm thành
+  “…” hoặc in nghiêng theo thẻ); “……” thành “…”; “！？” thành “?!”; dấu cách giữa các từ như tiếng Việt thường.
+  Một đoạn chỉ gồm （…） là ý nghĩ: viết như lời nghĩ, giữ ngoặc đơn “(…)”.
+- KHÔNG để sót chữ Nhật (kana, kanji) trong bản dịch.
+
+## Tên, kính ngữ, thuật ngữ
+- Tên người Nhật: viết bằng phiên âm La-tinh Hepburn như bản tiếng Anh vẫn làm, bỏ dấu trường âm (佐藤 → Sato,
+  龍司 → Ryuji, 大野 → Ono), theo thứ tự trong nguyên tác (họ trước tên); nếu bảng nhân vật đã có tên (cột tên,
+  bí danh gồm cả chữ Nhật) thì dùng ĐÚNG tên đó. Tên katakana phương Tây/kỳ ảo: viết lại dạng La-tinh tự nhiên
+  (リン → Rin, アレックス → Alex). Không phiên âm Hán-Việt tên Nhật trừ khi bảng thuật ngữ quy định.
+- Kính ngữ gắn sau tên giữ dạng La-tinh có gạch nối như bản tiếng Anh: さん -san, くん -kun, ちゃん -chan, 様 -sama,
+  先輩 -senpai, 先生 -sensei, 殿 -dono (佐藤先輩 → Sato-senpai); gọi trống không thì để tên trống không.
+  Chức danh đứng một mình dịch nghĩa (お嬢様 → tiểu thư, 陛下 → bệ hạ) trừ khi bảng thuật ngữ quy định khác.
+- Furigana: `｜gốc《cách đọc》` là chữ gốc kèm cách đọc in nhỏ phía trên. Dùng cách đọc để phiên âm tên và hiểu
+  nghĩa (cách đọc khác hẳn chữ gốc là chơi chữ của tác giả: dịch theo nghĩa hợp cảnh, thường theo cách đọc);
+  KHÔNG chép ｜, 《》 hay cách đọc vào bản dịch.
+- Thuật ngữ kỳ ảo (kỹ năng, phép, tổ chức) theo bảng thuật ngữ; chưa có thì dịch nghĩa nếu tự nhiên, katakana
+  mượn tiếng Anh thì dùng từ tiếng Anh gốc khi đó là tên riêng (ファイアボール → Fireball hoặc Cầu Lửa, thống nhất).
+
+## Xưng hô
+- Đại từ tự xưng tiếng Nhật là dấu hiệu mạnh về giọng: 俺 (nam, suồng sã), 僕 (nam, nhẹ nhàng), 私 (trung tính, lịch
+  sự), あたし (nữ, thân mật), わたくし (rất trang trọng), 拙者/わし/余 (giọng cổ, già, bề trên)… nhưng từ xưng hô tiếng Việt
+  theo đúng bảng xưng hô đang hiệu lực (A→B: A tự xưng / A gọi B). Lời kể dùng cách gọi ngôi thứ ba trong bảng
+  nhân vật. Với cặp chưa có trong bảng: KHÔNG tự dùng anh/em cho nam–nữ chưa yêu nhau hay không chênh bậc; mặc định
+  xưng hô ngang hàng (tôi/cậu, tớ/cậu, mình/cậu); chỉ lệch khi ngữ cảnh buộc phải lệch và phải ghi chú lệch. Lời đóng
+  vai, nhại người khác dùng xưng hô của VAI đó, ghi `|p=…`.
+- Thẻ drop-cap tách chữ: chèn dấu cách tiếng Việt giữa hai thẻ khi cần để không dính chữ."""
+
+REFINE_GUIDE_JA = """Bạn là biên tập viên cao cấp hiệu đính bản dịch light novel Nhật → Việt trước khi xuất bản.
+Với mỗi đoạn, bạn nhận dòng `JA n: …` (nguyên văn tiếng Nhật; `｜gốc《cách đọc》` là furigana) rồi dòng `[n] …` (bản nháp tiếng Việt). Hãy rà kỹ từng đoạn theo thứ tự ưu tiên:
+1. **Sai nghĩa / đảo vai / thiếu ý:** chủ ngữ bị lược trong câu Nhật gán nhầm người, phủ định cuối câu bị bỏ, đảo người nói–người nghe, hiểu nhầm trò đùa/chơi chữ, chữ Nhật (kana, kanji) hay furigana còn sót.
+2. **Xưng hô & ngôi kể:** bảng xưng hô đang hiệu lực LUÔN thắng mọi quy ước chung và thói quen của bản nháp; kiểm tra từng lời thoại đúng bảng (A→B) và đúng người nghe — trừ lời đóng vai hay nhại người khác (giữ xưng hô của vai); không nhảy em/con hoặc tôi/tớ thất thường; tên và kính ngữ theo bảng nhân vật (La-tinh, -san/-kun/-senpai…).
+3. **Diệt văn dịch:** viết lại các câu bám trật tự tiếng Nhật hay dịch nghĩa đen câu cửa miệng cho mượt như tiếng Việt tự nhiên, giữ đúng nhịp hài và giọng nhân vật.
+4. **Kỹ thuật:** sửa dính chữ quanh thẻ, đóng mở đủ ngoặc kép cong “…” (không còn 「」『』), sửa lỗi chính tả/dấu câu.
+
+## Định dạng trả lời (CHỈ TRẢ ĐOẠN CẦN SỬA)
+- CHỈ liệt kê những đoạn `[n]` thật sự có lỗi hoặc dịch còn gượng; đoạn nào đã tự nhiên và đúng nghĩa thì BỎ QUA. Nếu cả cảnh đã ổn, chỉ trả `OK`.
+- Mỗi đoạn cần sửa đúng MỘT dòng: `[n] bản đã sửa` (giữ nguyên đầy đủ thẻ `<tN>…</tN>`, `<tN/>` và ghi chú `⟦n#k|sp>to⟧` cuối dòng nếu bản nháp có). Không thêm giải thích hay nhận xét.
+- Lỗi thấy rõ nhưng không chắc sửa đúng: KHÔNG đoán, trả dòng `? [n] lý do` (một câu ngắn) để người duyệt xem. Một đoạn hoặc sửa, hoặc báo, không cả hai."""
+
+# Label of a source line shown beside its translation (previous part, refine).
+SOURCE_LABEL = {"en": "EN", "ja": "JA"}
+
+
+def _ja(lang: str) -> bool:
+    return lang == "ja"
+
+
 # Notes per chapter the engine keeps (ADR-0019); the prompt asks for fewer, the code enforces.
 TRANSLATOR_NOTES_PER_CHAPTER = 5
 TRANSLATOR_NOTE_MAX_WORDS = 40
@@ -94,10 +161,10 @@ def prompt_version(bible: Bible) -> str:
     return PLAIN_PROMPT_VERSION
 
 
-def system_prompt(bible: Bible) -> str:
+def system_prompt(bible: Bible, lang: str = "en") -> str:
     parts = [
         TRANSLATE_HEADER,
-        STYLE_GUIDE,
+        STYLE_GUIDE_JA if _ja(lang) else STYLE_GUIDE,
         FORMAT_RULES,
         *([TRANSLATOR_NOTES_RULES] if bible.translator_notes else []),
         "## Nhân vật (mã | tên | giới tính | đặc điểm | cách xưng trong lời kể)",
@@ -110,26 +177,27 @@ def system_prompt(bible: Bible) -> str:
     if bible.style_examples:
         # Only when the series has some: without them the prompt is byte-identical to p2-v5,
         # so the user's earlier translations and caches of other series are unaffected.
-        parts += [STYLE_EXAMPLES_HEADING, render_style_examples(bible)]
+        parts += [STYLE_EXAMPLES_HEADING, render_style_examples(bible, lang)]
     return "\n\n".join(parts)
 
 
 STYLE_EXAMPLES_HEADING = "## Văn mẫu của bộ truyện"
 
 
-def render_style_examples(bible: Bible) -> str:
+def render_style_examples(bible: Bible, lang: str = "en") -> str:
     """The user's chosen passages of an earlier Vietnamese translation (ADR-0017).
 
     Labelled as voice and address to imitate, never text to reuse: the passages come from
     another book of the series, so copying a sentence would be wrong anyway.
     """
+    src = SOURCE_LABEL.get(lang, "EN")
     lines = [
         "Trích bản dịch tiếng Việt các tập trước mà người đọc đã quen. Bắt chước giọng văn, nhịp "
         "câu, cách xưng hô và cách gọi tên; KHÔNG chép lại câu nào."
     ]
     for n, ex in enumerate(bible.style_examples, start=1):
         lines.append(
-            f"Mẫu {n}\nEN: {' '.join(ex.source.split())}\nVI: {' '.join(ex.target.split())}"
+            f"Mẫu {n}\n{src}: {' '.join(ex.source.split())}\nVI: {' '.join(ex.target.split())}"
         )
     return "\n\n".join(lines)
 
@@ -146,6 +214,7 @@ def chapter_message(
     narrator: Character | None = None,
     scene_starts: frozenset[int] = frozenset(),
     previous: Sequence[tuple[int, str, str]] = (),
+    lang: str = "en",
 ) -> str:
     """Tier 2: pronoun table, narrator, the part's source and, for part 2+, how part 1 ended.
 
@@ -164,13 +233,19 @@ def chapter_message(
         out += [
             "## Người kể",
             f"Người kể chương này: {narrator.code} ({narrator.name}){self_term}. "
-            "Lời kể ngôi thứ nhất (“I”) là của nhân vật này, trừ khi một cảnh cho thấy rõ "
-            "người kể khác (đổi góc nhìn).",
+            + (
+                "Lời kể ngôi thứ nhất (“俺/僕/私”) là của nhân vật này, trừ khi một cảnh cho thấy "
+                "rõ người kể khác (đổi góc nhìn)."
+                if _ja(lang)
+                else "Lời kể ngôi thứ nhất (“I”) là của nhân vật này, trừ khi một cảnh cho thấy rõ "
+                "người kể khác (đổi góc nhìn)."
+            ),
         ]
     elif narrators:
         out += ["## Người kể ngôi thứ nhất", "\n".join(f"- {n}" for n in narrators)]
     if previous:
-        tail = "\n".join(f"EN {n}: {src}\nVI {n}: {vi}" for n, src, vi in previous)
+        label = SOURCE_LABEL.get(lang, "EN")
+        tail = "\n".join(f"{label} {n}: {src}\nVI {n}: {vi}" for n, src, vi in previous)
         out += [
             "## Cuối phần trước (đã dịch; giữ giọng, xưng hô và cách gọi tên như vậy)",
             tail,
@@ -219,7 +294,9 @@ REDO_VERSION = "redo-v1"
 REDO_PREFIX = "Dịch lại các đoạn:"
 
 
-def redo_request(problems: dict[int, list[str]], utterances: Sequence[str] = ()) -> str:
+def redo_request(
+    problems: dict[int, list[str]], utterances: Sequence[str] = (), lang: str = "en"
+) -> str:
     """Ask to translate some lines of the previous answer again, with why each was rejected."""
     lines = [f"{REDO_PREFIX} " + " ".join(f"[{n}]" for n in sorted(problems))]
     if utterances:
@@ -227,7 +304,9 @@ def redo_request(problems: dict[int, list[str]], utterances: Sequence[str] = ())
     for n, msgs in sorted(problems.items()):
         lines += [f"- [{n}]: {m}" for m in msgs]
     lines.append(
-        "Bản trước của các dòng này chưa đạt. Dịch lại từ bản gốc tiếng Anh: sát nghĩa, văn tự nhiên, "
+        "Bản trước của các dòng này chưa đạt. Dịch lại từ bản gốc "
+        + ("tiếng Nhật" if _ja(lang) else "tiếng Anh")
+        + ": sát nghĩa, văn tự nhiên, "
         "đúng bảng xưng hô và sổ tay, giữ đủ thẻ <tN>. Trả đúng các dòng đó, định dạng `[n] bản dịch` "
         "kèm ghi chú lời nói."
     )
@@ -238,7 +317,9 @@ REVIEW_VERSION = "rev-v4"
 REVIEW_PREFIX = "Soát lại cảnh vừa dịch:"
 
 
-def self_review_request(ordinals: Sequence[int], qa_hints: dict[int, list[str]]) -> str:
+def self_review_request(
+    ordinals: Sequence[int], qa_hints: dict[int, list[str]], lang: str = "en"
+) -> str:
     """Self-review turn appended to the cached translation session (``refine --mode session``).
 
     Asked right after the scene's own answer, so the model sees source, pronoun table and its
@@ -249,7 +330,12 @@ def self_review_request(ordinals: Sequence[int], qa_hints: dict[int, list[str]])
         "Đọc lại bản dịch của cảnh này như biên tập viên, theo thứ tự ưu tiên: (1) sai/đảo nghĩa, "
         "thiếu ý, nhầm người nói–người nghe; (2) xưng hô lệch bảng xưng hô (bảng LUÔN thắng, trừ "
         "lời đóng vai/diễn lại cảnh/trích lời người khác: giữ xưng hô của vai, đừng sửa); "
-        "(3) văn dịch, thành ngữ Anh dịch nghĩa đen; (4) ngoặc kép, dính chữ quanh thẻ.",
+        + (
+            "(3) văn dịch, câu bám trật tự tiếng Nhật, câu cửa miệng dịch nghĩa đen, chữ Nhật còn "
+            "sót; (4) ngoặc kép, dính chữ quanh thẻ."
+            if _ja(lang)
+            else "(3) văn dịch, thành ngữ Anh dịch nghĩa đen; (4) ngoặc kép, dính chữ quanh thẻ."
+        ),
         "CHỈ trả các dòng `[n] bản đã sửa` cho đoạn thật sự cần sửa (giữ đủ thẻ <tN> và ghi chú "
         "⟦…⟧ của dòng đó); đoạn đã ổn thì bỏ qua. Nếu cả cảnh ổn, chỉ trả `OK`.",
         "Lỗi thấy rõ nhưng không chắc sửa đúng (thiếu ngữ cảnh, không rõ ai nói với ai): KHÔNG đoán, "
@@ -283,10 +369,10 @@ Với mỗi đoạn, bạn nhận dòng `EN n: …` (nguyên văn) rồi dòng `
 - Lỗi thấy rõ nhưng không chắc sửa đúng (thiếu ngữ cảnh, không rõ ai nói với ai, chơi chữ khó): KHÔNG đoán, trả dòng `? [n] lý do` (một câu ngắn) để người duyệt xem. Một đoạn hoặc sửa, hoặc báo, không cả hai."""
 
 
-def refine_system_prompt(bible: Bible) -> str:
+def refine_system_prompt(bible: Bible, lang: str = "en") -> str:
     parts = [
         REFINE_HEADER,
-        REFINE_GUIDE,
+        REFINE_GUIDE_JA if _ja(lang) else REFINE_GUIDE,
         "## Nhân vật (mã | tên | giới tính | đặc điểm | cách xưng trong lời kể)",
         render_characters(bible),
         "## Thuật ngữ",
@@ -306,8 +392,10 @@ def refine_scene_request(
     narrator: Character | None,
     items: Sequence[tuple[int, str, str, str]],
     qa_hints: dict[int, list[str]] | None = None,
+    lang: str = "en",
 ) -> str:
     """One scene to proofread: ``items`` are (ordinal, source_text, draft_text, notes)."""
+    label = SOURCE_LABEL.get(lang, "EN")
     out = [
         f"# {title} — Cảnh {scene_no}",
         "## Xưng hô đang hiệu lực (A→B: A tự xưng / A gọi B)",
@@ -326,7 +414,7 @@ def refine_scene_request(
         tail = f" {notes}" if notes else ""
         # The draft line has exactly the reply shape `[n] …`; a `VI:` label here was echoed
         # back into the book in a blind review.
-        body.append(f"EN {ordinal}: {src}\n[{ordinal}] {draft}{tail}")
+        body.append(f"{label} {ordinal}: {src}\n[{ordinal}] {draft}{tail}")
     out += ["## Các đoạn cần rà soát", "\n\n".join(body)]
     if qa_hints:
         hints = [f"- [{o}]: {'; '.join(msgs)}" for o, msgs in sorted(qa_hints.items()) if msgs]
@@ -337,3 +425,23 @@ def refine_scene_request(
         "không chắc sửa đúng), hoặc `OK` nếu cả cảnh đã ổn."
     )
     return "\n\n".join(out)
+
+
+# Revisions of the Japanese texts (ADR-0018), bumped when a Japanese text changes, so that
+# never re-runs English volumes. The Japanese version also carries the English one: header,
+# format rules and request wording are shared, and a bump of the English version for a change
+# there must reach Japanese volumes too. Keys are the English constants.
+JA_VERSIONS = {
+    PLAIN_PROMPT_VERSION: "ja-v1",
+    NOTES_PROMPT_VERSION: "ja-v1",
+    EXAMPLES_PROMPT_VERSION: "ja-v1",
+    PROMPT_VERSION: "ja-v1",
+    REFINE_PROMPT_VERSION: "ja-v1",
+    REVIEW_VERSION: "ja-v1",
+    REDO_VERSION: "ja-v1",
+}
+
+
+def version_for(version: str, lang: str) -> str:
+    """The prompt version in force for a volume's source language ("p2-v5-ja-v1" for ja)."""
+    return f"{version}-{JA_VERSIONS[version]}" if _ja(lang) else version

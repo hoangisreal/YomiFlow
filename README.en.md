@@ -377,7 +377,7 @@ No. To remove everything, follow "Gỡ cài đặt" (Uninstall) in [`docs/INSTAL
 All contributions are welcome: bug reports, feedback on translation quality (without copyrighted text), fixes and
 docs. Setting up, running the app from source and the checks to run before a PR: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 Developer docs: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/adr/`](docs/adr/README.md) ·
-[`CHANGELOG.md`](CHANGELOG.md) · [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ## Acknowledgements
 

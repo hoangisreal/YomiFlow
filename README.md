@@ -364,7 +364,7 @@ Không. Muốn xóa hẳn, làm theo mục "Gỡ cài đặt" trong [`docs/INSTA
 Mọi đóng góp đều được chào đón: báo lỗi, góp ý chất lượng bản dịch (không kèm văn bản có bản quyền), sửa lỗi, tài
 liệu. Cài môi trường, chạy app từ mã nguồn và các bước kiểm tra trước khi gửi PR: [`CONTRIBUTING.md`](CONTRIBUTING.md).
 Tài liệu cho người phát triển: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/adr/`](docs/adr/README.md) ·
-[`CHANGELOG.md`](CHANGELOG.md) · [`CODE_SIGNING_POLICY.md`](CODE_SIGNING_POLICY.md).
+[`CHANGELOG.md`](CHANGELOG.md).
 
 ## Lời cảm ơn
 

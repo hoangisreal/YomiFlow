@@ -747,7 +747,7 @@ const vi = {
     intro:
       'Có sẵn bản dịch tiếng Việt của tập này? Thêm tệp EPUB hoặc TXT trên máy bạn: YomiFlow ghép từng đoạn với bản tiếng Anh, rồi có thể học tên nhân vật, thuật ngữ và cách xưng hô, hoặc mượn vài đoạn làm văn mẫu.',
     privacy:
-      'Tệp chỉ nằm trên máy này: YomiFlow không giữ tệp, chỉ lưu bảng ghép đoạn (kèm các đoạn tiếng Việt) trong thư mục dữ liệu. Khi bạn bấm học, các trích đoạn được gửi cho nhà cung cấp model đã chọn; văn mẫu bạn chọn cũng được gửi kèm mỗi lần dịch.',
+      'Tệp không bị gửi đi đâu và YomiFlow không giữ lại tệp: chỉ bảng ghép đoạn (gồm các đoạn tiếng Việt đã ghép) được lưu trong thư mục dữ liệu trên máy này. Khi bạn bấm học, các trích đoạn được gửi cho nhà cung cấp AI bạn đã chọn; văn mẫu bạn chọn cũng được gửi kèm mỗi lần dịch.',
     add: 'Chọn tệp bản dịch (EPUB/TXT)…',
     replace: 'Thay tệp khác',
     remove: 'Bỏ bản dịch',
@@ -757,12 +757,12 @@ const vi = {
     learned: 'Đã học từ bản dịch này; học lại chỉ thêm gợi ý mới, không ghi đè lựa chọn của bạn.',
     learn: 'Học tên, thuật ngữ, xưng hô',
     learnHint:
-      'Mục học được vào sổ tay ở trạng thái “AI đề xuất”, kèm câu trích làm bằng chứng; mục bạn đã sửa hay chốt không bị ghi đè.',
+      'Mục học được vào sổ tay ở trạng thái “AI đề xuất”, kèm câu trích làm bằng chứng; mục bạn đã sửa hay chốt không bị ghi đè. Có mục mới thì sổ tay cần duyệt lại trước khi dịch.',
     learnAsk:
-      'Gửi trích đoạn bản dịch cho model để học tên, thuật ngữ và xưng hô? Khoảng {{calls}} lần gọi, {{cost}}.',
+      'Gửi trích đoạn bản dịch cho nhà cung cấp AI để học tên, thuật ngữ và xưng hô? Khoảng {{calls}} lần gọi, {{cost}}, trừ vào tài khoản nhà cung cấp AI của bạn.',
     examples: 'Văn mẫu',
     examplesHint:
-      'Đang dùng {{count}}/{{max}} đoạn. Văn mẫu được gửi kèm lời nhắc dịch để model bắt giọng văn và cách xưng hô.',
+      'Đang dùng {{count}}/{{max}} đoạn. Văn mẫu được lưu trong sổ tay (cả khi xuất sổ tay) và gửi kèm lời nhắc dịch để model bắt giọng văn và cách xưng hô.',
     examplesAuto: 'Tự chọn',
     examplesClear: 'Bỏ văn mẫu',
     examplesSave: 'Lưu {{count}} đoạn đã chọn',
@@ -1768,7 +1768,7 @@ const en: Dict = {
     intro:
       'Already have a Vietnamese translation of this volume? Add the EPUB or TXT from your computer: YomiFlow pairs its paragraphs with the English, then can learn character names, terms and forms of address, or borrow a few passages as style examples.',
     privacy:
-      'The file stays on this computer: YomiFlow does not keep it, only the paragraph pairing (with the Vietnamese paragraphs) in its data folder. When you start learning, excerpts are sent to the model provider you chose; the style examples you pick are also sent with every translation request.',
+      'The file is not sent anywhere and YomiFlow does not keep it: only the paragraph pairing (with the paired Vietnamese paragraphs) is saved in the data folder on this computer. When you start learning, excerpts are sent to the AI provider you chose; the style examples you pick are also sent with every translation request.',
     add: 'Choose a translation file (EPUB/TXT)…',
     replace: 'Use another file',
     remove: 'Remove translation',
@@ -1778,12 +1778,12 @@ const en: Dict = {
     learned: 'Already learned from this translation; learning again only adds new suggestions and never overwrites your choices.',
     learn: 'Learn names, terms, address',
     learnHint:
-      'Learned entries go into the notebook as “AI suggestion”, with quotes as evidence; entries you edited or confirmed are never overwritten.',
+      'Learned entries go into the notebook as “AI suggested”, with quotes as evidence; entries you edited or confirmed are never overwritten. When something new is added, the notebook needs approving again before translating.',
     learnAsk:
-      'Send excerpts of the translation to the model to learn names, terms and forms of address? About {{calls}} calls, {{cost}}.',
+      'Send excerpts of the translation to your AI provider to learn names, terms and forms of address? About {{calls}} calls, {{cost}}, charged to your AI provider account.',
     examples: 'Style examples',
     examplesHint:
-      'Using {{count}}/{{max}} passages. Style examples go with the translation prompt so the model picks up the voice and forms of address.',
+      'Using {{count}}/{{max}} passages. Style examples are saved in the notebook (exports included) and go with the translation prompt so the model picks up the voice and forms of address.',
     examplesAuto: 'Pick for me',
     examplesClear: 'Remove examples',
     examplesSave: 'Save {{count}} selected',

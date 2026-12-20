@@ -418,6 +418,11 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
                 f"{src.name} → {dst_name}: bạn chọn {current.self_term}/{current.other_term}, "
                 f"bản dịch dùng {self_term}/{other_term}"
             )
+        elif current.anchor_key() != edge.anchor_key():
+            # An earlier volume's guess: it still holds up to here, so this volume's words start
+            # a new anchor (as merge_bibles does) instead of rewriting how earlier volumes read.
+            bible.edges.append(edge)
+            report.added += 1
         else:
             current.self_term, current.other_term = self_term, other_term
             current.call_name = call or current.call_name

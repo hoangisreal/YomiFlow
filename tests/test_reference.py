@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -531,3 +532,23 @@ def test_learning_something_new_needs_the_notebook_reviewed_again(
         assert not repo.bible_approved(conn, vid)
         repo.approve_bible(conn, vid)
         assert repo.bible_approved(conn, vid)
+
+
+def test_a_later_volumes_words_start_a_new_anchor_instead_of_rewriting_an_earlier_one() -> None:
+    # Volume 1's guess (unreviewed) holds from the start of the series; a translation of
+    # volume 3 that says otherwise must not rewrite how volumes 1 and 2 read.
+    bible = Bible(
+        series="S",
+        characters=[Character(id="rin", name="Rin"), Character(id="tomo", name="Tomo")],
+        edges=[Edge(src="rin", dst="tomo", self_term="tôi", other_term="cậu", terms_from="llm")],
+    )
+    tally = learn.Tally()
+    tally.spelling.update({"rin": "Rin", "tomo": "Tomo"})
+    tally.address[("rin", "tomo")] = Counter({("anh", "em", ""): 2})
+    report = learn.merge_learned(bible, tally, volume=3)
+    first = bible.effective_edge("rin", "tomo", (1, 1, 1))
+    assert first is not None and (first.self_term, first.other_term) == ("tôi", "cậu")
+    later = bible.effective_edge("rin", "tomo", (3, 1, 1))
+    assert later is not None and (later.self_term, later.other_term) == ("anh", "em")
+    assert later.terms_from == REFERENCE and later.anchor is not None
+    assert report.added == 1 and report.updated == 0

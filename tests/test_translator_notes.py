@@ -138,6 +138,18 @@ def test_parse_keeps_notes_out_of_the_text() -> None:
     assert [n.utterance for n in parse_notes(out[1].notes_text())] == [1]
 
 
+def test_a_note_wrapped_over_lines_never_reaches_the_text() -> None:
+    # The second half of a wrapped note starts with a quote: it would read as a continuation
+    # of line 3 and print in the book.
+    out = parse_output("[3] Ba con mèo. ⟦3#tn|Chơi chữ:\n“Neko” nghĩa là mèo.⟧\n[4] Bốn.")
+    assert out[3].text == "Ba con mèo." and out[4].text == "Bốn."
+    assert out[3].tn is not None and out[3].tn.text == "Chơi chữ: “Neko” nghĩa là mèo."
+    # An unclosed note never joins the numbered lines after it.
+    out = parse_output("[3] Ba. ⟦3#tn|chưa đóng\n[4] Bốn. ⟦4#tn|có⟧")
+    assert out[3].text == "Ba." and out[3].tn is None
+    assert out[4].text == "Bốn." and out[4].tn is not None and out[4].tn.text == "có"
+
+
 def test_stored_notes_helpers_round_trip() -> None:
     stored = with_translator_note("⟦3#1|a>b⟧", 3, "  Một   ghi chú ⟦lạ⟧ ")
     assert stored == "⟦3#1|a>b⟧ ⟦3#tn|Một ghi chú lạ⟧"

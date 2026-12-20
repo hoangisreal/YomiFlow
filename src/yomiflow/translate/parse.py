@@ -47,6 +47,20 @@ _TN = re.compile(r"⟦\s*(\d+)\s*#\s*tn\s*[|:]\s*([^⟧\n]*?)\s*⟧", re.IGNOREC
 _TN_BARE = re.compile(r"⟦\s*tn\s*[|:]\s*([^⟧\n]*?)\s*⟧", re.IGNORECASE)
 # A note the model never closed would otherwise stay in the text and print in the book.
 _TN_UNCLOSED = re.compile(r"\s*⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟧]*$", re.IGNORECASE)
+# A note the model wrapped over several lines: joined back onto its line before the reply is
+# split, or its second half would read as a continuation of the line and print in the book.
+# Never across a numbered line (`[n]`): an unclosed ⟦ must not swallow the lines after it.
+_TN_WRAPPED = re.compile(r"⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟦⟧]*⟧", re.IGNORECASE)
+_NUMBERED_LINE = re.compile(r"\n[\s`]*\[\d+\]")
+
+
+def _unwrap_note(m: re.Match[str]) -> str:
+    span = m.group()
+    if "\n" not in span or _NUMBERED_LINE.search(span):
+        return span
+    return " ".join(span.split())
+
+
 # Far past the 40 words asked for: a runaway reply, not a note. Dropped, the line is kept.
 TN_MAX_CHARS = 600
 
@@ -170,6 +184,7 @@ def parse_output(text: str) -> dict[int, ParsedLine]:
     """``[n] text ⟦notes⟧`` lines → {n: ParsedLine}; commentary never reaches the book."""
     out: dict[int, ParsedLine] = {}
     current: int | None = None
+    text = _TN_WRAPPED.sub(_unwrap_note, text)
     lines = [raw.strip().strip("`") for raw in text.splitlines()]
     lines = [ln for ln in lines if ln]
     ids = [int(m.group(1)) if (m := _LINE.match(ln)) else None for ln in lines]

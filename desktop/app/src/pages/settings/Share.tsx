@@ -58,11 +58,11 @@ export function Share() {
             )}
             <div>
               <dt className="text-ink-muted">{t('share.user')}</dt>
-              <Copyable value={state.user} />
+              <Copyable key={state.user} value={state.user} />
             </div>
             <div>
               <dt className="text-ink-muted">{t('share.pin')}</dt>
-              <Copyable value={state.pin} />
+              <Copyable key={state.pin} value={state.pin} />
               <p className="text-ink-muted">{t('share.pinNote')}</p>
             </div>
           </dl>

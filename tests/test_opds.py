@@ -19,7 +19,8 @@ from starlette.testclient import TestClient as StarletteClient
 
 from yomiflow import cli
 from yomiflow.config import ConfigError, Settings
-from yomiflow.errors import code_of
+from yomiflow.epub import cover as epub_cover
+from yomiflow.errors import code_of, coded
 from yomiflow.web import opds
 from yomiflow.web.app import create_app
 
@@ -174,31 +175,41 @@ def test_a_large_library_reads_each_zip_once(
     every zip on every request (or an LRU smaller than the library) made a page of covers take
     seconds. Each file is read once until it changes; a changed or removed file is noticed."""
     metas: list[str] = []
+    covers_found: list[str] = []
     real_meta = opds._epub_meta
+    real_cover = epub_cover.find_cover
 
     def counted(path: str) -> tuple[str | None, str | None]:
         metas.append(path)
         return real_meta(path)
 
+    def counted_cover(zf: zipfile.ZipFile) -> str | None:
+        covers_found.append(str(zf.filename))
+        return real_cover(zf)
+
     monkeypatch.setattr(opds, "_epub_meta", counted)
+    monkeypatch.setattr(opds, "find_cover", counted_cover)
     covers = [
         str(link.get("href"))
         for link in _feed(client, "/opds/all").iter(f"{ATOM}link")
         if link.get("rel") == opds.REL_IMAGE
     ]
-    assert len(metas) == 4
+    assert len(metas) == 4 and len(covers_found) == 4
+    # Even if epub.cover's LRU is evicted (as happens past 256 books), covers stay cached.
+    epub_cover._cover_entry.cache_clear()
     for _ in range(3):
         _feed(client, "/opds/all")
         _feed(client, "/opds")
         assert client.get(covers[0], headers=_auth()).status_code == 200
         for href in _book_links(_feed(client, "/opds/all")):
             assert client.get(href, headers=_auth()).status_code == 200
-    assert len(metas) == 4
+    assert len(metas) == 4 and len(covers_found) == 4
     changed = out / "Trăng Lạnh - T01 (vi).epub"
+    old_mtime = changed.stat().st_mtime_ns
     build_epub(changed, CHAPTERS, title="Trăng lạnh, bản sửa")
-    os.utime(changed, ns=(1, 1))  # a different stamp even on a coarse clock
+    os.utime(changed, ns=(old_mtime + 2_000_000_000, old_mtime + 2_000_000_000))
     titles = [e.findtext(f"{ATOM}title") for e in _entries(_feed(client, "/opds/all"))]
-    assert "Trăng lạnh, bản sửa" in titles and len(metas) == 5
+    assert "Trăng lạnh, bản sửa" in titles and len(metas) == 5 and len(covers_found) == 5
     (out / "ghi chú.epub").unlink()
     assert len(_entries(_feed(client, "/opds/all"))) == 3
 
@@ -528,6 +539,20 @@ def test_sharing_routes_need_the_api_token(out: Path) -> None:
     client = TestClient(create_app(settings, access_token="t" * 64), base_url="http://localhost")
     assert client.post("/api/v1/sharing/opds").status_code == 401
     assert client.get("/api/v1/sharing/opds").status_code == 401
+    assert client.delete("/api/v1/sharing/opds").status_code == 401
+
+
+def test_non_busy_sharing_error_returns_503(out: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    settings = Settings(data_dir=out.parent).model_copy(update={"opds_port": 0})
+    app = create_app(settings)
+
+    def boom() -> opds.SharingView:
+        raise coded(opds.SharingError("fail"), "opds_start_failed", port=0, reason="stopped")
+
+    monkeypatch.setattr(app.state.opds_share, "start", boom)
+    client = TestClient(app, base_url="http://localhost")
+    reply = client.post("/api/v1/sharing/opds")
+    assert reply.status_code == 503 and reply.json()["code"] == "opds_start_failed"
 
 
 def test_busy_port_error_from_the_share_object(out: Path) -> None:

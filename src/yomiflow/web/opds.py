@@ -31,7 +31,6 @@ import sys
 import threading
 import time
 import zipfile
-import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -50,8 +49,8 @@ from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
-from yomiflow.epub.book import NS, EpubError, parse_xml
-from yomiflow.epub.cover import _read, has_cover, read_cover
+from yomiflow.epub.book import NS, ZIP_ERRORS, EpubError, parse_xml
+from yomiflow.epub.cover import MAX_COVER, _read, cover_type, find_cover
 from yomiflow.errors import coded
 
 logger = logging.getLogger(__name__)
@@ -102,18 +101,9 @@ _MAX_OPF = 2 << 20
 # A title or author longer than this is cut: a crafted OPF could otherwise put megabytes into
 # every feed (and into the metadata cache) per book.
 MAX_TEXT = 500
-# What reading someone else's zip can raise besides OSError: an encrypted entry (RuntimeError),
-# a corrupt deflate stream (zlib.error), a truncated one (EOFError). Any file dropped into out/
-# must cost only its own entry, never the whole catalog.
-_BROKEN_ZIP = (
-    OSError,
-    zipfile.BadZipFile,
-    EpubError,
-    RuntimeError,
-    ValueError,
-    EOFError,
-    zlib.error,
-)
+# What reading someone else's zip can raise besides OSError and epub.book.ZIP_ERRORS. Any file
+# dropped into out/ must cost only its own entry, never the whole catalog.
+_BROKEN_ZIP = (OSError, EpubError, *ZIP_ERRORS)
 
 
 class SharingError(OSError):
@@ -150,6 +140,7 @@ class Book:
     size: int
     stamp: str  # changes whenever the file does: keys the metadata and cover caches
     cover: bool = False
+    cover_entry: str | None = None
 
     @property
     def series_id(self) -> str:
@@ -165,10 +156,10 @@ def _clean(text: str) -> str:
     return _NOT_XML.sub("", text).strip()[:MAX_TEXT]
 
 
-# What one EPUB said, by real path: (stamp, title, author, has a cover). Kept per listener and
-# pruned to the files of the last scan, so it never outgrows the library: an LRU smaller than the
-# library missed on every entry of every feed (a page of covers took seconds at 1,000 books).
-Memo = dict[str, tuple[str, str | None, str | None, bool]]
+# What one EPUB said, by real path: (stamp, title, author, cover entry name). Kept per listener
+# and pruned to the files of the last scan, so it never outgrows the library: an LRU smaller than
+# the library missed on every entry of every feed (a page of covers took seconds at 1,000 books).
+Memo = dict[str, tuple[str, str | None, str | None, str | None]]
 
 
 def _epub_meta(path: str) -> tuple[str | None, str | None]:
@@ -191,6 +182,15 @@ def _epub_meta(path: str) -> tuple[str | None, str | None]:
     title = opf.findtext(".//opf:metadata/dc:title", None, NS)
     author = opf.findtext(".//opf:metadata/dc:creator", None, NS)
     return (_clean(title) or None) if title else None, (_clean(author) or None) if author else None
+
+
+def _cover_entry(path: Path) -> str | None:
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return find_cover(zf)
+    except _BROKEN_ZIP as exc:
+        logger.info("OPDS: no cover for %s: %s", path, exc)
+        return None
 
 
 def scan_books(out_dir: Path, memo: Memo | None = None) -> list[Book]:
@@ -220,26 +220,30 @@ def scan_books(out_dir: Path, memo: Memo | None = None) -> list[Book]:
             continue
         if not real.is_relative_to(root) or not real.is_file():
             continue
+        if any(part.startswith(".") for part in real.relative_to(root).parts):
+            continue
         stamp = f"{st.st_mtime_ns}-{st.st_size}"
         key = str(real)
         seen.add(key)
         known = memo.get(key)
         if known is None or known[0] != stamp:
-            known = memo[key] = (stamp, *_epub_meta(key), _has_cover(real, stamp))
-        _, title, author, cover = known
+            known = memo[key] = (stamp, *_epub_meta(key), _cover_entry(real))
+        _, title, author, cover_entry = known
         named = _EXPORT_NAME.match(path.stem)
+        series = (_clean(named["series"]) or OTHER_SERIES) if named else OTHER_SERIES
         books.append(
             Book(
                 id=_digest(rel.as_posix())[:16],
                 path=real,
                 title=title or path.stem,
                 author=author,
-                series=_clean(named["series"]) if named else OTHER_SERIES,
+                series=series,
                 ordinal=int(named["ordinal"]) if named else None,
                 updated=datetime.fromtimestamp(st.st_mtime, UTC),
                 size=st.st_size,
                 stamp=stamp,
-                cover=cover,
+                cover=cover_entry is not None,
+                cover_entry=cover_entry,
             )
         )
     for gone in memo.keys() - seen:
@@ -262,21 +266,20 @@ def content_disposition(filename: str) -> str:
 
 
 def _cover_of(book: Book) -> tuple[bytes, str] | None:
-    """The cover, or None also when the zip is broken (``epub.cover`` only expects the
-    validated books of books/, not whatever sits in out/)."""
+    """The cover read from the entry cached in ``book``, without touching ``epub.cover``'s LRU
+    (a library larger than 256 books would miss on every cover request)."""
+    if book.cover_entry is None:
+        return None
     try:
-        return read_cover(book.path, book.stamp)
+        with zipfile.ZipFile(book.path) as zf:
+            data = _read(zf, book.cover_entry, MAX_COVER)
     except _BROKEN_ZIP as exc:
         logger.info("OPDS: no cover for %s: %s", book.path, exc)
         return None
-
-
-def _has_cover(path: Path, stamp: str) -> bool:
-    try:
-        return has_cover(path, stamp)
-    except _BROKEN_ZIP as exc:
-        logger.info("OPDS: no cover for %s: %s", path, exc)
-        return False
+    kind = cover_type(book.cover_entry)
+    if data is None or kind is None:
+        return None
+    return data, kind
 
 
 def _unchanged(book: Book) -> bool:
@@ -700,12 +703,13 @@ class OpdsShare:
                 time.sleep(0.02)
             self._server, self._thread, self._sock, self._pin = server, thread, sock, pin
             if not server.started:
+                reason = "stopped" if not thread.is_alive() else "timeout"
                 self._shutdown()
                 raise coded(
                     SharingError("máy chủ OPDS không khởi động được"),
                     "opds_start_failed",
                     port=self._port,
-                    reason="timeout",
+                    reason=reason,
                 )
             self._bound = sock.getsockname()[1]
             self._urls = [f"http://{ip}:{self._bound}/opds" for ip in lan_addresses()]

@@ -39,7 +39,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from yomiflow import __version__, opener, pipeline, services
-from yomiflow.bible.model import Bible
+from yomiflow.bible.model import Bible, GlossaryEntry
 from yomiflow.bible.xungho import AddressStyle, Relation
 from yomiflow.config import Settings
 from yomiflow.epub.book import EpubError
@@ -61,6 +61,7 @@ from yomiflow.web.jobs import (
     LineSelection,
     UnknownJobError,
     start_checked,
+    start_series_queue,
 )
 from yomiflow.web.opds import OpdsShare, SharingError, SharingView
 
@@ -175,6 +176,12 @@ class ReplaceBody(BaseModel):
     query: services.ReplaceQuery
     segment_ids: list[int]  # lines picked from the preview
     lock: bool = False  # write them as locked hand edits (default: they stay as they were)
+
+
+class QueueBody(BaseModel):
+    # What the whole series may have cost, every run included (None: only the volume cap).
+    # There is no auto-approve here: the stop for notebook review is the point (ADR-0021).
+    budget_usd: Annotated[float | None, Field(gt=0, le=100_000)] = None
 
 
 class JobStarted(BaseModel):
@@ -409,6 +416,21 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
                 lines=LineSelection(tuple(body.segment_ids), body.issue, body.note),
                 review_characters=body.review_characters,
             )
+        )
+        return JobStarted(job_id=job_id, already_running=not created)
+
+    @r.get("/series/{series_id}/queue/plan")
+    def series_queue_plan(series_id: int) -> pipeline.QueuePlan:
+        """What "translate whole series" has left: volumes, cost range, readiness."""
+        return _store_call(lambda: pipeline.queue_plan(settings, series_id))
+
+    @r.post("/series/{series_id}/queue")
+    def series_queue(series_id: int, body: QueueBody) -> JobStarted:
+        """Translate the series volume by volume (job kind ``series-queue``), stopping at the
+        first notebook not yet approved. 409 when a volume of the series runs a job or a model
+        is not connected; while it runs, volume jobs of the series get 409 too."""
+        job_id, created = _store_call(
+            lambda: start_series_queue(manager, settings, series_id, body.budget_usd)
         )
         return JobStarted(job_id=job_id, already_running=not created)
 
@@ -674,6 +696,37 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
             raise _job_running()
         return _store_call(lambda: services.apply_rules(settings, vid, write=write))
 
+    @r.get("/volumes/{vid}/rule-suggestions")
+    def rule_suggestions(
+        vid: int,
+        min_count: Annotated[int, Query(ge=1, le=1000)] = 2,
+        limit: Annotated[int, Query(ge=1, le=200)] = services.SUGGESTION_LIMIT,
+    ) -> services.SuggestionsView:
+        """Changes the reader made by hand in at least ``min_count`` lines of the series, most
+        frequent first: each can become a rule or (with ``source_term``) a notebook entry.
+        Offline and free."""
+        return _store_call(
+            lambda: services.rule_suggestions(settings, vid, min_count=min_count, limit=limit)
+        )
+
+    @r.post("/volumes/{vid}/rule-suggestions/rule", status_code=201)
+    def rule_suggestion_rule(vid: int, body: services.SuggestionKey) -> repo.RuleRow:
+        """Add the suggestion as a series rule (machine text only; preview with ``rules/apply``).
+        422 ``suggestion_gone`` when it is no longer suggested."""
+        return _edit_call(lambda: services.suggestion_to_rule(settings, vid, body))
+
+    @r.post("/volumes/{vid}/rule-suggestions/glossary", status_code=201)
+    def rule_suggestion_glossary(vid: int, body: services.SuggestionKey) -> GlossaryEntry:
+        """Add the suggestion to the series notebook as ``source_term`` → ``new``; 422
+        ``suggestion_no_term`` when no English term clearly maps to it."""
+        return _edit_call(lambda: services.suggestion_to_glossary(settings, vid, body))
+
+    @r.post("/volumes/{vid}/rule-suggestions/dismiss", status_code=204)
+    def rule_suggestion_dismiss(vid: int, body: services.SuggestionKey) -> Response:
+        """Never suggest this change again for the series."""
+        _store_call(lambda: services.dismiss_suggestion(settings, vid, body))
+        return Response(status_code=204)
+
     @r.get("/volumes/{vid}/export")
     def export_last(vid: int) -> services.ExportView:
         return _store_call(lambda: services.last_export(settings, vid)[0])
@@ -821,7 +874,9 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
         try:
             return share.start()
         except SharingError as err:
-            raise _http(409, err) from None
+            found = code_of(err)
+            status = 409 if found and found[0] == "opds_port_busy" else 503
+            raise _http(status, err) from None
 
     @r.delete("/sharing/opds")
     def sharing_stop() -> SharingView:

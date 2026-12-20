@@ -498,6 +498,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/series/{series_id}/queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Series Queue
+         * @description Translate the series volume by volume (job kind ``series-queue``), stopping at the
+         *     first notebook not yet approved. 409 when a volume of the series runs a job or a model
+         *     is not connected; while it runs, volume jobs of the series get 409 too.
+         */
+        post: operations["series_queue_api_v1_series__series_id__queue_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/series/{series_id}/queue/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Series Queue Plan
+         * @description What "translate whole series" has left: volumes, cost range, readiness.
+         */
+        get: operations["series_queue_plan_api_v1_series__series_id__queue_plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings/budget": {
         parameters: {
             query?: never;
@@ -1168,6 +1210,90 @@ export interface paths {
          */
         put: operations["route_put_api_v1_volumes__vid__route_put"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/rule-suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Rule Suggestions
+         * @description Changes the reader made by hand in at least ``min_count`` lines of the series, most
+         *     frequent first: each can become a rule or (with ``source_term``) a notebook entry.
+         *     Offline and free.
+         */
+        get: operations["rule_suggestions_api_v1_volumes__vid__rule_suggestions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/rule-suggestions/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rule Suggestion Dismiss
+         * @description Never suggest this change again for the series.
+         */
+        post: operations["rule_suggestion_dismiss_api_v1_volumes__vid__rule_suggestions_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/rule-suggestions/glossary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rule Suggestion Glossary
+         * @description Add the suggestion to the series notebook as ``source_term`` → ``new``; 422
+         *     ``suggestion_no_term`` when no English term clearly maps to it.
+         */
+        post: operations["rule_suggestion_glossary_api_v1_volumes__vid__rule_suggestions_glossary_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/rule-suggestions/rule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rule Suggestion Rule
+         * @description Add the suggestion as a series rule (machine text only; preview with ``rules/apply``).
+         *     422 ``suggestion_gone`` when it is no longer suggested.
+         */
+        post: operations["rule_suggestion_rule_api_v1_volumes__vid__rule_suggestions_rule_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2113,6 +2239,20 @@ export interface components {
             text: string;
         };
         /**
+         * ProposedRule
+         * @description The replacement rule a suggestion becomes (fields of ``services.RuleInput``).
+         */
+        ProposedRule: {
+            /** Case Sensitive */
+            case_sensitive: boolean;
+            /** Is Regex */
+            is_regex: boolean;
+            /** Pattern */
+            pattern: string;
+            /** Replacement */
+            replacement: string;
+        };
+        /**
          * ProviderBody
          * @description A custom OpenAI-compatible provider as the Settings page sends it; the name is the path.
          */
@@ -2159,6 +2299,45 @@ export interface components {
         QaRuleBody: {
             /** On */
             on: boolean;
+        };
+        /** QueueBody */
+        QueueBody: {
+            /** Budget Usd */
+            budget_usd?: number | null;
+        };
+        /**
+         * QueuePlan
+         * @description What the shelf asks before "Translate whole series" (reading ahead + translating every
+         *     volume not done yet; the queue does no pronoun fix or refine).
+         */
+        QueuePlan: {
+            /** High Minutes */
+            high_minutes: number;
+            /** High Usd */
+            high_usd: number | null;
+            /**
+             * Local
+             * @default false
+             */
+            local: boolean;
+            /** Low Minutes */
+            low_minutes: number;
+            /** Low Usd */
+            low_usd: number | null;
+            /** Not Ready */
+            not_ready: components["schemas"]["StageReadiness"][];
+            /** Ready */
+            ready: boolean;
+            /** Series Id */
+            series_id: number;
+            /** Series Name */
+            series_name: string;
+            /** Spent Usd */
+            spent_usd: number;
+            /** Unpriced */
+            unpriced: string[];
+            /** Volumes */
+            volumes: number[];
         };
         /**
          * Relation
@@ -2571,6 +2750,55 @@ export interface components {
             changed_edges: number;
             /** Revision */
             revision: string;
+        };
+        /** Suggestion */
+        Suggestion: {
+            /** Also Changes */
+            also_changes: number;
+            /** Count */
+            count: number;
+            /** Examples */
+            examples: components["schemas"]["SuggestionExample"][];
+            /** New */
+            new: string;
+            /** Old */
+            old: string;
+            rule: components["schemas"]["ProposedRule"];
+            /** Source Term */
+            source_term?: string | null;
+        };
+        /** SuggestionExample */
+        SuggestionExample: {
+            /** After */
+            after: string;
+            /** Before */
+            before: string;
+            /** Segment Id */
+            segment_id: number;
+            /** Volume Id */
+            volume_id: number;
+        };
+        /**
+         * SuggestionKey
+         * @description One suggestion, named by its change; the server finds it again, never trusting a rule
+         *     or term sent by the page.
+         */
+        SuggestionKey: {
+            /** New */
+            new: string;
+            /** Old */
+            old: string;
+        };
+        /** SuggestionsView */
+        SuggestionsView: {
+            /** Edited Lines */
+            edited_lines: number;
+            /** Min Count */
+            min_count: number;
+            /** Series Id */
+            series_id: number;
+            /** Suggestions */
+            suggestions: components["schemas"]["Suggestion"][];
         };
         /** TermsetImported */
         TermsetImported: {
@@ -3600,6 +3828,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SegmentView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    series_queue_api_v1_series__series_id__queue_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["QueueBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobStarted"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    series_queue_plan_api_v1_series__series_id__queue_plan_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QueuePlan"];
                 };
             };
             /** @description Validation Error */
@@ -4897,6 +5191,143 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RouteView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rule_suggestions_api_v1_volumes__vid__rule_suggestions_get: {
+        parameters: {
+            query?: {
+                min_count?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuggestionsView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rule_suggestion_dismiss_api_v1_volumes__vid__rule_suggestions_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rule_suggestion_glossary_api_v1_volumes__vid__rule_suggestions_glossary_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GlossaryEntry"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    rule_suggestion_rule_api_v1_volumes__vid__rule_suggestions_rule_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionKey"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleRow"];
                 };
             };
             /** @description Validation Error */

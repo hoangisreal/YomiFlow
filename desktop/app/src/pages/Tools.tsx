@@ -1,6 +1,7 @@
 // Batch fixes for one volume: find & replace in the translation (a hand edit, so it locks the
-// lines) and the post-translation replacement rules (applied to machine text on every write).
-// Both preview first; the server recomputes the targets from the query, never trusting the page.
+// lines), suggestions drawn from the reader's repeated hand edits, and the post-translation
+// replacement rules (applied to machine text on every write). All preview first; the server
+// recomputes the targets from the query, never trusting the page.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -12,6 +13,7 @@ import { useVid } from '../lib/volume'
 
 type Query = Schemas['ReplaceQuery']
 type RuleInput = Schemas['RuleInput']
+type Suggestion = Schemas['Suggestion']
 
 const FIELD = BOX
 
@@ -22,14 +24,31 @@ function stripTags(text: string): string {
 export function Tools() {
   const { t } = useTranslation()
   const vid = useVid()
+  // Shared so a rule added from a suggestion opens the rules' own preview right away.
+  const check = useRulesCheck(vid)
   return (
     <Page className="space-y-6">
       <VolumeCrumb vid={vid} title={t('tools.title')} />
       <FindReplace vid={vid} />
-      <Rules vid={vid} />
+      <Suggestions vid={vid} check={check} />
+      <Rules vid={vid} check={check} />
     </Page>
   )
 }
+
+// Rules act on new machine text automatically; this runs them over what is already there.
+function useRulesCheck(vid: number) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (write: boolean) =>
+      unwrap(
+        await (await api()).POST('/api/v1/volumes/{vid}/rules/apply', { params: { path: { vid }, query: { write } } }),
+      ),
+    onSuccess: (r) => r.written && void qc.invalidateQueries({ queryKey: ['volume', vid] }),
+  })
+}
+
+type RulesCheck = ReturnType<typeof useRulesCheck>
 
 function Check({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -151,7 +170,7 @@ function FindReplace({ vid }: { vid: number }) {
 
 const EMPTY_RULE: RuleInput = { pattern: '', replacement: '', is_regex: false, case_sensitive: false, enabled: true, note: '' }
 
-function Rules({ vid }: { vid: number }) {
+function Rules({ vid, check }: { vid: number; check: RulesCheck }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const confirm = useConfirm()
@@ -196,14 +215,6 @@ function Rules({ vid }: { vid: number }) {
       unwrapVoid(await (await api()).DELETE('/api/v1/rules/{rule_id}', { params: { path: { rule_id: id } } }))
     },
     onSuccess: refresh,
-  })
-  // Rules act on new machine text automatically; this runs them over what is already there.
-  const check = useMutation({
-    mutationFn: async (write: boolean) =>
-      unwrap(
-        await (await api()).POST('/api/v1/volumes/{vid}/rules/apply', { params: { path: { vid }, query: { write } } }),
-      ),
-    onSuccess: (r) => r.written && void qc.invalidateQueries({ queryKey: ['volume', vid] }),
   })
   // Ask before mutating, so cancelling keeps the preview on screen.
   const write = async () => {
@@ -279,6 +290,114 @@ function Rules({ vid }: { vid: number }) {
           ))}
         </ul>
       )}
+    </Card>
+  )
+}
+
+// Repeated hand edits of the series (free, offline). The page sends back only which change was
+// picked; the server finds it again and builds the rule or the notebook entry itself.
+function Suggestions({ vid, check }: { vid: number; check: RulesCheck }) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const key = ['volume', vid, 'rule-suggestions']
+  const list = useQuery({
+    queryKey: key,
+    queryFn: async () =>
+      unwrap(await (await api()).GET('/api/v1/volumes/{vid}/rule-suggestions', { params: { path: { vid } } })),
+  })
+  const pick = (s: Suggestion) => ({ old: s.old, new: s.new })
+  const toRule = useMutation({
+    mutationFn: async (s: Suggestion) =>
+      unwrap(await (await api()).POST('/api/v1/volumes/{vid}/rule-suggestions/rule', { params: { path: { vid } }, body: pick(s) })),
+    onMutate: () => {
+      toTerm.reset()
+      dismiss.reset()
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: key })
+      void qc.invalidateQueries({ queryKey: ['volume', vid, 'rules'] })
+      check.mutate(false)
+    },
+  })
+  const toTerm = useMutation({
+    mutationFn: async (s: Suggestion) =>
+      unwrap(
+        await (await api()).POST('/api/v1/volumes/{vid}/rule-suggestions/glossary', { params: { path: { vid } }, body: pick(s) }),
+      ),
+    onMutate: () => {
+      toRule.reset()
+      dismiss.reset()
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: key })
+      void qc.invalidateQueries({ queryKey: ['volume', vid, 'bible'] })
+    },
+  })
+  const dismiss = useMutation({
+    mutationFn: async (s: Suggestion) =>
+      unwrapVoid(
+        await (await api()).POST('/api/v1/volumes/{vid}/rule-suggestions/dismiss', { params: { path: { vid } }, body: pick(s) }),
+      ),
+    onMutate: () => {
+      toRule.reset()
+      toTerm.reset()
+    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: key }),
+  })
+  const busy = toRule.isPending || toTerm.isPending || dismiss.isPending
+  const error = toRule.error ?? toTerm.error ?? dismiss.error
+
+  return (
+    <Card title={t('tools.suggestions')}>
+      <p className="mb-3 text-sm text-ink-muted">{t('tools.suggestionsHint')}</p>
+      {list.isPending && <Loading />}
+      {list.isError && <ErrorBox error={list.error} />}
+      {list.data && list.data.suggestions.length === 0 && (
+        <p className="text-sm text-ink-muted">{t('tools.noSuggestions', { count: list.data.edited_lines })}</p>
+      )}
+      {toRule.data && (
+        <p className="mb-3 text-sm">{t('tools.suggestionRuleAdded', { old: toRule.variables.old, new: toRule.variables.new })}</p>
+      )}
+      {toTerm.data && (
+        <p className="mb-3 text-sm">{t('tools.suggestionTermAdded', { source: toTerm.data.source, target: toTerm.data.target })}</p>
+      )}
+      {error && <ErrorBox error={error} />}
+      <ul className="divide-y divide-line text-sm">
+        {list.data?.suggestions.map((s) => (
+          <li key={`${s.old}→${s.new}`} className="space-y-2 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <del className="text-ink-muted">{s.old}</del>
+              <span className="text-ink-muted">→</span>
+              <span className="font-serif font-medium">{s.new || '∅'}</span>
+              <Badge tone="indigo">{t('tools.suggestionCount', { count: s.count })}</Badge>
+              {s.also_changes > 0 && <Badge tone="amber">{t('tools.suggestionAlso', { count: s.also_changes })}</Badge>}
+              {s.source_term && <Badge>{t('tools.suggestionTerm', { term: s.source_term })}</Badge>}
+            </div>
+            <ul className="space-y-1 text-xs text-ink-muted">
+              {s.examples.map((e) => (
+                <li key={e.segment_id}>
+                  <del>{e.before}</del>
+                  <span className="mx-1">→</span>
+                  <span className="font-serif text-ink">{e.after}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="ghost" onClick={() => toRule.mutate(s)} disabled={busy}>
+                {t('tools.suggestionToRule')}
+              </Button>
+              {s.source_term && (
+                <Button variant="ghost" onClick={() => toTerm.mutate(s)} disabled={busy}>
+                  {t('tools.suggestionToNotebook')}
+                </Button>
+              )}
+              <Button variant="ghost" onClick={() => dismiss.mutate(s)} disabled={busy}>
+                {t('tools.suggestionDismiss')}
+              </Button>
+            </div>
+          </li>
+        ))}
+      </ul>
     </Card>
   )
 }

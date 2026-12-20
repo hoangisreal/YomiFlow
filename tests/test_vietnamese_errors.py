@@ -472,6 +472,9 @@ def test_a_missing_volume_is_said_in_vietnamese(
         (["secrets", "get"], "lựa chọn không hợp lệ: 'get' (chọn một trong:"),
         (["export"], "thiếu tham số bắt buộc:"),
         (["--data-dir"], "tham số --data-dir: cần một giá trị"),
+        # Trial 2026-12-18: argparse's own int check printed "invalid int value".
+        (["notebook", "x"], "tham số volume_id: không phải số nguyên: 'x'"),
+        (["notebook", "1", "lines", "term", "k", "--limit", "z"], "--limit: không phải số nguyên"),
     ],
 )
 def test_argparse_errors_are_vietnamese(
@@ -484,5 +487,5 @@ def test_argparse_errors_are_vietnamese(
     assert stop.value.code == 2  # usage exit code unchanged
     err = capsys.readouterr().err
     assert ": lỗi: " in err and said in err, err
-    for english in ("unrecognized", "required", "invalid choice", "expected one"):
+    for english in ("unrecognized", "required", "invalid", "expected one", "maybe you meant"):
         assert english not in err.split("lỗi:", 1)[1], err

@@ -8,8 +8,15 @@ export interface BudgetAsk {
   usd: number
   save: (usd: number) => Promise<unknown>
 }
+/** An optional cap typed for this question only (nothing is saved): empty = none. */
+export interface CapAsk {
+  label: string
+  hint?: string
+  onValue: (usd: number | null) => void
+}
 export interface AskOptions {
   budget?: BudgetAsk
+  cap?: CapAsk
 }
 export type Ask = (message: string, opts?: AskOptions) => Promise<boolean>
 /** Calls `leave` on every in-app navigation; returns the unsubscribe. */

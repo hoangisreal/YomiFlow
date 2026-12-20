@@ -21,7 +21,8 @@ drifted from `/api/v1` guards and was one more attack surface.
   with volume cost; each (re)connect gets a snapshot (running jobs + latest 20). The client reads it with `fetch` +
   a stream reader because `EventSource` cannot send an `Authorization` header; the token is never in a URL.
 - Only the first `JobManager` holding `<data>/jobs.lock` marks stale `running` jobs as failed, so serve and the
-  sidecar can share a database. One job per volume.
+  sidecar can share a database. One job per volume; a series queue job holds every volume of its series while it
+  runs (ADR-0021, 2026-12-18).
 - A finished job carries a stable `outcome` code plus `outcome_data` numbers (e.g. `pipeline_review`,
   `{"pairs": 2}`; stale rows get `interrupted`). Clients branch and translate on these; `message` stays the
   Vietnamese text for the CLI, for running-job progress and for codes a client does not know yet.

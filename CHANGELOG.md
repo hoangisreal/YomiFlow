@@ -9,6 +9,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `yomiflow share`) shares the exported books read-only as an OPDS catalog that KOReader, Moon+ Reader and
   FBReader can browse, behind a user name and a fresh PIN. Off by default, never on by itself after a restart,
   and separate from the local API, which stays on `127.0.0.1` (ADR-0016). Port: `[run] opds_port` (8789).
+- Suggestions from your own hand edits (Tools page, `yomiflow rules <id> suggest`, `/api/v1/.../rule-suggestions`):
+  a correction you made by hand in several lines of a series (e.g. “tiền bối” → “senpai”) is offered as a
+  whole-word replacement rule, which also says how many unedited lines it would change, or as a notebook entry
+  when one English term clearly matches; dismissed suggestions stay dismissed. Free and offline: no model call.
+- "Translate whole series" on each series shelf: the app reads ahead and translates the volumes in order (like
+  `yomiflow queue`), with a cost estimate and an optional series budget before it starts, and stops at the first
+  volume whose notebook is not approved yet, with a notification and a link to that notebook. While it runs, the
+  series' volumes take no other job (ADR-0021).
 
 ### Fixed
 - Error messages are no longer half English: the CLI says them in Vietnamese (`lỗi:`, `cảnh báo:`, argparse's own

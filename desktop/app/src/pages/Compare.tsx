@@ -171,6 +171,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
       <div className="space-y-4 text-sm">
         <ModelPicker label={t('compare.first')} value={a} conns={list} onChange={setA} />
         <ModelPicker label={t('compare.second')} value={b} conns={list} onChange={setB} />
+        {b.trim() === '' && <p className="text-ink-muted">{t('compare.pickSecond')}</p>}
         <p className="text-ink-muted">{t('compare.shuffled')}</p>
         {a.trim() !== '' && a.trim() === b.trim() && <p className="text-amber">{t('errors.compare_same_model', { model: a })}</p>}
         {plan.isError && ready && <ErrorBox error={plan.error} />}

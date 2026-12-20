@@ -89,6 +89,30 @@ def test_chapters_skip_a_translators_page_and_a_missing_chapter() -> None:
     assert pairs == [(None, 0), (0, 1), (1, 2), (2, None), (3, 3)]
 
 
+def test_japanese_alignment_uses_japanese_length_ratio() -> None:
+    ja = [
+        "これは｜秘密《ひみつ》の物語の始まりだった。" * 2,
+        "「おはよう、トモ先輩。今日はいい天気ですね。」" * 2,
+        "小さな町の朝はいつも静かで、鳥の声だけが響いていた。" * 2,
+    ]
+    # ~4.1 Vietnamese chars per Japanese base char (past the English 3.0 clamp).
+    vi = [
+        "Đây là khởi đầu của một câu chuyện bí mật, dài lắm rồi. " * 2,
+        "“Chào buổi sáng, tiền bối Tomo. Hôm nay trời đẹp và dịu quá.” " * 2,
+        "Buổi sáng ở thị trấn nhỏ thật yên tĩnh, chỉ có tiếng chim hót vang khắp nơi. " * 2,
+    ]
+    en_ch = [("第一章", ja)]
+    vi_ch = [("Chương 1", vi)]
+    assert align_chapters(en_ch, vi_ch, lang="ja") == [
+        type(align_chapters(en_ch, vi_ch, lang="ja")[0])(0, 0)
+    ]
+    beads = align_paragraphs(ja, vi, lang="ja")
+    assert [(b.en, b.vi) for b in beads] == [((0,), (0,)), ((1,), (1,)), ((2,), (2,))]
+    assert all(b.score >= 0.5 for b in beads)
+    # Without lang="ja" the 3.0 English ratio clamp ruins confidence on Japanese text.
+    assert any(b.score < 0.5 for b in align_paragraphs(ja, vi, lang="en"))
+
+
 # ------------------------------------------------------------------ fixtures
 def _settings(tmp_path: Path) -> Settings:
     return Settings(data_dir=tmp_path / "data").all_on("echo")

@@ -66,6 +66,12 @@ def test_thinking_maps_to_thought_level_when_model_has_no_suffix() -> None:
     assert (info["model"], info["thought_level"]) == ("gemini-4-neon", "low")
 
 
+def test_thinking_off_picks_lowest_level_when_agent_has_no_off() -> None:
+    """agy advertises low/medium/high/xhigh and defaults to high when unset."""
+    info = json.loads(_provider("echo").complete(REQ).text)
+    assert (info["model"], info["thought_level"]) == ("gemini-4-neon", "low")
+
+
 def test_answer_is_the_last_message_and_usage_is_recorded() -> None:
     result = _provider("ok").complete(REQ)
     assert result.text == "[1] Xin chào"  # the "let me translate" preamble is dropped

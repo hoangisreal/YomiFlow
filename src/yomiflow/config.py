@@ -296,8 +296,8 @@ def _read_toml(path: Path) -> dict[str, Any]:
 
 APP_SETTINGS_NAME = "app-settings.json"
 APP_SECTIONS = frozenset({"providers", "models", "run"})
-# Run limits the app may set: only the per-volume budget (the rest stays in config.toml).
-APP_RUN_KEYS = frozenset({"budget_usd"})
+# Run settings the app may set (the rest stays in config.toml).
+APP_RUN_KEYS = frozenset({"budget_usd", "thinking"})
 # Transport and pricing only. kind is always "openai"; the key's secret-store entry is derived
 # from the name, so a file edit cannot make us read another variable (``HOME``, a cloud key).
 APP_PROVIDER_FIELDS = frozenset(

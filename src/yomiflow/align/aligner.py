@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from yomiflow.formats.txt import heading_number
+from yomiflow.source_lang import strip_ruby
 
 # Gale & Church's priors for bead types (1-1, 1-0/0-1, 2-1/1-2), as -log probabilities. A
 # translator who merges or splits paragraphs is common in fan translations, dropping one is not.
@@ -61,19 +62,21 @@ class ChapterPair:
     vi: int | None  # index into the Vietnamese chapters
 
 
-def anchors(text: str) -> frozenset[str]:
+def anchors(text: str, *, lang: str = "en") -> frozenset[str]:
     """Capitalised words that do not open a sentence, and numbers: what a translation keeps.
 
     Sentence-initial capitals ("The", "Tôi") would match nothing across the two languages.
+    For Japanese sources only numbers are shared: Latin names in Vietnamese never appear in kana.
     """
-    found: set[str] = set()
+    found: set[str] = set(_NUMBER.findall(text))
+    if lang == "ja":
+        return frozenset(found)
     for m in _NAME.finditer(text):
         before = text[: m.start()].rstrip()
         # Opening a paragraph, a sentence or a quote: an ordinary word, not a name.
         if not before or before[-1] in _OPENERS:
             continue
         found.add(m.group(1))
-    found.update(_NUMBER.findall(text))
     return frozenset(found)
 
 
@@ -94,19 +97,25 @@ def _length_cost(l_en: int, l_vi: int, ratio: float) -> tuple[float, float]:
     return -math.log(max(p, 1e-12)), z
 
 
-def ratio_of(en: Sequence[str], vi: Sequence[str]) -> float:
-    """Vietnamese characters per English character, kept within sane bounds."""
-    return _bounded(sum(len(t) for t in en), sum(len(t) for t in vi))
+def _source_len(text: str, lang: str) -> int:
+    return len(strip_ruby(text)) if lang == "ja" else len(text)
 
 
-def _bounded(total_en: int, total_vi: int) -> float:
+def ratio_of(en: Sequence[str], vi: Sequence[str], *, lang: str = "en") -> float:
+    """Vietnamese characters per source character, kept within sane bounds."""
+    return _bounded(sum(_source_len(t, lang) for t in en), sum(len(t) for t in vi), lang=lang)
+
+
+def _bounded(total_en: int, total_vi: int, *, lang: str = "en") -> float:
     if total_en == 0 or total_vi == 0:
         return 1.0
-    return min(3.0, max(0.5, total_vi / total_en))
+    # Japanese prose runs ~3.2-5.5 Vietnamese chars per base char (ADR-0018).
+    lo, hi = (1.0, 8.0) if lang == "ja" else (0.5, 3.0)
+    return min(hi, max(lo, total_vi / total_en))
 
 
 def align_paragraphs(
-    en: Sequence[str], vi: Sequence[str], ratio: float | None = None
+    en: Sequence[str], vi: Sequence[str], ratio: float | None = None, *, lang: str = "en"
 ) -> list[Bead]:
     """Gale-Church alignment of one chapter's paragraphs (1-1, 1-2, 2-1, 1-0, 0-1).
 
@@ -116,11 +125,11 @@ def align_paragraphs(
     n, m = len(en), len(vi)
     if n == 0 or m == 0:
         return [Bead((i,), (), 0.0) for i in range(n)] + [Bead((), (j,), 0.0) for j in range(m)]
-    c = ratio if ratio is not None else ratio_of(en, vi)
-    len_en = [len(t) for t in en]
+    c = ratio if ratio is not None else ratio_of(en, vi, lang=lang)
+    len_en = [_source_len(t, lang) for t in en]
     len_vi = [len(t) for t in vi]
-    anc_en = [anchors(t) for t in en]
-    anc_vi = [anchors(t) for t in vi]
+    anc_en = [anchors(t, lang=lang) for t in en]
+    anc_vi = [anchors(t, lang=lang) for t in vi]
     band = max(_BAND_MIN, min(abs(n - m) + _BAND_MIN // 2, _BAND_MAX))
     inf = math.inf
     # Only the band is stored (row i covers columns lo[i]..lo[i] + len - 1): memory and time
@@ -235,7 +244,10 @@ def _chapter_cost(
 
 
 def align_chapters(
-    en: Sequence[tuple[str, Sequence[str]]], vi: Sequence[tuple[str, Sequence[str]]]
+    en: Sequence[tuple[str, Sequence[str]]],
+    vi: Sequence[tuple[str, Sequence[str]]],
+    *,
+    lang: str = "en",
 ) -> list[ChapterPair]:
     """Pair chapters in book order, skipping unpaired ones on either side.
 
@@ -243,11 +255,11 @@ def align_chapters(
     both books follow the same spine/TOC order; a chapter is paired only when its length is
     plausible for the other and the shared names agree.
     """
-    en_len = [sum(len(p) for p in paras) for _, paras in en]
+    en_len = [sum(_source_len(p, lang) for p in paras) for _, paras in en]
     vi_len = [sum(len(p) for p in paras) for _, paras in vi]
-    ratio = _bounded(sum(en_len), sum(vi_len))
-    en_anc = [Counter(a for p in paras for a in anchors(p)) for _, paras in en]
-    vi_anc = [Counter(a for p in paras for a in anchors(p)) for _, paras in vi]
+    ratio = _bounded(sum(en_len), sum(vi_len), lang=lang)
+    en_anc = [Counter(a for p in paras for a in anchors(p, lang=lang)) for _, paras in en]
+    vi_anc = [Counter(a for p in paras for a in anchors(p, lang=lang)) for _, paras in vi]
     en_no = [heading_number(title) for title, _ in en]
     vi_no = [heading_number(title) for title, _ in vi]
     n, m = len(en), len(vi)

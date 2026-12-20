@@ -1048,6 +1048,14 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
     def budget_put(body: services.BudgetView) -> services.BudgetView:
         return _call(lambda: services.set_budget(settings, body, guard=manager.budget_write()))
 
+    @r.get("/settings/thinking")
+    def thinking_get() -> services.ThinkingView:
+        return _call(lambda: services.thinking_view(settings))
+
+    @r.put("/settings/thinking")
+    def thinking_put(body: services.ThinkingView) -> services.ThinkingView:
+        return _call(lambda: services.set_thinking(settings, body, guard=manager.settings_write()))
+
     @r.get("/stage-models")
     def stage_models_get() -> services.StageModels:
         return _call(lambda: services.stage_models(settings))

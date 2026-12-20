@@ -580,6 +580,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/settings/thinking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Thinking Get */
+        get: operations["thinking_get_api_v1_settings_thinking_get"];
+        /** Thinking Put */
+        put: operations["thinking_put_api_v1_settings_thinking_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/sharing/opds": {
         parameters: {
             query?: never;
@@ -3262,6 +3280,17 @@ export interface components {
             /** Name */
             name: string;
         };
+        /**
+         * ThinkingView
+         * @description Reasoning effort saved in app-settings.json (overrides config.toml [run] thinking).
+         */
+        ThinkingView: {
+            /**
+             * Thinking
+             * @enum {string}
+             */
+            thinking: "off" | "low" | "high";
+        };
         /** TranslationRow */
         TranslationRow: {
             /** Cache Key */
@@ -4483,6 +4512,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BudgetView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    thinking_get_api_v1_settings_thinking_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThinkingView"];
+                };
+            };
+        };
+    };
+    thinking_put_api_v1_settings_thinking_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ThinkingView"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThinkingView"];
                 };
             };
             /** @description Validation Error */

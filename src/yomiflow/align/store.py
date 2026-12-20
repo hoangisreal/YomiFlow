@@ -82,8 +82,9 @@ def build_alignment(
         by_chapter.setdefault(s.chapter_id, []).append(s)
     en_items = [(ch.title, [s.plain_text for s in by_chapter.get(ch.id, [])]) for ch in en_chapters]
     vi_items = [(c.title, c.paragraphs) for c in chapters]
+    lang = volume.source_lang
     out: list[AlignedChapter] = []
-    for pair in align_chapters(en_items, vi_items):
+    for pair in align_chapters(en_items, vi_items, lang=lang):
         if pair.en is None:
             continue  # front matter or a translator's page: nothing to learn against
         ch = en_chapters[pair.en]
@@ -95,7 +96,9 @@ def build_alignment(
             continue
         vi = chapters[pair.vi]
         en_text = [s.plain_text for s in segs]
-        beads = align_paragraphs(en_text, vi.paragraphs, ratio_of(en_text, vi.paragraphs))
+        beads = align_paragraphs(
+            en_text, vi.paragraphs, ratio_of(en_text, vi.paragraphs, lang=lang), lang=lang
+        )
         pairs = [
             AlignedPair(en=[segs[i].id for i in b.en], vi=list(b.vi), score=b.score)
             for b in beads

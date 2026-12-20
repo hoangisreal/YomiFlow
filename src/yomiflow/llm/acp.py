@@ -554,8 +554,17 @@ class ACPProvider:
                     choices=", ".join(models),
                 )
             wanted["model"] = model
-        if "thought_level" not in wanted and request.thinking != "off":
-            wanted["thought_level"] = request.thinking
+        if "thought_level" not in wanted and "thought_level" in options:
+            if request.thinking != "off":
+                wanted["thought_level"] = request.thinking
+            else:
+                avail = options["thought_level"][1]
+                # Agents like agy default to "high" when unset; pick off/none or the lowest
+                # advertised level so leaving thinking="off" never silently runs at high effort.
+                for choice in ("off", "none", "minimal", "low"):
+                    if choice in avail:
+                        wanted["thought_level"] = choice
+                        break
         for category, value in wanted.items():
             if category not in options:
                 continue

@@ -154,6 +154,21 @@ def test_budget_round_trip(client: TestClient, settings: Settings) -> None:
     assert client.get("/api/v1/settings/budget").json() == {"budget_usd": 0.0}
 
 
+def test_thinking_round_trip(client: TestClient, settings: Settings) -> None:
+    assert client.get("/api/v1/settings/thinking").json() == {"thinking": "off"}
+    reply = client.put("/api/v1/settings/thinking", json={"thinking": "low"})
+    assert reply.status_code == 200, reply.text
+    assert reply.json() == {"thinking": "low"} and settings.thinking == "low"
+    assert Settings.load().thinking == "low"
+    assert client.put("/api/v1/settings/thinking", json={"thinking": "turbo"}).status_code == 422
+    # Budget and thinking share app-settings.json [run] without clobbering each other.
+    assert client.put("/api/v1/settings/budget", json={"budget_usd": 2.5}).status_code == 200
+    assert json.loads(app_settings_path().read_text())["run"] == {
+        "thinking": "low",
+        "budget_usd": 2.5,
+    }
+
+
 ECHO = {"translate": "echo:echo", "prescan_map": "echo:echo", "prescan_reduce": "echo:echo"}
 
 

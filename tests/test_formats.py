@@ -395,7 +395,13 @@ def test_real_calibre_round_trip_imports_the_text(tmp_path: Path, ext: str) -> N
     src = tmp_path / f"book{ext}"
     binary = calibre.find_ebook_convert()
     assert binary is not None
-    subprocess.run([binary, str(fixture), str(src)], check=True, capture_output=True, timeout=300)
+    subprocess.run(
+        [binary, str(fixture), str(src)],
+        check=True,
+        capture_output=True,
+        timeout=300,
+        env=calibre._calibre_env(),
+    )
     data = str(tmp_path / "d")
     assert cli.main(["--data-dir", data, "import", str(src), "--series", "S"]) == 0
     with sqlite3.connect(Settings(data_dir=Path(data)).db_path) as conn:
@@ -433,3 +439,41 @@ def test_calibre_runs_as_a_process_and_reports_drm(
     with pytest.raises(DrmError):
         ensure_epub(locked, tmp_path / "work2")
     assert os.environ["YOMIFLOW_EBOOK_CONVERT"] == str(fake)
+
+
+def test_calibre_strips_virtualenv_from_env(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Running YomiFlow from a venv must not leak its bin/ or PYTHON* into system Calibre."""
+    import subprocess
+
+    fixture = build_epub(tmp_path / "fixture.epub", [Chapter("c1.xhtml", "One", "<p>Hi</p>")])
+    venv_dir = tmp_path / "fake-venv"
+    venv_bin = venv_dir / "bin"
+    venv_bin.mkdir(parents=True)
+    sys_dir = tmp_path / "sys-bin"
+    sys_dir.mkdir(parents=True)
+    seen: dict[str, str] = {}
+
+    def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        env = kwargs.get("env")
+        assert isinstance(env, dict)
+        seen.update(env)
+        Path(argv[2]).write_bytes(fixture.read_bytes())
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(calibre, "find_ebook_convert", lambda: str(sys_dir / "ebook-convert"))
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    monkeypatch.setenv("VIRTUAL_ENV", str(venv_dir))
+    monkeypatch.setenv("PYTHONHOME", str(venv_dir))
+    monkeypatch.setenv("PYTHONPATH", str(venv_dir / "lib"))
+    monkeypatch.setenv(
+        "PATH",
+        os.pathsep.join([str(venv_bin), str(Path(sys.prefix) / "bin"), str(sys_dir)]),
+    )
+    calibre.convert(fixture, tmp_path / "out.epub")
+    parts = seen.get("PATH", "").split(os.pathsep)
+    assert str(venv_bin) not in parts
+    assert str(Path(sys.prefix) / "bin") not in parts
+    assert str(sys_dir) in parts
+    assert "VIRTUAL_ENV" not in seen and "PYTHONHOME" not in seen and "PYTHONPATH" not in seen

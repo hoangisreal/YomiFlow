@@ -40,6 +40,39 @@ def find_ebook_convert() -> str | None:
     return next((c for c in _CANDIDATES if Path(c).is_file()), None)
 
 
+_VENV_ENV_VARS = ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH")
+
+
+def _calibre_env() -> dict[str, str]:
+    """Scrubbed env without YomiFlow's virtualenv on PATH or PYTHON* variables.
+
+    On Arch/Linux distros where ``/usr/bin/ebook-convert`` starts with ``#!/usr/bin/env python3``,
+    an inherited ``.venv/bin`` makes Calibre import YomiFlow's venv (missing ``msgpack``, etc.).
+    """
+    env = scrubbed_env()
+    for name in _VENV_ENV_VARS:
+        env.pop(name, None)
+    drop_dirs: set[str] = set()
+    # Keep symlink paths unresolved: ``.venv/bin/python3`` often points to ``/usr/bin/python3``,
+    # so resolving it would accidentally drop ``/usr/bin`` itself from PATH.
+    if sys.prefix != sys.base_prefix:
+        drop_dirs.add(os.path.normcase(os.path.abspath(Path(sys.prefix) / "bin")))
+        drop_dirs.add(os.path.normcase(os.path.abspath(Path(sys.prefix) / "Scripts")))
+        drop_dirs.add(os.path.normcase(os.path.abspath(Path(sys.executable).parent)))
+    if venv := os.environ.get("VIRTUAL_ENV"):
+        drop_dirs.add(os.path.normcase(os.path.abspath(Path(venv) / "bin")))
+        drop_dirs.add(os.path.normcase(os.path.abspath(Path(venv) / "Scripts")))
+    path_val = env.get("PATH")
+    if path_val and drop_dirs:
+        kept = [
+            entry
+            for entry in path_val.split(os.pathsep)
+            if entry and os.path.normcase(os.path.abspath(entry)) not in drop_dirs
+        ]
+        env["PATH"] = os.pathsep.join(kept)
+    return env
+
+
 def convert(src: Path, dst: Path, *, timeout: float = TIMEOUT_S) -> Path:
     """Convert ``src`` to EPUB at ``dst``; typed errors for missing Calibre, DRM and failures."""
     exe = find_ebook_convert()
@@ -70,7 +103,7 @@ def convert(src: Path, dst: Path, *, timeout: float = TIMEOUT_S) -> Path:
             errors="replace",
             timeout=timeout,
             check=False,
-            env=scrubbed_env(),  # a converter needs no API keys
+            env=_calibre_env(),  # no API keys and no inherited virtualenv for system Calibre
         )
     except subprocess.TimeoutExpired as exc:
         raise coded(

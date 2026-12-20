@@ -449,3 +449,15 @@ def test_bilingual_export_of_japanese_book_preserves_source_marks_and_lang(tmp_p
     assert "<p>“…”</p>" in doc
     assert 'class="yf-src"' in doc and 'lang="ja"' in doc
     assert "「行こう」" in doc and "「うん」" in doc
+
+
+def test_japanese_chapter_title_strips_ruby(tmp_path: Path) -> None:
+    src = build_epub(
+        tmp_path / "ruby-title.epub",
+        [Chapter("c1.xhtml", "｜眉山《びざん》", "<p>本文です。</p>", lang="ja")],
+        language="ja",
+    )
+    book = EpubBook.open(src)
+    clean_book(book)
+    chapters = segment_book(book, lang="ja")
+    assert chapters[0].title == "眉山"

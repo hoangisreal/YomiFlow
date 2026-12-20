@@ -4183,6 +4183,26 @@
     "title": "TermsetView",
     "type": "object"
    },
+   "ThinkingView": {
+    "additionalProperties": false,
+    "description": "Reasoning effort saved in app-settings.json (overrides config.toml [run] thinking).",
+    "properties": {
+     "thinking": {
+      "enum": [
+       "off",
+       "low",
+       "high"
+      ],
+      "title": "Thinking",
+      "type": "string"
+     }
+    },
+    "required": [
+     "thinking"
+    ],
+    "title": "ThinkingView",
+    "type": "object"
+   },
    "TranslationRow": {
     "properties": {
      "cache_key": {
@@ -6019,6 +6039,66 @@
      }
     },
     "summary": "Budget Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/settings/thinking": {
+   "get": {
+    "operationId": "thinking_get_api_v1_settings_thinking_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ThinkingView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Thinking Get",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "operationId": "thinking_put_api_v1_settings_thinking_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ThinkingView"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ThinkingView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Thinking Put",
     "tags": [
      "v1"
     ]

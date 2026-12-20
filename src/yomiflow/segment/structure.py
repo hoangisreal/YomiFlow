@@ -16,7 +16,7 @@ from lxml import etree
 from yomiflow.epub.book import XHTML, EpubBook, ManifestItem, text_of
 from yomiflow.epub.css import Style, StyleResolver, document_stylesheets
 from yomiflow.segment.placeholder import EPUB_TYPE, Skeleton, build_skeleton, local_name
-from yomiflow.source_lang import JA_SCRIPT, SourceLang
+from yomiflow.source_lang import JA_SCRIPT, SourceLang, strip_ruby
 
 logger = logging.getLogger(__name__)
 
@@ -574,13 +574,16 @@ def coverage_gaps(
     return gaps
 
 
-def _chapter_title(book_toc: dict[str, str], path: str, segments: list[Segment]) -> str:
+def _chapter_title(
+    book_toc: dict[str, str], path: str, segments: list[Segment], lang: SourceLang = "en"
+) -> str:
     if path in book_toc:
-        return book_toc[path]
-    for seg in segments:
-        if seg.kind == "heading":
-            return seg.skeleton.plain
-    return path.rsplit("/", 1)[-1]
+        raw = book_toc[path]
+    else:
+        raw = next((seg.skeleton.plain for seg in segments if seg.kind == "heading"), "")
+        if not raw:
+            raw = path.rsplit("/", 1)[-1]
+    return strip_ruby(raw) if lang == "ja" else raw
 
 
 def segment_book(
@@ -616,7 +619,7 @@ def segment_book(
         if continuation:
             chapters[-1].scenes.extend(cut)
             continue
-        chapters.append(Chapter(item.path, _chapter_title(toc, item.path, segments), cut))
+        chapters.append(Chapter(item.path, _chapter_title(toc, item.path, segments, lang), cut))
     return chapters
 
 

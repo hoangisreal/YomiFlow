@@ -861,6 +861,10 @@ def export_volume(
     book.set_identifier(f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, kind + seed)}")
     if title and title.strip():
         book.set_title(title.strip())
+    elif bilingual:
+        base_title = book.title.strip()
+        if base_title and "(song ngữ)" not in base_title.lower():
+            book.set_title(f"{base_title} (song ngữ)")
     if vol.ordinal > 0:
         book.set_series(vol.series_name, vol.ordinal)
     out.parent.mkdir(parents=True, exist_ok=True)

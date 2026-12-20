@@ -103,8 +103,67 @@ export function StageModels() {
           )}
         </div>
         {save.isError && <ErrorBox error={save.error} />}
+        <ThinkingSetting />
       </div>
     </Card>
+  )
+}
+
+const THINKING_LEVELS = ['off', 'low', 'high'] as const
+type ThinkingLevel = (typeof THINKING_LEVELS)[number]
+
+/** Optional reasoning effort ([run] thinking), tucked under Advanced: off/low is the safest
+ * default for plain translation, while low can help read-ahead and editorial passes. */
+function ThinkingSetting() {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const saved = useQuery({
+    queryKey: ['thinking'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/settings/thinking')),
+  })
+  const [draft, setDraft] = useState<ThinkingLevel | null>(null)
+  const save = useMutation({
+    mutationFn: async (thinking: ThinkingLevel) =>
+      unwrap(await (await api()).PUT('/api/v1/settings/thinking', { body: { thinking } })),
+    onSuccess: (data) => {
+      qc.setQueryData(['thinking'], data)
+      setDraft(null)
+    },
+  })
+  if (saved.isPending || saved.isError) return null
+  const current = saved.data.thinking as ThinkingLevel
+  const value = draft ?? current
+  return (
+    <details className="border-t border-line pt-3">
+      <summary className="cursor-pointer font-medium text-ink-muted hover:text-ink">
+        {t('thinking.summary')}
+      </summary>
+      <div className="mt-3 space-y-2">
+        <p className="text-ink-muted">{t('thinking.hint')}</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label={t('thinking.label')}
+            value={value}
+            onChange={(e) => setDraft(e.target.value as ThinkingLevel)}
+            className={FIELD}
+          >
+            {THINKING_LEVELS.map((lvl) => (
+              <option key={lvl} value={lvl}>
+                {t(`thinking.options.${lvl}`)}
+              </option>
+            ))}
+          </select>
+          <Button
+            variant="ghost"
+            onClick={() => draft && save.mutate(draft)}
+            disabled={!draft || draft === current || save.isPending}
+          >
+            {t('thinking.save')}
+          </Button>
+        </div>
+        {save.isError && <ErrorBox error={save.error} />}
+      </div>
+    </details>
   )
 }
 
@@ -179,7 +238,7 @@ export function ModelPicker({
           }}
           className={FIELD}
         >
-          {!conn && <option value={provider}>{provider}</option>}
+          {!conn && <option value={provider}>{provider || t('models.chooseProvider')}</option>}
           {GROUPS.map((g) => {
             const inGroup = choices.filter((c) => c.group === g)
             return (

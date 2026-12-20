@@ -366,3 +366,30 @@ def test_source_lang_xml_id_and_failed_placeholder_edge_cases(tmp_path: Path) ->
     book2 = EpubBook.open(out2)
     css = [i for i in book2.manifest.values() if i.path.endswith(CSS_PATH)]
     assert len(css) == 1
+
+
+def test_bilingual_export_marks_dc_title_unless_explicit(tmp_path: Path) -> None:
+    src = build_epub(
+        tmp_path / "src.epub",
+        [Chapter("ch01.xhtml", "One", "<p>Hello world.</p>")],
+        title="Lantern Tale",
+    )
+    conn = connect(tmp_path / "state.db")
+    vid = import_epub(conn, src, books_dir=tmp_path / "books", series="Lantern")
+    seg = repo.list_segments(conn, volume_id=vid)[0]
+    repo.set_human_translation(conn, segment_id=seg.id, text="Chào thế giới.")
+    out = tmp_path / "bi.epub"
+    export_volume(conn, vid, out, run_epubcheck=False, books_dir=tmp_path / "books", bilingual=True)
+    assert EpubBook.open(out).title == "Lantern Tale (song ngữ)"
+    # Re-exporting or already tagged title never doubles the suffix.
+    out2 = tmp_path / "bi2.epub"
+    export_volume(
+        conn,
+        vid,
+        out2,
+        run_epubcheck=False,
+        books_dir=tmp_path / "books",
+        bilingual=True,
+        title="Custom Title",
+    )
+    assert EpubBook.open(out2).title == "Custom Title"

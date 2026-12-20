@@ -82,3 +82,8 @@ export function stepPrice(plan: StepPrices, step: string, lang: string): string 
   const v = plan?.step_usd?.[step]
   return v == null || v <= 0 ? null : `≈ ${usd(v, lang)}`
 }
+
+/** Drop Aozora furigana marks (``｜base《reading》``) from stored Japanese chapter titles. */
+export function plainChapterTitle(title: string): string {
+  return title.replace(/《[^》]*》|｜/g, '')
+}

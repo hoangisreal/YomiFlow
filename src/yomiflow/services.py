@@ -744,6 +744,29 @@ def set_budget(
     return BudgetView(budget_usd=body.budget_usd)
 
 
+class ThinkingView(BaseModel):
+    """Reasoning effort saved in app-settings.json (overrides config.toml [run] thinking)."""
+
+    model_config = ConfigDict(extra="forbid")
+    thinking: Thinking
+
+
+def thinking_view(settings: Settings) -> ThinkingView:
+    return ThinkingView(thinking=settings.thinking)
+
+
+def set_thinking(
+    settings: Settings, body: ThinkingView, *, guard: AbstractContextManager[object]
+) -> ThinkingView:
+    """Save the reasoning effort in app-settings.json; waits for running jobs like stage models."""
+    with guard:
+        app = load_app_settings(settings.app_settings_file)
+        run = app.get("run")
+        app["run"] = {**(run if isinstance(run, dict) else {}), "thinking": body.thinking}
+        _write_app_settings(settings, app, ("thinking",))
+    return ThinkingView(thinking=body.thinking)
+
+
 def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
     """Which models a connection offers, all free: an OpenAI-compatible endpoint's
     ``GET /models``, codex's local catalog, or the models a new ACP session advertises.

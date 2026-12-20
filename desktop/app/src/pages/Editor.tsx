@@ -13,7 +13,7 @@ import { ArrowLeftIcon, LockIcon } from '../components/icons'
 import { Button, ErrorBox, Loading, SELECT_SM, StatusChip, TEXTAREA } from '../components/ui'
 import { useConfirm } from '../lib/confirm'
 import { issueLabel, originLabel } from '../lib/issues'
-import { useVid } from '../lib/volume'
+import { plainChapterTitle, useVid } from '../lib/volume'
 
 type SegmentView = Schemas['SegmentView']
 type Mode = 'read' | 'side'
@@ -169,11 +169,12 @@ function Reader({
     if (focus && rows.length) document.getElementById(`para-${focus}`)?.scrollIntoView({ block: 'center' })
   }, [focus, rows.length])
   const current = chapters.find((c) => c.id === chapter)
+  const currentTitle = current?.title ? plainChapterTitle(current.title) : undefined
   const flagged = rows.filter((r) => r.issues.length > 0).length
 
   return (
     <>
-      <EditorBar vol={vol} chapter={current?.title}>
+      <EditorBar vol={vol} chapter={currentTitle}>
         {flagged > 0 && <StatusChip tone="running">{t('reader.flagged', { count: flagged })}</StatusChip>}
         <ModeSwitch mode="read" onChange={(m) => m === 'side' && onSide()} />
         <div className="relative">
@@ -195,14 +196,14 @@ function Reader({
                   onClick={() => void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: c.id } })}
                   className={`min-h-9 w-full rounded-lg px-2 py-1.5 text-left transition-colors duration-150 ${c.id === chapter ? 'bg-paper-sunk font-medium text-ink' : 'text-ink-muted hover:bg-paper-sunk hover:text-ink'}`}
                 >
-                  {c.title || `#${c.ordinal}`}
+                  {plainChapterTitle(c.title) || `#${c.ordinal}`}
                 </button>
               </li>
             ))}
           </ol>
         </nav>
         <article className="reader min-w-0" data-size={typo.size} data-leading={typo.leading} data-font={typo.font}>
-          <h1 className="mb-6 text-title">{current?.title ?? t('editor.title')}</h1>
+          <h1 className="mb-6 text-title">{currentTitle ?? t('editor.title')}</h1>
           {loading && <Loading />}
           {error !== null && <ErrorBox error={error} onRetry={onRetry} />}
           <div className="space-y-3">
@@ -392,7 +393,7 @@ export function Editor() {
 
   return (
     <>
-      <EditorBar vol={summary.data.volume} chapter={current?.title}>
+      <EditorBar vol={summary.data.volume} chapter={current?.title ? plainChapterTitle(current.title) : undefined}>
         <ModeSwitch mode={mode} onChange={setMode} />
         <label>
           <span className="sr-only">{t('editor.chapter')}</span>
@@ -405,7 +406,7 @@ export function Editor() {
           >
             {summary.data.chapters.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.ordinal}. {c.title}
+                {c.ordinal}. {plainChapterTitle(c.title)}
               </option>
             ))}
           </select>
@@ -417,7 +418,7 @@ export function Editor() {
       </EditorBar>
       <div className="mx-auto max-w-[1120px] animate-rise space-y-2 px-5 py-6 lg:px-12">
         {/* The bar shows the chapter in small type; screen readers still get a page heading. */}
-        <h1 className="sr-only">{current?.title ?? t('editor.title')}</h1>
+        <h1 className="sr-only">{current?.title ? plainChapterTitle(current.title) : t('editor.title')}</h1>
         {segs.isPending && <Loading />}
         {segs.isError && <ErrorBox error={segs.error} />}
         <div className="grid grid-cols-2 gap-7 px-3 text-overline text-ink-muted">

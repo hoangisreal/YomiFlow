@@ -17,6 +17,24 @@ const TONE: Record<string, ChipTone> = {
   translated: 'done',
 }
 
+export type LibraryFilter = 'all' | 'active' | 'issues' | 'done'
+
+export interface FilterInput extends StatusInput {
+  segments: number
+  translated: number
+}
+
+/** Filter chips on the bookshelf: running or partially translated = active; open warnings =
+ * issues; every segment translated = done. */
+export function matchesLibraryFilter(vol: FilterInput, job: JobEvent | undefined, filter: LibraryFilter): boolean {
+  if (filter === 'all') return true
+  const done = vol.segments > 0 && vol.translated >= vol.segments
+  if (filter === 'issues') return Boolean(vol.open_issues)
+  if (filter === 'done') return done && !job
+  if (filter === 'active') return Boolean(job) || (!done && vol.translated > 0) || vol.status === 'prescanned' || vol.status === 'translating'
+  return true
+}
+
 export function volumeStatus(
   vol: StatusInput,
   job: JobEvent | undefined,

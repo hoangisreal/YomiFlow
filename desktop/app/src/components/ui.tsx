@@ -13,12 +13,16 @@ type Size = 'md' | 'sm' | 'icon'
 // Each variant and size sets every property once: adding a second colour, height or padding
 // through className would be decided by stylesheet order, not by what the call site wrote.
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-moss text-on-moss hover:bg-moss-hover',
-  accent: 'bg-moss text-on-moss hover:bg-moss-hover',
-  ghost: 'border border-line bg-transparent text-ink hover:bg-paper-sunk',
-  danger: 'border border-rust/60 bg-transparent text-rust hover:bg-rust-soft',
-  quiet: 'bg-transparent text-ink-muted hover:bg-paper-sunk hover:text-ink',
-  quietDanger: 'bg-transparent text-rust hover:bg-rust-soft',
+  primary: 'bg-moss text-on-moss hover:bg-moss-hover disabled:bg-paper-sunk disabled:text-ink-muted',
+  accent: 'bg-moss text-on-moss hover:bg-moss-hover disabled:bg-paper-sunk disabled:text-ink-muted',
+  ghost:
+    'border border-line bg-transparent text-ink hover:bg-paper-sunk disabled:border-line/70 disabled:text-ink-muted disabled:hover:bg-transparent',
+  danger:
+    'border border-rust/60 bg-transparent text-rust hover:bg-rust-soft disabled:opacity-45 disabled:hover:bg-transparent',
+  quiet:
+    'bg-transparent text-ink-muted hover:bg-paper-sunk hover:text-ink disabled:opacity-45 disabled:hover:bg-transparent',
+  quietDanger:
+    'bg-transparent text-rust hover:bg-rust-soft disabled:opacity-45 disabled:hover:bg-transparent',
 }
 
 const SIZES: Record<Size, string> = {
@@ -40,7 +44,7 @@ export function Button({
       type="button"
       aria-busy={pending || undefined}
       {...props}
-      className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-40 ${SIZES[size]} ${VARIANTS[variant]} ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-medium whitespace-nowrap transition-colors duration-150 disabled:cursor-not-allowed ${SIZES[size]} ${VARIANTS[variant]} ${className}`}
     >
       {pending && <SpinnerIcon />}
       {children}
@@ -131,7 +135,7 @@ export function StatusChip({
 }) {
   return (
     <span
-      className={`inline-flex items-center gap-1 text-xs font-medium ${CHIP_FG[tone]} ${plain ? '' : `${CHIP_BG[tone]} rounded-full px-2 py-0.5`} ${className}`}
+      className={`inline-flex items-center gap-1 text-xs font-medium whitespace-nowrap ${CHIP_FG[tone]} ${plain ? '' : `${CHIP_BG[tone]} rounded-full px-2 py-0.5`} ${className}`}
     >
       {children}
     </span>
@@ -212,7 +216,7 @@ export function Segmented({
 }) {
   return (
     <div role="group" aria-label={label} className="flex flex-wrap items-center gap-3">
-      <span className="w-28 font-medium">{label}</span>
+      <span className="min-w-36 font-medium whitespace-nowrap">{label}</span>
       <div className="inline-flex rounded-full border border-line bg-paper p-1">
         {options.map((o) => (
           <button

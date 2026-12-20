@@ -87,3 +87,10 @@ export function stepPrice(plan: StepPrices, step: string, lang: string): string 
 export function plainChapterTitle(title: string): string {
   return title.replace(/《[^》]*》|｜/g, '')
 }
+
+/** Estimate textarea rows for the side-by-side column (~38 chars/line on desktop windows) so
+ * wrapped Vietnamese text with inline ``<tN/>`` tags does not get clipped in a tiny scrollbox. */
+export function estimateRows(text: string, charsPerLine = 38): number {
+  const lines = text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / charsPerLine)), 0)
+  return Math.min(18, Math.max(2, lines))
+}

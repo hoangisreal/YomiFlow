@@ -17,18 +17,21 @@ import { notReady, useReadiness, type StageReadiness } from '../lib/readiness'
 import { byRecent, useRecent } from '../lib/recent'
 import { matches } from '../lib/search'
 import { latestQueueJob, queueQuestions, queueStop } from '../lib/seriesQueue'
-import { volumeStatus } from '../lib/status'
+import { matchesLibraryFilter, volumeStatus, type LibraryFilter } from '../lib/status'
 
 const ACCEPT = '.epub,.txt,.mobi,.azw3,.docx,.fb2,.odt,.rtf'
+const FILTERS: readonly LibraryFilter[] = ['all', 'active', 'issues', 'done']
 type Volume = Schemas['VolumeCard']
 
 export function Library() {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<LibraryFilter>('all')
   const [files, setFiles] = useState<File[]>([])
   const [sheet, setSheet] = useState(false)
   const [added, setAdded] = useState<number | null>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const { jobs } = useJobs()
   const volumes = useQuery({
     queryKey: ['volumes'],
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes')),
@@ -43,12 +46,23 @@ export function Library() {
   const dragging = useWindowDrop(openWith)
 
   const all = volumes.data ?? []
+  const liveJob = (vid: number) =>
+    Object.values(jobs).find((e) => e.job.volume_id === vid && ACTIVE.has(e.job.status))
   // Same matching as quick search: "ban dich" finds "Bản dịch".
-  const shown = query.trim() ? all.filter((v) => matches(`${v.title} ${v.series_name}`, query)) : all
+  const searched = query.trim() ? all.filter((v) => matches(`${v.title} ${v.series_name}`, query)) : all
+  const filterCounts: Record<LibraryFilter, number> = {
+    all: searched.length,
+    active: searched.filter((v) => matchesLibraryFilter(v, liveJob(v.id), 'active')).length,
+    issues: searched.filter((v) => matchesLibraryFilter(v, liveJob(v.id), 'issues')).length,
+    done: searched.filter((v) => matchesLibraryFilter(v, liveJob(v.id), 'done')).length,
+  }
+  const shown = filter === 'all' ? searched : searched.filter((v) => matchesLibraryFilter(v, liveJob(v.id), filter))
   const bySeries = new Map<string, Volume[]>()
   for (const v of shown) bySeries.set(v.series_name, [...(bySeries.get(v.series_name) ?? []), v])
   // The series opened last comes first (§4.6); the rest by name.
-  const shelves = byRecent([...bySeries.entries()], useRecent())
+  const allShelves = byRecent([...bySeries.entries()], useRecent())
+  const multiShelves = allShelves.filter(([, vols]) => vols.length > 1)
+  const standaloneVols = allShelves.filter(([, vols]) => vols.length === 1).flatMap(([, vols]) => vols)
   const seriesCount = new Set(all.map((v) => v.series_name)).size
 
   return (
@@ -97,6 +111,29 @@ export function Library() {
         </div>
       </header>
 
+      {all.length > 0 && (
+        <div role="group" aria-label={t('library.title')} className="mb-6 flex flex-wrap gap-2">
+          {FILTERS.map((id) => {
+            const active = filter === id
+            return (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setFilter(id)}
+                className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors duration-150 ${
+                  active
+                    ? 'border-moss bg-moss text-on-moss'
+                    : 'border-line bg-paper-raised text-ink-muted hover:bg-paper-sunk hover:text-ink'
+                }`}
+              >
+                <span>{t(`library.filters.${id}`)}</span>
+                <span className={`text-xs tabular-nums ${active ? 'opacity-85' : 'text-ink-muted'}`}>{filterCounts[id]}</span>
+              </button>
+            )
+          })}
+        </div>
+      )}
       {missing.length > 0 && (
         <div className="mb-6">
           <NotConnected rows={missing} />
@@ -107,17 +144,48 @@ export function Library() {
       {volumes.data?.length === 0 && <EmptyLibrary onAdd={() => picker.current?.click()} />}
       {all.length > 0 && shown.length === 0 && (
         <div className="flex flex-wrap items-center gap-3 py-10 text-ink-muted">
-          <p>{t('library.noMatch', { q: query.trim() })}</p>
-          <Button variant="quiet" onClick={() => setQuery('')}>
-            {t('library.clearSearch')}
-          </Button>
+          <p>{query.trim() && searched.length === 0 ? t('library.noMatch', { q: query.trim() }) : t('library.noFilterMatch')}</p>
+          {query.trim() && (
+            <Button variant="quiet" onClick={() => setQuery('')}>
+              {t('library.clearSearch')}
+            </Button>
+          )}
+          {filter !== 'all' && (
+            <Button variant="quiet" onClick={() => setFilter('all')}>
+              {t('library.clearFilter')}
+            </Button>
+          )}
         </div>
       )}
 
-      <div className="flex flex-wrap items-start gap-x-14 gap-y-8">
-        {shelves.map(([series, vols], i) => (
-          <Shelf key={series} series={series} volumes={vols} index={i} added={added} />
-        ))}
+      <div className="space-y-9">
+        {multiShelves.length > 0 && (
+          <div className="flex flex-wrap items-start gap-x-14 gap-y-8">
+            {multiShelves.map(([series, vols], i) => (
+              <Shelf key={series} series={series} volumes={vols} index={i} added={added} />
+            ))}
+          </div>
+        )}
+        {standaloneVols.length > 0 && (
+          <section
+            aria-label={t('library.standalone')}
+            className={`animate-rise stagger-${Math.min(multiShelves.length, 7)} max-w-full min-w-0`}
+          >
+            {multiShelves.length > 0 && (
+              <header className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-2 px-2">
+                <h2 className="text-heading">{t('library.standalone')}</h2>
+                <span className="text-xs text-ink-muted">{t('library.count', { count: standaloneVols.length })}</span>
+              </header>
+            )}
+            <ul className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-x-6 gap-y-7 border-b-[3px] border-shelf px-2 pb-4 shadow-shelf">
+              {standaloneVols.map((v) => (
+                <li key={v.id}>
+                  <ShelfBook vol={v} fresh={v.id === added} showSeries={v.series_name !== v.title} />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </div>
 
       <Removed />
@@ -199,7 +267,7 @@ function Shelf({ series, volumes, index, added }: { series: string; volumes: Vol
       <header className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-2 px-2">
         <h2 className="text-heading">{series}</h2>
         <span className="text-xs text-ink-muted">{t('library.count', { count: volumes.length })}</span>
-        {volumes[0] && <QueueButton seriesId={volumes[0].series_id} volumes={volumes} />}
+        {volumes.length > 1 && volumes[0] && <QueueButton seriesId={volumes[0].series_id} volumes={volumes} />}
       </header>
       <ul className="flex flex-wrap gap-7 border-b-[3px] border-shelf px-2 pb-3.5 shadow-shelf">
         {[...volumes]
@@ -326,7 +394,7 @@ function QueueNote({ volumes }: { volumes: Volume[] }) {
   )
 }
 
-function ShelfBook({ vol, fresh }: { vol: Volume; fresh: boolean }) {
+function ShelfBook({ vol, fresh, showSeries = false }: { vol: Volume; fresh: boolean; showSeries?: boolean }) {
   const { t } = useTranslation()
   const job = useVolumeJob(vol.id)
   const status = volumeStatus(vol, job, t)
@@ -354,7 +422,8 @@ function ShelfBook({ vol, fresh }: { vol: Volume; fresh: boolean }) {
         <BookCover volumeId={vol.id} seriesName={vol.series_name} ordinal={vol.ordinal} hasCover={vol.has_cover} size="shelf" />
       </div>
       {/* Accessible name: "{title}, {volume}, {status}" (§4.6). */}
-      <p className="mt-2.5 line-clamp-2 text-[13px] leading-[18px] font-medium">{vol.title}</p>
+      {showSeries && <p className="mt-2 truncate text-[11px] font-medium text-ink-muted">{vol.series_name}</p>}
+      <p className={`${showSeries ? 'mt-0.5' : 'mt-2.5'} line-clamp-2 text-[13px] leading-[18px] font-medium`}>{vol.title}</p>
       <span className="sr-only">, {t('cover.volume', { n: vol.ordinal })}, </span>
       <StatusChip tone={status.tone} plain className="mt-0.5">
         {status.label}

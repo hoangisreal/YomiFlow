@@ -11,7 +11,7 @@ import { VolumeCrumb } from '../components/VolumeCrumb'
 import { KeepForm, QaRules } from '../components/IssueTools'
 import { inboxEmpty } from '../lib/finished'
 import { dropIssue, issuePageKey, useIssuePage, type IssueItem, type IssuePage } from '../lib/issuePage'
-import { issueLabel, suggestKeep, TEACHABLE } from '../lib/issues'
+import { issueLabel, readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/issues'
 import { useStartJob, useVid } from '../lib/volume'
 
 // Rows per "show more": a book can hold tens of thousands of findings.
@@ -32,6 +32,11 @@ export function Inbox() {
     queryKey: ['volume', vid, 'summary'],
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes/{vid}', { params: { path: { vid } } })),
   })
+  const bible = useQuery({
+    queryKey: ['volume', vid, 'bible'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes/{vid}/bible', { params: { path: { vid } } })),
+  })
+  const characters = bible.data?.bible.characters ?? []
   const pick = (c: string) => {
     setCode(c)
     setLimit(PAGE)
@@ -138,9 +143,11 @@ export function Inbox() {
       {[...groups.entries()].map(([c, rows]) => (
         <section key={c} className="animate-rise">
           <div className="mb-2 flex flex-wrap items-baseline justify-between gap-3">
-            <h2 className="flex items-baseline gap-2">
+            <h2 className="flex items-center gap-2">
               <span className="text-heading">{label(c)}</span>
-              <span className="text-xs text-ink-muted">{kinds.get(c)?.issues ?? rows.length}</span>
+              <span className="rounded-full bg-paper-sunk px-2 py-0.5 text-xs font-medium text-ink-muted tabular-nums">
+                {kinds.get(c)?.issues ?? rows.length}
+              </span>
             </h2>
             {/* "override" lines follow a hand edit elsewhere: retranslating them is pointless. */}
             {c !== 'override' && lines(c) > 0 && (
@@ -156,7 +163,7 @@ export function Inbox() {
                 className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 transition-colors duration-150 hover:bg-paper-sunk/60"
               >
                 <StatusChip tone={i.severity === 'error' ? 'error' : 'running'}>{t(`inbox.severity.${i.severity}`, { defaultValue: i.severity })}</StatusChip>
-                <span className="min-w-0 flex-1 basis-60">{i.message}</span>
+                <span className="min-w-0 flex-1 basis-60">{readableIssueMessage(i.message, characters)}</span>
                 {i.segment_id !== null ? (
                   <Link
                     className="shrink-0 font-medium text-moss underline-offset-4 hover:underline"

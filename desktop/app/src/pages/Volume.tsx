@@ -13,7 +13,7 @@ import { BookCover } from '../components/BookCover'
 import { ArrowLeftIcon, CheckIcon, ChevronDownIcon } from '../components/icons'
 import { KeepForm, LINK, QaRules } from '../components/IssueTools'
 import { NotConnected } from '../components/NotConnected'
-import { AREA, Button, ErrorBox, INPUT, Loading, Overline, Page, Panel, Progress } from '../components/ui'
+import { AREA, Button, ErrorBox, INPUT, Loading, Overline, Page, Panel, Progress, StatusChip } from '../components/ui'
 import { useConfirm } from '../lib/confirm'
 import { costQuestions } from '../lib/costQuestion'
 import { useCoverUrl } from '../lib/cover'
@@ -25,8 +25,8 @@ import { useVolumeJob, type JobEvent } from '../lib/jobs'
 import { jobMessage, needsReview, stoppedOnErrors } from '../lib/outcome'
 import { progressText, STEP_MESSAGE } from '../lib/progress'
 import { dropIssue, issuePageKey, useIssuePage, type IssueFilter, type IssueItem, type IssuePage } from '../lib/issuePage'
-import { suggestKeep, TEACHABLE } from '../lib/issues'
-import { exportFilename, stepPrice, usePlan, useStartJob, useVid } from '../lib/volume'
+import { readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/issues'
+import { exportFilename, plainChapterTitle, stepPrice, usePlan, useStartJob, useVid } from '../lib/volume'
 
 const STEP_KEYS = ['prescan', 'translate', 'pronoun-fix', 'refine', 'qa'] as const
 // The steps of a trial chapter (pipeline.SAMPLE_STEPS); kinds whose message counts steps.
@@ -74,11 +74,11 @@ export function Volume() {
         <ArrowLeftIcon />
         {t('library.title')}
       </Link>
-      {/* 260 + 40 + 420 fits the 760px content of an 800px window, so the two columns stay
-          side by side from md up (480px, as in the spec, would wrap there). */}
-      <div className="mt-4 flex flex-wrap gap-10 max-md:flex-col max-md:items-center max-md:gap-8 lg:gap-14">
+      {/* Grid keeps cover + overview side by side even inside a ~944px window (sidebar 220px leaves
+          ~684px content width, where the older flex-wrap basis wrapped underneath the cover). */}
+      <div className="mt-4 grid gap-8 max-md:justify-items-center md:grid-cols-[164px_minmax(0,1fr)] lg:grid-cols-[232px_minmax(0,1fr)] lg:gap-12">
         <CoverColumn s={s} busy={Boolean(job)} />
-        <div className="flex min-w-0 flex-1 basis-[420px] animate-rise flex-col gap-6 stagger-1 max-md:w-full max-md:basis-auto">
+        <div className="flex min-w-0 animate-rise flex-col gap-5 stagger-1 max-md:w-full">
           <div>
             <Overline>
               {v.series_name} · {t('cover.volume', { n: v.ordinal })}
@@ -155,7 +155,7 @@ function CoverColumn({ s, busy }: { s: Summary; busy: boolean }) {
     },
   })
   return (
-    <div className="flex w-[260px] shrink-0 flex-col gap-3 max-md:w-[180px] max-md:items-center">
+    <div className="flex w-[164px] shrink-0 flex-col gap-3 max-md:items-center lg:w-[232px]">
       <BookCover volumeId={v.id} seriesName={v.series_name} ordinal={v.ordinal} size="hero" className="vt-cover" />
       {cover.data && <p className="text-xs text-ink-muted">{t('cover.fromEpub')}</p>}
       <div>
@@ -597,6 +597,11 @@ function Finished({ s }: { s: Summary }) {
 function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem; pageKey: ReturnType<typeof issuePageKey> }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const bible = useQuery({
+    queryKey: ['volume', vid, 'bible'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes/{vid}/bible', { params: { path: { vid } } })),
+  })
+  const characters = bible.data?.bible.characters ?? []
   const [open, setOpen] = useState(false)
   const issue = item.issue
   const row = item.line ?? undefined
@@ -635,7 +640,7 @@ function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem; pageKe
       <div className="flex items-baseline justify-between gap-4">
         <span className="min-w-0">
           {row && <span className="mb-0.5 block text-reading-vi">{shown(row)}</span>}
-          <span className="text-ink-muted">{issue.message}</span>
+          <span className="text-ink-muted">{readableIssueMessage(issue.message, characters)}</span>
         </span>
         <span className="flex shrink-0 gap-3">
           <button type="button" title={t('flow.ignoreHint')} className={LINK} disabled={ignore.isPending} onClick={() => ignore.mutate()}>
@@ -794,6 +799,9 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
         <span>
           <span className="font-medium">{t('volume.exportBilingual')}</span>
           <span className="block text-xs text-ink-muted">{t('volume.exportBilingualHint')}</span>
+          <span className="mt-1 block font-mono text-xs text-ink-muted">
+            {t('volume.exportFilePreview', { name: exportFilename(title.trim() || s.volume.title, bilingual) })}
+          </span>
         </span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
@@ -812,9 +820,7 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
         )}
       </div>
       {exported.data?.report && (
-        <p className="text-ink-muted">
-          {t('volume.exported', { applied: exported.data.report.applied, check: exported.data.report.epubcheck ?? '—' })}
-        </p>
+        <ExportReportView applied={exported.data.report.applied} check={exported.data.report.epubcheck ?? null} />
       )}
       {exported.data?.report?.bilingual && (
         <p className="text-ink-muted">{t('volume.exportedBilingual', { count: exported.data.report.bilingual_pairs ?? 0 })}</p>
@@ -843,12 +849,50 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
   )
 }
 
+function ExportReportView({ applied, check }: { applied: number; check: string | null }) {
+  const { t } = useTranslation()
+  if (!check) {
+    return <p className="text-ink-muted">{t('volume.exported', { applied, check: '—' })}</p>
+  }
+  const ok = check.trim().toUpperCase() === 'OK'
+  if (ok) {
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-ink-muted">
+        <span>{t('volume.exportedShort', { applied })}</span>
+        <StatusChip tone="done">
+          {t('volume.epubcheckLabel')}: {t('volume.epubcheckOk')}
+        </StatusChip>
+      </div>
+    )
+  }
+  return (
+    <div className="space-y-1.5 text-ink-muted">
+      <div className="flex flex-wrap items-center gap-2">
+        <span>{t('volume.exportedShort', { applied })}</span>
+        <StatusChip tone="running">
+          {t('volume.epubcheckLabel')}: {t('volume.epubcheckIssues')}
+        </StatusChip>
+      </div>
+      <details className="text-xs">
+        <summary className="cursor-pointer font-medium text-ink-muted hover:text-ink">
+          {t('volume.epubcheckDetails')}
+        </summary>
+        <pre className="mt-1.5 max-h-48 overflow-auto rounded-lg border border-line bg-paper p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-ink-muted">
+          {check}
+        </pre>
+      </details>
+    </div>
+  )
+}
+
 /** "Mục lục" (§5.2.5): one 44px row per chapter with its own progress; click opens the editor. */
 function Contents({ s }: { s: Summary }) {
   const { t } = useTranslation()
   const [all, setAll] = useState(false)
   // Counted by the server (summary.chapter_progress): the page loads no list of lines.
-  const counts = new Map(s.chapter_progress.map((p) => [p.chapter_id, { total: p.segments, done: p.translated }]))
+  const counts = new Map(
+    s.chapter_progress.map((p) => [p.chapter_id, { total: p.segments, done: p.translated, issues: p.open_issues ?? 0 }]),
+  )
   const shown = all ? s.chapters : s.chapters.slice(0, TOC_SHOWN)
   return (
     <Panel title={t('volume.chapters')}>
@@ -866,7 +910,8 @@ function Contents({ s }: { s: Summary }) {
                 className="-mx-2 flex min-h-11 items-center gap-3 rounded-lg px-2 text-sm transition-colors duration-150 hover:bg-paper-sunk"
               >
                 <span className="w-6 shrink-0 text-ink-muted tabular-nums">{String(c.ordinal).padStart(2, '0')}</span>
-                <span className="min-w-0 flex-1 truncate">{c.title || `#${c.ordinal}`}</span>
+                <span className="min-w-0 flex-1 truncate">{plainChapterTitle(c.title) || `#${c.ordinal}`}</span>
+                {n && n.issues > 0 && <StatusChip tone="running">{n.issues}</StatusChip>}
                 {state && (
                   <>
                     <Progress value={pct} className="w-24 shrink-0 max-sm:hidden" label={`${pct}%`} />

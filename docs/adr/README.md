@@ -24,6 +24,7 @@ for a new area; never renumber.
 | [0014](0014-notebook-tools.md) | Notebook tools: replacement rules, term sets, style presets, model probe |
 | [0015](0015-public-repository.md) | The public tree is built from an allow-list and scanned before release |
 | [0016](0016-opds-on-the-home-network.md) | Exported books reach a reader over an opt-in, read-only OPDS listener on the LAN |
+| [0017](0017-learn-from-a-reference-translation.md) | Learn names, terms, address and style from a Vietnamese translation the user adds |
 | [0019](0019-translator-notes.md) | Translator's notes are opt-in per series and exported as EPUB footnotes |
 | [0020](0020-blind-model-compare.md) | Two models on the sample chapter, judged blind, before choosing one |
 | [0021](0021-series-queue-job.md) | A series queue job in the app, holding every volume of its series |

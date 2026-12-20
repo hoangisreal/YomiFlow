@@ -14,7 +14,7 @@ Never start a paid command without the user's go-ahead and a budget.
   `{"event":"result","ok":true,"exit_code":0,"command":"…","data":{…},"error":null}`.
   Human text goes to stderr. Parse the **last** line.
 - Paid commands (`prescan`, `translate`, `retranslate-scene`, `retranslate-lines`, `bible-retranslate`,
-  `probe`, `fix-pronouns`, `refine`, `run`, `queue`) refuse to run off a terminal (exit 2,
+  `probe`, `fix-pronouns`, `refine`, `run`, `queue`, `reference <id> learn`) refuse to run off a terminal (exit 2,
   `ConfirmationRequired`) unless you pass `--budget USD` (cap per volume, already spent money counts)
   or `--yes` (use the configured budget). Prefer `--budget`.
 - `--dry-run` uses the offline `echo` model: free, no key, output is not a translation. Use it to
@@ -50,6 +50,11 @@ yomiflow --json export 1 -o "out.epub"                          # data.output
 yomiflow --json export 1 --bilingual                            # EN above VI; "… (vi) (song ngữ).epub"
 yomiflow --json status 1                                        # progress, cost, recent jobs, duplicate_series
 ```
+Reference translation the user already has (their own file only; never download one):
+`yomiflow --json reference 1 add vi.epub` (free: aligns paragraphs, the file stays local),
+`yomiflow --json --budget 1 reference 1 learn` (paid: proposes names/terms/address with evidence; ask first,
+excerpts go to the model provider), `yomiflow --json reference 1 examples --auto` (style examples for the prompt).
+
 Whole series: `yomiflow --json --budget 5 queue "Series name"` stops with exit 3 at each volume whose
 bible needs review.
 

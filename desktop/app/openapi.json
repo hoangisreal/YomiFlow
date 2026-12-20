@@ -272,6 +272,13 @@
       "title": "Series",
       "type": "string"
      },
+     "style_examples": {
+      "items": {
+       "$ref": "#/components/schemas/StyleExample"
+      },
+      "title": "Style Examples",
+      "type": "array"
+     },
      "style_notes": {
       "default": "",
       "title": "Style Notes",
@@ -347,6 +354,21 @@
      "approved"
     ],
     "title": "BibleView",
+    "type": "object"
+   },
+   "Body_reference_add_api_v1_volumes__vid__reference_post": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "format": "binary",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_reference_add_api_v1_volumes__vid__reference_post",
     "type": "object"
    },
    "Body_volume_import_api_v1_volumes_import_post": {
@@ -515,6 +537,13 @@
       "title": "Descriptor",
       "type": "string"
      },
+     "evidence": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Evidence",
+      "type": "array"
+     },
      "gender": {
       "default": "unknown",
       "enum": [
@@ -561,6 +590,15 @@
       },
       "title": "Old Codes",
       "type": "array"
+     },
+     "origin": {
+      "default": "",
+      "enum": [
+       "",
+       "reference"
+      ],
+      "title": "Origin",
+      "type": "string"
      },
      "ref_in_narration": {
       "anyOf": [
@@ -1452,6 +1490,102 @@
     "title": "Estimate",
     "type": "object"
    },
+   "ExampleCandidate": {
+    "properties": {
+     "chapter": {
+      "title": "Chapter",
+      "type": "integer"
+     },
+     "dialogue": {
+      "title": "Dialogue",
+      "type": "integer"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "target": {
+      "title": "Target",
+      "type": "string"
+     },
+     "words": {
+      "title": "Words",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "id",
+     "chapter",
+     "source",
+     "target",
+     "words",
+     "dialogue"
+    ],
+    "title": "ExampleCandidate",
+    "type": "object"
+   },
+   "ExamplesBody": {
+    "properties": {
+     "ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 20,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ids"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "ids",
+     "revision"
+    ],
+    "title": "ExamplesBody",
+    "type": "object"
+   },
+   "ExamplesView": {
+    "properties": {
+     "candidates": {
+      "items": {
+       "$ref": "#/components/schemas/ExampleCandidate"
+      },
+      "title": "Candidates",
+      "type": "array"
+     },
+     "chosen": {
+      "items": {
+       "$ref": "#/components/schemas/StyleExample"
+      },
+      "title": "Chosen",
+      "type": "array"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "candidates",
+     "chosen",
+     "revision"
+    ],
+    "title": "ExamplesView",
+    "type": "object"
+   },
    "ExportBody": {
     "properties": {
      "allow_stale": {
@@ -1632,9 +1766,25 @@
       "title": "Category",
       "type": "string"
      },
+     "evidence": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Evidence",
+      "type": "array"
+     },
      "note": {
       "default": "",
       "title": "Note",
+      "type": "string"
+     },
+     "origin": {
+      "default": "",
+      "enum": [
+       "",
+       "reference"
+      ],
+      "title": "Origin",
       "type": "string"
      },
      "source": {
@@ -1840,6 +1990,7 @@
        "segments",
        "pipeline",
        "sample",
+       "reference-learn",
        "compare"
       ],
       "title": "Kind",
@@ -2640,6 +2791,124 @@
      "not_ready"
     ],
     "title": "QueuePlan",
+    "type": "object"
+   },
+   "ReferenceRemoved": {
+    "properties": {
+     "removed": {
+      "title": "Removed",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "removed"
+    ],
+    "title": "ReferenceRemoved",
+    "type": "object"
+   },
+   "ReferenceStats": {
+    "properties": {
+     "chapters_en": {
+      "title": "Chapters En",
+      "type": "integer"
+     },
+     "chapters_matched": {
+      "title": "Chapters Matched",
+      "type": "integer"
+     },
+     "chapters_vi": {
+      "title": "Chapters Vi",
+      "type": "integer"
+     },
+     "paragraphs_aligned": {
+      "title": "Paragraphs Aligned",
+      "type": "integer"
+     },
+     "paragraphs_en": {
+      "title": "Paragraphs En",
+      "type": "integer"
+     },
+     "share": {
+      "readOnly": true,
+      "title": "Share",
+      "type": "number"
+     }
+    },
+    "required": [
+     "chapters_en",
+     "chapters_vi",
+     "chapters_matched",
+     "paragraphs_en",
+     "paragraphs_aligned",
+     "share"
+    ],
+    "title": "ReferenceStats",
+    "type": "object"
+   },
+   "ReferenceView": {
+    "properties": {
+     "added_at": {
+      "title": "Added At",
+      "type": "string"
+     },
+     "examples": {
+      "title": "Examples",
+      "type": "integer"
+     },
+     "file_name": {
+      "title": "File Name",
+      "type": "string"
+     },
+     "learn_calls": {
+      "title": "Learn Calls",
+      "type": "integer"
+     },
+     "learn_input_tokens": {
+      "title": "Learn Input Tokens",
+      "type": "integer"
+     },
+     "learn_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Learn Usd"
+     },
+     "learned_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Learned At"
+     },
+     "stale": {
+      "title": "Stale",
+      "type": "boolean"
+     },
+     "stats": {
+      "$ref": "#/components/schemas/ReferenceStats"
+     }
+    },
+    "required": [
+     "file_name",
+     "added_at",
+     "stats",
+     "stale",
+     "learn_calls",
+     "learn_input_tokens",
+     "learn_usd",
+     "learned_at",
+     "examples"
+    ],
+    "title": "ReferenceView",
     "type": "object"
    },
    "Relation": {
@@ -3611,6 +3880,36 @@
      "revision"
     ],
     "title": "StyleBody",
+    "type": "object"
+   },
+   "StyleExample": {
+    "description": "A short passage of the user's reference translation: English and how it was rendered.",
+    "properties": {
+     "chapter": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Chapter"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "target": {
+      "title": "Target",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "target"
+    ],
+    "title": "StyleExample",
     "type": "object"
    },
    "StylePresetBody": {
@@ -7547,6 +7846,243 @@
      }
     },
     "summary": "Set Qa Rule",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/reference": {
+   "delete": {
+    "description": "Delete the stored alignment (what was learnt stays in the notebook).",
+    "operationId": "reference_remove_api_v1_volumes__vid__reference_delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReferenceRemoved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reference Remove",
+    "tags": [
+     "v1"
+    ]
+   },
+   "get": {
+    "description": "The stored alignment's numbers and what learning from it would cost; null = none.",
+    "operationId": "reference_api_v1_volumes__vid__reference_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/ReferenceView"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "title": "Response Reference Api V1 Volumes  Vid  Reference Get"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reference",
+    "tags": [
+     "v1"
+    ]
+   },
+   "post": {
+    "description": "Align the user's own Vietnamese translation of this volume (EPUB or TXT, from their\ndisk). Nothing goes to a model here; the file's paragraphs stay in the data folder.\n404 unknown volume, 409 removed volume, 413 too large, 422 not a usable or matching\ntranslation (``code`` says which).",
+    "operationId": "reference_add_api_v1_volumes__vid__reference_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_reference_add_api_v1_volumes__vid__reference_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReferenceView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reference Add",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/reference/examples": {
+   "get": {
+    "description": "Passages that could serve as style examples, and the series' current ones; 409\n(``reference_missing``) without a reference translation.",
+    "operationId": "reference_examples_api_v1_volumes__vid__reference_examples_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExamplesView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reference Examples",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "description": "Set the series' style examples (sent to the model with every translated scene).",
+    "operationId": "reference_examples_put_api_v1_volumes__vid__reference_examples_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExamplesBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BibleSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reference Examples Put",
     "tags": [
      "v1"
     ]

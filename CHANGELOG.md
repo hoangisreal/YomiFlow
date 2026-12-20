@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Added
+- Learn from an existing translation (ADR-0017): add a Vietnamese EPUB/TXT of a volume from your own disk; YomiFlow
+  pairs its paragraphs with the English and, as a paid step you confirm, proposes character names, terms and forms
+  of address with quotes as evidence (never over your own choices; the notebook then needs approving again). Up to
+  five passages can serve as style examples in the translation prompt (`p2-v7`; unchanged when none are set). The
+  file stays on your computer; excerpts go to the model provider only when learning or as examples. CLI: `yomiflow
+  reference <vid> add|learn|examples|remove`.
 - Translator's notes as EPUB footnotes, off by default (notebook page, or `yomiflow translator-notes <id> on`):
   the AI may add a few short Vietnamese notes per chapter (foods, honorifics, puns), at most 5 kept per chapter;
   they export as EPUB 3 footnotes (a superscript link and a pop-up note at the end of the chapter). Notes can be

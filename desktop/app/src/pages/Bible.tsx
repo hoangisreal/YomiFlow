@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { CheckIcon, LockIcon } from '../components/icons'
 import { BOX, Button, ErrorBox, Loading, Page, Panel, SELECT, StatusChip } from '../components/ui'
+import { ReferencePanel } from '../components/ReferencePanel'
 import { VolumeCrumb } from '../components/VolumeCrumb'
 import { withNameVi, withTarget } from '../lib/bible'
 import { useConfirm } from '../lib/confirm'
@@ -279,6 +280,7 @@ export function Bible() {
                 <StatusChip tone={g.status === 'proposed' ? 'idle' : 'done'}>
                   {t(`bible.status.${g.status}`, { defaultValue: g.status })}
                 </StatusChip>
+                {g.origin === 'reference' && <FromReference evidence={g.evidence ?? []} />}
                 {u && <span className="text-xs text-ink-muted">{t('bible.lines', { count: u.hits })}</span>}
                 {u?.missing ? <span className="text-xs text-rust">{t('bible.missing', { count: u.missing })}</span> : null}
               </li>
@@ -290,6 +292,7 @@ export function Bible() {
       </Panel>
 
       <StyleNotes vid={vid} notes={b.style_notes ?? ''} revision={bible.data.revision} stale={bible.isFetching} />
+      <ReferencePanel vid={vid} />
     </Page>
   )
 }
@@ -331,6 +334,7 @@ function CharacterCard({
           {c.code}
           {hits !== undefined && ` · ${t('bible.lines', { count: hits })}`}
         </p>
+        {c.origin === 'reference' && <FromReference evidence={c.evidence ?? []} />}
         {c.descriptor && (
           <button
             type="button"
@@ -343,6 +347,16 @@ function CharacterCard({
         )}
       </div>
     </li>
+  )
+}
+
+/** Learned from the user's own translation (ADR-0017); hovering shows the lines it came from. */
+function FromReference({ evidence }: { evidence: string[] }) {
+  const { t } = useTranslation()
+  return (
+    <StatusChip tone="idle" className="mt-1">
+      <span title={evidence.length ? evidence.join('\n') : undefined}>{t('bible.fromReference')}</span>
+    </StatusChip>
   )
 }
 
@@ -605,6 +619,11 @@ function AddressLine({
       <td className="py-3 pr-4">
         {row.self_term} / {row.other_term}
         {row.call_name && <span className="text-ink-muted"> ({row.call_name})</span>}
+        {row.terms_from === 'reference' && (
+          <span className="block">
+            <FromReference evidence={[]} />
+          </span>
+        )}
       </td>
       <td className="py-2 pr-4">
         <div className="flex flex-wrap gap-1">

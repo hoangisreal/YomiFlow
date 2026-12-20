@@ -70,6 +70,7 @@ them as A/B, naming the models only after the reader picks (ADR-0020).
 | `bible/` | bible model and merge, pronoun lists, relation rules (`xungho.py` + `xungho.toml`), term usage, term sets, style presets |
 | `prescan/phase1.py` | cast/map/reduce prompts (`p1-v*`, `red-v*`), map checkpoints, honorific cues |
 | `translate/` | `prompt.py` (`p2-v*`, refine/review prompts), `engine.py` (`Translator`: translate, retranslate, fix, refine, redo, routes), `parse.py` (answer parser, `polish`), `rules.py` (replacement rules), `suggest.py` (rule/term suggestions from repeated hand edits), `probe.py`, `dryrun.py` |
+| `align/` | reference translation the user adds from disk (ADR-0017): `reader` (EPUB/TXT, Vietnamese check), `aligner` (chapter DP + Gale-Church paragraphs, pure), `store` (alignment JSON), `learn` (paid extraction of names/terms/address with evidence, style-example candidates) |
 | `qa/checks.py` | `run_qa`, negative pronoun QA, `regressions` (refine guard) |
 | `llm/` | request types, runtime (retry, budget, `llm_call` log), OpenAI-compatible and Gemini clients, profiles + catalog, connections, keys, pricing, typed errors, ACP/`codex` subscription clients, Sign in with ChatGPT, mock |
 | `secrets/` | keyring, encrypted vault, session store, backend choice (ADR-0010) |
@@ -93,7 +94,7 @@ request/answer for replay) · `bible` + `bible_snapshot` (JSON) · `prescan_resu
 Data folder (`--data-dir`/`YOMIFLOW_DATA_DIR`; default `./data` if `./data/yomiflow.db` exists, otherwise the OS
 folder via `platformdirs`: `~/.local/share/YomiFlow` · `%LOCALAPPDATA%\YomiFlow` ·
 `~/Library/Application Support/YomiFlow`): `yomiflow.db`, `books/` (imported originals), `out/`, `locks/`,
-`logs/`, `backups/`. Config: `config.toml` in the user config folder (see `config.example.toml`).
+`logs/`, `backups/`, `references/` (paragraph alignments of reference translations, with their Vietnamese paragraphs; the file itself is not kept). Config: `config.toml` in the user config folder (see `config.example.toml`).
 
 ## 6. Measuring quality
 - Scores from different graders are not comparable. Compare two configurations with a **blind, order-swapped A/B**

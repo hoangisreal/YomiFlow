@@ -94,7 +94,8 @@ def test_on_adds_the_notes_section_and_bumps_the_version() -> None:
     text = prompt.system_prompt(on)
     assert prompt.TRANSLATOR_NOTES_RULES in text
     assert "⟦n#tn|nội dung⟧" in text and "40 từ" in text
-    assert prompt.prompt_version(on) == prompt.PROMPT_VERSION == "p2-v6"
+    assert prompt.prompt_version(on) == prompt.NOTES_PROMPT_VERSION == "p2-v6"
+    assert prompt.PROMPT_VERSION == "p2-v7"
     assert on.digest() != _bible().digest()
 
 

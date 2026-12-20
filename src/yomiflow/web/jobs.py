@@ -67,6 +67,7 @@ JobKind = Literal[
     "segments",
     "pipeline",
     "sample",  # a trial: read ahead, translate the first real chapter, check it
+    "reference-learn",  # names, terms and address words from the user's translation (ADR-0017)
     "compare",  # the sample chapter by two models, judged blind (ADR-0020)
 ]
 JOB_KINDS: frozenset[str] = frozenset(get_args(JobKind))
@@ -252,6 +253,20 @@ def job_fn(
             return Outcome(
                 "pipeline_done", f"xong: dịch {res.written} đoạn", {"written": res.written}
             )
+        if kind == "reference-learn":
+            lr = services.learn_from_reference(settings, vid, progress=progress, cancel=cancel)
+            return Outcome(
+                "reference_learn",
+                f"học từ bản dịch: thêm {lr.added}, cập nhật {lr.updated}, "
+                f"khớp {lr.confirmed}, gợi ý {lr.proposals}",
+                {
+                    "added": lr.added,
+                    "updated": lr.updated,
+                    "confirmed": lr.confirmed,
+                    "proposals": lr.proposals,
+                    "failed": lr.failed_batches,
+                },
+            )
         issues = len(services.qa(settings, vid))  # kind == "qa"
         return Outcome("qa", f"{issues} vấn đề", {"issues": issues})
 
@@ -305,6 +320,8 @@ def _stages_for(settings: Settings, vid: int, kind: str) -> tuple[services.PaidS
         return services.PRESCAN_STAGES
     if kind in ("pipeline", "sample"):
         return pipeline.paid_stages(settings, vid)
+    if kind == "reference-learn":
+        return ("prescan_map",)
     if kind == "compare":
         return pipeline.compare_stages(settings, vid)  # plus its own two models
     return ("translate",)  # every redo, pronoun fix and refine (session) use it

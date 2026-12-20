@@ -113,6 +113,7 @@ const vi = {
       sample: 'dịch thử chương đầu',
       compare: 'so sánh hai model',
       'bible-retranslate': 'dịch lại theo sổ tay',
+      'reference-learn': 'học từ bản dịch',
       'series-queue': 'dịch cả bộ',
     } satisfies Record<JobRowKind, string>,
   },
@@ -140,6 +141,7 @@ const vi = {
       compare: 'So sánh hai model',
       scene: 'Dịch thử một cảnh',
       'bible-retranslate': 'Dịch lại các cảnh liên quan',
+      'reference-learn': 'Học từ bản dịch có sẵn',
       'series-queue': 'Dịch cả bộ',
     } satisfies Record<JobRowKind, string>,
     estimate: {
@@ -216,9 +218,12 @@ const vi = {
       starting: 'Đang bắt đầu…',
       retryLost: 'Không kết nối được tới model, đang thử lại (lần {{attempt}}/{{total}})…',
       retryBusy: 'Model bận hoặc trả lời chậm, đang thử lại (lần {{attempt}}/{{total}})…',
+      learn: 'Đang học từ bản dịch {{done}}/{{total}}',
     },
     outcome: {
       prescan: 'Sổ tay: {{characters}} nhân vật, {{edges}} cặp xưng hô',
+      reference_learn:
+        'Học từ bản dịch: thêm {{added}}, cập nhật {{updated}}, khớp {{confirmed}}, {{proposals}} gợi ý chờ duyệt; lỗi {{failed}} lô',
       prescan_partial:
         'Sổ tay: {{characters}} nhân vật, {{edges}} cặp xưng hô; lỗi ở chương {{chapters}}, chạy lại bước đọc trước để thử lại',
       translate: 'Dịch {{written}} đoạn, lấy từ cache {{cached}}, lỗi {{failed}}',
@@ -846,6 +851,37 @@ const vi = {
     keepRelation: 'Giữ quan hệ này',
     changed: 'Đã đổi. Dịch lại các cảnh có {{count}} nhân vật bị ảnh hưởng?',
     retranslate: 'Dịch lại các cảnh liên quan',
+    fromReference: 'Từ bản dịch có sẵn',
+  },
+  reference: {
+    title: 'Học từ bản dịch có sẵn',
+    intro:
+      'Có sẵn bản dịch tiếng Việt của tập này? Thêm tệp EPUB hoặc TXT trên máy bạn: YomiFlow ghép từng đoạn với bản tiếng Anh, rồi có thể học tên nhân vật, thuật ngữ và cách xưng hô, hoặc mượn vài đoạn làm văn mẫu.',
+    privacy:
+      'Tệp không bị gửi đi đâu và YomiFlow không giữ lại tệp: chỉ bảng ghép đoạn (gồm các đoạn tiếng Việt đã ghép) được lưu trong thư mục dữ liệu trên máy này. Khi bạn bấm học, các trích đoạn được gửi cho nhà cung cấp AI bạn đã chọn; văn mẫu bạn chọn cũng được gửi kèm mỗi lần dịch.',
+    add: 'Chọn tệp bản dịch (EPUB/TXT)…',
+    replace: 'Thay tệp khác',
+    remove: 'Bỏ bản dịch',
+    removeAsk: 'Bỏ bảng ghép đoạn của bản dịch này? Những gì đã học vào sổ tay vẫn giữ.',
+    stats: '{{matched}}/{{chapters}} chương khớp, {{percent}}% đoạn ghép chắc chắn',
+    stale: 'Tập này đã được nhập lại từ lúc thêm bản dịch: thêm lại tệp để ghép lại.',
+    learned: 'Đã học từ bản dịch này; học lại chỉ thêm gợi ý mới, không ghi đè lựa chọn của bạn.',
+    learn: 'Học tên, thuật ngữ, xưng hô',
+    learnHint:
+      'Mục học được vào sổ tay ở trạng thái “AI đề xuất”, kèm câu trích làm bằng chứng; mục bạn đã sửa hay chốt không bị ghi đè. Có mục mới thì sổ tay cần duyệt lại trước khi dịch.',
+    learnAsk:
+      'Gửi trích đoạn bản dịch cho nhà cung cấp AI để học tên, thuật ngữ và xưng hô? Khoảng {{calls}} lần gọi, {{cost}}, trừ vào tài khoản nhà cung cấp AI của bạn.',
+    examples: 'Văn mẫu',
+    examplesHint:
+      'Đang dùng {{count}}/{{max}} đoạn. Văn mẫu được lưu trong sổ tay (cả khi xuất sổ tay) và gửi kèm lời nhắc dịch để model bắt giọng văn và cách xưng hô.',
+    examplesAuto: 'Tự chọn',
+    examplesClear: 'Bỏ văn mẫu',
+    examplesSave: 'Lưu {{count}} đoạn đã chọn',
+    examplesOtherVolume:
+      '{{count}} văn mẫu đang dùng thuộc tập khác. Để tránh làm mất chúng, hãy dùng “Tự chọn” hoặc “Bỏ văn mẫu” trước khi chọn lại ở tập này.',
+    candidates: 'Xem {{count}} đoạn có thể dùng',
+    candidateMeta: 'Chương {{chapter}} · {{words}} chữ',
+    noCandidates: 'Chưa tìm được đoạn nào đủ chắc để làm văn mẫu.',
   },
   errors: {
     not_found: 'Không tìm thấy: {{what}}',
@@ -1065,6 +1101,16 @@ const vi = {
     http_status: 'Lõi YomiFlow trả lỗi HTTP {{status}}',
     term_needs_target: 'Thuật ngữ cần có bản dịch tiếng Việt',
     import_conflict: 'Sách hoặc số tập này vừa được nhập ở nơi khác; tải lại thư viện rồi thử lại',
+    reference_too_large: 'Tệp bản dịch quá lớn (giới hạn {{mb}} MB)',
+    reference_format: 'Bản dịch tham khảo phải là tệp EPUB hoặc TXT',
+    reference_empty: 'Bản dịch không có chữ nào đọc được',
+    reference_encoding: 'Không nhận ra bảng mã của tệp TXT; lưu lại tệp dạng UTF-8 rồi thử lại',
+    reference_not_vietnamese: 'Tệp này không giống bản dịch tiếng Việt (chọn nhầm bản tiếng Anh?)',
+    reference_mismatch: 'Bản dịch chỉ khớp {{percent}}% đoạn của tập này: có phải bản dịch của tập khác?',
+    reference_missing: 'Tập này chưa có bản dịch tham khảo; thêm tệp trước',
+    reference_stale: 'Tập đã được nhập lại từ lúc thêm bản dịch; thêm lại tệp bản dịch',
+    example_unknown: 'Không còn đoạn mẫu: {{ids}}; tải lại rồi chọn lại',
+    examples_too_many: 'Chọn tối đa {{max}} đoạn văn mẫu',
   },
 }
 
@@ -1188,6 +1234,7 @@ const en: Dict = {
       sample: 'Trying the first chapter',
       compare: 'comparing two models',
       'bible-retranslate': 'Retranslating from the notebook',
+      'reference-learn': 'Learning from a translation',
       'series-queue': 'Translating the series',
     } satisfies Record<JobRowKind, string>,
   },
@@ -1216,6 +1263,7 @@ const en: Dict = {
       compare: 'Compare two models',
       scene: 'Try one scene',
       'bible-retranslate': 'Retranslate affected scenes',
+      'reference-learn': 'Learn from an existing translation',
       'series-queue': 'Translate whole series',
     } satisfies Record<JobRowKind, string>,
     estimate: {
@@ -1299,9 +1347,12 @@ const en: Dict = {
       starting: 'Starting…',
       retryLost: "Can't reach the model, trying again (attempt {{attempt}}/{{total}})…",
       retryBusy: 'The model is busy or slow, trying again (attempt {{attempt}}/{{total}})…',
+      learn: 'Learning from the translation, batch {{done}} of {{total}}',
     },
     outcome: {
       prescan: 'Notebook: {{characters}} characters, {{edges}} address pairs',
+      reference_learn:
+        'Learned from the translation: {{added}} added, {{updated}} updated, {{confirmed}} matched, {{proposals}} suggestions to review; {{failed}} batches failed',
       prescan_partial:
         'Notebook: {{characters}} characters, {{edges}} address pairs; chapter {{chapters}} failed, run the character analysis again to retry',
       translate: 'Translated {{written}} segments, {{cached}} from cache, {{failed}} failed',
@@ -1956,6 +2007,37 @@ const en: Dict = {
     changed: 'Changed. Re-translate scenes of {{count}} characters?',
     changed_one: 'Changed. Re-translate scenes of {{count}} character?',
     retranslate: 'Re-translate affected scenes',
+    fromReference: 'From your translation',
+  },
+  reference: {
+    title: 'Learn from an existing translation',
+    intro:
+      'Already have a Vietnamese translation of this volume? Add the EPUB or TXT from your computer: YomiFlow pairs its paragraphs with the English, then can learn character names, terms and forms of address, or borrow a few passages as style examples.',
+    privacy:
+      'The file is not sent anywhere and YomiFlow does not keep it: only the paragraph pairing (with the paired Vietnamese paragraphs) is saved in the data folder on this computer. When you start learning, excerpts are sent to the AI provider you chose; the style examples you pick are also sent with every translation request.',
+    add: 'Choose a translation file (EPUB/TXT)…',
+    replace: 'Use another file',
+    remove: 'Remove translation',
+    removeAsk: 'Remove the pairing for this translation? What was already learned stays in the notebook.',
+    stats: '{{matched}}/{{chapters}} chapters matched, {{percent}}% of paragraphs paired with confidence',
+    stale: 'This volume was imported again since the translation was added: add the file again to re-pair it.',
+    learned: 'Already learned from this translation; learning again only adds new suggestions and never overwrites your choices.',
+    learn: 'Learn names, terms, address',
+    learnHint:
+      'Learned entries go into the notebook as “AI suggested”, with quotes as evidence; entries you edited or confirmed are never overwritten. When something new is added, the notebook needs approving again before translating.',
+    learnAsk:
+      'Send excerpts of the translation to your AI provider to learn names, terms and forms of address? About {{calls}} calls, {{cost}}, charged to your AI provider account.',
+    examples: 'Style examples',
+    examplesHint:
+      'Using {{count}}/{{max}} passages. Style examples are saved in the notebook (exports included) and go with the translation prompt so the model picks up the voice and forms of address.',
+    examplesAuto: 'Pick for me',
+    examplesClear: 'Remove examples',
+    examplesSave: 'Save {{count}} selected',
+    examplesOtherVolume:
+      '{{count}} active style examples come from another volume. Use “Pick for me” or “Clear examples” before editing picks on this volume so they are not dropped silently.',
+    candidates: 'Show {{count}} usable passages',
+    candidateMeta: 'Chapter {{chapter}} · {{words}} words',
+    noCandidates: 'No passage is paired confidently enough to serve as an example yet.',
   },
   errors: {
     not_found: 'Not found: {{what}}',
@@ -2179,6 +2261,16 @@ const en: Dict = {
     term_needs_target: 'A term needs a Vietnamese translation',
     import_conflict:
       'This book or volume number was just imported elsewhere; reload the library and try again',
+    reference_too_large: 'The translation file is too large (limit {{mb}} MB)',
+    reference_format: 'A reference translation must be an EPUB or TXT file',
+    reference_empty: 'The translation has no readable text',
+    reference_encoding: 'Could not tell the TXT file’s encoding; save it as UTF-8 and try again',
+    reference_not_vietnamese: 'This file does not look like a Vietnamese translation (picked the English book?)',
+    reference_mismatch: 'The translation matches only {{percent}}% of this volume\'s paragraphs: is it a translation of another volume?',
+    reference_missing: 'This volume has no reference translation yet; add the file first',
+    reference_stale: 'The volume was imported again since the translation was added; add the translation file again',
+    example_unknown: 'These passages are gone: {{ids}}; reload and pick again',
+    examples_too_many: 'Pick at most {{max}} style examples',
   },
 }
 

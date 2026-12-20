@@ -573,7 +573,9 @@ def lan_addresses() -> list[str]:
 
     The UDP ``connect`` only asks the OS which interface would route to a documentation
     address (TEST-NET-1); no packet is sent. The hostname lookup adds the other interfaces it
-    knows. Loopback and link-local addresses are left out; private ones come first.
+    knows. Loopback and link-local addresses are left out; private ones come first, and among
+    them the routed one: Docker, VPN and VM adapters have private addresses too, and a phone
+    can reach none of them.
     """
     found: list[str] = []
     try:
@@ -595,7 +597,7 @@ def lan_addresses() -> list[str]:
             continue
         if not (addr.is_loopback or addr.is_link_local or addr.is_unspecified):
             usable.append(addr)
-    usable.sort(key=lambda a: (not a.is_private, a))
+    usable.sort(key=lambda a: not a.is_private)  # stable: the routed address stays first
     return [str(a) for a in usable]
 
 

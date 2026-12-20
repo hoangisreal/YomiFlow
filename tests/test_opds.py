@@ -558,6 +558,34 @@ def test_lan_addresses_leave_out_loopback(monkeypatch: pytest.MonkeyPatch) -> No
     assert found.index("192.168.1.20") < found.index("8.8.4.4")  # private first
 
 
+def test_the_address_on_the_default_route_comes_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Docker, VPN and VM adapters also have private addresses; the one the computer routes
+    through (its Wi-Fi, usually) is the one the phone can reach, so it is listed first."""
+
+    class Probe:
+        def __init__(self, *_args: object) -> None: ...
+        def __enter__(self) -> Probe:
+            return self
+
+        def __exit__(self, *_exc: object) -> None: ...
+        def connect(self, _addr: object) -> None: ...
+        def getsockname(self) -> tuple[str, int]:
+            return ("192.168.1.20", 50000)
+
+    monkeypatch.setattr(socket, "socket", Probe)
+    monkeypatch.setattr(socket, "gethostname", lambda: "box")
+    monkeypatch.setattr(
+        socket,
+        "getaddrinfo",
+        lambda *_a, **_k: [
+            (socket.AF_INET, 0, 0, "", ("172.17.0.1", 0)),
+            (socket.AF_INET, 0, 0, "", ("10.8.0.2", 0)),
+            (socket.AF_INET, 0, 0, "", ("192.168.1.20", 0)),
+        ],
+    )
+    assert opds.lan_addresses() == ["192.168.1.20", "172.17.0.1", "10.8.0.2"]
+
+
 def test_opds_port_is_a_run_key(tmp_path: Path) -> None:
     assert Settings.from_config({"run": {"opds_port": 9000}}).opds_port == 9000
     assert Settings().opds_port == opds.DEFAULT_PORT

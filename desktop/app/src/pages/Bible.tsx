@@ -389,7 +389,7 @@ function InlineEdit({
           aria-label={label}
           disabled={disabled}
           onClick={() => setDraft(value)}
-          className="rounded px-1 text-xs text-ink-muted underline-offset-2 hover:text-ink hover:underline disabled:opacity-50"
+          className="rounded px-1 text-xs font-medium text-moss underline-offset-2 hover:underline disabled:opacity-50"
         >
           {t('bible.edit')}
         </button>
@@ -599,7 +599,7 @@ function AddressLine({
       aria-label={t(`bible.relationPart.${String(field)}`, { defaultValue: String(field) })}
       value={rel[field]}
       onChange={(e) => setRel({ ...rel, [field]: e.target.value as Relation[K] })}
-      className="h-9 max-w-52 rounded-lg border border-line bg-paper-raised px-2 text-xs text-ink focus:border-moss focus:outline-none focus-visible:outline-2 focus-visible:outline-focus"
+      className="h-9 w-full max-w-72 rounded-lg border border-line bg-paper-raised px-2 text-xs text-ink focus:border-moss focus:outline-none focus-visible:outline-2 focus-visible:outline-focus"
     >
       {choices.map((k) => (
         <option key={k} value={k}>

@@ -9,11 +9,11 @@ import { memo, useCallback, useEffect, useRef, useState, type KeyboardEvent, typ
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { BookCover } from '../components/BookCover'
-import { ArrowLeftIcon, LockIcon } from '../components/icons'
+import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, LockIcon } from '../components/icons'
 import { Button, ErrorBox, Loading, SELECT_SM, StatusChip, TEXTAREA } from '../components/ui'
 import { useConfirm } from '../lib/confirm'
 import { issueLabel, originLabel } from '../lib/issues'
-import { plainChapterTitle, useVid } from '../lib/volume'
+import { estimateRows, plainChapterTitle, useVid } from '../lib/volume'
 
 type SegmentView = Schemas['SegmentView']
 type Mode = 'read' | 'side'
@@ -133,6 +133,7 @@ function Reader({
   vol,
   chapters,
   chapter,
+  chapterIssues,
   rows,
   loading,
   error,
@@ -146,6 +147,7 @@ function Reader({
   vol: VolumeRow
   chapters: Chapter[]
   chapter: number | undefined
+  chapterIssues: ReadonlyMap<number, number>
   rows: SegmentView[]
   loading: boolean
   error: unknown
@@ -162,20 +164,47 @@ function Reader({
   const [open, setOpen] = useState<number | null>(focus ?? null)
   const [typo, setTypo] = useState<Typo>(loadTypo)
   const [panel, setPanel] = useState(false)
+  const [issueCursor, setIssueCursor] = useState(-1)
   useEffect(() => {
     localStorage.setItem(TYPO_KEY, JSON.stringify(typo))
   }, [typo])
   useEffect(() => {
     if (focus && rows.length) document.getElementById(`para-${focus}`)?.scrollIntoView({ block: 'center' })
   }, [focus, rows.length])
-  const current = chapters.find((c) => c.id === chapter)
+  const currentIdx = chapters.findIndex((c) => c.id === chapter)
+  const current = currentIdx >= 0 ? chapters[currentIdx] : undefined
+  const prevChapter = currentIdx > 0 ? chapters[currentIdx - 1] : undefined
+  const nextChapter = currentIdx >= 0 && currentIdx < chapters.length - 1 ? chapters[currentIdx + 1] : undefined
   const currentTitle = current?.title ? plainChapterTitle(current.title) : undefined
-  const flagged = rows.filter((r) => r.issues.length > 0).length
+  const flaggedRows = rows.filter((r) => r.issues.length > 0)
+  const flagged = flaggedRows.length
+  const nextIssueChapter = findNextIssueChapter(chapters, chapter, chapterIssues)
+  const jumpNextIssue = () => {
+    if (flaggedRows.length > 0) {
+      const nextIdx = (issueCursor + 1) % flaggedRows.length
+      const target = flaggedRows[nextIdx]
+      setIssueCursor(nextIdx)
+      if (target) {
+        setOpen(target.segment.id)
+        document.getElementById(`para-${target.segment.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      }
+      return
+    }
+    if (nextIssueChapter !== undefined) {
+      setIssueCursor(-1)
+      void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: nextIssueChapter } })
+    }
+  }
 
   return (
     <>
       <EditorBar vol={vol} chapter={currentTitle}>
-        {flagged > 0 && <StatusChip tone="running">{t('reader.flagged', { count: flagged })}</StatusChip>}
+        {(flagged > 0 || nextIssueChapter !== undefined) && (
+          <Button variant="ghost" size="sm" onClick={jumpNextIssue}>
+            <span className="size-2 rounded-full bg-amber" aria-hidden />
+            {flagged > 0 ? `${t('reader.flagged', { count: flagged })} · ${t('reader.nextIssue')}` : t('reader.nextIssue')}
+          </Button>
+        )}
         <ModeSwitch mode="read" onChange={(m) => m === 'side' && onSide()} />
         <div className="relative">
           <Button variant="ghost" size="sm" aria-expanded={panel} onClick={() => setPanel(!panel)} aria-label={t('reader.typo.title')}>
@@ -184,22 +213,36 @@ function Reader({
           {panel && <TypoPanel typo={typo} onChange={setTypo} />}
         </div>
       </EditorBar>
-      <div className="mx-auto grid max-w-[1120px] animate-rise gap-10 px-5 py-8 md:grid-cols-[12rem_1fr] lg:px-12">
+      <div className="mx-auto grid max-w-[1120px] animate-rise gap-10 px-5 py-8 md:grid-cols-[13.5rem_1fr] lg:px-12">
         <nav aria-label={t('editor.chapter')} className="text-sm">
           <p className="mb-2 px-2 text-overline text-ink-muted">{t('volume.chapters')}</p>
           <ol className="space-y-0.5">
-            {chapters.map((c) => (
-              <li key={c.id}>
-                <button
-                  type="button"
-                  aria-current={c.id === chapter ? 'page' : undefined}
-                  onClick={() => void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: c.id } })}
-                  className={`min-h-9 w-full rounded-lg px-2 py-1.5 text-left transition-colors duration-150 ${c.id === chapter ? 'bg-paper-sunk font-medium text-ink' : 'text-ink-muted hover:bg-paper-sunk hover:text-ink'}`}
-                >
-                  {plainChapterTitle(c.title) || `#${c.ordinal}`}
-                </button>
-              </li>
-            ))}
+            {chapters.map((c) => {
+              const count = chapterIssues.get(c.id) ?? 0
+              return (
+                <li key={c.id}>
+                  <button
+                    type="button"
+                    aria-current={c.id === chapter ? 'page' : undefined}
+                    onClick={() => {
+                      setIssueCursor(-1)
+                      void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: c.id } })
+                    }}
+                    className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 ${c.id === chapter ? 'bg-paper-sunk font-medium text-ink' : 'text-ink-muted hover:bg-paper-sunk hover:text-ink'}`}
+                  >
+                    <span className="min-w-0 truncate">{plainChapterTitle(c.title) || `#${c.ordinal}`}</span>
+                    {count > 0 && (
+                      <span
+                        title={t('reader.chapterIssues', { count })}
+                        className="shrink-0 rounded-full bg-amber-soft px-1.5 text-[11px] font-semibold text-amber tabular-nums"
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              )
+            })}
           </ol>
         </nav>
         <article className="reader min-w-0" data-size={typo.size} data-leading={typo.leading} data-font={typo.font}>
@@ -222,9 +265,69 @@ function Reader({
             ))}
           </div>
           <p className="mt-8 text-sm text-ink-muted">{t('reader.hint')}</p>
+          <ChapterPager vid={vid} prev={prevChapter} next={nextChapter} onMove={() => setIssueCursor(-1)} />
         </article>
       </div>
     </>
+  )
+}
+
+function findNextIssueChapter(
+  chapters: readonly Chapter[],
+  currentId: number | undefined,
+  counts: ReadonlyMap<number, number>,
+): number | undefined {
+  if (!chapters.length) return undefined
+  const idx = chapters.findIndex((c) => c.id === currentId)
+  for (let i = 1; i <= chapters.length; i += 1) {
+    const ch = chapters[(idx + i) % chapters.length]
+    if (ch && ch.id !== currentId && (counts.get(ch.id) ?? 0) > 0) return ch.id
+  }
+  return undefined
+}
+
+function ChapterPager({
+  vid,
+  prev,
+  next,
+  onMove,
+}: {
+  vid: number
+  prev: Chapter | undefined
+  next: Chapter | undefined
+  onMove: () => void
+}) {
+  const { t } = useTranslation()
+  if (!prev && !next) return null
+  return (
+    <div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
+      {prev ? (
+        <Link
+          to="/v/$vid/editor"
+          params={{ vid: String(vid) }}
+          search={{ chapter: prev.id }}
+          onClick={onMove}
+          className="inline-flex h-10 max-w-full items-center gap-2 rounded-full border border-line px-4 text-sm font-medium text-ink hover:bg-paper-sunk"
+        >
+          <ChevronLeftIcon className="size-4 shrink-0" />
+          <span className="truncate">{t('reader.prevChapter')}: {plainChapterTitle(prev.title) || `#${prev.ordinal}`}</span>
+        </Link>
+      ) : (
+        <span />
+      )}
+      {next && (
+        <Link
+          to="/v/$vid/editor"
+          params={{ vid: String(vid) }}
+          search={{ chapter: next.id }}
+          onClick={onMove}
+          className="inline-flex h-10 max-w-full items-center gap-2 rounded-full border border-line px-4 text-sm font-medium text-ink hover:bg-paper-sunk"
+        >
+          <span className="truncate">{t('reader.nextChapter')}: {plainChapterTitle(next.title) || `#${next.ordinal}`}</span>
+          <ChevronRightIcon className="size-4 shrink-0" />
+        </Link>
+      )}
+    </div>
   )
 }
 
@@ -301,6 +404,7 @@ export function Editor() {
   const navigate = useNavigate()
   const search = useSearch({ strict: false }) as { chapter?: number; segment?: number }
   const [onlyIssues, setOnlyIssues] = useState(false)
+  const [sideIssueCursor, setSideIssueCursor] = useState(-1)
   // "Bản in thử": read the translation as a book by default; the side-by-side rows
   // are one click away for line-by-line work.
   const [mode, setMode] = useState<Mode>('read')
@@ -370,14 +474,37 @@ export function Editor() {
   if (summary.isPending || resolving) return <Loading className="p-8" />
   if (summary.isError) return <div className="p-8"><ErrorBox error={summary.error} /></div>
   const rows = (segs.data ?? []).filter((v) => !onlyIssues || v.issues.length > 0)
-  const current = summary.data.chapters.find((c) => c.id === chapter)
+  const chapters = summary.data.chapters
+  const chapterIssues = new Map(
+    summary.data.chapter_progress.map((p) => [p.chapter_id, p.open_issues ?? 0]),
+  )
+  const currentIdx = chapters.findIndex((c) => c.id === chapter)
+  const current = currentIdx >= 0 ? chapters[currentIdx] : undefined
+  const prevChapter = currentIdx > 0 ? chapters[currentIdx - 1] : undefined
+  const nextChapter = currentIdx >= 0 && currentIdx < chapters.length - 1 ? chapters[currentIdx + 1] : undefined
+  const flaggedSide = (segs.data ?? []).filter((v) => v.issues.length > 0)
+  const nextIssueChapter = findNextIssueChapter(chapters, chapter, chapterIssues)
+  const jumpSideIssue = () => {
+    if (flaggedSide.length > 0) {
+      const nextIdx = (sideIssueCursor + 1) % flaggedSide.length
+      setSideIssueCursor(nextIdx)
+      const target = flaggedSide[nextIdx]
+      if (target) document.getElementById(`seg-${target.segment.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      return
+    }
+    if (nextIssueChapter !== undefined) {
+      setSideIssueCursor(-1)
+      void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: nextIssueChapter } })
+    }
+  }
 
   if (mode === 'read') {
     return (
       <Reader
         vol={summary.data.volume}
-        chapters={summary.data.chapters}
+        chapters={chapters}
         chapter={chapter}
+        chapterIssues={chapterIssues}
         rows={segs.data ?? []}
         loading={segs.isPending}
         error={segs.isError ? segs.error : null}
@@ -394,21 +521,31 @@ export function Editor() {
   return (
     <>
       <EditorBar vol={summary.data.volume} chapter={current?.title ? plainChapterTitle(current.title) : undefined}>
+        {(flaggedSide.length > 0 || nextIssueChapter !== undefined) && (
+          <Button variant="ghost" size="sm" onClick={jumpSideIssue}>
+            <span className="size-2 rounded-full bg-amber" aria-hidden />
+            {flaggedSide.length > 0 ? `${t('reader.flagged', { count: flaggedSide.length })} · ${t('reader.nextIssue')}` : t('reader.nextIssue')}
+          </Button>
+        )}
         <ModeSwitch mode={mode} onChange={setMode} />
         <label>
           <span className="sr-only">{t('editor.chapter')}</span>
           <select
             value={chapter ?? ''}
-            onChange={(e) =>
+            onChange={(e) => {
+              setSideIssueCursor(-1)
               void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: Number(e.target.value) } })
-            }
-            className={`${SELECT_SM} max-w-56`}
+            }}
+            className={`${SELECT_SM} max-w-60`}
           >
-            {summary.data.chapters.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.ordinal}. {plainChapterTitle(c.title)}
-              </option>
-            ))}
+            {chapters.map((c) => {
+              const count = chapterIssues.get(c.id) ?? 0
+              return (
+                <option key={c.id} value={c.id}>
+                  {c.ordinal}. {plainChapterTitle(c.title)}{count > 0 ? ` (${count})` : ''}
+                </option>
+              )
+            })}
           </select>
         </label>
         <label className="flex min-h-9 cursor-pointer items-center gap-2 text-sm">
@@ -445,6 +582,7 @@ export function Editor() {
             />
           ))}
         </ul>
+        <ChapterPager vid={vid} prev={prevChapter} next={nextChapter} onMove={() => setSideIssueCursor(-1)} />
       </div>
     </>
   )
@@ -542,7 +680,7 @@ const SegmentRow = memo(function SegmentRow({
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKey}
-          rows={Math.max(2, Math.ceil(text.length / 60))}
+          rows={estimateRows(text)}
           placeholder={t('editor.untranslated')}
           aria-label={`${t('editor.target')} ${view.segment.ordinal}`}
           className={`${EDIT_BOX} ${dirty ? 'border-amber bg-paper-raised' : 'border-transparent bg-transparent hover:border-line focus:border-moss focus:bg-paper-raised'}`}

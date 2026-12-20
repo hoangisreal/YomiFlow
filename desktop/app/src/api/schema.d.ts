@@ -1834,6 +1834,11 @@ export interface components {
         ChapterProgress: {
             /** Chapter Id */
             chapter_id: number;
+            /**
+             * Open Issues
+             * @default 0
+             */
+            open_issues: number;
             /** Segments */
             segments: number;
             /** Translated */

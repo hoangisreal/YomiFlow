@@ -10,7 +10,7 @@ type Size = 'thumb' | 'shelf' | 'hero'
 const WIDTH: Record<Size, string> = {
   thumb: 'w-10',
   shelf: 'w-[104px] md:w-[120px]',
-  hero: 'w-[180px] md:w-[260px]',
+  hero: 'w-[164px] lg:w-[232px]',
 }
 
 const SHADOW: Record<Size, string> = {

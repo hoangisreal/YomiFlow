@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { Button, ErrorBox, Loading, Page, Panel, Progress } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
-import { compareStep, pairReady, stripTags } from '../lib/compare'
+import { compareStep, pairReady, stripTags, suggestSecondModel } from '../lib/compare'
 import { useConfirm } from '../lib/confirm'
 import { usd } from '../lib/format'
 import { useVolumeJob, type JobEvent } from '../lib/jobs'
@@ -118,9 +118,28 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
   })
   const [draftA, setA] = useState<string | null>(null)
   const [draftB, setB] = useState<string | null>(null)
-  // Start from the volume's own model and the first backup model, the usual pair to decide on.
+  // Start from the volume's own model and either its first backup model or another distinct
+  // model available right away (so a single multi-model provider like agy does not leave B blank).
+  const list = conns.data ?? []
   const a = draftA ?? saved.data?.translate ?? ''
-  const b = draftB ?? saved.data?.translate_chain?.[0] ?? ''
+  const atA = a.indexOf(':')
+  const providerA = atA > 0 ? a.slice(0, atA) : ''
+  const connA = list.find((c) => c.id === providerA)
+  const listableA = Boolean(
+    connA &&
+      connA.status === 'ready' &&
+      (connA.kind === 'acp_agent' || connA.kind === 'chatgpt_plan' || (connA.base_url && (connA.kind === 'api_key' || connA.kind === 'local'))),
+  )
+  const listedA = useQuery({
+    queryKey: ['models', providerA],
+    enabled: listableA,
+    staleTime: 10 * 60_000,
+    retry: false,
+    queryFn: async () =>
+      unwrap(await (await api()).GET('/api/v1/connections/{conn_id}/models', { params: { path: { conn_id: providerA } } })),
+  })
+  const fallbackB = saved.data?.translate_chain?.[0] || suggestSecondModel(a, listedA.data?.models ?? [], list)
+  const b = draftB ?? fallbackB
   const ready = pairReady(a, b)
   const plan = useQuery({
     queryKey: ['volume', vid, 'compare-plan', a, b],
@@ -165,7 +184,6 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
   if (saved.isPending || conns.isPending) return <Loading />
   if (saved.isError) return <ErrorBox error={saved.error} onRetry={() => void saved.refetch()} />
   if (conns.isError) return <ErrorBox error={conns.error} onRetry={() => void conns.refetch()} />
-  const list = conns.data ?? []
   return (
     <Panel>
       <div className="space-y-4 text-sm">

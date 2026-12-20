@@ -49,6 +49,18 @@ def test_summary_counts_each_chapter_in_sql(tmp_path: Path) -> None:
     assert progress[first]["segments"] == progress[first]["translated"] > 0
     assert progress[second]["segments"] > 0 and progress[second]["translated"] == 0
     assert sum(p["segments"] for p in progress.values()) == summary["segments"]
+    every = client.get(f"/api/v1/volumes/{vid}/issues").json()
+    second_segs = {
+        s["segment"]["id"]
+        for s in client.get(f"/api/v1/volumes/{vid}/segments?chapter={second}").json()
+    }
+    expected_second = sum(
+        1 for i in every if i["severity"] != "dev" and i["segment_id"] in second_segs
+    )
+    assert progress[second]["open_issues"] == expected_second > 0
+    assert sum(p["open_issues"] for p in progress.values()) == sum(
+        1 for i in every if i["severity"] != "dev" and i["segment_id"] is not None
+    )
 
 
 def test_issue_page_pages_filters_and_counts(tmp_path: Path) -> None:

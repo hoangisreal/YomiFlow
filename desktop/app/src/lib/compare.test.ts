@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareStep, complete, pairReady, stripTags } from './compare'
+import { compareStep, complete, pairReady, stripTags, suggestSecondModel } from './compare'
 
 describe('compare helpers', () => {
   it('reads the step from the job message', () => {
@@ -21,5 +21,20 @@ describe('compare helpers', () => {
 
   it('drops formatting tags before the reader judges the text', () => {
     expect(stripTags('<t1>Xin</t1> chào<t2/>')).toBe('Xin chào')
+  })
+
+  it('suggests another ready provider or another distinct model on the same provider', () => {
+    const onlyAgy = [{ id: 'agy', status: 'ready', kind: 'acp_agent', suggested_models: [] }]
+    expect(suggestSecondModel('agy:gemini-helium-low', ['gemini-helium-low', 'gemini-4-neon'], onlyAgy)).toBe(
+      'agy:gemini-4-neon',
+    )
+    const two = [
+      ...onlyAgy,
+      { id: 'deepseek', status: 'ready', kind: 'api_key', suggested_models: ['deepseek-flash'] },
+    ]
+    expect(suggestSecondModel('agy:gemini-helium-low', ['gemini-helium-low', 'gemini-4-neon'], two)).toBe(
+      'deepseek:deepseek-flash',
+    )
+    expect(suggestSecondModel('agy:gemini-helium-low', ['gemini-helium-low'], onlyAgy)).toBe('')
   })
 })

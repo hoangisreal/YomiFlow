@@ -1055,16 +1055,21 @@ class ChapterProgress(_Row):
     chapter_id: int
     segments: int
     translated: int  # as volume_progress counts it: a --dry-run's echo is not translated
+    open_issues: int = 0
 
 
 def chapter_progress(conn: sqlite3.Connection, volume_id: int) -> list[ChapterProgress]:
-    """Lines and translated lines per chapter, counted in SQL (the volume page's contents)."""
+    """Lines, translated lines, and open QA issues per chapter, counted in SQL."""
     rows = conn.execute(
         "SELECT s.chapter_id AS chapter_id, COUNT(*) AS segments, "
         "COALESCE(SUM(t.segment_id IS NOT NULL AND (t.human_locked = 1 OR t.model IS NOT ?)), 0) "
-        "AS translated FROM segment s LEFT JOIN translation t ON t.segment_id = s.id "
+        "AS translated, COALESCE(SUM(COALESCE(q.cnt, 0)), 0) AS open_issues "
+        "FROM segment s LEFT JOIN translation t ON t.segment_id = s.id "
+        "LEFT JOIN (SELECT segment_id, COUNT(*) AS cnt FROM qa_issue "
+        "WHERE volume_id = ? AND resolved = 0 AND severity != 'dev' AND segment_id IS NOT NULL "
+        "GROUP BY segment_id) q ON q.segment_id = s.id "
         "WHERE s.volume_id = ? GROUP BY s.chapter_id ORDER BY s.chapter_id",
-        (DRY_RUN_MODEL, volume_id),
+        (DRY_RUN_MODEL, volume_id, volume_id),
     ).fetchall()
     return [ChapterProgress(**dict(r)) for r in rows]
 

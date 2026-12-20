@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../../api/client'
+import { ChevronDownIcon } from '../../components/icons'
 import { ProviderIcon } from '../../components/ProviderIcon'
 import { Badge, BOX, Button, Card, ErrorBox, Loading } from '../../components/ui'
 import { useConfirm } from '../../lib/confirm'
@@ -78,8 +79,9 @@ function Group({ title, count, open, children }: { title: string; count: string;
         className="flex min-h-11 w-full items-center justify-between py-2 text-left text-sm font-medium"
       >
         <span>{title}</span>
-        <span className="font-normal text-ink-muted">
-          {count} {shown ? '−' : '+'}
+        <span className="flex items-center gap-2 font-normal text-ink-muted">
+          <span>{count}</span>
+          <ChevronDownIcon className={`size-4 transition-transform duration-150 ${shown ? 'rotate-180' : ''}`} />
         </span>
       </button>
       {shown && <ul className="divide-y divide-line pb-2">{children}</ul>}

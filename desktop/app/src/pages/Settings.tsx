@@ -1,7 +1,7 @@
 // Settings: appearance, where keys are kept, the AI connections, then what each step
 // translates with (a saved key can be applied to every step from its connection row).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../api/client'
 import { Badge, BOX, Button, Card, ErrorBox, Loading, Page, Segmented } from '../components/ui'
@@ -16,46 +16,106 @@ import { Connections, OutLink } from './settings/Connections'
 import { Share } from './settings/Share'
 import { StageModels } from './settings/StageModels'
 
+const SETTINGS_TABS = ['connections', 'appearance', 'budgetShare', 'data'] as const
+type SettingsTab = (typeof SETTINGS_TABS)[number]
+
 export function Settings() {
   const { t, i18n } = useTranslation()
   const theme = useTheme()
   const autoFold = useAutoFold()
+  const [tab, setTab] = useState<SettingsTab>('connections')
+
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let next: number | null = null
+    if (e.key === 'ArrowRight') next = (idx + 1) % SETTINGS_TABS.length
+    else if (e.key === 'ArrowLeft') next = (idx - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length
+    else if (e.key === 'Home') next = 0
+    else if (e.key === 'End') next = SETTINGS_TABS.length - 1
+    if (next === null) return
+    e.preventDefault()
+    const target = SETTINGS_TABS[next]
+    setTab(target)
+    document.getElementById(`settings-tab-${target}`)?.focus()
+  }
+
   return (
-    // One column: appearance, the secret store, then the AI connections and what
-    // each step translates with.
-    <Page className="max-w-[720px] space-y-5">
-      <h1 className="mb-3 text-display">{t('settings.title')}</h1>
-      <Card title={t('settings.appearance')}>
-        <div className="space-y-3 text-sm">
-          <Segmented
-            label={t('settings.language')}
-            value={i18n.language}
-            onChange={(l) => setLang(l as Lang)}
-            options={LANGS.map((l: Lang) => ({ value: l, label: l === 'vi' ? 'Tiếng Việt' : 'English' }))}
-          />
-          <Segmented
-            label={t('settings.theme')}
-            value={theme}
-            onChange={(v) => setTheme(v as Theme)}
-            options={THEMES.map((v) => ({ value: v, label: t(`settings.themes.${v}`) }))}
-          />
-          <label className="flex cursor-pointer items-start gap-3 pt-1">
-            <input type="checkbox" className="mt-0.5 size-4 accent-moss" checked={autoFold} onChange={(e) => setAutoFold(e.target.checked)} />
-            <span>
-              <span className="font-medium">{t('settings.autoFold')}</span>
-              <span className="block text-ink-muted">{t('settings.autoFoldHint')}</span>
-            </span>
-          </label>
+    <Page className="max-w-[760px] space-y-5">
+      <h1 className="mb-2 text-display">{t('settings.title')}</h1>
+      <div
+        role="tablist"
+        aria-label={t('settings.tabsLabel')}
+        className="flex flex-wrap gap-1.5 border-b border-line pb-3"
+      >
+        {SETTINGS_TABS.map((id, idx) => {
+          const active = tab === id
+          return (
+            <button
+              key={id}
+              id={`settings-tab-${id}`}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              aria-controls={`settings-panel-${id}`}
+              tabIndex={active ? 0 : -1}
+              onClick={() => setTab(id)}
+              onKeyDown={(e) => onTabKey(e, idx)}
+              className={`h-9 rounded-full px-4 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 ${
+                active ? 'bg-moss text-on-moss' : 'bg-paper-sunk/60 text-ink-muted hover:bg-paper-sunk hover:text-ink'
+              }`}
+            >
+              {t(`settings.tabs.${id}`)}
+            </button>
+          )
+        })}
+      </div>
+
+      {tab === 'connections' && (
+        <div role="tabpanel" id="settings-panel-connections" aria-labelledby="settings-tab-connections" className="space-y-5">
+          <SecretStore />
+          <Connections />
+          <StageModels />
+          <Probe />
         </div>
-      </Card>
-      <SecretStore />
-      <Connections />
-      <StageModels />
-      <BudgetCard />
-      <Probe />
-      <Folders />
-      <Share />
-      {inDesktop() && <Updates />}
+      )}
+      {tab === 'appearance' && (
+        <div role="tabpanel" id="settings-panel-appearance" aria-labelledby="settings-tab-appearance" className="space-y-5">
+          <Card title={t('settings.appearance')}>
+            <div className="space-y-3 text-sm">
+              <Segmented
+                label={t('settings.language')}
+                value={i18n.language}
+                onChange={(l) => setLang(l as Lang)}
+                options={LANGS.map((l: Lang) => ({ value: l, label: l === 'vi' ? 'Tiếng Việt' : 'English' }))}
+              />
+              <Segmented
+                label={t('settings.theme')}
+                value={theme}
+                onChange={(v) => setTheme(v as Theme)}
+                options={THEMES.map((v) => ({ value: v, label: t(`settings.themes.${v}`) }))}
+              />
+              <label className="flex cursor-pointer items-start gap-3 pt-1">
+                <input type="checkbox" className="mt-0.5 size-4 accent-moss" checked={autoFold} onChange={(e) => setAutoFold(e.target.checked)} />
+                <span>
+                  <span className="font-medium">{t('settings.autoFold')}</span>
+                  <span className="block text-ink-muted">{t('settings.autoFoldHint')}</span>
+                </span>
+              </label>
+            </div>
+          </Card>
+        </div>
+      )}
+      {tab === 'budgetShare' && (
+        <div role="tabpanel" id="settings-panel-budgetShare" aria-labelledby="settings-tab-budgetShare" className="space-y-5">
+          <BudgetCard />
+          <Share />
+        </div>
+      )}
+      {tab === 'data' && (
+        <div role="tabpanel" id="settings-panel-data" aria-labelledby="settings-tab-data" className="space-y-5">
+          <Folders />
+          {inDesktop() && <Updates />}
+        </div>
+      )}
     </Page>
   )
 }
@@ -275,6 +335,7 @@ function SecretStore() {
   if (store.isError) return <ErrorBox error={store.error} onRetry={() => void store.refetch()} />
   const s = store.data
   const recommended = recommendedStore(s.probe_ok)
+  const selected = picked ?? (!s.choice ? recommended : null)
   const creating = !s.vault_exists
   const problem = creating ? newPasswordProblem(password, again) : password ? '' : 'short'
   const pwd = (label: string, value: string, set: (v: string) => void, auto: string) => (
@@ -328,7 +389,7 @@ function SecretStore() {
                   type="radio"
                   name="secret-store"
                   className="mt-1 accent-moss"
-                  checked={picked === c}
+                  checked={selected === c}
                   disabled={c === 'keyring' && s.probe_ok === false}
                   onChange={() => setPicked(c)}
                 />
@@ -341,7 +402,7 @@ function SecretStore() {
                 </span>
               </label>
             ))}
-            {picked === 'vault' && (
+            {selected === 'vault' && (
               <div className="space-y-2 pl-1">
                 <div className="flex flex-wrap items-center gap-2">
                   {pwd(t('settings.password'), password, setPassword, creating ? 'new-password' : 'current-password')}
@@ -357,10 +418,10 @@ function SecretStore() {
             )}
             <div className="flex flex-wrap gap-2 pt-1">
               <Button
-                onClick={() => picked && setup.mutate(picked)}
-                disabled={!picked || (picked === 'vault' && problem !== '') || setup.isPending}
+                onClick={() => selected && setup.mutate(selected)}
+                disabled={!selected || (selected === 'vault' && problem !== '') || setup.isPending}
               >
-                {picked === 'vault' && !creating ? t('settings.unlock') : t('settings.chooseStore')}
+                {selected === 'vault' && !creating ? t('settings.unlock') : t('settings.chooseStore')}
               </Button>
               {changing && (
                 <Button variant="ghost" onClick={() => { setChanging(false); setPicked(null) }}>

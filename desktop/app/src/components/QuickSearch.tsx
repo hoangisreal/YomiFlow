@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../api/client'
 import { search } from '../lib/search'
+import { plainChapterTitle } from '../lib/volume'
 import { SearchIcon } from './icons'
 
 const SHOWN = 30
@@ -79,7 +80,7 @@ export function QuickSearch({ open, onClose, vid }: { open: boolean; onClose: ()
       { key: 'v-tools', label: t('nav.tools'), hint: here, go: done(() => void navigate({ to: '/v/$vid/tools', params })) },
       ...s.chapters.map((c) => ({
         key: `c-${c.id}`,
-        label: c.title.trim() || t('search.chapter', { n: c.ordinal }),
+        label: plainChapterTitle(c.title).trim() || t('search.chapter', { n: c.ordinal }),
         hint: `${t('search.chapterOf')} · ${here}`,
         go: done(() => void navigate({ to: '/v/$vid/editor', params, search: { chapter: c.id } })),
       })),
@@ -100,7 +101,7 @@ export function QuickSearch({ open, onClose, vid }: { open: boolean; onClose: ()
     if (c.volume_id === vid || title === undefined) continue
     items.push({
       key: `c-${c.id}`,
-      label: c.title.trim() || t('search.chapter', { n: c.ordinal }),
+      label: plainChapterTitle(c.title).trim() || t('search.chapter', { n: c.ordinal }),
       hint: `${t('search.chapterOf')} · ${title}`,
       go: done(() => void navigate({ to: '/v/$vid/editor', params: { vid: String(c.volume_id) }, search: { chapter: c.id } })),
     })

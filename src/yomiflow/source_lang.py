@@ -11,8 +11,6 @@ import re
 from typing import Literal
 
 SourceLang = Literal["en", "ja"]
-SOURCE_LANGS: tuple[SourceLang, ...] = ("en", "ja")
-DEFAULT_LANG: SourceLang = "en"
 # Store key: one ``event`` row per volume (no migration; ``repo._VOLUME_SELECT`` reads it).
 EVENT_KIND = "source.lang"
 
@@ -66,10 +64,6 @@ def detect(label: str | None, sample: str) -> SourceLang:
     if normalize(label) == "ja" and share >= KANA_SHARE_LABELLED:
         return "ja"
     return "ja" if share >= KANA_SHARE_UNLABELLED else "en"
-
-
-def is_japanese(lang: str) -> bool:
-    return lang == "ja"
 
 
 RUBY_READING = re.compile(r"《[^》]*》|｜")

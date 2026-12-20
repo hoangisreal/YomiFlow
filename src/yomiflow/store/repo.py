@@ -17,6 +17,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from yomiflow.errors import coded
+from yomiflow.source_lang import EVENT_KIND as SOURCE_LANG_EVENT
 from yomiflow.store.db import transaction
 from yomiflow.store.errors import HumanLockedError, NotFoundError, StoreError
 
@@ -270,14 +271,14 @@ _VOLUME_SELECT = (
     "SELECT v.id, v.series_id, s.name AS series_name, v.ordinal, v.title, v.source_path, "
     "v.source_sha256, v.status, v.created_at, v.pipeline_version, v.archived_at, "
     "COALESCE((SELECT json_extract(e.payload, '$.lang') FROM event e WHERE e.volume_id = v.id "
-    "AND e.kind = 'source.lang' ORDER BY e.id DESC LIMIT 1), 'en') AS source_lang "
+    f"AND e.kind = '{SOURCE_LANG_EVENT}' ORDER BY e.id DESC LIMIT 1), 'en') AS source_lang "
     "FROM volume v JOIN series s ON s.id = v.series_id"
 )
 
 
 def set_source_lang(conn: sqlite3.Connection, volume_id: int, lang: str) -> None:
     """Record the language a volume is translated from (ADR-0018); the newest record wins."""
-    add_event(conn, volume_id=volume_id, kind="source.lang", payload={"lang": lang})
+    add_event(conn, volume_id=volume_id, kind=SOURCE_LANG_EVENT, payload={"lang": lang})
 
 
 def create_volume(

@@ -1,4 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+
+const tauriCore = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn(() => false) }))
+const tauriEvent = vi.hoisted(() => ({ listen: vi.fn() }))
+vi.mock('@tauri-apps/api/core', () => tauriCore)
+vi.mock('@tauri-apps/api/event', () => tauriEvent)
+
 import {
   checkUpdate,
   getUpdateStatus,
@@ -22,12 +28,13 @@ const SAMPLE: UpdateInfo = {
 
 describe('desktop bridge', () => {
   afterEach(() => {
-    vi.unstubAllGlobals()
+    tauriCore.invoke.mockReset()
+    tauriCore.isTauri.mockReturnValue(false)
+    tauriEvent.listen.mockReset()
     vi.restoreAllMocks()
   })
 
   it('degrades gracefully outside the Tauri desktop shell', async () => {
-    vi.stubGlobal('window', {})
     expect(inDesktop()).toBe(false)
     await expect(getUpdateStatus()).resolves.toBeNull()
     await expect(checkUpdate()).resolves.toBeNull()
@@ -38,26 +45,26 @@ describe('desktop bridge', () => {
   })
 
   it('invokes Rust commands and subscribes to update-progress events inside Tauri', async () => {
-    const invoke = vi.fn(async (cmd: string) => {
+    tauriCore.isTauri.mockReturnValue(true)
+    tauriCore.invoke.mockImplementation(async (cmd: string) => {
       if (cmd === 'update_status' || cmd === 'update_check') return SAMPLE
       if (cmd === 'notify') return true
       return null
     })
     const listeners: ((ev: { payload: UpdateProgress }) => void)[] = []
     const unsub = vi.fn()
-    const listen = vi.fn(async (event: string, handler: (ev: { payload: UpdateProgress }) => void) => {
+    tauriEvent.listen.mockImplementation(async (event: string, handler: (ev: { payload: UpdateProgress }) => void) => {
       expect(event).toBe('update-progress')
       listeners.push(handler)
       return unsub
     })
-    vi.stubGlobal('window', { __TAURI__: { core: { invoke }, event: { listen } } })
 
     expect(inDesktop()).toBe(true)
     await expect(getUpdateStatus()).resolves.toEqual(SAMPLE)
     await expect(checkUpdate()).resolves.toEqual(SAMPLE)
     await expect(installUpdate()).resolves.toBeUndefined()
     await notify('Done', 'Chapter finished')
-    expect(invoke).toHaveBeenCalledWith('notify', { title: 'Done', body: 'Chapter finished' })
+    expect(tauriCore.invoke).toHaveBeenCalledWith('notify', { title: 'Done', body: 'Chapter finished' })
 
     const seen: UpdateProgress[] = []
     const off = await onUpdateProgress((p) => seen.push(p))
@@ -70,10 +77,10 @@ describe('desktop bridge', () => {
 
   it('swallows notification errors without breaking callers', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const invoke = vi.fn(async () => {
+    tauriCore.isTauri.mockReturnValue(true)
+    tauriCore.invoke.mockImplementation(async () => {
       throw new Error('notification denied')
     })
-    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } })
     await expect(notify('Hi', 'Body')).resolves.toBeUndefined()
     expect(warn).toHaveBeenCalledOnce()
   })

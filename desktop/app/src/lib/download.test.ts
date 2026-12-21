@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+const tauriCore = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn(() => false) }))
+vi.mock('@tauri-apps/api/core', () => tauriCore)
+
 describe('export download and desktop save', () => {
   afterEach(() => {
+    tauriCore.invoke.mockReset()
+    tauriCore.isTauri.mockReturnValue(false)
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     vi.resetModules()
@@ -39,7 +44,7 @@ describe('export download and desktop save', () => {
   })
 
   it('saves directly into OS Downloads via the sidecar endpoint in desktop mode', async () => {
-    vi.stubGlobal('window', { __TAURI__: { core: { invoke: vi.fn() } } })
+    tauriCore.isTauri.mockReturnValue(true)
     const post = vi.fn(async () => ({
       data: { path: '/home/user/Downloads/Book.epub' },
       response: new Response(null, { status: 200 }),

@@ -55,8 +55,8 @@ def _machine(conn: sqlite3.Connection, seg: int, text: str, key: str | None = No
 
 
 def test_migrate_is_idempotent(conn: sqlite3.Connection) -> None:
-    assert migrate(conn) == 8
-    assert migrate(conn) == 8
+    assert migrate(conn) == 9
+    assert migrate(conn) == 9
 
 
 def test_a_database_from_a_newer_yomiflow_is_refused(tmp_path: Path) -> None:
@@ -107,7 +107,7 @@ def test_processes_opening_an_old_database_together_migrate_it_once(tmp_path: Pa
     assert errors == []
     assert len(list(tmp_path.glob("state.db.pre-migration-*.bak"))) == 1
     with closing(connect(db)) as c:
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert c.execute("PRAGMA user_version").fetchone()[0] == 9
 
 
 def test_volume_pipeline_version_defaults_to_unknown(conn: sqlite3.Connection) -> None:
@@ -331,7 +331,7 @@ def test_v2_database_upgrades_and_old_dismissals_get_a_fingerprint(tmp_path: Pat
     c = connect(tmp_path / "old.db")
     vol, (a, _b) = _volume(c)
     _machine(c, a, "Chào.")
-    assert migrate(c) == 8
+    assert migrate(c) == 9
     found = [(a, "warning", "pronoun", "cậu → tôi")]
     # a row stored before 0003 has no fingerprint; dismissing it fills one in
     c.execute(

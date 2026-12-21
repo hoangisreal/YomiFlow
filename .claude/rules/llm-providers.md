@@ -9,9 +9,9 @@ paths:
 
 # LLM providers and prompts
 
-- Default to first-party APIs (DeepSeek, Gemini SDK); other OpenAI-compatible endpoints go through a
-  `ProviderProfile` (`llm/profiles.py`, presets in `llm/catalog.py`, user overrides in `config.toml`). No
-  OpenRouter `:free` models.
+- Default to first-party APIs (DeepSeek, Gemini SDK, native Anthropic in `llm/anthropic.py`, Batch API in
+  `llm/batch.py`); other OpenAI-compatible endpoints go through a `ProviderProfile` (`llm/profiles.py`, presets in
+  `llm/catalog.py`, user overrides in `config.toml`). No OpenRouter `:free` models.
 - Subscriptions only by launching the vendor's own, unmodified binary: `codex exec` in `llm/cli.py`, ACP agents
   (`agy acp`) in `llm/acp.py`, Sign in with ChatGPT in `llm/siwc.py` (experimental). Strip `*_API_KEY` /
   `*_BASE_URL` from the child env, never read or forward their credentials, put the whole task in the prompt

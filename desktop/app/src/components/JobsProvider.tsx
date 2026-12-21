@@ -21,6 +21,15 @@ function jobNotice(job: JobRow, t: TFunction): [string, string] {
   return [title, jobMessage(job, t)]
 }
 
+function parseJsonEvent<T>(kind: string, raw: string): T | null {
+  try {
+    return JSON.parse(raw) as T
+  } catch (err) {
+    console.warn(`malformed ${kind} SSE payload`, err)
+    return null
+  }
+}
+
 export function JobsProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient()
   const { t } = useTranslation()
@@ -45,7 +54,8 @@ export function JobsProvider({ children }: { children: ReactNode }) {
         signal: ctrl.signal,
         onEvent: (ev) => {
           if (ev.event === 'job') {
-            const data = JSON.parse(ev.data) as JobEvent
+            const data = parseJsonEvent<JobEvent>('job', ev.data)
+            if (!data) return
             const before = seen.get(data.job.id)
             seen.set(data.job.id, data.job.status)
             setState((s) => ({ ...s, jobs: { ...s.jobs, [data.job.id]: data } }))
@@ -74,7 +84,8 @@ export function JobsProvider({ children }: { children: ReactNode }) {
               void qc.invalidateQueries({ queryKey: ['volumes'] })
             }
           } else if (ev.event === 'route') {
-            const data = JSON.parse(ev.data) as RouteEvent
+            const data = parseJsonEvent<RouteEvent>('route', ev.data)
+            if (!data) return
             setState((s) => ({ ...s, routes: { ...s.routes, [data.volume_id]: data } }))
           }
         },

@@ -49,27 +49,65 @@ export interface StreamOptions {
   retryMs?: number
 }
 
-/** Read the stream until aborted, reconnecting after drops. */
+const MAX_RETRY_MS = 30_000
+
+function sleepWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    const onAbort = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+function nextBackoff(baseMs: number, attempt: number): number {
+  const cap = Math.min(MAX_RETRY_MS, baseMs * 2 ** Math.min(attempt, 10))
+  return Math.max(1, Math.floor(cap * (0.5 + Math.random() * 0.5)))
+}
+
+/** Read the stream until aborted, reconnecting with backoff (stops on 401/403). */
 export async function streamEvents(opts: StreamOptions): Promise<void> {
-  const retry = opts.retryMs ?? 2000
+  const baseRetry = opts.retryMs ?? 2000
+  let attempt = 0
   while (!opts.signal.aborted) {
+    let sawData = false
     try {
       const res = await fetch(opts.url, {
         headers: { Authorization: `Bearer ${opts.token}`, Accept: 'text/event-stream' },
         signal: opts.signal,
       })
+      if (res.status === 401 || res.status === 403) {
+        console.warn('event stream unauthorized; stopping retries', res.status)
+        return
+      }
       if (!res.ok || !res.body) throw new Error(`events ${res.status}`)
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
       const parser = new SseParser()
-      for (;;) {
-        const { value, done } = await reader.read()
-        if (done) break
-        for (const ev of parser.push(value)) opts.onEvent(ev)
+      try {
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (done) break
+          sawData = true
+          attempt = 0
+          for (const ev of parser.push(value)) opts.onEvent(ev)
+        }
+      } finally {
+        await reader.cancel().catch(() => {})
+        reader.releaseLock()
       }
     } catch (err) {
       if (opts.signal.aborted) return
       console.warn('event stream dropped', err)
     }
-    await new Promise((r) => setTimeout(r, retry))
+    if (opts.signal.aborted) return
+    const delay = nextBackoff(baseRetry, sawData ? 0 : attempt)
+    attempt = sawData ? 1 : attempt + 1
+    await sleepWithAbort(delay, opts.signal)
   }
 }

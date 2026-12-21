@@ -1,6 +1,28 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import { fromShell } from './sidecar'
+
+describe('sidecar', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  it('clears the cached promise after a rejection so retries can succeed', async () => {
+    let calls = 0
+    const invoke = vi.fn(async () => {
+      calls += 1
+      if (calls === 1) throw new Error('temporary failure')
+      return { port: 9876, token: 'fresh-tok' }
+    })
+    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } })
+
+    const mod = await import('./sidecar')
+    await expect(mod.sidecar()).rejects.toThrow('temporary failure')
+    await expect(mod.sidecar()).resolves.toEqual({ base: 'http://127.0.0.1:9876', token: 'fresh-tok' })
+    expect(invoke).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('fromShell', () => {
   it('builds the base URL once the shell reports the sidecar ready', async () => {

@@ -169,6 +169,9 @@ fn health_check_validates_bearer_header_status_and_connect_errors() {
         stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").unwrap();
         stream.flush().unwrap();
         let _ = stream.shutdown(std::net::Shutdown::Write);
+        // Wait for the client to finish reading and close so macOS never sends TCP RST on drop.
+        let mut drain = [0u8; 64];
+        while stream.read(&mut drain).unwrap_or(0) > 0 {}
         text
     });
     assert_eq!(health_check(port, "secret-token-42"), Ok(()));
@@ -185,6 +188,8 @@ fn health_check_validates_bearer_header_status_and_connect_errors() {
         stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n").unwrap();
         stream.flush().unwrap();
         let _ = stream.shutdown(std::net::Shutdown::Write);
+        let mut drain = [0u8; 64];
+        while stream.read(&mut drain).unwrap_or(0) > 0 {}
     });
     let err = health_check(bad_port, "wrong").unwrap_err();
     bad_server.join().unwrap();

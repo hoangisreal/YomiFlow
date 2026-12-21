@@ -2,7 +2,7 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
-## [0.1.3] — 2026-12-21
+## [0.1.2] — 2026-12-21
 
 ### Added
 - Improved desktop auto-update experience: live download progress bar (% and MB downloaded/total) and

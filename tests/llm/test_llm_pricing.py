@@ -161,3 +161,31 @@ def test_budget_boundaries_settle_check_charge_and_concurrency() -> None:
         t.join()
     assert wins == 4
     assert shared.spent_usd == pytest.approx(1.0)
+
+
+def test_cost_usd_cache_write_and_batch_discount() -> None:
+    peak = datetime(2026, 12, 21, 2, 0, tzinfo=UTC)
+    extra = {
+        "anthropic-like": ModelPrice(input=3.0, cached_input=0.3, cache_write=3.75, output=15.0)
+    }
+    u = Usage(
+        input_tokens=1_000_000,
+        cache_hit_tokens=200_000,
+        cache_write_tokens=300_000,
+        output_tokens=100_000,
+    )
+    # miss = 500k * 3.0 + hit = 200k * 0.3 + write = 300k * 3.75 + out = 100k * 15.0
+    expected = (500_000 * 3.0 + 200_000 * 0.3 + 300_000 * 3.75 + 100_000 * 15.0) / 1_000_000
+    assert cost_usd("anthropic-like", u, peak, extra=extra) == pytest.approx(expected)
+    # Batch API applies 50% default discount on top of cache rates.
+    assert cost_usd("anthropic-like", u, peak, extra=extra, batch=True) == pytest.approx(
+        expected * 0.5
+    )
+    # Without explicit cache_write price, write tokens fall back to input_miss (never undercounted).
+    no_write = {"m": ModelPrice(input=2.0, cached_input=0.2, output=8.0)}
+    assert cost_usd(
+        "m",
+        Usage(input_tokens=1_000_000, cache_write_tokens=400_000, output_tokens=0),
+        peak,
+        extra=no_write,
+    ) == pytest.approx(2.0)

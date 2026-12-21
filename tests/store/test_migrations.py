@@ -28,7 +28,7 @@ def _db_at_version(path: Path, version: int) -> None:
     raw.close()
 
 
-@pytest.mark.parametrize("start_version", [1, 2, 3, 4, 5, 6, 7])
+@pytest.mark.parametrize("start_version", [1, 2, 3, 4, 5, 6, 7, 8])
 def test_upgrade_from_every_historical_schema_version_to_head(
     tmp_path: Path, start_version: int
 ) -> None:

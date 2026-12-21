@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 
 from yomiflow.llm.errors import ProviderError
 
-Kind = Literal["openai", "gemini", "echo", "cli", "acp", "siwc"]
+Kind = Literal["openai", "gemini", "anthropic", "echo", "cli", "acp", "siwc"]
 # Kinds that spend a subscription plan's quota rather than money (ADR-0009).
 PLAN_KINDS = frozenset({"cli", "acp", "siwc"})
 # Vendor CLIs signed in to a subscription plan (llm/cli.py).
@@ -37,6 +37,8 @@ class ModelPrice(BaseModel):
     input: float = Field(ge=0)
     output: float = Field(ge=0)
     cached_input: float | None = Field(default=None, ge=0)
+    cache_write: float | None = Field(default=None, ge=0)
+    batch_discount: float | None = Field(default=None, ge=0, le=1)
 
 
 class ModelCaps(BaseModel):
@@ -87,6 +89,11 @@ class ProviderProfile(BaseModel):
     # (OpenCode Go routes and caches by ``x-opencode-session``). Never credentials.
     headers: dict[str, str] = Field(default_factory=dict)
     session_header: str | None = None
+    # Send OpenAI's top-level ``prompt_cache_key`` (hash of the shared prefix) to keep cached
+    # sessions pinned to the same routing bucket. Opted in on OpenAI's preset only.
+    cache_key_param: bool = False
+    # For kind="anthropic": request 1-hour ephemeral prompt cache TTL (ideal for Batch/long runs).
+    long_cache_ttl: bool = False
 
     @model_validator(mode="before")
     @classmethod
@@ -160,7 +167,7 @@ class ProviderProfile(BaseModel):
 
     def check_transport(self) -> None:
         """Keys only travel over TLS; plain http is allowed for this machine only."""
-        if self.kind != "openai":
+        if self.kind not in {"openai", "anthropic"}:
             return
         # No base_url: the SDK falls back to OPENAI_BASE_URL, which must pass the same check.
         url = self.base_url or os.environ.get("OPENAI_BASE_URL", "").strip()
@@ -266,6 +273,7 @@ PRESETS: dict[str, ProviderProfile] = {
             "OPENAI_API_KEY",
             thinking="effort",
             caps=_CACHED_REASONING.model_copy(update={"temperature": False}),
+            cache_key_param=True,
         ),
         # OpenRouter routes many families; the model id ("vendor/model") names the real one.
         _p("openrouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),

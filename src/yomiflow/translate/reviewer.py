@@ -663,12 +663,14 @@ def audit_volume_quality(
         note = ""
         highlights: list[str] = []
         if score_with_llm and samples:
-            present = bible.present_characters(" ".join(s.plain_text for s in ch_segs))
+            sample_ords = {ord_ for ord_, _, _ in samples}
+            sample_segs = [s for s in ch_segs if s.ordinal in sample_ords] or ch_segs
+            present = bible.present_characters(" ".join(s.plain_text for s in sample_segs))
             narr_id = bible.narrator_at(vol.ordinal, ch.ordinal)
             if narr_id:
                 present.add(narr_id)
-            at = (vol.ordinal, ch.ordinal, ch_segs[0].ordinal if ch_segs else 1)
-            until = (vol.ordinal, ch.ordinal, ch_segs[-1].ordinal if ch_segs else 1)
+            at = (vol.ordinal, ch.ordinal, sample_segs[0].ordinal)
+            until = (vol.ordinal, ch.ordinal, sample_segs[-1].ordinal)
             edges = bible.edges_for(present, at, until)
             try:
                 res = ask_json(

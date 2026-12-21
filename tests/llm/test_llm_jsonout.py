@@ -101,3 +101,21 @@ def test_ask_json_raises_bad_json_error_after_exhausting_repairs(repairs: int) -
             repairs=repairs,
         )
     assert len(mock.calls) == repairs + 1
+
+
+def test_ask_json_trims_huge_invalid_reply_on_retry() -> None:
+    huge = '{"broken": "' + ("x" * 2000) + '"}'
+    mock = MockProvider([huge, '{"name": "Rin", "count": 1}'])
+    got = ask_json(
+        make_runner(mock),
+        model="m",
+        system="SYS",
+        user="USR",
+        schema=_Item,
+        purpose="prescan.reduce",
+        max_echo_chars=200,
+    )
+    assert got == _Item(name="Rin", count=1)
+    echoed = mock.calls[1].messages[-2].content
+    assert "chars omitted" in echoed
+    assert len(echoed) < 300

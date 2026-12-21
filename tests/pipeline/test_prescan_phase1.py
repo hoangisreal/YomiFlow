@@ -892,3 +892,113 @@ def test_verify_chapter_facts_drops_hallucinated_quotes() -> None:
         "Tomo-kun-mid",
         "Rin",
     ]
+
+
+def test_sample_takes_head_middle_and_tail_when_truncated() -> None:
+    from yomiflow.prescan.phase1 import _sample
+
+    chapter = "HEAD" + ("a" * 1000) + "MIDDLE" + ("b" * 1000) + "TAIL"
+    sampled = _sample([chapter], 1000)
+    assert "HEAD" in sampled
+    assert "MIDDLE" in sampled
+    assert "TAIL" in sampled
+    assert "[…]" in sampled
+
+
+def test_checkpoint_reduce_reuses_reply_and_invalidates_on_model_change(tmp_path: Path) -> None:
+    db, _conn, vol = fixture_volume(tmp_path)
+    mock = MockProvider(responder=translator_responder)
+    run_prescan(
+        db,
+        vol,
+        map_runner=_runner(mock),
+        map_model="m",
+        reduce_runner=_runner(mock),
+        reduce_model="r1",
+        checkpoint_reduce=True,
+    )
+    calls = len(mock.calls)
+    # Same inputs + same reduce model -> reduce comes from checkpoint (0 new calls).
+    run_prescan(
+        db,
+        vol,
+        map_runner=_runner(mock),
+        map_model="m",
+        reduce_runner=_runner(mock),
+        reduce_model="r1",
+        checkpoint_reduce=True,
+    )
+    assert len(mock.calls) == calls
+    # Different reduce model -> checkpoint misses and reduce runs again.
+    run_prescan(
+        db,
+        vol,
+        map_runner=_runner(mock),
+        map_model="m",
+        reduce_runner=_runner(mock),
+        reduce_model="r2",
+        checkpoint_reduce=True,
+    )
+    assert len(mock.calls) == calls + 1
+
+
+def test_prescan_warms_prefix_cache_before_parallel_map(tmp_path: Path) -> None:
+    import threading
+    import time
+
+    db, _conn, vol = fixture_volume(tmp_path)
+    lock = threading.Lock()
+    events: list[str] = []
+
+    def responder(request: LLMRequest) -> str:
+        sys_text = request.messages[0].content
+        if sys_text.startswith("TASK: map"):
+            tag = "ch1" if "# Chapter 1" in request.messages[-1].content else "other"
+            with lock:
+                events.append(f"start:{tag}")
+            if tag == "ch1":
+                time.sleep(0.05)
+            with lock:
+                events.append(f"end:{tag}")
+        return translator_responder(request)
+
+    mock = MockProvider(responder=responder)
+    run_prescan(
+        db,
+        vol,
+        map_runner=_runner(mock),
+        map_model="m",
+        reduce_runner=_runner(mock),
+        reduce_model="r",
+        concurrency=4,
+    )
+    assert events.index("end:ch1") < events.index("start:other")
+
+
+def test_compact_reduce_uses_compact_system_and_version(tmp_path: Path) -> None:
+    from yomiflow.prescan import phase1
+
+    db, conn, vol = fixture_volume(tmp_path)
+    seen_sys: list[str] = []
+
+    def responder(request: LLMRequest) -> str:
+        sys_text = request.messages[0].content
+        if sys_text.startswith("TASK: reduce"):
+            seen_sys.append(sys_text)
+        return translator_responder(request)
+
+    mock = MockProvider(responder=responder)
+    run_prescan(
+        db,
+        vol,
+        map_runner=_runner(mock),
+        map_model="m",
+        reduce_runner=_runner(mock),
+        reduce_model="r",
+        compact_reduce=True,
+    )
+    assert seen_sys == [phase1.REDUCE_SYSTEM_COMPACT]
+    assert "name_vi" in seen_sys[0] and '"id"' not in seen_sys[0]
+    assert "Hepburn" in phase1.REDUCE_SYSTEM_COMPACT_JA
+    done = repo.latest_event(conn, volume_id=vol, kind="prescan.done")
+    assert done is not None and done["reduce_version"] == phase1.REDUCE_VERSION_COMPACT

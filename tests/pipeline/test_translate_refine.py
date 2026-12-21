@@ -21,6 +21,7 @@ from yomiflow.llm.types import LLMRequest, Message
 from yomiflow.qa.checks import run_qa, unresolved_issues
 from yomiflow.store import repo
 from yomiflow.translate.engine import RefineMode
+from yomiflow.translate.parse import ParsedLine
 
 
 def test_pronoun_fix_sends_one_targeted_request_per_scene(tmp_path: Path) -> None:
@@ -479,3 +480,204 @@ def test_refine_rejects_sentinel_truncation_and_dropped_glossary(tmp_path: Path)
         )
         assert stats.segments_written == 0 and stats.segments_failed == 1, bad
         assert repo.get_translations(conn, [rin.id])[rin.id].text == good
+
+
+def test_estimate_source_tokens_weights_japanese_and_strips_ruby() -> None:
+    en_tok = engine_module.estimate_source_tokens("Hello world", "en")
+    ja_plain = engine_module.estimate_source_tokens("こんにちは世界", "ja")
+    ja_ruby = engine_module.estimate_source_tokens("｜漢《かん》字", "ja")
+    ja_no_ruby = engine_module.estimate_source_tokens("漢字", "ja")
+    assert en_tok == max(1, len("Hello world") // 4)
+    assert ja_plain > en_tok
+    assert ja_ruby == ja_no_ruby
+
+
+def test_standalone_pronoun_fix_uses_compact_window_and_respects_locks(tmp_path: Path) -> None:
+    db, conn, vol, rin, notes = _flagged(tmp_path)
+    locked_seg = next(s for s in repo.list_segments(conn, scene_id=rin.scene_id) if s.id != rin.id)
+    repo.set_human_translation(conn, segment_id=locked_seg.id, text="Bản sửa tay.")
+    fix = MockProvider(
+        responder=lambda _r: f"[{rin.ordinal}] “Chào,” Rin nói. “Cậu ngủ ngon không?”"
+    )
+    stats = _translator(db, fix).fix_pronouns(
+        vol, {rin.id: ["dùng “mày”"], locked_seg.id: ["x"]}, standalone=True
+    )
+    assert stats.segments_written == 1
+    assert len(fix.calls) == 1
+    # Standalone sends dedicated pronoun_fix system prompt + user (no replayed assistant history).
+    assert [m.role for m in fix.calls[0].messages] == ["system", "user"]
+    assert fix.calls[0].messages[0].content.startswith("TASK: pronoun_fix")
+    user_msg = fix.calls[0].messages[1].content
+    assert f"[CẦN SỬA #{rin.ordinal}]" in user_msg
+    assert f"[CẦN SỬA #{locked_seg.ordinal}]" not in user_msg
+    assert f"{rin.ordinal}#1" in user_msg
+    tr = repo.get_translations(conn, [rin.id, locked_seg.id])
+    assert "Cậu" in tr[rin.id].text and tr[rin.id].notes == notes
+    assert tr[locked_seg.id].text == "Bản sửa tay." and tr[locked_seg.id].human_locked
+
+
+def test_refine_policy_skips_clean_scenes_in_editor_and_session_modes(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    mock = MockProvider(responder=translator_responder)
+    _prescan(db, vol, mock)
+    _translator(db, mock).translate_volume(vol)
+    # Remove any QA warnings so only scene complexity/dialogue decides gating.
+    repo.replace_qa_issues(conn, volume_id=vol, issues=[])
+
+    # Clear utterances on the last scene to simulate a narration-only clean scene.
+    all_scenes = [
+        sc for ch in repo.list_chapters(conn, vol) for sc in repo.list_scenes(conn, ch.id)
+    ]
+    assert len(all_scenes) >= 2
+    last_segs = [s.id for s in repo.list_segments(conn, scene_id=all_scenes[-1].id)]
+    conn.execute(
+        f"DELETE FROM utterance WHERE segment_id IN ({','.join('?' * len(last_segs))})",
+        last_segs,
+    )
+    conn.commit()
+    editor_calls: list[LLMRequest] = []
+
+    def responder(req: LLMRequest) -> str:
+        editor_calls.append(req)
+        return "OK"
+
+    # policy="flagged" skips scenes with 0 QA warnings and <3 characters (and does not count
+    # skipped scenes as scenes_reused).
+    st_flagged = _translator(db, MockProvider(responder=responder)).refine_volume(
+        vol, mode="editor", policy="flagged"
+    )
+    assert len(editor_calls) == 0
+    assert st_flagged.scenes_reused == 0
+
+    editor_calls.clear()
+    st_sess = _translator(db, MockProvider(responder=responder)).refine_volume(
+        vol, mode="session", policy="flagged"
+    )
+    assert len(editor_calls) == 0
+    assert st_sess.scenes_reused == 0
+
+    # policy="dialogue" keeps only scenes with dialogue utterances (skips the cleared last scene).
+    editor_calls.clear()
+    _translator(db, MockProvider(responder=responder)).refine_volume(
+        vol, mode="editor", policy="dialogue"
+    )
+    assert 1 <= len(editor_calls) < len(all_scenes)
+
+    # Add a third character to scene 0 via utterance notes -> policy="flagged" keeps it.
+    bible = load_bible(conn, 1)
+    from yomiflow.bible.model import Character
+
+    bible.characters.append(Character(id="mika", code="mk", name="Mika", gender="female"))
+    save_bible(conn, 1, bible)
+    seg = repo.list_segments(conn, scene_id=all_scenes[0].id)[0]
+    tr_seg = repo.get_translations(conn, [seg.id])[seg.id]
+    repo.write_machine_translation(
+        conn,
+        segment_id=seg.id,
+        text=tr_seg.text,
+        origin="llm",
+        model="m",
+        cache_key=None,
+        notes=f"⟦{seg.ordinal}#1|mk>rn⟧",
+    )
+    editor_calls.clear()
+    _translator(db, MockProvider(responder=responder)).refine_volume(
+        vol, mode="editor", policy="flagged", force=True
+    )
+    assert len(editor_calls) == 1
+
+    # Add a QA warning to the last scene -> policy="flagged" must now review both scenes.
+    last_seg = repo.list_segments(conn, scene_id=all_scenes[-1].id)[0]
+    repo.replace_qa_issues(
+        conn, volume_id=vol, issues=[(last_seg.id, "warning", "english", "leftover")]
+    )
+    editor_calls.clear()
+    _translator(db, MockProvider(responder=responder)).refine_volume(
+        vol, mode="editor", policy="flagged", force=True
+    )
+    assert len(editor_calls) == 2
+
+
+def test_sequential_sub_batches_narrow_pronoun_pairs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    mock = MockProvider(responder=translator_responder)
+    _prescan(db, vol, mock)
+    bible = load_bible(conn, 1)
+    # Add a third character who only appears in the first line of the scene.
+    from yomiflow.bible.model import Anchor, Character, Edge
+
+    bible.characters.append(Character(id="mika", code="mk", name="Mika", gender="female"))
+    bible.edges.append(
+        Edge(
+            src="mika",
+            dst="rin",
+            self_term="em",
+            other_term="chị",
+            anchor=Anchor(volume=1, chapter=1, segment=1),
+            status="confirmed",
+        )
+    )
+    save_bible(conn, 1, bible)
+    tr = _translator(db, mock)
+    ch = repo.list_chapters(conn, vol)[0]
+    sc = repo.list_scenes(conn, ch.id)[0]
+    segs = repo.list_segments(conn, scene_id=sc.id)
+    assert len(segs) >= 2
+    ctx = tr._context(conn, vol, force=frozenset(), use_cache=False)
+    tr._tls.scene_meta = {sc.id: (ch, "rin")}
+    # First group has only segs[0] (without "Mika"); sub-batch pairs omit Mika.
+    seen_reqs: list[str] = []
+
+    def spy_call(
+        _conn: sqlite3.Connection,
+        _ctx: engine_module._Ctx,
+        _scene: repo.SceneRow,
+        _need: list[repo.SegmentRow],
+        request: str,
+        _history: list[Message],
+        _keys: dict[int, str],
+        _utts: list[str],
+        _depth: int = 0,
+    ) -> dict[int, ParsedLine]:
+        seen_reqs.append(request)
+        return {}
+
+    monkeypatch.setattr(tr, "_call_and_repair", spy_call)
+    tr._sequential(conn, ctx, sc, [[segs[0]], [segs[1]]], [], {}, [], 0)
+    assert len(seen_reqs) == 2
+    assert "mk→rn" not in seen_reqs[0]
+    assert "mk→rn" not in seen_reqs[1]
+
+
+def test_compact_tags_prompt_and_gemini4_scene_packing(tmp_path: Path) -> None:
+    from yomiflow.translate import prompt
+
+    _db, conn, _vol = fixture_volume(tmp_path)
+    bible = load_bible(conn, 1)
+    assert prompt.prompt_version(bible, compact_tags=False) == prompt.PLAIN_PROMPT_VERSION
+    assert (
+        prompt.prompt_version(bible, compact_tags=True)
+        == f"{prompt.PLAIN_PROMPT_VERSION}{prompt.COMPACT_SUFFIX}"
+    )
+    # Japanese volume must resolve compact tag prompt version cleanly without KeyError.
+    assert prompt.version_for(prompt.prompt_version(bible, compact_tags=True), "ja").endswith(
+        "-ja-v1"
+    )
+    plain_sys = prompt.system_prompt(bible, "en", compact_tags=False)
+    compact_sys = prompt.system_prompt(bible, "en", compact_tags=True)
+    assert prompt.FORMAT_RULES in plain_sys
+    assert prompt.COMPACT_FORMAT_RULES in compact_sys
+    assert len(compact_sys) < len(plain_sys)
+
+    scenes = [repo.SceneRow(id=i, chapter_id=1, ordinal=i, token_estimate=900) for i in range(1, 5)]
+    assert len(engine_module.pack_short_scenes_for_cache(scenes, model="deepseek-flash")) == 4
+    packed = engine_module.pack_short_scenes_for_cache(scenes, model="gemini-4-pro")
+    # 900*3 = 2700 >= 2050, trailing 900 merges back into the last group.
+    assert len(packed) == 1 and len(packed[0]) == 4
+    packed_exact = engine_module.pack_short_scenes_for_cache(
+        [repo.SceneRow(id=i, chapter_id=1, ordinal=i, token_estimate=1100) for i in range(1, 5)],
+        model="gemini-4-flash",
+    )
+    assert [len(g) for g in packed_exact] == [2, 2]

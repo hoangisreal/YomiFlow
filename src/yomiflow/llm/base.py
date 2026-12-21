@@ -60,6 +60,10 @@ def make_provider(name: str, profiles: dict[str, ProviderProfile] | None = None)
         from yomiflow.llm.gemini import GeminiProvider
 
         return GeminiProvider(profile=profile)
+    if profile.kind == "anthropic":
+        from yomiflow.llm.anthropic import AnthropicNativeProvider
+
+        return AnthropicNativeProvider(profile=profile)
     if profile.kind == "cli":
         from yomiflow.llm.cli import CLIProvider
 

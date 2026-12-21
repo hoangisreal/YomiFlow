@@ -117,6 +117,9 @@ RUN_KEYS = (
     "offpeak_only",
     "opds_port",
     "refine_mode",
+    "refine_policy",
+    "dynamic_bible",
+    "compact_tags",
     "auto_review",
 )
 
@@ -148,6 +151,13 @@ class Settings(BaseModel):
     opds_port: int = Field(default=8789, ge=1024, le=65535)
     # Default refine mode and whether pipeline.run triggers autonomous AI review (ADR-0023).
     refine_mode: Literal["session", "editor"] = "session"
+    # Which scenes refine checks: all (default), flagged (QA warnings or >=3 characters), or
+    # dialogue (QA warnings or dialogue utterances). Keeps "all" until blind A/B approves gating.
+    refine_policy: Literal["all", "flagged", "dialogue"] = "all"
+    # Opt-in NoBAT-style split: core noun bank in Tier 1, rare entries matched per scene in Tier 3.
+    dynamic_bible: bool = False
+    # Opt-in compact utterance-tag prompt (p2-v8-compact) for blind A/B cost testing.
+    compact_tags: bool = False
     auto_review: bool = False
     # Default EPUB export typography & embedded font (ADR-0022).
     export_style: ExportStyle = Field(default_factory=ExportStyle)

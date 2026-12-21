@@ -1811,3 +1811,91 @@ def delete_rule(conn: sqlite3.Connection, rule_id: int) -> None:
     with transaction(conn):
         if not conn.execute("DELETE FROM replace_rule WHERE id = ?", (rule_id,)).rowcount:
             raise NotFoundError(f"quy tắc {rule_id}")
+
+
+# ------------------------------------------------------------------ batch jobs (Phase 4)
+class BatchJobRow(BaseModel):
+    id: int
+    volume_id: int | None
+    provider: str
+    model: str
+    purpose: str
+    remote_id: str
+    status: str
+    request_count: int
+    completed_count: int
+    error: str | None
+    created_at: str
+    updated_at: str
+
+
+def create_batch_job(
+    conn: sqlite3.Connection,
+    *,
+    volume_id: int | None,
+    provider: str,
+    model: str,
+    purpose: str,
+    remote_id: str,
+    request_count: int,
+    status: str = "submitted",
+) -> int:
+    with transaction(conn):
+        cur = conn.execute(
+            "INSERT INTO batch_job "
+            "(volume_id, provider, model, purpose, remote_id, status, request_count) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (volume_id, provider, model, purpose, remote_id, status, request_count),
+        )
+        return int(cur.lastrowid or 0)
+
+
+def get_batch_job(conn: sqlite3.Connection, job_id: int) -> BatchJobRow:
+    row = conn.execute("SELECT * FROM batch_job WHERE id = ?", (job_id,)).fetchone()
+    if row is None:
+        raise NotFoundError(f"batch job {job_id}")
+    return BatchJobRow(**dict(row))
+
+
+def update_batch_job(
+    conn: sqlite3.Connection,
+    job_id: int,
+    *,
+    status: str,
+    completed_count: int | None = None,
+    error: str | None = None,
+) -> None:
+    with transaction(conn):
+        if completed_count is not None:
+            changed = conn.execute(
+                "UPDATE batch_job SET status = ?, completed_count = ?, error = ?, "
+                "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+                (status, completed_count, error, job_id),
+            ).rowcount
+        else:
+            changed = conn.execute(
+                "UPDATE batch_job SET status = ?, error = ?, "
+                "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+                (status, error, job_id),
+            ).rowcount
+    if not changed:
+        raise NotFoundError(f"batch job {job_id}")
+
+
+def list_batch_jobs(
+    conn: sqlite3.Connection, *, volume_id: int | None = None, status: str | None = None
+) -> list[BatchJobRow]:
+    clauses: list[str] = []
+    params: list[object] = []
+    if volume_id is not None:
+        clauses.append("volume_id = ?")
+        params.append(volume_id)
+    if status is not None:
+        clauses.append("status = ?")
+        params.append(status)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    rows = conn.execute(
+        f"SELECT * FROM batch_job {where} ORDER BY id DESC",
+        params,
+    ).fetchall()
+    return [BatchJobRow(**dict(r)) for r in rows]

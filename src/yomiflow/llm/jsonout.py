@@ -30,6 +30,14 @@ def extract_json(text: str) -> str:
     return text[start : end + 1] if end > start else text[start:]
 
 
+def _trim_echo(text: str, limit: int) -> str:
+    if len(text) <= limit:
+        return text
+    half = max(1, limit // 2)
+    omitted = len(text) - 2 * half
+    return f"{text[:half]}\n…({omitted} chars omitted)…\n{text[-half:]}"
+
+
 def ask_json[T: BaseModel](
     runner: LLMRunner,
     *,
@@ -41,6 +49,7 @@ def ask_json[T: BaseModel](
     thinking: Thinking = "off",
     max_output_tokens: int | None = None,
     repairs: int = 1,
+    max_echo_chars: int = 800,
 ) -> T:
     messages = [Message(role="system", content=system), Message(role="user", content=user)]
     for attempt in range(repairs + 1):
@@ -62,7 +71,7 @@ def ask_json[T: BaseModel](
                 "%s: JSON không hợp lệ (lần %d): %s", purpose, attempt + 1, str(exc)[:300]
             )
             messages += [
-                Message(role="assistant", content=result.text),
+                Message(role="assistant", content=_trim_echo(result.text, max_echo_chars)),
                 Message(
                     role="user",
                     content=f"Output was not valid for the schema: {str(exc)[:1500]}\n"

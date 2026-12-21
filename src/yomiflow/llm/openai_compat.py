@@ -243,6 +243,8 @@ class OpenAICompatProvider:
             kwargs["response_format"] = {"type": "json_object"}
         if self.profile.session_header:
             kwargs["extra_headers"] = {self.profile.session_header: session_id(request.messages)}
+        if self.profile.cache_key_param:
+            kwargs["prompt_cache_key"] = session_id(request.messages)
         messages: list[Any] = [{"role": m.role, "content": m.content} for m in request.messages]
         who = self.name
         started = time.monotonic()

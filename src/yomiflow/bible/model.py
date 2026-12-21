@@ -484,19 +484,7 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
 
 
 def render_characters(bible: Bible) -> str:
-    lines = []
-    for c in bible.characters:
-        name = c.name if not c.name_vi or c.name_vi == c.name else f"{c.name} → {c.name_vi}"
-        aka = f" (còn gọi: {', '.join(c.aliases)})" if c.aliases else ""
-        bits = [f"{c.code} | {name}{aka}", c.gender]
-        if c.descriptor:
-            bits.append(c.descriptor)
-        if c.narrator_self:
-            bits.append(f"khi kể chuyện xưng: {c.narrator_self}")
-        if c.ref_in_narration:
-            bits.append(f"lời kể gọi là: {c.ref_in_narration}")
-        lines.append("- " + " | ".join(bits))
-    return "\n".join(lines) or "- (chưa có)"
+    return "\n".join(_format_character_line(c) for c in bible.characters) or "- (chưa có)"
 
 
 def render_glossary(bible: Bible) -> str:
@@ -606,3 +594,129 @@ def changed_characters(old: Bible, new: Bible) -> set[str]:
     changed |= {who for *_, who in povs(old) ^ povs(new) if who}
     # Merged or deleted ids match no scene any more: only survivors can be re-translated.
     return {cid for cid in changed if new.by_id(cid) is not None}
+
+
+# ------------------------------------------------------------------ Dynamic Noun Bank (NoBAT)
+DEFAULT_CORE_CHARS = 20
+DEFAULT_CORE_GLOSSARY = 60
+
+
+class NounBank(BaseModel):
+    """Split between Tier 1 core entries (cached) and Tier 3 secondary entries (matched per scene).
+
+    Keeps the invariant system prefix compact on long series while ensuring rare characters and
+    terms still reach the prompt whenever they appear in the current scene (NoBAT pattern).
+    """
+
+    core_characters: list[Character] = Field(default_factory=list)
+    dynamic_characters: list[Character] = Field(default_factory=list)
+    core_glossary: list[GlossaryEntry] = Field(default_factory=list)
+    dynamic_glossary: list[GlossaryEntry] = Field(default_factory=list)
+
+
+def _format_character_line(c: Character) -> str:
+    name = c.name if not c.name_vi or c.name_vi == c.name else f"{c.name} → {c.name_vi}"
+    aka = f" (còn gọi: {', '.join(c.aliases)})" if c.aliases else ""
+    bits = [f"{c.code} | {name}{aka}", c.gender]
+    if c.descriptor:
+        bits.append(c.descriptor)
+    if c.narrator_self:
+        bits.append(f"khi kể chuyện xưng: {c.narrator_self}")
+    if c.ref_in_narration:
+        bits.append(f"lời kể gọi là: {c.ref_in_narration}")
+    return "- " + " | ".join(bits)
+
+
+def _format_glossary_line(g: GlossaryEntry) -> str:
+    note = g.note.strip()
+    return f"- {g.source} → {g.target}" + (f" ({note})" if note else "")
+
+
+def split_noun_bank(
+    bible: Bible,
+    *,
+    core_chars: int = DEFAULT_CORE_CHARS,
+    core_glossary: int = DEFAULT_CORE_GLOSSARY,
+) -> NounBank:
+    """Rank characters by edge/POV participation and keep confirmed glossary entries in core."""
+    char_score: dict[str, int] = {c.id: 0 for c in bible.characters}
+    for e in bible.edges:
+        if e.src in char_score:
+            char_score[e.src] += 2
+        if e.dst in char_score:
+            char_score[e.dst] += 2
+    for p in bible.pov:
+        if p.character in char_score:
+            char_score[p.character] += 5
+    # Stable tie-breaker: preserve original insertion order for equally scored entries.
+    ranked_chars = sorted(
+        enumerate(bible.characters),
+        key=lambda pair: (-char_score.get(pair[1].id, 0), pair[0]),
+    )
+    core_c_ids = {c.id for _, c in ranked_chars[:core_chars]}
+    entries = [g for g in bible.glossary if g.target and g.target.casefold() != g.source.casefold()]
+    fixed = [g for g in entries if g.status != "proposed"]
+    proposed = [g for g in entries if g.status == "proposed"]
+    ordered_g = fixed + proposed
+    return NounBank(
+        core_characters=[c for c in bible.characters if c.id in core_c_ids],
+        dynamic_characters=[c for c in bible.characters if c.id not in core_c_ids],
+        core_glossary=ordered_g[:core_glossary],
+        dynamic_glossary=ordered_g[core_glossary:],
+    )
+
+
+def render_character_list(characters: list[Character]) -> str:
+    return "\n".join(_format_character_line(c) for c in characters) or "- (chưa có)"
+
+
+def render_glossary_list(entries: list[GlossaryEntry]) -> str:
+    filtered = [g for g in entries if g.target and g.target.casefold() != g.source.casefold()]
+    fixed = [g for g in filtered if g.status != "proposed"]
+    hints = [g for g in filtered if g.status == "proposed"]
+    out = [_format_glossary_line(g) for g in fixed]
+    if hints:
+        out.append("Gợi ý (dùng nếu tự nhiên trong câu, được diễn đạt khác):")
+        out += [_format_glossary_line(g) for g in hints]
+    return "\n".join(out) or "- (chưa có)"
+
+
+def _term_in_text(term: str, low: str, bare: str) -> bool:
+    needle = term.lower()
+    if JA_SCRIPT.search(term):
+        return needle in bare
+    return re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", low) is not None
+
+
+def match_dynamic_characters(bank: NounBank, text: str) -> list[Character]:
+    if not bank.dynamic_characters or not text:
+        return []
+    low = text.lower()
+    bare = strip_ruby(low)
+    hits: list[Character] = []
+    for c in bank.dynamic_characters:
+        if any(name and _term_in_text(name, low, bare) for name in c.names()):
+            hits.append(c)
+    return hits
+
+
+def match_dynamic_glossary(bank: NounBank, text: str) -> list[GlossaryEntry]:
+    if not bank.dynamic_glossary or not text:
+        return []
+    low = text.lower()
+    bare = strip_ruby(low)
+    return [g for g in bank.dynamic_glossary if g.source and _term_in_text(g.source, low, bare)]
+
+
+def render_dynamic_context(bank: NounBank, text: str) -> str:
+    """Render secondary characters and glossary terms that actually appear in ``text``."""
+    chars = match_dynamic_characters(bank, text)
+    terms = match_dynamic_glossary(bank, text)
+    parts: list[str] = []
+    if chars:
+        parts.append(
+            "Nhân vật phụ xuất hiện:\n" + "\n".join(_format_character_line(c) for c in chars)
+        )
+    if terms:
+        parts.append("Thuật ngữ xuất hiện:\n" + render_glossary_list(terms))
+    return "\n".join(parts)

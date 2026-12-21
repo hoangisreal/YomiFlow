@@ -1850,6 +1850,8 @@ def translator(
         temperature=settings.temperature,
         max_output_tokens=settings.max_output_tokens,
         offpeak_only=settings.offpeak_only,
+        dynamic_bible=settings.dynamic_bible,
+        compact_tags=settings.compact_tags,
         progress=notice.report if progress is not None else None,
         cancel=cancel,
     )
@@ -2258,6 +2260,8 @@ def _compare_translator(
         temperature=settings.temperature,
         max_output_tokens=settings.max_output_tokens,
         offpeak_only=settings.offpeak_only,
+        dynamic_bible=settings.dynamic_bible,
+        compact_tags=settings.compact_tags,
         progress=notice.report if progress is not None else None,
         cancel=cancel,
     )

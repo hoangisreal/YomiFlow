@@ -14,9 +14,12 @@ from yomiflow.bible.model import (
     Bible,
     Character,
     Edge,
+    NounBank,
+    render_character_list,
     render_characters,
     render_edges,
     render_glossary,
+    render_glossary_list,
 )
 
 # p2-v6 adds the translator's-notes section (ADR-0019); p2-v7 adds style examples from a
@@ -26,6 +29,9 @@ PROMPT_VERSION = "p2-v7"
 NOTES_PROMPT_VERSION = "p2-v6"
 EXAMPLES_PROMPT_VERSION = "p2-v7-ex"
 PLAIN_PROMPT_VERSION = "p2-v5"
+# Opt-in compact utterance-tag format for blind A/B cost testing (Phase 2).
+COMPACT_SUFFIX = "-compact"
+COMPACT_TAGS_PROMPT_VERSION = f"{PROMPT_VERSION}{COMPACT_SUFFIX}"
 REFINE_PROMPT_VERSION = "ref-v5"
 ACK = "Đã đọc."
 TRANSLATE_HEADER = "TASK: translate"
@@ -149,28 +155,54 @@ Ví dụ:
 [14] Cô ấy đưa tôi một hộp onigiri. ⟦14#tn|Onigiri: cơm nắm kiểu Nhật, thường bọc rong biển.⟧"""
 
 
-def prompt_version(bible: Bible) -> str:
+COMPACT_FORMAT_RULES = """## Định dạng trả lời (bắt buộc)
+- Mỗi đoạn đúng MỘT dòng: `[n] bản dịch`. Không gộp/tách/bỏ đoạn, không thêm lời bình.
+- Giữ đủ thẻ `<tN>…</tN>` và `<tN/>`, đúng số và lồng nhau; không tự tạo thẻ mới.
+- Ghi chú lời nói `⟦n#k|người nói>người nghe⟧` (dùng mã nhân vật, `*group`, `self`, `?`): CHỈ cần
+  ghi khi bắt đầu hội thoại mới, đổi cặp nói/nghe, có ≥3 nhân vật trong cảnh, hoặc lệch bảng
+  (`|p=tự xưng/gọi`). Có thể bỏ qua khi 2 nhân vật đang đối thoại luân phiên không đổi."""
+
+
+def prompt_version(bible: Bible, *, compact_tags: bool = False) -> str:
     """Version of the system prompt this bible gets: every combination of opt-in sections gets
     its own cache key, while a plain series keeps the p2-v5 bytes and version unchanged."""
     if bible.translator_notes and bible.style_examples:
-        return PROMPT_VERSION
-    if bible.style_examples:
-        return EXAMPLES_PROMPT_VERSION
-    if bible.translator_notes:
-        return NOTES_PROMPT_VERSION
-    return PLAIN_PROMPT_VERSION
+        base = PROMPT_VERSION
+    elif bible.style_examples:
+        base = EXAMPLES_PROMPT_VERSION
+    elif bible.translator_notes:
+        base = NOTES_PROMPT_VERSION
+    else:
+        base = PLAIN_PROMPT_VERSION
+    return f"{base}{COMPACT_SUFFIX}" if compact_tags else base
 
 
-def system_prompt(bible: Bible, lang: str = "en") -> str:
+def system_prompt(
+    bible: Bible,
+    lang: str = "en",
+    *,
+    noun_bank: NounBank | None = None,
+    compact_tags: bool = False,
+) -> str:
+    chars_block = (
+        render_character_list(noun_bank.core_characters)
+        if noun_bank is not None
+        else render_characters(bible)
+    )
+    glossary_block = (
+        render_glossary_list(noun_bank.core_glossary)
+        if noun_bank is not None
+        else render_glossary(bible)
+    )
     parts = [
         TRANSLATE_HEADER,
         STYLE_GUIDE_JA if _ja(lang) else STYLE_GUIDE,
-        FORMAT_RULES,
+        COMPACT_FORMAT_RULES if compact_tags else FORMAT_RULES,
         *([TRANSLATOR_NOTES_RULES] if bible.translator_notes else []),
         "## Nhân vật (mã | tên | giới tính | đặc điểm | cách xưng trong lời kể)",
-        render_characters(bible),
+        chars_block,
         "## Thuật ngữ",
-        render_glossary(bible),
+        glossary_block,
     ]
     if bible.style_notes.strip():
         parts += ["## Ghi chú của biên tập", bible.style_notes.strip()]
@@ -261,7 +293,11 @@ def chapter_message(
 
 
 def scene_request(
-    scene_no: int, ordinals: Sequence[int], utterances: Sequence[str], pairs: str = ""
+    scene_no: int,
+    ordinals: Sequence[int],
+    utterances: Sequence[str],
+    pairs: str = "",
+    dynamic_context: str = "",
 ) -> str:
     """Tier 3. ``pairs`` repeats the pronoun pairs of this scene's characters: the full table
     sits tens of thousands of tokens back by the later scenes, and models drift from it."""
@@ -270,6 +306,8 @@ def scene_request(
         lines.append("Ghi chú lời nói cho: " + " ".join(utterances))
     if pairs:
         lines.append("Xưng hô trong cảnh này (A→B: A tự xưng / A gọi B):\n" + pairs)
+    if dynamic_context:
+        lines.append(dynamic_context)
     return "\n".join(lines)
 
 
@@ -289,6 +327,22 @@ def pronoun_fix_request(problems: dict[int, list[str]], utterances: Sequence[str
         "thẻ <tN>. Trả đúng các dòng đó, định dạng `[n] bản dịch` kèm ghi chú lời nói."
     )
     return "\n".join(lines)
+
+
+def pronoun_fix_system_prompt(bible: Bible, lang: str = "en") -> str:
+    """Compact system prompt dedicated to standalone pronoun fixes (no refine/OK directives)."""
+    src_label = "Nhật → Việt" if _ja(lang) else "Anh → Việt"
+    return "\n\n".join(
+        [
+            f"TASK: pronoun_fix\nBạn sửa xưng hô cho các đoạn light novel {src_label} đã dịch.\n"
+            "- Chỉ đổi đại từ/cách xưng hô cho đúng bảng xưng hô đang hiệu lực; giữ nguyên ý, "
+            "giọng nhân vật và đủ thẻ `<tN>`.\n"
+            "- Trả đúng tất cả các đoạn CẦN SỬA theo định dạng `[n] bản dịch` kèm ghi chú `⟦…⟧` "
+            "nếu có. KHÔNG bỏ qua đoạn nào, KHÔNG trả `OK`, KHÔNG trả `? [n]`, KHÔNG giải thích.",
+            "## Nhân vật (mã | tên | giới tính | đặc điểm | cách xưng trong lời kể)",
+            render_characters(bible),
+        ]
+    )
 
 
 def pronoun_fix_standalone_request(
@@ -627,6 +681,10 @@ JA_VERSIONS = {
     NOTES_PROMPT_VERSION: "ja-v1",
     EXAMPLES_PROMPT_VERSION: "ja-v1",
     PROMPT_VERSION: "ja-v1",
+    f"{PLAIN_PROMPT_VERSION}{COMPACT_SUFFIX}": "ja-v1",
+    f"{NOTES_PROMPT_VERSION}{COMPACT_SUFFIX}": "ja-v1",
+    f"{EXAMPLES_PROMPT_VERSION}{COMPACT_SUFFIX}": "ja-v1",
+    f"{PROMPT_VERSION}{COMPACT_SUFFIX}": "ja-v1",
     REFINE_PROMPT_VERSION: "ja-v1",
     REVIEW_VERSION: "ja-v1",
     REDO_VERSION: "ja-v1",

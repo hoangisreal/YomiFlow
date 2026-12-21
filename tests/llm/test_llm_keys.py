@@ -387,6 +387,17 @@ def test_generic_adapter_reads_standard_cache_fields_and_sends_no_vendor_extras(
     assert fake.kwargs["response_format"] == {"type": "json_object"}
 
 
+def test_openai_sends_prompt_cache_key_and_deepseek_does_not() -> None:
+    fake_oai = _Fake(_resp({"prompt_tokens": 10, "completion_tokens": 1, "total_tokens": 11}))
+    OpenAICompatProvider(PRESETS["openai"], client=fake_oai).complete(REQ)
+    assert isinstance(fake_oai.kwargs.get("prompt_cache_key"), str)
+    assert len(fake_oai.kwargs["prompt_cache_key"]) >= 8
+
+    fake_ds = _Fake(_resp({"prompt_tokens": 10, "completion_tokens": 1, "total_tokens": 11}))
+    OpenAICompatProvider(PRESETS["deepseek"], client=fake_ds).complete(REQ)
+    assert "prompt_cache_key" not in fake_ds.kwargs
+
+
 def test_top_level_cached_tokens_and_json_mode_off() -> None:
     usage = {"prompt_tokens": 50, "completion_tokens": 1, "total_tokens": 51, "cached_tokens": 20}
     fake = _Fake(_resp(usage))

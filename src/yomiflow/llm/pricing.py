@@ -85,7 +85,13 @@ def price_for(
     if extra and model in extra:
         mp = extra[model]
         cached = mp.cached_input if mp.cached_input is not None else mp.input
-        return Price(mp.input, cached, mp.output, input_write=mp.cache_write)
+        return Price(
+            mp.input,
+            cached,
+            mp.output,
+            input_write=mp.cache_write,
+            batch_discount=mp.batch_discount,
+        )
     now = now or datetime.now(UTC)
     table = PRICES.get(ALIASES.get(model, model))
     if not table:

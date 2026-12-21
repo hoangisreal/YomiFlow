@@ -32,7 +32,7 @@ class Row:
 
 def load_report(db_path: Path, *, volume_id: int | None = None) -> list[Row]:
     """Query aggregate token and cost stats from ``llm_call`` only."""
-    uri = f"file:{db_path.resolve()}?mode=ro"
+    uri = f"{db_path.resolve().as_uri()}?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
     try:
         if volume_id is not None:
@@ -101,11 +101,12 @@ def format_markdown(rows: list[Row]) -> str:
         hit = sum(r.cache_hit_tokens for r in rows)
         miss = sum(r.cache_miss_tokens for r in rows)
         out = sum(r.output_tokens for r in rows)
-        usd = sum(r.cost_usd for r in rows)
+        total_usd = sum(r.cost_usd for r in rows)
         hit_pct = (100.0 * hit / inp) if inp > 0 else 0.0
+        total_share = "100.0%" if total_usd > 0 else "0.0%"
         lines.append(
             f"| **Total** | | **{calls}** | **{inp:,}** | **{hit:,}** | **{miss:,}** | "
-            f"**{hit_pct:.1f}%** | **{out:,}** | **${usd:.4f}** | **100.0%** |"
+            f"**{hit_pct:.1f}%** | **{out:,}** | **${total_usd:.4f}** | **{total_share}** |"
         )
     return "\n".join(lines) + "\n"
 

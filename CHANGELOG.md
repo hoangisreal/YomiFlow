@@ -2,6 +2,24 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
+## [0.1.2] — 2026-12-21
+
+### Added
+- Improved desktop auto-update experience: live download progress bar (% and MB downloaded/total) and
+  verifying/installing status, release date and collapsible release notes before installing, immediate display of
+  the installed version on Settings → Data & Updates, direct tag links (`/releases/tag/vX.Y.Z`) for portable and
+  `.deb` builds, and a quiet 24-hour background update check (toggleable in Settings, never downloads or installs
+  automatically) with a sidebar indicator and "Skip this version".
+- Running-job warning and confirmation before installing an update so active translations pause cleanly with
+  saved progress before restarting.
+
+### Fixed
+- Localized, actionable update error messages (offline, signature mismatch, disk space, permission, HTTP 404/5xx)
+  instead of raw Rust errors, including fixing `HTTP 504 Gateway Timeout` classification and ignoring status-like
+  digits inside URLs.
+- Cached the checked update object in the desktop shell so installing no longer performs a duplicate network
+  `.check()` call, and guarded against concurrent install requests.
+
 ## [0.1.1] — 2026-12-20
 
 ### Added

@@ -1,6 +1,6 @@
 [project]
 name = "yomiflow"
-version = "0.1.1"
+version = "0.1.2"
 description = "Local tool that translates English Light Novel EPUBs into Vietnamese EPUB 3 with LLMs, keeping layout and series-wide pronoun consistency."
 readme = "README.md"
 license = "AGPL-3.0-or-later"

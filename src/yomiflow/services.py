@@ -1175,6 +1175,7 @@ def prescan(
     settings: Settings,
     volume_id: int,
     *,
+    compact_reduce: bool = False,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> Bible:
@@ -1196,6 +1197,7 @@ def prescan(
         before_call=offpeak_gate(settings, cancel),
         rules=rules,
         checkpoint_reduce=True,
+        compact_reduce=compact_reduce,
     )
 
 
@@ -1404,6 +1406,7 @@ def fix_pronouns(
     settings: Settings,
     volume_id: int,
     *,
+    standalone: bool = False,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> RunStats:
@@ -1417,7 +1420,7 @@ def fix_pronouns(
         return RunStats()
     eng = translator(settings, volume_id, progress=progress, cancel=cancel)
     with _live_route(volume_id, eng):
-        stats = eng.fix_pronouns(volume_id, problems)
+        stats = eng.fix_pronouns(volume_id, problems, standalone=standalone)
     with open_db(settings.db_path) as conn:
         run_qa(conn, volume_id, segment_ids=list(problems))
     return stats
@@ -2452,6 +2455,7 @@ def refine(
     thinking: Thinking | None = None,
     force: bool = False,
     mode: RefineMode | None = None,
+    policy: Literal["all", "flagged", "dialogue"] | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> RunStats:
@@ -2484,6 +2488,8 @@ def refine(
             else min(settings.max_output_tokens, REFINE_MAX_OUTPUT)
         ),
         offpeak_only=settings.offpeak_only,
+        dynamic_bible=settings.dynamic_bible,
+        compact_tags=settings.compact_tags,
         progress=notice.report if progress is not None else None,
         cancel=cancel,
     )
@@ -2492,7 +2498,7 @@ def refine(
         chapter_ids=chapter_ids,
         force=force,
         mode=effective_mode,
-        policy=settings.refine_policy,
+        policy=policy or settings.refine_policy,
     )
     with open_db(settings.db_path) as conn:
         run_qa(conn, volume_id)

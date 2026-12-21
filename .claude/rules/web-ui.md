@@ -16,7 +16,7 @@ paths:
   sent by the page; no filter → require an explicit `all` flag or return 400.
 - Serving files from inside an EPUB: look the entry up with `zipfile.ZipFile.getinfo` and cap its size; test
   `../`, absolute paths and missing entries → 404.
-- Listen on localhost only; reject unknown Host headers and cross-origin writes (`web/app.py`). Every real
+- Listen on localhost only; reject unknown Host headers and cross-origin writes (`web/guards.py`). Every real
   server needs a bearer token: the sidecar reads it from stdin, `serve` mints and prints one.
 - After changing `/api/v1`, regenerate the OpenAPI snapshot and the TypeScript client (see `AGENTS.md`).
 - Tests use `TestClient` from `yomiflow.web.app.create_app` (no token unless the test is about auth).

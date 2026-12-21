@@ -23,14 +23,16 @@ How the pieces fit: `docs/ARCHITECTURE.md`. Why they are built this way: `docs/a
 ## Layout
 - `src/yomiflow/cli.py` → `services.py` (use cases shared by CLI and API) · `pipeline.py` (one-button run) ·
   `project.py` (import/export/preview) · `config.py` (`config.toml` + `[run]` keys).
-- `formats/` (TXT/DOCX/MOBI/AZW3/FB2 → EPUB, Calibre as an external process) · `epub/` (DOM, CSS, fonts, cover) ·
-  `segment/` (placeholder skeleton, `PIPELINE_VERSION`) · `store/` (SQLite: `repo.py`, numbered `migrations/`).
+- `formats/` (TXT/DOCX/MOBI/AZW3/FB2 → EPUB, Calibre as an external process) · `epub/` (DOM, CSS, fonts,
+  `style.py`, cover) · `segment/` (placeholder skeleton, `PIPELINE_VERSION`) · `source_lang.py` (`en`/`ja`) ·
+  `store/` (SQLite: `repo.py`, numbered `migrations/`).
 - Phase 1 `prescan/` + `bible/`: series notebook (characters, relationships, address rules in `xungho.toml`,
-  glossary). Phase 2 `translate/` (`prompt.py`, `engine.py`, `parse.py`), then `qa/` checks and refine passes.
-- `llm/`: provider profiles (`profiles.py`, `catalog.py`), API adapters, subscription agents (`acp.py`, `cli.py`),
-  key resolution (`keys.py`); `secrets/`: OS keyring / password vault.
-- `web/`: FastAPI `/api/v1` + SSE (`api_v1.py`, `jobs.py`); `web/app.py` wraps them with loopback guards for
-  `yomiflow serve`, and `sidecar.py` serves the same routes to the desktop app. There is no server-rendered UI.
+  glossary). `align/` (reference EPUB/TXT alignment & learn). Phase 2 `translate/` (`prompt.py`, `engine.py`,
+  `parse.py`, `reviewer.py`), then `qa/` checks and refine/review passes.
+- `llm/`: provider profiles (`profiles.py`, `catalog.py`), API adapters (incl. `anthropic.py`, `batch.py`),
+  subscription agents (`acp.py`, `cli.py`), key resolution (`keys.py`); `secrets/`: OS keyring / password vault.
+- `web/`: FastAPI `/api/v1` + SSE (`api_v1.py`, `jobs.py`, `guards.py`); `web/app.py` wraps them with loopback
+  guards for `yomiflow serve`, and `sidecar.py` serves the same routes to the desktop app. No server-rendered UI.
 - `desktop/app/` React + TypeScript (TanStack Router/Query, i18next, Tailwind) · `desktop/src-tauri/` Tauri 2 shell
   that starts the Python sidecar (token over stdin) · `desktop/sidecar/` PyInstaller build · `desktop/scripts/`.
 - `tests/` (synthetic EPUBs from `tests/epub_builder.py`, helpers in `yf_helpers.py`) · `bench/` (paid benchmarks).
@@ -49,7 +51,8 @@ How the pieces fit: `docs/ARCHITECTURE.md`. Why they are built this way: `docs/a
 - API keys only through `llm/keys.py` (env → `api_key_cmd` → secret store → `.env`): never in config, argv, logs,
   error messages or commits.
 - Changing segmentation output bumps `PIPELINE_VERSION`; changing a prompt bumps its version constant
-  (`p1-v*` map, `red-v*` reduce, `p2-v*` translate, `ref-v*` refine, `rev-v*` review, `redo-v*` redo).
+  (`p1-v*` map, `red-v*` reduce, `p2-v*` translate, `ref-v*` refine, `rev-v*` review, `redo-v*` redo,
+  `res-v*` resolve, `cons-v*` consistency, `aud-v*` audit, `pf-s-v*` standalone fix, `lrn-v*` learn).
 - The app version lives in eight files (Python, npm, Cargo, both lockfiles): change it only with
   `uv run python desktop/scripts/set_version.py X.Y.Z`, then regenerate the OpenAPI snapshot.
 

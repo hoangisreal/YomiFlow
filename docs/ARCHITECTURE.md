@@ -43,10 +43,12 @@ EN EPUB ──import──▶ formats/ (detect, TXT/Calibre → EPUB)  epub/ (zi
                     → store (human_locked guard); scene_turn keeps each turn as sent for replay
         ──qa──────▶ qa/checks.py: untranslated, placeholders, leftover English, length, quotes, utterance count,
                     pronouns forbidden by the active edge, echo, volume-level drift → issue inbox
-        ──fix/refine▶ fix-pronouns (lines with address findings), refine (session|editor), redo selected lines
+        ──fix/refine▶ fix-pronouns (lines with address findings), refine (session|editor), review (autonomous
+                    editor/resolve/audit, ADR-0023), redo selected lines
         ──export──▶ project.py: re-segment the original DOM, match (document, position, hash), polish,
                     apply translations, translator's notes as footnotes (opt-in, ADR-0019), translate the
-                    TOC, drop fonts without Vietnamese glyphs, lang=vi, new uuid → VI EPUB, reopened and
+                    TOC, drop fonts without Vietnamese glyphs, optional reading typography/fonts
+                    (`epub/style.py`, ADR-0022), lang=vi, new uuid → VI EPUB, reopened and
                     validated; `--bilingual` (epub/bilingual.py) also keeps an English copy above each
                     translated body paragraph
 ```
@@ -64,18 +66,18 @@ them as A/B, naming the models only after the reader picks (ADR-0020).
 | `project.py` | import / reimport / export between EPUB and store; find-and-replace |
 | `estimate.py` | cost/time estimate from measured token ratios |
 | `formats/` | content sniffing, TXT → EPUB, Calibre conversion |
-| `epub/` | read/write EPUB in place, computed style and span cleanup, Vietnamese glyph check, covers, translator's-note footnotes (`footnotes.py`) |
+| `epub/` | read/write EPUB in place, computed style and span cleanup, Vietnamese glyph check, export typography & bundled fonts (`style.py`, `bundled_fonts/`, ADR-0022), covers, translator's-note footnotes (`footnotes.py`) |
 | `segment/` | `structure.py` (segments, scenes, utterances, `PIPELINE_VERSION`), `placeholder.py` (skeleton, apply, validate) |
 | `source_lang.py` | a volume's source language (`en`/`ja`): detection, Japanese script patterns (ADR-0018) |
 | `store/` | SQLite, numbered migrations, `repo` (every query, pydantic models) |
 | `bible/` | bible model and merge, pronoun lists, relation rules (`xungho.py` + `xungho.toml`), term usage, term sets, style presets |
 | `prescan/phase1.py` | cast/map/reduce prompts (`p1-v*`, `red-v*`), map checkpoints, honorific cues |
-| `translate/` | `prompt.py` (`p2-v*`, refine/review prompts), `engine.py` (`Translator`: translate, retranslate, fix, refine, redo, routes), `parse.py` (answer parser, `polish`), `rules.py` (replacement rules), `suggest.py` (rule/term suggestions from repeated hand edits), `probe.py`, `dryrun.py` |
+| `translate/` | `prompt.py` (`p2-v*`, refine/review prompts), `engine.py` (`Translator`: translate, retranslate, fix, refine, redo, routes), `reviewer.py` (autonomous AI review/resolve/audit, ADR-0023), `parse.py` (answer parser, `polish`), `rules.py` (replacement rules), `suggest.py` (rule/term suggestions from repeated hand edits), `probe.py`, `dryrun.py` |
 | `align/` | reference translation the user adds from disk (ADR-0017): `reader` (EPUB/TXT, Vietnamese check), `aligner` (chapter DP + Gale-Church paragraphs, pure), `store` (alignment JSON), `learn` (paid extraction of names/terms/address with evidence, style-example candidates) |
 | `qa/checks.py` | `run_qa`, negative pronoun QA, `regressions` (refine guard) |
-| `llm/` | request types, runtime (retry, budget, `llm_call` log), OpenAI-compatible and Gemini clients, profiles + catalog, connections, keys, pricing, typed errors, ACP/`codex` subscription clients, Sign in with ChatGPT, mock |
+| `llm/` | request types, runtime (retry, budget, `llm_call` log), OpenAI-compatible, native Anthropic (`anthropic.py`), Batch API (`batch.py`) and Gemini clients, profiles + catalog, connections, keys, pricing, typed errors, ACP/`codex` subscription clients, Sign in with ChatGPT, mock |
 | `secrets/` | keyring, encrypted vault, session store, backend choice (ADR-0010) |
-| `web/` | `app.py` (loopback + token guard), `api_v1.py` (`/api/v1` + SSE), `jobs.py` (one background job per volume; a series queue holds its series, ADR-0021), `opds.py` (opt-in read-only OPDS catalog of `out/` on the LAN, ADR-0016) |
+| `web/` | `app.py` (`yomiflow serve` wrapper), `guards.py` (loopback Host/Origin CSRF guards), `api_v1.py` (`/api/v1` + SSE), `jobs.py` (one background job per volume; a series queue holds its series, ADR-0021), `opds.py` (opt-in read-only OPDS catalog of `out/` on the LAN, ADR-0016) |
 | `sidecar.py` | desktop sidecar entry: token on stdin, `READY <port>` (ADR-0011) |
 
 The desktop app lives in `desktop/`: `src-tauri/` (Rust shell), `app/` (React/TypeScript UI, generated API types),
@@ -88,7 +90,7 @@ translator's note `⟦n#tn|…⟧` (ADR-0019); `flag` stale/fallback; `raw_text`
 replacement rules) · `translation_attempt` (append-only history, including refused `valid=0` attempts) ·
 `human_override` (hand edits by `source_hash` across volumes) · `translation_cache` · `scene_turn` (each scene's
 request/answer for replay) · `bible` + `bible_snapshot` (JSON) · `prescan_result` (cast/map checkpoints) ·
-`qa_issue` · `replace_rule` · `llm_call` (tokens, cache hit/miss, reasoning, USD, latency, error by `purpose`:
+`qa_issue` · `qa_rule_off` (`0007_qa_rule_off.sql`) · `replace_rule` · `batch_job` (`0009_batch_job.sql`) · `llm_call` (tokens, cache hit/miss, reasoning, USD, latency, error by `purpose`:
 `prescan.map`, `translate.scene`, `translate.review`…) · `event` (refine checkpoints, `prescan.done`,
 `bible.approved`, `source.lang` (a Japanese volume, ADR-0018), export, `compare.run`/`compare.pick`, dismissed rule suggestions…) · `job`.
 

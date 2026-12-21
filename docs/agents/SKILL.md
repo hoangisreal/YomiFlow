@@ -14,7 +14,7 @@ Never start a paid command without the user's go-ahead and a budget.
   `{"event":"result","ok":true,"exit_code":0,"command":"…","data":{…},"error":null}`.
   Human text goes to stderr. Parse the **last** line.
 - Paid commands (`prescan`, `translate`, `retranslate-scene`, `retranslate-lines`, `bible-retranslate`,
-  `probe`, `fix-pronouns`, `refine`, `run`, `queue`, `reference <id> learn`) refuse to run off a terminal (exit 2,
+  `probe`, `fix-pronouns`, `refine`, `review`, `run`, `queue`, `reference <id> learn`) refuse to run off a terminal (exit 2,
   `ConfirmationRequired`) unless you pass `--budget USD` (cap per volume, already spent money counts)
   or `--yes` (use the configured budget). Prefer `--budget`.
 - `--dry-run` uses the offline `echo` model: free, no key, output is not a translation. Use it to
@@ -47,10 +47,13 @@ yomiflow --json bible 1 --review                                # pronoun pairs;
 yomiflow --json approve 1                                       # only after the user reviewed the bible
 yomiflow --json --budget 2 translate 1                          # resumable; exit 1 = some segments failed
 yomiflow --json qa 1                                            # data = list of issues
+yomiflow --json --budget 2 review 1                             # optional AI review/resolve/audit (ADR-0023)
 yomiflow --json export 1 -o "out.epub"                          # data.output
 yomiflow --json export 1 --bilingual                            # EN above VI; "… (vi) (song ngữ).epub"
 yomiflow --json status 1                                        # progress, cost, recent jobs, duplicate_series
 ```
+Run `yomiflow --help` for utility subcommands (`list`, `inspect`, `rules`, `notebook`, `style`, `backup`,
+`providers`, `secrets`, `serve`, etc.).
 Reference translation the user already has (their own file only; never download one):
 `yomiflow --json reference 1 add vi.epub` (free: aligns paragraphs, the file stays local),
 `yomiflow --json --budget 1 reference 1 learn` (paid: proposes names/terms/address with evidence; ask first,

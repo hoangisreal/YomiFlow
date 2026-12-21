@@ -11,6 +11,12 @@ export interface UpdateInfo {
   date: string | null
 }
 
+export interface UpdateProgress {
+  stage: 'downloading' | 'installing'
+  downloaded: number
+  total: number | null
+}
+
 function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> | null {
   const tauri = window.__TAURI__
   return tauri ? tauri.core.invoke<T>(cmd, args) : null
@@ -29,6 +35,11 @@ export async function notify(title: string, body: string): Promise<void> {
   }
 }
 
+/** Local-only metadata (current version, portable/manual flags) with no network call. */
+export async function getUpdateStatus(): Promise<UpdateInfo | null> {
+  return (await invoke<UpdateInfo>('update_status')) ?? null
+}
+
 export async function checkUpdate(): Promise<UpdateInfo | null> {
   return (await invoke<UpdateInfo>('update_check')) ?? null
 }
@@ -36,4 +47,11 @@ export async function checkUpdate(): Promise<UpdateInfo | null> {
 /** Downloads, verifies and installs, then restarts: call only after the user agreed. */
 export async function installUpdate(): Promise<void> {
   await invoke<null>('update_install')
+}
+
+/** Subscribes to `update-progress` events emitted by the Rust shell during download/install. */
+export async function onUpdateProgress(handler: (progress: UpdateProgress) => void): Promise<() => void> {
+  const listen = window.__TAURI__?.event?.listen
+  if (!listen) return () => {}
+  return listen<UpdateProgress>('update-progress', (ev) => handler(ev.payload))
 }

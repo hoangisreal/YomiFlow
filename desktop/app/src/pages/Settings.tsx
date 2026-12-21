@@ -1,14 +1,28 @@
 // Settings: appearance, where keys are kept, the AI connections, then what each step
 // translates with (a saved key can be applied to every step from its connection row).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type KeyboardEvent } from 'react'
+import { useEffect, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../api/client'
-import { Badge, BOX, Button, Card, ErrorBox, Loading, Page, Segmented } from '../components/ui'
+import { Badge, BOX, Button, Card, ErrorBox, Loading, Page, Progress, Segmented } from '../components/ui'
 import { LANGS, setLang, type Lang } from '../i18n'
 import { parseBudget, useConfirm } from '../lib/confirm'
-import { checkUpdate, inDesktop, installUpdate } from '../lib/desktop'
-import { RELEASES_URL, updateView } from '../lib/update'
+import { checkUpdate, getUpdateStatus, inDesktop, installUpdate, onUpdateProgress, type UpdateProgress } from '../lib/desktop'
+import { percent } from '../lib/format'
+import { ACTIVE, useJobs } from '../lib/jobs'
+import {
+  badgeVersion,
+  dismissUpdate,
+  formatMegabytes,
+  formatReleaseDate,
+  isStaleOffer,
+  parseUpdateError,
+  recordManualUpdateCheck,
+  releaseUrl,
+  setAutoCheckUpdate,
+  updateView,
+  useUpdateState,
+} from '../lib/update'
 import { MIN_NEW_PASSWORD, newPasswordProblem, recommendedStore, STORE_CHOICES, type StoreChoice } from '../lib/secretStore'
 import { setAutoFold, useAutoFold } from '../lib/sidebar'
 import { setTheme, THEMES, useTheme, type Theme } from '../lib/theme'
@@ -23,6 +37,8 @@ export function Settings() {
   const { t, i18n } = useTranslation()
   const theme = useTheme()
   const autoFold = useAutoFold()
+  const updateState = useUpdateState()
+  const updateVer = inDesktop() ? badgeVersion(updateState) : null
   const [tab, setTab] = useState<SettingsTab>('connections')
 
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
@@ -59,11 +75,17 @@ export function Settings() {
               tabIndex={active ? 0 : -1}
               onClick={() => setTab(id)}
               onKeyDown={(e) => onTabKey(e, idx)}
-              className={`h-9 rounded-full px-4 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 ${
+              className={`inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 ${
                 active ? 'bg-moss text-on-moss' : 'bg-paper-sunk/60 text-ink-muted hover:bg-paper-sunk hover:text-ink'
               }`}
             >
               {t(`settings.tabs.${id}`)}
+              {id === 'data' && updateVer && (
+                <>
+                  <span aria-hidden className={`size-2 rounded-full ${active ? 'bg-on-moss' : 'bg-amber'}`} />
+                  <span className="sr-only">{t('update.badgeSr', { version: updateVer })}</span>
+                </>
+              )}
             </button>
           )
         })}
@@ -164,47 +186,187 @@ function Probe() {
 }
 
 function Updates() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const confirm = useConfirm()
-  const check = useMutation({ mutationFn: checkUpdate })
-  const install = useMutation({
-    mutationFn: async (version: string) => {
-      // Ask first: nothing is downloaded or installed in the background.
-      if (await confirm(t('update.confirm', { version }))) await installUpdate()
+  const { jobs } = useJobs()
+  const updateState = useUpdateState()
+  const [progress, setProgress] = useState<UpdateProgress | null>(null)
+  const runningCount = Object.values(jobs).filter((e) => ACTIVE.has(e.job.status)).length
+
+  const status = useQuery({
+    queryKey: ['update-status'],
+    queryFn: getUpdateStatus,
+  })
+  const check = useMutation({
+    mutationFn: checkUpdate,
+    onSuccess: (info) => {
+      if (info) recordManualUpdateCheck(info)
     },
   })
-  const info = check.data
+  const install = useMutation({
+    mutationFn: async () => {
+      setProgress({ stage: 'downloading', downloaded: 0, total: null })
+      try {
+        await installUpdate()
+      } finally {
+        setProgress(null)
+      }
+    },
+  })
+
+  const onCheck = () => {
+    install.reset()
+    check.mutate()
+  }
+
+  const onInstall = async (version: string) => {
+    const ask =
+      runningCount > 0
+        ? t('update.confirmRunning', { version, count: runningCount })
+        : t('update.confirm', { version })
+    // Ask first before flipping install.isPending: nothing downloads in the background.
+    if (!(await confirm(ask))) return
+    check.reset()
+    install.mutate()
+  }
+
+  useEffect(() => {
+    let active = true
+    let unlisten: (() => void) | null = null
+    void onUpdateProgress((p) => {
+      if (active) setProgress(p)
+    })
+      .then((fn) => {
+        if (active) unlisten = fn
+        else fn()
+      })
+      .catch(() => {
+        /* ignore if event bridge is unavailable */
+      })
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  }, [])
+
+  // Drop cached offer if the installed version already matches or passed it.
+  const cachedOffer =
+    updateState.available && status.data && isStaleOffer(updateState.available, status.data.current)
+      ? null
+      : updateState.available
+  const info = check.data ?? cachedOffer
+  const currentVersion = info?.current ?? status.data?.current ?? null
   const view = info ? updateView(info) : null
+  const releaseDate = formatReleaseDate(info?.date, i18n.language === 'vi' ? 'vi-VN' : 'en-US')
+  const isDismissed = Boolean(info?.version && updateState.dismissed === info.version)
+  const progressPct =
+    progress?.stage === 'installing'
+      ? 100
+      : progress?.total && progress.total > 0
+        ? percent(progress.downloaded, progress.total)
+        : undefined
+  const progressStageText = !progress
+    ? null
+    : progress.stage === 'installing'
+      ? t('update.installing')
+      : t('update.downloading')
+  const progressDetailText = !progress || progress.stage === 'installing'
+    ? null
+    : progress.total && progress.total > 0
+      ? t('update.downloadingPct', {
+          pct: progressPct ?? 0,
+          done: formatMegabytes(progress.downloaded),
+          total: formatMegabytes(progress.total),
+        })
+      : t('update.downloadingSize', { done: formatMegabytes(progress.downloaded) })
+
+  const renderError = (err: unknown, key: number) => {
+    const parsed = parseUpdateError(err)
+    const msg = t(`update.errors.${parsed.code}`, { error: parsed.detail })
+    return (
+      <p key={key} role="alert" className="text-rust">
+        {msg}
+      </p>
+    )
+  }
+
   return (
     <Card title={t('update.title')}>
-      <div className="space-y-2 text-sm">
-        {info && <p>{t('update.current', { version: info.current })}</p>}
-        {info?.version && <p>{t('update.available', { version: info.version })}</p>}
+      <div className="space-y-3 text-sm">
+        {currentVersion && <p>{t('update.current', { version: currentVersion })}</p>}
+        {info?.version && (
+          <div className="space-y-1">
+            <p className="font-medium">{t('update.available', { version: info.version })}</p>
+            {releaseDate && <p className="text-xs text-ink-muted">{t('update.releasedOn', { date: releaseDate })}</p>}
+            {info.notes?.trim() && (
+              <details className="pt-1">
+                <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
+                  {t('update.notes')}
+                </summary>
+                <pre className="mt-2 max-h-60 overflow-y-auto whitespace-pre-wrap break-words rounded-[10px] border border-line bg-paper p-3 font-sans text-xs leading-relaxed text-ink-muted">
+                  {info.notes.trim()}
+                </pre>
+              </details>
+            )}
+          </div>
+        )}
         {view?.note && <p>{t(`update.${view.note}`)}</p>}
+        {info?.version && view?.install && runningCount > 0 && !install.isPending && (
+          <p className="text-amber">{t('update.runningWarning', { count: runningCount })}</p>
+        )}
         {view?.link && (
           <p>
-            <OutLink href={RELEASES_URL}>{t('update.releases')}</OutLink>
+            <OutLink href={releaseUrl(info?.version)}>
+              {info?.version ? t('update.releasesTag', { version: info.version.replace(/^v/, '') }) : t('update.releases')}
+            </OutLink>
           </p>
         )}
-        {/* Not ErrorBox: it adds its own "Error:" prefix to what update.failed already says. */}
-        {[check.error, install.error].map(
-          (err, i) =>
-            err && (
-              <p key={i} role="alert" className="text-rust">
-                {t('update.failed', { error: err instanceof Error ? err.message : String(err) })}
-              </p>
-            ),
+        {install.isPending && progress && (
+          <div className="space-y-1.5">
+            <Progress value={progressPct} tone="running" thick label={progressStageText ?? t('update.downloading')} />
+            <p role="status" aria-live="polite" className="text-xs font-medium text-ink-muted">
+              {progressStageText}
+            </p>
+            {progressDetailText && <p className="text-xs text-ink-muted tabular-nums">{progressDetailText}</p>}
+          </div>
         )}
-        <div className="flex gap-2">
-          <Button variant="ghost" onClick={() => check.mutate()} disabled={check.isPending}>
+        {/* Not ErrorBox: it adds its own "Error:" prefix to what update.errors.* already says. */}
+        {[check.error, install.error].map((err, i) => err && renderError(err, i))}
+        <div className="flex flex-wrap gap-2">
+          <Button variant="ghost" onClick={onCheck} disabled={check.isPending || install.isPending}>
             {check.isPending ? t('update.checking') : t('update.check')}
           </Button>
           {info?.version && view?.install && (
-            <Button onClick={() => install.mutate(info.version ?? '')} disabled={install.isPending}>
+            <Button onClick={() => void onInstall(info.version ?? '')} disabled={install.isPending} pending={install.isPending}>
               {t('update.install')}
             </Button>
           )}
+          {info?.version && !isDismissed && (
+            <Button variant="quiet" onClick={() => dismissUpdate(info.version)} disabled={install.isPending}>
+              {t('update.skip')}
+            </Button>
+          )}
         </div>
+        {isDismissed && info?.version && (
+          <p className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
+            <span>{t('update.skipped', { version: info.version })}</span>
+            <button type="button" className="underline hover:text-ink" onClick={() => dismissUpdate(null)}>
+              {t('update.showReminder')}
+            </button>
+          </p>
+        )}
+        <label className="flex cursor-pointer items-start gap-3 border-t border-line pt-3">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 accent-moss"
+            checked={updateState.autoCheck}
+            onChange={(e) => setAutoCheckUpdate(e.target.checked)}
+          />
+          <span>
+            <span className="font-medium">{t('update.autoCheck')}</span>
+            <span className="block text-ink-muted">{t('update.autoCheckHint')}</span>
+          </span>
+        </label>
       </div>
     </Card>
   )

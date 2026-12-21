@@ -8,8 +8,10 @@ import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../api/client'
+import { inDesktop } from '../lib/desktop'
 import { touchRecent, useRecent } from '../lib/recent'
 import { isFoldShortcut, isSearchShortcut, leftPage, useSidebar } from '../lib/sidebar'
+import { badgeVersion, maybeAutoCheckUpdate, useUpdateState } from '../lib/update'
 import { BookCover } from './BookCover'
 import { BookIcon, BookOpenIcon, BooksIcon, InboxIcon, PencilIcon, SearchIcon, SidebarIcon, SlidersIcon, UsersIcon } from './icons'
 import { JobTray } from './JobTray'
@@ -27,6 +29,8 @@ export function Shell() {
   const { t } = useTranslation()
   const path = useRouterState({ select: (s) => s.location.pathname })
   const { folded, toggle } = useSidebar(path)
+  const updateState = useUpdateState()
+  const updateVer = inDesktop() ? badgeVersion(updateState) : null
   // Labels fade as the rail narrows (the width clips them); screen readers still read them.
   const label = `min-w-0 truncate transition-opacity duration-200 motion-reduce:transition-none ${folded ? 'min-[900px]:opacity-0' : ''}`
   const tip = (text: string) => (folded ? text : undefined)
@@ -43,6 +47,9 @@ export function Shell() {
   useEffect(() => {
     if (vid !== null) touchRecent(vid)
   }, [vid])
+  useEffect(() => {
+    if (inDesktop()) void maybeAutoCheckUpdate()
+  }, [])
   const [searching, setSearching] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -100,9 +107,24 @@ export function Shell() {
             <BooksIcon className={ICON} />
             <span className={label}>{t('nav.library')}</span>
           </Link>
-          <Link to="/settings" className={NAV} activeProps={ACTIVE} title={tip(t('nav.settings'))}>
+          <Link
+            to="/settings"
+            className={NAV}
+            activeProps={ACTIVE}
+            title={tip(updateVer ? `${t('nav.settings')} · ${t('update.badgeSr', { version: updateVer })}` : t('nav.settings'))}
+          >
             <SlidersIcon className={ICON} />
-            <span className={label}>{t('nav.settings')}</span>
+            <span className={`flex-1 ${label}`}>{t('nav.settings')}</span>
+            {updateVer && (
+              <>
+                <span aria-hidden className={`size-2 shrink-0 rounded-full bg-amber ${label}`} />
+                <span
+                  aria-hidden
+                  className={`absolute top-2 left-7 size-2 rounded-full bg-amber transition-opacity duration-200 max-[899px]:hidden ${folded ? '' : 'opacity-0'}`}
+                />
+                <span className="sr-only">{t('update.badgeSr', { version: updateVer })}</span>
+              </>
+            )}
           </Link>
         </nav>
         {vid !== null && <VolumeNav vid={vid} folded={folded} label={label} tip={tip} />}

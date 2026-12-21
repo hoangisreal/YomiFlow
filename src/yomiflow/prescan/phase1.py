@@ -268,7 +268,8 @@ REDUCE_SYSTEM_COMPACT = """TASK: reduce
 Build the Vietnamese translation bible JSON from the cast list, chapter facts, established edges, and detected address changes.
 Keep output minimal and deterministic:
 - Merge aliases into canonical characters; fill `name_vi` only when different from `name` (do not emit ids/codes).
-- For edges, specify `relation: {bond, age, tone}`. Omit `self_term`/`other_term` whenever the relationship clearly fits standard bonds (classmates, friends, family, siblings, lovers, senior_junior, teacher_student, master_servant, colleagues, strangers); only fill them when genuinely ambiguous or idiosyncratic.
+- For edges, emit BOTH directions (`A→B` and `B→A`) for every interacting pair using `relation: {bond, age, tone}`. Omit `self_term`/`other_term` whenever the relationship clearly fits standard bonds (classmates, friends, family, siblings, lovers, senior_junior, teacher_student, master_servant, colleagues, strangers); only fill them when genuinely ambiguous or idiosyncratic.
+- Include proper nouns (places, items, organisations, titles) from `# Terms` in `glossary`.
 - Keep established edges from earlier volumes consistent unless a detected address shift overrides them.
 - Emit `chapter`/`segment`/`trigger` ONLY when address terms shift mid-volume (check Detected address changes).
 - Include at most 1 short `evidence` quote (<=10 words) per edge.

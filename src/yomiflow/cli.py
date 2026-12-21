@@ -358,6 +358,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("prescan", help="Phase 1: build/update the series bible")
     p.add_argument("volume_id", type=int)
+    p.add_argument(
+        "--compact-reduce",
+        action="store_true",
+        help="use the compact reduce prompt (red-v5-compact) for token savings / A/B testing",
+    )
 
     p = sub.add_parser("bible", help="print the series bible of a volume as JSON")
     p.add_argument("volume_id", type=int)
@@ -519,6 +524,16 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("translate", help="Phase 2: translate (or resume) a volume")
     p.add_argument("volume_id", type=int)
     p.add_argument("--chapters", type=int, nargs="*", help="chapter ordinals (default: all)")
+    p.add_argument(
+        "--dynamic-bible",
+        action="store_true",
+        help="keep core characters/glossary in system prompt; match rare entries per scene",
+    )
+    p.add_argument(
+        "--compact-tags",
+        action="store_true",
+        help="use compact utterance-tag rules (-compact) for token savings / A/B testing",
+    )
 
     p = sub.add_parser("retranslate-scene", help="redo one scene, replaying earlier turns")
     p.add_argument("scene_id", type=int)
@@ -533,6 +548,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("fix-pronouns", help="redo lines with open pronoun QA warnings")
     p.add_argument("volume_id", type=int)
+    p.add_argument(
+        "--standalone",
+        action="store_true",
+        help="use compact ±2-line windows when <=12 lines/scene are flagged (avoids full replay)",
+    )
 
     p = sub.add_parser(
         "retranslate-lines",
@@ -568,6 +588,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="session: self-review in the cached translation session (cheap); "
         "editor: standalone strong editor model (review/prescan_reduce, ~5x the cost); "
         "default: settings.refine_mode",
+    )
+    p.add_argument(
+        "--policy",
+        choices=["all", "flagged", "dialogue"],
+        default=None,
+        help="which scenes to refine (default: settings.refine_policy)",
     )
 
     p = sub.add_parser(
@@ -1152,7 +1178,12 @@ def _status(args: argparse.Namespace, settings: Settings) -> int:
 def _prescan(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow import services
 
-    bible = services.prescan(settings, args.volume_id, progress=_progress)
+    bible = services.prescan(
+        settings,
+        args.volume_id,
+        compact_reduce=bool(getattr(args, "compact_reduce", False)),
+        progress=_progress,
+    )
     print(
         f"bible: {len(bible.characters)} characters, {len(bible.edges)} edges, "
         f"{len(bible.glossary)} terms, {len(bible.proposals)} proposals"
@@ -1628,8 +1659,14 @@ def _translate(args: argparse.Namespace, settings: Settings) -> int:
                 f"note: the notebook is not reviewed yet; check it (`yomiflow bible {vid}`) "
                 f"and run `yomiflow approve {vid}`"
             )
+    overrides: dict[str, object] = {}
+    if getattr(args, "dynamic_bible", False):
+        overrides["dynamic_bible"] = True
+    if getattr(args, "compact_tags", False):
+        overrides["compact_tags"] = True
+    effective = settings.model_copy(update=overrides) if overrides else settings
     stats = services.translate(
-        settings, args.volume_id, chapter_ids=chapter_ids, progress=_progress
+        effective, args.volume_id, chapter_ids=chapter_ids, progress=_progress
     )
     # One line like `run`; the full counters are in --json.
     print(
@@ -1845,7 +1882,12 @@ def _warn_stale(report: ExportReport) -> None:
 def _fix_pronouns(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow import services
 
-    stats = services.fix_pronouns(settings, args.volume_id, progress=_progress)
+    stats = services.fix_pronouns(
+        settings,
+        args.volume_id,
+        standalone=bool(getattr(args, "standalone", False)),
+        progress=_progress,
+    )
     print(f"fixed {stats.segments_written} segments")
     _result({"stats": stats})
     return _stats_code(stats)
@@ -1927,6 +1969,7 @@ def _refine(args: argparse.Namespace, settings: Settings) -> int:
         model=override,
         force=args.force,
         mode=args.mode,
+        policy=getattr(args, "policy", None),
         progress=_progress,
     )
     print(

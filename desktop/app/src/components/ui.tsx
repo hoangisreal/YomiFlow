@@ -90,7 +90,7 @@ export function Progress({
   label,
   className = '',
 }: {
-  value: number
+  value?: number
   tone?: ProgressTone
   thick?: boolean
   label?: string

@@ -102,3 +102,26 @@ fn only_installs_that_can_replace_themselves_offer_install() {
     assert!(installs_itself(false, true, true)); // Linux AppImage ($APPIMAGE set)
     assert!(!installs_itself(false, true, false)); // Linux .deb: no updater entry for it
 }
+
+#[test]
+fn classify_update_error_maps_common_failures() {
+    assert_eq!(classify_update_error("error sending request for url (https://...)"), "offline");
+    assert_eq!(classify_update_error("dns error: failed to lookup address"), "offline");
+    assert_eq!(classify_update_error("operation timed out"), "offline");
+    assert_eq!(classify_update_error("certificate verify failed"), "offline");
+    assert_eq!(classify_update_error("network error (os error 54)"), "offline");
+    assert_eq!(classify_update_error("network path not found (os error 53)"), "offline");
+    assert_eq!(classify_update_error("signature verification failed"), "signature");
+    assert_eq!(classify_update_error("minisign: invalid sig"), "signature");
+    assert_eq!(classify_update_error("No space left on device (os error 28)"), "disk_space");
+    assert_eq!(classify_update_error("Permission denied (os error 13)"), "permission");
+    assert_eq!(classify_update_error("Access is denied. (os error 5)"), "permission");
+    assert_eq!(classify_update_error("HTTP status code 503"), "http");
+    assert_eq!(classify_update_error("404 Not Found"), "not_found");
+    assert_eq!(classify_update_error("read 1500 bytes unexpectedly"), "unknown");
+    assert_eq!(classify_update_error("something unexpected"), "unknown");
+    assert_eq!(
+        format_update_error("minisign: invalid sig"),
+        "UPDATE_ERR:signature:minisign: invalid sig"
+    );
+}

@@ -19,6 +19,10 @@
   cấp đó áp dụng cho phần văn bản ấy; hãy đọc nó trước khi dùng. Model chạy cục bộ (Ollama, LM Studio) không gửi gì
   ra ngoài.
 - Ứng dụng không gửi số liệu sử dụng, báo lỗi tự động hay định danh máy cho bất kỳ ai.
+- **Kiểm tra cập nhật (tùy chọn):** mặc định tắt tự động kiểm tra nền. Khi bạn bấm kiểm tra thủ công hoặc bật
+  tự kiểm tra mỗi 24 giờ trong **Cài đặt → Cập nhật** (trên bản phát hành bật updater), app tải tệp
+  `latest.json` từ GitHub Releases qua HTTPS (chỉ có siêu dữ liệu HTTP/IP chuẩn, không gửi sách, khóa hay
+  telemetry) và không bao giờ tự tải/cài khi bạn chưa bấm.
 
 ## API key
 - Lưu trong kho khóa của hệ điều hành (Keychain / Credential Manager / Secret Service), hoặc file mã hóa bằng mật
@@ -35,7 +39,9 @@
 Your books, translations and logs stay in the local data directory. Uninstalling leaves that directory, the config
 directory, the web view's folder and the keys in the OS keyring (service `YomiFlow`) in place; docs/INSTALL.md ("Gỡ cài đặt") says how
 to remove each. Only the text you ask to translate is sent,
-and only to the AI provider you picked; that provider's data policy applies to it. API keys live in the OS
+and only to the AI provider you picked; that provider's data policy applies to it. Update checks (manual, or
+optional every 24h when enabled in Settings → Updates on updater-enabled builds) only fetch `latest.json` from
+GitHub Releases over HTTPS—off by default, no book data or telemetry, never auto-installed. API keys live in the OS
 keyring, a password-encrypted vault, or the session only. They are never written to config, argv or logs.
 "Send books to your reader (OPDS)" is off by default; when you turn it on, only the exported books (`out/`) are
 shared on the local network, read-only and behind a PIN, until you turn it off or close the app.

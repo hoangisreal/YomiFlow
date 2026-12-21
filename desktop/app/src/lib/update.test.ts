@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { UpdateInfo } from './desktop'
 import {
   AUTO_CHECK_INTERVAL_MS,
@@ -136,5 +136,81 @@ describe('shouldAutoCheck & badgeVersion', () => {
     expect(badgeVersion({ available: base, dismissed: '0.2.0' })).toBeNull()
     expect(badgeVersion({ available: { ...base, version: '0.3.0' }, dismissed: '0.2.0' })).toBe('0.3.0')
     expect(badgeVersion({ available: { ...base, enabled: false }, dismissed: null })).toBeNull()
+  })
+})
+
+describe('update store runtime flows', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    vi.resetModules()
+  })
+
+  it('reconciles a stale cached offer after upgrading and respects 24h auto-check throttle', async () => {
+    localStorage.setItem('yomiflow.update.available', JSON.stringify(base))
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'update_status') return { ...base, current: '0.2.0', version: null }
+      if (cmd === 'update_check') return { ...base, current: '0.2.0', version: '0.3.0' }
+      return null
+    })
+    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } })
+
+    const mod = await import('./update')
+    await mod.maybeAutoCheckUpdate()
+    expect(invoke).toHaveBeenCalledWith('update_status', undefined)
+    expect(invoke).toHaveBeenCalledWith('update_check', undefined)
+    expect(JSON.parse(localStorage.getItem('yomiflow.update.available') ?? 'null')?.version).toBe('0.3.0')
+
+    // Second call inside 24h window checks local status only, never calls network update_check.
+    invoke.mockClear()
+    await mod.maybeAutoCheckUpdate()
+    expect(invoke).toHaveBeenCalledWith('update_status', undefined)
+    expect(invoke).not.toHaveBeenCalledWith('update_check', undefined)
+  })
+
+  it('silently records lastCheck when offline and prevents stale background check overwriting manual check', async () => {
+    let resolveBg: ((v: UpdateInfo) => void) | null = null
+    const invoke = vi.fn((cmd: string) => {
+      if (cmd === 'update_status') return Promise.resolve({ ...base, version: null })
+      if (cmd === 'update_check') {
+        return new Promise<UpdateInfo>((resolve) => {
+          resolveBg = resolve
+        })
+      }
+      return Promise.resolve(null)
+    })
+    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } })
+
+    const mod = await import('./update')
+    const bgPromise = mod.maybeAutoCheckUpdate()
+    // Wait a microtask so update_status resolves and update_check is in flight.
+    await vi.waitFor(() => expect(resolveBg).not.toBeNull())
+
+    // Manual check finishes first with a newer result.
+    mod.recordManualUpdateCheck({ ...base, version: '0.4.0' })
+    resolveBg!({ ...base, version: '0.2.0' })
+    await bgPromise
+    // Manual result wins; older in-flight background check did not overwrite it.
+    expect(JSON.parse(localStorage.getItem('yomiflow.update.available') ?? 'null')?.version).toBe('0.4.0')
+
+    // Toggling auto-check and dismissing persist cleanly.
+    mod.setAutoCheckUpdate(false)
+    expect(localStorage.getItem('yomiflow.update.autoCheck')).toBe('off')
+    mod.dismissUpdate('0.4.0')
+    expect(localStorage.getItem('yomiflow.update.dismissed')).toBe('0.4.0')
+    mod.reconcileCurrentVersion('0.4.0')
+    expect(localStorage.getItem('yomiflow.update.available')).toBeNull()
+  })
+
+  it('stays silent when background update_check rejects offline', async () => {
+    const invoke = vi.fn(async (cmd: string) => {
+      if (cmd === 'update_status') return { ...base, version: null }
+      throw new Error('UPDATE_ERR:offline:dns error')
+    })
+    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } })
+
+    const mod = await import('./update')
+    await expect(mod.maybeAutoCheckUpdate()).resolves.toBeUndefined()
+    expect(localStorage.getItem('yomiflow.update.lastCheck')).not.toBeNull()
   })
 })

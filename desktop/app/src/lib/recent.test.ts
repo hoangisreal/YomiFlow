@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { byRecent, RECENT_MAX, withFirst } from './recent'
+import { byRecent, RECENT_MAX, touchRecent, withFirst } from './recent'
 
 describe('recent volumes', () => {
   it('keeps the newest first, without duplicates, up to the limit', () => {
@@ -18,5 +18,13 @@ describe('recent volumes', () => {
     ]
     expect(byRecent(shelves, [4, 1]).map(([name]) => name)).toEqual(['Gamma', 'Beta', 'Alpha'])
     expect(byRecent(shelves, []).map(([name]) => name)).toEqual(['Alpha', 'Beta', 'Gamma'])
+  })
+
+  it('persists touched volumes to localStorage without rewriting when unchanged', () => {
+    touchRecent(11)
+    touchRecent(22)
+    expect(JSON.parse(localStorage.getItem('yomiflow.recent') ?? '[]')).toEqual([22, 11])
+    touchRecent(22)
+    expect(JSON.parse(localStorage.getItem('yomiflow.recent') ?? '[]')).toEqual([22, 11])
   })
 })

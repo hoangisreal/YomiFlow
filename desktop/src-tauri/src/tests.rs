@@ -1,23 +1,56 @@
-//! Startup plumbing without a window: READY parsing, the stderr ring buffer, and (on Unix) a
-//! real child that dies like a sidecar with a broken config.toml.
+//! Startup plumbing, updater error classification, and sidecar lifecycle tests without a window:
+//! READY parsing, lossy pipe decoding, stderr ring buffer, HTTP health check, error classification,
+//! InstallGuard unwind safety, and (on Unix) real child processes.
 
-use std::io::Cursor;
+use std::collections::HashSet;
+use std::io::{Cursor, Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::*;
 
 #[test]
-fn parse_ready_takes_only_the_ready_line() {
+fn new_token_returns_unique_64_char_lowercase_hex() {
+    let mut seen = HashSet::new();
+    for _ in 0..8 {
+        let tok = new_token();
+        assert_eq!(tok.len(), 64);
+        assert!(tok.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')), "{tok}");
+        assert!(seen.insert(tok), "duplicate token generated");
+    }
+}
+
+#[test]
+fn parse_ready_takes_only_valid_u16_ready_lines() {
     assert_eq!(parse_ready("READY 4321"), Some(Ok(4321)));
     assert_eq!(parse_ready("READY  4321 "), Some(Ok(4321)));
+    assert_eq!(parse_ready("READY 0"), Some(Ok(0)));
+    assert_eq!(parse_ready("READY 65535"), Some(Ok(65535)));
     assert_eq!(parse_ready("INFO starting"), None);
+    assert_eq!(parse_ready("READY"), None);
+    assert_eq!(parse_ready(""), None);
+    assert!(matches!(parse_ready("READY 65536"), Some(Err(_))));
     assert!(matches!(parse_ready("READY 99999"), Some(Err(_))));
+    assert!(matches!(parse_ready("READY -1"), Some(Err(_))));
+    assert!(matches!(parse_ready("READY "), Some(Err(_))));
+    assert!(matches!(parse_ready("READY abc"), Some(Err(_))));
+}
+
+#[test]
+fn lossy_lines_handles_empty_crlf_trailing_line_and_bad_utf8() {
+    assert!(lossy_lines(Cursor::new(b"" as &[u8])).collect::<Vec<_>>().is_empty());
+    assert_eq!(
+        lossy_lines(Cursor::new(b"first\r\nsecond\n\xfe\xffthird" as &[u8])).collect::<Vec<_>>(),
+        vec!["first", "second", "\u{fffd}\u{fffd}third"]
+    );
 }
 
 #[test]
 fn stderr_tail_keeps_the_last_lines() {
     let mut tail = StderrTail::default();
+    assert!(tail.snapshot().is_empty());
     for i in 0..STDERR_TAIL_LINES + 5 {
         tail.push(format!("line {i}"));
     }
@@ -37,13 +70,48 @@ fn capture_stderr_survives_bad_utf8_and_signals_eof() {
 }
 
 #[test]
-fn watch_stdout_reports_ready_or_early_exit() {
+fn watch_stdout_reports_ready_errors_early_exit_and_drains_tail() {
     let ready = watch_stdout(Cursor::new(b"noise\nREADY 4321\nmore\n".to_vec()));
     assert_eq!(wait_ready(&ready, Duration::from_secs(5)), Ok(4321));
+
+    let bad = watch_stdout(Cursor::new(b"READY notaport\n".to_vec()));
+    let err = wait_ready(&bad, Duration::from_secs(5)).unwrap_err();
+    assert!(err.contains("bad READY line"), "{err}");
+
     // No READY before EOF: the sidecar died, and that must not wait out READY_TIMEOUT.
-    let ready = watch_stdout(Cursor::new(b"noise\n".to_vec()));
-    let err = wait_ready(&ready, Duration::from_secs(5)).unwrap_err();
+    let early = watch_stdout(Cursor::new(b"noise\n".to_vec()));
+    let err = wait_ready(&early, Duration::from_secs(5)).unwrap_err();
     assert!(err.contains("exited before reporting READY"), "{err}");
+
+    // Channel stays open past timeout: wait_ready must report timeout promptly.
+    let (_tx, rx) = mpsc::channel::<Result<u16, String>>();
+    let err = wait_ready(&rx, Duration::from_millis(20)).unwrap_err();
+    assert!(err.contains("did not report READY within"), "{err}");
+
+    // Ensure watch_stdout continues draining stdout to EOF after READY arrives.
+    struct TrackingReader {
+        inner: Cursor<Vec<u8>>,
+        eof_tx: Option<mpsc::Sender<()>>,
+    }
+    impl Read for TrackingReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.inner.read(buf)?;
+            if n == 0 {
+                if let Some(tx) = self.eof_tx.take() {
+                    let _ = tx.send(());
+                }
+            }
+            Ok(n)
+        }
+    }
+    let (eof_tx, eof_rx) = mpsc::channel();
+    let mut payload = b"READY 5000\n".to_vec();
+    for i in 0..200 {
+        payload.extend_from_slice(format!("post-ready log line {i}\n").as_bytes());
+    }
+    let ready = watch_stdout(TrackingReader { inner: Cursor::new(payload), eof_tx: Some(eof_tx) });
+    assert_eq!(wait_ready(&ready, Duration::from_secs(5)), Ok(5000));
+    assert_eq!(eof_rx.recv_timeout(Duration::from_secs(5)), Ok(()));
 }
 
 #[test]
@@ -54,16 +122,97 @@ fn startup_error_appends_the_stderr_tail() {
 }
 
 #[test]
-fn sidecar_wait_ready_blocks_until_finish() {
-    let state = Arc::new(Sidecar::default());
+fn sidecar_wait_ready_blocks_until_finish_for_both_ok_and_err() {
+    let err_state = Arc::new(Sidecar::default());
     let waiter = {
-        let state = Arc::clone(&state);
+        let state = Arc::clone(&err_state);
         std::thread::spawn(move || state.wait_ready())
     };
-    std::thread::sleep(Duration::from_millis(50));
-    state.finish(Err("nope".into()));
+    std::thread::sleep(Duration::from_millis(30));
+    err_state.finish(Err("nope".into()));
     assert_eq!(waiter.join().unwrap(), Err("nope".into()));
-    assert_eq!(state.wait_ready(), Err("nope".into()));
+    assert_eq!(err_state.wait_ready(), Err("nope".into()));
+
+    let ok_state = Arc::new(Sidecar::default());
+    let ok_waiter = {
+        let state = Arc::clone(&ok_state);
+        std::thread::spawn(move || state.wait_ready())
+    };
+    std::thread::sleep(Duration::from_millis(30));
+    let expected = Ready { port: 8765, token: "abc".into() };
+    ok_state.finish(Ok(expected.clone()));
+    assert_eq!(ok_waiter.join().unwrap(), Ok(expected.clone()));
+    assert_eq!(ok_state.wait_ready(), Ok(expected));
+}
+
+fn read_http_request(stream: &mut TcpStream) -> String {
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 256];
+    while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
+        let n = stream.read(&mut chunk).unwrap();
+        if n == 0 {
+            break;
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+#[test]
+fn health_check_validates_bearer_header_status_and_connect_errors() {
+    // 1. 200 OK with verified request path and Bearer token.
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let text = read_http_request(&mut stream);
+        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").unwrap();
+        stream.flush().unwrap();
+        text
+    });
+    assert_eq!(health_check(port, "secret-token-42"), Ok(()));
+    let req_text = server.join().unwrap();
+    assert!(req_text.starts_with("GET /api/v1/health HTTP/1.1\r\n"), "{req_text}");
+    assert!(req_text.contains("Authorization: Bearer secret-token-42\r\n"), "{req_text}");
+
+    // 2. Non-200 response returns a descriptive error with the status line.
+    let bad_listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let bad_port = bad_listener.local_addr().unwrap().port();
+    let bad_server = std::thread::spawn(move || {
+        let (mut stream, _) = bad_listener.accept().unwrap();
+        let _ = read_http_request(&mut stream);
+        stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n").unwrap();
+        stream.flush().unwrap();
+    });
+    let err = health_check(bad_port, "wrong").unwrap_err();
+    bad_server.join().unwrap();
+    assert!(err.contains("health check failed"), "{err}");
+    assert!(err.contains("401"), "{err}");
+
+    // 3. Closed loopback port fails with a connect error.
+    let unused = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let closed_port = unused.local_addr().unwrap().port();
+    drop(unused);
+    let err = health_check(closed_port, "tok").unwrap_err();
+    assert!(err.starts_with("connect:"), "{err}");
+}
+
+#[test]
+fn install_guard_resets_flag_on_normal_drop_and_panic_unwind() {
+    let flag = AtomicBool::new(true);
+    {
+        let _guard = InstallGuard(&flag);
+        assert!(flag.load(Ordering::Acquire));
+    }
+    assert!(!flag.load(Ordering::Acquire));
+
+    flag.store(true, Ordering::Release);
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _guard = InstallGuard(&flag);
+        panic!("simulated install panic");
+    }));
+    assert!(panicked.is_err());
+    assert!(!flag.load(Ordering::Acquire));
 }
 
 /// A child that reads the token, complains like `sidecar.py` on a bad config.toml, exits 2.
@@ -93,33 +242,124 @@ fn ready_child_hands_over_its_port() {
     assert!(child.wait().unwrap().success());
 }
 
-
+#[cfg(unix)]
 #[test]
-fn only_installs_that_can_replace_themselves_offer_install() {
-    // (portable zip, Linux, running as an AppImage) → installs itself
-    assert!(installs_itself(false, false, false)); // Windows installer, macOS app
-    assert!(!installs_itself(true, false, false)); // Windows portable zip
-    assert!(installs_itself(false, true, true)); // Linux AppImage ($APPIMAGE set)
-    assert!(!installs_itself(false, true, false)); // Linux .deb: no updater entry for it
+fn failure_kills_unresponsive_child_after_grace_period() {
+    let mut cmd = Command::new("sh");
+    cmd.args(["-c", "read t; echo 'stuck child' >&2; exec sleep 30"]);
+    let Launch { child, stdin, ready, stderr_done, tail } = launch(cmd, "tok").unwrap();
+    drop(stdin);
+    let reason = wait_ready(&ready, Duration::from_millis(50)).unwrap_err();
+    let err = failure(child, &reason, &stderr_done, &tail);
+    assert!(err.contains("did not report READY"), "{err}");
+    assert!(err.contains("stuck child"), "{err}");
 }
 
 #[test]
-fn classify_update_error_maps_common_failures() {
-    assert_eq!(classify_update_error("error sending request for url (https://...)"), "offline");
-    assert_eq!(classify_update_error("dns error: failed to lookup address"), "offline");
-    assert_eq!(classify_update_error("operation timed out"), "offline");
-    assert_eq!(classify_update_error("certificate verify failed"), "offline");
-    assert_eq!(classify_update_error("network error (os error 54)"), "offline");
-    assert_eq!(classify_update_error("network path not found (os error 53)"), "offline");
-    assert_eq!(classify_update_error("signature verification failed"), "signature");
-    assert_eq!(classify_update_error("minisign: invalid sig"), "signature");
-    assert_eq!(classify_update_error("No space left on device (os error 28)"), "disk_space");
-    assert_eq!(classify_update_error("Permission denied (os error 13)"), "permission");
-    assert_eq!(classify_update_error("Access is denied. (os error 5)"), "permission");
-    assert_eq!(classify_update_error("HTTP status code 503"), "http");
-    assert_eq!(classify_update_error("404 Not Found"), "not_found");
-    assert_eq!(classify_update_error("read 1500 bytes unexpectedly"), "unknown");
-    assert_eq!(classify_update_error("something unexpected"), "unknown");
+fn launch_reports_missing_executable_cleanly() {
+    let cmd = Command::new("/nonexistent/yomiflow-missing-sidecar-binary");
+    let err = launch(cmd, "tok").err().expect("missing binary must fail");
+    assert!(err.starts_with("cannot start sidecar:"), "{err}");
+}
+
+#[test]
+fn only_installs_that_can_replace_themselves_offer_install() {
+    // Full truth table for (portable, linux, appimage) -> installs_itself.
+    for portable in [false, true] {
+        for linux in [false, true] {
+            for appimage in [false, true] {
+                let expected = !portable && (!linux || appimage);
+                assert_eq!(
+                    installs_itself(portable, linux, appimage),
+                    expected,
+                    "portable={portable}, linux={linux}, appimage={appimage}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn contains_os_error_respects_whole_token_boundaries_and_retries_later_matches() {
+    assert!(contains_os_error("access denied (os error 5)", 5));
+    assert!(contains_os_error("os error 28", 28));
+    assert!(!contains_os_error("connection reset (os error 54)", 5));
+    assert!(contains_os_error("connection reset (os error 54)", 54));
+    // First occurrence is 54 (not 5), second occurrence is 5 -> must still match 5.
+    assert!(contains_os_error("first (os error 54) then (os error 5)", 5));
+    assert!(!contains_os_error("no error code here", 5));
+}
+
+#[test]
+fn contains_http_status_requires_context_and_word_boundaries() {
+    assert!(contains_http_status("http 404 not found", &["404"]));
+    assert!(contains_http_status("unexpected status 503", &["500", "503"]));
+    assert!(!contains_http_status("read 404 bytes", &["404"]));
+    assert!(!contains_http_status("http code 5001", &["500"]));
+    assert!(!contains_http_status("status 1500", &["500"]));
+    assert!(contains_http_status("http 5001 then status 502", &["500", "502"]));
+}
+
+#[test]
+fn classify_update_error_maps_all_failure_categories() {
+    let cases = [
+        // disk_space
+        ("No space left on device (os error 28)", "disk_space"),
+        ("write failed: disk full", "disk_space"),
+        ("There is not enough space on the disk (os error 112)", "disk_space"),
+        ("io error (os error 112)", "disk_space"),
+        // signature
+        ("signature verification failed", "signature"),
+        ("minisign: invalid sig", "signature"),
+        ("bad pubkey format", "signature"),
+        ("missing public key", "signature"),
+        // permission
+        ("Permission denied (os error 13)", "permission"),
+        ("Access is denied. (os error 5)", "permission"),
+        ("cannot write to read-only file system", "permission"),
+        // offline
+        ("error sending request for url (https://...)", "offline"),
+        ("error sending request for url (https://example.com/500/latest.json)", "offline"),
+        ("error sending request for url (https://status.example.com/500/latest.json)", "offline"),
+        ("dns error: failed to lookup address", "offline"),
+        ("connection refused", "offline"),
+        ("connection reset by peer", "offline"),
+        ("connection closed before message completed", "offline"),
+        ("connection aborted", "offline"),
+        ("failed to connect to host", "offline"),
+        ("network is unreachable", "offline"),
+        ("certificate verify failed", "offline"),
+        ("TLS handshake eof", "offline"),
+        ("operation timed out", "offline"),
+        ("request timeout", "offline"),
+        ("device is offline", "offline"),
+        ("network path not found (os error 53)", "offline"),
+        ("network error (os error 54)", "offline"),
+        // not_found
+        ("404 Not Found", "not_found"),
+        ("HTTP status 404", "not_found"),
+        // http
+        ("HTTP status code 503", "http"),
+        (
+            "HTTP status server error (503 Service Unavailable) for url (https://example.com/releases/404/latest.json)",
+            "http",
+        ),
+        ("HTTP 500 Internal Server Error", "http"),
+        ("status 502 Bad Gateway", "http"),
+        ("status 504 Gateway Timeout", "http"),
+        ("unexpected status code 418", "http"),
+        // unknown
+        ("read 1500 bytes unexpectedly", "unknown"),
+        ("something unexpected", "unknown"),
+        ("", "unknown"),
+    ];
+    for (raw, expected) in cases {
+        assert_eq!(classify_update_error(raw), expected, "input: {raw:?}");
+    }
+    // Priority: disk_space and signature beat generic offline/http wording.
+    assert_eq!(classify_update_error("no space left while timeout occurred"), "disk_space");
+    assert_eq!(classify_update_error("invalid signature after HTTP 500"), "signature");
+    assert_eq!(coded_update_error("busy", "already running"), "UPDATE_ERR:busy:already running");
     assert_eq!(
         format_update_error("minisign: invalid sig"),
         "UPDATE_ERR:signature:minisign: invalid sig"

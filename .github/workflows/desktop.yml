@@ -65,7 +65,7 @@ jobs:
         run: |
           exe=desktop/sidecar-dist/yomiflow-sidecar/yomiflow-sidecar
           [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
-          YOMIFLOW_SIDECAR_BIN="$PWD/$exe" uv run pytest -o addopts="" -q tests/test_sidecar.py
+          YOMIFLOW_SIDECAR_BIN="$PWD/$exe" uv run pytest -o addopts="" -q tests/web/test_sidecar.py
 
       - name: OS keyring probe
         run: |
@@ -103,6 +103,8 @@ jobs:
           pnpm --dir desktop/app build
       - name: Licences of everything the installer bundles (Python, JS, Rust)
         run: uv run python desktop/scripts/third_party_licenses.py
+      - name: Rust shell tests
+        run: cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked
       - name: Build installers
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}

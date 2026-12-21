@@ -43,7 +43,7 @@ SPEECH_QUOTES = re.compile(r"“[^”]*”?|\"[^\"]*\"?|「[^」]*」?|『[^』]
 
 # Version of span cleanup + balance_tags + segmentation. Export matches stored segments by
 # (document, index, hash), so any change to their output must bump this; the fingerprint test in
-# tests/test_segment.py fails until it is bumped.
+# tests/segment/test_segment.py fails until it is bumped.
 # 2: @media/@import CSS; 3: loose text beside blocks; 4: footnote <aside> text,
 # loose text in <li>/<td>/<dd>, ‘single-quoted’ speech; 5: malformed XHTML keeps a bare "&" and
 # a block start closes an open <p> (test report 2026-12-15); 6: an HTML comment or processing

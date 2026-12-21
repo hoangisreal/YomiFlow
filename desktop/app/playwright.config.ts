@@ -8,6 +8,8 @@ const TOKEN = 'e2e-' + 't'.repeat(28) // desktop/scripts/e2e_server.py; test-onl
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
+  // All specs share one live e2e_server.py SQLite DB and config.toml.
+  workers: 1,
   retries: process.env.CI ? 1 : 0,
   use: {
     baseURL: 'http://localhost:5173',

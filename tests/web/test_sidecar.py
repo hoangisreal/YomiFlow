@@ -170,3 +170,14 @@ def test_rejects_short_token() -> None:
     )
     assert proc.returncode == 2
     assert "READY" not in proc.stdout
+
+
+def test_lifespan_closes_jobs_lock(tmp_path: Path) -> None:
+    from yomiflow.config import Settings
+
+    app = create_app(TOKEN, settings=Settings(data_dir=tmp_path / "d"))
+    with TestClient(app, base_url="http://127.0.0.1:5000") as client:
+        r = client.get("/api/v1/health", headers={"Authorization": f"Bearer {TOKEN}"})
+        assert r.status_code == 200
+        assert not app.state.jobs._owner.closed
+    assert app.state.jobs._owner.closed

@@ -15,10 +15,11 @@ import re
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import uuid
 from collections import defaultdict, deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import unquote
@@ -35,6 +36,8 @@ from yomiflow.epub.footnotes import FootnoteWriter
 from yomiflow.epub.style import ExportStyle, StyleReport, apply_export_style
 from yomiflow.errors import coded
 from yomiflow.formats.errors import FormatError
+from yomiflow.llm.cli import resolve_argv
+from yomiflow.llm.errors import FatalProviderError
 from yomiflow.llm.keys import scrubbed_env
 from yomiflow.segment.placeholder import (
     PlaceholderError,
@@ -739,6 +742,7 @@ def export_volume(
     bilingual: bool = False,
     style: ExportStyle | None = None,
     fonts_dir: Path | None = None,
+    extra_env_names: Iterable[str] | None = None,
 ) -> ExportReport:
     """Write the Vietnamese EPUB; ``bilingual`` keeps each English body paragraph above its
     translation (`epub/bilingual.py`)."""
@@ -893,7 +897,7 @@ def export_volume(
             PIPELINE_VERSION,
         )
     if run_epubcheck:
-        report.epubcheck = _epubcheck(out)
+        report.epubcheck = _epubcheck(out, extra_env_names=extra_env_names)
     repo.add_event(conn, volume_id=volume_id, kind="export", payload=report.model_dump())
     return report
 
@@ -936,25 +940,38 @@ def _translate_toc(
                     text_el.text = vi
 
 
-def _key_env_names() -> set[str]:
+def _key_env_names(extra_env_names: Iterable[str] | None = None) -> set[str]:
     from yomiflow.llm.profiles import PRESETS
 
-    return {p.api_key_env for p in PRESETS.values() if p.api_key_env}
+    names = {p.api_key_env for p in PRESETS.values() if p.api_key_env}
+    if extra_env_names:
+        names.update(n for n in extra_env_names if n)
+    return names
 
 
-def _epubcheck(path: Path) -> str | None:
+def _epubcheck(path: Path, *, extra_env_names: Iterable[str] | None = None) -> str | None:
     """Optional validation; only reports, never blocks the export."""
     exe = shutil.which("epubcheck")
     if exe is None:
         return None
+    env = scrubbed_env(extra_names=_key_env_names(extra_env_names))  # no API keys needed
+    try:
+        argv = resolve_argv(
+            [exe, "--quiet", str(path)],
+            env.get("PATH"),
+            windows=sys.platform == "win32",
+            which=lambda name, **_k: name,
+        )
+    except (FatalProviderError, ValueError) as exc:
+        return f"epubcheck skipped: {exc}"
     try:
         done = subprocess.run(
-            [exe, "--quiet", str(path)],
+            argv,
             capture_output=True,
             text=True,
             timeout=300,
             check=False,
-            env=scrubbed_env(extra_names=_key_env_names()),  # a validator needs no API keys
+            env=env,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return f"epubcheck did not run: {exc}"

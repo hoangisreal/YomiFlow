@@ -3835,11 +3835,13 @@
       "type": "string"
      },
      "pattern": {
+      "maxLength": 500,
       "title": "Pattern",
       "type": "string"
      },
      "replacement": {
       "default": "",
+      "maxLength": 1000,
       "title": "Replacement",
       "type": "string"
      }

@@ -743,6 +743,37 @@ def test_fallback_scenes_counts_scenes_not_batches(tmp_path: Path) -> None:
     assert len(backup.calls) > 1 and stats.fallback_scenes == 1
 
 
+@pytest.mark.parametrize("kind", ["budget", "missing_key"])
+def test_budget_and_missing_key_abort_pool_and_repair(tmp_path: Path, kind: str) -> None:
+    from yomiflow.llm.errors import BudgetExceededError, MissingAPIKeyError
+
+    err: Exception = (
+        BudgetExceededError("over budget") if kind == "budget" else MissingAPIKeyError("no key")
+    )
+    err_cls = type(err)
+
+    # _run_chapters sets self._abort immediately.
+    db, _conn, vol = fixture_volume(tmp_path / f"pool-{kind}")
+    mock = MockProvider(responder=_rejecting("Chapter", err))
+    t = Translator(db, runner=_runner(mock), model="m")
+    with pytest.raises(err_cls):
+        t.translate_volume(vol)
+    assert t._abort.is_set()
+
+    # Repair loop does not swallow BudgetExceededError or MissingAPIKeyError under LLMError.
+    db2, vol2 = _long_volume(tmp_path / f"repair-{kind}")
+
+    def repair_fail(request: LLMRequest) -> str:
+        if request.messages[-1].content.startswith("Viết lại"):
+            raise err
+        return translator_responder(request).replace(f"VI·{_LONG[2]}", "<t9>x")
+
+    t2 = Translator(db2, runner=_runner(MockProvider(responder=repair_fail)), model="m")
+    with pytest.raises(err_cls):
+        t2.translate_volume(vol2)
+    assert t2._abort.is_set()
+
+
 def test_second_repair_round_sees_the_latest_answer(tmp_path: Path) -> None:
     # Round 2 used to re-send the original reply, so the model never saw its own first fix.
     db, vol = _long_volume(tmp_path)

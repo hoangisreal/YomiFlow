@@ -16,6 +16,8 @@ import re
 import socket
 import sys
 import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI, Response
@@ -75,13 +77,27 @@ def allowed_origins(dev_origin: str | None) -> list[str]:
     return list(TAURI_ORIGINS)
 
 
+@asynccontextmanager
+async def api_lifespan(app: FastAPI) -> AsyncIterator[None]:
+    """Stop OPDS and release jobs.lock on clean shutdown for both sidecar and `serve`."""
+    try:
+        yield
+    finally:
+        if hasattr(app.state, "opds_share"):
+            app.state.opds_share.stop()
+        if hasattr(app.state, "jobs"):
+            app.state.jobs.close()
+
+
 def create_app(
     token: str, origins: list[str] | None = None, settings: Settings | None = None
 ) -> FastAPI:
-    app = FastAPI(title="YomiFlow", version=__version__)
+    app = FastAPI(title="YomiFlow", version=__version__, lifespan=api_lifespan)
     settings = settings or Settings.load()
     settings.ensure_dirs()
-    api_v1.install(app, settings, JobManager(settings.db_path))
+    jobs = JobManager(settings.db_path)
+    app.state.jobs = jobs
+    api_v1.install(app, settings, jobs)
     app.add_middleware(TokenAuth, token=token)
     # Added last = outermost: CORS preflight (no Authorization header) is answered before auth,
     # and 401 responses still carry CORS headers so the WebView can read the status.
@@ -138,7 +154,6 @@ def main() -> int:
     config = uvicorn.Config(
         app,
         log_level="warning",
-        lifespan="off",
         log_config=None,
         # An open /api/v1/events stream never ends by itself; without a cap every quit would
         # sit out the EXIT_GRACE_S timer and end in os._exit.
@@ -151,6 +166,7 @@ def main() -> int:
         server.run(sockets=[sock])
     finally:
         app.state.opds_share.stop()
+        app.state.jobs.close()
     return 0
 
 

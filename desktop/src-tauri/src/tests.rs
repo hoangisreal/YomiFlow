@@ -17,7 +17,10 @@ fn new_token_returns_unique_64_char_lowercase_hex() {
     for _ in 0..8 {
         let tok = new_token();
         assert_eq!(tok.len(), 64);
-        assert!(tok.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')), "{tok}");
+        assert!(
+            tok.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+            "{tok}"
+        );
         assert!(seen.insert(tok), "duplicate token generated");
     }
 }
@@ -40,7 +43,9 @@ fn parse_ready_takes_only_valid_u16_ready_lines() {
 
 #[test]
 fn lossy_lines_handles_empty_crlf_trailing_line_and_bad_utf8() {
-    assert!(lossy_lines(Cursor::new(b"" as &[u8])).collect::<Vec<_>>().is_empty());
+    assert!(lossy_lines(Cursor::new(b"" as &[u8]))
+        .collect::<Vec<_>>()
+        .is_empty());
     assert_eq!(
         lossy_lines(Cursor::new(b"first\r\nsecond\n\xfe\xffthird" as &[u8])).collect::<Vec<_>>(),
         vec!["first", "second", "\u{fffd}\u{fffd}third"]
@@ -57,16 +62,25 @@ fn stderr_tail_keeps_the_last_lines() {
     let lines = tail.snapshot();
     assert_eq!(lines.len(), STDERR_TAIL_LINES);
     assert_eq!(lines.first().map(String::as_str), Some("line 5"));
-    assert_eq!(lines.last(), Some(&format!("line {}", STDERR_TAIL_LINES + 4)));
+    assert_eq!(
+        lines.last(),
+        Some(&format!("line {}", STDERR_TAIL_LINES + 4))
+    );
 }
 
 #[test]
 fn capture_stderr_survives_bad_utf8_and_signals_eof() {
     let tail = Arc::new(Mutex::new(StderrTail::default()));
-    let done = capture_stderr(Cursor::new(b"ok\n\xff bad\r\nlast".to_vec()), Arc::clone(&tail));
+    let done = capture_stderr(
+        Cursor::new(b"ok\n\xff bad\r\nlast".to_vec()),
+        Arc::clone(&tail),
+    );
     // Disconnected = the reader hit EOF and kept nothing back.
     assert!(done.recv_timeout(Duration::from_secs(5)).is_err());
-    assert_eq!(tail.lock().unwrap().snapshot(), ["ok", "\u{fffd} bad", "last"]);
+    assert_eq!(
+        tail.lock().unwrap().snapshot(),
+        ["ok", "\u{fffd} bad", "last"]
+    );
 }
 
 #[test]
@@ -109,7 +123,10 @@ fn watch_stdout_reports_ready_errors_early_exit_and_drains_tail() {
     for i in 0..200 {
         payload.extend_from_slice(format!("post-ready log line {i}\n").as_bytes());
     }
-    let ready = watch_stdout(TrackingReader { inner: Cursor::new(payload), eof_tx: Some(eof_tx) });
+    let ready = watch_stdout(TrackingReader {
+        inner: Cursor::new(payload),
+        eof_tx: Some(eof_tx),
+    });
     assert_eq!(wait_ready(&ready, Duration::from_secs(5)), Ok(5000));
     assert_eq!(eof_rx.recv_timeout(Duration::from_secs(5)), Ok(()));
 }
@@ -118,7 +135,10 @@ fn watch_stdout_reports_ready_errors_early_exit_and_drains_tail() {
 fn startup_error_appends_the_stderr_tail() {
     assert_eq!(startup_error("boom", &[]), "boom");
     let lines = ["a".to_owned(), "config error: x".to_owned()];
-    assert_eq!(startup_error("boom", &lines), "boom\n--- sidecar stderr ---\na\nconfig error: x");
+    assert_eq!(
+        startup_error("boom", &lines),
+        "boom\n--- sidecar stderr ---\na\nconfig error: x"
+    );
 }
 
 #[test]
@@ -139,7 +159,10 @@ fn sidecar_wait_ready_blocks_until_finish_for_both_ok_and_err() {
         std::thread::spawn(move || state.wait_ready())
     };
     std::thread::sleep(Duration::from_millis(30));
-    let expected = Ready { port: 8765, token: "abc".into() };
+    let expected = Ready {
+        port: 8765,
+        token: "abc".into(),
+    };
     ok_state.finish(Ok(expected.clone()));
     assert_eq!(ok_waiter.join().unwrap(), Ok(expected.clone()));
     assert_eq!(ok_state.wait_ready(), Ok(expected));
@@ -166,7 +189,9 @@ fn health_check_validates_bearer_header_status_and_connect_errors() {
     let server = std::thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let text = read_http_request(&mut stream);
-        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").unwrap();
+        stream
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+            .unwrap();
         stream.flush().unwrap();
         let _ = stream.shutdown(std::net::Shutdown::Write);
         // Wait for the client to finish reading and close so macOS never sends TCP RST on drop.
@@ -176,8 +201,14 @@ fn health_check_validates_bearer_header_status_and_connect_errors() {
     });
     assert_eq!(health_check(port, "secret-token-42"), Ok(()));
     let req_text = server.join().unwrap();
-    assert!(req_text.starts_with("GET /api/v1/health HTTP/1.1\r\n"), "{req_text}");
-    assert!(req_text.contains("Authorization: Bearer secret-token-42\r\n"), "{req_text}");
+    assert!(
+        req_text.starts_with("GET /api/v1/health HTTP/1.1\r\n"),
+        "{req_text}"
+    );
+    assert!(
+        req_text.contains("Authorization: Bearer secret-token-42\r\n"),
+        "{req_text}"
+    );
 
     // 2. Non-200 response returns a descriptive error with the status line.
     let bad_listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
@@ -185,7 +216,9 @@ fn health_check_validates_bearer_header_status_and_connect_errors() {
     let bad_server = std::thread::spawn(move || {
         let (mut stream, _) = bad_listener.accept().unwrap();
         let _ = read_http_request(&mut stream);
-        stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n").unwrap();
+        stream
+            .write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n")
+            .unwrap();
         stream.flush().unwrap();
         let _ = stream.shutdown(std::net::Shutdown::Write);
         let mut drain = [0u8; 64];
@@ -227,12 +260,24 @@ fn install_guard_resets_flag_on_normal_drop_and_panic_unwind() {
 #[test]
 fn failed_start_reports_exit_status_and_stderr() {
     let mut cmd = Command::new("sh");
-    cmd.args(["-c", "read t; echo 'config error: unknown key modle' >&2; exit 2"]);
-    let Launch { child, stdin, ready, stderr_done, tail } = launch(cmd, "tok").unwrap();
+    cmd.args([
+        "-c",
+        "read t; echo 'config error: unknown key modle' >&2; exit 2",
+    ]);
+    let Launch {
+        child,
+        stdin,
+        ready,
+        stderr_done,
+        tail,
+    } = launch(cmd, "tok").unwrap();
     drop(stdin);
     let reason = wait_ready(&ready, Duration::from_secs(10)).unwrap_err();
     let err = failure(child, &reason, &stderr_done, &tail);
-    assert!(err.starts_with("sidecar exited before reporting READY"), "{err}");
+    assert!(
+        err.starts_with("sidecar exited before reporting READY"),
+        "{err}"
+    );
     assert!(err.contains("exit status: 2"), "{err}");
     assert!(err.ends_with("config error: unknown key modle"), "{err}");
 }
@@ -241,8 +286,16 @@ fn failed_start_reports_exit_status_and_stderr() {
 #[test]
 fn ready_child_hands_over_its_port() {
     let mut cmd = Command::new("sh");
-    cmd.args(["-c", "read t; [ \"$t\" = tok ] && echo READY 4321; cat >/dev/null"]);
-    let Launch { mut child, stdin, ready, .. } = launch(cmd, "tok").unwrap();
+    cmd.args([
+        "-c",
+        "read t; [ \"$t\" = tok ] && echo READY 4321; cat >/dev/null",
+    ]);
+    let Launch {
+        mut child,
+        stdin,
+        ready,
+        ..
+    } = launch(cmd, "tok").unwrap();
     assert_eq!(wait_ready(&ready, Duration::from_secs(10)), Ok(4321));
     // Closing stdin is the shutdown signal, as in stop_sidecar.
     drop(stdin);
@@ -254,7 +307,13 @@ fn ready_child_hands_over_its_port() {
 fn failure_kills_unresponsive_child_after_grace_period() {
     let mut cmd = Command::new("sh");
     cmd.args(["-c", "read t; echo 'stuck child' >&2; exec sleep 30"]);
-    let Launch { child, stdin, ready, stderr_done, tail } = launch(cmd, "tok").unwrap();
+    let Launch {
+        child,
+        stdin,
+        ready,
+        stderr_done,
+        tail,
+    } = launch(cmd, "tok").unwrap();
     drop(stdin);
     let reason = wait_ready(&ready, Duration::from_millis(50)).unwrap_err();
     let err = failure(child, &reason, &stderr_done, &tail);
@@ -293,18 +352,27 @@ fn contains_os_error_respects_whole_token_boundaries_and_retries_later_matches()
     assert!(!contains_os_error("connection reset (os error 54)", 5));
     assert!(contains_os_error("connection reset (os error 54)", 54));
     // First occurrence is 54 (not 5), second occurrence is 5 -> must still match 5.
-    assert!(contains_os_error("first (os error 54) then (os error 5)", 5));
+    assert!(contains_os_error(
+        "first (os error 54) then (os error 5)",
+        5
+    ));
     assert!(!contains_os_error("no error code here", 5));
 }
 
 #[test]
 fn contains_http_status_requires_context_and_word_boundaries() {
     assert!(contains_http_status("http 404 not found", &["404"]));
-    assert!(contains_http_status("unexpected status 503", &["500", "503"]));
+    assert!(contains_http_status(
+        "unexpected status 503",
+        &["500", "503"]
+    ));
     assert!(!contains_http_status("read 404 bytes", &["404"]));
     assert!(!contains_http_status("http code 5001", &["500"]));
     assert!(!contains_http_status("status 1500", &["500"]));
-    assert!(contains_http_status("http 5001 then status 502", &["500", "502"]));
+    assert!(contains_http_status(
+        "http 5001 then status 502",
+        &["500", "502"]
+    ));
 }
 
 #[test]
@@ -364,9 +432,18 @@ fn classify_update_error_maps_all_failure_categories() {
         assert_eq!(classify_update_error(raw), expected, "input: {raw:?}");
     }
     // Priority: disk_space and signature beat generic offline/http wording.
-    assert_eq!(classify_update_error("no space left while timeout occurred"), "disk_space");
-    assert_eq!(classify_update_error("invalid signature after HTTP 500"), "signature");
-    assert_eq!(coded_update_error("busy", "already running"), "UPDATE_ERR:busy:already running");
+    assert_eq!(
+        classify_update_error("no space left while timeout occurred"),
+        "disk_space"
+    );
+    assert_eq!(
+        classify_update_error("invalid signature after HTTP 500"),
+        "signature"
+    );
+    assert_eq!(
+        coded_update_error("busy", "already running"),
+        "UPDATE_ERR:busy:already running"
+    );
     assert_eq!(
         format_update_error("minisign: invalid sig"),
         "UPDATE_ERR:signature:minisign: invalid sig"

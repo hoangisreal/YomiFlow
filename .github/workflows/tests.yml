@@ -43,7 +43,7 @@ jobs:
       # -rfE prints a one-line reason for each failure/error at the end: the portability report.
       # A module that fails to import must not hide failures in the other test files.
       - name: pytest
-        run: uv run pytest -o addopts="" -q -rfE -p no:cacheprovider --continue-on-collection-errors
+        run: uv run pytest -o addopts="--strict-markers" -q -rfE -p no:cacheprovider --continue-on-collection-errors
         env:
           # Users run without UTF-8 mode; keep it off so cp1252 defaults on Windows show up here.
           PYTHONUTF8: "0"
@@ -65,7 +65,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run pytest -o addopts="" -q -rs -p no:cacheprovider tests/test_formats.py -k real_calibre
+      - run: uv run pytest -o addopts="--strict-markers" -q -rs -p no:cacheprovider tests/formats/test_formats.py -k real_calibre
         env:
           QT_QPA_PLATFORM: offscreen
 
@@ -100,3 +100,27 @@ jobs:
           name: e2e-traces
           path: desktop/app/test-results/
           retention-days: 7
+
+  # Tauri shell unit tests (sidecar lifecycle, health check, updater error classification).
+  rust:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Linux packages (WebKitGTK)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev
+      # The same compiler as desktop/src-tauri/rust-toolchain.toml (a test keeps them equal).
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: desktop/src-tauri
+      - name: Rust shell tests
+        run: |
+          mkdir -p desktop/app/dist desktop/sidecar-dist/yomiflow-sidecar
+          : > desktop/sidecar-dist/THIRD_PARTY_LICENSES.txt
+          cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked

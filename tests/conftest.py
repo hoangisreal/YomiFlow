@@ -1,7 +1,16 @@
-"""Keep every test away from the developer's real config dir, data dir, secret store, keyring.
+"""Universal hermetic guards shared by the entire test suite.
 
-``cli.main`` opens the secret backend chosen under ``$XDG_CONFIG_HOME/yomiflow/secrets``
-at startup; without this a test could read the real keyring or prompt for a vault password.
+Keep this root conftest intentionally small (options, markers, universal environment guards only):
+domain-specific factories and fakes live under ``tests/support/``, ``tests/epub_builder.py``, and
+``tests/yf_helpers.py``.
+
+Guards enforced for every test:
+- Isolate ``XDG_CONFIG_HOME`` and ``YOMIFLOW_DATA_DIR`` into throwaway temp folders and clear
+  ``YOMIFLOW_CONFIG`` so no test can read or mutate the developer's real config, library, or vault.
+- Reset the in-memory secret store before and after every test.
+- Disable OS sleep inhibitors (``awake.ENABLED = False``).
+- Stub external Java ``epubcheck`` by default (unless marked ``@pytest.mark.epubcheck``) so export
+  tests stay fast and deterministic on developer machines that have ``epubcheck`` on PATH.
 """
 
 from collections.abc import Iterator
@@ -9,13 +18,15 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow import awake
+from yomiflow import awake, project
 from yomiflow.llm import keys
 
 
 @pytest.fixture(autouse=True)
-def _hermetic_config(
-    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+def _hermetic_env(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[None]:
     cfg: Path = tmp_path_factory.mktemp("xdg-config")
     monkeypatch.setenv("XDG_CONFIG_HOME", str(cfg))
@@ -27,5 +38,8 @@ def _hermetic_config(
     keys.reset_for_tests()
     # Jobs and long CLI commands would start a real sleep inhibitor (systemd-inhibit).
     monkeypatch.setattr(awake, "ENABLED", False)
+    # Export tests check YomiFlow's EPUB assembly, not Java's ~4 s epubcheck JVM startup.
+    if request.node.get_closest_marker("epubcheck") is None:
+        monkeypatch.setattr(project, "_epubcheck", lambda _path: None)
     yield
     keys.reset_for_tests()

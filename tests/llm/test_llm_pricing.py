@@ -1,0 +1,163 @@
+"""Price tables, DeepSeek off-peak boundaries, cost calculation and Budget concurrency."""
+
+from __future__ import annotations
+
+import threading
+from datetime import UTC, datetime, timedelta, timezone
+
+import pytest
+
+from yomiflow.errors import code_of
+from yomiflow.llm.errors import BudgetExceededError
+from yomiflow.llm.pricing import (
+    Budget,
+    Price,
+    cost_usd,
+    estimate_cost,
+    has_offpeak,
+    is_deepseek_offpeak,
+    price_for,
+    seconds_until_offpeak,
+)
+from yomiflow.llm.profiles import ModelPrice
+from yomiflow.llm.types import Usage
+
+
+@pytest.mark.parametrize(
+    ("when", "expected"),
+    [
+        # Monday 2026-12-21 peak windows: [01:00, 04:00) and [06:00, 10:00) UTC.
+        (datetime(2026, 12, 21, 0, 59, tzinfo=UTC), True),
+        (datetime(2026, 12, 21, 1, 0, tzinfo=UTC), False),
+        (datetime(2026, 12, 21, 3, 59, tzinfo=UTC), False),
+        (datetime(2026, 12, 21, 4, 0, tzinfo=UTC), True),
+        (datetime(2026, 12, 21, 5, 59, tzinfo=UTC), True),
+        (datetime(2026, 12, 21, 6, 0, tzinfo=UTC), False),
+        (datetime(2026, 12, 21, 9, 59, tzinfo=UTC), False),
+        (datetime(2026, 12, 21, 10, 0, tzinfo=UTC), True),
+        # Saturday & Sunday are always off-peak even during weekday peak hours.
+        (datetime(2026, 12, 19, 2, 0, tzinfo=UTC), True),
+        (datetime(2026, 12, 20, 8, 0, tzinfo=UTC), True),
+        # Non-UTC timezone converts to UTC (08:30+07:00 == 01:30 UTC -> peak).
+        (datetime(2026, 12, 21, 8, 30, tzinfo=timezone(timedelta(hours=7))), False),
+    ],
+)
+def test_deepseek_offpeak_exact_boundaries(when: datetime, expected: bool) -> None:
+    assert is_deepseek_offpeak(when) is expected
+
+
+def test_seconds_until_offpeak_measures_exact_wait() -> None:
+    # Already off-peak -> 0
+    assert seconds_until_offpeak(datetime(2026, 12, 21, 4, 0, tzinfo=UTC)) == 0.0
+    # 03:59:30 UTC -> 30s until 04:00:00 UTC
+    assert seconds_until_offpeak(datetime(2026, 12, 21, 3, 59, 30, tzinfo=UTC)) == 30.0
+    # 06:00:00 UTC -> 4 hours until 10:00:00 UTC
+    assert seconds_until_offpeak(datetime(2026, 12, 21, 6, 0, 0, tzinfo=UTC)) == 4 * 3600.0
+
+
+def test_has_offpeak_only_applies_to_direct_deepseek_or_unknown_vendor() -> None:
+    assert has_offpeak("deepseek-flash", "deepseek") is True
+    assert has_offpeak("deepseek-v4-pro", None) is True
+    assert has_offpeak("deepseek-flash", "openrouter") is False
+    assert has_offpeak("gemini-3.8-flash", "gemini") is False
+
+
+def test_price_for_extra_aliases_effective_dates_and_offpeak() -> None:
+    peak = datetime(2026, 12, 21, 2, 0, tzinfo=UTC)
+    off = datetime(2026, 12, 21, 4, 0, tzinfo=UTC)
+
+    # Custom extra prices take precedence and default cached_input to input when omitted.
+    extra = {
+        "custom-a": ModelPrice(input=2.0, cached_input=0.5, output=8.0),
+        "custom-b": ModelPrice(input=1.5, cached_input=None, output=6.0),
+    }
+    assert price_for("custom-a", peak, extra=extra) == Price(2.0, 0.5, 8.0)
+    assert price_for("custom-b", peak, extra=extra) == Price(1.5, 1.5, 6.0)
+
+    # Alias resolves to built-in DeepSeek price, halved at off-peak only for direct vendor.
+    p_peak = price_for("deepseek-v4-flash", peak, vendor="deepseek")
+    p_off = price_for("deepseek-v4-flash", off, vendor="deepseek")
+    p_gw = price_for("deepseek-v4-flash", off, vendor="openrouter")
+    assert p_peak == Price(0.30, 0.006, 1.20)
+    assert p_off == Price(0.15, 0.003, 0.60)
+    assert p_gw == p_peak
+
+    # Date-versioned pricing for gemini-3.8-flash: before earliest, between, on boundary.
+    before_first = datetime(2026, 1, 1, tzinfo=UTC)
+    on_first = datetime(2026, 9, 1, tzinfo=UTC)
+    day_before_bump = datetime(2026, 12, 31, tzinfo=UTC)
+    on_bump = datetime(2027, 1, 1, tzinfo=UTC)
+    assert price_for("gemini-3.8-flash", before_first) == Price(0.75, 0.075, 3.75)
+    assert price_for("gemini-3.8-flash", on_first) == Price(0.75, 0.075, 3.75)
+    assert price_for("gemini-3.8-flash", day_before_bump) == Price(0.75, 0.075, 3.75)
+    assert price_for("gemini-3.8-flash", on_bump) == Price(1.50, 0.15, 7.50)
+
+    assert price_for("totally-unknown-model", peak) is None
+
+
+def test_cost_usd_and_estimate_cost_cover_cache_and_reasoning_boundaries() -> None:
+    peak = datetime(2026, 12, 21, 2, 0, tzinfo=UTC)
+    assert cost_usd("unknown-model", Usage(input_tokens=1000, output_tokens=500), peak) == 0.0
+
+    # Derived cache miss when cache_miss_tokens=0: miss = max(input - hit, 0).
+    u_derived = Usage(input_tokens=1_000_000, cache_hit_tokens=600_000, output_tokens=500_000)
+    expected = (400_000 * 0.30 + 600_000 * 0.006 + 500_000 * 1.20) / 1_000_000
+    assert cost_usd("deepseek-flash", u_derived, peak) == pytest.approx(expected)
+
+    # Reasoning tokens are added ONLY when strictly greater than output_tokens.
+    u_eq = Usage(input_tokens=0, output_tokens=100_000, reasoning_tokens=100_000)
+    u_gt = Usage(input_tokens=0, output_tokens=100_000, reasoning_tokens=100_001)
+    assert cost_usd("deepseek-flash", u_eq, peak) == pytest.approx(100_000 * 1.20 / 1_000_000)
+    assert cost_usd("deepseek-flash", u_gt, peak) == pytest.approx(200_001 * 1.20 / 1_000_000)
+
+    # estimate_cost assumes 0 cache hits (worst-case input price).
+    extra = {"m": ModelPrice(input=2.0, cached_input=0.1, output=4.0)}
+    assert estimate_cost("m", 500_000, 250_000, extra=extra) == pytest.approx(2.0)
+
+
+def test_budget_boundaries_settle_check_charge_and_concurrency() -> None:
+    # Unlimited budget accepts arbitrarily large reservations.
+    unlimited = Budget(None)
+    assert unlimited.reserve(999.0) == 999.0
+    unlimited.settle(999.0, 1.0)
+    assert unlimited.spent_usd == pytest.approx(1.0)
+
+    # Exact cap boundary: spent + est == limit passes; exceeding raises coded BudgetExceededError.
+    cap = Budget(1.0, spent_usd=0.6)
+    cap.check(0.4)  # check does not consume spent_usd
+    assert cap.spent_usd == pytest.approx(0.6)
+    with pytest.raises(BudgetExceededError) as err:
+        cap.reserve(0.4001)
+    assert code_of(err.value) == ("budget_exceeded", {"limit": "1.00"})
+    assert cap.spent_usd == pytest.approx(0.6)
+
+    held = cap.reserve(0.4)
+    assert cap.spent_usd == pytest.approx(1.0)
+    cap.settle(held, 0.1)
+    assert cap.spent_usd == pytest.approx(0.7)
+    cap.charge(0.05)
+    assert cap.spent_usd == pytest.approx(0.75)
+
+    # Multi-threaded reservations must never let total reserved exceed limit_usd.
+    shared = Budget(1.0)
+    barrier = threading.Barrier(12)
+    wins = 0
+    wins_lock = threading.Lock()
+
+    def worker() -> None:
+        nonlocal wins
+        barrier.wait()
+        try:
+            shared.reserve(0.25)
+        except BudgetExceededError:
+            return
+        with wins_lock:
+            wins += 1
+
+    threads = [threading.Thread(target=worker) for _ in range(12)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert wins == 4
+    assert shared.spent_usd == pytest.approx(1.0)

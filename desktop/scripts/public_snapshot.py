@@ -44,7 +44,7 @@ ALLOW = (
     "desktop/scripts/third_party_licenses.py",  # the desktop workflow runs it before bundling
     "desktop/scripts/lgpl_sources.py",  # the desktop workflow attaches LGPL sources with it
     "desktop/scripts/readme_demo_server.py",  # e2e/readme-shots.spec.ts draws docs/images/ with it
-    # tests/test_public_snapshot.py ships with tests/ and loads this script by path.
+    # tests/contract/test_public_snapshot.py ships with tests/ and loads this script by path.
     "desktop/scripts/public_snapshot.py",
     "desktop/scripts/pre-push",  # the maintainer's hook around `--scan-only` (ADR-0015)
     "desktop/package.json",
@@ -104,7 +104,7 @@ FAKE_MARKER = re.compile(r"test|example|dummy|fake", re.IGNORECASE)
 DOC_REF = re.compile(r"(?<![\w/.-])(docs/[\w/.-]+\.md)")
 ADR_REF = re.compile(r"\bADR-(\d{4})\b")
 # These two name private paths on purpose (what to keep out, and the tests of that).
-SELF = ("desktop/scripts/public_snapshot.py", "tests/test_public_snapshot.py")
+SELF = ("desktop/scripts/public_snapshot.py", "tests/contract/test_public_snapshot.py")
 
 
 def _longest(path: str, entries: tuple[str, ...], *, prefix_only_dirs: bool) -> int:

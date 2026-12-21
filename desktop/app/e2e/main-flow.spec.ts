@@ -52,7 +52,7 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
   await expect(after ? page.getByRole('heading', { name: new RegExp(`^${after} places? worth a look$`) }) : page.getByText('Nothing left to look at')).toBeVisible()
 
   // "Always keep" teaches the notebook a name or title (a long line is not prefilled; plain
-  // English words are refused); QA reruns (tests/test_api_v1_content.py checks the clearing).
+  // English words are refused); QA reruns (tests/web/test_api_v1_content.py checks the clearing).
   if (after) {
     await page.getByRole('button', { name: 'Always keep' }).first().click()
     const phrase = page.getByLabel(/Phrase to always keep as is/)
@@ -63,7 +63,7 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
     await expect(phrase).toHaveCount(0)
   }
 
-  // Style checks can be switched off for the series (tests/test_api_v1_content.py checks the
+  // Style checks can be switched off for the series (tests/web/test_api_v1_content.py checks the
   // findings); untranslated (echoed) lines are always checked, so they have no switch.
   await page.getByText('Choose checks', { exact: true }).click()
   await expect(page.getByRole('checkbox', { name: 'Not really translated' })).toHaveCount(0)

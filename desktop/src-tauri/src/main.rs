@@ -188,19 +188,38 @@ fn contains_os_error(s: &str, code: u32) -> bool {
     false
 }
 
-/// Checks for a 3-digit HTTP status code token when preceded by HTTP/status context.
+/// Removes `http://...` and `https://...` URLs so hostnames like `status.example.com` or path
+/// segments like `/404/` never fool HTTP status classification.
+fn strip_urls(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(pos) = rest.find("http://").into_iter().chain(rest.find("https://")).min() {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos..];
+        let end = after
+            .find(|c: char| c.is_whitespace() || matches!(c, ')' | '"' | '\'' | ']' | '>'))
+            .unwrap_or(after.len());
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Checks for a 3-digit HTTP status code token when preceded by HTTP/status context
+/// (ignoring `http(s)://` URLs that happen to contain `"status"` or digits like `/404/`).
 fn contains_http_status(s: &str, codes: &[&str]) -> bool {
-    let has_http_ctx = s.contains("status") || s.contains("http");
+    let clean = strip_urls(s);
+    let has_http_ctx = clean.contains("status") || clean.contains("http ") || clean.contains("http/");
     if !has_http_ctx {
         return false;
     }
     codes.iter().any(|code| {
         let mut start = 0;
-        while let Some(pos) = s[start..].find(code) {
+        while let Some(pos) = clean[start..].find(code) {
             let abs = start + pos;
             let end = abs + code.len();
-            let before_ok = s[..abs].chars().next_back().is_none_or(|c| !c.is_ascii_digit());
-            let after_ok = s[end..].chars().next().is_none_or(|c| !c.is_ascii_digit());
+            let before_ok = clean[..abs].chars().next_back().is_none_or(|c| !c.is_ascii_digit());
+            let after_ok = clean[end..].chars().next().is_none_or(|c| !c.is_ascii_digit());
             if before_ok && after_ok {
                 return true;
             }
@@ -235,6 +254,10 @@ fn classify_update_error(raw: &str) -> &'static str {
         || contains_os_error(&s, 5)
     {
         "permission"
+    } else if s.contains("404 not found") || contains_http_status(&s, &["404"]) {
+        "not_found"
+    } else if contains_http_status(&s, &["500", "502", "503", "504"]) || s.contains("status code") {
+        "http"
     } else if s.contains("error sending request")
         || s.contains("failed to lookup")
         || s.contains("dns error")
@@ -253,10 +276,6 @@ fn classify_update_error(raw: &str) -> &'static str {
         || contains_os_error(&s, 54)
     {
         "offline"
-    } else if s.contains("404 not found") || contains_http_status(&s, &["404"]) {
-        "not_found"
-    } else if contains_http_status(&s, &["500", "502", "503", "504"]) || s.contains("status code") {
-        "http"
     } else {
         "unknown"
     }

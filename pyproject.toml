@@ -80,11 +80,19 @@ allowed-confusables = ["‘", "’", "！", "？", "（", "）", "｜"]
 [tool.mypy]
 python_version = "3.14"
 files = ["src", "tests"]
+mypy_path = "tests"
 strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-q"
+pythonpath = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "calibre: invokes a real Calibre ebook-convert binary",
+    "epubcheck: invokes real epubcheck or tests the _epubcheck runner directly",
+    "slow: takes a second or more (subprocess/soak/large-scale tests)",
+    "contract: cross-layer contract, packaging, OpenAPI, i18n, and hygiene gates",
+]
 
 [[tool.mypy.overrides]]
 # These libraries ship without type hints; we wrap them behind typed helpers.
@@ -98,4 +106,4 @@ ignore_missing_imports = true
 # Full-width digits/asterisks and dashes are real heading and scene-break marks in LN TXT files.
 "src/yomiflow/formats/txt.py" = ["RUF001"]
 # Expected prescan hints quote phase1's "俺×3" counts.
-"tests/test_japanese_pipeline.py" = ["RUF001"]
+"tests/pipeline/test_japanese_pipeline.py" = ["RUF001"]

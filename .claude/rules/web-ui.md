@@ -2,8 +2,7 @@
 paths:
   - src/yomiflow/web/**
   - src/yomiflow/sidecar.py
-  - tests/test_web.py
-  - tests/test_api_v1*.py
+  - tests/web/**
 ---
 
 # Web layer (FastAPI `/api/v1` + SSE)

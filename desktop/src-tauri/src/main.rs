@@ -65,7 +65,9 @@ impl Sidecar {
     fn wait_ready(&self) -> Result<Ready, String> {
         let guard = self.startup.lock().unwrap();
         let guard = self.started.wait_while(guard, |s| s.is_none()).unwrap();
-        guard.clone().expect("wait_while returned before startup finished")
+        guard
+            .clone()
+            .expect("wait_while returned before startup finished")
     }
 }
 
@@ -97,7 +99,9 @@ async fn sidecar_info(app: AppHandle) -> Result<SidecarInfo, String> {
 fn smoke_done(app: AppHandle, ok: bool, detail: String) {
     // CI smoke-tests the release binary, so this cannot be compiled out; outside a smoke
     // run it must not let the page quit the app.
-    let Ok(mode) = std::env::var("YOMIFLOW_SMOKE") else { return };
+    let Ok(mode) = std::env::var("YOMIFLOW_SMOKE") else {
+        return;
+    };
     println!("SMOKE {} {}", if ok { "OK" } else { "FAIL" }, detail);
     // "hold" keeps the app open so the CI harness can kill the shell and check for orphans.
     if mode != "hold" {
@@ -122,7 +126,9 @@ struct UpdateInfo {
 }
 
 fn updater_enabled(app: &AppHandle) -> bool {
-    let Some(cfg) = app.config().plugins.0.get("updater") else { return false };
+    let Some(cfg) = app.config().plugins.0.get("updater") else {
+        return false;
+    };
     let has_key = cfg["pubkey"].as_str().is_some_and(|k| !k.trim().is_empty());
     let has_endpoint = cfg["endpoints"].as_array().is_some_and(|e| !e.is_empty());
     has_key && has_endpoint
@@ -193,7 +199,12 @@ fn contains_os_error(s: &str, code: u32) -> bool {
 fn strip_urls(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
-    while let Some(pos) = rest.find("http://").into_iter().chain(rest.find("https://")).min() {
+    while let Some(pos) = rest
+        .find("http://")
+        .into_iter()
+        .chain(rest.find("https://"))
+        .min()
+    {
         out.push_str(&rest[..pos]);
         let after = &rest[pos..];
         let end = after
@@ -209,7 +220,8 @@ fn strip_urls(s: &str) -> String {
 /// (ignoring `http(s)://` URLs that happen to contain `"status"` or digits like `/404/`).
 fn contains_http_status(s: &str, codes: &[&str]) -> bool {
     let clean = strip_urls(s);
-    let has_http_ctx = clean.contains("status") || clean.contains("http ") || clean.contains("http/");
+    let has_http_ctx =
+        clean.contains("status") || clean.contains("http ") || clean.contains("http/");
     if !has_http_ctx {
         return false;
     }
@@ -218,8 +230,14 @@ fn contains_http_status(s: &str, codes: &[&str]) -> bool {
         while let Some(pos) = clean[start..].find(code) {
             let abs = start + pos;
             let end = abs + code.len();
-            let before_ok = clean[..abs].chars().next_back().is_none_or(|c| !c.is_ascii_digit());
-            let after_ok = clean[end..].chars().next().is_none_or(|c| !c.is_ascii_digit());
+            let before_ok = clean[..abs]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_ascii_digit());
+            let after_ok = clean[end..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_ascii_digit());
             if before_ok && after_ok {
                 return true;
             }
@@ -327,7 +345,10 @@ async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
     if !info.enabled {
         return Ok(info);
     }
-    let update = build_updater(&app)?.check().await.map_err(format_update_error)?;
+    let update = build_updater(&app)?
+        .check()
+        .await
+        .map_err(format_update_error)?;
     let cached = app.state::<CachedUpdate>();
     if let Some(u) = update {
         info.version = Some(u.version.clone());
@@ -345,12 +366,21 @@ async fn update_check(app: AppHandle) -> Result<UpdateInfo, String> {
 #[tauri::command]
 async fn update_install(app: AppHandle) -> Result<(), String> {
     if !updater_enabled(&app) || !can_self_install() {
-        return Err(coded_update_error("unsupported", "self-install is unavailable for this build"));
+        return Err(coded_update_error(
+            "unsupported",
+            "self-install is unavailable for this build",
+        ));
     }
     let state = app.state::<CachedUpdate>();
-    if state.installing.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire).is_err()
+    if state
+        .installing
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
     {
-        return Err(coded_update_error("busy", "update install already in progress"));
+        return Err(coded_update_error(
+            "busy",
+            "update install already in progress",
+        ));
     }
     let _guard = InstallGuard(&state.installing);
     let cached = state.update.lock().unwrap().take();
@@ -372,8 +402,8 @@ async fn update_install(app: AppHandle) -> Result<(), String> {
     let result = update
         .download_and_install(
             move |chunk_len, content_len| {
-                let done = downloaded_cb.fetch_add(chunk_len as u64, Ordering::Relaxed)
-                    + chunk_len as u64;
+                let done =
+                    downloaded_cb.fetch_add(chunk_len as u64, Ordering::Relaxed) + chunk_len as u64;
                 if let Some(t) = content_len {
                     total_cb.store(t, Ordering::Relaxed);
                 }
@@ -382,7 +412,11 @@ async fn update_install(app: AppHandle) -> Result<(), String> {
                     last_emit = Some(Instant::now());
                     let _ = app_chunk.emit(
                         "update-progress",
-                        UpdateProgress { stage: "downloading", downloaded: done, total: content_len },
+                        UpdateProgress {
+                            stage: "downloading",
+                            downloaded: done,
+                            total: content_len,
+                        },
                     );
                 }
             },
@@ -446,7 +480,11 @@ fn sidecar_command(app: &AppHandle) -> Result<Command, String> {
         cmd.args(["-m", "yomiflow.sidecar"]);
         return Ok(cmd);
     }
-    let exe = if cfg!(windows) { "yomiflow-sidecar.exe" } else { "yomiflow-sidecar" };
+    let exe = if cfg!(windows) {
+        "yomiflow-sidecar.exe"
+    } else {
+        "yomiflow-sidecar"
+    };
     let dir: PathBuf = app
         .path()
         .resource_dir()
@@ -482,7 +520,11 @@ fn lossy_lines(r: impl Read) -> impl Iterator<Item = String> {
         let mut buf = Vec::new();
         match reader.read_until(b'\n', &mut buf) {
             Ok(0) | Err(_) => None,
-            Ok(_) => Some(String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_owned()),
+            Ok(_) => Some(
+                String::from_utf8_lossy(&buf)
+                    .trim_end_matches(['\r', '\n'])
+                    .to_owned(),
+            ),
         }
     })
 }
@@ -490,7 +532,11 @@ fn lossy_lines(r: impl Read) -> impl Iterator<Item = String> {
 /// `READY <port>` → Some(port or why it is unusable); any other line → None.
 fn parse_ready(line: &str) -> Option<Result<u16, String>> {
     let port = line.strip_prefix("READY ")?;
-    Some(port.trim().parse::<u16>().map_err(|e| format!("bad READY line {line:?}: {e}")))
+    Some(
+        port.trim()
+            .parse::<u16>()
+            .map_err(|e| format!("bad READY line {line:?}: {e}")),
+    )
 }
 
 /// Reads stdout until the READY line and sends it; the channel closes without a message if the
@@ -533,9 +579,10 @@ fn capture_stderr(
 fn wait_ready(ready: &Receiver<Result<u16, String>>, timeout: Duration) -> Result<u16, String> {
     match ready.recv_timeout(timeout) {
         Ok(port) => port,
-        Err(RecvTimeoutError::Timeout) => {
-            Err(format!("sidecar did not report READY within {}s", timeout.as_secs()))
-        }
+        Err(RecvTimeoutError::Timeout) => Err(format!(
+            "sidecar did not report READY within {}s",
+            timeout.as_secs()
+        )),
         Err(RecvTimeoutError::Disconnected) => Err("sidecar exited before reporting READY".into()),
     }
 }
@@ -590,14 +637,18 @@ struct Launch {
 fn launch(mut cmd: Command, token: &str) -> Result<Launch, String> {
     // stderr piped, not inherited: release builds on Windows have no console, so inherited
     // output went nowhere and a failed start left nothing to show or report.
-    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut child = cmd.spawn().map_err(|e| format!("cannot start sidecar: {e}"))?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("cannot start sidecar: {e}"))?;
     println!("SIDECAR_PID {}", child.id());
     let (Some(stdin), Some(stdout), Some(stderr)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
@@ -612,9 +663,20 @@ fn launch(mut cmd: Command, token: &str) -> Result<Launch, String> {
     let mut stdin = stdin;
     if let Err(e) = writeln!(stdin, "{token}").and_then(|()| stdin.flush()) {
         drop(stdin);
-        return Err(failure(child, &format!("cannot send token: {e}"), &stderr_done, &tail));
+        return Err(failure(
+            child,
+            &format!("cannot send token: {e}"),
+            &stderr_done,
+            &tail,
+        ));
     }
-    Ok(Launch { child, stdin, ready, stderr_done, tail })
+    Ok(Launch {
+        child,
+        stdin,
+        ready,
+        stderr_done,
+        tail,
+    })
 }
 
 /// Logs a failed start; in a CI smoke run also fails fast instead of idling to its timeout.
@@ -644,7 +706,13 @@ fn start_sidecar(app: AppHandle) {
         }
         launch(cmd, &token)
     });
-    let Launch { child, stdin, ready, stderr_done, tail } = match launched {
+    let Launch {
+        child,
+        stdin,
+        ready,
+        stderr_done,
+        tail,
+    } = match launched {
         Ok(l) => l,
         Err(e) => {
             report_failure(&e);
@@ -687,19 +755,28 @@ fn health_check(port: u16, token: &str) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     let mut resp = String::new();
-    stream.read_to_string(&mut resp).map_err(|e| e.to_string())?;
+    stream
+        .read_to_string(&mut resp)
+        .map_err(|e| e.to_string())?;
     if resp.starts_with("HTTP/1.1 200") {
         Ok(())
     } else {
-        Err(format!("health check failed: {}", resp.lines().next().unwrap_or("")))
+        Err(format!(
+            "health check failed: {}",
+            resp.lines().next().unwrap_or("")
+        ))
     }
 }
 
 fn stop_sidecar(app: &AppHandle) {
-    let Some(state) = app.try_state::<Sidecar>() else { return };
+    let Some(state) = app.try_state::<Sidecar>() else {
+        return;
+    };
     // Closing stdin is the shutdown signal; kill only if it ignores it.
     state.stdin.lock().unwrap().take();
-    let Some(mut child) = state.child.lock().unwrap().take() else { return };
+    let Some(mut child) = state.child.lock().unwrap().take() else {
+        return;
+    };
     let deadline = std::time::Instant::now() + SHUTDOWN_GRACE;
     while std::time::Instant::now() < deadline {
         if let Ok(Some(_)) = child.try_wait() {

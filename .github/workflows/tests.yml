@@ -88,6 +88,10 @@ jobs:
           cache: pnpm
           cache-dependency-path: desktop/app/pnpm-lock.yaml
       - run: pnpm --dir desktop/app install --frozen-lockfile
+      - name: Check OpenAPI TypeScript schema is up to date
+        run: |
+          pnpm --dir desktop/app gen:api
+          git diff --exit-code desktop/app/src/api/schema.d.ts
       - run: pnpm --dir desktop/app typecheck
       - run: pnpm --dir desktop/app lint
       - run: pnpm --dir desktop/app test
@@ -116,11 +120,44 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           toolchain: 1.100.1
+          components: clippy, rustfmt
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: desktop/src-tauri
-      - name: Rust shell tests
+      - name: Rust lint, format and shell tests
         run: |
           mkdir -p desktop/app/dist desktop/sidecar-dist/yomiflow-sidecar
           : > desktop/sidecar-dist/THIRD_PARTY_LICENSES.txt
+          cargo fmt --manifest-path desktop/src-tauri/Cargo.toml --check
+          cargo clippy --manifest-path desktop/src-tauri/Cargo.toml --all-targets --locked -- -D warnings
           cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked
+
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - name: Python dependency audit
+        run: |
+          uv sync --locked --no-dev
+          uv run --no-dev --with pip-audit pip-audit
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: desktop/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Node production dependency audit
+        run: |
+          pnpm --dir desktop audit --prod
+          pnpm --dir desktop/app audit --prod
+      - name: Rust dependency audit
+        uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2.0.0
+        with:
+          token: ${{ github.token }}
+          working-directory: desktop/src-tauri

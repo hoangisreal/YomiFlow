@@ -15,11 +15,14 @@ from yomiflow.llm.types import LLMRequest
 from yomiflow.store import repo
 from yomiflow.translate.engine import Translator
 from yomiflow.translate.rules import (
+    MAX_PATTERN_LEN,
+    MAX_REPLACEMENT_LEN,
     Rule,
     RuleError,
     add_rule,
     apply_rules,
     apply_rules_to_volume,
+    compile_rules,
     validate,
 )
 
@@ -59,11 +62,34 @@ def test_a_rule_that_breaks_placeholders_is_skipped_for_that_line() -> None:
 
 @pytest.mark.parametrize(
     ("pattern", "replacement", "is_regex"),
-    [("", "x", False), ("(", "x", True), ("(a)", r"\9", True), ("(a)", r"\g<x>", True)],
+    [
+        ("", "x", False),
+        ("(", "x", True),
+        ("(a)", r"\9", True),
+        ("(a)", r"\g<x>", True),
+        ("(a+)+$", "x", True),
+        ("(a*)*", "x", True),
+        (r"(a)\1+", "x", True),
+        ("(a|aa?)+", "x", True),
+        ("x" * (MAX_PATTERN_LEN + 1), "y", False),
+        ("x", "y" * (MAX_REPLACEMENT_LEN + 1), False),
+    ],
 )
 def test_validate_rejects_broken_rules(pattern: str, replacement: str, is_regex: bool) -> None:
     with pytest.raises(RuleError):
         validate(_rule(pattern, replacement, is_regex=is_regex))
+
+
+def test_compile_rules_reuses_compiled_patterns_and_skips_unsafe() -> None:
+    compiled = compile_rules(
+        [
+            _rule("(a+)+$", "x", 1, is_regex=True),
+            _rule(r"(\w+)-kun", r"\1", 2, is_regex=True),
+            _rule("off", "no", 3, enabled=False),
+        ]
+    )
+    assert [c.rule.id for c in compiled] == [2]
+    assert apply_rules("x", "Tomo-kun đến.", compiled) == ("Tomo đến.", [2])
 
 
 def test_global_rules_come_before_series_rules(tmp_path: Path) -> None:

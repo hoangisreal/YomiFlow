@@ -247,7 +247,7 @@ def resolve_open_issues(
                     by_scene.setdefault(s.scene_id, []).append(s)
             if not by_scene:
                 break
-            active_rules = repo.list_rules(conn, series_id=vol.series_id)
+            active_rules = rules.compile_rules(repo.list_rules(conn, series_id=vol.series_id))
             allowed = qa_checks.allowed_words(bible)
             chapter_ords = {c.id: c.ordinal for c in chapters.values()}
             scenes_meta = {sc.id: sc for ch_id in chapters for sc in repo.list_scenes(conn, ch_id)}

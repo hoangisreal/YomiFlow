@@ -103,11 +103,19 @@ def backup_db(conn: sqlite3.Connection, dest: Path | str) -> Path:
     if target.exists():
         raise FileExistsError(f"{target} đã có, không ghi đè bản sao lưu")
     target.parent.mkdir(parents=True, exist_ok=True)
+    # Create private before SQLite opens it so backups never start world-readable (0o644).
+    try:
+        os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+    except FileExistsError as exc:
+        raise FileExistsError(f"{target} đã có, không ghi đè bản sao lưu") from exc
+    except OSError:  # Windows ACLs, or a file system without modes
+        pass
     copy = sqlite3.connect(target)
     try:
         conn.backup(copy)
     finally:
         copy.close()
+    _private(target)
     return target
 
 

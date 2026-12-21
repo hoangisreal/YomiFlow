@@ -11,29 +11,19 @@ and with a token every request needs ``Authorization: Bearer <token>`` (other lo
 """
 
 import logging
-from collections.abc import AsyncIterator, Iterable
-from contextlib import asynccontextmanager
+from collections.abc import Iterable
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from yomiflow import __version__
 from yomiflow.config import Settings
-from yomiflow.sidecar import TokenAuth
+from yomiflow.sidecar import TokenAuth, api_lifespan
 from yomiflow.web import api_v1
 from yomiflow.web.guards import install_loopback_guard
 from yomiflow.web.jobs import JobManager
 
 logger = logging.getLogger(__name__)
-
-
-@asynccontextmanager
-async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
-    try:
-        yield
-    finally:
-        app.state.opds_share.stop()
-        app.state.jobs.close()
 
 
 def create_app(
@@ -46,7 +36,7 @@ def create_app(
     there is deliberately no way to widen the Host allow-list."""
     settings = settings or Settings.load()
     settings.ensure_dirs()
-    app = FastAPI(title="YomiFlow", version=__version__, lifespan=_lifespan)
+    app = FastAPI(title="YomiFlow", version=__version__, lifespan=api_lifespan)
     cors = frozenset(origins)
     jobs = JobManager(settings.db_path)
     app.state.settings = settings

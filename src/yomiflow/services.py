@@ -2750,6 +2750,7 @@ def export(
             bilingual=bilingual,
             style=effective_style,
             fonts_dir=settings.fonts_dir,
+            extra_env_names={p.api_key_env for p in settings.providers.values() if p.api_key_env},
         )
 
 
@@ -3822,8 +3823,8 @@ def resolve_issue(settings: Settings, issue_id: int) -> repo.QaIssueRow:
 class RuleInput(BaseModel):
     """Editable fields of a post-translation replacement rule."""
 
-    pattern: str
-    replacement: str = ""
+    pattern: str = Field(max_length=replace_rules.MAX_PATTERN_LEN)
+    replacement: str = Field(default="", max_length=replace_rules.MAX_REPLACEMENT_LEN)
     is_regex: bool = False
     case_sensitive: bool = False
     enabled: bool = True

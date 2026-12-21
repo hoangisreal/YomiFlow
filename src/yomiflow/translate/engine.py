@@ -83,6 +83,7 @@ RefineMode = Literal["editor", "session"]
 RefinePolicy = Literal["all", "flagged", "dialogue"]
 FixMode = Literal["pronoun", "redo"]
 STANDALONE_PRONOUN_FIX_LIMIT = 12
+_ABORT_ERRORS = (FatalProviderError, BudgetExceededError, MissingAPIKeyError)
 
 Progress = Callable[[float, str], None]
 
@@ -398,7 +399,7 @@ class Translator:
         self._count_replays = True
         # Replacement rules per volume, read once per job: an edit made mid-job applies to the
         # next job (or to existing text via rules.apply_rules_to_volume).
-        self._rules: dict[int, list[rules.Rule]] = {}
+        self._rules: dict[int, list[rules.CompiledRule]] = {}
 
     # ------------------------------------------------------------------ model route
     def _pinned(self) -> tuple[int, list[RouteEntry]]:
@@ -1370,7 +1371,7 @@ class Translator:
                 self._run_chapter(ctx, chapter_id)
             except Cancelled:
                 pass
-            except FatalProviderError as exc:
+            except _ABORT_ERRORS as exc:
                 logger.error("chương %d: %s; dừng lượt chạy", chapter_id, exc)
                 self._abort.set()
                 errors.append(exc)
@@ -2000,7 +2001,7 @@ class Translator:
         parsed = parse_output(reply)
         problems = self._accept(parsed, by_ord, accepted, short, by_ord, lang=ctx.lang)
         rounds = 0
-        fatal: FatalProviderError | None = None
+        fatal: FatalProviderError | BudgetExceededError | MissingAPIKeyError | None = None
         # Each round continues the conversation, so the model sees its latest attempt.
         repair_msgs = [*messages, Message(role="assistant", content=reply)]
         while problems and rounds < self.repair_rounds:
@@ -2016,7 +2017,8 @@ class Translator:
                     fatal = FatalProviderError(str(exc), exc.status)
                 # A route model rescuing a refused scene: keep what it gave, fail the rest.
                 break
-            except FatalProviderError as exc:
+            except _ABORT_ERRORS as exc:
+                self._abort.set()
                 fatal = exc  # write what was already accepted (and paid for) first
                 break
             except LLMError as exc:
@@ -2178,11 +2180,11 @@ class Translator:
         )
         return result.text
 
-    def _rules_for(self, conn: sqlite3.Connection, volume_id: int) -> list[rules.Rule]:
+    def _rules_for(self, conn: sqlite3.Connection, volume_id: int) -> list[rules.CompiledRule]:
         with self._lock:
             cached = self._rules.get(volume_id)
         if cached is None:
-            cached = rules.rules_for_volume(conn, volume_id)
+            cached = rules.compile_rules(rules.rules_for_volume(conn, volume_id))
             with self._lock:
                 self._rules.setdefault(volume_id, cached)
         return cached

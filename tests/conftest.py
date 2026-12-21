@@ -40,6 +40,6 @@ def _hermetic_env(
     monkeypatch.setattr(awake, "ENABLED", False)
     # Export tests check YomiFlow's EPUB assembly, not Java's ~4 s epubcheck JVM startup.
     if request.node.get_closest_marker("epubcheck") is None:
-        monkeypatch.setattr(project, "_epubcheck", lambda _path: None)
+        monkeypatch.setattr(project, "_epubcheck", lambda _path, **_kw: None)
     yield
     keys.reset_for_tests()

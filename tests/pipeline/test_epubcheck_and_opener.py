@@ -62,6 +62,28 @@ def test_epubcheck_handles_missing_ok_warnings_scrubbed_env_and_failures(
     t_err = project._epubcheck(book)
     assert t_err is not None and "epubcheck did not run" in t_err
 
+    # Custom provider API key env vars passed via extra_env_names are scrubbed.
+    monkeypatch.setenv("MY_CUSTOM_VENDOR_SECRET_NAME", "custom-val-123")
+    monkeypatch.setattr(subprocess, "run", ok_run)
+    assert project._epubcheck(book, extra_env_names={"MY_CUSTOM_VENDOR_SECRET_NAME"}) == "OK"
+    assert "MY_CUSTOM_VENDOR_SECRET_NAME" not in seen_env
+
+    # On Windows, unsafe metacharacters in a .bat/.cmd epubcheck path are refused before run().
+    monkeypatch.setattr("yomiflow.project.sys.platform", "win32")
+    monkeypatch.setattr("yomiflow.project.shutil.which", lambda _n: r"C:\tools\epubcheck.bat")
+    unsafe_book = tmp_path / "a&b.epub"
+    unsafe_book.write_bytes(b"PK")
+    called = False
+
+    def fail_if_called(*_a: object, **_k: object) -> subprocess.CompletedProcess[str]:
+        nonlocal called
+        called = True
+        raise AssertionError("should not execute unsafe .bat command")
+
+    monkeypatch.setattr(subprocess, "run", fail_if_called)
+    skipped = project._epubcheck(unsafe_book)
+    assert not called and skipped is not None and skipped.startswith("epubcheck skipped:")
+
 
 def test_opener_platform_branches_and_url_validation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

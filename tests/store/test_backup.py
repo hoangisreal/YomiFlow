@@ -2,6 +2,8 @@
 
 import json
 import sqlite3
+import stat
+import sys
 from pathlib import Path
 
 import pytest
@@ -18,6 +20,8 @@ def test_backup_is_a_consistent_copy_that_opens_and_restores(tmp_path: Path) -> 
     seg = repo.list_segments(conn, volume_id=vol)[0]
     repo.set_human_translation(conn, segment_id=seg.id, text="Bản sửa tay.")
     copy = backup_db(conn, tmp_path / "bk" / "copy.db")
+    if sys.platform != "win32":
+        assert stat.S_IMODE(copy.stat().st_mode) == 0o600
     repo.set_human_translation(conn, segment_id=seg.id, text="Sửa lần hai.")  # after the copy
     restored = connect(copy)
     tr = repo.get_translations(restored, [seg.id])[seg.id]

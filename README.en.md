@@ -323,7 +323,9 @@ exported books over home Wi-Fi via OPDS, read-only, behind a PIN, until you stop
 ## Security and privacy
 
 - **Only the text you ask to translate leaves your machine**, and only to the provider you chose. Local models send
-  nothing out. The app sends no usage analytics or automatic crash reports.
+  nothing out. Automatic 24-hour update checks are **off by default** (checking manually or opting in via Settings
+  on updater-enabled builds only fetches `latest.json` from GitHub Releases over HTTPS). The app sends no usage
+  analytics or automatic crash reports.
 - **API keys** live in the OS keychain, a vault encrypted with a master password (Argon2id + AES-256-GCM), or the
   current session only. Keys never appear in config files, command-line arguments or logs; the UI shows only the
   last 4 characters.

@@ -313,7 +313,9 @@ Hướng dẫn cho agent lập trình: [`AGENTS.md`](AGENTS.md) và [`docs/agent
 ## Bảo mật và quyền riêng tư
 
 - **Chỉ đoạn văn bạn yêu cầu dịch rời khỏi máy**, và chỉ tới nhà cung cấp bạn chọn. Model trên máy không gửi gì ra
-  ngoài. App không gửi số liệu sử dụng hay báo lỗi tự động.
+  ngoài. Tự động kiểm tra cập nhật mỗi 24 giờ **mặc định tắt** (nếu bạn bấm kiểm tra hoặc bật trong Cài đặt trên bản
+  có updater, app chỉ tải `latest.json` từ GitHub Releases qua HTTPS). App không gửi số liệu sử dụng hay báo lỗi
+  tự động.
 - **Khóa API** nằm trong kho khóa của hệ điều hành, kho mã hóa bằng mật khẩu chủ (Argon2id + AES-256-GCM) hoặc chỉ
   trong phiên. Khóa không nằm trong tệp cấu hình, tham số dòng lệnh hay nhật ký; giao diện chỉ hiện 4 ký tự cuối.
 - **API cục bộ** chỉ nghe trên `127.0.0.1`, cần token ngẫu nhiên mỗi lần chạy, chặn Host lạ và yêu cầu khác nguồn.

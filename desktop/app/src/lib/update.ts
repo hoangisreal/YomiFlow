@@ -155,7 +155,7 @@ function loadLastCheck(): number | null {
   return Number.isFinite(n) ? n : null
 }
 
-let autoCheck = load(AUTO_KEY) !== 'off'
+let autoCheck = load(AUTO_KEY) === 'on'
 let lastCheckMs = loadLastCheck()
 let available = loadAvailable()
 let dismissed = load(DISMISSED_KEY)

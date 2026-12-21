@@ -67,7 +67,10 @@ bằng mật khẩu chủ.
 
 ## Cập nhật
 
-Vào **Cài đặt → Cập nhật** → **Kiểm tra bản mới**. Tùy bản phát hành bạn tải, app trả lời một trong hai cách:
+Vào **Cài đặt → Cập nhật** → **Kiểm tra bản mới**. Tự động kiểm tra nền mỗi 24 giờ **mặc định tắt** để máy dùng
+model cục bộ không phát sinh kết nối mạng ngoài ý muốn; bạn có thể bật trong cùng mục này. Khi kiểm tra (thủ
+công hoặc định kỳ sau khi bật), app chỉ tải `latest.json` từ GitHub Releases qua HTTPS (không gửi sách, khóa hay
+telemetry). Tùy bản phát hành bạn tải, app trả lời một trong hai cách:
 
 - **Có bản mới, kèm nút "Tải và cài, rồi mở lại"** (bản phát hành bật tự cập nhật; chỉ bộ cài Windows, ứng dụng
   macOS và AppImage): bấm nút, app tải bản mới, kiểm chữ ký (tệp sai chữ ký bị từ chối), cài rồi mở lại. Không có

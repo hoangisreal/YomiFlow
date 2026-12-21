@@ -144,6 +144,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fonts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Fonts Get
+         * @description List built-in OFL Vietnamese fonts and user-uploaded custom fonts (ADR-0022).
+         */
+        get: operations["fonts_get_api_v1_fonts_get"];
+        put?: never;
+        /**
+         * Fonts Upload
+         * @description Upload a .ttf/.otf/.woff/.woff2 font, check Vietnamese coverage, and store it.
+         */
+        post: operations["fonts_upload_api_v1_fonts_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fonts/{font_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Fonts Delete
+         * @description Delete a user-uploaded custom font family.
+         */
+        delete: operations["fonts_delete_api_v1_fonts__font_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -573,6 +617,42 @@ export interface paths {
         get: operations["budget_get_api_v1_settings_budget_get"];
         /** Budget Put */
         put: operations["budget_put_api_v1_settings_budget_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/export-style": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Style Get */
+        get: operations["export_style_get_api_v1_settings_export_style_get"];
+        /** Export Style Put */
+        put: operations["export_style_put_api_v1_settings_export_style_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Review Settings Get */
+        get: operations["review_settings_get_api_v1_settings_review_get"];
+        /** Review Settings Put */
+        put: operations["review_settings_put_api_v1_settings_review_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1382,6 +1462,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/review-report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Review Report Get
+         * @description Latest MAS-LitEval AI quality audit report and recent auto-fix/dismiss actions.
+         */
+        get: operations["review_report_get_api_v1_volumes__vid__review_report_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/route": {
         parameters: {
             query?: never;
@@ -1727,6 +1827,72 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** AuditReport */
+        AuditReport: {
+            /**
+             * Auto Dismissed
+             * @default 0
+             */
+            auto_dismissed: number;
+            /**
+             * Auto Fixed
+             * @default 0
+             */
+            auto_fixed: number;
+            /** Chapters */
+            chapters?: components["schemas"]["ChapterAuditScore"][];
+            /** Consistency Findings */
+            consistency_findings?: components["schemas"]["ConsistencyFinding"][];
+            /** Consistency Score */
+            consistency_score: number;
+            /**
+             * Editor Edits
+             * @default 0
+             */
+            editor_edits: number;
+            /**
+             * Escalated
+             * @default 0
+             */
+            escalated: number;
+            /** Model */
+            model: string;
+            /**
+             * Open Errors
+             * @default 0
+             */
+            open_errors: number;
+            /**
+             * Open Issues
+             * @default 0
+             */
+            open_issues: number;
+            /** Overall Score */
+            overall_score: number;
+            /** Ran At */
+            ran_at: string;
+            /**
+             * Rejected
+             * @default 0
+             */
+            rejected: number;
+            /**
+             * Rounds Run
+             * @default 0
+             */
+            rounds_run: number;
+            /** Style Score */
+            style_score: number;
+            /** Terminology Score */
+            terminology_score: number;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "ready" | "minor_review" | "needs_attention";
+            /** Volume Id */
+            volume_id: number;
+        };
         /** Bible */
         Bible: {
             /**
@@ -1781,6 +1947,19 @@ export interface components {
             /** Revision */
             revision: string;
         };
+        /** Body_fonts_upload_api_v1_fonts_post */
+        Body_fonts_upload_api_v1_fonts_post: {
+            /**
+             * Family Id
+             * @default
+             */
+            family_id: string;
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
         /** Body_reference_add_api_v1_volumes__vid__reference_post */
         Body_reference_add_api_v1_volumes__vid__reference_post: {
             /**
@@ -1829,6 +2008,35 @@ export interface components {
         BudgetView: {
             /** Budget Usd */
             budget_usd: number;
+        };
+        /** ChapterAuditScore */
+        ChapterAuditScore: {
+            /** Chapter Id */
+            chapter_id: number;
+            /** Consistency Score */
+            consistency_score: number;
+            /** Highlights */
+            highlights?: string[];
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /**
+             * Open Issues
+             * @default 0
+             */
+            open_issues: number;
+            /** Ordinal */
+            ordinal: number;
+            /** Overall Score */
+            overall_score: number;
+            /** Style Score */
+            style_score: number;
+            /** Terminology Score */
+            terminology_score: number;
+            /** Title */
+            title: string;
         };
         /** ChapterProgress */
         ChapterProgress: {
@@ -2094,6 +2302,21 @@ export interface components {
             /** Suggested Models */
             suggested_models: string[];
         };
+        /** ConsistencyFinding */
+        ConsistencyFinding: {
+            /** Code */
+            code: string;
+            /** Recommendation */
+            recommendation: string;
+            /**
+             * Severity
+             * @default warn
+             * @enum {string}
+             */
+            severity: "info" | "warn" | "error";
+            /** Summary */
+            summary: string;
+        };
         /** CostSummary */
         CostSummary: {
             /** Cache Hit Tokens */
@@ -2267,6 +2490,7 @@ export interface components {
              * @default false
              */
             bilingual: boolean;
+            style?: components["schemas"]["ExportStyle"] | null;
             /** Title */
             title?: string | null;
         };
@@ -2327,6 +2551,7 @@ export interface components {
              * @default 0
              */
             stale: number;
+            style?: components["schemas"]["StyleReport"] | null;
             /**
              * Translator Notes
              * @default 0
@@ -2339,6 +2564,51 @@ export interface components {
             untranslated: number;
             /** Validation Warnings */
             validation_warnings?: string[];
+        };
+        /**
+         * ExportStyle
+         * @description Reader-safe typography and font choices applied at EPUB export (ADR-0022).
+         *
+         *     Neutral defaults leave the original book untouched so exports remain byte-compatible unless
+         *     the reader explicitly picks a preset or adjusts an option.
+         */
+        ExportStyle: {
+            /**
+             * Disable Hyphens
+             * @default false
+             */
+            disable_hyphens: boolean;
+            /**
+             * Font Apply Headings
+             * @default false
+             */
+            font_apply_headings: boolean;
+            /**
+             * Font Preset
+             * @default book
+             */
+            font_preset: string;
+            /** Font Size Pct */
+            font_size_pct?: number | null;
+            /** Line Height */
+            line_height?: number | null;
+            /** Page Margin Pct */
+            page_margin_pct?: number | null;
+            /** Paragraph Gap Em */
+            paragraph_gap_em?: number | null;
+            /**
+             * Subset Fonts
+             * @default true
+             */
+            subset_fonts: boolean;
+            /**
+             * Text Align
+             * @default default
+             * @enum {string}
+             */
+            text_align: "default" | "justify" | "left";
+            /** Text Indent Em */
+            text_indent_em?: number | null;
         };
         /** ExportView */
         ExportView: {
@@ -2355,6 +2625,54 @@ export interface components {
             config: string;
             /** Data */
             data: string;
+        };
+        /** FontFaceInfo */
+        FontFaceInfo: {
+            /** Filename */
+            filename: string;
+            /** Media Type */
+            media_type: string;
+            /** Missing Vi */
+            missing_vi?: string[];
+            /**
+             * Style
+             * @default normal
+             * @enum {string}
+             */
+            style: "normal" | "italic";
+            /**
+             * Weight
+             * @default 400
+             */
+            weight: number;
+        };
+        /** FontFamilyInfo */
+        FontFamilyInfo: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "serif" | "sans" | "custom";
+            /** Faces */
+            faces: components["schemas"]["FontFaceInfo"][];
+            /** Id */
+            id: string;
+            /** Missing Vi */
+            missing_vi?: string[];
+            /** Name */
+            name: string;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "builtin" | "custom";
+            /** Vietnamese Ok */
+            vietnamese_ok: boolean;
+            /**
+             * Woff2 Warning
+             * @default false
+             */
+            woff2_warning: boolean;
         };
         /** GlossaryEntry */
         GlossaryEntry: {
@@ -2451,7 +2769,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "segments" | "pipeline" | "sample" | "reference-learn" | "compare";
+            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "auto-review" | "resolve-issues" | "segments" | "pipeline" | "sample" | "reference-learn" | "compare";
             /**
              * Note
              * @default
@@ -2893,6 +3211,58 @@ export interface components {
             /** Volume Id */
             volume_id: number;
         };
+        /** ReviewActionLog */
+        ReviewActionLog: {
+            /**
+             * After
+             * @default
+             */
+            after: string;
+            /**
+             * Before
+             * @default
+             */
+            before: string;
+            /** Codes */
+            codes?: string[];
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fix" | "dismiss" | "escalate";
+            /** Reason */
+            reason: string;
+            /**
+             * Round
+             * @default 1
+             */
+            round: number;
+            /** Segment Id */
+            segment_id: number;
+        };
+        /** ReviewReportView */
+        ReviewReportView: {
+            /** Actions */
+            actions?: components["schemas"]["ReviewActionLog"][];
+            report?: components["schemas"]["AuditReport"] | null;
+        };
+        /**
+         * ReviewSettingsView
+         * @description Autonomous AI review settings saved in app-settings.json (ADR-0023).
+         */
+        ReviewSettingsView: {
+            /**
+             * Auto Review
+             * @default false
+             */
+            auto_review: boolean;
+            /**
+             * Refine Mode
+             * @default session
+             * @enum {string}
+             */
+            refine_mode: "editor" | "session";
+        };
         /** RouteBody */
         RouteBody: {
             /** Models */
@@ -3205,6 +3575,40 @@ export interface components {
             name: string;
             /** Text */
             text: string;
+        };
+        /** StyleReport */
+        StyleReport: {
+            /**
+             * Apple Options
+             * @default false
+             */
+            apple_options: boolean;
+            /**
+             * Bytes After
+             * @default 0
+             */
+            bytes_after: number;
+            /**
+             * Bytes Before
+             * @default 0
+             */
+            bytes_before: number;
+            /**
+             * Css Applied
+             * @default false
+             */
+            css_applied: boolean;
+            /** Embedded Fonts */
+            embedded_fonts?: string[];
+            /** Font Family */
+            font_family?: string | null;
+            /**
+             * Subsetted
+             * @default false
+             */
+            subsetted: boolean;
+            /** Warnings */
+            warnings?: string[];
         };
         /** StyleSaved */
         StyleSaved: {
@@ -3739,6 +4143,88 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FoldersView"];
+                };
+            };
+        };
+    };
+    fonts_get_api_v1_fonts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FontFamilyInfo"][];
+                };
+            };
+        };
+    };
+    fonts_upload_api_v1_fonts_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_fonts_upload_api_v1_fonts_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FontFamilyInfo"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fonts_delete_api_v1_fonts__font_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                font_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4517,6 +5003,112 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BudgetView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_style_get_api_v1_settings_export_style_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportStyle"];
+                };
+            };
+        };
+    };
+    export_style_put_api_v1_settings_export_style_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportStyle"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExportStyle"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_settings_get_api_v1_settings_review_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewSettingsView"];
+                };
+            };
+        };
+    };
+    review_settings_put_api_v1_settings_review_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewSettingsView"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewSettingsView"];
                 };
             };
             /** @description Validation Error */
@@ -6081,6 +6673,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VolumeRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_report_get_api_v1_volumes__vid__review_report_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReviewReportView"];
                 };
             };
             /** @description Validation Error */

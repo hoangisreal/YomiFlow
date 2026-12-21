@@ -586,6 +586,19 @@ class EpubBook:
         self._entries[path].data = data
         self._replaced.add(path)
 
+    def put_container_file(self, path: str, data: bytes) -> None:
+        """Add or replace a container file outside the OPF manifest (e.g. ``META-INF/...``).
+
+        EPUBCheck forbids listing ``META-INF/*`` entries in ``<manifest>``, so Apple Books
+        display options must be written through this method rather than :meth:`add_item`.
+        """
+        if path in self._entries:
+            self.write_bytes(path, data)
+            return
+        self._entries[path] = _Entry(zipfile.ZipInfo(path), data)
+        self._order.append(path)
+        self._replaced.add(path)
+
     def add_item(self, path: str, media_type: str, data: bytes, *, item_id: str) -> ManifestItem:
         """Add a new file to the zip and the manifest (e.g. a stylesheet added on export).
 

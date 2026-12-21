@@ -10,13 +10,16 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { BookCover } from '../components/BookCover'
+import { ExportStylePanel } from '../components/ExportStylePanel'
 import { ArrowLeftIcon, CheckIcon, ChevronDownIcon } from '../components/icons'
 import { KeepForm, LINK, QaRules } from '../components/IssueTools'
 import { NotConnected } from '../components/NotConnected'
+import { ReviewReportCard } from '../components/ReviewReportCard'
 import { AREA, Button, ErrorBox, INPUT, Loading, Overline, Page, Panel, Progress, StatusChip } from '../components/ui'
 import { useConfirm } from '../lib/confirm'
 import { costQuestions } from '../lib/costQuestion'
 import { useCoverUrl } from '../lib/cover'
+import { getExportStyle, NEUTRAL_STYLE, runStyledExport, type ExportStyle } from '../lib/features'
 import { doneKind, written } from '../lib/finished'
 import { saveExport } from '../lib/download'
 import { inDesktop } from '../lib/desktop'
@@ -100,15 +103,22 @@ export function Volume() {
             {/* A pipeline or trial shows its progress line in Running already. */}
             {job && !STAGED.has(job.job.kind) && job.job.message && <p className="text-sm text-amber">{jobMessage(job.job, t)}</p>}
           </div>
-          {finished && !job ? (
-            <Panel title={t('volume.export')}>
-              <ExportActions s={s} primary />
-            </Panel>
+          {finished ? (
+            <>
+              <ReviewReportCard
+                vid={v.id}
+                busy={Boolean(job)}
+                estimateUsd={plan.data?.step_usd?.['auto-review']}
+              />
+              <Panel title={t('volume.export')}>
+                <ExportActions key={v.id} s={s} primary />
+              </Panel>
+            </>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">
               <EstimatePanel plan={plan} />
               <Panel title={t('volume.export')}>
-                <ExportActions s={s} />
+                <ExportActions key={v.id} s={s} />
               </Panel>
             </div>
           )}
@@ -739,14 +749,20 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
   const [title, setTitle] = useState('')
   // Off by default: the bilingual book is for checking or learning, the plain one for reading.
   const [bilingual, setBilingual] = useState(false)
+  const savedStyle = useQuery({
+    queryKey: ['export-style'],
+    queryFn: getExportStyle,
+  })
+  const [styleDraft, setStyleDraft] = useState<ExportStyle | null>(null)
+  const effectiveStyle = styleDraft ?? savedStyle.data ?? NEUTRAL_STYLE
   const doExport = useMutation({
     mutationFn: async (allowStale: boolean) =>
-      unwrap(
-        await (await api()).POST('/api/v1/volumes/{vid}/export', {
-          params: { path: { vid } },
-          body: { allow_stale: allowStale, title: title.trim() || null, bilingual },
-        }),
-      ),
+      runStyledExport(vid, {
+        allow_stale: allowStale,
+        title: title.trim() || null,
+        bilingual,
+        style: effectiveStyle,
+      }),
     onSuccess: () => {
       save.reset() // the saved copy is of the previous export now
       void qc.invalidateQueries({ queryKey: ['volume', vid, 'export'] })
@@ -804,6 +820,7 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
           </span>
         </span>
       </label>
+      <ExportStylePanel value={effectiveStyle} onChange={setStyleDraft} />
       <div className="flex flex-wrap items-center gap-2">
         <Button
           variant={primary ? 'primary' : 'ghost'}
@@ -822,6 +839,11 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
       {exported.data?.report && (
         <ExportReportView applied={exported.data.report.applied} check={exported.data.report.epubcheck ?? null} />
       )}
+      {(exported.data?.report?.style?.warnings ?? []).map((w, i) => (
+        <p key={i} className="text-amber">
+          {w}
+        </p>
+      ))}
       {exported.data?.report?.bilingual && (
         <p className="text-ink-muted">{t('volume.exportedBilingual', { count: exported.data.report.bilingual_pairs ?? 0 })}</p>
       )}

@@ -46,6 +46,7 @@ from yomiflow.bible.xungho import AddressStyle, Relation
 from yomiflow.config import Settings
 from yomiflow.epub.book import EpubError
 from yomiflow.epub.cover import COVER_TYPES, read_cover
+from yomiflow.epub.style import MAX_FONT_BYTES, ExportStyle, FontFamilyInfo
 from yomiflow.errors import Param, code_of, coded
 from yomiflow.estimate import Estimate
 from yomiflow.formats.errors import FormatError
@@ -56,6 +57,7 @@ from yomiflow.secrets.vault import WrongPasswordError
 from yomiflow.store import repo
 from yomiflow.store.db import open_db
 from yomiflow.store.errors import NotFoundError, StoreError
+from yomiflow.translate.reviewer import ReviewReportView
 from yomiflow.web.jobs import (
     CompareSpec,
     JobKind,
@@ -292,6 +294,8 @@ class ExportBody(BaseModel):
     allow_stale: bool = False
     # Keep each English body paragraph above its Vietnamese translation (separate file name).
     bilingual: bool = False
+    # Optional font & typography choices (ADR-0022); None uses settings.export_style.
+    style: ExportStyle | None = None
 
 
 MAX_UPLOAD = 512 << 20  # bytes; real light-novel EPUBs are far smaller
@@ -888,10 +892,72 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
             title = ((body.title if body else None) or "").strip() or None
             allow = body.allow_stale if body else False
             bilingual = body.bilingual if body else False
-            services.export(settings, vid, title=title, allow_stale=allow, bilingual=bilingual)
+            style = body.style if body else None
+            services.export(
+                settings, vid, title=title, allow_stale=allow, bilingual=bilingual, style=style
+            )
             return services.last_export(settings, vid)[0]
 
         return _store_call(run)
+
+    @r.get("/fonts")
+    def fonts_get() -> list[FontFamilyInfo]:
+        """List built-in OFL Vietnamese fonts and user-uploaded custom fonts (ADR-0022)."""
+        return _call(lambda: services.fonts_list(settings))
+
+    @r.post("/fonts", status_code=201)
+    def fonts_upload(
+        file: Annotated[UploadFile, File()],
+        family_id: Annotated[str, Form()] = "",
+    ) -> FontFamilyInfo:
+        """Upload a .ttf/.otf/.woff/.woff2 font, check Vietnamese coverage, and store it."""
+        tmp = _save_upload(settings.data_dir, file, limit=MAX_FONT_BYTES, code="font_too_large")
+
+        def _do_upload() -> FontFamilyInfo:
+            try:
+                return services.font_upload(
+                    settings, data, name, family_id=family_id.strip() or None
+                )
+            except EpubError as err:
+                raise _http(422, err) from None
+
+        try:
+            data = tmp.read_bytes()
+            name = file.filename or "font.ttf"
+            return _call(_do_upload)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+    @r.delete("/fonts/{font_id}", status_code=204)
+    def fonts_delete(font_id: str) -> Response:
+        """Delete a user-uploaded custom font family."""
+        _store_call(lambda: services.font_delete(settings, font_id))
+        return Response(status_code=204)
+
+    @r.get("/settings/export-style")
+    def export_style_get() -> ExportStyle:
+        return services.export_style_view(settings)
+
+    @r.put("/settings/export-style")
+    def export_style_put(body: ExportStyle) -> ExportStyle:
+        return _call(
+            lambda: services.set_export_style(settings, body, guard=manager.budget_write())
+        )
+
+    @r.get("/settings/review")
+    def review_settings_get() -> services.ReviewSettingsView:
+        return services.review_settings_view(settings)
+
+    @r.put("/settings/review")
+    def review_settings_put(body: services.ReviewSettingsView) -> services.ReviewSettingsView:
+        return _call(
+            lambda: services.set_review_settings(settings, body, guard=manager.settings_write())
+        )
+
+    @r.get("/volumes/{vid}/review-report")
+    def review_report_get(vid: int) -> ReviewReportView:
+        """Latest MAS-LitEval AI quality audit report and recent auto-fix/dismiss actions."""
+        return _store_call(lambda: services.last_review_report(settings, vid))
 
     @r.get("/volumes/{vid}/export/file", response_class=FileResponse)
     def export_file(vid: int) -> FileResponse:
@@ -1124,7 +1190,7 @@ async def _validation_error(request: Request, exc: Exception) -> Response:
     return JSONResponse(body, status_code=422)
 
 
-UPLOAD_PATHS = frozenset({"/api/v1/volumes/import"})
+UPLOAD_PATHS = frozenset({"/api/v1/volumes/import", "/api/v1/fonts"})
 # Uploads under a volume id: a reference translation (ADR-0017).
 _UPLOAD_PATTERN = re.compile(r"/api/v1/volumes/\d+/reference")
 MAX_JSON_BODY = 8 << 20  # bytes
@@ -1196,8 +1262,15 @@ class UploadLimit:
                 return
         if scope["type"] == "http" and scope["method"] == "POST" and _is_upload(scope["path"]):
             is_ref = _UPLOAD_PATTERN.fullmatch(scope["path"]) is not None
-            cap = MAX_REFERENCE_BYTES if is_ref else MAX_UPLOAD
-            err_code = "reference_too_large" if is_ref else "file_too_large"
+            is_font = scope["path"] == "/api/v1/fonts"
+            cap = MAX_REFERENCE_BYTES if is_ref else MAX_FONT_BYTES if is_font else MAX_UPLOAD
+            err_code = (
+                "reference_too_large"
+                if is_ref
+                else "font_too_large"
+                if is_font
+                else "file_too_large"
+            )
             length = Headers(scope=scope).get("content-length", "")
             if not length.isdigit() or int(length) > cap + (64 << 10):  # + form fields
                 mb = cap >> 20

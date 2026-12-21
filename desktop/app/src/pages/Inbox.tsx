@@ -9,6 +9,7 @@ import { CheckCircleIcon } from '../components/icons'
 import { Button, ErrorBox, Loading, Page, SELECT, StatusChip } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
 import { KeepForm, QaRules } from '../components/IssueTools'
+import { useVolumeJob } from '../lib/jobs'
 import { inboxEmpty } from '../lib/finished'
 import { dropIssue, issuePageKey, useIssuePage, type IssueItem, type IssuePage } from '../lib/issuePage'
 import { issueLabel, readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/issues'
@@ -53,7 +54,13 @@ export function Inbox() {
     onSuccess: refresh,
   })
   const start = useStartJob(vid)
+  const job = useVolumeJob(vid)
   const navigate = useNavigate()
+  const resolveAll = () =>
+    start.mutate(
+      { kind: 'resolve-issues', ask: t('review.resolveInboxAsk') },
+      { onSuccess: (res) => void (res && navigate({ to: '/v/$vid', params: { vid: String(vid) } })) },
+    )
   const dismiss = useMutation({
     mutationFn: async (iid: number) =>
       unwrap(await (await api()).POST('/api/v1/issues/{iid}/resolve', { params: { path: { iid } } })),
@@ -113,6 +120,16 @@ export function Inbox() {
             <Button variant="ghost" onClick={() => rerun.mutate()} disabled={rerun.isPending} pending={rerun.isPending}>
               {t('inbox.rerun')}
             </Button>
+            {shown.length > 0 && (
+              <Button
+                variant="primary"
+                onClick={resolveAll}
+                disabled={Boolean(job) || start.isPending}
+                pending={start.isPending}
+              >
+                {t('review.resolveInboxButton')}
+              </Button>
+            )}
           </>
         }
       />
@@ -204,7 +221,9 @@ export function Inbox() {
           {t('inbox.more', { count: left })}
         </Button>
       )}
-      {(rerun.isError || dismiss.isError || start.isError) && <ErrorBox error={rerun.error ?? dismiss.error ?? start.error} />}
+      {(rerun.isError || dismiss.isError || start.isError) && (
+        <ErrorBox error={rerun.error ?? dismiss.error ?? start.error} />
+      )}
     </Page>
   )
 }

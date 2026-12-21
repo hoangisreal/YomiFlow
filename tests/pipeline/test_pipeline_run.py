@@ -259,9 +259,16 @@ def test_the_plan_prices_the_trial_below_the_whole_run(tmp_path: Path) -> None:
     assert 0 < p.sample_low_usd <= p.sample_high_usd <= p.high_usd
     # Each paid button quotes its own step; together they make the run.
     steps = p.step_usd
-    assert set(steps) == {"prescan", "translate", "pronoun-fix", "refine"}
+    assert set(steps) == {
+        "prescan",
+        "translate",
+        "pronoun-fix",
+        "refine",
+        "auto-review",
+        "resolve-issues",
+    }
     priced = [v for v in steps.values() if v is not None]
-    assert len(priced) == 4 and all(v > 0 for v in priced)
+    assert len(priced) == 6 and all(v > 0 for v in priced)
     assert p.low_usd <= round(sum(priced), 2) <= p.high_usd
 
 

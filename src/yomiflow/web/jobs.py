@@ -64,6 +64,8 @@ JobKind = Literal[
     "qa",
     "pronoun-fix",
     "refine",
+    "auto-review",  # editor refine + bounded Auto-Resolve + consistency + audit (ADR-0023)
+    "resolve-issues",  # bounded Auto-Resolve over open QA issues (ADR-0023)
     "segments",
     "pipeline",
     "sample",  # a trial: read ahead, translate the first real chapter, check it
@@ -172,6 +174,40 @@ def job_fn(
                 "refine",
                 f"biên tập lại: sửa {st.segments_written} đoạn, lỗi {st.segments_failed}",
                 {"written": st.segments_written, "failed": st.segments_failed},
+            )
+        if kind == "auto-review":
+            rep = services.auto_review(settings, vid, progress=progress, cancel=cancel)
+            return Outcome(
+                "auto_review",
+                f"tổng duyệt AI: {rep.overall_score}/100 · "
+                f"sửa {rep.auto_fixed + rep.editor_edits}, "
+                f"bỏ qua {rep.auto_dismissed}, còn {rep.open_issues}",
+                {
+                    "score": rep.overall_score,
+                    "fixed": rep.auto_fixed + rep.editor_edits,
+                    "dismissed": rep.auto_dismissed,
+                    "escalated": rep.escalated,
+                    "open": rep.open_issues,
+                },
+            )
+        if kind == "resolve-issues":
+            acts, rejected, rounds_run = services.resolve_issues(
+                settings, vid, progress=progress, cancel=cancel
+            )
+            fixed = sum(1 for a in acts if a.action == "fix")
+            dismissed = sum(1 for a in acts if a.action == "dismiss")
+            escalated = sum(1 for a in acts if a.action == "escalate")
+            return Outcome(
+                "resolve_issues",
+                f"tự xử lý QA ({rounds_run} lượt): sửa {fixed}, bỏ qua {dismissed}, "
+                f"chờ xem {escalated}, từ chối {rejected}",
+                {
+                    "rounds": rounds_run,
+                    "fixed": fixed,
+                    "dismissed": dismissed,
+                    "escalated": escalated,
+                    "rejected": rejected,
+                },
             )
         if kind == "segments" and lines is not None:
             st = services.retranslate_segments(
@@ -308,6 +344,15 @@ def start_checked(
         # A missing key would only fail inside the job, after the cost question; say it now.
         # A running job is returned as is below, whatever its models.
         services.require_ready(settings, _stages_for(settings, vid, kind))
+        if (
+            kind in ("auto-review", "resolve-issues")
+            or (kind == "refine" and settings.refine_mode == "editor")
+            or (
+                kind in ("pipeline", "sample")
+                and (settings.auto_review or settings.refine_mode == "editor")
+            )
+        ):
+            services.require_review_ready(settings)
         if compare is not None:
             services.require_compare_ready(settings, choices)
     return manager.start_or_get(vid, kind, fn)
@@ -324,6 +369,8 @@ def _stages_for(settings: Settings, vid: int, kind: str) -> tuple[services.PaidS
         return ("prescan_map",)
     if kind == "compare":
         return pipeline.compare_stages(settings, vid)  # plus its own two models
+    if kind in ("auto-review", "resolve-issues"):
+        return ()  # checked via services.require_review_ready above
     return ("translate",)  # every redo, pronoun fix and refine (session) use it
 
 

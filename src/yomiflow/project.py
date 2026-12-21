@@ -32,6 +32,7 @@ from yomiflow.epub.book import NS, XHTML, EpubBook, resolve_href, text_of, valid
 from yomiflow.epub.css import clean_book, make_horizontal
 from yomiflow.epub.fonts import FontReport, fix_fonts
 from yomiflow.epub.footnotes import FootnoteWriter
+from yomiflow.epub.style import ExportStyle, StyleReport, apply_export_style
 from yomiflow.errors import coded
 from yomiflow.formats.errors import FormatError
 from yomiflow.llm.keys import scrubbed_env
@@ -716,6 +717,7 @@ class ExportReport(BaseModel):
     translator_notes: int = 0  # footnotes written (0 while the series has notes off, ADR-0019)
     bilingual: bool = False  # English original kept above each translated body paragraph
     bilingual_pairs: int = 0  # paragraphs shown in both languages
+    style: StyleReport | None = None  # embedded font / typography applied on export (ADR-0022)
 
 
 _TAGS = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
@@ -735,6 +737,8 @@ def export_volume(
     title: str | None = None,
     books_dir: Path | None = None,
     bilingual: bool = False,
+    style: ExportStyle | None = None,
+    fonts_dir: Path | None = None,
 ) -> ExportReport:
     """Write the Vietnamese EPUB; ``bilingual`` keeps each English body paragraph above its
     translation (`epub/bilingual.py`)."""
@@ -853,6 +857,8 @@ def export_volume(
         report.bilingual_pairs = add_source_copies(
             book, [(path, vi, en) for vi, (path, en) in paired.items()], source_lang=source_lang
         )
+    if style is not None and not style.is_neutral():
+        report.style = apply_export_style(book, style, fonts_dir=fonts_dir)
     # Its own identity, so reading apps and Calibre do not merge it with the English book;
     # uuid5 keeps it stable across exports (reading positions survive a re-export).
     # The bilingual book is another book again: both can sit in one Calibre library.

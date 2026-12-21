@@ -427,6 +427,161 @@ def refine_scene_request(
     return "\n\n".join(out)
 
 
+# Revisions of autonomous AI review prompts (ADR-0023).
+RESOLVE_VERSION = "res-v1"
+CONSISTENCY_VERSION = "cons-v1"
+AUDIT_VERSION = "aud-v1"
+
+
+def resolve_system_prompt(bible: Bible, lang: str = "en") -> str:
+    src_label = "Nhật → Việt" if _ja(lang) else "Anh → Việt"
+    guide = (
+        f"Bạn là biên tập viên trưởng xử lý các cảnh báo QA của bản dịch light novel {src_label}.\n"
+        "Mỗi đoạn lỗi được cung cấp kèm ngữ cảnh xung quanh, bảng xưng hô đang hiệu lực và lý do "
+        "cảnh báo. Với MỖI đoạn mục tiêu `[n]`, hãy chọn ĐÚNG MỘT hành động:\n"
+        '- `"fix"`: sửa thật sự khi lỗi rõ ràng (sai nghĩa, sót chữ gốc, xưng hô lệch bảng, sai '
+        "thuật ngữ, ngoặc kép/dính chữ). Trả `text` là bản đã sửa (GIỮ ĐỦ thẻ `<tN>…</tN>`, `<tN/>` "
+        "và ghi chú `⟦n#k|sp>to⟧` nếu bản cũ có; không thêm tiền tố `[n]` vào `text`).\n"
+        '- `"dismiss"`: cảnh báo là báo nhầm (false positive: nhân vật đang đóng vai/trích lời '
+        "người khác, cụm từ thông thường, tên riêng giữ nguyên có chủ ý…). Để `text` là `null`.\n"
+        '- `"escalate"`: thật sự mơ hồ, thiếu ngữ cảnh hoặc chơi chữ khó mà bạn không chắc sửa '
+        "đúng — không đoán bừa. Để `text` là `null`.\n"
+        "Quy tắc vàng: KHÔNG sửa đoạn đã đúng nghĩa và tự nhiên (không over-edit). Luôn ghi "
+        "`reason` ngắn gọn bằng tiếng Việt.\n"
+        'Chỉ trả JSON hợp lệ dạng: `{"decisions": [{"ordinal": 12, "action": "fix|dismiss|escalate", '
+        '"text": "..." | null, "reason": "..."}]}`.'
+    )
+    parts = [
+        guide,
+        "## Nhân vật (mã | tên | giới tính | đặc điểm | cách xưng trong lời kể)",
+        render_characters(bible),
+        "## Thuật ngữ",
+        render_glossary(bible),
+    ]
+    if bible.style_notes.strip():
+        parts += ["## Ghi chú của biên tập", bible.style_notes.strip()]
+    return "\n\n".join(parts)
+
+
+def resolve_batch_request(
+    *,
+    title: str,
+    scene_no: int,
+    bible: Bible,
+    edges: list[Edge],
+    narrator: Character | None,
+    context_items: Sequence[tuple[int, str, str, str, list[str]]],
+    lang: str = "en",
+) -> str:
+    """``context_items``: (ordinal, source, draft, notes, issues). Empty ``issues`` = context."""
+    label = SOURCE_LABEL.get(lang, "EN")
+    out = [
+        f"# {title} — Cảnh {scene_no}",
+        "## Xưng hô đang hiệu lực (A→B: A tự xưng / A gọi B)",
+        render_edges(bible, edges),
+    ]
+    if narrator is not None:
+        self_term = (
+            f", xưng “{narrator.narrator_self}” trong lời kể" if narrator.narrator_self else ""
+        )
+        out += [
+            "## Người kể",
+            f"Người kể chương này: {narrator.code} ({narrator.name}){self_term}.",
+        ]
+    lines: list[str] = []
+    targets: list[int] = []
+    for ordinal, src, draft, notes, issues in context_items:
+        tail = f" {notes}" if notes else ""
+        if issues:
+            targets.append(ordinal)
+            joined = "; ".join(issues)
+            lines.append(
+                f"[CẦN XỬ LÝ #{ordinal}]\n{label} {ordinal}: {src}\n"
+                f"[{ordinal}] {draft}{tail}\nCảnh báo: {joined}"
+            )
+        else:
+            lines.append(f"[Ngữ cảnh #{ordinal}] {label}: {src} | VI: {draft}")
+    out += ["## Các đoạn liên quan", "\n\n".join(lines)]
+    out.append(
+        "Chỉ trả JSON `decisions` cho các đoạn CẦN XỬ LÝ: "
+        + ", ".join(str(o) for o in targets)
+        + "."
+    )
+    return "\n\n".join(out)
+
+
+def consistency_system_prompt(bible: Bible, lang: str = "en") -> str:
+    src_label = "Nhật → Việt" if _ja(lang) else "Anh → Việt"
+    return "\n\n".join(
+        [
+            f"Bạn là tổng biên tập rà soát nhất quán toàn tập light novel {src_label}.\n"
+            "Dựa trên các cảnh báo cấp toàn tập (lệch thuật ngữ, đảo xưng hô giữa các chương, "
+            "cạnh sổ tay nghi sai), hãy đưa ra nhận xét và khuyến nghị cụ thể, ngắn gọn bằng "
+            "tiếng Việt.\n"
+            'Chỉ trả JSON: `{"findings": [{"code": "...", "summary": "...", '
+            '"recommendation": "...", "severity": "info|warn|error"}]}`.',
+            "## Nhân vật",
+            render_characters(bible),
+            "## Thuật ngữ",
+            render_glossary(bible),
+        ]
+    )
+
+
+def consistency_request(items: Sequence[tuple[str, str, list[str]]]) -> str:
+    """``items``: (code, message, sample_lines)."""
+    blocks = []
+    for code, message, samples in items:
+        s_text = "\n".join(f"  - {s}" for s in samples[:5]) if samples else "  (không có mẫu)"
+        blocks.append(f"- [{code}] {message}\n{s_text}")
+    return "## Cảnh báo cấp toàn tập\n" + "\n\n".join(blocks)
+
+
+def audit_system_prompt(bible: Bible, lang: str = "en") -> str:
+    src_label = "Nhật → Việt" if _ja(lang) else "Anh → Việt"
+    return "\n\n".join(
+        [
+            f"Bạn là giám khảo đánh giá chất lượng bản dịch light novel {src_label} theo khung "
+            "MAS-LitEval.\n"
+            "Chấm 3 tiêu chí (số nguyên 0–100) cho chương được cung cấp dựa trên mẫu nguyên văn "
+            "và bản dịch:\n"
+            "1. `terminology_score`: nhất quán tên riêng, thuật ngữ, không sót chữ gốc.\n"
+            "2. `consistency_score`: nhất quán ngôi kể, xưng hô đúng bảng quan hệ.\n"
+            "3. `style_score`: tiếng Việt tự nhiên, giữ đúng giọng nhân vật, không văn dịch.\n"
+            "Trả nhận xét tổng kết ngắn gọn (1–2 câu tiếng Việt) và tối đa 3 lưu ý cụ thể.\n"
+            'Chỉ trả JSON: `{"terminology_score": 88, "consistency_score": 90, '
+            '"style_score": 85, "note": "...", "highlights": ["..."]}`.',
+            "## Nhân vật",
+            render_characters(bible),
+            "## Thuật ngữ",
+            render_glossary(bible),
+        ]
+    )
+
+
+def audit_chapter_request(
+    *,
+    chapter_title: str,
+    bible: Bible,
+    edges: list[Edge],
+    samples: Sequence[tuple[int, str, str]],
+    open_issues: int,
+    lang: str = "en",
+) -> str:
+    label = SOURCE_LABEL.get(lang, "EN")
+    body = "\n\n".join(f"[{o}]\n{label}: {src}\nVI: {vi}" for o, src, vi in samples)
+    return "\n\n".join(
+        [
+            f"# Chương: {chapter_title}",
+            f"Số cảnh báo QA đang mở trong chương: {open_issues}.",
+            "## Xưng hô hiệu lực",
+            render_edges(bible, edges),
+            "## Mẫu trích đoạn đại diện",
+            body,
+        ]
+    )
+
+
 # Revisions of the Japanese texts (ADR-0018), bumped when a Japanese text changes, so that
 # never re-runs English volumes. The Japanese version also carries the English one: header,
 # format rules and request wording are shared, and a bump of the English version for a change
@@ -439,6 +594,9 @@ JA_VERSIONS = {
     REFINE_PROMPT_VERSION: "ja-v1",
     REVIEW_VERSION: "ja-v1",
     REDO_VERSION: "ja-v1",
+    RESOLVE_VERSION: "ja-v1",
+    CONSISTENCY_VERSION: "ja-v1",
+    AUDIT_VERSION: "ja-v1",
 }
 
 

@@ -59,6 +59,8 @@ _WEIGHT: dict[Step, float] = {
 # Of the 0.65: refine reads and rewrites more than the pronoun fix (BENCHMARK $0.036 vs $0.023).
 FIX_RATIO = 0.25
 REFINE_RATIO = 0.40
+EDITOR_REFINE_RATIO = 1.0  # ADR-0006: editor mode costs substantially more than session
+AUTO_REVIEW_RATIO = 0.35  # Auto-Resolve + consistency + MAS-LitEval audit (ADR-0023)
 FIX_REFINE_RATIO = FIX_RATIO + REFINE_RATIO
 RANGE = (0.85, 1.3)
 
@@ -141,10 +143,45 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
             vendor=vendor_of(profile),
         )
     )
+    review_choice = services.review_model(settings)
+    review_local = is_local(settings, review_choice)
+    review_profile = settings.providers.get(review_choice.provider)
+    review_whole = (
+        0.0
+        if review_local
+        else phase2_cost(
+            review_choice.model,
+            est.source_tokens,
+            extra=review_profile.prices if review_profile is not None else None,
+            vendor=vendor_of(review_profile),
+        )
+    )
+    refine_cost = (
+        None
+        if whole is None
+        else whole * REFINE_RATIO
+        if settings.refine_mode == "session"
+        else None
+        if review_whole is None
+        else review_whole * EDITOR_REFINE_RATIO
+    )
+    auto_review_cost = (
+        0.0
+        if not settings.auto_review
+        else None
+        if review_whole is None
+        else review_whole * AUTO_REVIEW_RATIO
+    )
     total = (
         None
-        if p1 is None or est.phase2_usd is None or whole is None
-        else p1 + est.phase2_usd + whole * FIX_REFINE_RATIO
+        if (
+            p1 is None
+            or est.phase2_usd is None
+            or whole is None
+            or refine_cost is None
+            or auto_review_cost is None
+        )
+        else p1 + est.phase2_usd + whole * FIX_RATIO + refine_cost + auto_review_cost
     )
     # Fix + refine take ~0.3 of a full translation's time (BENCHMARK: ~1 vs ~5.5 min/chapter).
     whole_minutes = (
@@ -156,6 +193,8 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
         (est.phase1_minutes if needs_prescan else 0.0) + est.phase2_minutes + whole_minutes * 0.3
     )
     readiness = services.stage_readiness(settings, _stages(needs_prescan))
+    if settings.auto_review or settings.refine_mode == "editor":
+        readiness.extend(services.review_readiness(settings))
     not_ready = [r for r in readiness if r.status != "ready"]
     try:
         share = services.sample_chapter(settings, volume_id).share
@@ -177,7 +216,8 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
         and (
             not needs_prescan
             or all(is_local(settings, c) for c in (settings.prescan_map, settings.prescan_reduce))
-        ),
+        )
+        and (not (settings.auto_review or settings.refine_mode == "editor") or review_local),
         ready=not not_ready,
         not_ready=not_ready,
         sample_low_usd=None if trial is None else round(trial * RANGE[0], 2),
@@ -186,7 +226,13 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
             "prescan": _usd(est.phase1_usd),
             "translate": _usd(est.phase2_usd),
             "pronoun-fix": None if whole is None else _usd(whole * FIX_RATIO),
-            "refine": None if whole is None else _usd(whole * REFINE_RATIO),
+            "refine": None if refine_cost is None else _usd(refine_cost),
+            "auto-review": None
+            if review_whole is None
+            else _usd(review_whole * (EDITOR_REFINE_RATIO + AUTO_REVIEW_RATIO)),
+            "resolve-issues": None
+            if review_whole is None
+            else _usd(review_whole * AUTO_REVIEW_RATIO),
         },
     )
 
@@ -357,10 +403,28 @@ def run(
                 # pipeline must not pay for the same lines again.
                 _record_pronoun_state(settings, volume_id)
         elif step == "refine":
-            st = services.refine(settings, volume_id, progress=report, cancel=cancel)
+            st = services.refine(
+                settings,
+                volume_id,
+                mode=settings.refine_mode,
+                progress=report,
+                cancel=cancel,
+            )
             written += st.segments_written
         else:
             services.qa(settings, volume_id)
+            if settings.auto_review and not chapter_ids:
+                report(0.5, "tổng duyệt AI")
+                services.auto_review(
+                    settings,
+                    volume_id,
+                    run_editor=False,
+                    resolve_issues=True,
+                    check_consistency=True,
+                    score_audit=True,
+                    progress=report,
+                    cancel=cancel,
+                )
         report(1.0, "xong")
         base += _WEIGHT[step] / scale
         done.append(step)

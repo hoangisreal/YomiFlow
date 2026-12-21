@@ -4,12 +4,13 @@
 // file the user cannot find is no export.
 // Plain browser (`pnpm dev`, E2E): fetch with the token (it cannot ride in a link) and hand
 // the browser a blob URL.
+import { isTauri } from '@tauri-apps/api/core'
 import { api, errorFrom, reachCore, unwrap } from '../api/client'
 import { sidecar } from './sidecar'
 
 /** Returns where the file was saved, or null when the browser took over the download. */
 export async function saveExport(vid: number, filename: string): Promise<string | null> {
-  if (window.__TAURI__) {
+  if (isTauri()) {
     const saved = unwrap(
       await (await api()).POST('/api/v1/volumes/{vid}/export/save', { params: { path: { vid } } }),
     )

@@ -1,5 +1,7 @@
 // Desktop-shell features (Rust commands in desktop/src-tauri/src/main.rs). In a plain browser
 // they are absent: notifications are skipped and updates report "not available".
+import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core'
+import { listen as tauriListen } from '@tauri-apps/api/event'
 
 export interface UpdateInfo {
   enabled: boolean // false until a release carries the signing key and an endpoint
@@ -18,12 +20,11 @@ export interface UpdateProgress {
 }
 
 function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> | null {
-  const tauri = window.__TAURI__
-  return tauri ? tauri.core.invoke<T>(cmd, args) : null
+  return isTauri() ? tauriInvoke<T>(cmd, args) : null
 }
 
 export function inDesktop(): boolean {
-  return window.__TAURI__ !== undefined
+  return isTauri()
 }
 
 /** System notification; the shell shows it only while the window is in the background. */
@@ -51,7 +52,6 @@ export async function installUpdate(): Promise<void> {
 
 /** Subscribes to `update-progress` events emitted by the Rust shell during download/install. */
 export async function onUpdateProgress(handler: (progress: UpdateProgress) => void): Promise<() => void> {
-  const listen = window.__TAURI__?.event?.listen
-  if (!listen) return () => {}
-  return listen<UpdateProgress>('update-progress', (ev) => handler(ev.payload))
+  if (!isTauri()) return () => {}
+  return tauriListen<UpdateProgress>('update-progress', (ev) => handler(ev.payload))
 }

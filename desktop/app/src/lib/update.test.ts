@@ -139,55 +139,60 @@ describe('shouldAutoCheck & badgeVersion', () => {
   })
 })
 
+const tauriCore = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn(() => false) }))
+vi.mock('@tauri-apps/api/core', () => tauriCore)
+
 describe('update store runtime flows', () => {
   afterEach(() => {
-    vi.unstubAllGlobals()
+    tauriCore.invoke.mockReset()
+    tauriCore.isTauri.mockReturnValue(false)
     vi.restoreAllMocks()
     vi.resetModules()
   })
 
   it('does not call update_check on startup until the user opts in', async () => {
-    const invoke = vi.fn(async (cmd: string) => {
+    tauriCore.isTauri.mockReturnValue(true)
+    tauriCore.invoke.mockImplementation(async (cmd: string) => {
       if (cmd === 'update_status') return { ...base, version: null }
       if (cmd === 'update_check') return { ...base, version: '0.3.0' }
       return null
     })
-    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } })
 
     const mod = await import('./update')
     await mod.maybeAutoCheckUpdate()
-    expect(invoke).toHaveBeenCalledWith('update_status', undefined)
-    expect(invoke).not.toHaveBeenCalledWith('update_check', undefined)
+    expect(tauriCore.invoke).toHaveBeenCalledWith('update_status', undefined)
+    expect(tauriCore.invoke).not.toHaveBeenCalledWith('update_check', undefined)
     expect(localStorage.getItem('yomiflow.update.lastCheck')).toBeNull()
   })
 
   it('reconciles a stale cached offer after upgrading and respects 24h auto-check throttle', async () => {
     localStorage.setItem('yomiflow.update.autoCheck', 'on')
     localStorage.setItem('yomiflow.update.available', JSON.stringify(base))
-    const invoke = vi.fn(async (cmd: string) => {
+    tauriCore.isTauri.mockReturnValue(true)
+    tauriCore.invoke.mockImplementation(async (cmd: string) => {
       if (cmd === 'update_status') return { ...base, current: '0.2.0', version: null }
       if (cmd === 'update_check') return { ...base, current: '0.2.0', version: '0.3.0' }
       return null
     })
-    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } })
 
     const mod = await import('./update')
     await mod.maybeAutoCheckUpdate()
-    expect(invoke).toHaveBeenCalledWith('update_status', undefined)
-    expect(invoke).toHaveBeenCalledWith('update_check', undefined)
+    expect(tauriCore.invoke).toHaveBeenCalledWith('update_status', undefined)
+    expect(tauriCore.invoke).toHaveBeenCalledWith('update_check', undefined)
     expect(JSON.parse(localStorage.getItem('yomiflow.update.available') ?? 'null')?.version).toBe('0.3.0')
 
     // Second call inside 24h window checks local status only, never calls network update_check.
-    invoke.mockClear()
+    tauriCore.invoke.mockClear()
     await mod.maybeAutoCheckUpdate()
-    expect(invoke).toHaveBeenCalledWith('update_status', undefined)
-    expect(invoke).not.toHaveBeenCalledWith('update_check', undefined)
+    expect(tauriCore.invoke).toHaveBeenCalledWith('update_status', undefined)
+    expect(tauriCore.invoke).not.toHaveBeenCalledWith('update_check', undefined)
   })
 
   it('silently records lastCheck when offline and prevents stale background check overwriting manual check', async () => {
     localStorage.setItem('yomiflow.update.autoCheck', 'on')
     let resolveBg: ((v: UpdateInfo) => void) | null = null
-    const invoke = vi.fn((cmd: string) => {
+    tauriCore.isTauri.mockReturnValue(true)
+    tauriCore.invoke.mockImplementation((cmd: string) => {
       if (cmd === 'update_status') return Promise.resolve({ ...base, version: null })
       if (cmd === 'update_check') {
         return new Promise<UpdateInfo>((resolve) => {
@@ -196,7 +201,6 @@ describe('update store runtime flows', () => {
       }
       return Promise.resolve(null)
     })
-    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } })
 
     const mod = await import('./update')
     const bgPromise = mod.maybeAutoCheckUpdate()
@@ -221,11 +225,11 @@ describe('update store runtime flows', () => {
 
   it('stays silent when background update_check rejects offline', async () => {
     localStorage.setItem('yomiflow.update.autoCheck', 'on')
-    const invoke = vi.fn(async (cmd: string) => {
+    tauriCore.isTauri.mockReturnValue(true)
+    tauriCore.invoke.mockImplementation(async (cmd: string) => {
       if (cmd === 'update_status') return { ...base, version: null }
       throw new Error('UPDATE_ERR:offline:dns error')
     })
-    vi.stubGlobal('window', { __TAURI__: { core: { invoke } } })
 
     const mod = await import('./update')
     await expect(mod.maybeAutoCheckUpdate()).resolves.toBeUndefined()

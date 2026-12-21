@@ -1,6 +1,7 @@
 // Where the YomiFlow core listens and its bearer token. Inside the desktop shell the Rust side
 // hands both over (`sidecar_info`); the token lives in memory only, never in storage (ADR-0011).
 // In a plain browser (`pnpm dev` against `yomiflow sidecar`), VITE_API_BASE/VITE_API_TOKEN.
+import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core'
 import i18n from '../i18n'
 
 export interface Sidecar {
@@ -11,17 +12,6 @@ export interface Sidecar {
 interface TauriInfo {
   port: number
   token: string
-}
-
-declare global {
-  interface Window {
-    __TAURI__?: {
-      core: { invoke: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T> }
-      event?: {
-        listen: <T>(event: string, handler: (ev: { payload: T }) => void) => Promise<() => void>
-      }
-    }
-  }
 }
 
 type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>
@@ -54,8 +44,7 @@ export async function fromShell(invoke: Invoke): Promise<Sidecar> {
 }
 
 async function locate(): Promise<Sidecar> {
-  const tauri = window.__TAURI__
-  if (tauri) return fromShell(tauri.core.invoke)
+  if (isTauri()) return fromShell(tauriInvoke)
   const base = import.meta.env.VITE_API_BASE as string | undefined
   const token = import.meta.env.VITE_API_TOKEN as string | undefined
   if (!base || !token) {

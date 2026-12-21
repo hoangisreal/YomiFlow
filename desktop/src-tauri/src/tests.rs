@@ -168,6 +168,7 @@ fn health_check_validates_bearer_header_status_and_connect_errors() {
         let text = read_http_request(&mut stream);
         stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").unwrap();
         stream.flush().unwrap();
+        let _ = stream.shutdown(std::net::Shutdown::Write);
         text
     });
     assert_eq!(health_check(port, "secret-token-42"), Ok(()));
@@ -183,6 +184,7 @@ fn health_check_validates_bearer_header_status_and_connect_errors() {
         let _ = read_http_request(&mut stream);
         stream.write_all(b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n").unwrap();
         stream.flush().unwrap();
+        let _ = stream.shutdown(std::net::Shutdown::Write);
     });
     let err = health_check(bad_port, "wrong").unwrap_err();
     bad_server.join().unwrap();

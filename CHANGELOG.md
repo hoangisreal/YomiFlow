@@ -2,6 +2,31 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
+## [0.1.3] — 2026-12-21
+
+### Added
+- Custom EPUB export typography and bundled Vietnamese reading fonts (`ADR-0022`, `yomiflow style`, Settings export styling options).
+- Autonomous AI review pipeline (`ADR-0023`, `yomiflow review` with editor/resolve/audit passes and round caps).
+- Token optimization phases 0–4 and CLI flags (`--dynamic-bible`, `--compact-tags`, tighter compact reduce).
+- React component tests (`@testing-library/react` + `happy-dom`) for `ConfirmProvider`, `JobsProvider`, and `SearchSelect`.
+- CI guardrails: `rustfmt`, `cargo clippy`, OpenAPI `schema.d.ts` drift check, dependency vulnerability audits (`pip-audit`, `pnpm audit --prod`, `rustsec/audit-check`), and agent-doc drift contract test.
+
+### Changed
+- **24-hour background update check is now opt-in** (disabled by default on first launch) and update-check network traffic (`latest.json` from GitHub Releases over HTTPS) is documented in `PRIVACY.md`, `README.md`, `README.en.md`, and `docs/INSTALL.md`.
+- Migrated the desktop UI off `window.__TAURI__` to `@tauri-apps/api` (`2.13.0`) and disabled `withGlobalTauri` in `tauri.conf.json`.
+- Enabled explicit `"strict": true` in `tsconfig.app.json` and `tsconfig.node.json`.
+- Synced `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/agents/SKILL.md`, and `.claude/rules/` with current modules, migrations, prompt versions, and `review`.
+
+### Fixed
+- Created SQLite backup files with private permissions (`0o600` via `O_CREAT | O_EXCL | O_WRONLY` + chmod fallback) instead of default umask `0o644`.
+- Hardened `_epubcheck()` on Windows against `.bat`/`.cmd` argument parsing (BatBadBut via `resolve_argv`) and scrubbed custom providers' `api_key_env`.
+- Aborted parallel translation workers and repair loops immediately on `BudgetExceededError` and `MissingAPIKeyError` (previously not setting `_abort`, and swallowed under `LLMError` in repair).
+- Pre-compiled post-translation replacement rules once per batch, bounded pattern/replacement lengths (500/1000), and rejected nested-quantifier ReDoS regexes via static AST validation.
+- Enabled FastAPI lifespan in the desktop sidecar and closed `jobs.lock` cleanly on shutdown.
+- Reset rejected `sidecar()` cached promises so transient startup failures can retry.
+- Hardened SSE streaming (`streamEvents`): stops retrying on HTTP `401`/`403`, adds exponential backoff with jitter capped at 30s, honors `AbortSignal` during retry sleep, cancels/releases the reader in `finally`, and catches malformed JSON payloads in `JobsProvider`.
+- Waited for client EOF in the Rust `health_check` test to prevent macOS RST flakes.
+
 ## [0.1.2] — 2026-12-21
 
 ### Added

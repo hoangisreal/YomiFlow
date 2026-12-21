@@ -72,7 +72,9 @@ from yomiflow.translate.parse import (
 logger = logging.getLogger(__name__)
 
 RefineMode = Literal["editor", "session"]
+RefinePolicy = Literal["all", "flagged", "dialogue"]
 FixMode = Literal["pronoun", "redo"]
+STANDALONE_PRONOUN_FIX_LIMIT = 12
 
 Progress = Callable[[float, str], None]
 
@@ -158,6 +160,15 @@ MIN_BATCH_BUDGET = 2_000.0
 # Japanese: Vietnamese runs ~3.2 characters per source character (ADR-0018), so a Japanese
 # character costs about as much output as 3.2 English ones.
 JA_SOURCE_CHAR_WEIGHT = 3.2
+
+
+def estimate_source_tokens(source_text: str, lang: str = "en") -> int:
+    from yomiflow.source_lang import strip_ruby
+
+    chars = (
+        len(strip_ruby(source_text)) * JA_SOURCE_CHAR_WEIGHT if lang == "ja" else len(source_text)
+    )
+    return max(1, int(chars // 4))
 
 
 def estimate_output_tokens(source_text: str, notes: int = 0, lang: str = "en") -> float:
@@ -313,6 +324,8 @@ class Translator:
         self.max_output_tokens = max_output_tokens
         # scene id → pronoun pairs repeated in that scene's request (set per session part).
         self._scene_pairs: dict[int, str] = {}
+        # scene id → (chapter, narrator_id) so split sub-batches narrow pronoun pairs (F8).
+        self._scene_meta: dict[int, tuple[repo.ChapterRow, str | None]] = {}
         self.temperature = temperature
         self.repair_rounds = repair_rounds
         self.progress = progress or (lambda _p, _m: None)
@@ -473,21 +486,31 @@ class Translator:
             self._run_chapter(ctx, chapter.id, only_until=scene_id)
         return self._stats
 
-    def fix_pronouns(self, volume_id: int, problems: dict[int, list[str]]) -> RunStats:
+    def fix_pronouns(
+        self, volume_id: int, problems: dict[int, list[str]], *, standalone: bool = False
+    ) -> RunStats:
         """Redo only lines flagged by pronoun QA: one targeted request per affected scene.
 
         The scene's session is replayed (no new translation), the flagged lines are asked again
         with each finding as the instruction. The stored turn stays as sent, so later scenes and
-        later runs replay a prefix the provider has cached (ADR-0005). Writes go
-        through the human-lock guard; the runner's budget cap applies.
+        later runs replay a prefix the provider has cached (ADR-0005). When ``standalone=True``
+        and a scene has few flagged lines (<=12), send a compact ±2-line window instead of
+        replaying the whole chapter history. Writes go through the human-lock guard; the
+        runner's budget cap applies.
         """
-        return self.fix_lines(volume_id, problems, mode="pronoun")
+        return self.fix_lines(volume_id, problems, mode="pronoun", standalone=standalone)
 
     def fix_lines(
-        self, volume_id: int, problems: dict[int, list[str]], *, mode: FixMode
+        self,
+        volume_id: int,
+        problems: dict[int, list[str]],
+        *,
+        mode: FixMode,
+        standalone: bool = False,
     ) -> RunStats:
-        """Ask some lines again inside their replayed scene session; ``problems`` maps segment
-        id → reasons. ``pronoun``: change only the address terms; ``redo``: translate again."""
+        """Ask some lines again inside their replayed scene session (or standalone ±2 window
+        when ``standalone=True`` and ``mode='pronoun'``); ``problems`` maps segment id → reasons.
+        ``pronoun``: change only the address terms; ``redo``: translate again."""
         with open_db(self.db_path) as conn:
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
             ctx.fix_mode = mode
@@ -504,8 +527,170 @@ class Translator:
             self._total_scenes = max(1, len(fix))
             self._count_replays = False
         order = {c.id: c.ordinal for c in self._chapters_of(volume_id)}
+        if standalone and mode == "pronoun":
+            self._fix_pronouns_standalone(ctx, fix)
+            return self._stats
         self._run_chapters(ctx, sorted(chapters, key=lambda c: order.get(c, 0)))
         return self._stats
+
+    def _fix_pronouns_standalone(self, ctx: _Ctx, fix: dict[int, dict[int, list[str]]]) -> None:
+        """Compact ±2-line window pronoun fix per scene (falls back to session replay when a
+        scene has more than ``STANDALONE_PRONOUN_FIX_LIMIT`` flagged lines)."""
+        replay_chapters: list[int] = []
+        replay_fix: dict[int, dict[int, list[str]]] = {}
+        with open_db(self.db_path) as conn:
+            sys_msg = Message(
+                role="system", content=prompt.refine_system_prompt(ctx.bible, ctx.lang)
+            )
+            for scene_id, findings in fix.items():
+                if len(findings) > STANDALONE_PRONOUN_FIX_LIMIT:
+                    sc = repo.get_scene(conn, scene_id)
+                    replay_fix[scene_id] = findings
+                    if sc.chapter_id not in replay_chapters:
+                        replay_chapters.append(sc.chapter_id)
+                    continue
+                if self.cancel.is_set() or self._abort.is_set():
+                    return
+                self._await_offpeak()
+                self._fix_scene_standalone(conn, ctx, scene_id, findings, sys_msg)
+        if replay_fix:
+            ctx.fix = replay_fix
+            order = {c.id: c.ordinal for c in self._chapters_of(ctx.volume.id)}
+            self._run_chapters(ctx, sorted(replay_chapters, key=lambda c: order.get(c, 0)))
+
+    def _fix_scene_standalone(
+        self,
+        conn: sqlite3.Connection,
+        ctx: _Ctx,
+        scene_id: int,
+        findings: dict[int, list[str]],
+        sys_msg: Message,
+    ) -> None:
+        scene = repo.get_scene(conn, scene_id)
+        chapter = repo.get_chapter(conn, scene.chapter_id)
+        segs = repo.list_segments(conn, scene_id=scene.id)
+        if not segs:
+            self._tick(reused=True)
+            return
+        trs = repo.get_translations(conn, [s.id for s in segs])
+        targets = {
+            s.ordinal: s
+            for s in segs
+            if s.id in findings and s.id in trs and not trs[s.id].human_locked
+        }
+        if not targets:
+            self._tick(reused=True)
+            return
+        idx_by_ord = {s.ordinal: i for i, s in enumerate(segs)}
+        keep_idx: set[int] = set()
+        for ord_ in targets:
+            i = idx_by_ord[ord_]
+            keep_idx.update(range(max(0, i - 2), min(len(segs), i + 3)))
+        window_segs = [segs[i] for i in sorted(keep_idx) if segs[i].id in trs]
+        present = ctx.bible.present_characters(" ".join(s.plain_text for s in window_segs))
+        narr_id = ctx.bible.narrator_at(ctx.volume.ordinal, chapter.ordinal)
+        if narr_id:
+            present.add(narr_id)
+        for s in window_segs:
+            for note in parse_notes(trs[s.id].notes or ""):
+                for code in (note.speaker, note.addressee):
+                    who = ctx.bible.character(code)
+                    if who is not None:
+                        present.add(who.id)
+        at = (ctx.volume.ordinal, chapter.ordinal, window_segs[0].ordinal)
+        until = (ctx.volume.ordinal, chapter.ordinal, window_segs[-1].ordinal)
+        edges = ctx.bible.edges_for(present, at, until)
+        utts = repo.list_utterances(conn, [s.id for s in targets.values()])
+        ordinal_of = {s.id: o for o, s in targets.items()}
+        utt_ids = [
+            f"{ordinal_of[u.segment_id]}#{u.idx}" + ("(nghĩ)" if u.kind == "thought" else "")
+            for u in utts
+        ]
+        context_items = [
+            (
+                s.ordinal,
+                s.source_text,
+                trs[s.id].base_text,
+                trs[s.id].notes,
+                findings.get(s.id, []) if s.ordinal in targets else [],
+            )
+            for s in window_segs
+        ]
+        ask = prompt.pronoun_fix_standalone_request(
+            bible=ctx.bible,
+            edges=edges,
+            context_items=context_items,
+            utterances=utt_ids,
+            lang=ctx.lang,
+        )
+        try:
+            reply = self._complete(
+                self.runner,
+                self.model,
+                [sys_msg, Message(role="user", content=ask)],
+                "translate.pronoun_fix",
+            )
+        except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
+            raise
+        except LLMError as exc:
+            logger.warning("soát xưng hô (standalone) cho cảnh %d thất bại: %s", scene.id, exc)
+            self._tick(reused=False)
+            return
+        accepted: dict[int, ParsedLine] = {}
+        short: dict[int, ParsedLine] = {}
+        problems = self._accept(
+            parse_output(reply), targets, accepted, short, targets, lang=ctx.lang
+        )
+        for ordinal, line in short.items():
+            old = trs[targets[ordinal].id].base_text
+            if len(line.text) >= 0.9 * len(old):
+                accepted[ordinal] = line
+                problems.pop(ordinal, None)
+        for ordinal, line in accepted.items():
+            seg = targets[ordinal]
+            notes = _merge_notes(trs[seg.id].notes, line)
+            self._write(conn, seg, line.text, "llm", notes, "", None)
+        if problems:
+            logger.warning("soát xưng hô cho cảnh %d bị loại các dòng %s", scene.id, problems)
+            with transaction(conn):
+                for ordinal, why in problems.items():
+                    repo.record_attempt(
+                        conn,
+                        segment_id=targets[ordinal].id,
+                        text=reply[:2000],
+                        origin="llm",
+                        model=self.model,
+                        cache_key=None,
+                        valid=False,
+                        error=redact(f"soát xưng hô: {why}")[:500],
+                    )
+            with self._lock:
+                self._stats.segments_failed += len(problems)
+        self._tick(reused=False)
+
+    def _should_refine_scene(
+        self,
+        conn: sqlite3.Connection,
+        ctx: _Ctx,
+        chapter: repo.ChapterRow,
+        scene_id: int,
+        segs: list[repo.SegmentRow],
+        hints: dict[int, list[str]],
+        policy: RefinePolicy,
+    ) -> bool:
+        """Conditional gating for refine passes (CONTEXTROUTER pattern, opt-in via policy)."""
+        if policy == "all":
+            return True
+        if any(s.id in hints for s in segs):
+            return True
+        if policy == "dialogue":
+            return bool(repo.list_utterances(conn, [s.id for s in segs]))
+        # policy == "flagged": also keep scenes with >= 3 distinct characters (complex address).
+        present = ctx.bible.present_characters(" ".join(s.plain_text for s in segs))
+        narr_id = ctx.bible.narrator_at(ctx.volume.ordinal, chapter.ordinal)
+        if narr_id:
+            present.add(narr_id)
+        return len(present) >= 3
 
     def refine_volume(
         self,
@@ -514,6 +699,7 @@ class Translator:
         chapter_ids: Sequence[int] | None = None,
         force: bool = False,
         mode: RefineMode = "editor",
+        policy: RefinePolicy = "all",
     ) -> RunStats:
         """Diff-only literary editorial pass over translated, unlocked segments (resumable).
 
@@ -522,10 +708,12 @@ class Translator:
         session of each chapter part is replayed and asked to proofread every scene right after
         its own answer (input almost all cache hits). Either way only lines ``[n]`` that need
         fixing come back, they pass the same guards (``_apply_edits``) and scenes are
-        checkpointed.
+        checkpointed. ``policy`` optionally skips clean scenes (``all`` by default).
         """
         if mode == "session":
-            return self._review_volume(volume_id, chapter_ids=chapter_ids, force=force)
+            return self._review_volume(
+                volume_id, chapter_ids=chapter_ids, force=force, policy=policy
+            )
         self._count_replays = True
         with open_db(self.db_path) as conn:
             chapters = [
@@ -548,6 +736,11 @@ class Translator:
                 narrator_id = ctx.bible.narrator_at(ctx.volume.ordinal, ch.ordinal)
                 narrator = ctx.bible.by_id(narrator_id) if narrator_id else None
                 for sc in repo.list_scenes(conn, ch.id):
+                    segs = repo.list_segments(conn, scene_id=sc.id)
+                    if not self._should_refine_scene(conn, ctx, ch, sc.id, segs, qa_by_seg, policy):
+                        done_scenes.add(sc.id)
+                        work.append((ch, sc, narrator))
+                        continue
                     work.append((ch, sc, narrator))
                     if refined and (sc.id, _draft_hash(conn, sc.id)) in refined:
                         done_scenes.add(sc.id)
@@ -580,7 +773,12 @@ class Translator:
         return self._stats
 
     def _review_volume(
-        self, volume_id: int, *, chapter_ids: Sequence[int] | None, force: bool
+        self,
+        volume_id: int,
+        *,
+        chapter_ids: Sequence[int] | None,
+        force: bool,
+        policy: RefinePolicy = "all",
     ) -> RunStats:
         with open_db(self.db_path) as conn:
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
@@ -602,6 +800,9 @@ class Translator:
                         done.add(sc.id)
                         continue
                     segs = repo.list_segments(conn, scene_id=sc.id)
+                    if not self._should_refine_scene(conn, ctx, ch, sc.id, segs, hints, policy):
+                        done.add(sc.id)
+                        continue
                     review[sc.id] = {s.id: hints[s.id] for s in segs if s.id in hints}
                     if ch.id not in chapters:
                         chapters.append(ch.id)
@@ -658,7 +859,7 @@ class Translator:
         cur: list[repo.SegmentRow] = []
         tok = 0
         for s in targets:
-            est = max(1, len(s.source_text) // 4)
+            est = estimate_source_tokens(s.source_text, ctx.lang)
             if cur and tok + est > 5_000:
                 batches.append(cur)
                 cur, tok = [], 0
@@ -1176,9 +1377,9 @@ class Translator:
             lang=ctx.lang,
         )
         for sc in part:
-            self._scene_pairs[sc.id] = self._pairs_for(
-                ctx, chapter, seg_by_scene[sc.id], narrator.id if narrator else None
-            )
+            narr_id = narrator.id if narrator else None
+            self._scene_meta[sc.id] = (chapter, narr_id)
+            self._scene_pairs[sc.id] = self._pairs_for(ctx, chapter, seg_by_scene[sc.id], narr_id)
         context_hash = hashlib.sha256((ctx.system + "\x1e" + chapter_msg).encode()).hexdigest()[:24]
         history: list[Message] = [
             Message(role="system", content=ctx.system),
@@ -1528,11 +1729,16 @@ class Translator:
         for group in groups:
             ords = {s.ordinal for s in group}
             sub_utts = [u for u in utt_ids if int(u.split("#", 1)[0]) in ords]
+            meta = self._scene_meta.get(scene.id)
+            if meta is not None:
+                sub_pairs = self._pairs_for(ctx, meta[0], group, meta[1])
+            else:
+                sub_pairs = self._scene_pairs.get(scene.id, "")
             sub_req = prompt.scene_request(
                 scene.ordinal,
                 [s.ordinal for s in group],
                 sub_utts,
-                self._scene_pairs.get(scene.id, ""),
+                sub_pairs,
             )
             got = self._call_and_repair(
                 conn, ctx, scene, group, sub_req, turns, keys, sub_utts, depth

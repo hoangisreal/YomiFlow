@@ -274,6 +274,7 @@ def scene_request(
 
 
 PRONOUN_FIX_PREFIX = "Sửa xưng hô các đoạn:"
+PRONOUN_FIX_STANDALONE_VERSION = "pf-s-v1"
 
 
 def pronoun_fix_request(problems: dict[int, list[str]], utterances: Sequence[str] = ()) -> str:
@@ -288,6 +289,41 @@ def pronoun_fix_request(problems: dict[int, list[str]], utterances: Sequence[str
         "thẻ <tN>. Trả đúng các dòng đó, định dạng `[n] bản dịch` kèm ghi chú lời nói."
     )
     return "\n".join(lines)
+
+
+def pronoun_fix_standalone_request(
+    *,
+    bible: Bible,
+    edges: list[Edge],
+    context_items: Sequence[tuple[int, str, str, str, list[str]]],
+    utterances: Sequence[str] = (),
+    lang: str = "en",
+) -> str:
+    """Standalone ±2-line window request for pronoun fixes without replaying the whole chapter."""
+    label = SOURCE_LABEL.get(lang, "EN")
+    targets = sorted(o for o, _, _, _, issues in context_items if issues)
+    out = [
+        f"{PRONOUN_FIX_PREFIX} " + " ".join(f"[{n}]" for n in targets),
+        "## Xưng hô đang hiệu lực (A→B: A tự xưng / A gọi B)\n" + render_edges(bible, edges),
+    ]
+    if utterances:
+        out.append("Ghi chú lời nói cho: " + " ".join(utterances))
+    lines: list[str] = []
+    for ordinal, src, draft, notes, issues in context_items:
+        tail = f" {notes}" if notes else ""
+        if issues:
+            lines.append(
+                f"[CẦN SỬA #{ordinal}]\n{label} {ordinal}: {src}\n"
+                f"[{ordinal}] {draft}{tail}\n" + "\n".join(f"- [{ordinal}]: {m}" for m in issues)
+            )
+        else:
+            lines.append(f"[Ngữ cảnh #{ordinal}] {label}: {src} | VI: {draft}")
+    out.append("\n\n".join(lines))
+    out.append(
+        "Chỉ đổi đại từ/cách xưng hô cho đúng bảng xưng hô đang hiệu lực; giữ nguyên ý, giọng và "
+        "thẻ <tN>. Chỉ trả đúng các dòng CẦN SỬA, định dạng `[n] bản dịch` kèm ghi chú lời nói."
+    )
+    return "\n\n".join(out)
 
 
 REDO_VERSION = "redo-v1"

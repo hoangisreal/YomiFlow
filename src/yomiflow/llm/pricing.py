@@ -23,11 +23,16 @@ if TYPE_CHECKING:
 ExtraPrices = Mapping[str, "ModelPrice"] | None
 
 
+DEFAULT_BATCH_DISCOUNT = 0.5
+
+
 @dataclass(frozen=True, slots=True)
 class Price:
     input_miss: float
     input_hit: float
     output: float
+    input_write: float | None = None
+    batch_discount: float | None = None
 
 
 # (valid_from, price); the last entry whose date has passed applies.
@@ -80,7 +85,7 @@ def price_for(
     if extra and model in extra:
         mp = extra[model]
         cached = mp.cached_input if mp.cached_input is not None else mp.input
-        return Price(mp.input, cached, mp.output)
+        return Price(mp.input, cached, mp.output, input_write=mp.cache_write)
     now = now or datetime.now(UTC)
     table = PRICES.get(ALIASES.get(model, model))
     if not table:
@@ -101,16 +106,28 @@ def cost_usd(
     now: datetime | None = None,
     extra: ExtraPrices = None,
     vendor: str | None = None,
+    *,
+    batch: bool = False,
 ) -> float:
     price = price_for(model, now, extra, vendor)
     if price is None:
         return 0.0
     hit = usage.cache_hit_tokens
-    miss = usage.cache_miss_tokens or max(usage.input_tokens - hit, 0)
+    write = usage.cache_write_tokens
+    miss = usage.cache_miss_tokens or max(usage.input_tokens - hit - write, 0)
+    write_rate = price.input_write if price.input_write is not None else price.input_miss
     out = usage.output_tokens + (
         usage.reasoning_tokens if usage.reasoning_tokens > usage.output_tokens else 0
     )
-    return (miss * price.input_miss + hit * price.input_hit + out * price.output) / 1_000_000
+    total = (
+        miss * price.input_miss + hit * price.input_hit + write * write_rate + out * price.output
+    ) / 1_000_000
+    if batch:
+        discount = (
+            price.batch_discount if price.batch_discount is not None else DEFAULT_BATCH_DISCOUNT
+        )
+        total *= discount
+    return total
 
 
 def estimate_cost(

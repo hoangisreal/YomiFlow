@@ -65,17 +65,18 @@ def _int(obj: Any, name: str) -> int:
     return int(getattr(obj, name, 0) or 0)
 
 
-def _cache_tokens(u: Any) -> tuple[int, int]:
-    """(hit, miss) from whichever usage shape the vendor returned; miss 0 means "unknown"."""
+def _cache_tokens(u: Any) -> tuple[int, int, int]:
+    """(hit, miss, write) from whichever usage shape the vendor returned; miss 0 means "unknown"."""
     if u is None:
-        return 0, 0
+        return 0, 0, 0
+    details = getattr(u, "prompt_tokens_details", None)
+    write = _int(details, "cache_write_tokens") or _int(u, "cache_creation_input_tokens")
     hit, miss = _int(u, "prompt_cache_hit_tokens"), _int(u, "prompt_cache_miss_tokens")
     if hit or miss:
-        return hit, miss
-    details = getattr(u, "prompt_tokens_details", None)
+        return hit, miss, write
     hit = _int(details, "cached_tokens") or _int(u, "cached_tokens")
     prompt = _int(u, "prompt_tokens")
-    return hit, max(prompt - hit, 0)
+    return hit, max(prompt - hit - write, 0), write
 
 
 def user_agent() -> str:
@@ -257,12 +258,13 @@ class OpenAICompatProvider:
         if choice.finish_reason == "content_filter":
             raise RefusalError(f"{who}: bộ lọc nội dung đã chặn câu trả lời")
         u = resp.usage
-        hit, miss = _cache_tokens(u)
+        hit, miss, write = _cache_tokens(u)
         details = getattr(u, "completion_tokens_details", None)
         usage = Usage(
             input_tokens=u.prompt_tokens if u else 0,
             cache_hit_tokens=hit,
             cache_miss_tokens=miss,
+            cache_write_tokens=write,
             output_tokens=u.completion_tokens if u else 0,
             reasoning_tokens=_int(details, "reasoning_tokens"),
         )

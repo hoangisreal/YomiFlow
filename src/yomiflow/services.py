@@ -1195,6 +1195,7 @@ def prescan(
         cancel=cancel,
         before_call=offpeak_gate(settings, cancel),
         rules=rules,
+        checkpoint_reduce=True,
     )
 
 
@@ -2482,7 +2483,13 @@ def refine(
         progress=notice.report if progress is not None else None,
         cancel=cancel,
     )
-    stats = eng.refine_volume(volume_id, chapter_ids=chapter_ids, force=force, mode=effective_mode)
+    stats = eng.refine_volume(
+        volume_id,
+        chapter_ids=chapter_ids,
+        force=force,
+        mode=effective_mode,
+        policy=settings.refine_policy,
+    )
     with open_db(settings.db_path) as conn:
         run_qa(conn, volume_id)
     return stats

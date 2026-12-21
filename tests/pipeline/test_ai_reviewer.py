@@ -383,3 +383,58 @@ def test_resolve_dismiss_persists_after_qa_rerun(tmp_path: Path) -> None:
     with open_db(settings.db_path) as conn:
         still = [i for i in repo.list_qa_issues(conn, volume_id=vol) if i.segment_id == segs[1].id]
         assert still == []
+
+
+def test_audit_volume_quality_scopes_edges_to_samples(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path / "data").all_on("echo")
+    settings.ensure_dirs()
+    # Build >12 segments so "Mika" sits outside the sampled indices.
+    filler = "".join(f"<p>Line {i} with plain narration only.</p>" for i in range(1, 20))
+    body = "<h1>Chapter One</h1>" + filler[:80] + "<p>Mika walked past quietly.</p>" + filler[80:]
+    epub = build_epub(tmp_path / "big.epub", [Chapter("ch01.xhtml", "Chapter One", body)])
+    with open_db(settings.db_path) as conn:
+        vol = import_epub(conn, epub, books_dir=settings.books_dir, series="ScopeSeries")
+        series_id = repo.get_volume(conn, vol).series_id
+        bible = load_bible(conn, series_id)
+        bible.characters = [
+            Character(id="rin", code="rn", name="Rin", gender="female"),
+            Character(id="mika", code="mk", name="Mika", gender="female"),
+        ]
+        bible.edges = [
+            Edge(src="mika", dst="rin", self_term="em", other_term="chị", status="confirmed")
+        ]
+        save_bible(conn, series_id, bible)
+        segs = repo.list_segments(conn, volume_id=vol)
+        for s in segs:
+            repo.write_machine_translation(
+                conn,
+                segment_id=s.id,
+                text=f"VI {s.ordinal}",
+                origin="llm",
+                model="m",
+                cache_key=None,
+            )
+    seen_prompts: list[str] = []
+
+    def responder(req: LLMRequest) -> str:
+        seen_prompts.append(req.messages[-1].content)
+        return json.dumps(
+            {
+                "terminology_score": 8,
+                "consistency_score": 8,
+                "style_score": 8,
+                "note": "ok",
+                "highlights": [],
+            }
+        )
+
+    # Confirm Mika is not in the sampled lines; edges must not include mk→rn.
+    with open_db(settings.db_path) as conn:
+        ch_segs = repo.list_segments(conn, volume_id=vol)
+        trs = repo.get_translations(conn, [s.id for s in ch_segs])
+        sampled = reviewer._pick_samples(ch_segs, trs)
+    assert all("Mika" not in src for _, src, _ in sampled)
+    runner = LLMRunner(MockProvider(responder=responder), budget=Budget(10.0))
+    reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol)
+    assert len(seen_prompts) == 1
+    assert "mk→rn" not in seen_prompts[0]

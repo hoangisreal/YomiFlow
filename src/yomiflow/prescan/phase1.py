@@ -5,6 +5,7 @@ Map results are checkpointed per chapter, so a killed run resumes without paying
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -782,11 +783,25 @@ def split_for_map(scenes: Sequence[Sequence[str]], limit: int = MAP_MAX_CHARS) -
 
 
 def _sample(texts: list[str], max_chars: int) -> str:
+    """Take evenly balanced head/middle/tail slices when a volume exceeds ``max_chars``."""
     total = sum(len(t) for t in texts)
     if total <= max_chars:
         return "\n\n".join(texts)
     ratio = max_chars / total
-    return "\n\n".join(t[: max(200, int(len(t) * ratio))] + " […]" for t in texts)
+    parts: list[str] = []
+    for t in texts:
+        budget = max(200, int(len(t) * ratio))
+        if len(t) <= budget:
+            parts.append(t)
+        elif budget < 600:
+            parts.append(t[:budget] + " […]")
+        else:
+            head = budget // 2
+            tail = budget // 4
+            mid = budget - head - tail
+            mid_start = max(head, (len(t) - mid) // 2)
+            parts.append(f"{t[:head]} […] {t[mid_start : mid_start + mid]} […] {t[-tail:]}")
+    return "\n\n".join(parts)
 
 
 MAX_SHIFT_HINTS = 40
@@ -1162,10 +1177,13 @@ def run_prescan(
     cancel: threading.Event | None = None,
     before_call: Callable[[str], None] | None = None,
     rules: Sequence[Rule] | None = None,
+    checkpoint_reduce: bool = False,
 ) -> Bible:
     """``before_call(model)`` runs before each paid step (cast, every map, reduce): the
     off-peak gate waits there, and raises :class:`Cancelled` when the user stops.
-    ``rules``: the address-term table (default: the shipped one)."""
+    ``rules``: the address-term table (default: the shipped one).
+    ``checkpoint_reduce``: reuse a stored reduce reply when the aggregated input, reduce
+    version and model are unchanged (avoids paying for reduce twice on resume)."""
     conn = connect(db_path)
     try:
         return _run(
@@ -1181,6 +1199,7 @@ def run_prescan(
             cancel or threading.Event(),
             before_call or (lambda _model: None),
             load_rules() if rules is None else rules,
+            checkpoint_reduce=checkpoint_reduce,
         )
     finally:
         conn.close()
@@ -1203,6 +1222,8 @@ def _run(
     cancel: threading.Event,
     before_call: Callable[[str], None],
     rules: Sequence[Rule],
+    *,
+    checkpoint_reduce: bool = False,
 ) -> Bible:
     volume = repo.get_volume(conn, volume_id)
     ja = volume.source_lang == "ja"
@@ -1344,8 +1365,16 @@ def _run(
             done += 1
             progress(0.05 + 0.75 * done / max(len(chapters), 1), f"map {done}/{len(chapters)}")
 
-    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
-        list(pool.map(map_one, todo))
+    # Warm the shared MAP_SYSTEM + # Cast prefix cache with one chapter before fanning out,
+    # avoiding a cold-start miss storm across parallel workers.
+    if len(todo) > 1 and concurrency > 1:
+        map_one(todo[0])
+        rest = todo[1:]
+    else:
+        rest = todo
+    if rest and not cancel.is_set():
+        with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
+            list(pool.map(map_one, rest))
     if cancel.is_set():
         raise Cancelled
     if failed:
@@ -1361,7 +1390,6 @@ def _run(
         # line wrapping a class name.
         assert first_error is not None
         raise first_error
-    before_call(reduce_model)
     progress(0.85, "reduce")
     ja_cues: list[str] = []
     if ja:
@@ -1371,20 +1399,41 @@ def _run(
             for seg in repo.list_segments(conn, chapter_id=ch.id)
         }
         ja_cues = japanese_address_cues(maps, lines)
-    reduced = ask_json(
-        reduce_runner,
-        model=reduce_model,
-        system=REDUCE_SYSTEM_JA if ja else REDUCE_SYSTEM,
-        user=_aggregate(
-            cast,
-            maps,
-            established_edges(load_bible(conn, volume.series_id), volume.ordinal),
-            ja_cues,
-        ),
-        schema=Reduced,
-        purpose="prescan.reduce",
-        max_output_tokens=32_000,
+    reduce_user = _aggregate(
+        cast,
+        maps,
+        established_edges(load_bible(conn, volume.series_id), volume.ordinal),
+        ja_cues,
     )
+    dry = map_runner.provider.name == repo.DRY_RUN_MODEL
+    reduce_stage: str | None = None
+    cached_reduce: str | None = None
+    if checkpoint_reduce and not dry:
+        digest = hashlib.sha256(
+            f"{reduce_version}\x1f{reduce_model}\x1f{reduce_user}".encode()
+        ).hexdigest()[:16]
+        reduce_stage = f"reduce@{reduce_version}@{reduce_model}@{digest}"
+        cached_reduce = repo.get_prescan(conn, volume_id=volume_id, stage=reduce_stage)
+    if cached_reduce is not None:
+        reduced = Reduced.model_validate_json(cached_reduce)
+    else:
+        before_call(reduce_model)
+        reduced = ask_json(
+            reduce_runner,
+            model=reduce_model,
+            system=REDUCE_SYSTEM_JA if ja else REDUCE_SYSTEM,
+            user=reduce_user,
+            schema=Reduced,
+            purpose="prescan.reduce",
+            max_output_tokens=32_000,
+        )
+        if reduce_stage is not None:
+            repo.put_prescan(
+                conn,
+                volume_id=volume_id,
+                stage=reduce_stage,
+                data=reduced.model_dump_json(),
+            )
     # The convention the user chose for this series decides which rules apply.
     style = load_bible(conn, volume.series_id).address_style
     reduced = fix_edges(reduce_runner, reduce_model, reduced, rules, style)
@@ -1404,7 +1453,6 @@ def _run(
         fresh.pov.append(
             ScenePov(volume=volume.ordinal, chapter=ch_no, scene=0, character=narrator.id)
         )
-    dry = map_runner.provider.name == repo.DRY_RUN_MODEL
     # A --dry-run reads nothing: merging its empty result would drop this volume's pairs
     # waiting for review, and a new Phase 1 event would withdraw "approved" (release audit).
     known = repo.phase1_done(conn, volume_id)

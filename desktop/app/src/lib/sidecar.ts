@@ -29,7 +29,12 @@ type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>
 let cached: Promise<Sidecar> | null = null
 
 export function sidecar(): Promise<Sidecar> {
-  cached ??= locate()
+  if (!cached) {
+    cached = locate().catch((err: unknown) => {
+      cached = null
+      throw err
+    })
+  }
   return cached
 }
 

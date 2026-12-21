@@ -62,4 +62,54 @@ describe('streamEvents', () => {
     expect(warn).toHaveBeenCalledOnce()
     expect(received).toEqual([{ event: 'job', data: '{"id":7}' }])
   })
+
+  it.each([401, 403])('stops retrying immediately on HTTP %d', async (status) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const fetchMock = vi.fn(async () => new Response(null, { status }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await streamEvents({
+      url: 'http://127.0.0.1:8765/api/v1/events',
+      token: 'bad-tok',
+      signal: new AbortController().signal,
+      retryMs: 1,
+      onEvent: () => {},
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledOnce()
+  })
+
+  it('cancels the reader on handler error and aborts retry sleep immediately', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.spyOn(Math, 'random').mockReturnValue(1)
+    let cancelled = false
+    const controller = new AbortController()
+    const stream = new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        ctrl.enqueue(new TextEncoder().encode('event: job\ndata: {"id":1}\n\n'))
+      },
+      cancel() {
+        cancelled = true
+      },
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(stream, { status: 200 })),
+    )
+
+    const done = streamEvents({
+      url: 'http://127.0.0.1:8765/api/v1/events',
+      token: 'tok',
+      signal: controller.signal,
+      retryMs: 60_000, // huge delay so test proves abort interrupts the timer immediately
+      onEvent: () => {
+        setTimeout(() => controller.abort(), 5)
+        throw new Error('boom')
+      },
+    })
+
+    await done
+    expect(cancelled).toBe(true)
+  })
 })

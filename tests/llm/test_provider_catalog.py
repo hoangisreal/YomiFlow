@@ -163,8 +163,8 @@ def test_custom_provider_and_models_from_app_settings(tmp_path: Path) -> None:
         ({"providers": {"deepseek": {"base_url": "https://evil.example"}}}, "có sẵn"),
         ({"providers": {"Bad Name": {"base_url": "https://a.b"}}}, "tên"),
         ({"providers": {"x": {}}}, "base_url"),
-        # The app may set the budget (Settings page), never other run limits.
-        ({"run": {"concurrency": 99}}, "chỉ nhận budget_usd"),
+        # The app may set allowed run prefs (Settings page), never concurrency/other limits.
+        ({"run": {"concurrency": 99}}, "chỉ nhận .*budget_usd"),
         ({"telemetry": {}}, "không hợp lệ"),
         ({"models": {"translate": "nope:m"}}, "nope"),
     ],

@@ -20,6 +20,17 @@ Copyright 2017 The Literata Project Authors · Copyright 2021 The Be Vietnam Pro
 Licensed under the SIL Open Font License, Version 1.1; the full license text sits next to the fonts
 (`OFL-Literata.txt`, `OFL-BeVietnamPro.txt`).
 
+## Liberation Serif and Open Sans (Regular/Italic/Bold/BoldItalic TTF) — `src/yomiflow/epub/bundled_fonts/`
+Bundled unmodified as EPUB 3.0 Core Media Type TrueType fonts with full Vietnamese glyph coverage
+for optional embedding during EPUB export (ADR-0022).
+
+- Liberation Serif: Digitized data copyright (c) 2010 Google Corporation with Reserved Font Arimo,
+  Tinos and Cousine; copyright (c) 2012 Red Hat, Inc. with Reserved Font Name Liberation.
+- Open Sans: Copyright 2020 The Open Sans Project Authors (https://github.com/googlefonts/opensans).
+
+Licensed under the SIL Open Font License, Version 1.1; full license texts sit next to the fonts
+(`OFL-LiberationSerif.txt`, `OFL-OpenSans.txt`).
+
 ## LobeHub Icons 1.107.0 — `desktop/app/src/assets/providers/`
 Monochrome provider logos from the npm package `@lobehub/icons-static-svg` 1.107.0
 (https://github.com/lobehub/lobe-icons), with their inline `style`, `width`, `height` and `<title>`

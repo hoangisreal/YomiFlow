@@ -137,6 +137,7 @@ PAID_COMMANDS = frozenset(
         "probe",
         "fix-pronouns",
         "refine",
+        "review",
         "run",
         "queue",
     }
@@ -154,7 +155,13 @@ def _paid(args: argparse.Namespace) -> bool:
     return args.command in PAID_COMMANDS
 
 
-def _spends(settings: Settings, command: str, refine_mode: str | None = None) -> bool:
+def _spends(
+    settings: Settings,
+    command: str,
+    refine_mode: str | None = None,
+    *,
+    override_model: bool = False,
+) -> bool:
     """True when a model this command uses costs money or plan quota."""
     route = [
         settings.translate,
@@ -162,12 +169,20 @@ def _spends(settings: Settings, command: str, refine_mode: str | None = None) ->
         *([settings.fallback] if settings.fallback else []),
     ]
     prescan = [settings.prescan_map, settings.prescan_reduce]
+    eff_mode = refine_mode or settings.refine_mode
     choices = {
         "prescan": prescan,
         "reference": [settings.prescan_map],  # `reference learn` reads with the map model
-        # editor mode uses prescan_reduce, or the translate model when --model is given
+        # editor mode uses review/prescan_reduce, or the translate model when --model is given
         "refine": [settings.translate]
-        + ([settings.prescan_reduce] if refine_mode == "editor" else []),
+        + (
+            [settings.review or settings.prescan_reduce]
+            if eff_mode == "editor" and not override_model
+            else []
+        ),
+        "review": [settings.translate]
+        if override_model
+        else [settings.review or settings.prescan_reduce],
         "run": route + prescan,
         "queue": route + prescan,
     }.get(command, route)
@@ -549,10 +564,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--mode",
         choices=["session", "editor"],
-        default="session",
-        help="session: self-review in the cached translation session (cheap, default); "
-        "editor: standalone strong editor model (prescan_reduce, ~5x the cost)",
+        default=None,
+        help="session: self-review in the cached translation session (cheap); "
+        "editor: standalone strong editor model (review/prescan_reduce, ~5x the cost); "
+        "default: settings.refine_mode",
     )
+
+    p = sub.add_parser(
+        "review",
+        help="autonomous AI review: editor refine, Auto-Resolve QA loop, consistency, audit",
+    )
+    p.add_argument("volume_id", type=int)
+    p.add_argument("--no-editor", action="store_true", help="skip the standalone editor pass")
+    p.add_argument("--no-resolve", action="store_true", help="skip the Auto-Resolve QA loop")
+    p.add_argument("--no-audit", action="store_true", help="skip LLM chapter quality scoring")
+    p.add_argument("--max-rounds", type=int, default=2, help="max Auto-Resolve rounds (default 2)")
 
     p = sub.add_parser("export", help="write the Vietnamese EPUB")
     p.add_argument("volume_id", type=int)
@@ -567,6 +593,18 @@ def build_parser() -> argparse.ArgumentParser:
         "--bilingual",
         action="store_true",
         help="keep each English paragraph above its translation; file '... (vi) (song ngữ).epub'",
+    )
+    p.add_argument(
+        "--font",
+        help="embedded font preset: book, liberation-serif, open-sans, or custom:<id> (ADR-0022)",
+    )
+    p.add_argument("--font-size", type=int, help="base body font size in %% (80-150)")
+    p.add_argument("--line-height", type=float, help="body line height (1.1-2.4)")
+    p.add_argument("--align", choices=["default", "justify", "left"], help="paragraph alignment")
+    p.add_argument("--indent", type=float, help="first-line paragraph indent in em (0-3.5)")
+    p.add_argument("--paragraph-gap", type=float, help="space below paragraphs in em (0-2.0)")
+    p.add_argument(
+        "--no-subset", action="store_true", help="embed the full font without subsetting"
     )
 
     p = sub.add_parser(
@@ -899,7 +937,12 @@ def _dispatch(args: argparse.Namespace) -> int:
         _paid(args)
         and not (args.yes or args.budget is not None)
         and not sys.stdin.isatty()
-        and _spends(settings, args.command, getattr(args, "mode", None))
+        and _spends(
+            settings,
+            args.command,
+            getattr(args, "mode", None),
+            override_model=bool(args.model),
+        )
     ):
         # A script or agent must say how much it may spend; a person at a terminal sees the
         # budget from config.toml and can stop with Ctrl-C.
@@ -1704,11 +1747,54 @@ def _qa(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
-def _export(args: argparse.Namespace, settings: Settings) -> int:
+def _review(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow import services
 
+    report = services.auto_review(
+        settings,
+        args.volume_id,
+        run_editor=not args.no_editor,
+        resolve_issues=not args.no_resolve,
+        check_consistency=True,
+        score_audit=not args.no_audit,
+        max_rounds=max(1, args.max_rounds),
+        model=settings.translate if args.model else None,
+    )
+    print(report.model_dump_json(indent=2))
+    _result(report)
+    return 0
+
+
+def _export(args: argparse.Namespace, settings: Settings) -> int:
+    from yomiflow import services
+    from yomiflow.epub.style import ExportStyle
+
+    style: ExportStyle | None = None
+    overrides: dict[str, object] = {}
+    if args.font is not None:
+        overrides["font_preset"] = args.font
+    if args.font_size is not None:
+        overrides["font_size_pct"] = args.font_size
+    if args.line_height is not None:
+        overrides["line_height"] = args.line_height
+    if args.align is not None:
+        overrides["text_align"] = args.align
+    if args.indent is not None:
+        overrides["text_indent_em"] = args.indent
+    if args.paragraph_gap is not None:
+        overrides["paragraph_gap_em"] = args.paragraph_gap
+    if args.no_subset:
+        overrides["subset_fonts"] = False
+    if overrides:
+        style = ExportStyle.model_validate({**settings.export_style.model_dump(), **overrides})
+
     report = services.export(
-        settings, args.volume_id, args.output, title=args.title, bilingual=args.bilingual
+        settings,
+        args.volume_id,
+        args.output,
+        title=args.title,
+        bilingual=args.bilingual,
+        style=style,
     )
     print(report.model_dump_json(indent=2))
     _warn_export(report)
@@ -2290,6 +2376,7 @@ _COMMANDS = {
     "retranslate-lines": _retranslate_lines,
     "replace": _replace,
     "refine": _refine,
+    "review": _review,
     "import": _import,
     "list": _list,
     "prescan": _prescan,

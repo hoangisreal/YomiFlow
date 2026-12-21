@@ -16,18 +16,19 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
 
+from yomiflow.epub.style import ExportStyle
 from yomiflow.llm.errors import ProviderError
 from yomiflow.llm.profiles import PRESETS, ProviderProfile, build_profiles, get_profile
 from yomiflow.llm.types import Thinking
 
 logger = logging.getLogger(__name__)
 
-STAGES = ("translate", "prescan_map", "prescan_reduce", "fallback")
+STAGES = ("translate", "prescan_map", "prescan_reduce", "fallback", "review")
 
 
 class ConfigError(ValueError):
@@ -115,6 +116,8 @@ RUN_KEYS = (
     "max_output_tokens",
     "offpeak_only",
     "opds_port",
+    "refine_mode",
+    "auto_review",
 )
 
 
@@ -127,6 +130,8 @@ class Settings(BaseModel):
     prescan_reduce: ModelChoice = ModelChoice(provider="deepseek", model="deepseek-v4-pro")
     # Refusal-only fallback (content filter): never used for account errors.
     fallback: ModelChoice | None = ModelChoice(provider="gemini", model="gemini-3.8-flash")
+    # Independent editor/reviewer model (ADR-0023); None uses prescan_reduce.
+    review: ModelChoice | None = None
     # Ordered models after ``translate`` that a job may switch to (quota/auth) or use for a
     # refused scene; listed by the user, so switching spends where they agreed to.
     translate_chain: tuple[ModelChoice, ...] = ()
@@ -141,6 +146,11 @@ class Settings(BaseModel):
     offpeak_only: bool = False
     # "Send books to your reader" (ADR-0016): the LAN port of the OPDS listener when it is on.
     opds_port: int = Field(default=8789, ge=1024, le=65535)
+    # Default refine mode and whether pipeline.run triggers autonomous AI review (ADR-0023).
+    refine_mode: Literal["session", "editor"] = "session"
+    auto_review: bool = False
+    # Default EPUB export typography & embedded font (ADR-0022).
+    export_style: ExportStyle = Field(default_factory=ExportStyle)
     providers: dict[str, ProviderProfile] = Field(default_factory=lambda: dict(PRESETS))
     # Where config.toml was read from (``serve --config``), so the Settings page writes its
     # app-settings.json beside that file and not beside the default one.
@@ -193,7 +203,7 @@ class Settings(BaseModel):
 
     @classmethod
     def from_config(cls, data: dict[str, Any], *, source: str = "config.toml") -> Settings:
-        unknown = set(data) - {"models", "providers", "run"}
+        unknown = set(data) - {"models", "providers", "run", "export"}
         if unknown:
             raise ConfigError(f"{source}: mục không hợp lệ {sorted(unknown)}")
         try:
@@ -213,8 +223,8 @@ class Settings(BaseModel):
                     )
                 update[stage] = ModelChoice.parse(str(spec[0]))
                 update["translate_chain"] = tuple(ModelChoice.parse(str(s)) for s in spec[1:])
-            elif stage == "fallback" and str(spec).strip().lower() in {"", "none"}:
-                update["fallback"] = None
+            elif stage in ("fallback", "review") and str(spec).strip().lower() in {"", "none"}:
+                update[stage] = None
             else:
                 update[stage] = ModelChoice.parse(str(spec))
         run = data.get("run", {})
@@ -222,6 +232,11 @@ class Settings(BaseModel):
         if set(run) - allowed:
             raise ConfigError(f"{source}: [run] chỉ nhận {', '.join(RUN_KEYS)}")
         update.update(run)
+        if "export" in data:
+            export_raw = data["export"]
+            if not isinstance(export_raw, dict):
+                raise ConfigError(f"{source}: [export] phải là một đối tượng")
+            update["export_style"] = export_raw
         try:
             settings = cls(**update)
         except ValidationError as exc:
@@ -254,10 +269,14 @@ class Settings(BaseModel):
     def out_dir(self) -> Path:
         return self.data_dir / "out"
 
+    @property
+    def fonts_dir(self) -> Path:
+        return self.data_dir / "fonts"
+
     def ensure_dirs(self) -> None:
         # Private: the library holds bought books, translations and the spending log. A folder
         # that already exists keeps its mode (the user chose it, maybe shared on purpose).
-        for d in (self.data_dir, self.books_dir, self.out_dir):
+        for d in (self.data_dir, self.books_dir, self.out_dir, self.fonts_dir):
             d.mkdir(mode=0o700, parents=True, exist_ok=True)
 
     def all_on(self, provider: str, model: str | None = None) -> Settings:
@@ -269,6 +288,7 @@ class Settings(BaseModel):
                 "prescan_map": mc,
                 "prescan_reduce": mc,
                 "fallback": None,
+                "review": None,
                 "translate_chain": (),
             }
         )
@@ -295,9 +315,9 @@ def _read_toml(path: Path) -> dict[str, Any]:
 # write it can at most point a custom provider's own key somewhere.
 
 APP_SETTINGS_NAME = "app-settings.json"
-APP_SECTIONS = frozenset({"providers", "models", "run"})
+APP_SECTIONS = frozenset({"providers", "models", "run", "export"})
 # Run settings the app may set (the rest stays in config.toml).
-APP_RUN_KEYS = frozenset({"budget_usd", "thinking"})
+APP_RUN_KEYS = frozenset({"budget_usd", "thinking", "refine_mode", "auto_review"})
 # Transport and pricing only. kind is always "openai"; the key's secret-store entry is derived
 # from the name, so a file edit cannot make us read another variable (``HOME``, a cloud key).
 APP_PROVIDER_FIELDS = frozenset(
@@ -416,6 +436,12 @@ def merge_app_settings(
         raise ConfigError(f"{source}: run chỉ nhận {', '.join(sorted(APP_RUN_KEYS))}")
     if run:
         merged["run"] = {**toml.get("run", {}), **run}
+    export_cfg = app.get("export")
+    if export_cfg is not None:
+        if not isinstance(export_cfg, dict):
+            raise ConfigError(f"{source}: export phải là một đối tượng")
+        base_export = toml.get("export")
+        merged["export"] = {**(base_export if isinstance(base_export, dict) else {}), **export_cfg}
     return merged
 
 

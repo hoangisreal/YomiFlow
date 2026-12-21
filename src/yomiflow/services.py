@@ -75,6 +75,13 @@ from yomiflow.config import (
     save_app_settings,
 )
 from yomiflow.epub.cover import has_cover
+from yomiflow.epub.style import (
+    ExportStyle,
+    FontFamilyInfo,
+    delete_custom_font,
+    list_fonts,
+    save_custom_font,
+)
 from yomiflow.errors import code_of, coded
 from yomiflow.estimate import Estimate, estimate_volume
 from yomiflow.formats.errors import FormatError
@@ -123,6 +130,7 @@ from yomiflow.store import repo
 from yomiflow.store.db import backup_db, connect, open_db, transaction
 from yomiflow.store.errors import NotFoundError, StoreError
 from yomiflow.translate import probe as model_probe
+from yomiflow.translate import reviewer as ai_reviewer
 from yomiflow.translate import rules as replace_rules
 from yomiflow.translate import suggest as edit_suggest
 from yomiflow.translate.engine import Cancelled, RefineMode, RouteEntry, RunStats, Translator
@@ -765,6 +773,42 @@ def set_thinking(
         app["run"] = {**(run if isinstance(run, dict) else {}), "thinking": body.thinking}
         _write_app_settings(settings, app, ("thinking",))
     return ThinkingView(thinking=body.thinking)
+
+
+class ReviewSettingsView(BaseModel):
+    """Autonomous AI review settings saved in app-settings.json (ADR-0023)."""
+
+    model_config = ConfigDict(extra="forbid")
+    refine_mode: RefineMode = "session"
+    auto_review: bool = False
+
+
+def review_settings_view(settings: Settings) -> ReviewSettingsView:
+    return ReviewSettingsView(
+        refine_mode=settings.refine_mode,
+        auto_review=settings.auto_review,
+    )
+
+
+def set_review_settings(
+    settings: Settings, body: ReviewSettingsView, *, guard: AbstractContextManager[object]
+) -> ReviewSettingsView:
+    """Save default refine mode and auto-review flag in app-settings.json."""
+    with guard:
+        app = load_app_settings(settings.app_settings_file)
+        run = app.get("run")
+        app["run"] = {
+            **(run if isinstance(run, dict) else {}),
+            "refine_mode": body.refine_mode,
+            "auto_review": body.auto_review,
+        }
+        _write_app_settings(settings, app, ("refine_mode", "auto_review"))
+    return review_settings_view(settings)
+
+
+def review_model(settings: Settings) -> ModelChoice:
+    """Model used for independent editor refine and autonomous AI review (ADR-0023)."""
+    return settings.review or settings.prescan_reduce
 
 
 def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
@@ -2148,6 +2192,16 @@ def require_compare_ready(settings: Settings, choices: tuple[ModelChoice, ModelC
         require_ready(_as_translate(settings, choice), ("translate",))
 
 
+def review_readiness(settings: Settings) -> list[StageReadiness]:
+    """Whether the autonomous review/editor model can run here (key, store, binary)."""
+    return stage_readiness(_as_translate(settings, review_model(settings)), ("translate",))
+
+
+def require_review_ready(settings: Settings) -> None:
+    """ModelNotReadyError (409) when the review/editor model is not ready to run."""
+    require_ready(_as_translate(settings, review_model(settings)), ("translate",))
+
+
 # A comparison killed with the app (closed mid-run, power cut) leaves its scratch copy behind,
 # a full copy of the database. A live run writes its copy every scene and waits at most a night
 # for off-peak hours, so a copy untouched this long is such a leftover.
@@ -2392,16 +2446,20 @@ def refine(
     model: ModelChoice | None = None,
     thinking: Thinking | None = None,
     force: bool = False,
-    mode: RefineMode = "session",
+    mode: RefineMode | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> RunStats:
-    """Diff-only editorial pass. ``session`` (default) reuses the cached translation sessions
-    with the Phase 2 model; ``editor`` sends EN+VI to ``model`` (default ``prescan_reduce``)."""
+    """Diff-only editorial pass. ``session`` reuses the cached translation sessions with the
+    Phase 2 model; ``editor`` sends EN+VI to ``model`` (default ``review`` or ``prescan_reduce``).
+    Defaults to ``settings.refine_mode``."""
+    effective_mode: RefineMode = mode or settings.refine_mode
     with open_db(settings.db_path) as conn:
         budget = volume_budget(conn, settings, volume_id)
     # Session mode must use the translating model: the provider cache is per model.
-    choice = model or (settings.translate if mode == "session" else settings.prescan_reduce)
+    choice = model or (
+        settings.translate if effective_mode == "session" else review_model(settings)
+    )
     if choice.model.endswith(":free"):
         raise _free_refused(ProviderError, choice, "bước biên tập")
     notice = RetryNotice(progress)
@@ -2424,10 +2482,165 @@ def refine(
         progress=notice.report if progress is not None else None,
         cancel=cancel,
     )
-    stats = eng.refine_volume(volume_id, chapter_ids=chapter_ids, force=force, mode=mode)
+    stats = eng.refine_volume(volume_id, chapter_ids=chapter_ids, force=force, mode=effective_mode)
     with open_db(settings.db_path) as conn:
         run_qa(conn, volume_id)
     return stats
+
+
+@_locked
+def auto_review(
+    settings: Settings,
+    volume_id: int,
+    *,
+    run_editor: bool = True,
+    resolve_issues: bool = True,
+    check_consistency: bool = True,
+    score_audit: bool = True,
+    max_rounds: int = 2,
+    model: ModelChoice | None = None,
+    thinking: Thinking | None = None,
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+) -> ai_reviewer.AuditReport:
+    """Autonomous AI review: optional editor refine → bounded Auto-Resolve → consistency → audit.
+
+    Runs under ``volume_lock`` and ``volume_budget`` (ADR-0023), never overwrites ``human_locked``.
+    """
+    choice = model or review_model(settings)
+    if choice.model.endswith(":free"):
+        raise _free_refused(ProviderError, choice, "bước tổng duyệt AI")
+    eff_thinking = thinking or settings.thinking
+    editor_edits = 0
+    if run_editor:
+        if progress is not None:
+            progress(0.05, "biên tập độc lập")
+        with open_db(settings.db_path) as conn:
+            budget = volume_budget(conn, settings, volume_id)
+        notice = RetryNotice(progress)
+        eng = Translator(
+            settings.db_path,
+            runner=make_runner(choice, settings, volume_id, budget, notice),
+            model=choice.model,
+            concurrency=settings.concurrency,
+            session_cap=settings.session_token_cap,
+            thinking=eff_thinking,
+            temperature=min(settings.temperature, REFINE_TEMPERATURE),
+            max_output_tokens=(
+                settings.max_output_tokens
+                if eff_thinking != "off"
+                else min(settings.max_output_tokens, REFINE_MAX_OUTPUT)
+            ),
+            offpeak_only=settings.offpeak_only,
+            progress=(
+                (lambda f, m: notice.report(0.05 + 0.45 * f, f"biên tập: {m}"))
+                if progress is not None
+                else None
+            ),
+            cancel=cancel,
+        )
+        st = eng.refine_volume(volume_id, mode="editor")
+        editor_edits = st.edits_accepted
+        with open_db(settings.db_path) as conn:
+            run_qa(conn, volume_id)
+
+    with open_db(settings.db_path) as conn:
+        budget = volume_budget(conn, settings, volume_id)
+    notice = RetryNotice(progress)
+    runner = make_runner(choice, settings, volume_id, budget, notice)
+
+    actions: list[ai_reviewer.ResolvedAction] = []
+    rejected = rounds_run = 0
+    if resolve_issues:
+        if progress is not None:
+            progress(0.5 if run_editor else 0.05, "tự xử lý cảnh báo QA")
+        actions, rejected, rounds_run = ai_reviewer.resolve_open_issues(
+            settings.db_path,
+            runner,
+            choice.model,
+            volume_id,
+            max_rounds=max_rounds,
+            thinking=eff_thinking,
+            max_output_tokens=min(settings.max_output_tokens, REFINE_MAX_OUTPUT),
+            progress=(
+                (lambda f, m: progress((0.5 if run_editor else 0.05) + 0.25 * f, f"tự sửa: {m}"))
+                if progress is not None
+                else None
+            ),
+            cancel=cancel,
+        )
+
+    consistency_findings: list[ai_reviewer.ConsistencyFinding] = []
+    if check_consistency:
+        if progress is not None:
+            progress(0.78, "rà nhất quán toàn tập")
+        consistency_findings = ai_reviewer.review_volume_consistency(
+            settings.db_path,
+            runner,
+            choice.model,
+            volume_id,
+            thinking=eff_thinking,
+            max_output_tokens=min(settings.max_output_tokens, 4_000),
+        )
+
+    if progress is not None:
+        progress(0.84, "chấm điểm chất lượng")
+    report = ai_reviewer.audit_volume_quality(
+        settings.db_path,
+        runner,
+        choice.model,
+        volume_id,
+        thinking=eff_thinking,
+        max_output_tokens=min(settings.max_output_tokens, 4_000),
+        rounds_run=rounds_run,
+        editor_edits=editor_edits,
+        actions=actions,
+        rejected=rejected,
+        consistency_findings=consistency_findings,
+        score_with_llm=score_audit,
+        progress=((lambda f, m: progress(0.84 + 0.16 * f, m)) if progress is not None else None),
+        cancel=cancel,
+    )
+    return report
+
+
+@_locked
+def resolve_issues(
+    settings: Settings,
+    volume_id: int,
+    *,
+    max_rounds: int = 2,
+    model: ModelChoice | None = None,
+    thinking: Thinking | None = None,
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+) -> tuple[list[ai_reviewer.ResolvedAction], int, int]:
+    """Run only the bounded Auto-Resolve QA loop over open findings (ADR-0023)."""
+    choice = model or review_model(settings)
+    if choice.model.endswith(":free"):
+        raise _free_refused(ProviderError, choice, "bước tự xử lý cảnh báo QA")
+    with open_db(settings.db_path) as conn:
+        budget = volume_budget(conn, settings, volume_id)
+    notice = RetryNotice(progress)
+    runner = make_runner(choice, settings, volume_id, budget, notice)
+    return ai_reviewer.resolve_open_issues(
+        settings.db_path,
+        runner,
+        choice.model,
+        volume_id,
+        max_rounds=max_rounds,
+        thinking=thinking or settings.thinking,
+        max_output_tokens=min(settings.max_output_tokens, REFINE_MAX_OUTPUT),
+        progress=progress,
+        cancel=cancel,
+    )
+
+
+def last_review_report(settings: Settings, volume_id: int) -> ai_reviewer.ReviewReportView:
+    """Latest AI quality audit report and recent auto-fix/dismiss/escalate actions."""
+    with open_db(settings.db_path) as conn:
+        repo.get_volume(conn, volume_id)
+        return ai_reviewer.load_review_report(conn, volume_id)
 
 
 def retranslate_scene(
@@ -2483,10 +2696,12 @@ def export(
     title: str | None = None,
     allow_stale: bool = True,
     bilingual: bool = False,
+    style: ExportStyle | None = None,
 ) -> ExportReport:
     """Build the Vietnamese EPUB. ``allow_stale=False`` (the app) refuses while stale text
     remains; the CLI keeps exporting and warns, so existing scripts do not break.
-    ``bilingual`` keeps each English paragraph above its translation, in a file of its own."""
+    ``bilingual`` keeps each English paragraph above its translation, in a file of its own.
+    ``style`` defaults to ``settings.export_style`` (ADR-0022)."""
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, volume_id)
         vol = repo.get_volume(conn, volume_id)
@@ -2508,6 +2723,7 @@ def export(
             out.is_dir() or (not out.exists() and out.suffix.lower() != ".epub")
         )
         target = (out / name if folder else out) if out else settings.out_dir / name
+        effective_style = settings.export_style if style is None else style
         return export_volume(
             conn,
             volume_id,
@@ -2515,7 +2731,38 @@ def export(
             title=title,
             books_dir=settings.books_dir,
             bilingual=bilingual,
+            style=effective_style,
+            fonts_dir=settings.fonts_dir,
         )
+
+
+def export_style_view(settings: Settings) -> ExportStyle:
+    return settings.export_style
+
+
+def set_export_style(
+    settings: Settings, body: ExportStyle, *, guard: AbstractContextManager[object]
+) -> ExportStyle:
+    """Save the default EPUB export styling in app-settings.json (ADR-0022)."""
+    with guard:
+        app = load_app_settings(settings.app_settings_file)
+        app["export"] = body.model_dump()
+        _write_app_settings(settings, app, ("export_style",))
+    return settings.export_style
+
+
+def fonts_list(settings: Settings) -> list[FontFamilyInfo]:
+    return list_fonts(settings.fonts_dir)
+
+
+def font_upload(
+    settings: Settings, data: bytes, filename: str, *, family_id: str | None = None
+) -> FontFamilyInfo:
+    return save_custom_font(settings.fonts_dir, data, filename, family_id=family_id)
+
+
+def font_delete(settings: Settings, font_id: str) -> None:
+    delete_custom_font(settings.fonts_dir, font_id)
 
 
 def export_filename(series: str, ordinal: int, *, bilingual: bool = False) -> str:

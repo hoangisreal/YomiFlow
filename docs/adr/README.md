@@ -29,3 +29,5 @@ for a new area; never renumber.
 | [0019](0019-translator-notes.md) | Translator's notes are opt-in per series and exported as EPUB footnotes |
 | [0020](0020-blind-model-compare.md) | Two models on the sample chapter, judged blind, before choosing one |
 | [0021](0021-series-queue-job.md) | A series queue job in the app, holding every volume of its series |
+| [0022](0022-epub-custom-styling.md) | EPUB export styling and embedded Vietnamese fonts (TTF/OTF/WOFF2 + subsetting) |
+| [0023](0023-autonomous-ai-review.md) | Autonomous AI review, targeted issue resolution, and quality audit |

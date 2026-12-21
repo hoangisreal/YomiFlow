@@ -320,3 +320,29 @@
     transition: none !important;
   }
 }
+
+/* Discrete typography preview classes for EPUB export customization (ADR-0022).
+   Used instead of inline style attributes to honor the strict style-src 'self' CSP. */
+.yf-prev-serif { font-family: var(--font-serif); }
+.yf-prev-sans { font-family: var(--font-sans); }
+.yf-prev-fs-90 { font-size: 0.9em; }
+.yf-prev-fs-100 { font-size: 1em; }
+.yf-prev-fs-110 { font-size: 1.1em; }
+.yf-prev-fs-120 { font-size: 1.2em; }
+.yf-prev-fs-130 { font-size: 1.3em; }
+.yf-prev-lh-13 { line-height: 1.3; }
+.yf-prev-lh-15 { line-height: 1.5; }
+.yf-prev-lh-165 { line-height: 1.65; }
+.yf-prev-lh-185 { line-height: 1.85; }
+.yf-prev-align-justify { text-align: justify; }
+.yf-prev-align-left { text-align: left; }
+.yf-prev-indent-0 > p { text-indent: 0; }
+.yf-prev-indent-12 > p { text-indent: 1.2em; }
+.yf-prev-indent-15 > p { text-indent: 1.5em; }
+.yf-prev-gap-0 > p { margin-bottom: 0; }
+.yf-prev-gap-2 > p { margin-bottom: 0.25em; }
+.yf-prev-gap-55 > p { margin-bottom: 0.55em; }
+.yf-prev-gap-9 > p { margin-bottom: 0.9em; }
+.yf-prev-pad-0 { padding-inline: 0.75rem; }
+.yf-prev-pad-4 { padding-inline: 1.5rem; }
+.yf-prev-pad-8 { padding-inline: 2.25rem; }

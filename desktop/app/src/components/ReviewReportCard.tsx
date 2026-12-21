@@ -1,0 +1,179 @@
+// Autonomous AI Review Report Card (MAS-LitEval 3-pillar score, ADR-0023).
+import { useQuery } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
+import { getReviewReport } from '../lib/features'
+import { useStartJob } from '../lib/volume'
+import { Button, ErrorBox, Panel, Progress, StatusChip } from './ui'
+
+interface Props {
+  vid: number
+  busy: boolean
+  estimateUsd?: number | null
+}
+
+export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
+  const { t } = useTranslation()
+  const startJob = useStartJob(vid)
+
+  const query = useQuery({
+    queryKey: ['volume', vid, 'review-report'],
+    queryFn: () => getReviewReport(vid),
+  })
+
+  const runReview = () => {
+    const ask =
+      estimateUsd != null
+        ? t('review.confirmAskCost', { cost: `$${estimateUsd.toFixed(2)}` })
+        : t('review.confirmAsk')
+    startJob.mutate({ kind: 'auto-review', ask })
+  }
+
+  const report = query.data?.report
+  const actions = query.data?.actions ?? []
+  const verdictTone =
+    report?.verdict === 'ready'
+      ? 'done'
+      : report?.verdict === 'minor_review'
+        ? 'running'
+        : 'error'
+
+  return (
+    <Panel
+      title={t('review.title')}
+    >
+      <div className="space-y-4 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-prose text-ink-muted">{t('review.subtitle')}</p>
+          <Button
+            size="sm"
+            variant={report ? 'ghost' : 'primary'}
+            disabled={busy || startJob.isPending}
+            pending={startJob.isPending}
+            onClick={runReview}
+          >
+            {report ? t('review.rerun') : t('review.runButton')}
+          </Button>
+        </div>
+
+        {startJob.isError && <ErrorBox error={startJob.error} />}
+        {query.isError && <ErrorBox error={query.error} />}
+
+        {report && (
+          <div className="space-y-4 border-t border-line pt-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-2xl font-semibold tabular-nums">
+                {report.overall_score}/100
+              </span>
+              <StatusChip tone={verdictTone}>
+                {t(`review.verdict.${report.verdict}`)}
+              </StatusChip>
+              <span className="text-xs text-ink-muted">
+                {t('review.summaryCounts', {
+                  fixed: report.auto_fixed + report.editor_edits,
+                  dismissed: report.auto_dismissed,
+                  escalated: report.escalated,
+                  open: report.open_issues,
+                })}
+              </span>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <ScoreBar label={t('review.pillars.terminology')} value={report.terminology_score} />
+              <ScoreBar label={t('review.pillars.consistency')} value={report.consistency_score} />
+              <ScoreBar label={t('review.pillars.style')} value={report.style_score} />
+            </div>
+
+            {(report.consistency_findings?.length ?? 0) > 0 && (
+              <div className="space-y-1.5 rounded-lg border border-line bg-paper p-3">
+                <p className="text-xs font-semibold text-ink">{t('review.consistencyTitle')}</p>
+                <ul className="space-y-1 text-xs text-ink-muted">
+                  {(report.consistency_findings ?? []).map((f, i) => (
+                    <li key={i}>
+                      <span className="font-medium text-ink">[{f.code}]</span> {f.summary} —{' '}
+                      {f.recommendation}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {(report.chapters?.length ?? 0) > 0 && (
+              <details className="text-xs">
+                <summary className="cursor-pointer font-medium text-ink-muted hover:text-ink">
+                  {t('review.chaptersToggle', { count: report.chapters?.length ?? 0 })}
+                </summary>
+                <ul className="mt-2 space-y-2">
+                  {(report.chapters ?? []).map((ch) => (
+                    <li key={ch.chapter_id} className="rounded-lg border border-line bg-paper/50 p-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <Link
+                          to="/v/$vid/editor"
+                          params={{ vid: String(vid) }}
+                          search={{ chapter: ch.chapter_id }}
+                          className="font-medium text-moss underline-offset-4 hover:underline"
+                        >
+                          {String(ch.ordinal).padStart(2, '0')} · {ch.title}
+                        </Link>
+                        <span className="font-mono tabular-nums text-ink-muted">
+                          {ch.overall_score}/100 (T{ch.terminology_score} · C{ch.consistency_score} · S{ch.style_score})
+                        </span>
+                      </div>
+                      {ch.note && <p className="mt-1 text-ink-muted">{ch.note}</p>}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+
+            {actions.length > 0 && (
+              <details className="text-xs">
+                <summary className="cursor-pointer font-medium text-ink-muted hover:text-ink">
+                  {t('review.actionsToggle', { count: actions.length })}
+                </summary>
+                <ul className="mt-2 max-h-60 space-y-1.5 overflow-auto pr-1">
+                  {actions.map((a, idx) => (
+                    <li
+                      key={`${a.segment_id}-${idx}`}
+                      className="flex flex-wrap items-center gap-2 border-b border-line py-1.5"
+                    >
+                      <StatusChip
+                        tone={
+                          a.kind === 'fix' ? 'done' : a.kind === 'dismiss' ? 'idle' : 'running'
+                        }
+                      >
+                        {t(`review.actionKind.${a.kind}`)}
+                      </StatusChip>
+                      <span className="min-w-0 flex-1 text-ink-muted">{a.reason}</span>
+                      <Link
+                        to="/v/$vid/editor"
+                        params={{ vid: String(vid) }}
+                        search={{ segment: a.segment_id }}
+                        className="shrink-0 font-medium text-moss underline-offset-4 hover:underline"
+                      >
+                        #{a.segment_id}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </div>
+        )}
+      </div>
+    </Panel>
+  )
+}
+
+function ScoreBar({ label, value }: { label: string; value: number }) {
+  const tone = value >= 82 ? 'done' : 'running'
+  return (
+    <div className="space-y-1">
+      <div className="flex justify-between text-xs">
+        <span className="text-ink-muted">{label}</span>
+        <span className="font-medium tabular-nums">{value}</span>
+      </div>
+      <Progress value={value} tone={tone} label={label} />
+    </div>
+  )
+}

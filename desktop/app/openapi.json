@@ -222,6 +222,121 @@
     "title": "AttemptRow",
     "type": "object"
    },
+   "AuditReport": {
+    "properties": {
+     "auto_dismissed": {
+      "default": 0,
+      "title": "Auto Dismissed",
+      "type": "integer"
+     },
+     "auto_fixed": {
+      "default": 0,
+      "title": "Auto Fixed",
+      "type": "integer"
+     },
+     "chapters": {
+      "items": {
+       "$ref": "#/components/schemas/ChapterAuditScore"
+      },
+      "title": "Chapters",
+      "type": "array"
+     },
+     "consistency_findings": {
+      "items": {
+       "$ref": "#/components/schemas/ConsistencyFinding"
+      },
+      "title": "Consistency Findings",
+      "type": "array"
+     },
+     "consistency_score": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Consistency Score",
+      "type": "integer"
+     },
+     "editor_edits": {
+      "default": 0,
+      "title": "Editor Edits",
+      "type": "integer"
+     },
+     "escalated": {
+      "default": 0,
+      "title": "Escalated",
+      "type": "integer"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "open_errors": {
+      "default": 0,
+      "title": "Open Errors",
+      "type": "integer"
+     },
+     "open_issues": {
+      "default": 0,
+      "title": "Open Issues",
+      "type": "integer"
+     },
+     "overall_score": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Overall Score",
+      "type": "integer"
+     },
+     "ran_at": {
+      "title": "Ran At",
+      "type": "string"
+     },
+     "rejected": {
+      "default": 0,
+      "title": "Rejected",
+      "type": "integer"
+     },
+     "rounds_run": {
+      "default": 0,
+      "title": "Rounds Run",
+      "type": "integer"
+     },
+     "style_score": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Style Score",
+      "type": "integer"
+     },
+     "terminology_score": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Terminology Score",
+      "type": "integer"
+     },
+     "verdict": {
+      "enum": [
+       "ready",
+       "minor_review",
+       "needs_attention"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "volume_id",
+     "model",
+     "ran_at",
+     "overall_score",
+     "terminology_score",
+     "consistency_score",
+     "style_score",
+     "verdict"
+    ],
+    "title": "AuditReport",
+    "type": "object"
+   },
    "Bible": {
     "properties": {
      "address_style": {
@@ -356,6 +471,26 @@
     "title": "BibleView",
     "type": "object"
    },
+   "Body_fonts_upload_api_v1_fonts_post": {
+    "properties": {
+     "family_id": {
+      "default": "",
+      "title": "Family Id",
+      "type": "string"
+     },
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "format": "binary",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_fonts_upload_api_v1_fonts_post",
+    "type": "object"
+   },
    "Body_reference_add_api_v1_volumes__vid__reference_post": {
     "properties": {
      "file": {
@@ -465,6 +600,74 @@
      "budget_usd"
     ],
     "title": "BudgetView",
+    "type": "object"
+   },
+   "ChapterAuditScore": {
+    "properties": {
+     "chapter_id": {
+      "title": "Chapter Id",
+      "type": "integer"
+     },
+     "consistency_score": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Consistency Score",
+      "type": "integer"
+     },
+     "highlights": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Highlights",
+      "type": "array"
+     },
+     "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+     },
+     "open_issues": {
+      "default": 0,
+      "title": "Open Issues",
+      "type": "integer"
+     },
+     "ordinal": {
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "overall_score": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Overall Score",
+      "type": "integer"
+     },
+     "style_score": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Style Score",
+      "type": "integer"
+     },
+     "terminology_score": {
+      "maximum": 100.0,
+      "minimum": 0.0,
+      "title": "Terminology Score",
+      "type": "integer"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     }
+    },
+    "required": [
+     "chapter_id",
+     "ordinal",
+     "title",
+     "terminology_score",
+     "consistency_score",
+     "style_score",
+     "overall_score"
+    ],
+    "title": "ChapterAuditScore",
     "type": "object"
    },
    "ChapterProgress": {
@@ -1175,6 +1378,39 @@
     "title": "ConnectionView",
     "type": "object"
    },
+   "ConsistencyFinding": {
+    "properties": {
+     "code": {
+      "title": "Code",
+      "type": "string"
+     },
+     "recommendation": {
+      "title": "Recommendation",
+      "type": "string"
+     },
+     "severity": {
+      "default": "warn",
+      "enum": [
+       "info",
+       "warn",
+       "error"
+      ],
+      "title": "Severity",
+      "type": "string"
+     },
+     "summary": {
+      "title": "Summary",
+      "type": "string"
+     }
+    },
+    "required": [
+     "code",
+     "summary",
+     "recommendation"
+    ],
+    "title": "ConsistencyFinding",
+    "type": "object"
+   },
    "CostSummary": {
     "properties": {
      "cache_hit_tokens": {
@@ -1613,6 +1849,16 @@
       "title": "Bilingual",
       "type": "boolean"
      },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ExportStyle"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "title": {
       "anyOf": [
        {
@@ -1707,6 +1953,16 @@
       "title": "Stale",
       "type": "integer"
      },
+     "style": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/StyleReport"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "translator_notes": {
       "default": 0,
       "title": "Translator Notes",
@@ -1729,6 +1985,108 @@
      "output"
     ],
     "title": "ExportReport",
+    "type": "object"
+   },
+   "ExportStyle": {
+    "description": "Reader-safe typography and font choices applied at EPUB export (ADR-0022).\n\nNeutral defaults leave the original book untouched so exports remain byte-compatible unless\nthe reader explicitly picks a preset or adjusts an option.",
+    "properties": {
+     "disable_hyphens": {
+      "default": false,
+      "title": "Disable Hyphens",
+      "type": "boolean"
+     },
+     "font_apply_headings": {
+      "default": false,
+      "title": "Font Apply Headings",
+      "type": "boolean"
+     },
+     "font_preset": {
+      "default": "book",
+      "title": "Font Preset",
+      "type": "string"
+     },
+     "font_size_pct": {
+      "anyOf": [
+       {
+        "maximum": 150.0,
+        "minimum": 80.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Font Size Pct"
+     },
+     "line_height": {
+      "anyOf": [
+       {
+        "maximum": 2.4,
+        "minimum": 1.1,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Line Height"
+     },
+     "page_margin_pct": {
+      "anyOf": [
+       {
+        "maximum": 12.0,
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Page Margin Pct"
+     },
+     "paragraph_gap_em": {
+      "anyOf": [
+       {
+        "maximum": 2.0,
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Paragraph Gap Em"
+     },
+     "subset_fonts": {
+      "default": true,
+      "title": "Subset Fonts",
+      "type": "boolean"
+     },
+     "text_align": {
+      "default": "default",
+      "enum": [
+       "default",
+       "justify",
+       "left"
+      ],
+      "title": "Text Align",
+      "type": "string"
+     },
+     "text_indent_em": {
+      "anyOf": [
+       {
+        "maximum": 3.5,
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Text Indent Em"
+     }
+    },
+    "title": "ExportStyle",
     "type": "object"
    },
    "ExportView": {
@@ -1772,6 +2130,109 @@
      "config"
     ],
     "title": "FoldersView",
+    "type": "object"
+   },
+   "FontFaceInfo": {
+    "properties": {
+     "filename": {
+      "title": "Filename",
+      "type": "string"
+     },
+     "media_type": {
+      "title": "Media Type",
+      "type": "string"
+     },
+     "missing_vi": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Missing Vi",
+      "type": "array"
+     },
+     "style": {
+      "default": "normal",
+      "enum": [
+       "normal",
+       "italic"
+      ],
+      "title": "Style",
+      "type": "string"
+     },
+     "weight": {
+      "default": 400,
+      "maximum": 900.0,
+      "minimum": 100.0,
+      "title": "Weight",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "filename",
+     "media_type"
+    ],
+    "title": "FontFaceInfo",
+    "type": "object"
+   },
+   "FontFamilyInfo": {
+    "properties": {
+     "category": {
+      "enum": [
+       "serif",
+       "sans",
+       "custom"
+      ],
+      "title": "Category",
+      "type": "string"
+     },
+     "faces": {
+      "items": {
+       "$ref": "#/components/schemas/FontFaceInfo"
+      },
+      "title": "Faces",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "missing_vi": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Missing Vi",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "source": {
+      "enum": [
+       "builtin",
+       "custom"
+      ],
+      "title": "Source",
+      "type": "string"
+     },
+     "vietnamese_ok": {
+      "title": "Vietnamese Ok",
+      "type": "boolean"
+     },
+     "woff2_warning": {
+      "default": false,
+      "title": "Woff2 Warning",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "source",
+     "category",
+     "faces",
+     "vietnamese_ok"
+    ],
+    "title": "FontFamilyInfo",
     "type": "object"
    },
    "GlossaryEntry": {
@@ -2007,6 +2468,8 @@
        "qa",
        "pronoun-fix",
        "refine",
+       "auto-review",
+       "resolve-issues",
        "segments",
        "pipeline",
        "sample",
@@ -3158,6 +3621,101 @@
     "title": "Replacement",
     "type": "object"
    },
+   "ReviewActionLog": {
+    "properties": {
+     "after": {
+      "default": "",
+      "title": "After",
+      "type": "string"
+     },
+     "before": {
+      "default": "",
+      "title": "Before",
+      "type": "string"
+     },
+     "codes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Codes",
+      "type": "array"
+     },
+     "kind": {
+      "enum": [
+       "fix",
+       "dismiss",
+       "escalate"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     },
+     "round": {
+      "default": 1,
+      "title": "Round",
+      "type": "integer"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "kind",
+     "segment_id",
+     "reason"
+    ],
+    "title": "ReviewActionLog",
+    "type": "object"
+   },
+   "ReviewReportView": {
+    "properties": {
+     "actions": {
+      "items": {
+       "$ref": "#/components/schemas/ReviewActionLog"
+      },
+      "title": "Actions",
+      "type": "array"
+     },
+     "report": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AuditReport"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "title": "ReviewReportView",
+    "type": "object"
+   },
+   "ReviewSettingsView": {
+    "additionalProperties": false,
+    "description": "Autonomous AI review settings saved in app-settings.json (ADR-0023).",
+    "properties": {
+     "auto_review": {
+      "default": false,
+      "title": "Auto Review",
+      "type": "boolean"
+     },
+     "refine_mode": {
+      "default": "session",
+      "enum": [
+       "editor",
+       "session"
+      ],
+      "title": "Refine Mode",
+      "type": "string"
+     }
+    },
+    "title": "ReviewSettingsView",
+    "type": "object"
+   },
    "RouteBody": {
     "properties": {
      "models": {
@@ -3972,6 +4530,62 @@
      "builtin"
     ],
     "title": "StylePresetView",
+    "type": "object"
+   },
+   "StyleReport": {
+    "properties": {
+     "apple_options": {
+      "default": false,
+      "title": "Apple Options",
+      "type": "boolean"
+     },
+     "bytes_after": {
+      "default": 0,
+      "title": "Bytes After",
+      "type": "integer"
+     },
+     "bytes_before": {
+      "default": 0,
+      "title": "Bytes Before",
+      "type": "integer"
+     },
+     "css_applied": {
+      "default": false,
+      "title": "Css Applied",
+      "type": "boolean"
+     },
+     "embedded_fonts": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Embedded Fonts",
+      "type": "array"
+     },
+     "font_family": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Font Family"
+     },
+     "subsetted": {
+      "default": false,
+      "title": "Subsetted",
+      "type": "boolean"
+     },
+     "warnings": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Warnings",
+      "type": "array"
+     }
+    },
+    "title": "StyleReport",
     "type": "object"
    },
    "StyleSaved": {
@@ -4987,6 +5601,108 @@
      }
     },
     "summary": "Folders",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/fonts": {
+   "get": {
+    "description": "List built-in OFL Vietnamese fonts and user-uploaded custom fonts (ADR-0022).",
+    "operationId": "fonts_get_api_v1_fonts_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/FontFamilyInfo"
+         },
+         "title": "Response Fonts Get Api V1 Fonts Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Fonts Get",
+    "tags": [
+     "v1"
+    ]
+   },
+   "post": {
+    "description": "Upload a .ttf/.otf/.woff/.woff2 font, check Vietnamese coverage, and store it.",
+    "operationId": "fonts_upload_api_v1_fonts_post",
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_fonts_upload_api_v1_fonts_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FontFamilyInfo"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Fonts Upload",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/fonts/{font_id}": {
+   "delete": {
+    "description": "Delete a user-uploaded custom font family.",
+    "operationId": "fonts_delete_api_v1_fonts__font_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "font_id",
+      "required": true,
+      "schema": {
+       "title": "Font Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Fonts Delete",
     "tags": [
      "v1"
     ]
@@ -6044,6 +6760,126 @@
      }
     },
     "summary": "Budget Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/settings/export-style": {
+   "get": {
+    "operationId": "export_style_get_api_v1_settings_export_style_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExportStyle"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Export Style Get",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "operationId": "export_style_put_api_v1_settings_export_style_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExportStyle"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExportStyle"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Export Style Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/settings/review": {
+   "get": {
+    "operationId": "review_settings_get_api_v1_settings_review_get",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReviewSettingsView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Review Settings Get",
+    "tags": [
+     "v1"
+    ]
+   },
+   "put": {
+    "operationId": "review_settings_put_api_v1_settings_review_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ReviewSettingsView"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReviewSettingsView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Settings Put",
     "tags": [
      "v1"
     ]
@@ -8342,6 +9178,49 @@
      }
     },
     "summary": "Volume Restore",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/review-report": {
+   "get": {
+    "description": "Latest MAS-LitEval AI quality audit report and recent auto-fix/dismiss actions.",
+    "operationId": "review_report_get_api_v1_volumes__vid__review_report_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ReviewReportView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Report Get",
     "tags": [
      "v1"
     ]

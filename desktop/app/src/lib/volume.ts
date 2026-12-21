@@ -11,7 +11,7 @@ export type JobKind = Schemas['JobBody']['kind']
 export type JobRowKind = JobKind | 'series-queue'
 
 // Kinds that call an AI model: always confirmed first ("say what it costs", ADR-0013).
-const PAID = new Set<JobKind>(['prescan', 'translate', 'refine', 'pronoun-fix', 'scene', 'bible-retranslate', 'segments', 'pipeline', 'sample', 'reference-learn'])
+const PAID = new Set<JobKind>(['prescan', 'translate', 'refine', 'pronoun-fix', 'auto-review', 'resolve-issues', 'scene', 'bible-retranslate', 'segments', 'pipeline', 'sample', 'reference-learn'])
 
 export function useVid(): number {
   const { vid } = useParams({ strict: false }) as { vid?: string }

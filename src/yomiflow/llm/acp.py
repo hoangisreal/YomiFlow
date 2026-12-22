@@ -519,7 +519,9 @@ class ACPProvider:
         usage = _usage(response.usage)
         if response.stop_reason == "refusal":
             raise coded(
-                RefusalError(f"{self.name}: agent từ chối yêu cầu"), "agent_refused", name=self.name
+                RefusalError(f"{self.name}: agent từ chối yêu cầu", usage),
+                "agent_refused",
+                name=self.name,
             )
         if response.stop_reason in {"max_tokens", "max_turn_requests"}:
             raise TruncatedError(f"{self.name}: {response.stop_reason}", usage, client.text)

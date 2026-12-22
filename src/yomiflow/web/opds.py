@@ -16,6 +16,7 @@ KOReader, Moon+ Reader and FBReader all speak OPDS 1.x catalogs with Basic auth.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 import errno
@@ -30,12 +31,14 @@ import stat
 import sys
 import threading
 import time
+import unicodedata
 import zipfile
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import ClassVar, cast
 from urllib.parse import quote
 
 import uvicorn
@@ -48,6 +51,7 @@ from starlette.responses import FileResponse, PlainTextResponse, RedirectRespons
 from starlette.routing import Route
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
+from uvicorn.protocols.http.h11_impl import H11Protocol
 
 from yomiflow.epub.book import NS, ZIP_ERRORS, EpubError, parse_xml
 from yomiflow.epub.cover import MAX_COVER, _read, cover_type, find_cover
@@ -65,6 +69,8 @@ MAX_FAILURES = 5  # wrong PINs from one address within FAILURE_WINDOW_S...
 FAILURE_WINDOW_S = 300.0
 LOCKOUT_S = 300.0  # ...lock that address out this long
 MAX_TRACKED = 4096  # addresses remembered by the lockout; oldest are forgotten first
+MAX_PER_CLIENT = 8  # connections one address may hold; a reader app opens a handful for covers
+REQUEST_TIMEOUT_S = 10.0  # for the headers of a connection's first request
 START_TIMEOUT_S = 5.0
 STOP_TIMEOUT_S = 5.0
 
@@ -90,8 +96,8 @@ SECURITY_HEADERS = {
     "Cache-Control": "no-store",
 }
 
-# What services.export names a file: "<series> - T02 (vi).epub".
-_EXPORT_NAME = re.compile(r"^(?P<series>.+?) - T(?P<ordinal>\d{1,4}) \(vi\)$")
+# What services.export names a file: "<series> - T02 (vi).epub", "… (vi) (song ngữ).epub".
+_EXPORT_NAME = re.compile(r"^(?P<series>.+?) - T(?P<ordinal>\d{1,4}) \(vi\)(?: \(song ngữ\))?$")
 _BOOK_ID = re.compile(r"^[0-9a-f]{16}$")
 _SERIES_ID = re.compile(r"^[0-9a-f]{12}$")
 # Characters XML 1.0 cannot carry: a stray one in a title would make the whole feed invalid.
@@ -229,7 +235,8 @@ def scan_books(out_dir: Path, memo: Memo | None = None) -> list[Book]:
         if known is None or known[0] != stamp:
             known = memo[key] = (stamp, *_epub_meta(key), _cover_entry(real))
         _, title, author, cover_entry = known
-        named = _EXPORT_NAME.match(path.stem)
+        # NFC: macOS may hand the name back decomposed.
+        named = _EXPORT_NAME.match(unicodedata.normalize("NFC", path.stem))
         series = (_clean(named["series"]) or OTHER_SERIES) if named else OTHER_SERIES
         books.append(
             Book(
@@ -637,6 +644,34 @@ def _listen(port: int) -> socket.socket:
     return sock
 
 
+class _LanProtocol(H11Protocol):
+    """HTTP for a port open to the home network. uvicorn counts every open connection against
+    its limit and waits forever for a first request, so one device holding connections open,
+    without the PIN, turned every reader away with a 503. Here an address holds a few at once,
+    and one that has not finished its first request in time is closed."""
+
+    _held: ClassVar[Counter[tuple[int, str]]] = Counter()  # (server, address) → open now
+
+    def connection_made(self, transport: asyncio.Transport) -> None:  # type: ignore[override]
+        super().connection_made(transport)
+        self._key = (id(self.server_state), self.client[0] if self.client else "")
+        self._held[self._key] += 1
+        self._deadline = self.loop.call_later(REQUEST_TIMEOUT_S, self._close_if_silent)
+        if self._held[self._key] > MAX_PER_CLIENT:
+            transport.abort()
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        self._deadline.cancel()
+        self._held[self._key] -= 1
+        if self._held[self._key] <= 0:
+            del self._held[self._key]
+        super().connection_lost(exc)
+
+    def _close_if_silent(self) -> None:
+        if self.cycle is None:  # set once the first request's headers are complete
+            self.transport.abort()
+
+
 class OpdsShare:
     """Starts and stops the listener in a background thread of the sidecar / ``serve`` process.
 
@@ -688,6 +723,7 @@ class OpdsShare:
                 # Nothing here speaks WebSocket: without this an Upgrade request would reach
                 # the websockets handshake parser before the PIN is checked.
                 ws="none",
+                http=_LanProtocol,
                 server_header=False,
                 limit_concurrency=32,
                 timeout_keep_alive=5,

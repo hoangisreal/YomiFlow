@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.2.1] — 2026-12-22
+
 ### Fixed
 - On Windows, opening the library right after the app or a command was killed could fail with "disk I/O error"; it waits for Windows to let go of the files now.
 

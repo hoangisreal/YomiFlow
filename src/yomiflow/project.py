@@ -41,11 +41,14 @@ from yomiflow.llm.errors import FatalProviderError
 from yomiflow.llm.keys import scrubbed_env
 from yomiflow.segment.placeholder import (
     PlaceholderError,
+    Skeleton,
     apply_translation,
+    local_name,
     skeleton_from_text,
     unescape,
 )
 from yomiflow.segment.structure import (
+    LINE_CUTS_VERSION,
     PIPELINE_VERSION,
     SESSION_TOKEN_CAP,
     Chapter,
@@ -60,7 +63,7 @@ from yomiflow.store import repo
 from yomiflow.store.db import transaction
 from yomiflow.store.errors import AlreadyImportedError, VolumeTakenError
 from yomiflow.translate import prompt
-from yomiflow.translate.parse import check_line, polish, translator_note_of
+from yomiflow.translate.parse import check_line, polish, strip_note_codes, translator_note_of
 
 logger = logging.getLogger(__name__)
 
@@ -192,6 +195,9 @@ def _prepare(
             stored.unlink(missing_ok=True)
         raise
     for gap in gaps:
+        if not gap.total:
+            logger.warning("%s: chương này thiếu hoặc không đọc được trong tệp sách", gap.doc_path)
+            continue
         logger.warning(
             "%s: %d trên %d chữ nằm ngoài mọi đoạn và sẽ không được dịch",
             gap.doc_path,
@@ -535,7 +541,10 @@ def _reimport_prepared(
             for seg in new_segs
             if by_hash[(seg.doc_path, seg.hash)] or by_text[seg.skeleton.plain]
         )
-        other_book = bool(old_segs) and matched < len(new_segs) * SAME_BOOK_SHARE
+        # The volume's own file is the same book whatever share matches: newer rules can cut one
+        # giant segment into more pieces than the volume has other lines.
+        same_file = prep.digest == old.source_sha256
+        other_book = bool(old_segs) and not same_file and matched < len(new_segs) * SAME_BOOK_SHARE
         if other_book and not force:
             # A fixed edition shares most paragraphs; another volume of the series shares almost
             # none and would silently replace this one (test report 2026-12-15).
@@ -709,6 +718,11 @@ class ExportReport(BaseModel):
     output: str
     applied: int = 0
     untranslated: int = 0
+    # Of those, lines past the length limit in a volume imported before such text was cut
+    # (LINE_CUTS_VERSION): they tend to fail on every run until a reimport cuts them.
+    long_untranslated: int = 0
+    # Lines of the same kind that are translated: a reimport cuts them, so they are paid for again.
+    long_translated: int = 0
     failed: list[str] = Field(default_factory=list)
     mismatched: int = 0
     fonts: dict[str, list[str]] = Field(default_factory=dict)
@@ -725,12 +739,109 @@ class ExportReport(BaseModel):
     style: StyleReport | None = None  # embedded font / typography applied on export (ADR-0022)
 
 
-_TAGS = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
+_TAGS = re.compile(r"<\s*/?\s*t(\d+)\s*/?\s*>")
 _BCP47 = re.compile(r"^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$")
 
 
-def _plain(text: str) -> str:
-    return unescape(" ".join(_TAGS.sub("", text).split()))
+def _plain(text: str, skeleton: Skeleton) -> str:
+    """Placeholder text as a one-line label: a line break reads as a space, any other tag as
+    nothing (a drop cap or a note reference must not open a gap inside a word)."""
+
+    def gap(m: re.Match[str]) -> str:
+        tok = skeleton.tokens.get(int(m.group(1)))
+        return " " if tok is not None and local_name(tok.template) == "br" else ""
+
+    return unescape(" ".join(_TAGS.sub(gap, text).split()))
+
+
+def _fold(text: str) -> str:
+    """Letters and digits only: a TOC label and its headings differ in punctuation and case."""
+    return "".join(c for c in text.casefold() if c.isalnum())
+
+
+@dataclass(slots=True)
+class _Title:
+    """A heading, or a short paragraph that may be a styled chapter title."""
+
+    folded: str
+    vi: str | None = None  # None: left in English
+
+
+def _joined_title(label: str, titles: list[_Title], start: int) -> str | None:
+    """Vietnamese for a label made of consecutive titles ("Chapter 1: The Start" over an h1 and
+    an h2), or None. The run at or after ``start`` (the heading the entry points to) wins; one
+    part still in English keeps the whole label as it is, rather than half of it."""
+    want = _fold(label)
+    if start < len(titles) and titles[start].folded == want:
+        return None  # one heading is the whole label
+    for i in [*range(start, len(titles)), *range(start)]:
+        got = ""
+        for j in range(i, len(titles)):
+            piece = titles[j].folded
+            if not piece or not want.startswith(piece, len(got)):
+                break
+            got += piece
+            if got == want and j > i:
+                return _join(label, titles[i : j + 1])
+    return None
+
+
+# What a label puts between two titles; any other mark there (a quote) belongs to a title.
+_TITLE_SEPARATORS = frozenset(":-–—―.,·・|/")  # noqa: RUF001
+
+
+def _join(label: str, parts: list[_Title]) -> str:
+    """The parts' translations with the separators ``label`` has between their sources."""
+    out = ""
+    pos = 0
+    for part in parts:
+        if part.vi is None:
+            return label
+        begin = pos
+        while not _fold(label[pos]):
+            pos += 1
+        if out:
+            gap = "".join(c for c in label[begin:pos] if c.isspace() or c in _TITLE_SEPARATORS)
+            mark = gap.strip()
+            out += gap if mark and not out.endswith(mark) else " "
+        out += part.vi
+        left = len(part.folded)
+        while left > 0:  # past this part's letters in the label
+            left -= len(_fold(label[pos]))
+            pos += 1
+    return " ".join(out.split())
+
+
+def _source_segments(
+    vol: repo.VolumeRow, rows: list[repo.SegmentRow], lang: SourceLang, books_dir: Path | None
+) -> tuple[EpubBook, list[Chapter], set[int]]:
+    """The source book, cleaned and segmented to match the volume's stored segments.
+
+    A volume imported before LINE_CUTS_VERSION may hold a giant segment that is cut now. Its
+    translation is paid for, so when the older rules match the stored rows better they are used
+    and the user need not reimport. The last item holds the ids of the rows a reimport would cut
+    (empty when the current rules are used).
+    """
+    stored = {(r.doc_path, r.doc_index): r.source_hash for r in rows}
+
+    def segmented(
+        line_cuts: bool,
+    ) -> tuple[EpubBook, list[Chapter], dict[tuple[str, int], str]]:
+        book = EpubBook.open(source_file(vol.source_path, books_dir))
+        clean_book(book)
+        chapters = segment_book(book, lang=lang, line_cuts=line_cuts)
+        got = {(s.doc_path, s.index): s.hash for ch in chapters for s in ch.segments}
+        return book, chapters, got
+
+    book, chapters, got = segmented(True)
+    misses = len(got.items() ^ stored.items())
+    if misses and vol.pipeline_version < LINE_CUTS_VERSION:
+        old_book, old_chapters, old_got = segmented(False)
+        if len(old_got.items() ^ stored.items()) < misses:
+            kept = {(doc, source_hash) for (doc, _index), source_hash in got.items()}
+            cut = {r.id for r in rows if (r.doc_path, r.source_hash) not in kept}
+            return old_book, old_chapters, cut
+    return book, chapters, set()
 
 
 def export_volume(
@@ -750,9 +861,8 @@ def export_volume(
     translation (`epub/bilingual.py`)."""
     vol = repo.get_volume(conn, volume_id)
     lang: SourceLang = "ja" if vol.source_lang == "ja" else "en"
-    book = EpubBook.open(source_file(vol.source_path, books_dir))
-    clean_book(book)
-    chapters = segment_book(book, lang=lang)
+    rows = repo.list_segments(conn, volume_id=volume_id)
+    book, chapters, cut_now = _source_segments(vol, rows, lang, books_dir)
     raw_lang = next(iter(book.metadata("language")), "").strip().replace("_", "-")
     source_lang = raw_lang if _BCP47.fullmatch(raw_lang) else lang
     if source_lang.lower().startswith("vi"):
@@ -772,7 +882,6 @@ def export_volume(
     paired: dict[etree._Element, tuple[str, etree._Element]] = {}
     # paired block → its sentence runs whose translation was applied (long paragraphs only)
     runs_done: dict[etree._Element, set[etree._Element]] = defaultdict(set)
-    rows = repo.list_segments(conn, volume_id=volume_id)
     by_pos = {(r.doc_path, r.doc_index): r for r in rows}
     translations = repo.get_translations(conn, [r.id for r in rows])
     # Notes off: no writer, so the book is byte for byte what it was before the option.
@@ -787,6 +896,10 @@ def export_volume(
     titles: dict[str, str] = {}  # short non-heading text → Vietnamese (last resort)
     # (document, fragment) → Vietnamese heading; None = claimed by a heading left in English
     anchors: dict[tuple[str, str], str | None] = {}
+    # Per document: its headings and short paragraphs in order, and where each anchor's heading
+    # stands among them, for TOC labels made of several titles.
+    runs: dict[str, list[_Title]] = defaultdict(list)
+    starts: dict[tuple[str, str], int] = {}
     seen: set[tuple[str, int]] = set()
     for ch in chapters:
         for seg in ch.segments:
@@ -798,6 +911,12 @@ def export_volume(
                 keys = [(seg.doc_path, ""), *((seg.doc_path, f) for f in _ids_around(seg.element))]
                 claimed = [k for k in keys if k not in anchors]
                 anchors.update(dict.fromkeys(claimed))
+                starts.update(dict.fromkeys(claimed, len(runs[seg.doc_path])))
+            source_label = _plain(seg.text, seg.skeleton)
+            # Prose stands in the list as an empty title, so no label is joined across it.
+            is_title = seg.kind == "heading" or len(source_label) <= TOC_TITLE_MAX
+            title_part = _Title(_fold(source_label) if is_title else "")
+            runs[seg.doc_path].append(title_part)
             row = by_pos.get((seg.doc_path, seg.index))
             if row is None or row.source_hash != seg.hash:
                 report.mismatched += 1
@@ -805,11 +924,15 @@ def export_volume(
             tr = translations.get(row.id)
             if tr is None:
                 report.untranslated += 1
+                report.long_untranslated += row.id in cut_now
                 continue
             if repo.is_dry_run(tr):
                 # Echoed English (after rules and polish): never written into the book.
                 report.dry_run += 1
                 continue
+            # v0.1.3's AI review could store note codes in the text; they never reach a book.
+            vi_text = strip_note_codes(tr.text, row.source_text)
+            report.long_translated += row.id in cut_now
             key = " ".join(seg.skeleton.plain.split())
             block = None
             if bilingual and seg.kind == "text" and key not in toc_labels[seg.doc_path]:
@@ -818,8 +941,12 @@ def export_volume(
                 if block is not None and block not in sources:
                     # Before the first of its runs is translated: the untouched English block.
                     sources[block] = (seg.doc_path, copy.deepcopy(block))
+            # A line you wrote is printed as you wrote it (ADR-0007): polish repairs model slips and
+            # would split a word whose first letters you set in italics ("<t1>Kh</t1>ông").
+            yours = tr.human_locked or tr.origin in ("human", "override")
+            text = repo.nfc(vi_text) if yours else polish(row.source_text, vi_text)
             try:
-                apply_translation(seg.element, seg.skeleton, polish(row.source_text, tr.text))
+                apply_translation(seg.element, seg.skeleton, text)
             except PlaceholderError as exc:
                 report.failed.append(f"segment {row.id}: {exc}")
                 continue
@@ -832,17 +959,19 @@ def export_volume(
             if notes is not None and (note := translator_note_of(tr.notes)) is not None:
                 notes.add(seg.doc_path, seg.element, note)
             if seg.kind == "heading":
-                vi = _plain(tr.text)
-                labels[key] = vi
+                vi = title_part.vi = _plain(vi_text, seg.skeleton)
+                labels[key] = labels[source_label] = vi
                 anchors.update(dict.fromkeys(claimed, vi))
-            elif len(key) <= TOC_TITLE_MAX:
+            elif is_title:
                 # Chapter titles styled as <p class="…"> instead of h1-h6: match by exact text.
-                titles.setdefault(key, _plain(tr.text))
+                title_part.vi = _plain(vi_text, seg.skeleton)
+                titles.setdefault(key, title_part.vi)
+                titles.setdefault(source_label, title_part.vi)
     # Stored segments the current pipeline no longer produces would vanish from the book.
     report.mismatched += sum(1 for r in rows if (r.doc_path, r.doc_index) not in seen)
     if notes is not None:
         report.translator_notes = notes.finish()
-    _translate_toc(book, anchors, {**titles, **labels})
+    _translate_toc(book, anchors, {**titles, **labels}, runs, starts)
     fonts: FontReport = fix_fonts(book)
     report.fonts = {
         "removed": fonts.removed_families,
@@ -886,6 +1015,16 @@ def export_volume(
         logger.warning(
             "EPUB xuất ra có cảnh báo kiểm tra: %s", "; ".join(report.validation_warnings)
         )
+    if cut_now and not report.mismatched:
+        # Every segment found its place under the rules the volume was imported with: the export
+        # is whole and the volume keeps its version, or the next one would look with the new cuts.
+        report.pipeline_stale = False
+        if report.long_untranslated:
+            logger.warning(
+                "%d đoạn quá dài chưa dịch được; nhập lại tập %d (reimport) để cắt ngắn chúng",
+                report.long_untranslated,
+                volume_id,
+            )
     if report.mismatched:
         logger.warning("%d đoạn không còn khớp với EPUB gốc", report.mismatched)
     if report.pipeline_stale and not report.mismatched:
@@ -911,15 +1050,21 @@ def _ids_around(el: etree._Element) -> list[str]:
 
 
 def _translate_toc(
-    book: EpubBook, anchors: dict[tuple[str, str], str | None], labels: dict[str, str]
+    book: EpubBook,
+    anchors: dict[tuple[str, str], str | None],
+    labels: dict[str, str],
+    runs: dict[str, list[_Title]],
+    starts: dict[tuple[str, str], int],
 ) -> None:
-    """Rename nav/NCX entries by the heading they point to; matching text is the fallback."""
+    """Rename nav/NCX entries by the heading(s) they point to; matching text is the fallback."""
     if not anchors and not labels:
         return
 
     def vi_for(base: str, href: str, label: str) -> str | None:
-        target = (resolve_href(base, href), href.partition("#")[2])
-        return anchors.get(target) or labels.get(" ".join(label.split()))  # None: text match
+        target = (book.entry_name(resolve_href(base, href)), href.partition("#")[2])
+        label = " ".join(label.split())
+        joined = _joined_title(label, runs.get(target[0], []), starts.get(target, 0))
+        return joined or anchors.get(target) or labels.get(label)  # None: text match
 
     for item in book.manifest.values():
         if "nav" in item.properties and book.has(item.path):

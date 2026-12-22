@@ -18,7 +18,7 @@ import re
 import sqlite3
 import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,7 +59,7 @@ from yomiflow.llm.types import LLMRequest, Message, Thinking
 from yomiflow.qa import checks as qa_checks
 from yomiflow.store import repo
 from yomiflow.store.db import connect, open_db, transaction
-from yomiflow.store.errors import HumanLockedError
+from yomiflow.store.errors import HumanLockedError, is_disk_full
 from yomiflow.translate import prompt, rules
 from yomiflow.translate.parse import (
     SHORT,
@@ -83,7 +83,12 @@ RefineMode = Literal["editor", "session"]
 RefinePolicy = Literal["all", "flagged", "dialogue"]
 FixMode = Literal["pronoun", "redo"]
 STANDALONE_PRONOUN_FIX_LIMIT = 12
+# One per "retranslate the affected scenes": the notebook digest and the scenes to redo.
+BIBLE_REDO_EVENT = "bible.redo"
 _ABORT_ERRORS = (FatalProviderError, BudgetExceededError, MissingAPIKeyError)
+# A full disk or a broken database: no other reply could be saved either. Any other error (one
+# chapter's odd text) stays with its chapter, or every rerun would stop the book at that point.
+_SAVE_ERRORS = (sqlite3.Error, OSError)
 
 Progress = Callable[[float, str], None]
 
@@ -382,6 +387,8 @@ class Translator:
         self._lock = threading.Lock()
         # Set on an account error (wrong key, no credit): other chapters stop at their next scene.
         self._abort = threading.Event()
+        # Set by Ctrl-C: unlike Stop in the app, not even a running scene sends its next request.
+        self._halt = threading.Event()
         # Session prefixes the primary model refused: the content filter rejects every later
         # request that still carries the same chapter text, so those go straight to fallback.
         self._rejected_prefixes: set[str] = set()
@@ -828,17 +835,20 @@ class Translator:
             ch, sc, narrator = item
             if self.cancel.is_set() or self._abort.is_set():
                 return
-            with open_db(self.db_path) as conn:
-                self._refine_scene(conn, ctx, ch, sc, sys_msg, narrator, qa_by_seg, tag)
+            try:
+                with open_db(self.db_path) as conn:
+                    self._refine_scene(conn, ctx, ch, sc, sys_msg, narrator, qa_by_seg, tag)
+            except Cancelled:
+                return
+            except _SAVE_ERRORS:
+                self._abort.set()
+                raise
 
         if self.concurrency == 1 or len(todo) <= 1:
             for item in todo:
                 _run_one(item)
         else:
-            with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
-                futs = [pool.submit(_run_one, item) for item in todo]
-                for f in futs:
-                    f.result()
+            self._run_pool(_run_one, todo)
         return self._stats
 
     def _review_volume(
@@ -1298,12 +1308,13 @@ class Translator:
         """Bible fix: redo, in order, every scene where a changed character appears (mode 2).
 
         Retranslated scenes replace their stored turns, so later scenes of the run see the new
-        answers; unaffected scenes keep theirs as sent (ADR-0005).
+        answers; unaffected scenes keep theirs as sent (ADR-0005). Lines to replace are flagged
+        ``stale`` before the first call, so a run that stops early leaves no old text unmarked;
+        asked again with the same notebook, it redoes only the scenes it had not finished.
         """
         with open_db(self.db_path) as conn:
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
-            affected: set[int] = set()
-            chapters: list[int] = []
+            affected: dict[int, int] = {}  # scene id → chapter id, in reading order
             for ch in repo.list_chapters(conn, volume_id):
                 # The narrator is in every scene of their chapter, named or not.
                 narrator = ctx.bible.narrator_at(ctx.volume.ordinal, ch.ordinal)
@@ -1321,18 +1332,63 @@ class Translator:
                                 if who is not None:
                                     present.add(who.id)
                     if present & character_ids:
-                        affected.add(sc.id)
-                        if ch.id not in chapters:
-                            chapters.append(ch.id)
+                        affected[sc.id] = ch.id
+            started = repo.latest_event(conn, volume_id=volume_id, kind=BIBLE_REDO_EVENT) or {}
+            earlier: set[int] = set()
+            if started.get("bible") == ctx.digest and not started.get("done"):
+                earlier = set(started["scenes"])
+                left = self._not_redone(conn, ctx, earlier)
+                affected = {s: c for s, c in affected.items() if s in left or s not in earlier}
+            if self.runner.provider.name != repo.DRY_RUN_MODEL:  # its echo replaces no line
+                with transaction(conn):
+                    segs = [s for sc in affected for s in repo.list_segments(conn, scene_id=sc)]
+                    repo.flag_stale(conn, segment_ids=[s.id for s in segs])
+                    repo.add_event(
+                        conn,
+                        volume_id=volume_id,
+                        kind=BIBLE_REDO_EVENT,
+                        payload={"bible": ctx.digest, "scenes": sorted(earlier | set(affected))},
+                    )
             self._total_scenes = max(1, len(affected))
             self._count_replays = False
-        # Nothing is cleared up front: each forced scene replaces a row only when a valid new
+        # No text is cleared up front: each forced scene replaces a row only when a valid new
         # line exists, so a refusal or a cancel leaves the old text in place (flagged "stale").
         ctx.force = frozenset(affected)
-        self._run_chapters(ctx, chapters)
+        self._run_chapters(ctx, list(dict.fromkeys(affected.values())))
         with open_db(self.db_path) as conn:
             self._finish_volume(conn, volume_id)
+            scenes = earlier | set(affected)
+            # Only now is the request carried out: a run stopped while its last scenes were in
+            # flight has them all, and the same request must finish without paying again.
+            if self.runner.provider.name != repo.DRY_RUN_MODEL and not self._not_redone(
+                conn, ctx, scenes
+            ):
+                repo.add_event(
+                    conn,
+                    volume_id=volume_id,
+                    kind=BIBLE_REDO_EVENT,
+                    payload={"bible": ctx.digest, "scenes": sorted(scenes), "done": True},
+                )
         return self._stats
+
+    @staticmethod
+    def _not_redone(conn: sqlite3.Connection, ctx: _Ctx, scene_ids: set[int]) -> set[int]:
+        """Scenes with an old or missing line, or last translated with another notebook (a
+        refine or pronoun fix may have cleared the ``stale`` flag of a line since)."""
+        turns = repo.get_scene_turns(conn, sorted(scene_ids))
+        left: set[int] = set()
+        for scene_id in scene_ids:
+            trs = repo.get_translations(
+                conn, ids := [s.id for s in repo.list_segments(conn, scene_id=scene_id)]
+            )
+            turn = turns.get(scene_id)
+            if (
+                turn is None
+                or turn.snapshot_hash != ctx.digest
+                or any(i not in trs or trs[i].flag == "stale" for i in ids)
+            ):
+                left.add(scene_id)
+        return left
 
     # ------------------------------------------------------------------ orchestration
     def _conn(self) -> sqlite3.Connection:
@@ -1363,6 +1419,53 @@ class Translator:
             noun_bank=noun_bank,
         )
 
+    def _run_pool[T](self, work: Callable[[T], None], items: Sequence[T]) -> None:
+        """Run ``work`` over ``items`` in parallel; Ctrl-C stops the paid calls at once."""
+        idle = threading.Condition()
+        busy = 0
+
+        def tracked(item: T) -> None:
+            nonlocal busy
+            with idle:
+                busy += 1
+            try:
+                work(item)
+            finally:
+                with idle:
+                    busy -= 1
+                    idle.notify_all()
+
+        with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
+            try:
+                futures = [pool.submit(tracked, item) for item in items]
+                # Short waits: Windows delivers Ctrl-C to the main thread only between them.
+                while wait(futures, timeout=0.5).not_done:
+                    pass
+            except KeyboardInterrupt:
+                self._halt_calls()
+                pool.shutdown(wait=False, cancel_futures=True)
+                # Wait for the calls in flight, whose text is saved. Leaving the pool is not
+                # enough: it forgets a thread that Ctrl-C caught while it was being started.
+                with idle:
+                    while busy:
+                        idle.wait(0.5)
+                raise
+        for future in futures:
+            future.result()
+
+    def _halt_calls(self) -> None:
+        self._halt.set()
+        self.cancel.set()
+        with self._lock:
+            runners = [entry.runner for entry in self._route]
+        if self.fallback is not None:
+            runners.append(self.fallback[0])
+        for runner in runners:
+            runner.stop_calls()
+        logger.warning(
+            "đang dừng ngay: không gọi model thêm lần nào, chỉ chờ lưu các câu trả lời đang về"
+        )
+
     def _run_chapters(self, ctx: _Ctx, chapter_ids: list[int]) -> None:
         errors: list[BaseException] = []
 
@@ -1376,11 +1479,13 @@ class Translator:
                 self._abort.set()
                 errors.append(exc)
             except BaseException as exc:  # surfaced after the pool drains
-                logger.exception("chương %d thất bại", chapter_id)
+                if isinstance(exc, _SAVE_ERRORS):
+                    self._abort.set()
                 errors.append(exc)
+                if not is_disk_full(exc):  # the one message at the end says it all
+                    logger.exception("chương %d thất bại", chapter_id)
 
-        with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
-            list(pool.map(work, chapter_ids))
+        self._run_pool(work, chapter_ids)
         if self.cancel.is_set():
             raise Cancelled
         if errors:
@@ -2001,7 +2106,7 @@ class Translator:
         parsed = parse_output(reply)
         problems = self._accept(parsed, by_ord, accepted, short, by_ord, lang=ctx.lang)
         rounds = 0
-        fatal: FatalProviderError | BudgetExceededError | MissingAPIKeyError | None = None
+        fatal: LLMError | Cancelled | None = None
         # Each round continues the conversation, so the model sees its latest attempt.
         repair_msgs = [*messages, Message(role="assistant", content=reply)]
         while problems and rounds < self.repair_rounds:
@@ -2020,6 +2125,9 @@ class Translator:
             except _ABORT_ERRORS as exc:
                 self._abort.set()
                 fatal = exc  # write what was already accepted (and paid for) first
+                break
+            except Cancelled as exc:  # Ctrl-C: the same
+                fatal = exc
                 break
             except LLMError as exc:
                 logger.warning("sửa lỗi cảnh %d thất bại: %s", scene.id, exc)
@@ -2168,16 +2276,23 @@ class Translator:
     def _complete(
         self, runner: LLMRunner, model: str, messages: list[Message], purpose: str
     ) -> str:
-        result = runner.complete(
-            LLMRequest(
-                model=model,
-                messages=tuple(messages),
-                thinking=self.thinking,
-                max_output_tokens=self.max_output_tokens,
-                temperature=self.temperature,
-            ),
-            purpose=purpose,
-        )
+        if self._halt.is_set():
+            raise Cancelled
+        try:
+            result = runner.complete(
+                LLMRequest(
+                    model=model,
+                    messages=tuple(messages),
+                    thinking=self.thinking,
+                    max_output_tokens=self.max_output_tokens,
+                    temperature=self.temperature,
+                ),
+                purpose=purpose,
+            )
+        except LLMError:
+            if self._halt.is_set():  # stopped, not failed: no fallback, no line marked as failed
+                raise Cancelled from None
+            raise
         return result.text
 
     def _rules_for(self, conn: sqlite3.Connection, volume_id: int) -> list[rules.CompiledRule]:

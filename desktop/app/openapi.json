@@ -241,6 +241,11 @@
       "title": "Chapters",
       "type": "array"
      },
+     "chapters_unscored": {
+      "default": 0,
+      "title": "Chapters Unscored",
+      "type": "integer"
+     },
      "consistency_findings": {
       "items": {
        "$ref": "#/components/schemas/ConsistencyFinding"
@@ -249,10 +254,17 @@
       "type": "array"
      },
      "consistency_score": {
-      "maximum": 100.0,
-      "minimum": 0.0,
-      "title": "Consistency Score",
-      "type": "integer"
+      "anyOf": [
+       {
+        "maximum": 100.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Consistency Score"
      },
      "editor_edits": {
       "default": 0,
@@ -279,10 +291,17 @@
       "type": "integer"
      },
      "overall_score": {
-      "maximum": 100.0,
-      "minimum": 0.0,
-      "title": "Overall Score",
-      "type": "integer"
+      "anyOf": [
+       {
+        "maximum": 100.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Overall Score"
      },
      "ran_at": {
       "title": "Ran At",
@@ -299,16 +318,30 @@
       "type": "integer"
      },
      "style_score": {
-      "maximum": 100.0,
-      "minimum": 0.0,
-      "title": "Style Score",
-      "type": "integer"
+      "anyOf": [
+       {
+        "maximum": 100.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Style Score"
      },
      "terminology_score": {
-      "maximum": 100.0,
-      "minimum": 0.0,
-      "title": "Terminology Score",
-      "type": "integer"
+      "anyOf": [
+       {
+        "maximum": 100.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Terminology Score"
      },
      "verdict": {
       "enum": [
@@ -611,16 +644,24 @@
     "type": "object"
    },
    "ChapterAuditScore": {
+    "description": "One chapter's scores; None when the model's call for it failed (never made up).",
     "properties": {
      "chapter_id": {
       "title": "Chapter Id",
       "type": "integer"
      },
      "consistency_score": {
-      "maximum": 100.0,
-      "minimum": 0.0,
-      "title": "Consistency Score",
-      "type": "integer"
+      "anyOf": [
+       {
+        "maximum": 100.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Consistency Score"
      },
      "highlights": {
       "items": {
@@ -644,22 +685,43 @@
       "type": "integer"
      },
      "overall_score": {
-      "maximum": 100.0,
-      "minimum": 0.0,
-      "title": "Overall Score",
-      "type": "integer"
+      "anyOf": [
+       {
+        "maximum": 100.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Overall Score"
      },
      "style_score": {
-      "maximum": 100.0,
-      "minimum": 0.0,
-      "title": "Style Score",
-      "type": "integer"
+      "anyOf": [
+       {
+        "maximum": 100.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Style Score"
      },
      "terminology_score": {
-      "maximum": 100.0,
-      "minimum": 0.0,
-      "title": "Terminology Score",
-      "type": "integer"
+      "anyOf": [
+       {
+        "maximum": 100.0,
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Terminology Score"
      },
      "title": {
       "title": "Title",
@@ -1933,8 +1995,18 @@
       "type": "object"
      },
      "imported_pipeline": {
-      "default": 9,
+      "default": 10,
       "title": "Imported Pipeline",
+      "type": "integer"
+     },
+     "long_translated": {
+      "default": 0,
+      "title": "Long Translated",
+      "type": "integer"
+     },
+     "long_untranslated": {
+      "default": 0,
+      "title": "Long Untranslated",
       "type": "integer"
      },
      "mismatched": {
@@ -1947,7 +2019,7 @@
       "type": "string"
      },
      "pipeline": {
-      "default": 9,
+      "default": 10,
       "title": "Pipeline",
       "type": "integer"
      },
@@ -4981,6 +5053,30 @@
     "title": "TranslatorNotesSaved",
     "type": "object"
    },
+   "UncoveredDocument": {
+    "description": "A chapter file import could not fully turn into lines: its text stays in English.",
+    "properties": {
+     "doc": {
+      "title": "Doc",
+      "type": "string"
+     },
+     "missing": {
+      "title": "Missing",
+      "type": "integer"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "doc",
+     "missing",
+     "total"
+    ],
+    "title": "UncoveredDocument",
+    "type": "object"
+   },
    "ValidationError": {
     "properties": {
      "ctx": {
@@ -5255,6 +5351,14 @@
      "translated": {
       "title": "Translated",
       "type": "integer"
+     },
+     "uncovered": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/UncoveredDocument"
+      },
+      "title": "Uncovered",
+      "type": "array"
      },
      "volume": {
       "$ref": "#/components/schemas/VolumeRow"
@@ -5845,7 +5949,7 @@
   },
   "/api/v1/jobs/{job_id}/stop": {
    "post": {
-    "description": "Asks the job to stop at its next checkpoint; the row turns ``cancelled`` later.",
+    "description": "Asks the job to stop at its next checkpoint; the row turns ``cancelled`` later. A job\nthat another window runs is asked too; 409 when it cannot be (``job_other_window``) or\nwhen the job has ended but its result cannot be written yet (``job_not_saved``).",
     "operationId": "job_stop_api_v1_jobs__job_id__stop_post",
     "parameters": [
      {

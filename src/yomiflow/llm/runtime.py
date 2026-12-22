@@ -5,14 +5,16 @@ This is the only place that retries: SDK clients are built with their own retrie
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import random
-import time
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from yomiflow.llm.base import Provider
 from yomiflow.llm.errors import (
+    CallsStoppedError,
     ConnectionLostError,
     LLMError,
     NetworkDownError,
@@ -57,7 +59,7 @@ class RetryPolicy:
     # gets the full backoff; a slow or busy server always does.
     unreached_attempts: int = 3
     unreached_delay: float = 1.0
-    sleep: Callable[[float], None] = time.sleep
+    sleep: Callable[[float], None] | None = None  # None: a wait that stop_calls() ends
     rng: random.Random = field(default_factory=random.Random)
 
     def delay(self, attempt: int, retry_after: float | None) -> float:
@@ -100,6 +102,15 @@ class LLMRunner:
         profile = getattr(provider, "profile", None)
         self.vendor = vendor_of(profile) if isinstance(profile, ProviderProfile) else None
         self._warned_unpriced: set[str] = set()
+        self._stopped = threading.Event()
+        # Workers beyond what the provider runs at once queue here, where stop_calls() reaches
+        # them, not inside the adapter, which would still send each of them after a Ctrl-C.
+        limit = profile.parallel_limit() if isinstance(profile, ProviderProfile) else None
+        self._slots = threading.BoundedSemaphore(limit) if limit else None
+
+    def stop_calls(self) -> None:
+        """Send nothing more from this runner, retries included; calls in flight finish."""
+        self._stopped.set()
 
     def _check_priced(self, model: str) -> None:
         if (
@@ -169,7 +180,12 @@ class LLMRunner:
         retried = False
         while True:
             try:
-                result = self.provider.complete(request)
+                with self._slots or contextlib.nullcontext():
+                    if self._stopped.is_set():
+                        raise CallsStoppedError("đã dừng, không gọi model nữa")
+                    result = self.provider.complete(request)
+            except CallsStoppedError:
+                raise  # nothing was sent: no call to record
             except (RateLimitError, TransientError) as exc:
                 last = exc
                 lost = isinstance(exc, ConnectionLostError)
@@ -209,7 +225,10 @@ class LLMRunner:
                 )
                 self._notify(Retrying(attempt + 1, limit, wait, lost))
                 retried = True
-                self.retry.sleep(wait)
+                if self.retry.sleep is None:
+                    self._stopped.wait(wait)
+                else:
+                    self.retry.sleep(wait)
                 attempt += 1
                 continue
             except TruncatedError as exc:

@@ -11,6 +11,8 @@ import base64
 import hashlib
 import json
 import secrets
+import socket
+import struct
 import threading
 import time
 from dataclasses import dataclass, field
@@ -66,6 +68,9 @@ class FakeState:
     reply: str = "Xin chào, tớ là Haruka."
     refresh_omits: tuple[str, ...] = ()  # keys a refresh reply leaves out (OIDC allows it)
     error_event: bool = False  # quota runs out mid-stream as a bare `error` event
+    # One-off server trouble, one entry per /responses call: an HTTP status, "server_error"
+    # (mid-stream), "reset" or "close" (the connection ends before any header).
+    trouble: list[int | str] = field(default_factory=list)
 
 
 class FakeSiwc:
@@ -267,7 +272,24 @@ class FakeSiwc:
                 else:
                     self._send(400, {"error": "unsupported_grant_type"})
 
+            def _drop(self, *, reset: bool) -> None:
+                if reset:  # linger 0: the client sees RST, not an orderly end
+                    self.connection.setsockopt(
+                        socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0)
+                    )
+                self.close_connection = True
+                self.wfile.close()
+                self.rfile.close()
+                self.connection.close()
+
             def _responses(self, body: dict[str, Any]) -> None:
+                trouble = fake.state.trouble.pop(0) if fake.state.trouble else None
+                if isinstance(trouble, int):
+                    self._send(trouble, None)  # a gateway's own page: no error code in it
+                    return
+                if trouble in ("reset", "close"):
+                    self._drop(reset=trouble == "reset")
+                    return
                 auth = self.headers.get("Authorization", "")
                 if auth.removeprefix("Bearer ") not in fake.state.access:
                     self._send(401, {"detail": "Unauthorized"})
@@ -309,6 +331,10 @@ class FakeSiwc:
                     event("response.output_text.delta", {"delta": word if i == 0 else f" {word}"})
                     if fake.state.fail_midstream and i == 1:
                         err = {"code": "subscription_sharing_usage_limit_exceeded"}
+                        event("response.failed", {"response": {"error": err}})
+                        return
+                    if trouble == "server_error" and i == 1:
+                        err = {"code": "server_error", "message": "try again"}
                         event("response.failed", {"response": {"error": err}})
                         return
                     if fake.state.error_event and i == 1:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -1002,3 +1003,128 @@ def test_compact_reduce_uses_compact_system_and_version(tmp_path: Path) -> None:
     assert "Hepburn" in phase1.REDUCE_SYSTEM_COMPACT_JA
     done = repo.latest_event(conn, volume_id=vol, kind="prescan.done")
     assert done is not None and done["reduce_version"] == phase1.REDUCE_VERSION_COMPACT
+
+
+def _with_reduce_reply(reply: dict[str, object]) -> Callable[[LLMRequest], str]:
+    def responder(request: LLMRequest) -> str:
+        if request.messages[0].content.startswith("TASK: reduce"):
+            return json.dumps(reply)
+        return translator_responder(request)
+
+    return responder
+
+
+def _checkpointed(db: Path, vol: int, mock: MockProvider) -> Bible:
+    return run_prescan(
+        db,
+        vol,
+        map_runner=_runner(mock),
+        map_model="m",
+        reduce_runner=_runner(mock),
+        reduce_model="r",
+        checkpoint_reduce=True,
+    )
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        {},
+        {"error": "busy"},
+        {"bible": {"characters": [{"name": "Rin"}]}},
+        {"characters": [{"name": " "}]},
+    ],
+)
+def test_an_empty_reduce_is_refused_and_a_rerun_repairs_it(
+    tmp_path: Path, reply: dict[str, object]
+) -> None:
+    # Every field of the reply has a default, so these passed as a finished notebook without
+    # characters, were checkpointed, and the whole volume was translated with it.
+    from yomiflow.errors import code_of
+    from yomiflow.llm.jsonout import BadJSONError
+
+    db, conn, vol = fixture_volume(tmp_path)
+    broken = MockProvider(responder=_with_reduce_reply(reply))
+    with pytest.raises(BadJSONError) as err:
+        _checkpointed(db, vol, broken)
+    assert code_of(err.value) == ("notebook_unusable", {"model": "r"})
+    reduces = [c for c in broken.calls if c.messages[0].content.startswith("TASK: reduce")]
+    assert len(reduces) == 2  # asked once more, told what was missing
+    assert "characters" in reduces[1].messages[-1].content
+    assert not repo.phase1_done(conn, vol)
+    healthy = MockProvider(responder=translator_responder)
+    assert {c.name for c in _checkpointed(db, vol, healthy).characters} == {"Rin", "Tomo"}
+    assert len(healthy.calls) == 1  # cast and maps were kept; only the reduce is paid again
+
+
+def test_a_stored_empty_reduce_is_not_reused(tmp_path: Path) -> None:
+    # Checkpoints written before the check existed must not keep the notebook empty for ever.
+    db, conn, vol = fixture_volume(tmp_path)
+    _checkpointed(db, vol, MockProvider(responder=translator_responder))
+    changed = conn.execute(
+        "UPDATE prescan_result SET data = ? WHERE stage LIKE 'reduce@%'",
+        ('{"characters": [], "edges": [], "glossary": []}',),
+    ).rowcount
+    assert changed == 1
+    mock = MockProvider(responder=translator_responder)
+    _checkpointed(db, vol, mock)
+    assert len(mock.calls) == 1
+
+
+def test_a_book_without_named_characters_still_gets_a_notebook(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+
+    def responder(request: LLMRequest) -> str:
+        system = request.messages[0].content
+        if system.startswith("TASK: cast"):
+            return json.dumps({"narrator": None, "characters": []})
+        if system.startswith("TASK: map"):
+            return json.dumps({"present": [], "interactions": []})
+        return json.dumps(
+            {"characters": [], "edges": [], "glossary": [{"source": "Guild", "target": "Hội"}]}
+        )
+
+    mock = MockProvider(responder=responder)
+    bible = _checkpointed(db, vol, mock)
+    assert bible.characters == [] and [g.source for g in bible.glossary] == ["Guild"]
+    assert repo.phase1_done(conn, vol)
+    calls = len(mock.calls)
+    _checkpointed(db, vol, mock)
+    assert len(mock.calls) == calls  # and its empty character list is a valid checkpoint
+
+
+@pytest.mark.parametrize(
+    ("names", "reply", "accepted"),
+    [
+        (["Narrator"], {"characters": [], "edges": [], "glossary": []}, True),
+        (["Narrator"], {}, False),  # the key is missing: not an answer
+        (["Narrator"], {"characters": [], "edges": [{"src": "A", "dst": "B"}]}, False),
+        (["Rin", "Tomo", "Aoi"], {"characters": [], "edges": [], "glossary": []}, False),
+    ],
+)
+def test_a_tiny_cast_may_reduce_to_no_characters_when_the_model_insists(
+    tmp_path: Path, names: list[str], reply: dict[str, object], accepted: bool
+) -> None:
+    # A short story told by an unnamed narrator could never finish Phase 1.
+    from yomiflow.llm.jsonout import BadJSONError
+
+    db, conn, vol = fixture_volume(tmp_path)
+    reduces: list[int] = []
+
+    def responder(request: LLMRequest) -> str:
+        system = request.messages[0].content
+        if system.startswith("TASK: cast"):
+            return json.dumps({"narrator": None, "characters": [{"name": n} for n in names]})
+        if system.startswith("TASK: map"):
+            return json.dumps({"present": [], "interactions": []})
+        reduces.append(1)
+        return json.dumps(reply)
+
+    mock = MockProvider(responder=responder)
+    if accepted:
+        assert _checkpointed(db, vol, mock).characters == []
+    else:
+        with pytest.raises(BadJSONError):
+            _checkpointed(db, vol, mock)
+    assert len(reduces) == 2  # asked once more either way
+    assert repo.phase1_done(conn, vol) is accepted

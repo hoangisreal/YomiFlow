@@ -260,8 +260,8 @@ def align_chapters(
     ratio = _bounded(sum(en_len), sum(vi_len), lang=lang)
     en_anc = [Counter(a for p in paras for a in anchors(p, lang=lang)) for _, paras in en]
     vi_anc = [Counter(a for p in paras for a in anchors(p, lang=lang)) for _, paras in vi]
-    en_no = [heading_number(title) for title, _ in en]
-    vi_no = [heading_number(title) for title, _ in vi]
+    en_no = [heading_number(title, is_title=True) for title, _ in en]
+    vi_no = [heading_number(title, is_title=True) for title, _ in vi]
     n, m = len(en), len(vi)
     inf = math.inf
     cost = [[inf] * (m + 1) for _ in range(n + 1)]

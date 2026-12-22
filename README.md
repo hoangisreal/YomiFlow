@@ -245,7 +245,9 @@ uv run yomiflow secrets setup                      # chọn nơi giữ khóa
 uv run yomiflow run sach.epub --series "Tên bộ"    # nhập → Pha 1 → dịch → xuất; chạy lại để tiếp tục
 ```
 
-Mọi lệnh có phí hỏi xác nhận trước. `--dry-run` chạy thử không tốn tiền, `--json` cho script và agent.
+Trong terminal, mọi lệnh có phí hỏi xác nhận một lần trước khi gọi model, kèm ước tính (nếu có) và mức trần chi tiêu.
+`--yes` hoặc `--budget 5` bỏ qua câu hỏi; script không có terminal phải thêm một trong hai. `--dry-run` chạy thử không
+tốn tiền, `--json` cho script và agent.
 
 <details>
 <summary>Từng bước của quy trình</summary>

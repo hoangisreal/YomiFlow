@@ -39,7 +39,7 @@ out with every translate request, so the app says both where the user adds the f
   app) then wants a fresh approval, as after Phase 1. A dry run (echo model) changes nothing.
 - **Style examples:** up to 5 pairs (30-120 words, high confidence, with dialogue) auto-picked one per chapter or
   chosen by the user, stored in the bible (`style_examples`, so exporting a notebook carries them). The translate
-  system prompt appends a "Văn mẫu" section only when there are examples: `PROMPT_VERSION` is `p2-v6`, and the prompt
+  system prompt appends a "Văn mẫu" section only when there are examples: `EXAMPLES_PROMPT_VERSION` is `p2-v7-ex`, and the prompt
   is byte-identical to v5 without examples (the bible JSON has no new key either). Refine's prompt is unchanged.
 - **Surfaces:** `/api/v1/volumes/{vid}/reference` (POST multipart upload, GET, DELETE), `.../reference/examples`
   (GET, PUT with the bible revision), job kind `reference-learn`; CLI `yomiflow reference <vid> [add PATH | learn |

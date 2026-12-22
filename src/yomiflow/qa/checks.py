@@ -22,7 +22,7 @@ from yomiflow.bible.model import GROUP, Bible, Edge, edge_key
 from yomiflow.segment.structure import SPEECH_QUOTES
 from yomiflow.source_lang import JA_RUN, JA_SCRIPT, strip_ruby
 from yomiflow.store import repo
-from yomiflow.translate.parse import check_line, parse_notes, translator_note_of
+from yomiflow.translate.parse import check_line, leaked_codes, parse_notes, translator_note_of
 from yomiflow.translate.prompt import TRANSLATOR_NOTE_MAX_WORDS
 
 _TAGS = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
@@ -272,6 +272,7 @@ FRIEND_NEXT = frozenset(
     }
 )
 
+LEAKED_NOTE = "leaked_note"
 LENGTH_MIN, LENGTH_MAX = 0.55, 2.6
 # A translation this similar to its source was not really translated (the model echoed it).
 # Similarity, not a stopword count: stopwords are only ~40-50% of an English line.
@@ -423,6 +424,16 @@ def _check_segment(
     problem = check_line(seg.source_text, tr.text)
     if problem:
         issues.append(Issue(sid, "error", "placeholder", f"Thẻ định dạng sai: {problem}"))
+    if leaked := leaked_codes(tr.text, seg.source_text):
+        # Also on a locked line: approving it by hand locked the code in with the wording.
+        issues.append(
+            Issue(
+                sid,
+                "warning",
+                LEAKED_NOTE,
+                f"Mã ghi chú lọt vào bản dịch (bị bỏ khi xuất): {leaked[0][:40]}",
+            )
+        )
     if tr.origin == "override":
         issues.append(
             Issue(sid, "dev", "override", "Tự khóa theo bản sửa tay cùng câu ở tập/đoạn khác.")
@@ -433,7 +444,7 @@ def _check_segment(
                 sid,
                 "warning",
                 "stale",
-                "Dịch lại thất bại; đang giữ bản dịch cũ (trước khi sửa sổ tay).",
+                "Chưa dịch lại xong; đang giữ bản dịch cũ (trước khi sửa sổ tay).",
             )
         )
     if tr.flag == "fallback":

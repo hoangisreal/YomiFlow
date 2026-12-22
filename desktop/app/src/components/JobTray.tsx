@@ -8,7 +8,7 @@ import { api, unwrap } from '../api/client'
 import { duration, remaining, usd } from '../lib/format'
 import { ACTIVE, useJobs } from '../lib/jobs'
 import { BookCover } from './BookCover'
-import { Button, Progress } from './ui'
+import { Button, ErrorBox, Progress } from './ui'
 
 const SHOWN = 3
 
@@ -58,6 +58,12 @@ export function JobTray({ folded = false }: { folded?: boolean }) {
             )
           })}
         </ul>
+      )}
+      {/* E.g. the job belongs to another window: a Stop that does nothing must say so. */}
+      {stop.isError && active.some(({ job }) => job.id === stop.variables) && (
+        <div className="mb-2 max-[899px]:mx-4">
+          <ErrorBox error={stop.error} />
+        </div>
       )}
       {active.length > 0 && (
         <ul

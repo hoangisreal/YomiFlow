@@ -193,10 +193,20 @@ const vi = {
     epubcheckIssues: 'Có cảnh báo/lỗi',
     epubcheckDetails: 'Xem chi tiết epubcheck',
     exportUntranslated: '{{count}} đoạn chưa dịch vẫn để nguyên bản gốc trong bản xuất.',
+    exportLong:
+      '{{count}} đoạn trong số đó quá dài nên thường dịch lỗi. Nhập lại tập bằng lệnh "yomiflow reimport {{vid}}" để cắt ngắn chúng; các đoạn ngắn giữ nguyên bản dịch.',
+    exportLongPaid:
+      'Nhập lại cũng cắt {{count}} đoạn quá dài đã dịch: bản dịch của chúng nằm lại ở tập cũ và phần đó phải dịch lại (tốn thêm tiền).',
+    exportMismatched:
+      '{{count}} đoạn không khớp với sách gốc và vẫn là bản gốc trong bản xuất. Nhập lại tập bằng lệnh "yomiflow reimport {{vid}}"; các đoạn khớp giữ nguyên bản dịch.',
+    uncovered: '{{count}} tệp chương không đọc được hết khi nhập; phần đó sẽ không được dịch:',
+    uncoveredFile: '{{doc}}: thiếu hoặc không đọc được trong tệp sách',
+    uncoveredPart: '{{doc}}: khoảng {{percent}}% chữ nằm ngoài mọi đoạn',
+    uncoveredMore: 'và {{count}} tệp khác',
     exportDryRun: '{{count}} đoạn chỉ là bản chạy thử (dry run), chưa dịch thật: bản xuất để nguyên bản gốc.',
     stale: '{{count}} đoạn còn bản dịch cũ',
     staleConfirm:
-      '{{count}} đoạn còn bản dịch cũ (dịch lại theo sổ tay thất bại). Vẫn xuất kèm bản cũ? Nên dịch lại trước.',
+      '{{count}} đoạn còn bản dịch cũ (chưa dịch lại xong theo sổ tay). Vẫn xuất kèm bản cũ? Nên dịch lại trước.',
     chapters: 'Mục lục',
     meta: '{{source}} → Tiếng Việt · {{chapters}} chương · {{segments}} đoạn',
     sourceLang: { en: 'Tiếng Anh', ja: 'Tiếng Nhật (bản gốc)' },
@@ -256,6 +266,10 @@ const vi = {
       refine: 'Biên tập lại: sửa {{written}} đoạn, lỗi {{failed}}',
       auto_review:
         'Tổng duyệt AI: {{score}}/100 · sửa {{fixed}}, bỏ qua {{dismissed}}, còn {{open}}',
+      auto_review_partial:
+        'Tổng duyệt AI: {{score}}/100 · sửa {{fixed}}, bỏ qua {{dismissed}}, còn {{open}} · {{unscored}} chương model chưa chấm được',
+      auto_review_unscored:
+        'Tổng duyệt AI: model không chấm được điểm ({{unscored}} chương) · sửa {{fixed}}, bỏ qua {{dismissed}}, còn {{open}}',
       resolve_issues:
         'Tự xử lý QA ({{rounds}} lượt): sửa {{fixed}}, bỏ qua {{dismissed}}, chờ xem {{escalated}}, từ chối {{rejected}}',
       segments: 'Dịch lại {{written}} dòng, lỗi {{failed}}',
@@ -836,6 +850,7 @@ const vi = {
       override: 'Theo bản sửa tay ở chỗ khác',
       fallback: 'Dịch bằng model dự phòng',
       refine_unresolved: 'Biên tập nghi ngờ, chưa sửa',
+      leaked_note: 'Lọt mã ghi chú vào câu',
       deviation: 'Cố ý xưng hô khác sổ tay',
       translator_note_long: 'Chú thích của người dịch quá dài',
       translator_note_dup: 'Chú thích của người dịch lặp lại',
@@ -970,6 +985,8 @@ const vi = {
     volume_taken: 'Bộ “{{series}}” đã có tập {{volume}}; chọn số tập khác',
     volume_out_of_range: 'Số tập phải từ 1 đến {{max}}, không phải {{volume}}',
     job_running: 'Đang có việc chạy cho tập này',
+    job_other_window: 'Việc này do một cửa sổ YomiFlow khác chạy; hãy dừng nó ở cửa sổ đó, hoặc đóng cửa sổ đó',
+    job_not_saved: 'Việc này đã dừng nhưng chưa ghi được kết quả ({{reason}}). Kiểm tra chỗ trống trên ổ đĩa; YomiFlow đang thử lại',
     series_empty: 'Bộ truyện này không còn tập nào',
     queue_volume_busy: 'Tập {{ordinal}} “{{title}}” đang có việc chạy; đợi xong hoặc dừng nó rồi bấm Dịch cả bộ',
     series_queue_running: 'Cả bộ đang được dịch theo hàng đợi; dừng hàng đợi ở khay việc trước',
@@ -1022,6 +1039,7 @@ const vi = {
     text_encoding_unknown: 'Không nhận ra bảng mã của tệp văn bản; hãy chọn bảng mã khi nhập',
     text_empty: 'Tệp văn bản trống',
     prescan_failed: 'Đọc trước bị lỗi ở chương {{chapters}}; bấm dịch lại để thử lại',
+    notebook_unusable: 'Model {{model}} không trả về sổ tay dùng được (thiếu nhân vật hoặc sai định dạng); chạy lại đọc trước, hoặc chọn model khác cho bước này',
     compare_same_model: 'Hai bên phải là hai model khác nhau (cả hai đang là {{model}})',
     compare_bad_model: 'Model phải có dạng nhà cung cấp:model, không phải “{{model}}”',
     secret_state_unreadable: 'Không đọc được {{path}} ({{reason}})',
@@ -1104,6 +1122,8 @@ const vi = {
     llm_truncated: 'Câu trả lời của model bị cắt giữa chừng ({{reason}})',
     llm_account: 'Tài khoản nhà cung cấp không dùng được: {{reason}}',
     llm_provider: 'Nhà cung cấp báo lỗi: {{reason}}',
+    llm_not_openai:
+      '{{conn}}: địa chỉ này không trả lời như một API tương thích OpenAI; hãy kiểm tra Base URL (thường kết thúc bằng /v1)',
     llm_failed: 'Lỗi model: {{reason}}',
     connection_no_key: 'Kết nối {{conn}} không dùng API key',
     secret_reserved: '{{name}} là mục dành riêng, không dùng làm tên biến key',
@@ -1133,8 +1153,10 @@ const vi = {
     route_no_job: 'Tập này không có việc dịch đang chạy; hãy đổi model trong Cài đặt',
     route_empty: 'Cần ít nhất một model',
     route_job_ended: 'Việc vừa kết thúc trước khi đổi được model',
+    disk_full:
+      'Ổ đĩa đã đầy nên không lưu thêm được: đã dừng và giữ phần đã lưu. Hãy giải phóng dung lượng rồi chạy lại để làm tiếp',
     export_stale:
-      '{{segments}} đoạn còn bản dịch cũ (dịch lại theo sổ tay thất bại): dịch lại hoặc xác nhận xuất kèm bản cũ',
+      '{{segments}} đoạn còn bản dịch cũ (chưa dịch lại xong theo sổ tay): dịch lại hoặc xác nhận xuất kèm bản cũ',
     export_missing: 'Chưa có bản xuất của tập {{volume}}',
     export_save_failed: 'Không ghi được vào {{folder}} ({{reason}})',
     export_write_failed: 'Không ghi được {{path}} ({{reason}})',
@@ -1247,6 +1269,8 @@ const vi = {
     summaryCounts: 'Đã sửa {{fixed}} · bỏ qua báo nhầm {{dismissed}} · cần xem {{escalated}} · đang mở {{open}}',
     consistencyTitle: 'Nhận xét nhất quán toàn tập',
     chaptersToggle: 'Xem điểm chi tiết từng chương ({{count}})',
+    notScored: 'Chưa chấm điểm',
+    unscoredNote: 'Model chưa chấm được {{count}}/{{total}} chương; các chương này không tính vào điểm. Chạy lại để chấm.',
     actionsToggle: 'Xem nhật ký AI đã xử lý ({{count}})',
     verdict: {
       ready: 'Sẵn sàng xuất bản',
@@ -1479,14 +1503,32 @@ const en: Dict = {
     epubcheckDetails: 'Show epubcheck details',
     exportUntranslated: '{{count}} segments are not translated yet and stay in the original language in the export.',
     exportUntranslated_one: '{{count}} segment is not translated yet and stays in the original language in the export.',
+    exportLong:
+      '{{count}} of them are too long and tend to fail each time. Re-import the volume with "yomiflow reimport {{vid}}" to cut them shorter; short lines keep their translation.',
+    exportLong_one:
+      '{{count}} of them is too long and tends to fail each time. Re-import the volume with "yomiflow reimport {{vid}}" to cut it shorter; short lines keep their translation.',
+    exportLongPaid:
+      'Re-importing also cuts {{count}} long lines that are translated: their translation stays with the old volume and that text must be translated again, at extra cost.',
+    exportLongPaid_one:
+      'Re-importing also cuts {{count}} long line that is translated: its translation stays with the old volume and that text must be translated again, at extra cost.',
+    exportMismatched:
+      '{{count}} segments do not match the source book and stay in the original language in the export. Re-import the volume with "yomiflow reimport {{vid}}"; matching lines keep their translation.',
+    exportMismatched_one:
+      '{{count}} segment does not match the source book and stays in the original language in the export. Re-import the volume with "yomiflow reimport {{vid}}"; matching lines keep their translation.',
+    uncovered: '{{count}} chapter files could not be read in full at import; that text will not be translated:',
+    uncovered_one: '{{count}} chapter file could not be read in full at import; that text will not be translated:',
+    uncoveredFile: '{{doc}}: missing or unreadable in the book file',
+    uncoveredPart: '{{doc}}: about {{percent}}% of the text is outside every line',
+    uncoveredMore: 'and {{count}} more files',
+    uncoveredMore_one: 'and {{count}} more file',
     exportDryRun: '{{count}} segments only went through a dry run, not a real translation: they stay in the original language in the export.',
     exportDryRun_one: '{{count}} segment only went through a dry run, not a real translation: it stays in the original language in the export.',
     stale: '{{count}} segments keep old text',
     stale_one: '{{count}} segment keeps old text',
     staleConfirm:
-      '{{count}} segments keep their old text (re-translating after a notebook change failed). Export them anyway? Retranslating first is better.',
+      '{{count}} segments keep their old text (not yet re-translated after a notebook change). Export them anyway? Retranslating first is better.',
     staleConfirm_one:
-      '{{count}} segment keeps its old text (re-translating after a notebook change failed). Export it anyway? Retranslating first is better.',
+      '{{count}} segment keeps its old text (not yet re-translated after a notebook change). Export it anyway? Retranslating first is better.',
     chapters: 'Contents',
     meta: '{{source}} → Vietnamese · {{chapters}} chapters · {{segments}} segments',
     sourceLang: { en: 'English', ja: 'Japanese (original)' },
@@ -1547,6 +1589,10 @@ const en: Dict = {
       refine: 'Edited: {{written}} segments changed, {{failed}} failed',
       auto_review:
         'AI review: {{score}}/100 · {{fixed}} fixed, {{dismissed}} dismissed, {{open}} open',
+      auto_review_partial:
+        'AI review: {{score}}/100 · {{fixed}} fixed, {{dismissed}} dismissed, {{open}} open · chapters the model did not score: {{unscored}}',
+      auto_review_unscored:
+        'AI review: the model gave no score (chapters: {{unscored}}) · {{fixed}} fixed, {{dismissed}} dismissed, {{open}} open',
       resolve_issues:
         'Auto-resolve ({{rounds}} rounds): {{fixed}} fixed, {{dismissed}} dismissed, {{escalated}} escalated, {{rejected}} rejected',
       segments: 'Retranslated {{written}} lines, {{failed}} failed',
@@ -2153,6 +2199,7 @@ const en: Dict = {
       override: 'Follows a hand edit elsewhere',
       fallback: 'Translated by the fallback model',
       refine_unresolved: 'Editor doubted it, left as is',
+      leaked_note: 'Note code left in the text',
       translator_note_long: "Translator's note too long",
       translator_note_dup: "Translator's note repeated",
       deviation: 'Deliberate change of address terms',
@@ -2291,6 +2338,8 @@ const en: Dict = {
     volume_taken: '“{{series}}” already has volume {{volume}}; pick another number',
     volume_out_of_range: 'The volume number must be 1 to {{max}}, not {{volume}}',
     job_running: 'A job is running for this volume',
+    job_other_window: 'Another YomiFlow window runs this job; stop it in that window, or close that window',
+    job_not_saved: 'This job has ended, but its result could not be saved yet ({{reason}}). Check the free disk space; YomiFlow keeps trying',
     series_empty: 'This series has no volumes left',
     queue_volume_busy: 'Volume {{ordinal}} “{{title}}” has a job running; wait for it or stop it, then press Translate whole series',
     series_queue_running: 'The whole series is being translated in a queue; stop the queue in the job tray first',
@@ -2344,6 +2393,7 @@ const en: Dict = {
     text_encoding_unknown: 'Could not tell the text file’s encoding; choose one when importing',
     text_empty: 'The text file is empty',
     prescan_failed: 'Reading ahead failed in chapters {{chapters}}; press translate again to retry',
+    notebook_unusable: 'Model {{model}} did not return a usable notebook (no characters or a wrong format); read ahead again, or choose another model for this step',
     compare_same_model: 'Pick two different models (both are {{model}} now)',
     compare_bad_model: 'A model is written provider:model, not “{{model}}”',
     secret_state_unreadable: 'Could not read {{path}} ({{reason}})',
@@ -2426,6 +2476,8 @@ const en: Dict = {
     llm_truncated: 'The model’s answer was cut off ({{reason}})',
     llm_account: 'The provider account cannot be used: {{reason}}',
     llm_provider: 'The provider reported an error: {{reason}}',
+    llm_not_openai:
+      '{{conn}}: this address does not answer like an OpenAI-compatible API; check the Base URL (it often ends in /v1)',
     llm_failed: 'Model error: {{reason}}',
     connection_no_key: 'Connection {{conn}} does not use an API key',
     secret_reserved: '{{name}} is reserved and cannot be used as a key name',
@@ -2455,8 +2507,10 @@ const en: Dict = {
     route_no_job: 'No translation is running for this volume; change the model in Settings',
     route_empty: 'At least one model is needed',
     route_job_ended: 'The job ended before the model could be changed',
+    disk_full:
+      'The disk is full, so nothing more can be saved: stopped, and what was saved is kept. Free some space and run it again to continue',
     export_stale:
-      '{{segments}} segments still have an old translation (retranslating after the notebook change failed): retranslate them or confirm exporting with the old text',
+      '{{segments}} segments still have an old translation (not yet retranslated after the notebook change): retranslate them or confirm exporting with the old text',
     export_missing: 'Volume {{volume}} has no export yet',
     export_save_failed: 'Could not write to {{folder}} ({{reason}})',
     export_write_failed: 'Could not write {{path}} ({{reason}})',
@@ -2572,6 +2626,8 @@ const en: Dict = {
     summaryCounts: 'Fixed {{fixed}} · dismissed {{dismissed}} · escalated {{escalated}} · open {{open}}',
     consistencyTitle: 'Volume-level consistency notes',
     chaptersToggle: 'Chapter scores ({{count}})',
+    notScored: 'Not scored',
+    unscoredNote: 'Chapters the model did not score: {{count}} of {{total}}; they are left out of the score. Run it again to score them.',
     actionsToggle: 'AI action log ({{count}})',
     verdict: {
       ready: 'Ready to publish',

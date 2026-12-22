@@ -779,7 +779,7 @@ def machine_lines(conn: sqlite3.Connection, series_id: int) -> list[MachineLineR
 
 
 def flag_stale(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> None:
-    """Mark machine text that a re-translation failed to replace (kept, but out of date)."""
+    """Mark machine text that a re-translation is to replace or failed to (out of date)."""
     conn.execute(
         "UPDATE translation SET flag = 'stale' WHERE human_locked = 0 "
         "AND segment_id IN (SELECT value FROM json_each(?))",
@@ -788,7 +788,7 @@ def flag_stale(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> None:
 
 
 def count_stale(conn: sqlite3.Connection, volume_id: int) -> int:
-    """Segments of a volume still carrying text from before a failed re-translation."""
+    """Segments of a volume still carrying text a re-translation was to replace."""
     row = conn.execute(
         "SELECT COUNT(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
         "WHERE s.volume_id = ? AND t.flag = 'stale'",
@@ -1787,13 +1787,33 @@ def jobs_for_events(
     return [_job(r) for r in rows]
 
 
-def fail_stale_jobs(conn: sqlite3.Connection) -> int:
-    """Jobs left 'running' by a killed process; called when the app starts."""
-    return conn.execute(
+def running_jobs(conn: sqlite3.Connection) -> list[int]:
+    rows = conn.execute("SELECT id FROM job WHERE status = 'running' ORDER BY id").fetchall()
+    return [int(r["id"]) for r in rows]
+
+
+def fail_stale_job(conn: sqlite3.Connection, job_id: int) -> bool:
+    """Close a job left 'running' by a process that is gone; False when it had ended anyway."""
+    done = conn.execute(
         "UPDATE job SET status = 'failed', message = 'interrupted', outcome = 'interrupted', "
         "outcome_data = '{}', finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
-        "WHERE status = 'running'"
-    ).rowcount
+        "WHERE id = ? AND status = 'running'",
+        (job_id,),
+    )
+    return done.rowcount > 0
+
+
+# Another window's ask to stop a job; the process that runs the job reads it.
+STOP_EVENT = "job.stop"
+
+
+def request_stop(conn: sqlite3.Connection, job: JobRow) -> None:
+    add_event(conn, kind=STOP_EVENT, volume_id=job.volume_id, payload={"job_id": job.id})
+
+
+def stop_requested(conn: sqlite3.Connection, job_id: int, *, after_id: int) -> bool:
+    events = events_after(conn, after_id=after_id, kind=STOP_EVENT)
+    return any(e.payload.get("job_id") == job_id for e in events)
 
 
 # ------------------------------------------------------------------ replacement rules

@@ -1,5 +1,5 @@
 // The dialog behind `useConfirm` (lib/confirm): one per app, asked in the page, never natively.
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ConfirmContext, parseBudget, type Ask, type BudgetAsk, type CapAsk, type OnNavigate } from '../lib/confirm'
 import { BOX, Button } from './ui'
@@ -16,6 +16,7 @@ export function ConfirmProvider({ children, onNavigate }: { children: ReactNode;
   const [typed, setTyped] = useState('')
   const [problem, setProblem] = useState('')
   const [saving, setSaving] = useState(false)
+  const everyVolume = useId()
 
   const close = useCallback((ok: boolean) => {
     const done = settle.current
@@ -102,12 +103,15 @@ export function ConfirmProvider({ children, onNavigate }: { children: ReactNode;
               <input
                 inputMode="decimal"
                 aria-label={t('budget.field')}
+                aria-describedby={everyVolume}
                 value={typed}
                 onChange={(e) => setTyped(e.target.value)}
                 className={`${BOX} w-32`}
               />
               <span className="text-ink-muted">USD</span>
             </span>
+            {/* The cap is one setting (services.set_budget), not this volume's alone. */}
+            <span id={everyVolume} className="mt-1 block text-xs text-ink-muted">{t('budget.everyVolume')}</span>
             {problem && <span role="alert" className="mt-1 block text-rust">{problem}</span>}
           </label>
         )}

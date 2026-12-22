@@ -13,10 +13,10 @@
 - **Catalog** (`llm/catalog.py`): presets grouped as first-party API / gateway / this machine / subscription, with a
   key link, suggested models and a terms note shown in the UI (for example: a gateway whose terms target coding
   agents, or one that keeps rights over prompts). The Anthropic preset over the OpenAI-compatible endpoint has no
-  prompt cache; a native adapter is future work.
+  prompt cache; the native adapter (`llm/anthropic.py`, `kind = "anthropic"` in `config.toml`) has.
 - **User-added providers** live in `app-settings.json` next to `config.toml` (written by the app, JSON, 0600). Only
-  `providers` and `models` are accepted; command-running fields (`api_key_cmd`, `binary`, `args`, `cli`, `kind`,
-  `api_key_env`) are refused. Their key is stored as `YOMIFLOW_CUSTOM_<NAME>_API_KEY` so a custom provider can never
+  `providers`, `models`, `export` and four `[run]` keys (`APP_RUN_KEYS`) are accepted; command-running fields
+  (`api_key_cmd`, `binary`, `args`, `cli`, `kind`, `api_key_env`) are refused. Their key is stored as `YOMIFLOW_CUSTOM_<NAME>_API_KEY` so a custom provider can never
   read another provider's key. They cannot shadow presets or `config.toml` providers. Merge order: preset ←
   `config.toml` ← `app-settings.json`. Deleting one or changing its host deletes its key. Settings cannot change
   while a job runs or a model is pinned by a CLI flag (409).

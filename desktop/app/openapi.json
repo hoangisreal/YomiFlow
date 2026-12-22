@@ -2175,6 +2175,14 @@
       "title": "Downloadable",
       "type": "boolean"
      },
+     "file_name": {
+      "title": "File Name",
+      "type": "string"
+     },
+     "file_name_bilingual": {
+      "title": "File Name Bilingual",
+      "type": "string"
+     },
      "report": {
       "anyOf": [
        {
@@ -2188,7 +2196,9 @@
     },
     "required": [
      "report",
-     "downloadable"
+     "downloadable",
+     "file_name",
+     "file_name_bilingual"
     ],
     "title": "ExportView",
     "type": "object"

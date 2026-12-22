@@ -18,7 +18,7 @@ import { jobMessage } from '../lib/outcome'
 import { progressText } from '../lib/progress'
 import { useVid } from '../lib/volume'
 import { ModelPicker } from './settings/StageModels'
-import { useConnections } from './settings/useConnections'
+import { useConnections, useModelList } from './settings/useConnections'
 
 type Run = Schemas['CompareRun']
 type Verdict = Schemas['CompareVerdict']
@@ -124,20 +124,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
   const a = draftA ?? saved.data?.translate ?? ''
   const atA = a.indexOf(':')
   const providerA = atA > 0 ? a.slice(0, atA) : ''
-  const connA = list.find((c) => c.id === providerA)
-  const listableA = Boolean(
-    connA &&
-      connA.status === 'ready' &&
-      (connA.kind === 'acp_agent' || connA.kind === 'chatgpt_plan' || (connA.base_url && (connA.kind === 'api_key' || connA.kind === 'local'))),
-  )
-  const listedA = useQuery({
-    queryKey: ['models', providerA],
-    enabled: listableA,
-    staleTime: 10 * 60_000,
-    retry: false,
-    queryFn: async () =>
-      unwrap(await (await api()).GET('/api/v1/connections/{conn_id}/models', { params: { path: { conn_id: providerA } } })),
-  })
+  const listedA = useModelList(list.find((c) => c.id === providerA))
   const fallbackB = saved.data?.translate_chain?.[0] || suggestSecondModel(a, listedA.data?.models ?? [], list)
   const b = draftB ?? fallbackB
   const ready = pairReady(a, b)

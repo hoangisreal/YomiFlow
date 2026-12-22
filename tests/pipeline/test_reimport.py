@@ -216,6 +216,32 @@ def test_a_repeat_found_by_text_stays_in_its_chapter(tmp_path: Path) -> None:
     assert tr.text == "Ừ." and tr.human_locked
 
 
+@pytest.mark.parametrize("renamed", [False, True])
+def test_repeated_lines_do_not_swap_translations(tmp_path: Path, renamed: bool) -> None:
+    # Matched by the nearest number, a paragraph added above handed the first "No." the
+    # translation of the second, and the second what was left.
+    def one_chapter(path: Path, doc: str, paras: list[str]) -> Path:
+        body = "<h1>One</h1>" + "".join(f"<p>{t}</p>" for t in paras)
+        return build_epub(path, [Chapter(doc, "One", body)])
+
+    conn = connect(tmp_path / "s.db")
+    paras = [P[0], "No.", P[1], "No.", P[2]]
+    old = import_epub(
+        conn, one_chapter(tmp_path / "a.epub", "c1.xhtml", paras), books_dir=tmp_path / "b"
+    )
+    for s in repo.list_segments(conn, volume_id=old):
+        repo.write_machine_translation(
+            conn, segment_id=s.id, text=f"VI {s.ordinal}", origin="llm", model="m", cache_key=None
+        )
+    fixed = one_chapter(
+        tmp_path / "f.epub", "d1.xhtml" if renamed else "c1.xhtml", [P[4], P[5], *paras]
+    )
+    new = reimport_volume(conn, old, fixed, books_dir=tmp_path / "b").volume_id
+    segs = repo.list_segments(conn, volume_id=new)
+    trs = repo.get_translations(conn, [s.id for s in segs])
+    assert [trs[s.id].text for s in segs if s.plain_text == "No."] == ["VI 3", "VI 5"]
+
+
 def test_reworded_hand_edit_is_listed_not_silently_lost(tmp_path: Path) -> None:
     conn = connect(tmp_path / "s.db")
     old = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")

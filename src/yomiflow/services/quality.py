@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Literal
 
 from pydantic import BaseModel
@@ -15,9 +16,21 @@ from yomiflow.store import repo
 from yomiflow.store.db import open_db, transaction
 
 
-def qa(settings: Settings, volume_id: int) -> list[Issue]:
+def qa(settings: Settings, volume_id: int, *, chapter_ids: list[int] | None = None) -> list[Issue]:
+    """Run the checks; ``chapter_ids`` looks only at those chapters (a trial, a partial run)."""
     with open_db(settings.db_path) as conn:
+        return qa_chapters(conn, volume_id, chapter_ids)
+
+
+def qa_chapters(
+    conn: sqlite3.Connection, volume_id: int, chapter_ids: list[int] | None
+) -> list[Issue]:
+    """:func:`run_qa` on some chapters, or (None) on the volume. The lines of chapters nobody
+    asked to translate are no findings: a trial of one chapter listed the rest of the book."""
+    if chapter_ids is None:
         return run_qa(conn, volume_id)
+    ids = [s.id for c in chapter_ids for s in repo.list_segments(conn, chapter_id=c)]
+    return run_qa(conn, volume_id, segment_ids=ids)
 
 
 def list_issues(

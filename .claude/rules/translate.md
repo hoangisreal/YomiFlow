@@ -48,7 +48,8 @@ Map (`src/yomiflow/`)
 - `translate/parse.py`: `parse_output`, `check_line`, `length_problem`, `refine_problem`, `polish`,
   `parse_translator_notes`, `parse_reply_text`, `leaked_codes`
 - `translate/reviewer.py`: `resolve_open_issues`, `review_volume_consistency`, `audit_volume_quality`
-- `translate/rules.py`: `apply_rules`, `apply_rules_to_volume`, `_check_regex_safety`
+- `translate/rules.py`: `apply_rules`, `apply_rules_to_volume`, `problem_of` (a stored rule that no longer runs) ·
+  `translate/regex_safety.py`: `is_unsafe` (slow patterns)
 - `translate/suggest.py`: `suggest` (rules and terms from repeated hand edits)
 
 `pack_short_scenes_for_cache` is not called by the product. Tests: `tests/pipeline/` (`test_translate_*.py`,

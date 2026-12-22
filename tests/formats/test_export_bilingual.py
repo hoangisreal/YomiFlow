@@ -249,6 +249,45 @@ def test_pair_block_rules() -> None:
     assert pair_block(loose_parent[0], set()) is None  # loose text beside blocks
 
 
+def test_a_picture_inside_a_paragraph_is_printed_once(tmp_path: Path) -> None:
+    body = (
+        '<p>The map <img src="a.png" id="map" alt=""/> hung there.</p>'
+        '<p><a href="#x"><img src="b.png" alt=""/></a>A door <i>opened</i>.</p>'
+    )
+    epub = build_epub(tmp_path / "src.epub", [Chapter("ch01.xhtml", "One", body)])
+    conn = connect(tmp_path / "state.db")
+    vid = import_epub(conn, epub, books_dir=tmp_path / "books", series="S")
+    for seg in repo.list_segments(conn, volume_id=vid):
+        repo.set_human_translation(conn, segment_id=seg.id, text="VI·" + seg.source_text)
+    out = tmp_path / "bi.epub"
+    report = export_volume(conn, vid, out, run_epubcheck=False, bilingual=True)
+    assert report.bilingual_pairs == 2 and report.validation_warnings == []
+    paras = list(_body(EpubBook.open(out), "ch01.xhtml").iter(f"{XHTML}p"))
+    assert [_is_src(p) for p in paras] == [True, False, True, False]
+    assert [len(list(p.iter(f"{XHTML}img"))) for p in paras] == [0, 1, 0, 1]
+    assert [_flat(p) for p in paras if _is_src(p)] == ["The map hung there.", "A door opened."]
+    assert paras[1].find(f"{XHTML}img[@id='map']") is not None  # a link to it still lands
+    assert paras[2].find(f"{XHTML}a") is None  # no empty link left behind
+
+
+def test_a_very_long_series_name_still_makes_a_file(tmp_path: Path) -> None:
+    # 80 Japanese letters are 240 bytes: with "- T01 (vi).epub" the name passed the 255 a file
+    # system takes, and the export failed.
+    names = [
+        services.export_filename(
+            "転生したら図書館の司書だった件について" * 5 + end, 1, bilingual=bi
+        )
+        for end in ("", "外伝")
+        for bi in (False, True)
+    ]
+    assert len(set(names)) == 4  # two long names that start alike stay two files
+    for name in names:
+        # Room for " (12)" on a second copy in Downloads.
+        assert len(name.encode()) <= 245 and " - T01 (vi)" in name and name.endswith(".epub")
+        (tmp_path / name).write_bytes(b"x")
+    assert services.export_filename("Ấ" * 60, 1).startswith("Ấ" * 60)  # 180 bytes: untouched
+
+
 def test_filename_suffix() -> None:
     assert services.export_filename("Lantern Guild", 1) == "Lantern Guild - T01 (vi).epub"
     assert (
@@ -281,8 +320,11 @@ def test_api_flag(tmp_path: Path) -> None:
             repo.set_human_translation(conn, segment_id=seg.id, text="VI·" + seg.source_text)
     client = TestClient(base_url="http://localhost", app=create_app(settings))
     url = f"/api/v1/volumes/{vid}/export"
-    r = client.post(url, json={"bilingual": True})
+    names = client.get(url).json()  # what the page says before the first export
+    r = client.post(url, json={"bilingual": True, "title": "Hội Đèn Lồng 1/2?"})
     assert r.status_code == 200, r.text
+    assert Path(r.json()["report"]["output"]).name == names["file_name_bilingual"]
+    assert names["file_name"] == "Lantern Guild - T01 (vi).epub"
     report = r.json()["report"]
     assert report["bilingual"] is True and report["bilingual_pairs"] == 6
     assert report["output"].endswith("Lantern Guild - T01 (vi) (song ngữ).epub")

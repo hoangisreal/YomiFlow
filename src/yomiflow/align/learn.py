@@ -54,6 +54,7 @@ from yomiflow.store import repo
 logger = logging.getLogger(__name__)
 
 LEARN_VERSION = "lrn-v1"
+LEARN_VERSION_JA = f"{LEARN_VERSION}-ja-v1"
 LEARN_HEADER = "TASK: learn reference"
 # Input per call (English + Vietnamese characters) and for the whole volume: a volume is
 # ~1M characters of both, but names and address pairs repeat; dialogue carries them.
@@ -65,20 +66,37 @@ CHARS_PER_TOKEN = 3.5  # mixed English/Vietnamese
 MIN_EVIDENCE_CHARS = 6
 MAX_EVIDENCE = 3
 
-LEARN_SYSTEM = f"""{LEARN_HEADER}
-You compare an English light novel (usually translated from Japanese) with a Vietnamese
+_INTRO = """You compare an English light novel (usually translated from Japanese) with a Vietnamese
 translation of it that readers already know. Pairs of paragraphs are numbered [k]: "EN" is the
 English, "VI" the Vietnamese. Report how THIS Vietnamese translation renders things, only what
 the Vietnamese text actually shows:
 - names: each character's name in English and exactly as the Vietnamese text writes it.
 - terms: proper nouns and setting-specific terms other than people (places, skills, items,
   organisations, titles), English and the Vietnamese used. Skip ordinary words and terms left
-  identical to the English.
+  identical to the English."""
+_SPEAKERS = """Use the English names
+  from the known characters for speaker and listener; "*group" when talking to several people."""
+# The JSON keys stay "en": the reply has one shape whatever the source.
+_INTRO_JA = """You compare a Japanese light novel, in the original Japanese, with a Vietnamese
+translation of it that readers already know. Pairs of paragraphs are numbered [k]: "JA" is the
+Japanese (｜base《reading》 is furigana), "VI" the Vietnamese. Report how THIS Vietnamese
+translation renders things, only what the Vietnamese text actually shows:
+- names: each character's name ("en": romanised as under "Known characters"; for a new one in
+  modified Hepburn without macrons, family name first) and exactly as the Vietnamese text
+  writes it.
+- terms: proper nouns and setting-specific terms other than people (places, skills, items,
+  organisations, titles): "en" is the term as the Japanese text writes it, without furigana,
+  and "vi" the Vietnamese used. Skip ordinary words."""
+_SPEAKERS_JA = """Use the romanised
+  names from the known characters for speaker and listener; "*group" when talking to several
+  people."""
+
+LEARN_SYSTEM = f"""{LEARN_HEADER}
+{_INTRO}
 - address: for every speaker → listener pair in the dialogue, the word the speaker uses for
   themself (self) and for the listener (other) in the VIETNAMESE line. Only Vietnamese pronouns
   or kinship words (tôi, tớ, mình, tao, cậu, bạn, mày, anh, em, chị, cô, ông, ta, ngươi...); a
-  name or honorific the speaker calls the listener by goes in call_name. Use the English names
-  from the known characters for speaker and listener; "*group" when talking to several people.
+  name or honorific the speaker calls the listener by goes in call_name. {_SPEAKERS}
 - evidence: copy an exact excerpt (at most 20 words) of the VI text that shows the entry, and
   give its pair number.
 Never guess: leave out anything the text does not show. At most 40 names, 40 terms and 60
@@ -89,6 +107,14 @@ Return JSON only, exactly in this shape (every list may be empty):
             "pair": 1, "evidence": "..."}}],
  "address": [{{"speaker": "...", "listener": "...", "self": "...", "other": "...",
               "call_name": "", "pair": 1, "evidence": "..."}}]}}"""
+LEARN_SYSTEM_JA = LEARN_SYSTEM.replace(_INTRO, _INTRO_JA).replace(_SPEAKERS, _SPEAKERS_JA)
+
+
+def learn_prompt(lang: str) -> tuple[str, str]:
+    """(system prompt, its version) for a volume's source language (ADR-0018)."""
+    if lang == "ja":
+        return LEARN_SYSTEM_JA, LEARN_VERSION_JA
+    return LEARN_SYSTEM, LEARN_VERSION
 
 
 def _str(v: object) -> object:
@@ -179,10 +205,11 @@ def batches(pairs: Sequence[PairText], limit: int = BATCH_CHARS) -> list[list[Pa
     return out
 
 
-def batch_message(batch: Sequence[PairText], known: Sequence[str]) -> str:
+def batch_message(batch: Sequence[PairText], known: Sequence[str], lang: str = "en") -> str:
+    source = "JA" if lang == "ja" else "EN"
     lines = ["Known characters: " + (", ".join(known) if known else "(none yet)"), ""]
     for k, p in enumerate(batch, start=1):
-        lines += [f"[{k}] EN: {p.en}", f"[{k}] VI: {p.vi}"]
+        lines += [f"[{k}] {source}: {p.en}", f"[{k}] VI: {p.vi}"]
     return "\n".join(lines)
 
 
@@ -456,8 +483,10 @@ def ask_batches(
     progress: Callable[[float, str], None],
     cancel: threading.Event,
     before_call: Callable[[str], None],
+    lang: str = "en",
 ) -> tuple[Tally, int]:
     """Ask every batch; returns the checked answers and how many batches failed."""
+    system, _version = learn_prompt(lang)
     replies: dict[int, LearnReply] = {}
     failed: list[LLMError] = []
     lock = threading.Lock()
@@ -475,8 +504,8 @@ def ask_batches(
             reply = ask_json(
                 runner,
                 model=model,
-                system=LEARN_SYSTEM,
-                user=batch_message(groups[k], known),
+                system=system,
+                user=batch_message(groups[k], known, lang),
                 schema=LearnReply,
                 purpose="reference.learn",
                 max_output_tokens=MAX_OUTPUT_TOKENS,

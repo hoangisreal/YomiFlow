@@ -15,9 +15,7 @@ ROOT = REPO_ROOT
 
 
 def _module() -> ModuleType:
-    spec = importlib.util.spec_from_file_location(
-        "set_version", ROOT / "desktop/scripts/set_version.py"
-    )
+    spec = importlib.util.spec_from_file_location("set_version", ROOT / "scripts/set_version.py")
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

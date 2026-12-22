@@ -1,6 +1,6 @@
 """Build the clean tree for the public repo (ADR-0015).
 
-Run: ``uv run python desktop/scripts/public_snapshot.py <empty-dest-dir> [--deny-words FILE]``
+Run: ``uv run python scripts/public_snapshot.py <empty-dest-dir> [--deny-words FILE]``
 (the word list defaults to ``data/deny-words.txt`` and is required unless ``--no-deny-words``)
 
 Only *committed* files are used (``git archive HEAD``): untracked secrets (``.env``) and work in
@@ -11,7 +11,7 @@ list (e.g. character names of copyrighted books, kept in the gitignored ``data/`
 → exit 1; the tree is left in place for inspection but must not be pushed.
 
 In the public repo itself there is no allow-list left to apply: ``--scan-only [--rev SHA…]``
-writes nothing and scans every committed file of each commit. ``desktop/scripts/pre-push``
+writes nothing and scans every committed file of each commit. ``scripts/pre-push``
 runs it on every commit a push would publish (install: copy it to ``.git/hooks/pre-push``).
 """
 
@@ -25,7 +25,7 @@ import sys
 import tarfile
 from pathlib import Path, PurePosixPath
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 OVERLAY = "public/"
 
 # Prefixes (directories end with "/") and exact files that go public.
@@ -40,13 +40,13 @@ ALLOW = (
     "desktop/scripts/smoke.py",
     "desktop/scripts/e2e_server.py",
     "desktop/scripts/release_manifest.py",  # the desktop workflow's release job runs it
-    "desktop/scripts/set_version.py",  # AGENTS.md: the only way to change the version
     "desktop/scripts/third_party_licenses.py",  # the desktop workflow runs it before bundling
     "desktop/scripts/lgpl_sources.py",  # the desktop workflow attaches LGPL sources with it
     "desktop/scripts/readme_demo_server.py",  # e2e/readme-shots.spec.ts draws docs/images/ with it
+    "scripts/set_version.py",  # AGENTS.md: the only way to change the version
     # tests/contract/test_public_snapshot.py ships with tests/ and loads this script by path.
-    "desktop/scripts/public_snapshot.py",
-    "desktop/scripts/pre-push",  # the maintainer's hook around `--scan-only` (ADR-0015)
+    "scripts/public_snapshot.py",
+    "scripts/pre-push",  # the maintainer's hook around `--scan-only` (ADR-0015)
     "desktop/package.json",
     "desktop/pnpm-lock.yaml",
     ".github/workflows/",
@@ -104,7 +104,7 @@ FAKE_MARKER = re.compile(r"test|example|dummy|fake", re.IGNORECASE)
 DOC_REF = re.compile(r"(?<![\w/.-])(docs/[\w/.-]+\.md)")
 ADR_REF = re.compile(r"\bADR-(\d{4})\b")
 # These two name private paths on purpose (what to keep out, and the tests of that).
-SELF = ("desktop/scripts/public_snapshot.py", "tests/contract/test_public_snapshot.py")
+SELF = ("scripts/public_snapshot.py", "tests/contract/test_public_snapshot.py")
 
 
 def _longest(path: str, entries: tuple[str, ...], *, prefix_only_dirs: bool) -> int:

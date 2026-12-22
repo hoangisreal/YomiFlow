@@ -81,7 +81,8 @@ them as A/B, naming the models only after the reader picks (ADR-0020).
 | `sidecar.py` | desktop sidecar entry: token on stdin, `READY <port>` (ADR-0011) |
 
 The desktop app lives in `desktop/`: `src-tauri/` (Rust shell), `app/` (React/TypeScript UI, generated API types),
-`sidecar/` (PyInstaller build), `scripts/` (OpenAPI dump, smoke test, release manifest, public snapshot).
+`sidecar/` (PyInstaller build), `scripts/` (OpenAPI dump, smoke test, E2E servers, licences, release manifest).
+Repo-wide maintainer tools (version bump, public snapshot, `pre-push` hook) live in the root `scripts/`.
 
 ## 5. Storage (SQLite `yomiflow.db`)
 Tables: `series volume chapter scene segment utterance` (book structure) · `translation` (current text; `origin`

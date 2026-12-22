@@ -20,7 +20,7 @@ Rules
   `bible.changed` keeps the offer to retranslate (`pending_characters`) until `bible.redone` (job done or dismissed).
 - Version constants: `PROMPT_VERSION` (`p1-v*`, cast + map) and `PROMPT_VERSION_JA` key the checkpoints, so a bump
   makes users pay for a new map; `REDUCE_VERSION` (`red-v*`), `REDUCE_VERSION_COMPACT` and `REDUCE_VERSION_JA` cover
-  reduce and edge fixes; `LEARN_VERSION` (`lrn-v*`) covers learning.
+  reduce and edge fixes; `LEARN_VERSION` (`lrn-v*`) and `LEARN_VERSION_JA` cover learning.
 - A reference translation is only a file the user picks from disk: no URL, no download, the file is not kept.
 
 Map (`src/yomiflow/`)

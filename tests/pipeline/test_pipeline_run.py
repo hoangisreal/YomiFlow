@@ -208,6 +208,112 @@ def test_a_sample_reads_ahead_then_translates_only_the_first_real_chapter(
     assert _scene_calls(settings) == _scene_calls(fresh) and trial < _scene_calls(fresh)
 
 
+def _evening(lines: int) -> str:
+    return "".join(f"<p>“It is late,” said Rin, line {i} of many.</p>" for i in range(lines))
+
+
+def _opening(tmp_path: Path, first: Chapter) -> str:
+    """Title of the chapter a trial picks in a book of long chapters that opens with ``first``."""
+    settings = Settings(data_dir=tmp_path / "d").all_on("echo")
+    settings.ensure_dirs()
+    chapters = [first, Chapter("c1.xhtml", "Chapter One", _evening(400))]
+    chapters.append(Chapter("c2.xhtml", "Chapter Two", _evening(400)))
+    epub = build_epub(tmp_path / "b.epub", chapters)
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+    return services.sample_chapter(settings, vid).title
+
+
+_LONG_TITLES = "".join(
+    f"<p>Loss {n}: The Childhood Friend Strikes Out Again</p>" for n in range(1, 18)
+)
+_CREDITS = "".join(f"<p>{t}</p>" for t in ["All rights reserved, line after line of it."] * 40)
+
+
+@pytest.mark.parametrize(
+    ("title", "body"),
+    [
+        # A trial of a real book translated its contents page: 17 long chapter titles.
+        ("Table of Contents", _LONG_TITLES),
+        ("Copyright", f"{_CREDITS}<p>ISBN: 978-1-64827-000-0</p>"),
+        ("Foreword", "<p>“Let’s do this,” I said, and I opened the book at last.</p>" * 10),
+    ],
+)
+def test_a_trial_skips_pages_that_are_not_the_story(tmp_path: Path, title: str, body: str) -> None:
+    assert _opening(tmp_path, Chapter("a.xhtml", title, body)) == "Chapter One"
+
+
+def test_a_trial_takes_a_prologue_of_a_fair_length(tmp_path: Path) -> None:
+    assert _opening(tmp_path, Chapter("a.xhtml", "Prologue", _evening(40))) == "Prologue"
+
+
+def test_a_trial_reports_only_its_own_chapter(tmp_path: Path) -> None:
+    # The inbox said "2687 errors": every line of the chapters nobody had asked for yet.
+    settings, vid = _book(tmp_path)
+    one = services.sample_chapter(settings, vid).chapter_id
+    pipeline.run(settings, vid, chapter_ids=[one])
+    with open_db(settings.db_path) as conn:
+        issues = repo.list_qa_issues(conn, volume_id=vid)
+        mine = {s.id for s in repo.list_segments(conn, chapter_id=one)}
+    assert issues and {i.segment_id for i in issues} <= mine
+
+
+def test_a_trial_needs_no_review_model(tmp_path: Path) -> None:
+    from yomiflow.config import ModelChoice
+    from yomiflow.services import ModelNotReadyError
+    from yomiflow.web.jobs import JobManager, start_checked
+
+    settings, vid = _book(tmp_path)
+    settings = settings.model_copy(
+        update={
+            "refine_mode": "editor",
+            "auto_review": True,
+            "review": ModelChoice(provider="deepseek", model="deepseek-v4-pro"),  # no key here
+        }
+    )
+    plan = pipeline.plan(settings, vid)
+    assert not plan.ready and plan.sample_ready
+    manager = JobManager(settings.db_path)
+    try:
+        with pytest.raises(ModelNotReadyError):
+            start_checked(manager, settings, vid, "pipeline")
+        job, created = start_checked(manager, settings, vid, "sample")
+        assert job and created
+    finally:
+        manager.close()
+
+
+def test_ai_review_and_learning_have_their_own_cost_lines(tmp_path: Path) -> None:
+    settings, vid = _volume(tmp_path)
+    spent = {
+        "translate.scene": 1.0,
+        "review.resolve": 0.2,
+        "review.audit": 0.3,
+        "reference.learn": 0.4,
+    }
+    with open_db(settings.db_path) as conn:
+        for purpose, usd in spent.items():
+            conn.execute(
+                "INSERT INTO llm_call (volume_id, purpose, provider, model, cost_usd) "
+                "VALUES (?, ?, 'p', 'm', ?)",
+                (vid, purpose, usd),
+            )
+    costs = {c.step: c.cost_usd for c in pipeline.step_costs(settings, vid)}
+    assert costs == {"translate": 1.0, "review": 0.5, "learn": 0.4}
+
+
+def test_lines_polished_later_are_not_counted_as_translated_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow.translate.engine import RunStats
+
+    settings, vid = _volume(tmp_path)
+    services.prescan(settings, vid)
+    monkeypatch.setattr(services, "translate", lambda *_a, **_k: RunStats(segments_written=42))
+    monkeypatch.setattr(services, "refine", lambda *_a, **_k: RunStats(segments_written=13))
+    assert pipeline.run(settings, vid).written == 42  # was 55 for a book of 42 lines
+
+
 def _scene_calls(settings: Settings) -> int:
     with open_db(settings.db_path) as conn:
         query = "SELECT COUNT(*) FROM llm_call WHERE purpose = 'translate.scene'"

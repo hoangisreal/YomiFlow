@@ -5,6 +5,7 @@ import base64
 import os
 import socket
 import sys
+import unicodedata
 import urllib.error
 import urllib.request
 import zipfile
@@ -139,6 +140,26 @@ def test_series_feed_and_unknown_series(client: StarletteClient) -> None:
     ]
     assert client.get("/opds/series/000000000000", headers=_auth()).status_code == 404
     assert client.get("/opds/series/..%2F..", headers=_auth()).status_code == 404
+
+
+def test_a_bilingual_book_stays_in_its_series(out: Path) -> None:
+    build_epub(out / "Hoa Gió - T02 (vi) (song ngữ).epub", CHAPTERS, title="Gió (song ngữ)")
+    # A second copy of the user's, and a name macOS stored decomposed.
+    build_epub(
+        out / unicodedata.normalize("NFD", "Hoa Gió - T03 (vi) (song ngữ).epub"),
+        CHAPTERS,
+        title="B",
+    )
+    books = [b for b in opds.scan_books(out) if b.series == "Hoa Gió"]
+    assert [(b.ordinal, b.title) for b in books] == [
+        (1, "Gió đầu mùa"),
+        (2, "Gió (song ngữ)"),
+        (2, "Gió cuối mùa"),
+        (3, "B"),
+    ]
+    assert [b.title for b in opds.scan_books(out) if b.series == opds.OTHER_SERIES] == [
+        "Không theo bộ"
+    ]
 
 
 def test_download_serves_the_file_with_a_utf8_name(client: StarletteClient, out: Path) -> None:
@@ -500,6 +521,57 @@ def test_sharing_starts_and_stops_through_the_api(api: TestClient) -> None:
     assert again["running"] and again["pin"] != pin
     assert _http(again["port"], "/opds", _auth(pin=pin))[0] == 401
     api.delete("/api/v1/sharing/opds")
+
+
+def test_a_device_that_hoards_connections_does_not_lock_the_reader_out(out: Path) -> None:
+    """32 open connections that never asked for anything made every reader on the network get a
+    503, without knowing the PIN."""
+    try:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.2", 0))  # the hoarder; the reader below is 127.0.0.1
+    except OSError:
+        pytest.skip("this system has one loopback address (macOS)")
+    share = opds.OpdsShare(out, 0)
+    view = share.start()
+    hoard: list[socket.socket] = []
+    try:
+        for _ in range(60):
+            conn = socket.create_connection(
+                ("127.0.0.1", view.port), timeout=5, source_address=("127.0.0.2", 0)
+            )
+            hoard.append(conn)
+        assert view.pin is not None
+        status, body = _http(view.port, "/opds/all", _auth(pin=view.pin))
+        assert status == 200 and b"<entry>" in body
+        # The hoarder holds a few connections at most; the others were closed on arrival.
+        closed = 0
+        for conn in hoard:
+            conn.settimeout(0.2)
+            try:
+                closed += conn.recv(1) == b""
+            except ConnectionResetError:
+                closed += 1
+            except TimeoutError:
+                pass
+        assert closed == 60 - opds.MAX_PER_CLIENT
+    finally:
+        for conn in hoard:
+            conn.close()
+        share.stop()
+
+
+def test_a_connection_that_asks_for_nothing_is_closed(
+    out: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(opds, "REQUEST_TIMEOUT_S", 0.2)
+    share = opds.OpdsShare(out, 0)
+    port = share.start().port
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as conn:
+            conn.sendall(b"GET /opds HTTP/1.1\r\nHost: lan\r\n")  # never finished
+            assert conn.recv(4096) == b""
+    finally:
+        share.stop()
 
 
 def test_a_websocket_upgrade_is_plain_http_that_needs_the_pin(out: Path) -> None:

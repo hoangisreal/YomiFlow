@@ -329,7 +329,12 @@ def test_issues_rerun_and_resolve(ctx: Ctx) -> None:
 def test_export_and_download(ctx: Ctx, tmp_path: Path) -> None:
     client, settings, vid = ctx
     url = f"/api/v1/volumes/{vid}/export"
-    assert client.get(url).json() == {"report": None, "downloadable": False}
+    assert client.get(url).json() == {
+        "report": None,
+        "downloadable": False,
+        "file_name": "Fixture - T01 (vi).epub",
+        "file_name_bilingual": "Fixture - T01 (vi) (song ngữ).epub",
+    }
     assert client.get(f"{url}/file").status_code == 404
     services.translate(settings, vid)
     assert client.post(url).status_code == 200  # the body is optional

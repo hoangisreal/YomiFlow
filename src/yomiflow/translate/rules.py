@@ -11,23 +11,22 @@ from __future__ import annotations
 
 import logging
 import re
-import re._parser as re_parser  # type: ignore[import-not-found]  # stdlib AST for ReDoS checks
 import sqlite3
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 
 from yomiflow.errors import coded
+from yomiflow.segment.placeholder import from_searchable, to_searchable
 from yomiflow.store import repo
 from yomiflow.store.errors import HumanLockedError
 from yomiflow.translate.parse import check_line
+from yomiflow.translate.regex_safety import is_unsafe
 
 logger = logging.getLogger(__name__)
 
 Rule = repo.RuleRow
 MAX_PATTERN_LEN = 500
 MAX_REPLACEMENT_LEN = 1000
-_REPEAT_OPS = {re_parser.MAX_REPEAT, re_parser.MIN_REPEAT}
 
 
 class RuleError(ValueError):
@@ -48,55 +47,6 @@ class RuleChange:
     rule_ids: tuple[int, ...]
 
 
-def _is_variable_repeat(av: Any) -> bool:
-    min_count, max_count, _sub = av
-    return bool(min_count != max_count)
-
-
-def _has_variable_repeat(items: Sequence[tuple[Any, Any]]) -> bool:
-    for op, av in items:
-        if op in _REPEAT_OPS:
-            if _is_variable_repeat(av) or _has_variable_repeat(av[2]):
-                return True
-        elif op == re_parser.SUBPATTERN:
-            if _has_variable_repeat(av[3]):
-                return True
-        elif op == re_parser.BRANCH and any(_has_variable_repeat(b) for b in av[1]):
-            return True
-    return False
-
-
-def _has_unsafe_backtracking(items: Sequence[tuple[Any, Any]], *, in_repeat: bool = False) -> bool:
-    for op, av in items:
-        if op in _REPEAT_OPS:
-            variable = _is_variable_repeat(av)
-            if in_repeat and variable:
-                return True
-            if _has_unsafe_backtracking(av[2], in_repeat=in_repeat or variable):
-                return True
-        elif op == re_parser.SUBPATTERN:
-            if _has_unsafe_backtracking(av[3], in_repeat=in_repeat):
-                return True
-        elif op == re_parser.BRANCH:
-            branches = av[1]
-            if in_repeat and any(len(b) == 0 or _has_variable_repeat(b) for b in branches):
-                return True
-            if any(_has_unsafe_backtracking(b, in_repeat=in_repeat) for b in branches):
-                return True
-        elif op == re_parser.GROUPREF and in_repeat:
-            return True
-    return False
-
-
-def _check_regex_safety(source: str) -> None:
-    parsed = re_parser.parse(source)
-    if _has_unsafe_backtracking(list(parsed)):
-        raise coded(
-            RuleError("biểu thức chính quy có nguy cơ chạy quá chậm (lặp lồng nhau)"),
-            "rule_unsafe_regex",
-        )
-
-
 def _compile(rule: Rule) -> re.Pattern[str]:
     if len(rule.pattern) > MAX_PATTERN_LEN:
         raise coded(
@@ -111,16 +61,36 @@ def _compile(rule: Rule) -> re.Pattern[str]:
             limit=MAX_REPLACEMENT_LEN,
         )
     flags = 0 if rule.case_sensitive else re.IGNORECASE
-    source = rule.pattern if rule.is_regex else re.escape(rule.pattern)
+    # Rules run on text as the reader sees it. In a regex only an entity typed the way the text
+    # is stored needs that; a bare "<" is syntax ("(?<=…)") or a placeholder.
+    source = (
+        rule.pattern.replace("&amp;", "&")
+        if rule.is_regex
+        else re.escape(to_searchable(rule.pattern))
+    )
     try:
         pattern = re.compile(source, flags)
-        if rule.is_regex:
-            _check_regex_safety(source)
-        return pattern
+        unsafe = rule.is_regex and is_unsafe(source)
     except re.error as exc:
         raise coded(
             RuleError(f"biểu thức chính quy sai: {exc}"), "rule_bad_regex", reason=str(exc)
         ) from exc
+    if unsafe:
+        raise coded(
+            RuleError("biểu thức chính quy có nguy cơ chạy quá chậm (phần lặp lồng hoặc sát nhau)"),
+            "rule_unsafe_regex",
+        )
+    return pattern
+
+
+def problem_of(rule: Rule) -> RuleError | None:
+    """Why a stored rule does not run: one saved before a check existed is skipped on every
+    line, and nothing but this says so to its owner."""
+    try:
+        validate(rule)
+    except RuleError as exc:
+        return exc
+    return None
 
 
 def compile_rules(rules: Sequence[Rule]) -> list[CompiledRule]:
@@ -153,10 +123,10 @@ def validate(rule: Rule) -> None:
 
 
 def _sub(rule: Rule, pattern: re.Pattern[str], text: str) -> str:
-    if rule.is_regex:
-        return pattern.sub(rule.replacement, text)
+    shown, new = to_searchable(text), rule.replacement.replace("&amp;", "&")
     # A plain rule's replacement is literal text: "\1" stays "\1", not a group reference.
-    return pattern.sub(lambda _m: rule.replacement, text)
+    after = pattern.sub(new if rule.is_regex else lambda _m: new, shown)
+    return text if after == shown else from_searchable(after)
 
 
 def apply_rules(

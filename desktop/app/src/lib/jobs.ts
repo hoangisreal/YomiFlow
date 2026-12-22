@@ -1,7 +1,8 @@
 // One live view of every job, fed by the sidecar's SSE stream (`components/JobsProvider`); other
 // screens read it here and their queries are refreshed when a job of their volume changes.
+import { useMutation, useMutationState } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useState } from 'react'
-import type { Schemas } from '../api/client'
+import { api, unwrap, type Schemas } from '../api/client'
 
 export type JobRow = Schemas['JobRow']
 
@@ -37,6 +38,20 @@ export function useJobs(): JobsState {
 export function useVolumeJob(volumeId: number): JobEvent | undefined {
   const { jobs } = useJobs()
   return Object.values(jobs).find((e) => e.job.volume_id === volumeId && ACTIVE.has(e.job.status))
+}
+
+/** Stop a job. It ends only once the scene at work is saved, a minute or more with a slow model:
+ * `stopping` is true meanwhile on every screen that shows the job, whichever one asked. */
+export function useStopJob(jobId: number) {
+  const mutationKey = ['stop-job', jobId]
+  const stop = useMutation({
+    mutationKey,
+    gcTime: Infinity, // still "stopping" after a look at another page
+    mutationFn: async () =>
+      unwrap(await (await api()).POST('/api/v1/jobs/{job_id}/stop', { params: { path: { job_id: jobId } } })),
+  })
+  const last = useMutationState({ filters: { mutationKey }, select: (m) => m.state }).at(-1)
+  return { stop: () => stop.mutate(), stopping: last?.status === 'pending' || last?.status === 'success', error: last?.error ?? null }
 }
 
 // Which visit of a page reported a job's success: the next visit does not repeat it.

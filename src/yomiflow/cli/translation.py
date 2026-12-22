@@ -51,10 +51,22 @@ def _queue(args: argparse.Namespace, settings: Settings) -> int:
 
 def _bible_retranslate(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow import services
+    from yomiflow.bible.io import load_bible
+    from yomiflow.store import repo
+    from yomiflow.store.db import open_db
 
-    stats = services.retranslate_for_bible(
-        settings, args.volume_id, set(args.characters), progress=_progress
-    )
+    with open_db(settings.db_path) as conn:
+        bible = load_bible(conn, repo.get_volume(conn, args.volume_id).series_id)
+    found = {ref: bible.character(ref) for ref in args.characters}
+    if unknown := [ref for ref, c in found.items() if c is None]:
+        # A typo must not report a successful run of nothing.
+        known = ", ".join(c.id for c in bible.characters) or "chưa có ai"
+        message = f"sổ tay không có nhân vật {', '.join(unknown)} (đang có: {known})"
+        _say_error(message)
+        _OUT.fail("UsageError", message)
+        return ExitCode.USAGE
+    ids = {c.id for c in found.values() if c is not None}
+    stats = services.retranslate_for_bible(settings, args.volume_id, ids, progress=_progress)
     print(f"retranslated {stats.scenes} scenes, {stats.segments_failed} segments failed")
     _result({"stats": stats})
     return _stats_code(stats)

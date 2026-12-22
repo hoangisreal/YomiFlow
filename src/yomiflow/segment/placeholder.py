@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import copy
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from lxml import etree
@@ -75,6 +76,30 @@ def escape(text: str) -> str:
 
 def unescape(text: str) -> str:
     return text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+
+
+# Private-use stand-ins for a "<" or ">" that is text, not part of a placeholder.
+_LT, _GT = chr(0xE000), chr(0xE001)
+
+
+def _outside_tags(text: str, change: Callable[[str], str]) -> str:
+    out: list[str] = []
+    pos = 0
+    for m in _TAG.finditer(text):
+        out += [change(text[pos : m.start()]), m.group()]
+        pos = m.end()
+    return "".join([*out, change(text[pos:])])
+
+
+def to_searchable(text: str) -> str:
+    """Stored text with its characters as the reader sees them, for find and replace: "&" is
+    one character, not "&amp;", or replacing it leaves "amp;" behind. Placeholders stay."""
+    return _outside_tags(text, lambda s: unescape(s).replace("<", _LT).replace(">", _GT))
+
+
+def from_searchable(text: str) -> str:
+    """The stored form of :func:`to_searchable` text, after a replacement."""
+    return _outside_tags(text, lambda s: escape(s.replace(_LT, "<").replace(_GT, ">")))
 
 
 def _is_atomic(el: etree._Element) -> bool:

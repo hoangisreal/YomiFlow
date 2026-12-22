@@ -153,7 +153,7 @@ def test_the_release_attaches_the_sources_without_blocking_a_rebuild() -> None:
     name = re.search(r'dist/(YomiFlow_v\$\{ver\}_Linux_x64_LGPL-sources\.tar)"', job)
     assert name is not None and "name: yomiflow-lgpl-sources" in job
     release = WORKFLOW.split("\n  release:", 1)[1]
-    assert "needs: [build, lgpl-sources]" in release and "pattern: yomiflow-*" in release
+    assert "needs: [build, lgpl-sources, tests]" in release and "pattern: yomiflow-*" in release
     # The release job sums and uploads every file in dist; the name keeps its shape.
     pattern = re.compile(r"^YomiFlow_v[^_]+_(Windows|macOS|Linux)_(x64|arm64)(.*)$")
     assert pattern.match(name.group(1).replace("${ver}", "0.1.0"))

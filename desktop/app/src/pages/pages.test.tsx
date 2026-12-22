@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Schemas } from '../api/client'
 import { ConfirmProvider } from '../components/ConfirmProvider'
 import { JobsProvider } from '../components/JobsProvider'
 import i18n from '../i18n'
@@ -48,11 +49,13 @@ const freshDb = () => ({
   jobs: [] as JobRow[],
   translated: LINES,
   pending: [] as string[],
+  rules: [] as Schemas['RuleView'][],
+  issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
   notes: false, // translator's notes on for the series
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
     volume_id: 1, model: 'deepseek:x', low_usd: 0.1, high_usd: 0.2, low_minutes: 1, high_minutes: 2, cap_usd: 5,
-    spent_usd: 0, needs_prescan: false, unpriced: [], ready: true, not_ready: [], local: false,
+    spent_usd: 0, needs_prescan: false, unpriced: [], ready: true, sample_ready: true, not_ready: [] as never[], local: false,
     sample_low_usd: 0.1, sample_high_usd: 0.1, step_usd: {},
   },
 })
@@ -89,6 +92,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     return bibleView()
   }
   if (method === 'POST' && path === '/volumes/1/jobs') return { job_id: 1, already_running: false }
+  if (method === 'POST' && /^\/jobs\/\d+\/stop$/.test(path)) return db.jobs[0]
   const get: Record<string, () => unknown> = {
     '/volumes/1': () => ({
       volume, chapters: [{ id: 1, volume_id: 1, ordinal: 1, doc_path: 'a.xhtml', title: 'One', token_estimate: 9 }],
@@ -105,7 +109,12 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     '/volumes/1/step-costs': () => [],
     '/volumes/1/qa-rules': () => [],
     '/volumes/1/review-report': () => ({ report: null, actions: [] }),
-    '/volumes/1/issues/page': () => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
+    '/volumes/1/issues/page': () => db.issues(),
+    '/volumes/1/rules': () => ({ series_id: 1, rules: db.rules }),
+    '/volumes/1/rule-suggestions': () => ({ edited_lines: 0, suggestions: [] }),
+    '/volumes/1/export': () => ({
+      report: null, downloadable: false, file_name: 'Fixture - T01 (vi).epub', file_name_bilingual: 'Fixture - T01 (vi) (song ngữ).epub',
+    }),
     '/readiness': () => [],
     '/fonts': () => [],
     '/settings/export-style': () => ({ font_preset: 'book', text_align: 'default' }),
@@ -150,7 +159,7 @@ beforeEach(async () => {
     const path = new URL(req.url).pathname.replace('/api/v1', '')
     const body = req.method === 'GET' ? null : ((await req.clone().json().catch(() => null)) as Record<string, unknown> | null)
     if (req.method !== 'GET') writes.push({ method: req.method, path, body })
-    const out = answer(req.method, path, body)
+    const out = await answer(req.method, path, body)
     return new Response(JSON.stringify(out ?? { detail: 'nf' }), {
       status: out === undefined ? 404 : 200,
       headers: { 'content-type': 'application/json' },
@@ -209,6 +218,49 @@ describe('a finished volume tells how its last job ended', () => {
     await done()
     expect(screen.queryByRole('status')).toBeNull()
   })
+})
+
+describe('"nothing left to look at" is said only when it is known', () => {
+  const heading = (key: string) => screen.queryByRole('heading', { name: i18n.t(key) })
+
+  it('not while the list of findings loads', async () => {
+    const waiting: (() => void)[] = [] // one request per group
+    db.issues = () => new Promise((r) => waiting.push(() => r({ total: 0, kinds: [], segment_ids: [], items: [] })))
+    await open('/v/1')
+    await screen.findByText(i18n.t('flow.done'))
+    expect(heading('flow.nothingToLook')).toBeNull()
+    await act(async () => waiting.forEach((send) => send()))
+    await waitFor(() => expect(heading('flow.nothingToLook')).toBeVisible())
+  })
+
+  it('not when the last run stopped before its checks, which can be run from here', async () => {
+    db.jobs = [jobRow({ kind: 'pipeline', status: 'cancelled', outcome: 'cancelled' })]
+    await open('/v/1')
+    await waitFor(() => expect(heading('flow.unchecked')).toBeVisible())
+    expect(heading('flow.nothingToLook')).toBeNull()
+    fireEvent.click(within(heading('flow.unchecked')!.parentElement!).getByRole('button', { name: i18n.t('volume.actions.qa') }))
+    await settle()
+    expect(writes.at(-1)).toMatchObject({ path: '/volumes/1/jobs', body: { kind: 'qa' } })
+  })
+})
+
+it('a stop shows on every screen until the job has really ended', async () => {
+  const job = jobRow({ kind: 'pipeline', status: 'running', outcome: null, message: '2/5 Dịch: cảnh 3/9' })
+  await open('/v/1')
+  await jobEvent(job)
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('flow.pause') }))
+  await settle()
+  expect(writes.at(-1)).toMatchObject({ method: 'POST', path: `/jobs/${job.id}/stop` })
+  // The page and the job card in the sidebar.
+  expect(screen.getAllByRole('button', { name: i18n.t('jobs.stopping') })).toHaveLength(2)
+  screen.getAllByRole('button', { name: i18n.t('jobs.stopping') }).forEach((b) => expect(b).toBeDisabled())
+  expect(screen.getByText(i18n.t('flow.stoppingHint'))).toBeVisible()
+  await go('/settings')
+  await go('/v/1')
+  expect(await screen.findByText(i18n.t('flow.stoppingHint'))).toBeVisible() // still, after a look elsewhere
+  await jobEvent({ ...job, status: 'cancelled', outcome: 'cancelled' })
+  expect(screen.queryByText(i18n.t('flow.stoppingHint'))).toBeNull()
+  expect(screen.queryByRole('button', { name: i18n.t('jobs.stopping') })).toBeNull()
 })
 
 describe('the offer to retranslate after a notebook change', () => {
@@ -271,6 +323,41 @@ it('the start question says that a cap typed there holds for every volume', asyn
     fireEvent.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))
     await settle()
   }
+})
+
+it('a stored rule that is skipped on every line says so and why', async () => {
+  const rule = { series_id: null, ordinal: 1, replacement: 'x', is_regex: true, case_sensitive: false, enabled: true, note: '' }
+  const problem = { detail: 'chậm', code: 'rule_unsafe_regex', params: {} }
+  db.rules = [
+    { ...rule, id: 1, pattern: '(ab|a|b)*!', problem },
+    { ...rule, id: 2, pattern: 'fine', problem: null },
+    { ...rule, id: 3, pattern: '(a+)+', enabled: false, problem }, // off anyway: nothing to say
+  ]
+  await open('/v/1/tools')
+  expect(await screen.findByText(/^This rule does not run: Regular expression may run far too slowly/)).toBeVisible()
+  expect(screen.getAllByText(/does not run/)).toHaveLength(1)
+})
+
+it('the export panel names the file the export will really write', async () => {
+  await open('/v/1')
+  expect((await screen.findAllByText('Expected file: Fixture - T01 (vi).epub'))[0]).toBeInTheDocument()
+  fireEvent.change(screen.getAllByPlaceholderText('Fixture Book')[0], { target: { value: 'Tên khác 1/2?' } })
+  fireEvent.click(screen.getAllByRole('checkbox', { name: new RegExp(`^${i18n.t('volume.exportBilingual').replace(/[()+]/g, '\\$&')}`) })[0])
+  expect(screen.getAllByText('Expected file: Fixture - T01 (vi) (song ngữ).epub')[0]).toBeInTheDocument()
+  expect(screen.queryByText(/Tên khác/)).toBeNull()
+})
+
+it('a trial stays possible when only the review model is not connected', async () => {
+  db.translated = 0
+  const missing = [{ stage: 'translate', model: 'deepseek:pro', connection: 'deepseek', label: 'DeepSeek', status: 'missing_key' }]
+  db.plan = { ...db.plan, ready: false, sample_ready: true, not_ready: missing as never[] }
+  await open('/v/1')
+  expect(await screen.findByRole('button', { name: 'Try the first chapter' })).toBeEnabled()
+  cleanup()
+  db.plan = { ...db.plan, sample_ready: false } // the translating model itself: nothing can start
+  await open('/v/1')
+  await screen.findByText(i18n.t('connect.title'))
+  expect(screen.queryByRole('button', { name: 'Try the first chapter' })).toBeNull()
 })
 
 it('side by side, a save does not scroll back to the line the link named', async () => {

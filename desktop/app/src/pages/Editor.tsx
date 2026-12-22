@@ -466,9 +466,16 @@ export function Editor() {
       ),
   })
 
+  // Once per target: the lines are refetched after every save, and scrolling again then would
+  // throw the reader back to the line the link named.
+  const scrolledTo = useRef<number | null>(null)
   useEffect(() => {
-    if (search.segment && segs.data) {
-      document.getElementById(`seg-${search.segment}`)?.scrollIntoView({ block: 'center' })
+    if (!search.segment) scrolledTo.current = null
+    else if (segs.data && scrolledTo.current !== search.segment) {
+      const row = document.getElementById(`seg-${search.segment}`)
+      if (!row) return
+      scrolledTo.current = search.segment
+      row.scrollIntoView({ block: 'center' })
     }
   }, [search.segment, segs.data])
 

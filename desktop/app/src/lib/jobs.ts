@@ -1,6 +1,6 @@
 // One live view of every job, fed by the sidecar's SSE stream (`components/JobsProvider`); other
 // screens read it here and their queries are refreshed when a job of their volume changes.
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import type { Schemas } from '../api/client'
 
 export type JobRow = Schemas['JobRow']
@@ -21,9 +21,11 @@ export interface RouteEvent {
 export interface JobsState {
   jobs: Record<number, JobEvent>
   routes: Record<number, RouteEvent>
+  /** Jobs seen ending since the app opened (the stream's first snapshot lists older ones). */
+  ended: Record<number, true>
 }
 
-export const JobsContext = createContext<JobsState>({ jobs: {}, routes: {} })
+export const JobsContext = createContext<JobsState>({ jobs: {}, routes: {}, ended: {} })
 
 export const ACTIVE = new Set(['queued', 'running'])
 
@@ -35,6 +37,20 @@ export function useJobs(): JobsState {
 export function useVolumeJob(volumeId: number): JobEvent | undefined {
   const { jobs } = useJobs()
   return Object.values(jobs).find((e) => e.job.volume_id === volumeId && ACTIVE.has(e.job.status))
+}
+
+// Which visit of a page reported a job's success: the next visit does not repeat it.
+const reportedBy = new Map<number, symbol>()
+
+/** True for a job that ended in this session, on the first page visit that reports it. */
+export function useJustEnded(jobId: number | undefined): boolean {
+  const { ended } = useJobs()
+  const [visit] = useState(() => Symbol('visit'))
+  const fresh = jobId !== undefined && Boolean(ended[jobId]) && (reportedBy.get(jobId) ?? visit) === visit
+  useEffect(() => {
+    if (fresh) reportedBy.set(jobId, visit)
+  }, [fresh, jobId, visit])
+  return fresh
 }
 
 /** The volume a job was on at its previous event, when it has moved on since (a series queue

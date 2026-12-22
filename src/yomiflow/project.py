@@ -667,6 +667,8 @@ def _carry_phase1(conn: sqlite3.Connection, old_id: int, new_id: int) -> None:
     new = chapters(new_id)
     same = {old: new[key] for key, old in chapters(old_id).items() if key in new}
     repo.carry_prescan(conn, from_volume=old_id, to_volume=new_id, chapters=same)
+    # The carried text is as old as before: scenes waiting for a notebook change still wait.
+    repo.note_bible_change(conn, new_id, repo.pending_bible_changes(conn, old_id))
     done = repo.latest_event(conn, volume_id=old_id, kind="prescan.done")
     if done is None:
         return

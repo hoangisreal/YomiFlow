@@ -33,7 +33,7 @@ function parseJsonEvent<T>(kind: string, raw: string): T | null {
 export function JobsProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient()
   const { t } = useTranslation()
-  const [state, setState] = useState<JobsState>({ jobs: {}, routes: {} })
+  const [state, setState] = useState<JobsState>({ jobs: {}, routes: {}, ended: {} })
   // Read through a ref: a language switch must not reopen the stream (and forget which jobs
   // were running, so their end would not be notified).
   const tRef = useRef(t)
@@ -58,9 +58,14 @@ export function JobsProvider({ children }: { children: ReactNode }) {
             if (!data) return
             const before = seen.get(data.job.id)
             seen.set(data.job.id, data.job.status)
-            setState((s) => ({ ...s, jobs: { ...s.jobs, [data.job.id]: data } }))
-            if (before !== undefined && ACTIVE.has(before) && !ACTIVE.has(data.job.status)) {
-              // Watched finishing in this session (the first snapshot also lists old jobs).
+            // Watched finishing in this session (the first snapshot also lists old jobs).
+            const ended = before !== undefined && ACTIVE.has(before) && !ACTIVE.has(data.job.status)
+            setState((s) => ({
+              ...s,
+              jobs: { ...s.jobs, [data.job.id]: data },
+              ended: ended ? { ...s.ended, [data.job.id]: true } : s.ended,
+            }))
+            if (ended) {
               void notify(...jobNotice(data.job, tRef.current))
             }
             const vid = data.job.volume_id

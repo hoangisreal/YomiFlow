@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import random
 from collections import Counter
 
 import pytest
@@ -61,6 +62,35 @@ def test_align_paragraphs_satisfies_monotone_partition_and_determinism(
         assert 0.0 <= b.score <= 1.0
         if not b.en or not b.vi:
             assert b.score == 0.0
+
+
+def _long_chapter(n: int) -> tuple[list[str], list[str]]:
+    rng = random.Random(1)
+    en, vi = [], []
+    for _ in range(n):
+        size = rng.choice([3, 4, 6, 9, 14, 20, 35])
+        cast = ["Rin", "Tomo", "Aki", "Mio", "Sora"]
+        names = " ".join(rng.sample(cast, rng.choice([0, 0, 1, 2])))
+        en.append(f"so {names} " + "walk " * size)
+        vi.append(f"thế {names} " + "bước " * max(1, round(size * rng.uniform(0.9, 1.2))))
+    return en, vi
+
+
+@pytest.mark.parametrize("side", ["en", "vi"])
+@pytest.mark.parametrize("start", [0, 200, 450])
+def test_a_long_chapter_that_lacks_a_run_of_paragraphs_still_pairs(side: str, start: int) -> None:
+    # Off the proportional diagonal by more than the band: half of the pairs were wrong.
+    en, vi = _long_chapter(600)
+    kept = [i for i in range(600) if not start <= i < start + 150]
+    if side == "vi":
+        beads = [(b.en, b.vi) for b in align_paragraphs(en, [vi[i] for i in kept])]
+        right = sum(1 for k, i in enumerate(kept) if ((i,), (k,)) in set(beads))
+    else:
+        beads = [(b.en, b.vi) for b in align_paragraphs([en[i] for i in kept], vi)]
+        right = sum(1 for k, i in enumerate(kept) if ((k,), (i,)) in set(beads))
+    assert right >= 0.98 * len(kept)
+    n, m = (600, len(kept)) if side == "vi" else (len(kept), 600)
+    _assert_monotone_partition(beads, n, m)
 
 
 def test_align_paragraphs_rewards_shared_anchors_and_penalizes_merges() -> None:

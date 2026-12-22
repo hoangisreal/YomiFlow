@@ -215,6 +215,7 @@ def learn_from_reference(
         progress=report,
         cancel=cancel or threading.Event(),
         before_call=offpeak_gate(settings, cancel) or (lambda _m: None),
+        lang=vol.source_lang,
     )
     dry = runner.provider.name == repo.DRY_RUN_MODEL
     merged = ref_learn.MergeReport()
@@ -229,7 +230,7 @@ def learn_from_reference(
                 kind=REFERENCE_EVENT,
                 payload={
                     "at": _utcnow().isoformat(timespec="seconds"),
-                    "version": ref_learn.LEARN_VERSION,
+                    "version": ref_learn.learn_prompt(vol.source_lang)[1],
                     "batches": len(groups),
                     "failed_batches": failed,
                     **merged.model_dump(exclude={"kept"}),

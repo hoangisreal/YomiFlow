@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from fake_siwc import FakeSiwc
+from support.fake_siwc import FakeSiwc
 
 from yomiflow.llm.cli import QuotaExhaustedError
 from yomiflow.llm.errors import ConnectionLostError, FatalProviderError, TransientError

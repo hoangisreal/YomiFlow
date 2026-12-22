@@ -76,7 +76,7 @@ as `en` marks did. A line with no letters (「……」, a silent reply) is no s
 it: export swaps its marks for the Vietnamese ones (“…”, ?!).
 
 ## Consequences
-- One more dimension in tests: a synthetic Japanese chapter (`tests/epub_builder.py: JA_BODY`) and vertical CSS
+- One more dimension in tests: a synthetic Japanese chapter (`tests/support/epub_builder.py: JA_BODY`) and vertical CSS
   cover detection, segmentation, prescan, QA and export; the English fingerprint and prompt hashes guard the rest.
 - The Japanese prompts and ratios are first estimates, not measured on a benchmark of real books; tuning them
   only bumps the `-ja-` versions.

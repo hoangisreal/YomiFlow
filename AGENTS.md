@@ -55,6 +55,7 @@ pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir de
   launching the vendor's own binary, never by reading or reusing its tokens.
 - API keys only through `llm/keys.py`: never in config, argv, logs, error messages or commits.
 - Changed segmentation output bumps `PIPELINE_VERSION`; a changed prompt bumps its version constant.
+- The app version lives in eight files: change it only with `desktop/scripts/set_version.py` (`release-ci.md`).
 
 ## Conventions
 - Python 3.14, mypy strict, pydantic at module/LLM boundaries; `logging`, not `print`, in library code; typed

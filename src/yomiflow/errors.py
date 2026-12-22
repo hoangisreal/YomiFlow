@@ -3,7 +3,7 @@
 An exception keeps its Vietnamese message for the CLI and as the fallback; :func:`coded` adds a
 snake_case code and the values the message names. The API sends them as ``{"detail", "code",
 "params"}`` and a failed job stores them in ``outcome_data``; the desktop app looks the code up
-under ``errors.<code>`` in ``desktop/app/src/i18n.ts`` (a test keeps both in step).
+under ``errors.<code>`` in ``desktop/app/src/locales/`` (a test keeps both in step).
 """
 
 from __future__ import annotations

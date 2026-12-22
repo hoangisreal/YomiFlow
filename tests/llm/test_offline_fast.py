@@ -177,8 +177,9 @@ def test_the_app_gets_its_own_code_for_no_connection() -> None:
 
     assert llm_error_code(ConnectionLostError("x")) == "llm_offline"
     assert llm_error_code(TransientError("x")) == "llm_unavailable"
-    app = REPO_ROOT / "desktop/app/src/i18n.ts"
-    assert app.read_text(encoding="utf-8").count("    llm_offline:") == 2  # vi and en
+    for lang in ("vi", "en"):
+        strings = REPO_ROOT / f"desktop/app/src/locales/{lang}.ts"
+        assert strings.read_text(encoding="utf-8").count("    llm_offline:") == 1
 
 
 def test_the_notice_shows_a_retry_then_puts_the_last_line_back() -> None:

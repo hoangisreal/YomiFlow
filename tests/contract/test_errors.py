@@ -21,7 +21,7 @@ from yomiflow.web.jobs import JobManager, Outcome, Progress
 
 pytestmark = pytest.mark.contract
 ROOT = REPO_ROOT
-I18N = ROOT / "desktop" / "app" / "src" / "i18n.ts"
+LOCALES = ROOT / "desktop" / "app" / "src" / "locales"
 
 
 def test_coded_keeps_the_message_and_follows_the_cause() -> None:
@@ -125,8 +125,7 @@ def _error_keys(block: str) -> set[str]:
 def test_every_error_code_is_translated_in_both_languages() -> None:
     codes = _codes_in_source()
     assert len(codes) > 50  # the scan still sees the call sites
-    text = I18N.read_text(encoding="utf-8")
-    vi, en = text.split("\nconst en: Dict = {", 1)
-    for lang, keys in (("vi", _error_keys(vi)), ("en", _error_keys(en))):
+    for lang in ("vi", "en"):
+        keys = _error_keys((LOCALES / f"{lang}.ts").read_text(encoding="utf-8"))
         missing = {code: where for code, where in codes.items() if code not in keys}
         assert not missing, f"{lang}: errors.<code> missing for {missing}"

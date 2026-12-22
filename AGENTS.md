@@ -11,7 +11,8 @@ This file is canonical for every coding agent; `CLAUDE.md` only imports it.
    Outline of a Python module: `grep -nE '^(    )?(async )?(def|class) |^[A-Z_]+ *=' FILE`.
 3. Never read whole, always grep then a range: `services.py`, `cli.py`, `project.py`, `translate/engine.py`,
    `translate/prompt.py`, `store/repo.py`, `prescan/phase1.py`, `web/api_v1.py`, `web/jobs.py`, `qa/checks.py`,
-   `epub/book.py` (all in `src/yomiflow/`), `desktop/app/src/i18n.ts`, `desktop/app/src/pages/Volume.tsx`.
+   `epub/book.py` (all in `src/yomiflow/`), `locales/vi.ts`, `locales/en.ts`, `pages/Volume.tsx` (in
+   `desktop/app/src/`).
 4. Generated, never open or hand-edit: `desktop/app/openapi.json`, `desktop/app/src/api/schema.d.ts` (one type:
    `grep -n -A20 " JobRow: {"`), `uv.lock`, the pnpm and Cargo lockfiles. Skip `desktop/licenses/`.
 
@@ -61,7 +62,7 @@ pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir de
 - Python 3.14, mypy strict, pydantic at module/LLM boundaries; `logging`, not `print`, in library code; typed
   exceptions, never swallowed; comments explain *why*.
 - An error a user can see: `raise coded(SomeError("câu tiếng Việt"), "snake_code", name=…)` (`errors.py`)
-  plus `errors.snake_code` in both languages of `desktop/app/src/i18n.ts`; a test checks.
+  plus `errors.snake_code` in `locales/vi.ts` and `locales/en.ts` (app); a test checks.
 - No new dependency, and no architectural change (pipeline, prompts, providers, storage format), without an issue
   first. To change a decision, update its ADR in the same pull request.
 - Code copied from MIT/Apache projects: credit it at the top of the file and in `THIRD_PARTY_NOTICES.md`; GPL or

@@ -20,10 +20,10 @@
   icons, no icon package.
 - **UI constraints:** the CSP has `style-src 'self'`, so no inline `style` — data-driven values use predefined
   classes (`cover-tone-N`, `stagger-N`) or SVG presentation attributes; images need `img-src 'self' blob:`. Every
-  string goes through `i18n.ts`. Animations ≤ 450 ms, disabled under `prefers-reduced-motion`, and use
-  `fill-mode: backwards` (`both` keeps a composited layer that renders blank in screenshots under load). WCAG AA:
-  contrast ≥ 4.5:1, targets ≥ 44 px, visible focus, colour never the only signal. Accessible names used by the
-  e2e tests change only together with the tests.
+  string goes through `i18n.ts` (`locales/vi.ts`, `locales/en.ts`). Animations ≤ 450 ms, disabled under
+  `prefers-reduced-motion`, and use `fill-mode: backwards` (`both` keeps a composited layer that renders blank in
+  screenshots under load). WCAG AA: contrast ≥ 4.5:1, targets ≥ 44 px, visible focus, colour never the only signal.
+  Accessible names used by the e2e tests change only together with the tests.
 - **System notifications** when a job finishes, fails or needs review while the window is unfocused
   (`tauri-plugin-notification`).
 - **Release:** unsigned at first — `SHA256SUMS.txt` plus install notes for SmartScreen "Run anyway" and macOS

@@ -1862,7 +1862,7 @@ def _warn_export(report: ExportReport) -> None:
         )
     if report.stale:
         _say_warning(
-            f"{report.stale} đoạn còn giữ chữ cũ sau một lần dịch lại thất bại (mã QA 'stale'); "
+            f"{report.stale} đoạn còn giữ chữ cũ vì chưa dịch lại xong (mã QA 'stale'); "
             "hãy dịch lại các đoạn đó trước khi chia sẻ sách.",
             stream=sys.stdout,
         )

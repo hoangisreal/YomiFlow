@@ -196,7 +196,7 @@ const vi = {
     exportDryRun: '{{count}} đoạn chỉ là bản chạy thử (dry run), chưa dịch thật: bản xuất để nguyên bản gốc.',
     stale: '{{count}} đoạn còn bản dịch cũ',
     staleConfirm:
-      '{{count}} đoạn còn bản dịch cũ (dịch lại theo sổ tay thất bại). Vẫn xuất kèm bản cũ? Nên dịch lại trước.',
+      '{{count}} đoạn còn bản dịch cũ (chưa dịch lại xong theo sổ tay). Vẫn xuất kèm bản cũ? Nên dịch lại trước.',
     chapters: 'Mục lục',
     meta: '{{source}} → Tiếng Việt · {{chapters}} chương · {{segments}} đoạn',
     sourceLang: { en: 'Tiếng Anh', ja: 'Tiếng Nhật (bản gốc)' },
@@ -1134,7 +1134,7 @@ const vi = {
     disk_full:
       'Ổ đĩa đã đầy nên không lưu thêm được: đã dừng và giữ phần đã lưu. Hãy giải phóng dung lượng rồi chạy lại để làm tiếp',
     export_stale:
-      '{{segments}} đoạn còn bản dịch cũ (dịch lại theo sổ tay thất bại): dịch lại hoặc xác nhận xuất kèm bản cũ',
+      '{{segments}} đoạn còn bản dịch cũ (chưa dịch lại xong theo sổ tay): dịch lại hoặc xác nhận xuất kèm bản cũ',
     export_missing: 'Chưa có bản xuất của tập {{volume}}',
     export_save_failed: 'Không ghi được vào {{folder}} ({{reason}})',
     export_write_failed: 'Không ghi được {{path}} ({{reason}})',
@@ -1484,9 +1484,9 @@ const en: Dict = {
     stale: '{{count}} segments keep old text',
     stale_one: '{{count}} segment keeps old text',
     staleConfirm:
-      '{{count}} segments keep their old text (re-translating after a notebook change failed). Export them anyway? Retranslating first is better.',
+      '{{count}} segments keep their old text (not yet re-translated after a notebook change). Export them anyway? Retranslating first is better.',
     staleConfirm_one:
-      '{{count}} segment keeps its old text (re-translating after a notebook change failed). Export it anyway? Retranslating first is better.',
+      '{{count}} segment keeps its old text (not yet re-translated after a notebook change). Export it anyway? Retranslating first is better.',
     chapters: 'Contents',
     meta: '{{source}} → Vietnamese · {{chapters}} chapters · {{segments}} segments',
     sourceLang: { en: 'English', ja: 'Japanese (original)' },
@@ -2456,7 +2456,7 @@ const en: Dict = {
     disk_full:
       'The disk is full, so nothing more can be saved: stopped, and what was saved is kept. Free some space and run it again to continue',
     export_stale:
-      '{{segments}} segments still have an old translation (retranslating after the notebook change failed): retranslate them or confirm exporting with the old text',
+      '{{segments}} segments still have an old translation (not yet retranslated after the notebook change): retranslate them or confirm exporting with the old text',
     export_missing: 'Volume {{volume}} has no export yet',
     export_save_failed: 'Could not write to {{folder}} ({{reason}})',
     export_write_failed: 'Could not write {{path}} ({{reason}})',

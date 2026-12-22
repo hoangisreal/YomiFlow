@@ -779,7 +779,7 @@ def machine_lines(conn: sqlite3.Connection, series_id: int) -> list[MachineLineR
 
 
 def flag_stale(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> None:
-    """Mark machine text that a re-translation failed to replace (kept, but out of date)."""
+    """Mark machine text that a re-translation is to replace or failed to (out of date)."""
     conn.execute(
         "UPDATE translation SET flag = 'stale' WHERE human_locked = 0 "
         "AND segment_id IN (SELECT value FROM json_each(?))",
@@ -788,7 +788,7 @@ def flag_stale(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> None:
 
 
 def count_stale(conn: sqlite3.Connection, volume_id: int) -> int:
-    """Segments of a volume still carrying text from before a failed re-translation."""
+    """Segments of a volume still carrying text a re-translation was to replace."""
     row = conn.execute(
         "SELECT COUNT(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
         "WHERE s.volume_id = ? AND t.flag = 'stale'",

@@ -2726,7 +2726,7 @@ def export(
         if stale and not allow_stale:
             raise coded(
                 StaleExportError(
-                    f"{stale} đoạn còn bản dịch cũ (dịch lại theo sổ tay thất bại): dịch lại hoặc "
+                    f"{stale} đoạn còn bản dịch cũ (chưa dịch lại xong theo sổ tay): dịch lại hoặc "
                     "xác nhận xuất kèm bản cũ"
                 ),
                 "export_stale",

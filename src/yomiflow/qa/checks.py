@@ -433,7 +433,7 @@ def _check_segment(
                 sid,
                 "warning",
                 "stale",
-                "Dịch lại thất bại; đang giữ bản dịch cũ (trước khi sửa sổ tay).",
+                "Chưa dịch lại xong; đang giữ bản dịch cũ (trước khi sửa sổ tay).",
             )
         )
     if tr.flag == "fallback":

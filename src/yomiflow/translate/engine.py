@@ -83,6 +83,8 @@ RefineMode = Literal["editor", "session"]
 RefinePolicy = Literal["all", "flagged", "dialogue"]
 FixMode = Literal["pronoun", "redo"]
 STANDALONE_PRONOUN_FIX_LIMIT = 12
+# One per "retranslate the affected scenes": the notebook digest and the scenes to redo.
+BIBLE_REDO_EVENT = "bible.redo"
 _ABORT_ERRORS = (FatalProviderError, BudgetExceededError, MissingAPIKeyError)
 
 Progress = Callable[[float, str], None]
@@ -1303,12 +1305,13 @@ class Translator:
         """Bible fix: redo, in order, every scene where a changed character appears (mode 2).
 
         Retranslated scenes replace their stored turns, so later scenes of the run see the new
-        answers; unaffected scenes keep theirs as sent (ADR-0005).
+        answers; unaffected scenes keep theirs as sent (ADR-0005). Lines to replace are flagged
+        ``stale`` before the first call, so a run that stops early leaves no old text unmarked;
+        asked again with the same notebook, it redoes only the scenes it had not finished.
         """
         with open_db(self.db_path) as conn:
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
-            affected: set[int] = set()
-            chapters: list[int] = []
+            affected: dict[int, int] = {}  # scene id → chapter id, in reading order
             for ch in repo.list_chapters(conn, volume_id):
                 # The narrator is in every scene of their chapter, named or not.
                 narrator = ctx.bible.narrator_at(ctx.volume.ordinal, ch.ordinal)
@@ -1326,18 +1329,53 @@ class Translator:
                                 if who is not None:
                                     present.add(who.id)
                     if present & character_ids:
-                        affected.add(sc.id)
-                        if ch.id not in chapters:
-                            chapters.append(ch.id)
+                        affected[sc.id] = ch.id
+            started = repo.latest_event(conn, volume_id=volume_id, kind=BIBLE_REDO_EVENT) or {}
+            earlier: set[int] = set()
+            if started.get("bible") == ctx.digest:
+                earlier = set(started["scenes"])
+                left = self._not_redone(conn, ctx, earlier)
+                # Nothing left: that request was carried out, so this one is new.
+                earlier = earlier if left else set()
+                affected = {s: c for s, c in affected.items() if s in left or s not in earlier}
+            if self.runner.provider.name != repo.DRY_RUN_MODEL:  # its echo replaces no line
+                with transaction(conn):
+                    segs = [s for sc in affected for s in repo.list_segments(conn, scene_id=sc)]
+                    repo.flag_stale(conn, segment_ids=[s.id for s in segs])
+                    repo.add_event(
+                        conn,
+                        volume_id=volume_id,
+                        kind=BIBLE_REDO_EVENT,
+                        payload={"bible": ctx.digest, "scenes": sorted(earlier | set(affected))},
+                    )
             self._total_scenes = max(1, len(affected))
             self._count_replays = False
-        # Nothing is cleared up front: each forced scene replaces a row only when a valid new
+        # No text is cleared up front: each forced scene replaces a row only when a valid new
         # line exists, so a refusal or a cancel leaves the old text in place (flagged "stale").
         ctx.force = frozenset(affected)
-        self._run_chapters(ctx, chapters)
+        self._run_chapters(ctx, list(dict.fromkeys(affected.values())))
         with open_db(self.db_path) as conn:
             self._finish_volume(conn, volume_id)
         return self._stats
+
+    @staticmethod
+    def _not_redone(conn: sqlite3.Connection, ctx: _Ctx, scene_ids: set[int]) -> set[int]:
+        """Scenes with an old or missing line, or last translated with another notebook (a
+        refine or pronoun fix may have cleared the ``stale`` flag of a line since)."""
+        turns = repo.get_scene_turns(conn, sorted(scene_ids))
+        left: set[int] = set()
+        for scene_id in scene_ids:
+            trs = repo.get_translations(
+                conn, ids := [s.id for s in repo.list_segments(conn, scene_id=scene_id)]
+            )
+            turn = turns.get(scene_id)
+            if (
+                turn is None
+                or turn.snapshot_hash != ctx.digest
+                or any(i not in trs or trs[i].flag == "stale" for i in ids)
+            ):
+                left.add(scene_id)
+        return left
 
     # ------------------------------------------------------------------ orchestration
     def _conn(self) -> sqlite3.Connection:

@@ -219,15 +219,21 @@ def _spend_estimate(args: argparse.Namespace, settings: Settings) -> tuple[bool,
     return True, (e.phase1_usd or 0.0) + (e.phase2_usd or 0.0) if both else None
 
 
+def _can_ask() -> bool:
+    """A person can read a question and answer it. With stdout and stderr both sent elsewhere the
+    question would land in a file or a pipe, and the command would wait for ever unseen."""
+    return sys.stdin.isatty() and (sys.stderr.isatty() or sys.stdout.isatty())
+
+
 def _confirm_spend(args: argparse.Namespace, settings: Settings) -> bool:
     """Ask a person at a terminal once, before the first paid call (ADR-0012).
 
     Off a terminal ``_dispatch`` has already refused or been given --budget/--yes. The question
-    goes to stderr, so stdout stays clean for a pipe.
+    goes to stderr, so stdout stays clean for a pipe; to stdout when only that is the screen.
     """
     if args.yes or args.budget is not None or args.json or not _paid(args):
         return True
-    if not sys.stdin.isatty():
+    if not _can_ask():
         return True
     if args.command == "probe":  # it tries one model, which may not be the configured one
         spec = args.probe_model or args.model
@@ -253,15 +259,16 @@ def _confirm_spend(args: argparse.Namespace, settings: Settings) -> bool:
         parts.append(f"mức trần {settings.budget_usd:.2f} USD mỗi tập, tính cả phần đã tiêu")
     if getattr(args, "series_budget", None) is not None:
         parts.append(f"mức trần cả bộ {args.series_budget:.2f} USD")
+    screen = sys.stderr if sys.stderr.isatty() else sys.stdout
     print(
         f"`{args.command}` tốn tiền hoặc hạn mức gói: {'; '.join(parts)}\ntiếp tục? [y/N] ",
         end="",
-        file=sys.stderr,
+        file=screen,
         flush=True,
     )
     answer = sys.stdin.readline()
     if not answer:  # Ctrl-D leaves the cursor on the question's line
-        print(file=sys.stderr)
+        print(file=screen)
     return answer.strip().lower() in {"y", "yes", "có"}
 
 
@@ -1038,13 +1045,13 @@ def _dispatch(args: argparse.Namespace) -> int:
     if (
         _paid(args)
         and not (args.yes or args.budget is not None)
-        and not sys.stdin.isatty()
+        and not _can_ask()
         and _will_spend(args, settings)
     ):
         # A script or agent must say how much it may spend; a person at a terminal is asked
         # (_confirm_spend).
         message = (
-            f"`{args.command}` tốn tiền hoặc hạn mức gói mà không chạy từ terminal: "
+            f"`{args.command}` tốn tiền hoặc hạn mức gói mà không có terminal để hỏi: "
             "thêm --budget USD (mức trần cho mỗi tập) hoặc --yes (dùng ngân sách đã cấu hình)"
         )
         _say_error(message)

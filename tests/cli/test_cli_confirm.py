@@ -1,6 +1,7 @@
 """At a terminal a paid command asks once before its first paid call (ADR-0012)."""
 
 import io
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -38,8 +39,11 @@ class _Desk:
 
         return paid
 
-    def type(self, answer: str, *argv: str) -> int:
+    def type(self, answer: str, *argv: str, screen: tuple[str, ...] = ("stderr",)) -> int:
+        """``screen``: the output streams that show on the terminal; the others are redirected."""
         self.monkeypatch.setattr("sys.stdin", _Terminal(answer))
+        for name in ("stdout", "stderr"):
+            self.monkeypatch.setattr(getattr(sys, name), "isatty", lambda n=name: n in screen)
         return cli.main([*self.data, *argv])
 
 
@@ -135,3 +139,20 @@ def test_a_command_that_calls_no_model_is_not_asked(
 ) -> None:
     assert desk.type("", "status", "1") == 0
     assert "[y/N]" not in capsys.readouterr().err
+
+
+def test_a_question_nobody_could_see_is_not_asked(
+    desk: _Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # `yomiflow translate 1 >log 2>&1` at a terminal waited for ever for an unseen question.
+    assert desk.type("y\n", "translate", "1", screen=()) == ExitCode.USAGE
+    err = capsys.readouterr().err
+    assert desk.paid == [] and "[y/N]" not in err and "--budget" in err
+
+
+def test_the_question_moves_to_stdout_when_only_that_is_the_screen(
+    desk: _Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert desk.type("n\n", "translate", "1", screen=("stdout",)) == ExitCode.USAGE
+    out, err = capsys.readouterr()
+    assert "tiếp tục? [y/N]" in out and "[y/N]" not in err

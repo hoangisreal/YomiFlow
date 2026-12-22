@@ -34,7 +34,7 @@ Tables
 - Notebook: `bible` `bible_snapshot` (JSON) · `prescan_result` (cast/map checkpoints)
 - Quality: `qa_issue` · `qa_rule_off` · `replace_rule`
 - Runs: `job` · `llm_call` (tokens, USD, latency by `purpose` such as `translate.scene`) · `event` (kinds such as
-  `prescan.done`, `bible.approved`, `source.lang`, `refine.scene`, `review.audit`, `compare.run`, `export`) ·
+  `prescan.done`, `bible.approved`, `source.lang`, `refine.scene`, `review.audit`, `compare.run`, `job.stop`, `export`) ·
   `batch_job` (unused so far)
 
 Map (`src/yomiflow/`)

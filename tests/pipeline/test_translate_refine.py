@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -20,8 +21,8 @@ from yomiflow.llm.mock import MockProvider
 from yomiflow.llm.types import LLMRequest, Message
 from yomiflow.qa.checks import run_qa, unresolved_issues
 from yomiflow.store import repo
-from yomiflow.translate.engine import RefineMode
-from yomiflow.translate.parse import ParsedLine
+from yomiflow.translate.engine import Cancelled, RefineMode
+from yomiflow.translate.parse import ParsedLine, translator_note_of, with_translator_note
 
 
 def test_pronoun_fix_sends_one_targeted_request_per_scene(tmp_path: Path) -> None:
@@ -163,6 +164,57 @@ def test_pronoun_fix_keeps_notes_the_reply_left_out_and_lists_utterances(tmp_pat
     assert f"{rin.ordinal}#1" in fix.calls[0].messages[-1].content  # utterance ids are asked for
     tr = repo.get_translations(conn, [rin.id])[rin.id]
     assert "Cậu" in tr.text and tr.notes == notes  # QA can still check the fixed line
+
+
+@pytest.mark.parametrize("step", ["pronoun-fix", "redo", "editor", "session"])
+@pytest.mark.parametrize("before", [None, "Ghi chú cũ."])
+def test_a_note_written_while_the_model_answers_is_kept(
+    tmp_path: Path, step: str, before: str | None
+) -> None:
+    """The line's notes were read before the call: saving the fix put the old ones back."""
+    db, conn, vol, rin, notes = _flagged(tmp_path)
+
+    def note(text: str | None) -> None:
+        tr = repo.get_translations(conn, [rin.id])[rin.id]
+        with db_module.transaction(conn):
+            repo.set_translation_notes(
+                conn, segment_id=rin.id, notes=with_translator_note(tr.notes, rin.ordinal, text)
+            )
+
+    note(before)
+
+    def answer(req: LLMRequest) -> str:
+        if "Mày ngủ ngon" not in "".join(m.content for m in req.messages):
+            return "OK"
+        note("Bánh mì kiểu Nhật.")
+        return f"[{rin.ordinal}] “Chào,” Rin nói. “Cậu ngủ ngon không?”"
+
+    eng = _translator(db, MockProvider(responder=answer))
+    if step == "pronoun-fix":
+        eng.fix_pronouns(vol, {rin.id: ["dùng “mày”"]})
+    elif step == "redo":
+        eng.fix_lines(vol, {rin.id: ["dịch lại"]}, mode="redo")
+    else:
+        eng.refine_volume(vol, mode="editor" if step == "editor" else "session")
+    tr = repo.get_translations(conn, [rin.id])[rin.id]
+    assert "Cậu ngủ" in tr.text
+    assert translator_note_of(tr.notes) == "Bánh mì kiểu Nhật."
+    assert tr.notes.startswith(notes)  # who speaks to whom is still there
+
+
+@pytest.mark.parametrize("mode", ["editor", "session"])
+def test_a_stopped_refine_is_cancelled_not_done(tmp_path: Path, mode: RefineMode) -> None:
+    db, _conn, vol, _rin, _notes = _flagged(tmp_path)
+    stop = threading.Event()
+
+    def answer(_req: LLMRequest) -> str:
+        stop.set()
+        return "OK"
+
+    mock = MockProvider(responder=answer)
+    with pytest.raises(Cancelled):
+        _translator(db, mock, cancel=stop).refine_volume(vol, mode=mode)
+    assert 0 < len(mock.calls) <= 2  # the scenes at work finish, no other starts
 
 
 def test_rejected_fix_is_counted_and_budget_stops_the_run(tmp_path: Path) -> None:

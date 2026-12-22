@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import _thread
 import errno
+import gc
 import sqlite3
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,22 @@ from yomiflow.translate.engine import Translator
 from yomiflow.web import jobs
 
 CHAPTERS, SCENES, WORKERS = 6, 5, 4
+
+
+@pytest.fixture(autouse=True)
+def _no_garbage_from_other_tests() -> Iterator[None]:
+    """Python drops a KeyboardInterrupt raised inside a finalizer, a real Ctrl-C's included.
+
+    Garbage of earlier tests, collected on the main thread at that moment, swallowed the one press
+    these tests make (seen on a macOS runner). A run's main thread only waits, so for a user the
+    window is tiny. Still one press here: pressing twice would hide a stop that does not work.
+    """
+    gc.collect()
+    gc.disable()
+    try:
+        yield
+    finally:
+        gc.enable()
 
 
 def _library(tmp_path: Path) -> Settings:

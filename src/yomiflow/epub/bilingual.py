@@ -20,18 +20,19 @@ from lxml import etree
 from yomiflow.epub.book import NS, XHTML, XML_LANG, EpubBook
 
 SRC_CLASS = "yf-src"
+SRC_GAP = "0.6em"  # above each pair; `style.py` keeps it when a paragraph gap is chosen
 CSS_PATH = "yomiflow-bilingual.css"  # next to the OPF
 CSS_ID = "yomiflow-bilingual-css"
 # Smaller and grey rather than translucent: e-ink screens render opacity poorly, #555 stays
 # readable there and in night modes that invert colours. ``body .yf-src`` outranks a plain
 # ``p.calibre`` and the link comes last in <head>, so the publisher's paragraph style does not
 # undo it while indents and fonts still come from the book.
-BILINGUAL_CSS = """/* YomiFlow bilingual export: the English original above each paragraph */
-body .yf-src {
+BILINGUAL_CSS = f"""/* YomiFlow bilingual export: the English original above each paragraph */
+body .yf-src {{
   font-size: 0.85em;
   color: #555555;
-  margin-top: 0.6em;
-}
+  margin-top: {SRC_GAP};
+}}
 """
 
 # Only prose blocks are doubled; list items and table cells would gain a bullet or a column.

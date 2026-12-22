@@ -31,14 +31,18 @@ _PRIOR = {
 _VARIANCE = 8.0
 # Weight of the names-and-numbers signal against the length cost.
 _ANCHOR_WEIGHT = 2.0
+# Skipping a run of paragraphs (a scan lacks pages, a translator dropped a scene): dear to start,
+# then per paragraph above what a true pair costs (~1), so well-paired text is never skipped.
+_RUN_OPEN = 15.0
+_RUN_STEP = 1.5
 # Chapters: cost of leaving one unpaired (front matter, translator's notes, a missing chapter).
 _CHAPTER_SKIP = 1.5
 # Chapters whose lengths differ this much (log of the corrected ratio) are not the same text.
 _CHAPTER_MAX_LOG = 1.0
-_BAND_MIN = 40  # paragraph DP only looks this far off the diagonal (plus the count difference)
-# ...but never further: the band follows the proportional diagonal (i * m / n), so a wide
-# count difference needs no wider band, and an uncapped one made the work O(n * m) (a
-# translator who splits 600 of 2000 paragraphs took minutes and gigabytes).
+_BAND_MIN = 40  # paragraph DP looks this far off the diagonals of the two ends
+# Past this many cells (~10 s) it follows the proportional diagonal (i * m / n) instead, at most
+# _BAND_MAX off it: a chapter of 3,000 paragraphs matched against half of them is O(n * m).
+_MAX_CELLS = 1_500_000
 _BAND_MAX = 100
 
 # Characters before a capital that mean it opens a sentence, a quote or a clause.
@@ -101,17 +105,28 @@ def _source_len(text: str, lang: str) -> int:
     return len(strip_ruby(text)) if lang == "ja" else len(text)
 
 
-def ratio_of(en: Sequence[str], vi: Sequence[str], *, lang: str = "en") -> float:
-    """Vietnamese characters per source character, kept within sane bounds."""
-    return _bounded(sum(_source_len(t, lang) for t in en), sum(len(t) for t in vi), lang=lang)
-
-
 def _bounded(total_en: int, total_vi: int, *, lang: str = "en") -> float:
+    """Vietnamese characters per source character, kept within sane bounds."""
     if total_en == 0 or total_vi == 0:
         return 1.0
     # Japanese prose runs ~3.2-5.5 Vietnamese chars per base char (ADR-0018).
     lo, hi = (1.0, 8.0) if lang == "ja" else (0.5, 3.0)
     return min(hi, max(lo, total_vi / total_en))
+
+
+def _corridor(n: int, m: int) -> tuple[list[int], list[int]]:
+    """First and last Vietnamese paragraph (0..m) looked at for each English one (0..n)."""
+    # A text that lacks a whole run of paragraphs follows the start's diagonal (j = i) up to the
+    # gap and the end's (j = i + m - n) after it: cover both and what lies between, wherever the
+    # gap is.
+    before, after = min(0, m - n) - _BAND_MIN, max(0, m - n) + _BAND_MIN
+    rows = [(max(0, i + before), min(m, i + after)) for i in range(n + 1)]
+    if sum(last - first + 1 for first, last in rows) > _MAX_CELLS:
+        # Too much work for pure Python: assume the difference is spread over the chapter.
+        band = max(_BAND_MIN, min(abs(n - m) + _BAND_MIN // 2, _BAND_MAX))
+        centres = [int(i * m / n) for i in range(n + 1)]
+        rows = [(max(0, c - band), min(m, c + band)) for c in centres]
+    return [first for first, _last in rows], [last for _first, last in rows]
 
 
 def align_paragraphs(
@@ -125,74 +140,121 @@ def align_paragraphs(
     n, m = len(en), len(vi)
     if n == 0 or m == 0:
         return [Bead((i,), (), 0.0) for i in range(n)] + [Bead((), (j,), 0.0) for j in range(m)]
-    c = ratio if ratio is not None else ratio_of(en, vi, lang=lang)
     len_en = [_source_len(t, lang) for t in en]
     len_vi = [len(t) for t in vi]
     anc_en = [anchors(t, lang=lang) for t in en]
     anc_vi = [anchors(t, lang=lang) for t in vi]
-    band = max(_BAND_MIN, min(abs(n - m) + _BAND_MIN // 2, _BAND_MAX))
+    # Counts this far apart: either the translator split or merged a lot, or a run of paragraphs
+    # is missing on one side.
+    uneven = abs(n - m) > _BAND_MIN // 2
+    corridor = _corridor(n, m)
+
+    def walk(c: float) -> tuple[float, list[tuple[int, int]]]:
+        return _path(len_en, len_vi, anc_en, anc_vi, c, corridor, runs=uneven)
+
+    c = ratio if ratio is not None else _bounded(sum(len_en), sum(len_vi), lang=lang)
+    cost, moves = walk(c)
+    if ratio is None and any(max(move) > 2 for move in moves):
+        # With a run missing the totals say nothing about wordiness; the mean paragraph does.
+        mean = _bounded(sum(len_en) * m, sum(len_vi) * n, lang=lang)
+        other, other_moves = walk(mean)
+        if other < cost:
+            c, moves = mean, other_moves
+    beads: list[Bead] = []
+    i = j = 0
+    for di, dj in moves:
+        e, v = tuple(range(i, i + di)), tuple(range(j, j + dj))
+        if e and v:
+            score = _confidence(e, v, len_en, len_vi, anc_en, anc_vi, c)
+            beads.append(Bead(e, v, score))
+        else:
+            beads += [Bead((x,), (), 0.0) for x in e] + [Bead((), (y,), 0.0) for y in v]
+        i, j = i + di, j + dj
+    return beads
+
+
+def _path(
+    len_en: list[int],
+    len_vi: list[int],
+    anc_en: list[frozenset[str]],
+    anc_vi: list[frozenset[str]],
+    ratio: float,
+    corridor: tuple[list[int], list[int]],
+    *,
+    runs: bool,
+) -> tuple[float, list[tuple[int, int]]]:
+    """Cheapest way through both texts: (cost, moves as (English, Vietnamese) paragraphs taken).
+
+    ``runs`` also allows a whole run of paragraphs to be skipped on one side for less than
+    skipping each one costs (an affine gap); otherwise merges would swallow the run.
+    """
+    n, m = len(len_en), len(len_vi)
     inf = math.inf
-    # Only the band is stored (row i covers columns lo[i]..lo[i] + len - 1): memory and time
-    # stay O(n * band) whatever the counts, instead of a full (n + 1) x (m + 1) table.
-    lo: list[int] = []
+    lo, hi = corridor
+    # Only the corridor is stored (row i covers columns lo[i]..hi[i]), not the full
+    # (n + 1) x (m + 1) table.
     cost: list[list[float]] = []
-    back: list[list[tuple[int, int] | None]] = []
+    back: list[list[tuple[int, int]]] = []
+
+    def pair(i: int, j: int, di: int, dj: int) -> float:
+        l1 = len_en[i - 1] if di == 1 else len_en[i - 1] + len_en[i - 2]
+        l2 = len_vi[j - 1] if dj == 1 else len_vi[j - 1] + len_vi[j - 2]
+        a = anc_en[i - 1] if di == 1 else anc_en[i - 1] | anc_en[i - 2]
+        b = anc_vi[j - 1] if dj == 1 else anc_vi[j - 1] | anc_vi[j - 2]
+        total = _PRIOR[(di, dj)] + _length_cost(l1, l2, ratio)[0]
+        return total if not a and not b else total + _ANCHOR_WEIGHT * (1 - len(a & b) / len(a | b))
+
+    # Cheapest state inside a run of skipped English paragraphs that ends at column j, and the
+    # row where the run began.
+    down: list[tuple[float, int]] = [(inf, 0)] * (m + 1)
     for i in range(n + 1):
-        centre = int(i * m / n)
-        first, last = max(0, centre - band), min(m, centre + band)
-        lo.append(first)
-        cost.append([inf] * (last - first + 1))
-        back.append([None] * (last - first + 1))
-
-    def at(i: int, j: int) -> float:
-        k = j - lo[i]
-        return cost[i][k] if 0 <= k < len(cost[i]) else inf
-
-    def step(i: int, j: int, di: int, dj: int) -> float:
-        prior = _PRIOR[(di, dj)]
-        if di == 0 or dj == 0:
-            return prior
-        l1 = sum(len_en[i - di : i])
-        l2 = sum(len_vi[j - dj : j])
-        length, _ = _length_cost(l1, l2, c)
-        sim = _similarity(
-            frozenset().union(*anc_en[i - di : i]), frozenset().union(*anc_vi[j - dj : j])
-        )
-        return prior + length + (0.0 if sim is None else _ANCHOR_WEIGHT * (1.0 - sim))
-
-    for i in range(n + 1):
-        for k in range(len(cost[i])):
-            j = lo[i] + k
+        first, last = lo[i], hi[i]
+        row = [inf] * (last - first + 1)
+        moves = [(0, 0)] * (last - first + 1)
+        across, across_from = inf, 0  # the same along the row, for Vietnamese ones
+        for j in range(first, last + 1):
             if i == 0 and j == 0:
-                cost[0][k] = 0.0
+                row[0] = 0.0
                 continue
-            best, arg = inf, None
+            best, arg = inf, (0, 0)
             for di, dj in _PRIOR:
-                if di > i or dj > j:
+                pi, pj = i - di, j - dj
+                if pi < 0 or pj < lo[pi] or pj > hi[pi]:
                     continue
-                prev = at(i - di, j - dj)
-                if prev == inf:
+                prev = row[pj - first] if di == 0 else cost[pi][pj - lo[pi]]
+                if prev >= best:
                     continue
-                total = prev + step(i, j, di, dj)
-                # Ties go to the move listed first (1-1): the same input always gives the
-                # same answer.
+                total = prev + (pair(i, j, di, dj) if di and dj else _PRIOR[(di, dj)])
+                # Ties go to the move listed first (1-1).
                 if total < best:
                     best, arg = total, (di, dj)
-            cost[i][k], back[i][k] = best, arg
-    if at(n, m) == inf:  # outside the band: everything unpaired rather than a crash
-        return [Bead((i,), (), 0.0) for i in range(n)] + [Bead((), (j,), 0.0) for j in range(m)]
-    beads: list[Bead] = []
+            if runs:
+                if i and lo[i - 1] <= j <= hi[i - 1]:
+                    opened = cost[i - 1][j - lo[i - 1]] + _RUN_OPEN
+                    going, begun = down[j]
+                    down[j] = min((opened, i - 1), (going + _RUN_STEP, begun))
+                    if down[j][0] < best:
+                        best, arg = down[j][0], (i - down[j][1], 0)
+                if j > first:
+                    opened = row[j - 1 - first] + _RUN_OPEN
+                    if opened < across + _RUN_STEP:
+                        across, across_from = opened, j - 1
+                    else:
+                        across += _RUN_STEP
+                    if across < best:
+                        best, arg = across, (0, j - across_from)
+            row[j - first], moves[j - first] = best, arg
+        cost.append(row)
+        back.append(moves)
+    if cost[n][m - lo[n]] == inf:  # outside the corridor: everything unpaired, not a crash
+        return inf, [(n, 0), (0, m)]
+    out: list[tuple[int, int]] = []
     i, j = n, m
     while i or j:
-        move = back[i][j - lo[i]]
-        assert move is not None
-        di, dj = move
-        e = tuple(range(i - di, i))
-        v = tuple(range(j - dj, j))
-        beads.append(Bead(e, v, _confidence(e, v, len_en, len_vi, anc_en, anc_vi, c)))
+        di, dj = back[i][j - lo[i]]
+        out.append((di, dj))
         i, j = i - di, j - dj
-    beads.reverse()
-    return beads
+    return cost[n][m - lo[n]], out[::-1]
 
 
 def _confidence(

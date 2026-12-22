@@ -14,7 +14,8 @@ from pathlib import Path
 import pytest
 from support.paths import REPO_ROOT
 
-from yomiflow.cli import _COMMANDS, PAID_COMMANDS, ExitCode
+from yomiflow.cli import PAID_COMMANDS, ExitCode
+from yomiflow.cli.app import _COMMANDS
 
 pytestmark = pytest.mark.contract
 

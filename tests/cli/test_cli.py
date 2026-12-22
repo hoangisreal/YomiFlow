@@ -347,7 +347,7 @@ def test_queue_finds_the_series_whatever_the_case(
 
 def test_terminal_progress_is_in_english(capsys: pytest.CaptureFixture[str]) -> None:
     # Test report 2026-12-15: "cast list/map" next to "cảnh 1/5" in one run.
-    cli._progress(0.5, "2/4 Dịch: cảnh 3/5")
+    cli.output._progress(0.5, "2/4 Dịch: cảnh 3/5")
     assert "Translate: scene 3/5" in capsys.readouterr().err
 
 

@@ -159,15 +159,15 @@ def test_json_lines_stay_whole_across_threads(capsys: pytest.CaptureFixture[str]
 
     def spam() -> None:
         for _ in range(200):
-            cli._progress(0.5, "x" * 200)
+            cli.output._progress(0.5, "x" * 200)
 
-    cli._OUT.reset(enabled=True)
+    cli.output._OUT.reset(enabled=True)
     workers = [threading.Thread(target=spam) for _ in range(4)]
     for w in workers:
         w.start()
     for w in workers:
         w.join()
-    cli._OUT.reset(enabled=False)
+    cli.output._OUT.reset(enabled=False)
     lines = capsys.readouterr().out.splitlines()
     assert len(lines) == 800 and all(json.loads(line)["event"] == "progress" for line in lines)
 
@@ -177,9 +177,9 @@ def test_gate_only_counts_the_models_a_command_uses() -> None:
 
     s = Settings().all_on("ollama")  # free local model everywhere...
     s = s.model_copy(update={"prescan_map": ModelChoice.parse("deepseek:deepseek-flash")})
-    assert cli._spends(s, "translate") is False  # ...translate never uses prescan models
-    assert cli._spends(s, "prescan") is True
-    assert cli._spends(s, "run") is True
+    assert cli.spending._spends(s, "translate") is False  # ...translate never uses prescan models
+    assert cli.spending._spends(s, "prescan") is True
+    assert cli.spending._spends(s, "run") is True
 
 
 def test_paid_command_off_a_terminal_needs_a_confirmation(
@@ -215,7 +215,7 @@ def test_json_mode_never_prompts_for_the_vault(
     def no_prompt(_prompt: str) -> str:
         raise AssertionError("--json must not prompt")
 
-    monkeypatch.setattr(cli, "_ask_secret", no_prompt)
+    monkeypatch.setattr(cli.app, "_ask_secret", no_prompt)
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)  # no ./.env
     data = ["--data-dir", str(tmp_path / "d"), "--json", "--yes"]

@@ -173,7 +173,7 @@ def test_an_interrupted_command_says_so_in_vietnamese(
     def stop(*_args: object) -> int:
         raise KeyboardInterrupt
 
-    monkeypatch.setitem(cli._COMMANDS, "list", stop)
+    monkeypatch.setitem(cli.app._COMMANDS, "list", stop)
     assert cli.main(["--data-dir", str(tmp_path / "d"), "list"]) == 130
     assert "đã dừng; tiến độ đã được lưu" in capsys.readouterr().err
     assert cli.main(["--data-dir", str(tmp_path / "d"), "--json", "list"]) == 130
@@ -234,10 +234,10 @@ def _record(level: int, message: str) -> logging.LogRecord:
 def test_console_log_lines_are_short_and_vietnamese() -> None:
     from yomiflow import cli
 
-    plain = cli._ConsoleFormatter(verbose=False)
+    plain = cli.log_setup._ConsoleFormatter(verbose=False)
     assert plain.format(_record(logging.WARNING, "mạng chập chờn")) == "cảnh báo: mạng chập chờn"
     assert plain.format(_record(logging.ERROR, "hỏng")) == "lỗi: hỏng"
-    verbose = cli._ConsoleFormatter(verbose=True)
+    verbose = cli.log_setup._ConsoleFormatter(verbose=True)
     line = verbose.format(_record(logging.INFO, "đang chạy"))
     assert line == "thông tin yomiflow.llm.x: đang chạy"
     try:
@@ -259,7 +259,7 @@ def test_the_cli_console_handler_gets_the_vietnamese_format(
     root.addHandler(console)
     try:
         assert cli.main(["--data-dir", str(tmp_path / "d"), "list"]) == 0
-        assert isinstance(console.formatter, cli._ConsoleFormatter)
+        assert isinstance(console.formatter, cli.log_setup._ConsoleFormatter)
         assert console.formatter.verbose is False
         logging.getLogger("yomiflow.test").warning("chú ý %s", 1)
         assert "cảnh báo: chú ý 1" in capsys.readouterr().err

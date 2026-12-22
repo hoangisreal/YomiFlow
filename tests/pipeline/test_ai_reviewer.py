@@ -335,17 +335,17 @@ def test_all_on_clears_review_and_cli_spends_uses_override(tmp_path: Path) -> No
     assert dry.review is None
 
     # CLI _spends respects override_model and settings.refine_mode.
-    assert cli._spends(settings, "review") is True
-    assert cli._spends(dry, "review") is False
+    assert cli.spending._spends(settings, "review") is True
+    assert cli.spending._spends(dry, "review") is False
     local_review = settings.model_copy(update={"review": ModelChoice(provider="echo", model="e")})
-    assert cli._spends(local_review, "review") is False
+    assert cli.spending._spends(local_review, "review") is False
     # Paid --model overrides local review model.
-    assert cli._spends(local_review, "review", override_model=True) is True
+    assert cli.spending._spends(local_review, "review", override_model=True) is True
     # refine with default mode=None inherits settings.refine_mode="editor".
     parser = cli.build_parser()
     assert parser.parse_args(["refine", "1"]).mode is None
     assert (
-        cli._spends(
+        cli.spending._spends(
             settings.model_copy(update={"translate": ModelChoice(provider="echo", model="e")}),
             "refine",
             None,

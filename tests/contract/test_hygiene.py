@@ -97,7 +97,7 @@ def test_data_files_are_private(tmp_path: Path) -> None:
         assert stat.S_IMODE((old / "y.db-wal").stat().st_mode) == 0o600
     finally:
         conn.close()
-    cli._add_file_log(settings)
+    cli.log_setup._add_file_log(settings)
     try:
         log = settings.data_dir / "logs" / "yomiflow.log"
         assert stat.S_IMODE(log.stat().st_mode) == 0o600

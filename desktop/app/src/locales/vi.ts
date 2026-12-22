@@ -382,6 +382,8 @@ export const vi = {
       refine: 'Biên tập câu văn',
       qa: 'Soát lỗi',
       redo: 'Dịch lại',
+      review: 'Tổng duyệt AI',
+      learn: 'Học từ bản dịch mẫu',
       compare: 'So sánh model',
     },
   },

@@ -336,10 +336,17 @@ function Start({ s, plan }: { s: Summary; plan: ReturnType<typeof usePlan> }) {
   const tryChapter = () => start.mutate({ kind: 'sample', review_characters: review, ask: t('flow.tryAsk', { range: trial }) })
 
   if (p && !p.ready) {
-    // Not connected: no cost question (and no trial scene) for a run that cannot start.
+    // Not connected: no cost question for a run that cannot start. A trial can when only the
+    // review model is missing: it stops before editing.
     return (
       <section className="space-y-3">
         <NotConnected rows={p.not_ready} main />
+        {p.sample_ready && !started && (
+          <Button variant="ghost" disabled={start.isPending} pending={start.isPending} onClick={tryChapter}>
+            {t('flow.try')}
+          </Button>
+        )}
+        {start.isError && <ErrorBox error={start.error} />}
         <LastRun s={s} />
       </section>
     )

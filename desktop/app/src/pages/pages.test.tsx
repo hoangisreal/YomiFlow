@@ -53,7 +53,7 @@ const freshDb = () => ({
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
     volume_id: 1, model: 'deepseek:x', low_usd: 0.1, high_usd: 0.2, low_minutes: 1, high_minutes: 2, cap_usd: 5,
-    spent_usd: 0, needs_prescan: false, unpriced: [], ready: true, not_ready: [], local: false,
+    spent_usd: 0, needs_prescan: false, unpriced: [], ready: true, sample_ready: true, not_ready: [] as never[], local: false,
     sample_low_usd: 0.1, sample_high_usd: 0.1, step_usd: {},
   },
 })
@@ -298,6 +298,19 @@ it('the export panel names the file the export will really write', async () => {
   fireEvent.click(screen.getAllByRole('checkbox', { name: new RegExp(`^${i18n.t('volume.exportBilingual').replace(/[()+]/g, '\\$&')}`) })[0])
   expect(screen.getAllByText('Expected file: Fixture - T01 (vi) (song ngữ).epub')[0]).toBeInTheDocument()
   expect(screen.queryByText(/Tên khác/)).toBeNull()
+})
+
+it('a trial stays possible when only the review model is not connected', async () => {
+  db.translated = 0
+  const missing = [{ stage: 'translate', model: 'deepseek:pro', connection: 'deepseek', label: 'DeepSeek', status: 'missing_key' }]
+  db.plan = { ...db.plan, ready: false, sample_ready: true, not_ready: missing as never[] }
+  await open('/v/1')
+  expect(await screen.findByRole('button', { name: 'Try the first chapter' })).toBeEnabled()
+  cleanup()
+  db.plan = { ...db.plan, sample_ready: false } // the translating model itself: nothing can start
+  await open('/v/1')
+  await screen.findByText(i18n.t('connect.title'))
+  expect(screen.queryByRole('button', { name: 'Try the first chapter' })).toBeNull()
 })
 
 it('side by side, a save does not scroll back to the line the link named', async () => {

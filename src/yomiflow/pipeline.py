@@ -84,8 +84,10 @@ class PipelinePlan(BaseModel):
     # the page shows the way to Settings instead of a cost question for a run that cannot start.
     ready: bool
     not_ready: list[services.StageReadiness]
-    # "Try the first chapter": reading ahead (when needed) plus that chapter's translation.
     local: bool = False  # every model it needs runs on this machine: no money at all
+    # "Try the first chapter": reading ahead (when needed) plus that chapter's translation. It
+    # may start when only the review model, which it does not use, is missing.
+    sample_ready: bool = True
     sample_low_usd: float | None = None
     sample_high_usd: float | None = None
     # What each paid button costs on its own (middle of the range; None: no known price), so the
@@ -94,14 +96,14 @@ class PipelinePlan(BaseModel):
 
 
 class StepCost(BaseModel):
-    step: str  # prescan | translate | pronoun-fix | refine | redo | compare
+    step: str  # prescan | translate | pronoun-fix | refine | review | learn | redo | compare
     cost_usd: float
 
 
 class PipelineResult(BaseModel):
     steps_done: list[Step]
     stopped_for_review: bool  # stopped after reading ahead so the reader checks characters
-    written: int
+    written: int  # lines translated; the later steps rewrite some of them again
     failed: int
 
 
@@ -193,6 +195,7 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
         (est.phase1_minutes if needs_prescan else 0.0) + est.phase2_minutes + whole_minutes * 0.3
     )
     readiness = services.stage_readiness(settings, _stages(needs_prescan))
+    sample_ready = all(r.status == "ready" for r in readiness)
     if settings.auto_review or settings.refine_mode == "editor":
         readiness.extend(services.review_readiness(settings))
     not_ready = [r for r in readiness if r.status != "ready"]
@@ -220,6 +223,7 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
         and (not (settings.auto_review or settings.refine_mode == "editor") or review_local),
         ready=not not_ready,
         not_ready=not_ready,
+        sample_ready=sample_ready,
         sample_low_usd=None if trial is None else round(trial * RANGE[0], 2),
         sample_high_usd=None if trial is None else round(trial * RANGE[1], 2),
         step_usd={
@@ -313,10 +317,14 @@ def step_costs(settings: Settings, volume_id: int) -> list[StepCost]:
             if purpose in {"translate.refine", "translate.review"}
             else "redo"
             if purpose == "translate.redo"
+            else "review"
+            if purpose.startswith("review.")
+            else "learn"
+            if purpose.startswith("reference.")
             else "translate"
         )
         out[step] = out.get(step, 0.0) + usd
-    order = [*STEPS, "redo", "compare"]
+    order = [*STEPS, "review", "learn", "redo", "compare"]
     return [StepCost(step=s, cost_usd=round(out[s], 4)) for s in order if s in out]
 
 
@@ -397,22 +405,20 @@ def run(
         elif step == "pronoun-fix":
             state = _pronoun_state(settings, volume_id)
             if state and state != _last_pronoun_state(settings, volume_id):
-                st = services.fix_pronouns(settings, volume_id, progress=report, cancel=cancel)
-                written += st.segments_written
+                services.fix_pronouns(settings, volume_id, progress=report, cancel=cancel)
                 # What is still flagged after this fix was already asked once: a rerun of the
                 # pipeline must not pay for the same lines again.
                 _record_pronoun_state(settings, volume_id)
         elif step == "refine":
-            st = services.refine(
+            services.refine(
                 settings,
                 volume_id,
                 mode=settings.refine_mode,
                 progress=report,
                 cancel=cancel,
             )
-            written += st.segments_written
         else:
-            services.qa(settings, volume_id)
+            services.qa(settings, volume_id, chapter_ids=chapter_ids)
             if settings.auto_review and not chapter_ids:
                 report(0.5, "tổng duyệt AI")
                 services.auto_review(

@@ -3002,6 +3002,11 @@
       ],
       "title": "Sample Low Usd"
      },
+     "sample_ready": {
+      "default": true,
+      "title": "Sample Ready",
+      "type": "boolean"
+     },
      "spent_usd": {
       "title": "Spent Usd",
       "type": "number"

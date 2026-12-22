@@ -11,6 +11,7 @@ from yomiflow.llm.base import model_family
 from yomiflow.llm.errors import LocalServerDownError, MissingAPIKeyError, ProviderError
 from yomiflow.qa.checks import run_qa
 from yomiflow.services.locks import _locked, volume_lock
+from yomiflow.services.quality import qa_chapters
 from yomiflow.services.routes import _live_route, _record_switch
 from yomiflow.services.runners import (
     Progress,
@@ -216,7 +217,7 @@ def translate(
     with _live_route(volume_id, eng):
         stats = eng.translate_volume(volume_id, chapter_ids=chapter_ids)
     with open_db(settings.db_path) as conn:
-        run_qa(conn, volume_id)
+        qa_chapters(conn, volume_id, chapter_ids)
     return stats
 
 

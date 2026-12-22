@@ -1102,6 +1102,8 @@ const vi = {
     llm_truncated: 'Câu trả lời của model bị cắt giữa chừng ({{reason}})',
     llm_account: 'Tài khoản nhà cung cấp không dùng được: {{reason}}',
     llm_provider: 'Nhà cung cấp báo lỗi: {{reason}}',
+    llm_not_openai:
+      '{{conn}}: địa chỉ này không trả lời như một API tương thích OpenAI; hãy kiểm tra Base URL (thường kết thúc bằng /v1)',
     llm_failed: 'Lỗi model: {{reason}}',
     connection_no_key: 'Kết nối {{conn}} không dùng API key',
     secret_reserved: '{{name}} là mục dành riêng, không dùng làm tên biến key',
@@ -2422,6 +2424,8 @@ const en: Dict = {
     llm_truncated: 'The model’s answer was cut off ({{reason}})',
     llm_account: 'The provider account cannot be used: {{reason}}',
     llm_provider: 'The provider reported an error: {{reason}}',
+    llm_not_openai:
+      '{{conn}}: this address does not answer like an OpenAI-compatible API; check the Base URL (it often ends in /v1)',
     llm_failed: 'Model error: {{reason}}',
     connection_no_key: 'Connection {{conn}} does not use an API key',
     secret_reserved: '{{name}} is reserved and cannot be used as a key name',

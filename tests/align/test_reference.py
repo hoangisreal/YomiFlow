@@ -1,7 +1,7 @@
 """Learning from a Vietnamese translation the user supplies (ADR-0017): alignment, upload
 checks, the paid extraction into the notebook, style examples and the translate prompt.
 
-Every book and "translation" here is generated (tests/ref_builder.py); models are mocked."""
+Every book and "translation" here is generated (tests/support/ref_builder.py); models are mocked."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from ref_builder import make_chapters, write_en, write_vi
+from support.ref_builder import make_chapters, write_en, write_vi
 
 from yomiflow import cli, filelock, services
 from yomiflow.align import learn

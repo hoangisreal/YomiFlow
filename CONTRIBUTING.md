@@ -35,7 +35,7 @@ The API contract is snapshotted: after changing `/api/v1`, run
 - Hand-edited translations (`human_locked`) must never be overwritten; every write goes through `store/repo.py`.
 - The model never sees raw XHTML: text goes through placeholders and a validator before touching the DOM.
 - **Never commit copyrighted book text**, not even in tests: fixtures are generated in code
-  (`tests/epub_builder.py`).
+  (`tests/support/epub_builder.py`).
 - API keys only through `llm/keys.py`; never in config, arguments, logs or commits.
 - Changing segmentation output bumps `PIPELINE_VERSION`; changing a prompt bumps its version constant.
 - For anything architectural (pipeline, prompts, providers, storage), open an issue to discuss it

@@ -5,7 +5,7 @@ import logging
 from pathlib import Path
 
 import pytest
-from epub_builder import Chapter, build_epub
+from support.epub_builder import Chapter, build_epub
 
 from yomiflow import services
 from yomiflow.config import ModelChoice, Settings

@@ -4,7 +4,7 @@ the bible has no edge for (pronoun_flip)."""
 from pathlib import Path
 
 import pytest
-from yf_helpers import fixture_volume
+from support.yf_helpers import fixture_volume
 
 from yomiflow.bible.io import save_bible
 from yomiflow.bible.model import Bible, Character, Edge, assign_codes

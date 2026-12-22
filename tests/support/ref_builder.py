@@ -11,7 +11,7 @@ import random
 from dataclasses import dataclass
 from pathlib import Path
 
-from epub_builder import Chapter, build_epub
+from support.epub_builder import Chapter, build_epub
 
 NAMES = ("Rin", "Tomo", "Kaede")
 _EN_SYLLABLES = ("ka", "lo", "mi", "ter", "san", "dor", "vel", "pra", "ny", "ost", "un", "re")

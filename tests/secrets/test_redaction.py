@@ -7,8 +7,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from pydantic import ValidationError
+from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
 from yomiflow.llm import keys
 from yomiflow.llm.errors import LLMError, ProviderError

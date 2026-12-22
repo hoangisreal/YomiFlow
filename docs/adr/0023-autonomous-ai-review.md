@@ -49,7 +49,13 @@ export. Research on document-level literary post-editing shows four consistent f
     Terminology (0.3), Narrative/Address Consistency (0.3), and Style (0.4) on a 0–100 scale.
   - Computes weighted OTQS and verdict (`ready` | `minor_review` | `needs_attention`), combining
     model scores with real open-issue counts and actions taken.
+  - A chapter whose audit call fails has no score (null): it is left out of the averages and counted in
+    `chapters_unscored`; a score computed from QA counts never stands in for the model's. If the model scored no
+    sampled chapter there is no overall score. `ready` needs at least 80% of the sampled chapters scored,
+    `minor_review` at least 50%; below that the verdict is `needs_attention`.
   - Stored in the existing `event` table (`kind = "review.audit"`): no SQLite migration needed.
+- **Output caps** are 8k tokens (resolve) and 4k (consistency, audit), plus the translator's reasoning reserve when
+  thinking is on, never above `max_output_tokens`.
 - **Runs under `volume_lock` and `volume_budget`**, refuses `:free` models, and exposes both
   one-button pipeline integration (`auto_review=true`) and standalone buttons (`auto-review` and
   `resolve-issues` jobs + `yomiflow review`).

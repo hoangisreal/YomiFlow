@@ -266,6 +266,10 @@ const vi = {
       refine: 'Biên tập lại: sửa {{written}} đoạn, lỗi {{failed}}',
       auto_review:
         'Tổng duyệt AI: {{score}}/100 · sửa {{fixed}}, bỏ qua {{dismissed}}, còn {{open}}',
+      auto_review_partial:
+        'Tổng duyệt AI: {{score}}/100 · sửa {{fixed}}, bỏ qua {{dismissed}}, còn {{open}} · {{unscored}} chương model chưa chấm được',
+      auto_review_unscored:
+        'Tổng duyệt AI: model không chấm được điểm ({{unscored}} chương) · sửa {{fixed}}, bỏ qua {{dismissed}}, còn {{open}}',
       resolve_issues:
         'Tự xử lý QA ({{rounds}} lượt): sửa {{fixed}}, bỏ qua {{dismissed}}, chờ xem {{escalated}}, từ chối {{rejected}}',
       segments: 'Dịch lại {{written}} dòng, lỗi {{failed}}',
@@ -1031,6 +1035,7 @@ const vi = {
     text_encoding_unknown: 'Không nhận ra bảng mã của tệp văn bản; hãy chọn bảng mã khi nhập',
     text_empty: 'Tệp văn bản trống',
     prescan_failed: 'Đọc trước bị lỗi ở chương {{chapters}}; bấm dịch lại để thử lại',
+    notebook_unusable: 'Model {{model}} không trả về sổ tay dùng được (thiếu nhân vật hoặc sai định dạng); chạy lại đọc trước, hoặc chọn model khác cho bước này',
     compare_same_model: 'Hai bên phải là hai model khác nhau (cả hai đang là {{model}})',
     compare_bad_model: 'Model phải có dạng nhà cung cấp:model, không phải “{{model}}”',
     secret_state_unreadable: 'Không đọc được {{path}} ({{reason}})',
@@ -1256,6 +1261,8 @@ const vi = {
     summaryCounts: 'Đã sửa {{fixed}} · bỏ qua báo nhầm {{dismissed}} · cần xem {{escalated}} · đang mở {{open}}',
     consistencyTitle: 'Nhận xét nhất quán toàn tập',
     chaptersToggle: 'Xem điểm chi tiết từng chương ({{count}})',
+    notScored: 'Chưa chấm điểm',
+    unscoredNote: 'Model chưa chấm được {{count}}/{{total}} chương; các chương này không tính vào điểm. Chạy lại để chấm.',
     actionsToggle: 'Xem nhật ký AI đã xử lý ({{count}})',
     verdict: {
       ready: 'Sẵn sàng xuất bản',
@@ -1574,6 +1581,10 @@ const en: Dict = {
       refine: 'Edited: {{written}} segments changed, {{failed}} failed',
       auto_review:
         'AI review: {{score}}/100 · {{fixed}} fixed, {{dismissed}} dismissed, {{open}} open',
+      auto_review_partial:
+        'AI review: {{score}}/100 · {{fixed}} fixed, {{dismissed}} dismissed, {{open}} open · chapters the model did not score: {{unscored}}',
+      auto_review_unscored:
+        'AI review: the model gave no score (chapters: {{unscored}}) · {{fixed}} fixed, {{dismissed}} dismissed, {{open}} open',
       resolve_issues:
         'Auto-resolve ({{rounds}} rounds): {{fixed}} fixed, {{dismissed}} dismissed, {{escalated}} escalated, {{rejected}} rejected',
       segments: 'Retranslated {{written}} lines, {{failed}} failed',
@@ -2370,6 +2381,7 @@ const en: Dict = {
     text_encoding_unknown: 'Could not tell the text file’s encoding; choose one when importing',
     text_empty: 'The text file is empty',
     prescan_failed: 'Reading ahead failed in chapters {{chapters}}; press translate again to retry',
+    notebook_unusable: 'Model {{model}} did not return a usable notebook (no characters or a wrong format); read ahead again, or choose another model for this step',
     compare_same_model: 'Pick two different models (both are {{model}} now)',
     compare_bad_model: 'A model is written provider:model, not “{{model}}”',
     secret_state_unreadable: 'Could not read {{path}} ({{reason}})',
@@ -2598,6 +2610,8 @@ const en: Dict = {
     summaryCounts: 'Fixed {{fixed}} · dismissed {{dismissed}} · escalated {{escalated}} · open {{open}}',
     consistencyTitle: 'Volume-level consistency notes',
     chaptersToggle: 'Chapter scores ({{count}})',
+    notScored: 'Not scored',
+    unscoredNote: 'Chapters the model did not score: {{count}} of {{total}}; they are left out of the score. Run it again to score them.',
     actionsToggle: 'AI action log ({{count}})',
     verdict: {
       ready: 'Ready to publish',

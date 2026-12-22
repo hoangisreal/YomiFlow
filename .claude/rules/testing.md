@@ -10,14 +10,14 @@ paths:
 - mypy strict covers tests: every test returns `-> None`, fixtures are typed (`pytest.CaptureFixture[str]`).
 - Folders mirror `src/yomiflow/` by area; `pipeline/` also holds `prescan/` and `translate/`, `formats/` also `epub/`,
   `contract/` the cross-layer gates (OpenAPI, error codes, versions, docs, public tree).
-- Never import one test module from another. Shared code:
-  - `tests/epub_builder.py`: `build_epub`, `Chapter`, `build_font`, sample bodies (`CALIBRE_SOUP_BODY`,
+- Only `conftest.py` and `test_smoke.py` sit at the root. Never import one test module from another. Shared code:
+  - `tests/support/epub_builder.py`: `build_epub`, `Chapter`, `build_font`, sample bodies (`CALIBRE_SOUP_BODY`,
     `FOOTNOTE_BODY`, `SCENE_BREAK_BODY`, `JA_BODY`)
-  - `tests/yf_helpers.py`: `fixture_volume` (imported two-chapter book), `translator_responder` (answers every prompt)
+  - `tests/support/yf_helpers.py`: `fixture_volume` (imported two-chapter book), `translator_responder` (answers every prompt)
   - `tests/support/pipeline.py`: `make_translator`, `run_mock_prescan`, `flagged_volume`
   - `tests/support/llm_fakes.py`: `FakeOpenAI`, `FakeGenai`
   - `tests/support/paths.py`: `REPO_ROOT`, `load_script`
-- No network, no real key variables: models are `MockProvider` or a fake from `tests/support/`, `tests/fake_*.py`.
+- No network, no real key variables: models are `MockProvider` or a fake from `tests/support/`.
 - `tests/conftest.py` holds only the hermetic guards (temp config and data dirs, secret store reset, no sleep
   inhibitor, epubcheck stub unless marked).
 - Call the CLI through `cli.main([...])` and read `capsys`, not a subprocess.

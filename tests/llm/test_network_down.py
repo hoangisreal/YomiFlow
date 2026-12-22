@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 
 import openai
 import pytest
-from yf_helpers import fixture_volume, translator_responder
+from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow import awake
 from yomiflow.errors import code_of

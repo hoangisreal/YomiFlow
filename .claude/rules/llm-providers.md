@@ -47,4 +47,4 @@ Map (`src/yomiflow/`)
 - `secrets/keyring_store.py`: `KeyringStore`, `probe`
 
 Tests: `tests/llm/`, `tests/secrets/`; fakes in `tests/support/llm_fakes.py`, `tests/support/keyring.py`,
-`tests/fake_acp_agent.py`, `tests/fake_siwc.py`.
+`tests/support/fake_acp_agent.py`, `tests/support/fake_siwc.py`.

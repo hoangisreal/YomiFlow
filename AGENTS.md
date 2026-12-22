@@ -26,7 +26,7 @@ This file is canonical for every coding agent; `CLAUDE.md` only imports it.
 | `store/`: queries, migrations | `store-sqlite.md` | 0001 0007 |
 | `web/` `sidecar.py`: `/api/v1`, jobs, SSE, OPDS | `web-api.md` | 0011 0016 0021 |
 | `desktop/app/` `desktop/src-tauri/`: React UI, shell | `desktop-ui.md` | 0013 |
-| Version, CI, installers, `desktop/scripts/`, `bench/` | `release-ci.md` | 0013 0015 |
+| Version, CI, installers, `scripts/`, `desktop/scripts/`, `bench/` | `release-ci.md` | 0013 0015 |
 | `tests/` (mirrors `src/yomiflow/` by area) | `testing.md` | |
 
 On demand only: terms and data flow `docs/ARCHITECTURE.md` · why a decision was made `docs/adr/` (one record, the
@@ -55,7 +55,7 @@ pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir de
   launching the vendor's own binary, never by reading or reusing its tokens.
 - API keys only through `llm/keys.py`: never in config, argv, logs, error messages or commits.
 - Changed segmentation output bumps `PIPELINE_VERSION`; a changed prompt bumps its version constant.
-- The app version lives in eight files: change it only with `desktop/scripts/set_version.py` (`release-ci.md`).
+- The app version lives in eight files: change it only with `scripts/set_version.py` (`release-ci.md`).
 
 ## Conventions
 - Python 3.14, mypy strict, pydantic at module/LLM boundaries; `logging`, not `print`, in library code; typed

@@ -45,4 +45,4 @@ segment match and `apply_translation(polish(…))` → footnotes → `_translate
 `validate_epub` → optional epubcheck. `services.export` wraps it: file name, style defaults, stale check.
 
 Tests: `tests/formats/` (export, fonts, bilingual, notes, TXT), `tests/segment/`, `tests/pipeline/test_reimport.py`,
-`tests/test_epub_style.py`.
+`tests/formats/test_epub_style.py`.

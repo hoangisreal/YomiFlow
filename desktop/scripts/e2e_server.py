@@ -17,7 +17,7 @@ import uvicorn
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))  # the fixture builder: no copyrighted text anywhere
 
-from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub  # noqa: E402
+from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub  # noqa: E402
 
 from yomiflow.config import Settings  # noqa: E402
 from yomiflow.project import import_epub  # noqa: E402

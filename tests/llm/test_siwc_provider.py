@@ -1,6 +1,6 @@
 """Sign in with ChatGPT wired in (ADR-0009): sign-in from the API, then translate with the plan.
 
-Against tests/fake_siwc.py only — the real service is still unverified.
+Against tests/support/fake_siwc.py only — the real service is still unverified.
 """
 
 import time
@@ -9,8 +9,8 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from fake_siwc import FakeSiwc
 from fastapi.testclient import TestClient
+from support.fake_siwc import FakeSiwc
 
 from yomiflow import cli, services
 from yomiflow.config import Settings

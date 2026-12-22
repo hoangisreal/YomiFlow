@@ -1,8 +1,7 @@
 """Universal hermetic guards shared by the entire test suite.
 
 Keep this root conftest intentionally small (options, markers, universal environment guards only):
-domain-specific factories and fakes live under ``tests/support/``, ``tests/epub_builder.py``, and
-``tests/yf_helpers.py``.
+domain-specific factories, builders and fakes live under ``tests/support/``.
 
 Guards enforced for every test:
 - Isolate ``XDG_CONFIG_HOME`` and ``YOMIFLOW_DATA_DIR`` into throwaway temp folders and clear

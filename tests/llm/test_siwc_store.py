@@ -6,7 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from fake_siwc import FakeSiwc
+from support.fake_siwc import FakeSiwc
 from support.keyring import DictKeyring
 
 from yomiflow.errors import code_of

@@ -25,7 +25,14 @@ STORE_RULE = ".claude/rules/store-sqlite.md"
 
 # Docs name files relative to one of these, whichever reads best in the area.
 _ROOTS = ("", "src/yomiflow/", "desktop/app/src/", "tests/", ".claude/rules/")
-_CODE_DIRS = ("src", "desktop/app/src", "desktop/src-tauri/src", "desktop/scripts", "tests")
+_CODE_DIRS = (
+    "src",
+    "desktop/app/src",
+    "desktop/src-tauri/src",
+    "scripts",
+    "desktop/scripts",
+    "tests",
+)
 _CODE_SUFFIXES = frozenset({".py", ".ts", ".tsx", ".rs", ".sql", ".css"})
 _FILE_SUFFIX = re.compile(r"\.(py|md|tsx?|rs|sql|toml|json|css|ya?ml|lock)$")
 # Files and folders of the user's machine or build output: named in the docs, not in the repo.

@@ -1,6 +1,7 @@
 ---
 paths:
   - .github/**
+  - scripts/**
   - desktop/scripts/**
   - desktop/sidecar/**
   - bench/**
@@ -11,7 +12,7 @@ paths:
 # Version, CI, release, public tree, benchmarks
 
 - The version lives in eight files (Python, npm, Cargo, lockfiles). Change it only with
-  `uv run python desktop/scripts/set_version.py X.Y.Z`, then regenerate the OpenAPI snapshot (`web-api.md`), which
+  `uv run python scripts/set_version.py X.Y.Z`, then regenerate the OpenAPI snapshot (`web-api.md`), which
   embeds it. A tag also needs a dated `CHANGELOG.md` heading. Tagging and publishing are the maintainer's.
 - CI on pull requests and pushes to `main` (`.github/workflows/tests.yml`): pytest on Linux, Windows and macOS (without UTF-8 mode: always
   pass `encoding="utf-8"`), ruff and mypy, frontend with `gen:api` diff and Playwright, cargo fmt/clippy/test, audits.
@@ -21,8 +22,8 @@ paths:
 - Non-Python package data ships through `--collect-data=yomiflow` in `desktop/sidecar/build.py`.
 - A new bundled dependency needs a licence text (`desktop/licenses/`), or `desktop/scripts/third_party_licenses.py` fails.
 
-Scripts
-- `desktop/scripts/public_snapshot.py`: `ALLOW` list of the public tree and `scan` (secrets, private words, links to
+Scripts (`scripts/` repo-wide, `desktop/scripts/` for the app; the `pre-push` hook runs the public-tree scan)
+- `scripts/public_snapshot.py`: `ALLOW` list of the public tree and `scan` (secrets, private words, links to
   docs or ADRs that do not ship). A new top-level or `docs/` file must be added to `ALLOW`
 - `desktop/scripts/release_manifest.py`: checksums and the updater manifest
 - `desktop/scripts/openapi.py`: `schema`

@@ -2832,6 +2832,22 @@
     "title": "NotebookUsage",
     "type": "object"
    },
+   "Param": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "integer"
+     }
+    ]
+   },
+   "Params": {
+    "additionalProperties": {
+     "$ref": "#/components/schemas/Param"
+    },
+    "type": "object"
+   },
    "PasswordBody": {
     "properties": {
      "password": {
@@ -3948,6 +3964,34 @@
     "title": "RuleInput",
     "type": "object"
    },
+   "RuleProblem": {
+    "description": "Why a stored rule is skipped on every line (:func:`replace_rules.problem_of`).",
+    "properties": {
+     "code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Code"
+     },
+     "detail": {
+      "title": "Detail",
+      "type": "string"
+     },
+     "params": {
+      "$ref": "#/components/schemas/Params"
+     }
+    },
+    "required": [
+     "detail"
+    ],
+    "title": "RuleProblem",
+    "type": "object"
+   },
    "RuleRow": {
     "description": "A post-translation replacement rule; ``series_id`` None = applies to every series.",
     "properties": {
@@ -4009,6 +4053,76 @@
     "title": "RuleRow",
     "type": "object"
    },
+   "RuleView": {
+    "properties": {
+     "case_sensitive": {
+      "default": false,
+      "title": "Case Sensitive",
+      "type": "boolean"
+     },
+     "enabled": {
+      "default": true,
+      "title": "Enabled",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "is_regex": {
+      "default": false,
+      "title": "Is Regex",
+      "type": "boolean"
+     },
+     "note": {
+      "default": "",
+      "title": "Note",
+      "type": "string"
+     },
+     "ordinal": {
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "pattern": {
+      "title": "Pattern",
+      "type": "string"
+     },
+     "problem": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RuleProblem"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "replacement": {
+      "title": "Replacement",
+      "type": "string"
+     },
+     "series_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Series Id"
+     }
+    },
+    "required": [
+     "id",
+     "series_id",
+     "ordinal",
+     "pattern",
+     "replacement"
+    ],
+    "title": "RuleView",
+    "type": "object"
+   },
    "RulesApplied": {
     "properties": {
      "changes": {
@@ -4034,7 +4148,7 @@
     "properties": {
      "rules": {
       "items": {
-       "$ref": "#/components/schemas/RuleRow"
+       "$ref": "#/components/schemas/RuleView"
       },
       "title": "Rules",
       "type": "array"

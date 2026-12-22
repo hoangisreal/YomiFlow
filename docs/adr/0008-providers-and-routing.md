@@ -16,8 +16,8 @@
   prompt cache; the native adapter (`llm/anthropic.py`, `kind = "anthropic"` in `config.toml`) has.
 - **User-added providers** live in `app-settings.json` next to `config.toml` (written by the app, JSON, 0600). Only
   `providers`, `models`, `export` and four `[run]` keys (`APP_RUN_KEYS`) are accepted; command-running fields
-  (`api_key_cmd`, `binary`, `args`, `cli`, `kind`, `api_key_env`) are refused. Their key is stored as `YOMIFLOW_CUSTOM_<NAME>_API_KEY` so a custom provider can never
-  read another provider's key. They cannot shadow presets or `config.toml` providers. Merge order: preset ←
+  (`api_key_cmd`, `binary`, `args`, `cli`, `kind`, `api_key_env`) are refused. Their key is stored as
+  `YOMIFLOW_CUSTOM_<NAME>_API_KEY` so a custom provider can never read another provider's key. They cannot shadow presets or `config.toml` providers. Merge order: preset ←
   `config.toml` ← `app-settings.json`. Deleting one or changing its host deletes its key. Settings cannot change
   while a job runs or a model is pinned by a CLI flag (409).
 - **Model capabilities** `ModelCaps{temperature, max_output_tokens, json_mode, prompt_cache, reasoning}` come from the

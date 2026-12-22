@@ -21,8 +21,9 @@ Add a column
 2. `store/repo.py`: the `…Row` model, its select constant (`_VOLUME_SELECT`, `_SEGMENT_SELECT`, `_TRANSLATION_SELECT`,
    `_JOB_SELECT`, `_RULE_SELECT`), the insert or update.
 3. Must it survive a reimport? `carry_translation`, `carry_dismissals`, `carry_prescan`, `move_costs`.
-4. The schema version asserted in `tests/store/test_store.py`. A row model used by the API changes the OpenAPI
-   snapshot too (`web-api.md`).
+4. Tests that know the schema: the version in `tests/store/test_store.py`, the start versions in
+   `tests/store/test_migrations.py`, the downgrade in `tests/store/test_backup.py`. A row model used by the API
+   changes the OpenAPI snapshot too (`web-api.md`).
 
 Tables
 - Book: `series` `volume` `chapter` `scene` `segment` `utterance`

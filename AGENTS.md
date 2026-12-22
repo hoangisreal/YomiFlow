@@ -35,7 +35,7 @@ How the pieces fit: `docs/ARCHITECTURE.md`. Why they are built this way: `docs/a
   guards for `yomiflow serve`, and `sidecar.py` serves the same routes to the desktop app. No server-rendered UI.
 - `desktop/app/` React + TypeScript (TanStack Router/Query, i18next, Tailwind) · `desktop/src-tauri/` Tauri 2 shell
   that starts the Python sidecar (token over stdin) · `desktop/sidecar/` PyInstaller build · `desktop/scripts/`.
-- `tests/` (synthetic EPUBs from `tests/epub_builder.py`, helpers in `yf_helpers.py`) · `bench/` (paid benchmarks).
+- `tests/` (helpers in `tests/support/`: synthetic EPUBs from `epub_builder.py`, `yf_helpers.py`) · `bench/` (paid benchmarks).
 - Path-scoped rules for each area live in `.claude/rules/*.md`; read the one matching the files you touch.
 
 ## Invariants (breaking one = stop and ask)

@@ -11,7 +11,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from epub_builder import (
+from lxml import etree
+from support.epub_builder import (
     CALIBRE_CSS,
     CALIBRE_SOUP_BODY,
     FOOTNOTE_BODY,
@@ -22,7 +23,6 @@ from epub_builder import (
     Chapter,
     build_epub,
 )
-from lxml import etree
 
 from yomiflow import source_lang
 from yomiflow.epub.book import EpubBook

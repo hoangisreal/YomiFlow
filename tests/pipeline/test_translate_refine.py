@@ -9,7 +9,7 @@ import pytest
 from support.pipeline import flagged_volume as _flagged
 from support.pipeline import make_translator as _translator
 from support.pipeline import run_mock_prescan as _prescan
-from yf_helpers import fixture_volume, translator_responder
+from support.yf_helpers import fixture_volume, translator_responder
 
 import yomiflow.store.db as db_module
 import yomiflow.translate.engine as engine_module

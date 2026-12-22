@@ -20,7 +20,7 @@ paths:
   logged, put in exception messages, or accepted from config values or CLI arguments.
 - Requests/responses go through pydantic models; model output is validated before it reaches `segment`/the DOM.
 - The model only sees placeholder text from `src/yomiflow/segment/`, never raw XHTML.
-- Tests use `MockProvider` (or the fakes in `tests/fake_*.py`); real API calls only in `bench/` or smoke runs,
+- Tests use `MockProvider` (or the fakes in `tests/support/fake_*.py`); real API calls only in `bench/` or smoke runs,
   and only when a human asks for them.
 - Phase 1 (`prescan`, `bible`) collects names and address rules for the whole series; Phase 2 (`translate`) only
   reads the bible and never edits it.

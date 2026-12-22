@@ -10,6 +10,7 @@ import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { BookCover } from '../components/BookCover'
+import { CoverageNotice } from '../components/CoverageNotice'
 import { ExportStylePanel } from '../components/ExportStylePanel'
 import { ArrowLeftIcon, CheckIcon, ChevronDownIcon } from '../components/icons'
 import { KeepForm, LINK, QaRules } from '../components/IssueTools'
@@ -96,6 +97,7 @@ export function Volume() {
               {characters !== undefined && ` · ${t('volume.characters', { count: characters })}`}
             </p>
           </div>
+          <CoverageNotice documents={s.uncovered} />
           <Stepper s={s} job={job} plan={plan.data} />
           {job ? <Running s={s} job={job} plan={plan.data} /> : finished ? <Finished s={s} /> : <Start s={s} plan={plan} />}
           <div>
@@ -850,6 +852,22 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
       {(exported.data?.report?.untranslated ?? 0) > 0 && (
         <p className="text-amber">{t('volume.exportUntranslated', { count: exported.data?.report?.untranslated })}</p>
       )}
+      {(exported.data?.report?.long_untranslated ?? 0) > 0 && (
+        <p className="text-amber">
+          {t('volume.exportLong', { count: exported.data?.report?.long_untranslated, vid })}
+        </p>
+      )}
+      {(exported.data?.report?.mismatched ?? 0) > 0 && (
+        <p className="text-amber">
+          {t('volume.exportMismatched', { count: exported.data?.report?.mismatched, vid })}
+        </p>
+      )}
+      {(exported.data?.report?.long_translated ?? 0) > 0 &&
+        ((exported.data?.report?.long_untranslated ?? 0) > 0 || (exported.data?.report?.mismatched ?? 0) > 0) && (
+          <p className="text-amber">
+            {t('volume.exportLongPaid', { count: exported.data?.report?.long_translated })}
+          </p>
+        )}
       {(exported.data?.report?.dry_run ?? 0) > 0 && (
         <p className="text-amber">{t('volume.exportDryRun', { count: exported.data?.report?.dry_run })}</p>
       )}

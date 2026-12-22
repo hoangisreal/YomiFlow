@@ -11,6 +11,7 @@ from yomiflow.bible.model import Bible, Character, Edge, GlossaryEntry, assign_c
 from yomiflow.llm.mock import MockProvider
 from yomiflow.qa import checks
 from yomiflow.qa.checks import english_leftovers, forbidden_pronouns, regressions, run_qa
+from yomiflow.segment.structure import split_utterances
 from yomiflow.store import repo
 
 _BIBLE = Bible(series="S")
@@ -97,6 +98,42 @@ def test_single_quoted_speech_counts_as_utterances() -> None:
     vi = "‘Chào buổi sáng,’ Rin nói. ‘Đừng đến muộn đấy.’"
     assert "utterances" not in _codes(en, vi, speech=2)
     assert "utterances" in _codes(en, "‘Chào buổi sáng,’ Rin nói.", speech=2)
+
+
+@pytest.mark.parametrize(
+    ("text", "speech"),
+    [
+        # Typeset with an opening quote, but an apostrophe: no speech (trial 2026-12-22).
+        ("‘Cause… dear sis, you just don’t understand. I was. This. CLOSE.", 0),
+        ("I felt my face warming ‘cause of the dream, so I dropped the topic.", 0),
+        ("Go get ‘em, she thought. It was ‘bout time.", 0),
+        ("They sold old rock ‘n’ roll records.", 0),
+        # The same words inside a closed pair are British speech.
+        ("‘Cause of death?’ asked the inspector.", 1),
+        ("Go get ‘em, she thought. ‘Fine,’ he said.", 1),
+        ("‘I don’t know,’ she said. ‘Ask him.’", 2),
+    ],
+)
+def test_an_elision_is_not_an_opening_quote(text: str, speech: int) -> None:
+    assert len(split_utterances(text)) == speech
+
+
+@pytest.mark.parametrize(
+    ("en", "vi", "flagged"),
+    [
+        ("“Ha ha ha ha!” he laughed.", "“Ha ha ha ha!” cậu ta cười.", False),
+        ("“Bwahahaha!”", "“Há há há há há!”", False),
+        ("Oh god. Oh no no no no.", "Ôi trời ơi. Ôi không không không không.", False),
+        ("“No, no, no, no!”", "“Không không không không!”", False),
+        # A model stuck in a loop: nothing repeats in the source.
+        ("Night fell over the river.", "Đêm đêm đêm đêm buông xuống dòng sông.", True),
+        ("“No,” she said.", "“Không không không không,” cô nói.", True),
+    ],
+)
+def test_repeated_words_are_flagged_only_when_the_source_does_not_repeat(
+    en: str, vi: str, flagged: bool
+) -> None:
+    assert ("repeat" in _codes(en, vi)) is flagged
 
 
 def test_qa_catches_planted_errors(tmp_path: Path) -> None:
@@ -208,6 +245,14 @@ def test_qa_catches_planted_errors(tmp_path: Path) -> None:
         # Real run: after the speaker's own "tôi", a later "mình" is reflexive ("myself").
         ("“Tôi biết mình nấu ăn không giỏi nhất.”", []),
         ("“Mình biết tôi nấu ăn dở.”", ["mình"]),
+        # Kinship word + a job or an age word: someone else, not the listener.
+        ("“Ông bác sĩ bảo thế.”", []),
+        ("“Bà lão đó là ai?”", []),
+        ("“Ông lão bán cá về rồi.”", []),
+        ("“Cô nhân viên vừa gọi.”", []),
+        ("“Ông giám đốc đang bận.”", []),
+        ("“Ông bác bỏ chuyện đó à?”", ["ông"]),  # "bác" alone is a verb here
+        ("“Cô nhân tiện mua giúp nhé.”", ["cô"]),
     ],
 )
 def test_negative_pronoun_rule(utterance: str, expected: list[str]) -> None:

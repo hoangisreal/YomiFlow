@@ -90,7 +90,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   const get: Record<string, () => unknown> = {
     '/volumes/1': () => ({
       volume, chapters: [{ id: 1, volume_id: 1, ordinal: 1, doc_path: 'a.xhtml', title: 'One', token_estimate: 9 }],
-      segments: LINES, translated: db.translated, open_issues: 0, stale: 0, dry_run: 0,
+      segments: LINES, translated: db.translated, open_issues: 0, stale: 0, dry_run: 0, uncovered: [],
       cost: { calls: 0, input_tokens: 0, output_tokens: 0, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0 },
       jobs: db.jobs, running_job: null,
       chapter_progress: [{ chapter_id: 1, segments: LINES, translated: db.translated, open_issues: 0 }],

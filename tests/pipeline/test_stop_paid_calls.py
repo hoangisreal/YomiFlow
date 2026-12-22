@@ -85,13 +85,14 @@ def _use(monkeypatch: pytest.MonkeyPatch, model: Callable[[LLMRequest], str]) ->
         runner = LLMRunner(
             MockProvider(responder=model),
             budget=budget,  # type: ignore[arg-type]
-            recorder=services._Recorder(settings.db_path, vid),
+            recorder=services.runners._Recorder(settings.db_path, vid),
         )
         if isinstance(model, _CtrlC):
             model.runner = runner
         return runner
 
-    monkeypatch.setattr(services, "make_runner", make)
+    monkeypatch.setattr(services.translation, "make_runner", make)
+    monkeypatch.setattr(services.review, "make_runner", make)
 
 
 @pytest.mark.parametrize(

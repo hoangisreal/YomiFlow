@@ -1,0 +1,219 @@
+"""QA findings: run the checks, page through the issues, resolve or switch them off."""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel
+
+from yomiflow.bible.io import load_bible, save_bible
+from yomiflow.config import Settings
+from yomiflow.errors import coded
+from yomiflow.qa.checks import EN_STOPWORDS, KEEP_CATEGORY, SWITCHABLE_CODES, Issue, run_qa
+from yomiflow.services.segments import SegmentView, _segment_views
+from yomiflow.store import repo
+from yomiflow.store.db import open_db, transaction
+
+
+def qa(settings: Settings, volume_id: int) -> list[Issue]:
+    with open_db(settings.db_path) as conn:
+        return run_qa(conn, volume_id)
+
+
+def list_issues(
+    settings: Settings, volume_id: int, *, include_resolved: bool = False
+) -> list[repo.QaIssueRow]:
+    with open_db(settings.db_path) as conn:
+        repo.get_volume(conn, volume_id)
+        return repo.list_qa_issues(conn, volume_id=volume_id, include_resolved=include_resolved)
+
+
+IssueGroup = Literal["certain", "notebook", "guess"]
+# Findings the notebook decides (an address pair, a confirmed term): "check the notebook".
+NOTEBOOK_CODES = frozenset({"pronoun", "glossary"})
+
+
+def issue_group(issue: repo.QaIssueRow) -> IssueGroup:
+    """How sure a finding is, as the finished volume page groups them."""
+    if issue.severity == "error":
+        return "certain"
+    return "notebook" if issue.code in NOTEBOOK_CODES else "guess"
+
+
+class IssueKind(BaseModel):
+    code: str
+    issues: int
+    lines: int  # distinct lines carrying it
+
+
+class IssueItem(BaseModel):
+    issue: repo.QaIssueRow
+    line: SegmentView | None  # the flagged line (None for a volume-level finding)
+    before: str | None  # the lines around it, as shown (translation, else the source)
+    after: str | None
+
+
+class IssuePage(BaseModel):
+    """One page of a volume's open issues, with the counts the inbox needs for all of them."""
+
+    total: int  # issues matching the filter
+    kinds: list[IssueKind]  # every open issue of the volume, by code (filter ignored)
+    segment_ids: list[int]  # distinct lines of the matching issues, in issue order
+    items: list[IssueItem]
+
+
+def issue_page(
+    settings: Settings,
+    volume_id: int,
+    *,
+    code: str | None = None,
+    group: IssueGroup | None = None,
+    offset: int = 0,
+    limit: int = 50,
+) -> IssuePage:
+    """Open issues filtered by code or group, ``limit`` of them from ``offset`` with their
+    lines; instead of every issue and every line of the book."""
+    with open_db(settings.db_path) as conn:
+        repo.get_volume(conn, volume_id)
+        every = repo.list_qa_issues(conn, volume_id=volume_id)
+        kinds: dict[str, tuple[int, set[int]]] = {}
+        for i in every:
+            n, lines = kinds.get(i.code, (0, set()))
+            if i.segment_id is not None:
+                lines.add(i.segment_id)
+            kinds[i.code] = (n + 1, lines)
+        chosen = [
+            i
+            for i in every
+            if (code is None or i.code == code) and (group is None or issue_group(i) == group)
+        ]
+        page = chosen[offset : offset + limit]
+        wanted = {i.segment_id for i in page if i.segment_id is not None}
+        order: list[int] = []
+        if wanted:
+            order = [
+                r[0]
+                for r in conn.execute(
+                    "SELECT id FROM segment WHERE volume_id = ? ORDER BY chapter_id, ordinal",
+                    (volume_id,),
+                )
+            ]
+        at = {sid: n for n, sid in enumerate(order)}
+        near = {
+            order[n + d] for sid in wanted for d in (-1, 1) if 0 <= (n := at[sid]) + d < len(order)
+        }
+        segs = {s.id: s for s in repo.get_segments(conn, sorted(wanted | near))}
+        views = {
+            v.segment.id: v
+            for v in _segment_views(conn, volume_id, [segs[s] for s in sorted(wanted)])
+        }
+        shown = repo.get_translations(conn, sorted(near))
+
+    def text(n: int) -> str | None:
+        if not 0 <= n < len(order):
+            return None
+        sid = order[n]
+        tr = shown.get(sid) or (views[sid].translation if sid in views else None)
+        return tr.text if tr else segs[sid].plain_text
+
+    items = [
+        IssueItem(
+            issue=i,
+            line=views.get(i.segment_id) if i.segment_id is not None else None,
+            before=text(at[i.segment_id] - 1) if i.segment_id is not None else None,
+            after=text(at[i.segment_id] + 1) if i.segment_id is not None else None,
+        )
+        for i in page
+    ]
+    return IssuePage(
+        total=len(chosen),
+        kinds=[IssueKind(code=c, issues=n, lines=len(s)) for c, (n, s) in sorted(kinds.items())],
+        segment_ids=list(dict.fromkeys(i.segment_id for i in chosen if i.segment_id is not None)),
+        items=items,
+    )
+
+
+def rerun_qa(settings: Settings, volume_id: int) -> list[repo.QaIssueRow]:
+    """Run the offline checks again and return the open issues (no LLM call)."""
+    with open_db(settings.db_path) as conn:
+        repo.get_volume(conn, volume_id)
+        run_qa(conn, volume_id)
+        return repo.list_qa_issues(conn, volume_id=volume_id)
+
+
+class KeptPhrase(BaseModel):
+    added: bool  # False when the notebook already kept it
+    issues: list[repo.QaIssueRow]  # the volume's open issues after the checks ran again
+
+
+def keep_phrase(settings: Settings, volume_id: int, phrase: str) -> KeptPhrase:
+    """Teach the notebook a phrase to leave untranslated (a title, a name, a sound effect).
+
+    Saved as a confirmed glossary entry with source == target, so translation keeps it too, and the
+    English checks skip it as a whole phrase (qa.checks.keep_phrases). The checks run again, so
+    every other line flagged only for it clears at once.
+    """
+    from yomiflow.bible.model import GlossaryEntry
+
+    phrase = phrase.strip()
+    if not phrase or phrase.casefold() in EN_STOPWORDS:
+        # "the" kept as is would hide every English leftover and go into every prompt.
+        raise coded(
+            ValueError(f"“{phrase}” là tiếng Anh thường, không phải tên hay danh xưng cần giữ"),
+            "keep_plain_english",
+            phrase=phrase,
+        )
+    with open_db(settings.db_path) as conn:
+        repo.require_active(conn, volume_id)
+        vol = repo.get_volume(conn, volume_id)
+        with transaction(conn):
+            bible = load_bible(conn, vol.series_id)
+            same = [g for g in bible.glossary if g.source.strip().casefold() == phrase.casefold()]
+            added = not any(g.category == KEEP_CATEGORY for g in same)
+            if added:
+                # The user's choice wins over a term the notebook translated: it becomes kept.
+                bible.glossary = [g for g in bible.glossary if g not in same]
+                source = same[0].source.strip() if same else phrase
+                bible.glossary.append(
+                    GlossaryEntry(
+                        source=source, target=source, category=KEEP_CATEGORY, status="confirmed"
+                    )
+                )
+                save_bible(conn, vol.series_id, bible)
+        run_qa(conn, volume_id)
+        return KeptPhrase(added=added, issues=repo.list_qa_issues(conn, volume_id=volume_id))
+
+
+class QaRule(BaseModel):
+    code: str
+    on: bool
+
+
+def qa_rules(settings: Settings, volume_id: int) -> list[QaRule]:
+    """The style checks of this volume's series and whether each runs (all on by default)."""
+    with open_db(settings.db_path) as conn:
+        off = repo.qa_rules_off(conn, repo.get_volume(conn, volume_id).series_id)
+    return [QaRule(code=c, on=c not in off) for c in sorted(SWITCHABLE_CODES)]
+
+
+def set_qa_rule(settings: Settings, volume_id: int, code: str, on: bool) -> list[QaRule]:
+    """Switch one style check on or off for the whole series, then re-check every active volume
+    of it (free): open findings drive paid steps (fix_pronouns, refine hints), so a volume left
+    with findings of a check switched off would still pay to act on them."""
+    if code not in SWITCHABLE_CODES:
+        raise coded(ValueError(f"không tắt được mục soát {code!r}"), "check_required", check=code)
+    with open_db(settings.db_path) as conn:
+        repo.require_active(conn, volume_id)
+        series_id = repo.get_volume(conn, volume_id).series_id
+        with transaction(conn):
+            repo.set_qa_rule(conn, series_id, code, on=on)
+        for vol in repo.list_volumes(conn, series_id=series_id):
+            run_qa(conn, vol.id)
+    return qa_rules(settings, volume_id)
+
+
+def resolve_issue(settings: Settings, issue_id: int) -> repo.QaIssueRow:
+    with open_db(settings.db_path) as conn:
+        repo.get_qa_issue(conn, issue_id)
+        repo.resolve_qa_issue(conn, issue_id)
+        return repo.get_qa_issue(conn, issue_id)

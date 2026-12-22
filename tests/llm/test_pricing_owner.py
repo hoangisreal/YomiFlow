@@ -55,7 +55,7 @@ def test_declared_prices_still_win() -> None:
 def test_off_peak_wait_only_for_deepseeks_own_api(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(services, "_utcnow", lambda: PEAK)
+    monkeypatch.setattr(services.runners, "_utcnow", lambda: PEAK)
     stop = threading.Event()
     stop.set()  # a wait would end at once with Cancelled
     gateway = ModelChoice.parse("opencode-go:deepseek-flash")

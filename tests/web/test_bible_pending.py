@@ -74,7 +74,7 @@ def _fake_job(monkeypatch: pytest.MonkeyPatch, run: Any) -> None:
 
         def switch_route(self, *_a: object) -> None: ...
 
-    monkeypatch.setattr(services, "translator", lambda *_a, **_k: Engine())
+    monkeypatch.setattr(services.translation, "translator", lambda *_a, **_k: Engine())
 
 
 def test_changes_add_up_and_survive_a_restart(ctx: Ctx) -> None:

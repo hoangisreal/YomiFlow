@@ -136,9 +136,9 @@ def test_service_gate_waits_only_for_deepseek_and_stops_on_cancel(
     cancel = threading.Event()
     gate = services.offpeak_gate(settings, cancel)
     assert gate is not None
-    monkeypatch.setattr(services, "_utcnow", lambda: SUN)
+    monkeypatch.setattr(services.runners, "_utcnow", lambda: SUN)
     gate("deepseek-flash")  # off-peak: no wait
-    monkeypatch.setattr(services, "_utcnow", lambda: MON_PEAK)
+    monkeypatch.setattr(services.runners, "_utcnow", lambda: MON_PEAK)
     gate("gemini-3.8-flash")  # another provider: no wait
     cancel.set()  # Stop during a DeepSeek peak wait
     with pytest.raises(PrescanCancelled):

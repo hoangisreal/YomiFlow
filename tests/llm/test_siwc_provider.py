@@ -42,8 +42,8 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> Iterator[FakeSiwc]:
     with FakeSiwc() as server:
         ep = Endpoints(issuer=server.base, api_base=f"{server.base}/v1")
         monkeypatch.setattr(siwc, "endpoints", lambda: ep)
-        monkeypatch.setattr(services, "SIGN_IN_PORT", 0)  # any free port, not 1455
-        monkeypatch.setattr(services, "_open_browser", browser)
+        monkeypatch.setattr(services.chatgpt, "SIGN_IN_PORT", 0)  # any free port, not 1455
+        monkeypatch.setattr(services.chatgpt, "_open_browser", browser)
         yield server
 
 

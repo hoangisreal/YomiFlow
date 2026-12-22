@@ -75,10 +75,10 @@ def test_a_merge_right_after_a_save_is_not_handed_out(
             merged.characters.append(Character(id="phase1", name="Phase One"))
             save_bible(other, series, merged)
 
-    monkeypatch.setattr(services, "transaction", then_phase1_merges)
+    monkeypatch.setattr(services.notebook, "transaction", then_phase1_merges)
     bible = view["bible"] | {"characters": [_character("rin")]}
     saved = client.put(url, json={"bible": bible, "revision": view["revision"]}).json()
-    monkeypatch.setattr(services, "transaction", real)
+    monkeypatch.setattr(services.notebook, "transaction", real)
     assert saved["changed_characters"] == ["rin"]  # the merge is not the client's change
     again = client.put(url, json={"bible": bible, "revision": saved["revision"]})
     assert again.status_code == 409  # the merged "phase1" character is not overwritten
@@ -323,7 +323,7 @@ def test_save_export_copies_into_downloads_without_overwriting(
     into the OS Downloads folder it picks itself (the client never names a destination)."""
     client, settings, vid = ctx
     downloads = tmp_path / "Downloads"
-    monkeypatch.setattr(services, "downloads_dir", lambda: downloads)
+    monkeypatch.setattr(services.exports, "downloads_dir", lambda: downloads)
     url = f"/api/v1/volumes/{vid}/export/save"
     assert client.post(url).status_code == 404  # nothing exported yet
     services.translate(settings, vid)
@@ -352,17 +352,17 @@ def test_save_export_reports_a_disk_error_and_leaves_no_partial_file(
     url = f"/api/v1/volumes/{vid}/export/save"
     blocked = tmp_path / "not-a-folder"
     blocked.write_text("x", encoding="utf-8")
-    monkeypatch.setattr(services, "downloads_dir", lambda: blocked)
+    monkeypatch.setattr(services.exports, "downloads_dir", lambda: blocked)
     r = client.post(url)  # e.g. macOS refused Downloads access: a reason, not a bare 500
     assert r.status_code == 409 and "not-a-folder" in r.json()["detail"]
 
     downloads = tmp_path / "Downloads"
-    monkeypatch.setattr(services, "downloads_dir", lambda: downloads)
+    monkeypatch.setattr(services.exports, "downloads_dir", lambda: downloads)
 
     def disk_full(fh: object, data: bytes) -> None:
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(services, "_write_all", disk_full)
+    monkeypatch.setattr(services.exports, "_write_all", disk_full)
     assert client.post(url).status_code == 409
     assert list(downloads.iterdir()) == []  # no truncated EPUB under the real name
 

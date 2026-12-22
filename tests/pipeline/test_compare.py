@@ -48,7 +48,7 @@ def _responder(request: LLMRequest) -> str:
 def mocked(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every runner the services build talks to the mock (no network, no key)."""
     monkeypatch.setattr(
-        services, "make_provider", lambda *_a, **_k: MockProvider(responder=_responder)
+        services.runners, "make_provider", lambda *_a, **_k: MockProvider(responder=_responder)
     )
 
 
@@ -370,7 +370,7 @@ def test_the_job_outcome_names_the_chapter_and_run_but_no_model(tmp_path: Path) 
 def test_the_server_draws_which_model_is_a(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, coin: int, a_model: str
 ) -> None:
-    monkeypatch.setattr("yomiflow.services.secrets.randbelow", lambda _n: coin)
+    monkeypatch.setattr("yomiflow.services.compare.secrets.randbelow", lambda _n: coin)
     settings, vid = _book(tmp_path)
     run = pipeline.compare(settings, vid, FAST, PRO)
     assert run.models == sorted([FAST, PRO])  # the page's data is the same either way
@@ -418,7 +418,7 @@ def test_same_model_id_on_two_providers_does_not_hit_cache(
 
         return MockProvider(responder=answer)
 
-    monkeypatch.setattr(services, "make_provider", provider_for)
+    monkeypatch.setattr(services.runners, "make_provider", provider_for)
     run = pipeline.compare(settings, vid, "echo:deepseek-flash", "alt:deepseek-flash")
     verdict = services.pick_compare(settings, vid, run.run_id, "A")
     assert verdict.A.cost_usd > 0 and verdict.B.cost_usd > 0

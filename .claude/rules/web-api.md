@@ -8,7 +8,7 @@ paths:
 # Local API (`/api/v1` + SSE), jobs, OPDS
 
 Rules
-- Thin routes: logic in `services.py` or `pipeline.py`. No server-rendered pages. Long work is a job, not a request.
+- Thin routes: logic in `services/` or `pipeline.py`. No server-rendered pages. Long work is a job, not a request.
 - Look entities up with `repo.get_*`; `NotFoundError` → 404. Wrap calls in `_store_call` / `_edit_call` / `_call`,
   which map typed errors to a status and a code. Every new route gets a test with a missing id.
 - Bulk actions recompute their targets server-side from the filter, never trust ids of the page; no filter → an
@@ -22,7 +22,7 @@ Rules
 - **The API contract is snapshotted.** After any change to a route, body or returned model:
   `uv run python desktop/scripts/openapi.py desktop/app/openapi.json && pnpm --dir desktop/app gen:api`
 
-Add a route: use case in `services.py` → body model and route inside `router()` in `web/api_v1.py`, next to its
+Add a route: use case in `services/` → body model and route inside `router()` in `web/api_v1.py`, next to its
 neighbours → snapshot → test in `tests/web/` → UI (`desktop-ui.md`).
 
 Add a job kind: `JobKind` + a branch in `job_fn` returning an `Outcome` + `_stages_for` in `web/jobs.py`; in

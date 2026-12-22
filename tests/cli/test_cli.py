@@ -486,7 +486,7 @@ def test_remove_hides_a_volume_but_keeps_its_data(
 def test_recorder_connection_is_closed_when_dropped(tmp_path: Path) -> None:
     import gc
 
-    from yomiflow.services import _Recorder
+    from yomiflow.services.runners import _Recorder
 
     rec = _Recorder(tmp_path / "x.db", None)
     conn = rec._conn

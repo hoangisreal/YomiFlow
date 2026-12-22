@@ -232,7 +232,7 @@ def _mock_runner(
     ) -> LLMRunner:
         return LLMRunner(provider, budget=budget)
 
-    monkeypatch.setattr(services, "make_runner", runner)
+    monkeypatch.setattr(services.reference, "make_runner", runner)
 
 
 def test_learning_adds_pending_entries_with_evidence_and_keeps_user_choices(

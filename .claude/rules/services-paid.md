@@ -1,6 +1,6 @@
 ---
 paths:
-  - src/yomiflow/services.py
+  - src/yomiflow/services/**
   - src/yomiflow/pipeline.py
   - src/yomiflow/cli.py
   - src/yomiflow/config.py
@@ -10,7 +10,7 @@ paths:
 # Use cases, pipeline, CLI, settings
 
 Rules
-- CLI and API call the same functions in `services.py`; logic goes there, not into a handler or a route.
+- CLI and API call the same functions in `services/`; logic goes there, not into a handler or a route.
 - A use case that calls a model runs under `@_locked` (or `with volume_lock(…)`), takes its budget from
   `volume_budget` (counts what was spent, refuses archived volumes) and its runners from `make_runner` (writes
   `llm_call`). `probe_model` is the exception: no volume, its own small cap.
@@ -28,17 +28,21 @@ Recipes
 - New `[run]` key: `RUN_KEYS` and a `Settings` field; also `APP_RUN_KEYS` when the app may save it.
 
 Map (`src/yomiflow/`), in file order
-- `services.py`: locks and runners `volume_lock`, `volume_budget`, `make_runner`, `RetryNotice` · connections and
-  settings `list_connection_views`, `stage_readiness`, `upsert_custom_provider`, `set_stage_models`, `set_budget` ·
-  sign-in and keys `start_chatgpt_sign_in`, `set_connection_secret`, `unlock_vault` · Phase 1 `prescan` · library
-  `import_book`, `remove_volume`, `reimport`, `library`, `volume_summary` · line jobs `fix_pronouns`,
-  `retranslate_segments`, `find_replace`, `apply_replace` · queue `approve_bible`, `run_series_queue` · Phase 2
-  `translator`, `translate`, `refine`, `retranslate_scene`, `retranslate_for_bible`, `switch_route` · AI review
-  `auto_review`, `resolve_issues` · compare `compare_models`, `pick_compare` · export `export`, `save_export_copy`,
-  `set_export_style` · notebook `replace_bible`, `notebook_usage`, `import_termset`, `address_review`,
-  `set_edge_relation`, `set_address_style`, `dismiss_bible_changes`, `set_translator_notes` · editor `list_segment_views`, `edit_segment`,
-  `unlock_segment` · issues `issue_page`, `keep_phrase`, `set_qa_rule` · rules `add_rule`, `apply_rules`,
-  `rule_suggestions` · reference `add_reference`, `learn_from_reference`, `set_style_examples`
+- `services/`: the package re-exports every use case; call it as `services.translate(…)`. A module never has a use
+  case's name. A test that fakes a function another use case calls patches the module that calls it.
+- `services/locks.py`: `volume_lock` · `services/runners.py`: `volume_budget`, `make_runner`, `offpeak_gate`, `RetryNotice`
+- `services/connections.py`: `list_connection_views`, `probe_model` · `services/secret_store.py`: `unlock_vault` ·
+  `services/chatgpt.py`: `start_chatgpt_sign_in` · `services/app_settings.py`: `set_stage_models`, `set_budget` ·
+  `services/readiness.py`: `stage_readiness`
+- `services/volumes.py`: `import_book`, `reimport`, `library`, `volume_summary` · `services/phase1.py`: `prescan`,
+  `approve_bible` · `services/queues.py`: `run_series_queue`
+- `services/translation.py`: `translator`, `translate`, `fix_pronouns`, `retranslate_segments`, `retranslate_for_bible` ·
+  `services/routes.py`: `switch_route` · `services/review.py`: `refine`, `auto_review`, `resolve_issues` ·
+  `services/compare.py`: `compare_models` · `services/exports.py`: `export`, `save_export_copy`
+- `services/notebook.py`: `replace_bible`, `import_termset` · `services/address.py`: `address_review` ·
+  `services/segments.py`: `edit_segment` · `services/translator_notes.py`: `set_translator_notes` ·
+  `services/quality.py`: `issue_page`, `keep_phrase` · `services/rules.py`: `find_replace`, `add_rule` ·
+  `services/suggestions.py`: `rule_suggestions` · `services/reference.py`: `learn_from_reference`
 - `pipeline.py`: `run` (`STEPS`: prescan, translate, pronoun-fix, refine, qa), `plan` (cost question), `compare`,
   `queue_plan`, `paid_stages`
 - `cli.py`: `main`, `_dispatch` (paid confirmation, error → exit code), `_confirm_spend`, `_can_ask`, `exit_code_for`, `_spends`, `_JsonOut`

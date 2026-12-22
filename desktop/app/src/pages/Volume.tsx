@@ -24,8 +24,8 @@ import { doneKind, written } from '../lib/finished'
 import { saveExport } from '../lib/download'
 import { inDesktop } from '../lib/desktop'
 import { duration, percent, usd } from '../lib/format'
-import { useVolumeJob, type JobEvent } from '../lib/jobs'
-import { jobMessage, needsReview, stoppedOnErrors } from '../lib/outcome'
+import { useJustEnded, useVolumeJob, type JobEvent } from '../lib/jobs'
+import { finishedNotice, jobMessage, needsReview, stoppedOnErrors } from '../lib/outcome'
 import { progressText, STEP_MESSAGE } from '../lib/progress'
 import { dropIssue, issuePageKey, useIssuePage, type IssueFilter, type IssueItem, type IssuePage } from '../lib/issuePage'
 import { readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/issues'
@@ -453,6 +453,34 @@ function LastRun({ s, onTrial }: { s: Summary; onTrial?: () => void }) {
   )
 }
 
+const NOTICE_TONE = {
+  failed: 'bg-rust-soft text-rust',
+  attention: 'bg-amber-soft text-amber',
+  done: 'bg-paper-sunk text-ink',
+}
+
+/** The last job on a finished volume: "Translated" alone would hide that a paid job failed. */
+function LastJob({ s }: { s: Summary }) {
+  const { t } = useTranslation()
+  const last = s.jobs[0]
+  const fresh = useJustEnded(last?.id)
+  const tone = last ? finishedNotice(last, fresh) : null
+  if (!last || !tone) return null
+  return (
+    <div role="status" className={`rounded-[10px] px-4 py-3 text-sm ${NOTICE_TONE[tone]}`}>
+      <p className="font-semibold">
+        {t(`volume.actions.${last.kind}`, { defaultValue: last.kind })}: {t(`jobs.status.${last.status}`, { defaultValue: last.status })}
+      </p>
+      <p>{jobMessage(last, t)}</p>
+      {needsReview(last) && (
+        <Link className="font-medium underline underline-offset-4" to="/v/$vid/bible" params={{ vid: String(s.volume.id) }}>
+          {t('flow.openCharacters')}
+        </Link>
+      )}
+    </div>
+  )
+}
+
 /** While running: what runs now, what it has cost against the cap, and that closing the app pauses it. */
 function Running({ s, job, plan }: { s: Summary; job: JobEvent; plan: Plan | undefined }) {
   const { t, i18n } = useTranslation()
@@ -557,6 +585,7 @@ function Finished({ s }: { s: Summary }) {
           </MoreActions>
         }
       />
+      <LastJob s={s} />
       <div className="space-y-5">
         <h2 className="text-heading">{open ? t('flow.toLook', { count: open }) : t('flow.nothingToLook')}</h2>
         {issues.isError && <ErrorBox error={issues.error} />}

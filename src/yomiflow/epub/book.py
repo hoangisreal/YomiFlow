@@ -402,10 +402,13 @@ class EpubBook:
 
     # ---------------------------------------------------------------- reading
     @classmethod
-    def open(cls, path: str | os.PathLike[str]) -> EpubBook:
-        source = Path(path)
+    def open(cls, path: str | os.PathLike[str], *, name: str | None = None) -> EpubBook:
+        """``name``: what the user calls the file, for errors. The library opens its own copy,
+        whose name (a digest) means nothing to them."""
+        file = Path(path)
+        source = Path(name) if name else file
         try:
-            with zipfile.ZipFile(source) as zf:
+            with zipfile.ZipFile(file) as zf:
                 infos = zf.infolist()
                 _check_zip(source, infos)
                 entries = {i.filename: _Entry(i, _read_entry(zf, i)) for i in infos}
@@ -512,12 +515,14 @@ class EpubBook:
         return next((i for i in self.manifest.values() if i.path == path), None)
 
     def spine_documents(self, *, linear_only: bool = False) -> list[ManifestItem]:
-        items = []
+        """Each document once, at its first place: a spine may list one twice (invalid, but
+        readers show it), and a second pass would clean, segment and translate it again."""
+        items: dict[str, ManifestItem] = {}
         for s in self.spine:
             item = self.manifest[s.idref]
             if item.is_xhtml and (s.linear or not linear_only) and item.path in self._entries:
-                items.append(item)
-        return items
+                items.setdefault(item.path, item)
+        return list(items.values())
 
     def document(self, path: str) -> etree._ElementTree:
         """Parsed XHTML document; it will be re-serialized on :meth:`save`."""

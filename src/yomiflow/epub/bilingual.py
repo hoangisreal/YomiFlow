@@ -37,6 +37,7 @@ body .yf-src {{
 
 # Only prose blocks are doubled; list items and table cells would gain a bullet or a column.
 _PAIRED = frozenset({"p", "div", "blockquote"})
+_MEDIA = frozenset({"img", "svg", "picture", "object", "video", "audio"})
 # Titles, captions and notes stay in one language (Vietnamese): a note popup would otherwise
 # show only the English half, and a title is not prose to compare.
 _SINGLE_TYPES = frozenset(
@@ -135,6 +136,7 @@ def add_source_copies(
     """
     docs: set[str] = set()
     for path, block, source in pairs:
+        _drop_media(source)
         # Only the ids the copy holds: a run left out of it (drop_untranslated_runs) keeps its
         # own ids on the translated block, or a link to them would lead nowhere.
         held = {
@@ -161,6 +163,25 @@ def add_source_copies(
     if docs:
         _link_stylesheet(book, sorted(docs))
     return len(pairs)
+
+
+def _drop_media(source: etree._Element) -> None:
+    """Take pictures out of the English copy: an illustration inside a paragraph would print
+    twice. The translated block, the book's own element, keeps it."""
+    for node in [d for d in source.iterdescendants() if _name(d) in _MEDIA]:
+        parent = node.getparent()
+        while parent is not None:
+            before = node.getprevious()
+            tail = node.tail or ""
+            if before is not None:
+                before.tail = (before.tail or "") + tail
+            else:
+                parent.text = (parent.text or "") + tail
+            parent.remove(node)
+            # A link or span that only held the picture goes with it.
+            if parent is source or len(parent) or (parent.text or "").strip():
+                break
+            node, parent = parent, parent.getparent()
 
 
 def drop_untranslated_runs(

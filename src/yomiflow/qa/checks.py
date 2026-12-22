@@ -31,6 +31,10 @@ _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?", re.UNICODE)
 # style must count as many lines as the segmenter found, or the pronoun checks are skipped.
 _QUOTES = SPEECH_QUOTES
 _REPEAT = re.compile(r"\b(\w+)(?:\s+\1\b){3,}", re.IGNORECASE | re.UNICODE)
+# "Oh no no no no", "No, no, no!": the source repeats a word itself, so the translation may too.
+_SOURCE_REPEAT = re.compile(r"\b(\w+)(?:[\W_]+\1\b){2,}", re.IGNORECASE | re.UNICODE)
+# Laughter is written as repeated syllables whatever the source does ("Bwahahaha!").
+_LAUGHTER = re.compile(r"h[aáàeéèêiíìoôốơớu]|kh[àì]|khúc", re.IGNORECASE)
 
 EN_STOPWORDS = frozenset(
     {
@@ -162,6 +166,25 @@ KINSHIP_NEXT = THIRD_PERSON_NEXT | frozenset(
         "chủ",
         "y",  # "cô y tá"
         "con",  # "bà con" = neighbours/folks
+        "lão",  # "ông lão", "bà lão": an old man or woman
+    }
+)
+# Kinship word + a job is someone else too. Two words, since the first alone also starts verbs
+# and adverbs said to the listener ("ông bác bỏ…", "cô nhân tiện…").
+JOB_NEXT = frozenset(
+    {
+        ("bác", "sĩ"),
+        ("bảo", "vệ"),
+        ("cảnh", "sát"),
+        ("giám", "đốc"),
+        ("hàng", "xóm"),
+        ("hiệu", "trưởng"),
+        ("luật", "sư"),
+        ("nhân", "viên"),
+        ("quản", "gia"),
+        ("quản", "lý"),
+        ("thư", "ký"),
+        ("tài", "xế"),
     }
 )
 # "tự mình", "một mình", "tụi mình", "nghĩ mình", "giữ mình", "nhà mình", "lòng mình":
@@ -382,6 +405,8 @@ def forbidden_pronouns(utterance: str, self_term: str, other_term: str) -> list[
                 continue
             if w == "anh" and (prev in ANH_COMPOUND_PREV or nxt in ANH_COMPOUND_NEXT):
                 continue
+            if i + 2 < len(tokens) and (nxt, tokens[i + 2].group(0).lower()) in JOB_NEXT:
+                continue
             if nxt_raw and nxt_raw[0].isupper():  # "Anh Tanaka", "Chị Yuki": 3rd-person title+name
                 continue
             found.append(w)
@@ -493,7 +518,8 @@ def _check_segment(
                 issues.append(
                     Issue(sid, "warning", "length", f"Tỷ lệ độ dài VI/EN = {ratio:.2f} bất thường")
                 )
-    if m := _REPEAT.search(vi):
+    m = next((r for r in _REPEAT.finditer(vi) if not _LAUGHTER.fullmatch(r.group(1))), None)
+    if m is not None and not _SOURCE_REPEAT.search(en):
         issues.append(Issue(sid, "warning", "repeat", f"Lặp chữ: “{m.group(0)[:40]}”"))
     if en.count("“") == en.count("”") and vi.count("“") != vi.count("”"):
         issues.append(

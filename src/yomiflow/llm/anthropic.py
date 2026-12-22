@@ -84,8 +84,6 @@ def _parse_response(
     provider_name: str, request: LLMRequest, data: dict[str, Any], latency: int
 ) -> LLMResult:
     stop_reason = str(data.get("stop_reason") or "")
-    if stop_reason == "refusal":
-        raise RefusalError(f"{provider_name}: bộ lọc nội dung đã chặn câu trả lời")
     blocks = data.get("content") or []
     text = "".join(
         str(b.get("text", "")) for b in blocks if isinstance(b, dict) and b.get("type") == "text"
@@ -101,6 +99,8 @@ def _parse_response(
         cache_write_tokens=write,
         output_tokens=int(u.get("output_tokens") or 0),
     )
+    if stop_reason == "refusal":
+        raise RefusalError(f"{provider_name}: bộ lọc nội dung đã chặn câu trả lời", usage)
     if stop_reason == "max_tokens":
         raise TruncatedError(
             f"câu trả lời của {provider_name} chạm giới hạn max_tokens", usage, text
@@ -186,7 +186,9 @@ class AnthropicNativeProvider:
             ) from None
         except TimeoutError:
             raise TransientError(f"{self.name}: trả lời quá chậm") from None
-        except http.client.HTTPException:
+        except http.client.HTTPException, OSError:
+            # urllib wraps only what breaks while sending; a reset or TLS error while the reply
+            # is on its way comes out as a plain OSError.
             raise TransientError(f"{self.name}: kết nối bị ngắt giữa chừng") from None
         except json.JSONDecodeError, UnicodeDecodeError:
             raise ProviderError(f"{self.name}: phản hồi JSON không hợp lệ") from None

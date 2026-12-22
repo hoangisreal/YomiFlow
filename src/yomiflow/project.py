@@ -21,6 +21,7 @@ import uuid
 from collections import defaultdict, deque
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -43,12 +44,15 @@ from yomiflow.segment.placeholder import (
     PlaceholderError,
     Skeleton,
     apply_translation,
+    from_searchable,
     local_name,
     skeleton_from_text,
+    to_searchable,
     unescape,
 )
 from yomiflow.segment.structure import (
     LINE_CUTS_VERSION,
+    LOOSE_BLOCKS_VERSION,
     PIPELINE_VERSION,
     SESSION_TOKEN_CAP,
     Chapter,
@@ -167,10 +171,11 @@ def _prepare(
     *,
     source_digest: str | None = None,
     lang: SourceLang | None = None,
+    name: str | None = None,
 ) -> _Prepared:
     """Copy the EPUB into the library and segment it (no database writes).
 
-    ``lang`` None: detected from the book (ADR-0018).
+    ``lang`` None: detected from the book (ADR-0018). ``name``: the user's file, for errors.
 
     ``source_digest`` identifies a converted book by the file the user gave (the duplicate
     check); the stored EPUB is still named by its own bytes, so a different encoding or title
@@ -184,7 +189,7 @@ def _prepare(
     if fresh or file_sha256(stored) != own:  # missing, or cut short by a crash
         _copy_atomic(src, stored)
     try:
-        book = EpubBook.open(stored)
+        book = EpubBook.open(stored, name=name)
         clean_book(book)
         if lang is None:
             lang = book_language(book)
@@ -363,6 +368,7 @@ def import_epub(
             session_cap,
             source_digest=converted.source_sha256,
             lang=source_lang,
+            name=source_name or src.name,
         )
     with _drop_copy_on_error(conn, prep):
         return _import_prepared(
@@ -514,9 +520,27 @@ def reimport_volume(
                 session_cap,
                 source_digest=converted.source_sha256,
                 lang=lang,
+                name=source_name or src.name,
             )
     with _drop_copy_on_error(conn, prep):
         return _reimport_prepared(conn, volume_id, prep, src=src, force=force)
+
+
+def _in_same_order(old: list[str], new: list[str]) -> list[tuple[int, int]]:
+    """Positions (old, new) of the equal lines that stand in the same order in both lists, so
+    the neighbours of a repeated line tell which copy it is."""
+    # Equal ends are most of an edition; the matcher is slow on many equal lines.
+    head = tail = 0
+    while head < min(len(old), len(new)) and old[head] == new[head]:
+        head += 1
+    while tail < min(len(old), len(new)) - head and old[-1 - tail] == new[-1 - tail]:
+        tail += 1
+    pairs = [(i, i) for i in range(head)]
+    pairs += [(len(old) - i, len(new) - i) for i in range(1, tail + 1)]
+    a, b = old[head : len(old) - tail], new[head : len(new) - tail]
+    for block in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        pairs += [(head + block.a + k, head + block.b + k) for k in range(block.size)]
+    return pairs
 
 
 def _reimport_prepared(
@@ -590,13 +614,36 @@ def _reimport_prepared(
         def volume_pos(s: repo.SegmentRow) -> int:
             return old_pos[s.id]
 
+        # Lines that kept their order first, so their neighbours tell repeated ones apart: with
+        # a paragraph added above, the nearest "No." is the next one, and two swapped places.
+        same_doc: dict[int, repo.SegmentRow] = {}
+        for doc in {seg.doc_path for seg, _id in rows}:
+            was = [s for s in old_segs if s.doc_path == doc]
+            now = [(pos, seg.hash) for pos, (seg, _id) in enumerate(rows) if seg.doc_path == doc]
+            for i, k in _in_same_order([s.source_hash for s in was], [h for _pos, h in now]):
+                same_doc[now[k][0]] = was[i]
+        used.update(s.id for s in same_doc.values())
+        # Then the lines of renamed or split documents, by text over the whole volume.
+        left = [s for s in old_segs if s.id not in used]
+        rest = [(pos, seg.skeleton.plain) for pos, (seg, _id) in enumerate(rows)]
+        rest = [(pos, text) for pos, text in rest if pos not in same_doc]
+        pairs = _in_same_order([s.plain_text for s in left], [text for _pos, text in rest])
+        same_text = {rest[k][0]: left[i] for i, k in pairs}
+        used.update(s.id for s in same_text.values())
+
         for pos, (seg, seg_id) in enumerate(rows):
-            match, choice = take(by_hash[(seg.doc_path, seg.hash)], _doc_index, seg.index)
+            queue = by_hash[(seg.doc_path, seg.hash)]
+            match, choice = same_doc.get(pos), len(queue) > 1
+            if match is None and pos not in same_text:
+                match, choice = take(queue, _doc_index, seg.index)
             # A paragraph that changed document, or one of several repeats that shifted, may
             # sit somewhere else now: a hand edit landing there is listed for a look.
             moved = choice and match is not None and match.doc_index != seg.index
             if match is None:
-                match, choice = take(by_text[seg.skeleton.plain], volume_pos, pos)
+                copies = by_text[seg.skeleton.plain]
+                match, choice = same_text.get(pos), len(copies) > 1
+                if match is None:
+                    match, choice = take(copies, volume_pos, pos)
                 moved = match is not None and (choice or match.doc_path != seg.doc_path)
             tr = old_trs.get(match.id) if match is not None else None
             if match is None or tr is None:
@@ -814,34 +861,38 @@ def _join(label: str, parts: list[_Title]) -> str:
 
 def _source_segments(
     vol: repo.VolumeRow, rows: list[repo.SegmentRow], lang: SourceLang, books_dir: Path | None
-) -> tuple[EpubBook, list[Chapter], set[int]]:
+) -> tuple[EpubBook, list[Chapter], set[int] | None]:
     """The source book, cleaned and segmented to match the volume's stored segments.
 
-    A volume imported before LINE_CUTS_VERSION may hold a giant segment that is cut now. Its
+    A volume imported before LINE_CUTS_VERSION may hold a giant segment that is cut now, and one
+    from before LOOSE_BLOCKS_VERSION lacks lines that move the ones below them. Their
     translation is paid for, so when the older rules match the stored rows better they are used
-    and the user need not reimport. The last item holds the ids of the rows a reimport would cut
-    (empty when the current rules are used).
+    and the user need not reimport. The last item is None when the current rules are used, else
+    the ids of the rows a reimport would cut (maybe none).
     """
     stored = {(r.doc_path, r.doc_index): r.source_hash for r in rows}
 
     def segmented(
-        line_cuts: bool,
+        *, line_cuts: bool = True, loose_blocks: bool = True
     ) -> tuple[EpubBook, list[Chapter], dict[tuple[str, int], str]]:
         book = EpubBook.open(source_file(vol.source_path, books_dir))
         clean_book(book)
-        chapters = segment_book(book, lang=lang, line_cuts=line_cuts)
+        chapters = segment_book(book, lang=lang, line_cuts=line_cuts, loose_blocks=loose_blocks)
         got = {(s.doc_path, s.index): s.hash for ch in chapters for s in ch.segments}
         return book, chapters, got
 
-    book, chapters, got = segmented(True)
+    book, chapters, got = segmented()
+    now = {(doc, source_hash) for (doc, _index), source_hash in got.items()}
     misses = len(got.items() ^ stored.items())
-    if misses and vol.pipeline_version < LINE_CUTS_VERSION:
-        old_book, old_chapters, old_got = segmented(False)
-        if len(old_got.items() ^ stored.items()) < misses:
-            kept = {(doc, source_hash) for (doc, _index), source_hash in got.items()}
-            cut = {r.id for r in rows if (r.doc_path, r.source_hash) not in kept}
-            return old_book, old_chapters, cut
-    return book, chapters, set()
+    cut: set[int] | None = None
+    for version, line_cuts in ((LOOSE_BLOCKS_VERSION, True), (LINE_CUTS_VERSION, False)):
+        if not misses or vol.pipeline_version >= version:
+            break
+        old_book, old_chapters, old_got = segmented(line_cuts=line_cuts, loose_blocks=False)
+        if (old_misses := len(old_got.items() ^ stored.items())) < misses:
+            book, chapters, misses = old_book, old_chapters, old_misses
+            cut = {r.id for r in rows if (r.doc_path, r.source_hash) not in now}
+    return book, chapters, cut
 
 
 def export_volume(
@@ -862,7 +913,8 @@ def export_volume(
     vol = repo.get_volume(conn, volume_id)
     lang: SourceLang = "ja" if vol.source_lang == "ja" else "en"
     rows = repo.list_segments(conn, volume_id=volume_id)
-    book, chapters, cut_now = _source_segments(vol, rows, lang, books_dir)
+    book, chapters, cut_rows = _source_segments(vol, rows, lang, books_dir)
+    cut_now = cut_rows or set()
     raw_lang = next(iter(book.metadata("language")), "").strip().replace("_", "-")
     source_lang = raw_lang if _BCP47.fullmatch(raw_lang) else lang
     if source_lang.lower().startswith("vi"):
@@ -1015,7 +1067,7 @@ def export_volume(
         logger.warning(
             "EPUB xuất ra có cảnh báo kiểm tra: %s", "; ".join(report.validation_warnings)
         )
-    if cut_now and not report.mismatched:
+    if cut_rows is not None and not report.mismatched:
         # Every segment found its place under the rules the volume was imported with: the export
         # is whole and the volume keeps its version, or the next one would look with the new cuts.
         report.pipeline_stale = False
@@ -1152,7 +1204,7 @@ def find_replacements(
     """
     if not find:
         return []
-    body = re.escape(find)
+    body = re.escape(to_searchable(find))
     pattern = re.compile(
         rf"(?<!\w){body}(?!\w)" if whole_word else body, re.I if ignore_case else 0
     )
@@ -1162,9 +1214,9 @@ def find_replacements(
         trs = repo.get_translations(conn, [s.id for s in segs])
         for s in segs:
             tr = trs.get(s.id)
-            if tr is None or not pattern.search(tr.text):
+            if tr is None or not pattern.search(shown := to_searchable(tr.text)):
                 continue
-            after = pattern.sub(lambda _m: replace, tr.text)
+            after = from_searchable(pattern.sub(lambda _m: replace, shown))
             out.append(
                 Replacement(
                     segment_id=s.id,
@@ -1213,14 +1265,40 @@ def apply_replacements(
     return applied, skipped
 
 
-def preview_apply(source_text: str, translated: str) -> str | None:
-    """Placeholder problems a hand edit would cause at export, or None when it is valid."""
+class HandEditError(ValueError):
+    """A hand edit that could not be printed: empty, or its placeholder tags are broken."""
+
+
+def check_hand_edit(source_text: str, translated: str) -> None:
+    """Refuse a hand edit the export could not apply, naming the tags to put right."""
     from yomiflow.segment.placeholder import validate
 
     if not translated.strip():
-        return "bản dịch trống"
+        raise coded(HandEditError("bản dịch trống"), "translation_empty")
     try:
         validate(skeleton_from_text(source_text), translated)
     except PlaceholderError as exc:
-        return "; ".join(exc.problems)
+        tags = ", ".join(exc.tags)
+        if exc.only_missing:
+            raise coded(
+                HandEditError(f"thiếu thẻ {tags}: chép lại từ câu gốc vào đúng chỗ"),
+                "tags_missing",
+                tags=tags,
+            ) from exc
+        raise coded(
+            HandEditError(
+                f"thẻ {tags} chưa đúng: mỗi thẻ của câu gốc phải có đúng một lần, viết và lồng"
+                " nhau như câu gốc"
+            ),
+            "tags_wrong",
+            tags=tags,
+        ) from exc
+
+
+def preview_apply(source_text: str, translated: str) -> str | None:
+    """What :func:`check_hand_edit` would refuse, or None when the edit is valid."""
+    try:
+        check_hand_edit(source_text, translated)
+    except HandEditError as exc:
+        return str(exc)
     return None

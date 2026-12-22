@@ -21,17 +21,18 @@ import { useConfirm } from '../lib/confirm'
 import { costQuestions } from '../lib/costQuestion'
 import { useCoverUrl } from '../lib/cover'
 import { getExportStyle, NEUTRAL_STYLE, runStyledExport, type ExportStyle } from '../lib/features'
-import { doneKind, written } from '../lib/finished'
+import { checksCut, doneKind, written } from '../lib/finished'
 import { saveExport } from '../lib/download'
 import { inDesktop } from '../lib/desktop'
 import { duration, percent, usd } from '../lib/format'
-import { useJustEnded, useVolumeJob, type JobEvent } from '../lib/jobs'
+import { useJustEnded, useStopJob, useVolumeJob, type JobEvent } from '../lib/jobs'
 import { finishedNotice, jobMessage, needsReview, stoppedOnErrors } from '../lib/outcome'
 import { progressText, STEP_MESSAGE } from '../lib/progress'
 import { dropIssue, issuePageKey, useIssuePage, type IssueFilter, type IssueItem, type IssuePage } from '../lib/issuePage'
 import { readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/issues'
 import { issueText } from '../lib/issueText'
-import { exportFilename, plainChapterTitle, stepPrice, usePlan, useStartJob, useVid } from '../lib/volume'
+import { stripTags } from '../lib/text'
+import { plainChapterTitle, stepPrice, usePlan, useStartJob, useVid } from '../lib/volume'
 
 const STEP_KEYS = ['prescan', 'translate', 'pronoun-fix', 'refine', 'qa'] as const
 // The steps of a trial chapter (pipeline.SAMPLE_STEPS); kinds whose message counts steps.
@@ -100,7 +101,7 @@ export function Volume() {
           </div>
           <CoverageNotice documents={s.uncovered} />
           <Stepper s={s} job={job} plan={plan.data} />
-          {job ? <Running s={s} job={job} plan={plan.data} /> : finished ? <Finished s={s} /> : <Start s={s} plan={plan} />}
+          {job ? <Running job={job} plan={plan.data} /> : finished ? <Finished s={s} /> : <Start s={s} plan={plan} />}
           <div>
             <p className="text-sm text-ink-muted tabular-nums">{t('volume.progress', { done: s.translated, total: s.segments })}</p>
             {/* A pipeline or trial shows its progress line in Running already. */}
@@ -337,10 +338,17 @@ function Start({ s, plan }: { s: Summary; plan: ReturnType<typeof usePlan> }) {
   const tryChapter = () => start.mutate({ kind: 'sample', review_characters: review, ask: t('flow.tryAsk', { range: trial }) })
 
   if (p && !p.ready) {
-    // Not connected: no cost question (and no trial scene) for a run that cannot start.
+    // Not connected: no cost question for a run that cannot start. A trial can when only the
+    // review model is missing: it stops before editing.
     return (
       <section className="space-y-3">
         <NotConnected rows={p.not_ready} main />
+        {p.sample_ready && !started && (
+          <Button variant="ghost" disabled={start.isPending} pending={start.isPending} onClick={tryChapter}>
+            {t('flow.try')}
+          </Button>
+        )}
+        {start.isError && <ErrorBox error={start.error} />}
         <LastRun s={s} />
       </section>
     )
@@ -485,14 +493,9 @@ function LastJob({ s }: { s: Summary }) {
 }
 
 /** While running: what runs now, what it has cost against the cap, and that closing the app pauses it. */
-function Running({ s, job, plan }: { s: Summary; job: JobEvent; plan: Plan | undefined }) {
+function Running({ job, plan }: { job: JobEvent; plan: Plan | undefined }) {
   const { t, i18n } = useTranslation()
-  const qc = useQueryClient()
-  const stop = useMutation({
-    mutationFn: async () =>
-      unwrap(await (await api()).POST('/api/v1/jobs/{job_id}/stop', { params: { path: { job_id: job.job.id } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', s.volume.id] }),
-  })
+  const { stop, stopping, error } = useStopJob(job.job.id)
   const m = STEP_MESSAGE.exec(job.job.message)
   const cap = plan?.cap_usd
   const kind = t(`volume.actions.${job.job.kind}`, { defaultValue: job.job.kind })
@@ -506,26 +509,25 @@ function Running({ s, job, plan }: { s: Summary; job: JobEvent; plan: Plan | und
               {Math.round(job.job.progress * 100)}% · {t('flow.spent', { usd: money(job.volume_cost_usd, i18n.language) })}
               {cap ? ` · ${t('flow.capShort', { cap: money(cap, i18n.language) })}` : ''}
             </p>
-            {m && <p className="text-amber">{progressText(job.job.message, t)}</p>}
+            {stopping ? (
+              <p className="text-amber">{t('flow.stoppingHint')}</p>
+            ) : (
+              m && <p className="text-amber">{progressText(job.job.message, t)}</p>
+            )}
           </>
         }
         action={
-          <Button variant="ghost" onClick={() => stop.mutate()} disabled={stop.isPending} pending={stop.isPending}>
-            {t('flow.pause')}
+          <Button variant="ghost" onClick={stop} disabled={stopping} pending={stopping}>
+            {stopping ? t('jobs.stopping') : t('flow.pause')}
           </Button>
         }
       />
       <p className="max-w-prose px-1 text-sm text-ink-muted">{t('flow.background')}</p>
-      {stop.isError && <ErrorBox error={stop.error} />}
+      {error && <ErrorBox error={error} />}
     </section>
   )
 }
 
-
-/** Placeholder tags (<t1>…</t1>) are markup for the book, not text to read. */
-function stripTags(text: string): string {
-  return text.replace(/<\/?t\d+\/?>/g, '')
-}
 // Rows shown per group; the rest are one click away in the inbox.
 const SHOWN = 4
 
@@ -559,6 +561,10 @@ function Finished({ s }: { s: Summary }) {
     .map((c) => `${t(`flow.steps.${c.step}`, { defaultValue: c.step })} ${money(c.cost_usd, i18n.language)}`)
     .join(' · ')
   const open = (issues.data?.kinds ?? []).reduce((n, k) => n + k.issues, 0)
+  // "Nothing left" is a claim: not while the list loads (a job just ended, thousands of lines may
+  // come), nor when the last run stopped before its checks.
+  const counting = !open && issues.isFetching
+  const unchecked = !open && checksCut(s.jobs)
 
   return (
     <section className="space-y-6">
@@ -590,7 +596,18 @@ function Finished({ s }: { s: Summary }) {
       />
       <LastJob s={s} />
       <div className="space-y-5">
-        <h2 className="text-heading">{open ? t('flow.toLook', { count: open }) : t('flow.nothingToLook')}</h2>
+        {counting ? (
+          <Loading />
+        ) : issues.isError ? null : (
+          <h2 className="text-heading">
+            {open ? t('flow.toLook', { count: open }) : unchecked ? t('flow.unchecked') : t('flow.nothingToLook')}
+          </h2>
+        )}
+        {unchecked && !counting && (
+          <Button variant="ghost" size="sm" disabled={start.isPending} onClick={() => start.mutate({ kind: 'qa' })}>
+            {t('volume.actions.qa')}
+          </Button>
+        )}
         {issues.isError && <ErrorBox error={issues.error} />}
         {start.isError && <ErrorBox error={start.error} />}
         {(['certain', 'notebook', 'guess'] as const).map((g) => {
@@ -804,8 +821,8 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
   // Keyed by its volume: the router reuses this page across $vid, so an old "saved to" line
   // must not show on another volume (nor after a newer export, which resets it).
   const save = useMutation({
-    mutationFn: (forVid: number) =>
-      saveExport(forVid, exportFilename(s.volume.title, exported.data?.report?.bilingual ?? false)),
+    // The name is for a browser download; the desktop shell saves the sidecar's own file name.
+    mutationFn: (forVid: number) => saveExport(forVid, (exported.data?.report?.output ?? '').split(/[\\/]/).pop() || 'book.epub'),
   })
   const savedPath = save.variables === vid ? save.data : null
   const stale = s.stale ?? 0
@@ -847,9 +864,11 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
         <span>
           <span className="font-medium">{t('volume.exportBilingual')}</span>
           <span className="block text-xs text-ink-muted">{t('volume.exportBilingualHint')}</span>
-          <span className="mt-1 block font-mono text-xs text-ink-muted">
-            {t('volume.exportFilePreview', { name: exportFilename(title.trim() || s.volume.title, bilingual) })}
-          </span>
+          {exported.data && (
+            <span className="mt-1 block font-mono text-xs text-ink-muted">
+              {t('volume.exportFilePreview', { name: bilingual ? exported.data.file_name_bilingual : exported.data.file_name })}
+            </span>
+          )}
         </span>
       </label>
       <ExportStylePanel value={effectiveStyle} onChange={setStyleDraft} />

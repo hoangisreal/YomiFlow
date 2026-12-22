@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import BinaryIO
@@ -115,8 +116,18 @@ def export_filename(series: str, ordinal: int, *, bilingual: bool = False) -> st
     return f"{_safe(series)} - T{ordinal:02d} (vi){suffix}.epub"
 
 
+# File systems take names of 255 bytes; the rest is for the volume, the suffixes and " (2)".
+_MAX_NAME_BYTES = 200
+
+
 def _safe(name: str) -> str:
-    return "".join(c if c.isalnum() or c in " -_." else "_" for c in name).strip() or "book"
+    safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in name).strip() or "book"
+    if len(safe.encode()) <= _MAX_NAME_BYTES:
+        return safe
+    # Cut, with a mark of the whole name: two long names that start alike are two files.
+    mark = f"_{hashlib.sha256(name.encode()).hexdigest()[:6]}"
+    cut = safe.encode()[: _MAX_NAME_BYTES - len(mark)].decode(errors="ignore")
+    return cut.rstrip() + mark
 
 
 class FoldersView(BaseModel):
@@ -135,6 +146,10 @@ def folders(settings: Settings) -> FoldersView:
 class ExportView(BaseModel):
     report: ExportReport | None  # the latest export of this volume, CLI or web
     downloadable: bool  # its file still exists inside the library's out dir
+    # What the next export will be called, plain and bilingual: named after the series and the
+    # volume's number, not after the title typed for the book's metadata.
+    file_name: str
+    file_name_bilingual: str
 
 
 def last_export(settings: Settings, volume_id: int) -> tuple[ExportView, Path | None]:
@@ -144,15 +159,21 @@ def last_export(settings: Settings, volume_id: int) -> tuple[ExportView, Path | 
     event log into a file-read primitive.
     """
     with open_db(settings.db_path) as conn:
-        repo.get_volume(conn, volume_id)
+        vol = repo.get_volume(conn, volume_id)
         raw = repo.latest_event(conn, volume_id=volume_id, kind="export")
-    if raw is None:
-        return ExportView(report=None, downloadable=False), None
-    report = ExportReport.model_validate(raw)
-    path = Path(report.output).resolve()
+    view = ExportView(
+        report=None if raw is None else ExportReport.model_validate(raw),
+        downloadable=False,
+        file_name=export_filename(vol.series_name, vol.ordinal),
+        file_name_bilingual=export_filename(vol.series_name, vol.ordinal, bilingual=True),
+    )
+    if view.report is None:
+        return view, None
+    path = Path(view.report.output).resolve()
     if path.is_relative_to(settings.out_dir.resolve()) and path.is_file():
-        return ExportView(report=report, downloadable=True), path
-    return ExportView(report=report, downloadable=False), None
+        view.downloadable = True
+        return view, path
+    return view, None
 
 
 def downloads_dir() -> Path:

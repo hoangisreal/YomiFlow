@@ -14,9 +14,9 @@ Rules
   `apply_translation`, which validates every placeholder (all present, once, well nested) before touching the DOM.
 - Changing what cleanup + segmentation produce bumps `PIPELINE_VERSION` (`segment/structure.py`, its comment is the
   version history) and the fingerprint in `tests/segment/test_segment.py`: export matches stored segments by
-  (document, index, hash), so a silent change loses translations. Longer cuts of giant text also exist in an older
-  form (`LINE_CUTS_VERSION`, `line_cuts=False`): export of a volume imported before it uses whichever matches better,
-  so never drop that branch.
+  (document, index, hash), so a silent change loses translations. The rules before `LINE_CUTS_VERSION` and
+  `LOOSE_BLOCKS_VERSION` still exist (`line_cuts=False`, `loose_blocks=False`): export of an older volume uses whichever
+  matches better, so never drop those branches.
 - Hand edits are exported as typed (NFC only); machine lines go through `polish`. Note codes that v0.1.3 stored in a
   line are cut on export (`strip_note_codes`).
 - English output must stay byte-identical when you work on Japanese (`lang == "ja"` branches, ADR-0018).
@@ -26,7 +26,7 @@ Map (`src/yomiflow/`)
 - `project.py`: `import_epub` → `_prepare` (copy, clean, detect language, segment) → `_store_volume`;
   `reimport_volume` (new volume, old one archived, `_carry_phase1`, `_rebuild_turns`); `export_volume`,
   `_source_segments` (which rules the volume was cut with), `_translate_toc` (`_joined_title`: one entry over two
-  headings), `_epubcheck`; `find_replacements` / `apply_replacements`; `preview_apply`
+  headings), `_epubcheck`; `find_replacements` / `apply_replacements`; `check_hand_edit` / `preview_apply`
 - `segment/structure.py`: `segment_book` → `segment_document` (blocks, `_is_break` scene breaks, `_split_long`,
   `_cut_at_line_breaks`, `_giant_holders`),
   `split_utterances`, `_chapter_title`, `split_parts`, `coverage_gaps` (text no segment covers; total 0 = file missing),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { doneKind, inboxEmpty, written } from './finished'
+import { checksCut, doneKind, inboxEmpty, written } from './finished'
 
 describe('doneKind', () => {
   it('is done only when every line was through a run', () => {
@@ -12,6 +12,21 @@ describe('doneKind', () => {
     expect(doneKind({ segments: 10, translated: 0, dry_run: 10 })).toBe('dry')
     expect(doneKind({ segments: 10, translated: 7, dry_run: 3 })).toBe('dry')
     expect(written({ segments: 10, translated: 7, dry_run: 3 })).toBe(10)
+  })
+})
+
+describe('checksCut', () => {
+  const job = (kind: string, status: string) => ({ kind, status })
+
+  it('is true when the last job that writes lines did not finish', () => {
+    expect(checksCut([job('pipeline', 'cancelled')])).toBe(true)
+    expect(checksCut([job('compare', 'done'), job('pipeline', 'failed'), job('qa', 'done')])).toBe(true)
+  })
+
+  it('is false once a run or a check finished, or without jobs (the CLI writes none)', () => {
+    expect(checksCut([])).toBe(false)
+    expect(checksCut([job('qa', 'done'), job('pipeline', 'cancelled')])).toBe(false)
+    expect(checksCut([job('compare', 'failed'), job('refine', 'done')])).toBe(false)
   })
 })
 

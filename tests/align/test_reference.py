@@ -290,6 +290,24 @@ def test_learning_adds_pending_entries_with_evidence_and_keeps_user_choices(
     assert event is not None and event["version"] == learn.LEARN_VERSION
 
 
+def test_a_japanese_source_is_not_called_english(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vid = _volume(tmp_path)
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    with open_db(settings.db_path) as conn:
+        repo.set_source_lang(conn, vid, "ja")
+    mock = MockProvider(responder=lambda _r: '{"names": [], "terms": [], "address": []}')
+    _mock_runner(monkeypatch, mock)
+    services.learn_from_reference(settings, vid)
+    system, user = (m.content for m in mock.calls[0].messages)
+    assert system.startswith(learn.LEARN_HEADER) and "in the original Japanese" in system
+    assert "English" not in system and "[1] JA: " in user and "EN: " not in user
+    with open_db(settings.db_path) as conn:
+        event = repo.latest_event(conn, volume_id=vid, kind=services.REFERENCE_EVENT)
+    assert event is not None and event["version"] == learn.LEARN_VERSION_JA
+
+
 def test_learned_words_fill_a_new_pair_and_survive_a_phase1_rerun() -> None:
     bible = Bible(series="S", characters=[Character(id="rin", name="Rin")])
     tally = learn.Tally()

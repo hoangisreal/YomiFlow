@@ -414,24 +414,25 @@ def unwrap(el: etree._Element) -> None:
     parent = el.getparent()
     if parent is None:
         return
-    idx = parent.index(el)
+    # Neighbours, never positions: looking a position up walks every sibling, which made a page
+    # of 16,000 lines take half a minute.
+    before = el.getprevious()
     children = list(el)
 
-    def append_text(position: int, text: str) -> None:
+    def append_text(after: etree._Element | None, text: str) -> None:
         if not text:
             return
-        if position == 0:
+        if after is None:
             parent.text = (parent.text or "") + text
         else:
-            prev = parent[position - 1]
-            prev.tail = (prev.tail or "") + text
+            after.tail = (after.tail or "") + text
 
     tail = el.tail or ""
-    append_text(idx, el.text or "")
+    append_text(before, el.text or "")
+    for child in children:
+        el.addprevious(child)  # moves the child with its tail
     parent.remove(el)
-    for offset, child in enumerate(children):
-        parent.insert(idx + offset, child)
-    append_text(idx + len(children), tail)
+    append_text(children[-1] if children else before, tail)
 
 
 def _is_neutral(name: str, value: str) -> bool:
@@ -502,9 +503,8 @@ def _declares_italic(declared: dict[str, str]) -> bool:
 def _merge_adjacent(body: etree._Element) -> int:
     merged = 0
     for parent in list(body.iter()):
-        i = 0
-        while i < len(parent) - 1:
-            a, b = parent[i], parent[i + 1]
+        a = parent[0] if len(parent) else None
+        while a is not None and (b := a.getnext()) is not None:
             same = (
                 isinstance(a.tag, str)
                 and a.tag == b.tag
@@ -514,7 +514,7 @@ def _merge_adjacent(body: etree._Element) -> int:
                 and not (a.tail or "")
             )
             if not same:
-                i += 1
+                a = b
                 continue
             if len(a):
                 last = a[-1]

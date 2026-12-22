@@ -125,11 +125,17 @@ def _list(args: argparse.Namespace, settings: Settings) -> int:
     with open_db(settings.db_path) as conn:
         for v in repo.list_volumes(conn, archived=args.all):
             cost = repo.volume_cost(conn, v.id)
-            state = "archived" if v.archived_at else v.status
+            dry = repo.count_dry_run(conn, v.id)
+            state = "archived" if v.archived_at else _state(v.status, dry)
             print(f"{v.id:>4}  {_label(v)}  [{state}]  {v.title}  ${cost.cost_usd:.3f}")
-            rows.append({**v.model_dump(mode="json"), "cost_usd": cost.cost_usd})
+            rows.append({**v.model_dump(mode="json"), "cost_usd": cost.cost_usd, "dry_run": dry})
     _result(rows)
     return 0
+
+
+def _state(status: str, dry_run: int) -> str:
+    """A volume a --dry-run went through is stored as translated, but its lines are English."""
+    return "dry run, not translated" if status == "translated" and dry_run else status
 
 
 def _status(args: argparse.Namespace, settings: Settings) -> int:
@@ -137,7 +143,7 @@ def _status(args: argparse.Namespace, settings: Settings) -> int:
 
     s = services.volume_summary(settings, args.volume_id)
     v = s.volume
-    print(f"volume {v.id}: {_label(v)} [{v.status}] {v.title}")
+    print(f"volume {v.id}: {_label(v)} [{_state(v.status, s.dry_run)}] {v.title}")
     print(
         f"translated {s.translated}/{s.segments} segments, {s.open_issues} open QA issues, "
         f"${s.cost.cost_usd:.4f} over {s.cost.calls} calls"

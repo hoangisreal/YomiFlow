@@ -48,3 +48,7 @@ Any change to segmentation needs a version bump and a re-import path. Text is st
   Export asks for a re-import only when a giant line is still untranslated or a chapter was missing. Re-import keeps
   every line that is cut the same way; a translated giant line has no counterpart and is reported as lost; whenever
   export advises a re-import it also says how many translated long lines would be paid for again.
+- 2026-12-22: `PIPELINE_VERSION = 11` — text outside paragraphs is segmented: `<address>`, each line of a `<pre>` (its
+  line breaks and indents stay; `<code>` is left alone), loose text in `<figure>`, `<main>`, `<details>`. Other text
+  gives the same segments as version 10. The new lines move the numbers of those below them, so export of an older
+  volume compares both rule sets as above; a re-import adds the missing lines. A page the spine lists twice is read once.

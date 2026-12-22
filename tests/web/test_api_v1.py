@@ -22,8 +22,9 @@ from yomiflow.sidecar import create_app as create_sidecar
 from yomiflow.store import repo
 from yomiflow.store.db import open_db
 from yomiflow.translate.engine import RouteEntry
+from yomiflow.web import api_v1
 from yomiflow.web.app import create_app
-from yomiflow.web.jobs import JobWatcher
+from yomiflow.web.jobs import JobEvent, JobWatcher
 
 FAST = KdfParams(memory_kib=64, iterations=1, lanes=1)
 KEY = "sk-test-0123456789abcd"
@@ -415,6 +416,29 @@ def test_events_stream_reports_jobs(vol_client: VolClient) -> None:
     blocks = [b for b in reply.text.split("\n\n") if b.startswith("event: job")]
     payload = json.loads(blocks[0].split("data: ", 1)[1])
     assert payload["job"]["id"] == job_id and payload["volume_cost_usd"] == 0
+
+
+def test_last_event_is_pushed_through_by_a_ping(
+    vol_client: VolClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """WebKitGTK hands the page the tail of an event only when more bytes follow: a finished job
+    stayed "running" until the next heartbeat, 15 s later (trial 2026-12-22)."""
+    client, settings, vid = vol_client
+    polls: list[int] = []
+
+    class Watcher(JobWatcher):
+        def poll(self) -> list[JobEvent]:
+            polls.append(1)
+            if len(polls) in (1, 4):  # an event, two quiet polls, the event that ends the stream
+                with open_db(settings.db_path) as conn:
+                    repo.start_job(conn, volume_id=vid, kind="qa")
+            return super().poll()
+
+    monkeypatch.setattr(api_v1, "JobWatcher", Watcher)
+    monkeypatch.setattr(api_v1, "SSE_POLL_S", 0.01)
+    blocks = client.get("/api/v1/events?limit=2").text.split("\n\n")
+    kinds = [b.split("\n")[0] for b in blocks if b and not b.startswith("retry")]
+    assert kinds == ["event: job", ": ping", "event: job"]  # one ping, not one per poll
 
 
 def test_watcher_reports_each_change_once(vol_client: VolClient) -> None:

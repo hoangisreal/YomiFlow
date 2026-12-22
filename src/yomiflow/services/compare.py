@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import shutil
 import sqlite3
@@ -32,16 +33,29 @@ from yomiflow.store.db import backup_db, open_db, transaction
 from yomiflow.store.errors import NotFoundError
 from yomiflow.translate.engine import Cancelled, Translator
 
-# A sample chapter is real prose, not a cover, contents page or credits: enough text, and lines
-# longer than a list of titles.
+# A sample chapter is real prose, not a cover, contents page or credits: enough text (also beside
+# the book's longest chapter: a one-page foreword says little about the voice), lines longer than
+# a list of titles, most of them ending like sentences.
 SAMPLE_MIN_CHARS = 500
 SAMPLE_MIN_AVG_CHARS = 25
+SAMPLE_MIN_OF_LONGEST = 0.05
+_SENTENCE_LINE = re.compile(r"[.!?…:—。！？」』”’\"')）]\s*$")
+_IMPRINT = re.compile(r"\bISBN\b|©|\bcopyright\b.*\b(19|20)\d\d\b", re.IGNORECASE)
 
 
 class SampleChoice(BaseModel):
     chapter_id: int
     title: str  # the chapter's heading, else "#<ordinal>"
     share: float  # of the volume's source text, to price the trial
+
+
+def _is_prose(lines: list[str]) -> bool:
+    sentences = sum(1 for line in lines if _SENTENCE_LINE.search(line))
+    return (
+        sum(map(len, lines)) >= SAMPLE_MIN_AVG_CHARS * len(lines)
+        and sentences * 2 >= len(lines)
+        and not any(_IMPRINT.search(line) for line in lines)
+    )
 
 
 def sample_chapter(settings: Settings, volume_id: int) -> SampleChoice:
@@ -56,11 +70,9 @@ def sample_chapter(settings: Settings, volume_id: int) -> SampleChoice:
     total = sum(sizes.values())
     if not total:
         raise coded(ValueError("tập này không có chữ để dịch"), "volume_no_text")
-    prose = (
-        cid  # reading order
-        for cid, size in sizes.items()
-        if size >= SAMPLE_MIN_CHARS and size / len(texts[cid]) >= SAMPLE_MIN_AVG_CHARS
-    )
+    enough = max(SAMPLE_MIN_CHARS, SAMPLE_MIN_OF_LONGEST * max(sizes.values()))
+    # Reading order.
+    prose = (cid for cid, size in sizes.items() if size >= enough and _is_prose(texts[cid]))
     pick = next(prose, max(sizes, key=lambda cid: sizes[cid]))
     ch = next(c for c in chapters if c.id == pick)
     return SampleChoice(

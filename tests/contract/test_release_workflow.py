@@ -36,6 +36,18 @@ def test_release_checks_every_signature_before_the_draft() -> None:
     assert release.index("Checksums and updater manifest") < release.index("Create draft release")
 
 
+def test_a_release_waits_for_the_whole_test_suite() -> None:
+    # A tag on a commit whose tests failed (or never ran) still made a draft release.
+    needs = re.search(r"needs: \[([^\]]*)\]", _job("release"))
+    assert needs is not None and "tests" in [n.strip() for n in needs.group(1).split(",")]
+    assert "uses: ./.github/workflows/tests.yml" in _job("tests")
+    tests_wf = (ROOT / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+    assert re.search(r"^  workflow_call:", tests_wf, re.M)
+    # A called workflow may not ask for more than its caller grants.
+    for scope in re.findall(r"^      (\w+: write)", tests_wf, re.M):
+        assert scope in _job("tests")
+
+
 def test_versions_and_the_tag_are_checked_before_building() -> None:
     check = WORKFLOW.index("set_version.py --check")
     assert check < WORKFLOW.index("Freeze sidecar") and '--tag "$TAG"' in WORKFLOW

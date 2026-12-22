@@ -151,7 +151,7 @@ class LLMRunner:
         try:
             result = self._attempts(request, purpose)
             spent = cost_usd(request.model, result.usage, extra=self.prices, vendor=self.vendor)
-        except TruncatedError as exc:
+        except (TruncatedError, RefusalError) as exc:
             # Billed although unusable: count it so the budget sees the real spend.
             if exc.usage is not None:
                 spent = cost_usd(request.model, exc.usage, extra=self.prices, vendor=self.vendor)
@@ -231,7 +231,7 @@ class LLMRunner:
                     self.retry.sleep(wait)
                 attempt += 1
                 continue
-            except TruncatedError as exc:
+            except (TruncatedError, RefusalError) as exc:
                 self.reached = True
                 if retried:
                     self._notify(None)
@@ -251,9 +251,7 @@ class LLMRunner:
                 self._record(purpose, request.model, partial, cost, type(exc).__name__)
                 raise
             except LLMError as exc:
-                if isinstance(exc, (RefusalError, ProviderError)) and not isinstance(
-                    exc, NetworkDownError
-                ):
+                if isinstance(exc, ProviderError) and not isinstance(exc, NetworkDownError):
                     self.reached = True  # the server answered, if only with an error status
                 if retried:
                     self._notify(None)

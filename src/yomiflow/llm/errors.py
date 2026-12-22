@@ -41,7 +41,14 @@ class CallsStoppedError(LLMError):
 
 
 class RefusalError(LLMError):
-    """Model or safety filter declined; caller may fall back to another family."""
+    """Model or safety filter declined; caller may fall back to another family.
+
+    Carries the usage when the vendor sent one: a refusal is billed like any other reply.
+    """
+
+    def __init__(self, message: str, usage: Usage | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage
 
 
 class ProviderError(LLMError):

@@ -268,9 +268,8 @@ class OpenAICompatProvider:
         if not resp.choices:
             raise ProviderError(f"{who} không trả về câu trả lời nào (choices rỗng)")
         choice = resp.choices[0]
-        if getattr(choice, "finish_reason", None) == "content_filter":
-            raise RefusalError(f"{who}: bộ lọc nội dung đã chặn câu trả lời")
-        if getattr(choice, "message", None) is None:
+        refused = getattr(choice, "finish_reason", None) == "content_filter"
+        if not refused and getattr(choice, "message", None) is None:
             if getattr(choice, "finish_reason", None) == "error" or hasattr(choice, "error"):
                 # A gateway passing on its upstream's failure: this call only, not the address.
                 raise ProviderError(f"{who} không trả về câu trả lời nào (choices báo lỗi)")
@@ -286,6 +285,8 @@ class OpenAICompatProvider:
             output_tokens=u.completion_tokens if u else 0,
             reasoning_tokens=_int(details, "reasoning_tokens"),
         )
+        if refused:
+            raise RefusalError(f"{who}: bộ lọc nội dung đã chặn câu trả lời", usage)
         if choice.finish_reason == "length":
             raise TruncatedError(
                 f"câu trả lời của {who} chạm giới hạn max_tokens",

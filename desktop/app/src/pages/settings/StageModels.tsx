@@ -7,7 +7,7 @@ import { api, unwrap, type Schemas } from '../../api/client'
 import { SearchSelect } from '../../components/SearchSelect'
 import { BOX, Button, Card, ErrorBox, Loading } from '../../components/ui'
 import { useConfirm } from '../../lib/confirm'
-import { GROUPS, useConnections } from './useConnections'
+import { canList, GROUPS, useConnections, useKeyChangedAt, useModelList } from './useConnections'
 
 type Conn = Schemas['ConnectionView']
 type Stages = Schemas['StageModels']
@@ -167,14 +167,6 @@ function ThinkingSetting() {
   )
 }
 
-// What a model picker can list: OpenAI-compatible endpoints (GET /models), codex's local catalog
-// and ACP agents (the models a session offers). All free, so the list loads on its own.
-function canList(conn: Conn | undefined): boolean {
-  if (!conn || conn.status !== 'ready') return false
-  if (conn.kind === 'acp_agent' || conn.kind === 'chatgpt_plan') return true
-  return Boolean(conn.base_url) && (conn.kind === 'api_key' || conn.kind === 'local')
-}
-
 export function ModelPicker({
   label,
   name,
@@ -198,15 +190,8 @@ export function ModelPicker({
   const [provider, model] = split(value)
   const conn = conns.find((c) => c.id === provider)
   const listable = canList(conn)
-  // One request per provider however many pickers use it; kept for 10 minutes.
-  const listed = useQuery({
-    queryKey: ['models', provider],
-    enabled: listable,
-    staleTime: 10 * 60_000,
-    retry: false,
-    queryFn: async () =>
-      unwrap(await (await api()).GET('/api/v1/connections/{conn_id}/models', { params: { path: { conn_id: provider } } })),
-  })
+  const listed = useModelList(conn)
+  const keyChangedAt = useKeyChangedAt(provider)
   const first = listable ? listed.data?.models[0] : undefined
   const fetched = listable ? (listed.data?.models ?? []) : []
   const options = [...new Set([...(conn?.suggested_models ?? []), ...fetched, ...(model ? [model] : [])])]
@@ -223,7 +208,7 @@ export function ModelPicker({
       return unwrap(await (await api()).POST('/api/v1/probe', { body: { model: spec } }))
     },
   })
-  const tested = test.data && test.variables === value ? test.data : null
+  const tested = test.data && test.variables === value && test.submittedAt >= keyChangedAt ? test.data : null
   const choices = conns
   return (
     <div className="space-y-1">

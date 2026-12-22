@@ -1,10 +1,5 @@
 // Blind model comparison (ADR-0020): small pure helpers for the Compare page.
 
-/** Placeholder tags (<t1>…</t1>) mark the book's formatting, not words to judge. */
-export function stripTags(text: string): string {
-  return text.replace(/<\/?t\d+\/?>/g, '')
-}
-
 /** A "provider:model" with both parts. */
 export function complete(spec: string): boolean {
   const at = spec.indexOf(':')

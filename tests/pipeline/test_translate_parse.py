@@ -16,6 +16,7 @@ from yomiflow.translate.parse import (
     parse_unresolved,
     polish,
     refine_problem,
+    strip_note_codes,
 )
 
 
@@ -35,6 +36,22 @@ def test_parse_output_keeps_a_paragraph_broken_before_its_second_utterance() -> 
     assert out[5].text == "“Đợi đã,” tôi nói. “Cậu định đi đâu?”"
     assert [n.utterance for n in out[5].notes] == [1, 2]
     assert out[6].text == "Không ai trả lời."  # trailing remarks never reach the book
+
+
+def test_parse_output_cuts_a_speaker_code_the_model_never_closed() -> None:
+    out = parse_output(
+        "[3] “Một,” Rin nói. ⟦3#1|aq>kz\n[4] “Hai” ⟦4#1|aq>kz|p=tao/mày “Ba” ⟦4#2|a>b⟧"
+    )
+    assert out[3].text == "“Một,” Rin nói."
+    assert "⟦" not in out[4].text
+
+
+def test_strip_note_codes_leaves_the_books_own_brackets() -> None:
+    assert strip_note_codes("A ⟦2#1|Rn>Tm|p=tao/mày⟧ ⟦2#tn|x: y⟧ B", "A B") == "A B"
+    assert strip_note_codes("⟦Trạng thái⟧ ⟦2⟧ ⟦#1⟧", "⟦Status⟧") == "⟦Trạng thái⟧ ⟦2⟧ ⟦#1⟧"
+    assert strip_note_codes("Mã ⟦2#1|a>b⟧ đây", "Code ⟦2#1|a&gt;b⟧ here") == "Mã ⟦2#1|a>b⟧ đây"
+    # A tag inside a code belongs to the line: without it the line could not be applied at all.
+    assert strip_note_codes("Một ⟦2#tn|<t1/>x⟧", "One <t1/>") == "Một<t1/>"
 
 
 @pytest.mark.parametrize(

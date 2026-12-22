@@ -25,7 +25,7 @@ export. Research on document-level literary post-editing shows four consistent f
     opted in).
   - The pipeline cost estimate accounts for `editor` mode when selected (~5× `session` per
     ADR-0006).
-- **Targeted Auto-Resolve loop (`translate/reviewer.py`, `res-v1`).**
+- **Targeted Auto-Resolve loop (`translate/reviewer.py`, `res-v2`).**
   - Runs at most 2 bounded rounds over open segment-level QA issues (never `human_locked`, never
     `override`/`untranslated`).
   - Batches flagged lines by scene with ±2 surrounding context lines, active address edges, and
@@ -34,7 +34,10 @@ export. Research on document-level literary post-editing shows four consistent f
     Vietnamese reason.
     - `fix` passes every existing guard (`check_line`, `refine_problem`, `length_problem`,
       `qa_checks.regressions`) and writes through `repo.write_machine_translation`. Rejected lines
-      are frozen (Lock-on-Clean) so round 2 does not retry them.
+      are frozen (Lock-on-Clean) so round 2 does not retry them. The `text` of a fix goes through
+      the Phase 2 line parser first, so no `⟦…⟧` note code can enter the book; the stored notes
+      are kept as they are. `res-v1` asked for the codes inside `text` and v0.1.3 stored them:
+      export cuts such codes and QA flags the line (`leaked_note`).
     - `dismiss` resolves the finding via fingerprint (`repo.resolve_qa_issue`) and records a
       `review.auto_dismiss` event with the AI's reason for full auditability.
     - `escalate` leaves the finding open, freezes the line, and records `review.escalated`.

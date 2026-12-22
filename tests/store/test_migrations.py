@@ -106,6 +106,31 @@ def test_wal_retries_on_transient_lock_and_raises_other_errors(
         db._wal(_BrokenConn())  # type: ignore[arg-type]
 
 
+def test_wal_waits_for_windows_to_let_go_of_a_killed_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first connection after a crash cuts the -shm file, which Windows refuses while the dead
+    process still has it mapped (tests/web/test_job_owner.py meets the real thing now and then)."""
+    refusals = 2
+
+    class _MappedConn:
+        def execute(self, sql: str) -> None:
+            nonlocal refusals
+            if refusals > 0:
+                refusals -= 1
+                err = sqlite3.OperationalError("disk I/O error")
+                err.sqlite_errorcode = sqlite3.SQLITE_IOERR_TRUNCATE
+                raise err
+
+    monkeypatch.setattr("yomiflow.store.db.time.sleep", lambda _s: None)
+    db._wal(_MappedConn())  # type: ignore[arg-type]
+    assert refusals == 0
+
+    refusals = db.WAL_ATTEMPTS  # a disk that really fails still says so
+    with pytest.raises(sqlite3.OperationalError, match="disk I/O error"):
+        db._wal(_MappedConn())  # type: ignore[arg-type]
+
+
 def test_migration_failures_lock_timeout_gap_check_and_backup_overwrite(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

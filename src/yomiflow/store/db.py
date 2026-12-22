@@ -57,12 +57,19 @@ def _private(path: Path) -> None:
 def _wal(conn: sqlite3.Connection) -> None:
     # Switching a new database to WAL fails at once (no busy wait) while another connection
     # switches it too, e.g. the app and the CLI opening a brand-new data folder together.
+    #
+    # After a crash the first connection also cuts the -shm file to zero. Windows frees a killed
+    # process's locks before its memory maps and refuses the cut meanwhile; SQLite reports that as
+    # "disk I/O error" (winHandleTruncate, still so in 3.55). Nothing was written: trying again is
+    # safe, and a disk that really fails still raises in the end.
     for attempt in range(WAL_ATTEMPTS):
         try:
             conn.execute("PRAGMA journal_mode = WAL")
             return
         except sqlite3.OperationalError as exc:
-            if "locked" not in str(exc) or attempt == WAL_ATTEMPTS - 1:
+            still_mapped = getattr(exc, "sqlite_errorcode", 0) == sqlite3.SQLITE_IOERR_TRUNCATE
+            passing = still_mapped or "locked" in str(exc)
+            if not passing or attempt == WAL_ATTEMPTS - 1:
                 raise
             time.sleep(0.05 * (attempt + 1))
 

@@ -60,7 +60,7 @@ from yomiflow.store import repo
 from yomiflow.store.db import transaction
 from yomiflow.store.errors import AlreadyImportedError, VolumeTakenError
 from yomiflow.translate import prompt
-from yomiflow.translate.parse import check_line, polish, translator_note_of
+from yomiflow.translate.parse import check_line, polish, strip_note_codes, translator_note_of
 
 logger = logging.getLogger(__name__)
 
@@ -808,6 +808,8 @@ def export_volume(
                 # Echoed English (after rules and polish): never written into the book.
                 report.dry_run += 1
                 continue
+            # v0.1.3's AI review could store note codes in the text; they never reach a book.
+            vi_text = strip_note_codes(tr.text, row.source_text)
             key = " ".join(seg.skeleton.plain.split())
             block = None
             if bilingual and seg.kind == "text" and key not in toc_labels[seg.doc_path]:
@@ -817,7 +819,7 @@ def export_volume(
                     # Before the first of its runs is translated: the untouched English block.
                     sources[block] = (seg.doc_path, copy.deepcopy(block))
             try:
-                apply_translation(seg.element, seg.skeleton, polish(row.source_text, tr.text))
+                apply_translation(seg.element, seg.skeleton, polish(row.source_text, vi_text))
             except PlaceholderError as exc:
                 report.failed.append(f"segment {row.id}: {exc}")
                 continue
@@ -830,12 +832,12 @@ def export_volume(
             if notes is not None and (note := translator_note_of(tr.notes)) is not None:
                 notes.add(seg.doc_path, seg.element, note)
             if seg.kind == "heading":
-                vi = _plain(tr.text)
+                vi = _plain(vi_text)
                 labels[key] = vi
                 anchors.update(dict.fromkeys(claimed, vi))
             elif len(key) <= TOC_TITLE_MAX:
                 # Chapter titles styled as <p class="…"> instead of h1-h6: match by exact text.
-                titles.setdefault(key, _plain(tr.text))
+                titles.setdefault(key, _plain(vi_text))
     # Stored segments the current pipeline no longer produces would vanish from the book.
     report.mismatched += sum(1 for r in rows if (r.doc_path, r.doc_index) not in seen)
     if notes is not None:

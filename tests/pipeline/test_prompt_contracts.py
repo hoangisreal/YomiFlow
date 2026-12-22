@@ -114,3 +114,11 @@ def test_request_builders_and_language_version_tags() -> None:
 def test_version_for_appends_ja_suffix_only_for_japanese(version: str) -> None:
     assert prompt.version_for(version, "en") == version
     assert prompt.version_for(version, "ja") == f"{version}-{prompt.JA_VERSIONS[version]}"
+
+
+@pytest.mark.parametrize("lang", ["en", "ja"])
+def test_resolve_prompt_never_asks_for_note_codes_in_the_text(lang: str) -> None:
+    guide = prompt.resolve_system_prompt(_sample_bible(), lang)
+    assert "và ghi chú" not in guide
+    assert "KHÔNG chép" in guide and "⟦…⟧" in guide
+    assert prompt.RESOLVE_VERSION == "res-v2"

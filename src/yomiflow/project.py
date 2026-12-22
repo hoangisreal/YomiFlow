@@ -893,8 +893,12 @@ def export_volume(
                 if block is not None and block not in sources:
                     # Before the first of its runs is translated: the untouched English block.
                     sources[block] = (seg.doc_path, copy.deepcopy(block))
+            # A line you wrote is printed as you wrote it (ADR-0007): polish repairs model slips and
+            # would split a word whose first letters you set in italics ("<t1>Kh</t1>ông").
+            yours = tr.human_locked or tr.origin in ("human", "override")
+            text = repo.nfc(tr.text) if yours else polish(row.source_text, tr.text)
             try:
-                apply_translation(seg.element, seg.skeleton, polish(row.source_text, tr.text))
+                apply_translation(seg.element, seg.skeleton, text)
             except PlaceholderError as exc:
                 report.failed.append(f"segment {row.id}: {exc}")
                 continue

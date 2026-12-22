@@ -798,6 +798,34 @@ def test_joined_toc_label_uses_the_headings_its_link_points_to(tmp_path: Path) -
     assert _exported_labels(conn, vol, tmp_path / "a.epub") == {"Khúc đệm: Rin B"}
 
 
+@pytest.mark.parametrize("origin", ["human", "override", "unlocked"])
+def test_hand_edits_are_exported_as_typed(tmp_path: Path, origin: str) -> None:
+    # The machine-text polish put a space inside "Không", curled inch marks and spaced "10:Anh".
+    src = "<p>“Then <i>no</i> one came,” he said. A 5 by 6 board, note 10.</p>"
+    typed = 'Rồi <t1>Kh</t1>ông ai tới. Tấm 5" x 6", mục 10:Anh & em'
+    conn, vol = _translated(tmp_path, [Chapter("c.xhtml", "C", src + src)])
+    first, second = repo.list_segments(conn, volume_id=vol)
+    repo.set_human_translation(conn, segment_id=first.id, text=typed)
+    if origin == "override":  # the same source line elsewhere in the series takes the edit
+        assert repo.apply_overrides(conn, volume_id=vol) == 1
+        first = second
+    elif origin == "unlocked":  # still your words until a machine pass replaces them
+        repo.unlock_translation(conn, segment_id=first.id)
+    export_volume(conn, vol, tmp_path / "a.epub", run_epubcheck=False)
+    root = EpubBook.open(tmp_path / "a.epub").document("OEBPS/Text/c.xhtml").getroot()
+    lines = [text_of(p) for p in root.iter(f"{XHTML}p")]
+    assert lines[first.doc_index] == 'Rồi Không ai tới. Tấm 5" x 6", mục 10:Anh & em'
+
+
+def test_machine_text_is_still_polished_on_export(tmp_path: Path) -> None:
+    conn, vol = _translated(tmp_path, [Chapter("c.xhtml", "C", "<p>“The <i>end</i>,” I said.</p>")])
+    row = repo.list_segments(conn, volume_id=vol)[0]
+    repo.replace_unlocked_text(conn, segment_id=row.id, text='"Hết<t1>rồi</t1>," tôi nói.')
+    export_volume(conn, vol, tmp_path / "a.epub", run_epubcheck=False)
+    root = EpubBook.open(tmp_path / "a.epub").document("OEBPS/Text/c.xhtml").getroot()
+    assert [text_of(p) for p in root.iter(f"{XHTML}p")] == ["“Hết rồi,” tôi nói."]
+
+
 def test_loose_text_beside_blocks_is_segmented_and_exported(tmp_path: Path) -> None:
     # Text loose in a container that also holds blocks became its own
     # segment instead of staying in English.

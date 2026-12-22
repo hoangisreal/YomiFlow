@@ -21,13 +21,17 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import quote
 
+import cssselect2
 from fontTools.subset import Options as SubsetOptions
 from fontTools.subset import Subsetter
 from fontTools.ttLib import TTFont, TTLibError
 from lxml import etree
 from pydantic import BaseModel, Field, field_validator
 
+from yomiflow.epub.bilingual import CSS_PATH as BILINGUAL_CSS_PATH
+from yomiflow.epub.bilingual import SRC_CLASS, SRC_GAP
 from yomiflow.epub.book import XHTML, EpubBook, EpubError, text_of
+from yomiflow.epub.css import StyleResolver, document_stylesheets
 from yomiflow.epub.fonts import VI_CHARS, missing_vietnamese
 from yomiflow.errors import coded
 from yomiflow.store.errors import NotFoundError
@@ -466,10 +470,36 @@ def _escape_css_family(name: str) -> str:
     return clean.replace("\\", "\\\\").replace('"', '\\"')
 
 
+# Classes put on the elements a chosen property applies to. A plain ``body p`` loses to any class of
+# the book (``.calibre1``) and sets centred pages straight, so the page is read first (its own
+# cascade, `StyleResolver`) and the rules carry the class three times: enough to outrank
+# ``div.x p.y`` without ``!important``.
+PAGE_CLASS = "yf-page"  # <body> of a page with text: size, line height, margins, hyphens
+TEXT_CLASS = "yf-para"  # body paragraphs and block quotes that are not centred or right-aligned
+FONT_CLASS = "yf-font"  # largest elements the font may cover without reaching a heading
+LEADING_CLASS = "yf-lh"  # paragraphs in a wrapper with a line height of its own
+SIZE_CLASS = "yf-size"  # elements sized in absolute units, which ignore the page's size
+_PAGE = f"body{f'.{PAGE_CLASS}' * 3}"
+_TEXT = f".{TEXT_CLASS}" * 3
+_FONT = f".{FONT_CLASS}" * 3
+_SIZE = f".{SIZE_CLASS}" * 3
+
+_HEADINGS = frozenset(f"h{n}" for n in range(1, 7))
+_FONT_BLOCKS = frozenset({"p", "li", "dd", "dt", "blockquote"})
+_SIZED = _FONT_BLOCKS | {"div", "section", "article", "main"}
+_NOT_TEXT = frozenset({"script", "style", "svg", "math", "code", "pre", "kbd", "samp", "tt"})
+_ABSOLUTE_SIZE = re.compile(
+    r"[\d.](?:pt|px|pc|cm|mm|q|in|rem)\b|(?<![\w-])(?:xx?-small|small|medium|large|xx?-large)\b",
+    re.IGNORECASE,
+)
+
+
 def _css_block(
     style: ExportStyle,
     family: FontFamilyInfo | None,
     face_rules: list[str],
+    *,
+    bilingual: bool = False,
 ) -> str:
     lines: list[str] = ["/* YomiFlow EPUB export styling (ADR-0022) */"]
     lines.extend(face_rules)
@@ -477,50 +507,150 @@ def _css_block(
     if family is not None:
         fallback = "sans-serif" if family.category == "sans" else "serif"
         fam_q = f'"{_escape_css_family(family.name)}", {fallback}'
-        selectors = ["body", "body p", "body li", "body dd", "body dt", "body blockquote"]
-        if style.font_apply_headings:
-            selectors += [f"body h{n}" for n in range(1, 7)]
-        lines.append(f"{', '.join(selectors)} {{ font-family: {fam_q}; }}")
+        lines.append(f"body p, {_FONT} {{ font-family: {fam_q}; }}")
         lines.append(
             "body code, body pre, body kbd, body samp, body tt { font-family: monospace; }"
         )
 
-    body_decls: list[str] = []
-    if style.font_size_pct is not None:
-        body_decls.append(f"font-size: {style.font_size_pct}%;")
-    if style.line_height is not None:
-        body_decls.append(f"line-height: {style.line_height:g};")
-    if style.page_margin_pct is not None:
-        body_decls.append(f"margin-left: {style.page_margin_pct:g}%;")
-        body_decls.append(f"margin-right: {style.page_margin_pct:g}%;")
-    if style.disable_hyphens:
-        body_decls += [
+    hyphens = (
+        [
             "-webkit-hyphens: none;",
             "-moz-hyphens: none;",
             "-epub-hyphens: none;",
             "hyphens: none;",
         ]
-    if body_decls:
-        lines.append("body { " + " ".join(body_decls) + " }")
+        if style.disable_hyphens
+        else []
+    )
+    page_decls: list[str] = []
+    if style.font_size_pct is not None:
+        page_decls.append(f"font-size: {style.font_size_pct}%;")
+    if style.line_height is not None:
+        page_decls.append(f"line-height: {style.line_height:g};")
+    if style.page_margin_pct is not None:
+        page_decls.append(f"margin-left: {style.page_margin_pct:g}%;")
+        page_decls.append(f"margin-right: {style.page_margin_pct:g}%;")
+    page_decls += hyphens
+    if page_decls:
+        lines.append(f"{_PAGE} {{ " + " ".join(page_decls) + " }")
+    if style.font_size_pct is not None:
+        lines.append(f"body {_SIZE} {{ font-size: inherit; }}")
 
     if style.line_height is not None:
         # BlitzTricks/Kobo pattern: inherit line-height from body so reader sliders keep working.
         lines.append("body p, body li, body dd, body dt, body blockquote { line-height: inherit; }")
 
-    p_decls: list[str] = []
-    if style.text_align in ("justify", "left"):
-        p_decls.append(f"text-align: {style.text_align};")
+    align = [f"text-align: {style.text_align};"] if style.text_align != "default" else []
+    p_decls = [*align]
     if style.text_indent_em is not None:
         p_decls.append(f"text-indent: {style.text_indent_em:g}em;")
     if style.paragraph_gap_em is not None:
         p_decls.append("margin-top: 0;")
         p_decls.append(f"margin-bottom: {style.paragraph_gap_em:g}em;")
+    if style.line_height is not None:
+        p_decls.append("line-height: inherit;")
+    p_decls += hyphens
     if p_decls:
-        lines.append("body p { " + " ".join(p_decls) + " }")
-    if style.text_align in ("justify", "left"):
-        lines.append(f"body blockquote {{ text-align: {style.text_align}; }}")
+        lines.append(f"body p{_TEXT} {{ " + " ".join(p_decls) + " }")
+    if style.line_height is not None:
+        lines.append(f"body p{_TEXT}.{LEADING_CLASS} {{ line-height: {style.line_height:g}; }}")
+    if style.paragraph_gap_em is not None and bilingual:
+        lines.append(f"body p.{SRC_CLASS}{_TEXT} {{ margin-top: {SRC_GAP}; }}")
+    if align:
+        lines.append(f"body blockquote{_TEXT} {{ {align[0]} }}")
 
     return "\n".join(lines) + "\n"
+
+
+def _local(el: etree._Element) -> str:
+    return etree.QName(el).localname if isinstance(el.tag, str) else ""
+
+
+def _has_text(el: etree._Element) -> bool:
+    if isinstance(el.tag, str) and _local(el) not in {"script", "style", "svg", "math"}:
+        if (el.text or "").strip():
+            return True
+        return any(_has_text(c) or (c.tail or "").strip() for c in el)
+    return False
+
+
+_ASIDE = frozenset({"center", "middle", "right", "end", "-webkit-center", "-webkit-right"})
+
+
+def _alignment(el: etree._Element, declared: dict[str, str], parent: str) -> str:
+    """``text-align`` of an element: the book's CSS, else the old ``align`` / ``<center>``."""
+    value = declared.get("text-align", "").lower() or (el.get("align") or "").strip().lower()
+    if not value and _local(el) == "center":
+        return "center"
+    return parent if value in {"", "inherit", "unset"} else value
+
+
+def _mark_page(body: etree._Element, resolver: StyleResolver, css: str, *, headings: bool) -> None:
+    """Put the classes the rules of ``css`` (:func:`_css_block`) select on one page's elements.
+    ``headings``: the font is for them too."""
+    if not _has_text(body):
+        return  # a cover or a picture page: margins and sizes are not for it
+    names = (PAGE_CLASS, TEXT_CLASS, FONT_CLASS, LEADING_CLASS, SIZE_CLASS)
+    used = {n for n in names if f".{n}" in css}
+
+    def mark(el: etree._Element, name: str) -> None:
+        classes = (el.get("class") or "").split()
+        # Already there: a styled export that was imported and exported again.
+        if name in used and name not in classes:
+            el.set("class", " ".join([*classes, name]))
+
+    # Headings and what holds one: a font set there would be inherited by the heading.
+    keep_out: set[etree._Element] = set()
+    if not headings:
+        for el in body.iter():
+            if _local(el) in _HEADINGS:
+                keep_out.update([el, *el.iterancestors()])
+
+    declared = {
+        w.etree_element: resolver.declared(w)
+        for w in cssselect2.ElementWrapper.from_xml_root(body.getroottree()).iter_subtree()
+    }
+
+    def visit(el: etree._Element, align: str, covered: bool, leading: bool) -> None:
+        """``covered``: the font is settled by an ancestor; ``leading``: a wrapper below <body>
+        sets a line height."""
+        name = _local(el)
+        if not name or name in _NOT_TEXT:
+            return
+        own = declared[el]
+        align = _alignment(el, own, align)
+        aside = align in _ASIDE
+        block = name in _FONT_BLOCKS or name in _HEADINGS
+        font = "font-family" in own or "font" in own
+        if el in keep_out:
+            covered = name in _HEADINGS
+        elif el is body or (block and font and not aside) or not (covered or font):
+            if _has_text(el):
+                mark(el, FONT_CLASS)
+            covered = True
+        elif font:
+            # The book's own font stays on inline text and on set-apart lines (signs, letters);
+            # a wrapper keeps it too, but the paragraphs inside take the chosen one.
+            covered = block or not any(_local(d) in _FONT_BLOCKS for d in el.iterdescendants())
+        if el is not body and not aside:
+            # A quote that holds a heading would pass its alignment on to it.
+            quote_text = name == "blockquote" and not any(
+                _local(d) in _HEADINGS for d in el.iterdescendants()
+            )
+            if (name == "p" or quote_text) and _has_text(el):
+                mark(el, TEXT_CLASS)
+                if name == "p" and leading:
+                    mark(el, LEADING_CLASS)
+            if name in _SIZED and _ABSOLUTE_SIZE.search(own.get("font-size", own.get("font", ""))):
+                mark(el, SIZE_CLASS)
+        if el is body:
+            mark(el, PAGE_CLASS)
+        else:
+            leading = leading or own.get("line-height", "inherit") != "inherit" or "font" in own
+        for child in el:
+            visit(child, align, covered, leading)
+
+    visit(body, "", False, False)
 
 
 def _set_apple_specified_fonts(book: EpubBook) -> None:
@@ -546,7 +676,7 @@ def _set_apple_specified_fonts(book: EpubBook) -> None:
     book.put_container_file(APPLE_OPTIONS_PATH, payload)
 
 
-def _link_style_sheet(book: EpubBook, css_text: str) -> None:
+def _link_style_sheet(book: EpubBook, css_text: str, *, headings: bool) -> None:
     base_dir = posixpath.dirname(book.opf_path)
     css_path = posixpath.normpath(posixpath.join(base_dir, CSS_PATH))
     encoded = css_text.encode("utf-8")
@@ -572,10 +702,15 @@ def _link_style_sheet(book: EpubBook, css_text: str) -> None:
             parent = link.getparent()
             if parent is not None:
                 parent.remove(link)
-        # Always last in <head> so our rules beat the book's defaults without !important.
+        # Always last in <head> so our rules win ties without !important.
         etree.SubElement(
             head, f"{XHTML}link", {"rel": "stylesheet", "type": "text/css", "href": href}
         )
+        body = root.find(f"{XHTML}body")
+        if body is not None:
+            tree = book.document(item.path)
+            resolver = StyleResolver(document_stylesheets(book, item.path, tree))
+            _mark_page(body, resolver, css_text, headings=headings)
 
 
 def apply_export_style(
@@ -652,7 +787,10 @@ def apply_export_style(
                 _set_apple_specified_fonts(book)
                 report.apple_options = True
 
-    css = _css_block(style, family, face_rules)
-    _link_style_sheet(book, css)
+    bilingual = book.has(
+        posixpath.normpath(posixpath.join(posixpath.dirname(book.opf_path), BILINGUAL_CSS_PATH))
+    )
+    css = _css_block(style, family, face_rules, bilingual=bilingual)
+    _link_style_sheet(book, css, headings=style.font_apply_headings)
     report.css_applied = True
     return report

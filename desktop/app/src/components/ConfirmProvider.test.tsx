@@ -21,7 +21,7 @@ beforeAll(() => {
   }
 })
 
-function Harness({ save }: { save?: (usd: number) => Promise<void> }) {
+function Harness({ save, leaving }: { save?: (usd: number) => Promise<void>; leaving?: boolean }) {
   const confirm = useConfirm()
   const [result, setResult] = useState('idle')
   return (
@@ -31,7 +31,7 @@ function Harness({ save }: { save?: (usd: number) => Promise<void> }) {
         onClick={() =>
           void confirm(
             'Proceed?',
-            save ? { budget: { usd: 2, save } } : undefined,
+            { budget: save && { usd: 2, save }, leaving },
           ).then((ok) => setResult(ok ? 'yes' : 'no'))
         }
       >
@@ -77,5 +77,36 @@ describe('ConfirmProvider', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
     fireEvent.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))
     await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('no'))
+  })
+
+  it.each(['popstate', 'hashchange'])('drops a question about the page being left (%s)', async (event) => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ConfirmProvider>
+          <Harness />
+        </ConfirmProvider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    fireEvent(window, new Event(event))
+    await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('no'))
+  })
+
+  // Back asks "leave without saving?" from inside its own popstate event, and the router then
+  // moves the history back: neither may answer the question for the user.
+  it.each(['popstate', 'hashchange'])('keeps a question about leaving itself (%s)', async (event) => {
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ConfirmProvider>
+          <Harness leaving />
+        </ConfirmProvider>
+      </I18nextProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    fireEvent(window, new Event(event))
+    await new Promise((r) => setTimeout(r, 0))
+    expect(screen.getByTestId('result')).toHaveTextContent('idle')
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+    await waitFor(() => expect(screen.getByTestId('result')).toHaveTextContent('yes'))
   })
 })

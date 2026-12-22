@@ -51,6 +51,7 @@ const freshDb = () => ({
   pending: [] as string[],
   rules: [] as Schemas['RuleView'][],
   issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
+  notes: false, // translator's notes on for the series
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
     volume_id: 1, model: 'deepseek:x', low_usd: 0.1, high_usd: 0.2, low_minutes: 1, high_minutes: 2, cap_usd: 5,
@@ -64,6 +65,7 @@ let writes: { method: string; path: string; body: unknown }[] = []
 const bibleView = () => ({
   bible: {
     series: 'Fixture', style_notes: '', edges: [], glossary: [], pov: [], proposals: [], address_style: 'modern',
+    translator_notes: db.notes,
     characters: [{ id: 'rin', name: 'Rin', name_vi: 'Rin', code: 'RI', gender: 'female' }],
   },
   revision: 'r1',
@@ -379,6 +381,93 @@ it('side by side, a save does not scroll back to the line the link named', async
   expect(scrolled).toEqual([])
   await go('/v/1/editor', { chapter: 1, segment: 4 }) // another target still scrolls
   expect(scrolled).toEqual(['seg-4'])
+})
+
+describe('what is typed in the editor is never dropped without a word', () => {
+  const box = (id: number) => document.querySelector<HTMLTextAreaElement>(`#seg-${id} textarea`)!
+  const type = (el: Element, value: string) => fireEvent.change(el, { target: { value } })
+  const para = (id: number) => document.querySelector(`#para-${id} > p`)!
+  /** The sidecar answers PUTs to `path` only once the returned function is called. */
+  const hold = (path: string) => {
+    const answerNow = globalThis.fetch
+    let release = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    vi.stubGlobal('fetch', async (req: Request) => {
+      if (req.method === 'PUT' && req.url.endsWith(path)) await gate
+      return answerNow(req)
+    })
+    return async () => {
+      release()
+      await settle()
+    }
+  }
+
+  it('keeps the words typed while a line is being saved', async () => {
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(await screen.findByText(i18n.t('reader.side')))
+    const release = hold('/segments/2')
+    type(box(2), 'Sửa lần một.')
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.save') }))
+    await settle()
+    type(box(2), 'Sửa lần một. Thêm nữa.')
+    await release()
+    expect(db.segments[1].translation.text).toBe('Sửa lần một.')
+    expect(box(2)).toHaveValue('Sửa lần một. Thêm nữa.')
+    // Still an unsaved edit, of the text just saved: nobody else rewrote the line.
+    expect(screen.getByRole('button', { name: i18n.t('editor.save') })).toBeVisible()
+    expect(screen.queryByText(i18n.t('editor.changedMeanwhile'))).toBeNull()
+  })
+
+  it('in the reading view, moves on after a save only if nothing more was typed', async () => {
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(para(1))
+    const release = hold('/segments/1')
+    type(box(1), 'Sửa.')
+    fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
+    await settle()
+    type(box(1), 'Sửa. Thêm.')
+    await release()
+    expect(box(1)).toHaveValue('Sửa. Thêm.')
+    fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
+    await settle()
+    expect(db.segments[0].translation.text).toBe('Sửa. Thêm.')
+    expect(box(1)).toBeNull()
+    expect(box(2)).toBeVisible()
+  })
+
+  it("keeps a half-typed translator's note when another paragraph opens", async () => {
+    db.notes = true
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(para(1))
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.noteAdd') }))
+    type(screen.getByRole('textbox', { name: i18n.t('editor.note') }), 'Chú thích dở')
+    fireEvent.click(para(2))
+    expect(within(document.querySelector('#para-1')!).getByText(i18n.t('reader.unsaved'))).toBeVisible()
+    fireEvent.click(para(1))
+    expect(screen.getByRole('textbox', { name: i18n.t('editor.note') })).toHaveValue('Chú thích dở')
+    // Leaving the editor asks for a note as it does for a line.
+    fireEvent.click(screen.getByRole('link', { name: 'Fixture Book' }))
+    await settle()
+    expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('editor.leaveUnsaved', { count: 1 }))
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+    await settle()
+  })
+
+  it('does not ask about a note box opened and left as it was', async () => {
+    db.notes = true
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(para(1))
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.noteAdd') }))
+    fireEvent.click(screen.getByRole('link', { name: 'Fixture Book' }))
+    await settle()
+    expect(router.state.location.pathname).toBe('/v/1')
+  })
+})
+
+it('the reader shows an ampersand as one, not as its code', async () => {
+  db.segments[0].translation.text = '<t1>Hỏi &amp; đáp</t1> &lt;3'
+  await open('/v/1/editor', { chapter: 1 })
+  expect(document.querySelector('#para-1 > p')).toHaveTextContent('Hỏi & đáp <3')
 })
 
 describe('a file dropped on the window', () => {

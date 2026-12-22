@@ -30,6 +30,7 @@ import { finishedNotice, jobMessage, needsReview, stoppedOnErrors } from '../lib
 import { progressText, STEP_MESSAGE } from '../lib/progress'
 import { dropIssue, issuePageKey, useIssuePage, type IssueFilter, type IssueItem, type IssuePage } from '../lib/issuePage'
 import { readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/issues'
+import { stripTags } from '../lib/text'
 import { plainChapterTitle, stepPrice, usePlan, useStartJob, useVid } from '../lib/volume'
 
 const STEP_KEYS = ['prescan', 'translate', 'pronoun-fix', 'refine', 'qa'] as const
@@ -526,11 +527,6 @@ function Running({ job, plan }: { job: JobEvent; plan: Plan | undefined }) {
   )
 }
 
-
-/** Placeholder tags (<t1>…</t1>) are markup for the book, not text to read. */
-function stripTags(text: string): string {
-  return text.replace(/<\/?t\d+\/?>/g, '')
-}
 // Rows shown per group; the rest are one click away in the inbox.
 const SHOWN = 4
 

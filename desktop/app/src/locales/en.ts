@@ -753,6 +753,7 @@ export const en: Dict = {
     found_one: '{{count}} line will change',
     noneFound: 'No lines found.',
     truncated: '(partial list)',
+    cannotReplace: 'Skipped: the change would break a formatting tag or empty the line',
     apply: 'Replace all',
     replaceAsk:
       'Replace in {{count}} lines? Hand-edited lines stay locked; the others stay unlocked, so a later re-translation may change them.',
@@ -1038,6 +1039,10 @@ export const en: Dict = {
   },
   errors: {
     not_found: 'Not found: {{what}}',
+    translation_empty: 'The translation is empty',
+    tags_missing: 'Missing tag {{tags}}. Copy it from the original line (the show tags button) to its place.',
+    tags_wrong:
+      'Tag {{tags}} is not right. Each tag of the original line must be there exactly once, written and nested as in the original.',
     volume_taken: '“{{series}}” already has volume {{volume}}; pick another number',
     volume_out_of_range: 'The volume number must be 1 to {{max}}, not {{volume}}',
     job_running: 'A job is running for this volume',

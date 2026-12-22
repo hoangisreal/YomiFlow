@@ -26,7 +26,7 @@ Map (`src/yomiflow/`)
 - `project.py`: `import_epub` → `_prepare` (copy, clean, detect language, segment) → `_store_volume`;
   `reimport_volume` (new volume, old one archived, `_carry_phase1`, `_rebuild_turns`); `export_volume`,
   `_source_segments` (which rules the volume was cut with), `_translate_toc` (`_joined_title`: one entry over two
-  headings), `_epubcheck`; `find_replacements` / `apply_replacements`; `preview_apply`
+  headings), `_epubcheck`; `find_replacements` / `apply_replacements`; `check_hand_edit` / `preview_apply`
 - `segment/structure.py`: `segment_book` → `segment_document` (blocks, `_is_break` scene breaks, `_split_long`,
   `_cut_at_line_breaks`, `_giant_holders`),
   `split_utterances`, `_chapter_title`, `split_parts`, `coverage_gaps` (text no segment covers; total 0 = file missing),

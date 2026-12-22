@@ -33,11 +33,18 @@ _ATOMIC = frozenset(
 
 
 class PlaceholderError(ValueError):
-    """A translation's placeholders do not match the source skeleton."""
+    """A translation's placeholders do not match the source skeleton.
 
-    def __init__(self, problems: list[str]) -> None:
+    ``problems`` is the engine's wording, for logs and QA. A message about a hand edit names
+    ``tags`` instead, as the source writes them (``<t1>…</t1>``, ``<t2/>``); ``only_missing``:
+    they are left out, none is in the wrong place.
+    """
+
+    def __init__(self, problems: list[str], *, tags: list[str], only_missing: bool) -> None:
         super().__init__("; ".join(problems))
         self.problems = problems
+        self.tags = tags
+        self.only_missing = only_missing
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +216,19 @@ def validate(skeleton: Skeleton, translated: str) -> list[_Node]:
     """Check placeholders: all present once, right kind, well nested, same parents as source."""
     nodes = _lex(translated)
     problems: list[str] = []
+    wrong: set[int] = set()
+
+    def tag(tid: int) -> str:
+        """The tag as the source writes it (``<t9>`` for one the source does not have)."""
+        tok = skeleton.tokens.get(tid)
+        if tok is None:
+            return f"<t{tid}>"
+        return f"<t{tid}/>" if tok.void else f"<t{tid}>…</t{tid}>"
+
+    def refuse(tid: int, problem: str) -> None:
+        wrong.add(tid)
+        problems.append(problem)
+
     seen: set[int] = set()
     stack: list[int] = [0]
     for node in nodes:
@@ -216,24 +236,23 @@ def validate(skeleton: Skeleton, translated: str) -> list[_Node]:
             continue
         tok = skeleton.tokens.get(node.tid)
         if tok is None:
-            problems.append(f"unknown placeholder t{node.tid}")
+            refuse(node.tid, f"unknown placeholder t{node.tid}")
             continue
         if node.kind in {"open", "void"}:
             if node.tid in seen:
-                problems.append(f"duplicate placeholder t{node.tid}")
+                refuse(node.tid, f"duplicate placeholder t{node.tid}")
                 continue
             seen.add(node.tid)
             if tok.void != (node.kind == "void"):
-                want = f"<t{node.tid}/>" if tok.void else f"<t{node.tid}>…</t{node.tid}>"
-                problems.append(f"t{node.tid} must be written as {want}")
+                refuse(node.tid, f"t{node.tid} must be written as {tag(node.tid)}")
                 continue
             if tok.parent != stack[-1]:
-                problems.append(f"t{node.tid} moved out of its enclosing placeholder")
+                refuse(node.tid, f"t{node.tid} moved out of its enclosing placeholder")
             if node.kind == "open":
                 stack.append(node.tid)
         else:  # close
             if stack[-1] != node.tid:
-                problems.append(f"</t{node.tid}> closes the wrong placeholder")
+                refuse(node.tid, f"</t{node.tid}> closes the wrong placeholder")
                 if node.tid in stack:
                     while stack[-1] != node.tid:
                         stack.pop()
@@ -242,11 +261,13 @@ def validate(skeleton: Skeleton, translated: str) -> list[_Node]:
             stack.pop()
     if len(stack) > 1:
         problems.append("unclosed " + ", ".join(f"<t{t}>" for t in stack[1:]))
+        wrong.update(stack[1:])
     missing = sorted(set(skeleton.tokens) - seen)
     if missing:
         problems.append("missing " + ", ".join(f"t{t}" for t in missing))
     if problems:
-        raise PlaceholderError(problems)
+        bad = sorted(wrong.union(missing))
+        raise PlaceholderError(problems, tags=[tag(t) for t in bad], only_missing=not wrong)
     return nodes
 
 

@@ -1063,8 +1063,6 @@ def _translate_toc(
         label = " ".join(label.split())
         joined = _joined_title(label, runs.get(target[0], []), starts.get(target, 0))
         return joined or anchors.get(target) or labels.get(label)  # None: text match
-        target = (book.entry_name(resolve_href(base, href)), href.partition("#")[2])
-        return anchors.get(target) or labels.get(" ".join(label.split()))  # None: text match
 
     for item in book.manifest.values():
         if "nav" in item.properties and book.has(item.path):

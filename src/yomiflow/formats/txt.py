@@ -15,6 +15,8 @@ import html
 import re
 import unicodedata
 import zipfile
+from bisect import bisect
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -141,24 +143,46 @@ def _newlines(text: str) -> str:
 
 
 # ------------------------------------------------------------------ chapters
-_NUM_WORDS = {
-    w: i
-    for i, w in enumerate(
-        [
-            *("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"),
-            *("eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen"),
-            *("eighteen", "nineteen", "twenty"),
-        ],
-        start=1,
-    )
-}
-_CHAPTER = re.compile(
-    r"^(?:chapter|chương|chuong|episode|part|act|volume|book|phần|quyển)\s*[.:#-]?\s*"
-    r"(?P<num>\d+|[ivxlc]+|" + "|".join(_NUM_WORDS) + r")\b(?:\s*[.:\-–—]\s*.*|\s+.*)?$",
-    re.IGNORECASE,
+_ONES = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
+_TEENS = ("ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen")
+_TENS = ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+_NUM_WORDS = {w: i for i, w in enumerate([*_ONES, *_TEENS, "eighteen", "nineteen"], start=1)}
+_NUM_WORDS |= {w: 10 * i for i, w in enumerate(_TENS, start=2)}
+_NUM_WORDS |= {f"{t}-{o}": _NUM_WORDS[t] + _NUM_WORDS[o] for t in _TENS for o in _ONES}
+# "Twenty One" counts only when nothing but a separator follows: "Chapter Twenty One Night" may be
+# chapter twenty, "One Night".
+_NUM = (
+    r"(?:\d+(?:\.\d+)?|(?:" + "|".join(_TENS) + r")(?:-| (?=\w+\s*(?:[.:\-–—(]|$)))"
+    r"(?:"
+    + "|".join(_ONES)
+    + r")|"
+    + "|".join(w for w in _NUM_WORDS if "-" not in w)
+    + r"|[ivxlc]+)\b"
 )
+# What a volume, book or part is called, and what a chapter is; short forms need a digit after
+# them ("Vol. 1 Ch. 2"), or "Vol au vent" would count.
+_DIVISION = (
+    r"(?:(?:part|act|volume|book|phần|quyển)\s*[.:#-]?\s*(?P<div>" + _NUM + r")"
+    r"|vol\s*\.?\s*(?P<divno>\d+)\b)"
+)
+_CHAPTER = (
+    r"(?:(?:chapter|chương|chuong|episode)\s*[.:#-]?\s*(?P<num>" + _NUM + r")"
+    r"|(?:ch|ep)\s*\.?\s*(?P<no>\d+(?:\.\d+)?)\b)"
+)
+_REST = r"(?P<rest>\s*[.:\-–—]\s*.*|\s+.*)?$"
+_ONE_NUMBER = re.compile(rf"^(?:{_CHAPTER}|{_DIVISION}){_REST}", re.IGNORECASE)
+# Both on one line: "Volume 2 Chapter 1", "Vol. 1, Ch. 3: Rain", "Quyển 1 - Chương 2".
+_TWO_NUMBERS = re.compile(
+    rf"^(?:{_DIVISION}|tập\s*(?P<tap>\d+)\b)[\s,.:\-–—]*{_CHAPTER}{_REST}", re.IGNORECASE
+)
+# "Chapter 3 (Part 2)": the chapter was posted in pieces with one number.
+_PIECE = re.compile(r"(?:\(\s*(?:part|phần)?|\b(?:part|phần))\s*(\d+)\s*\)?\s*$", re.IGNORECASE)
 _CJK_CHAPTER = re.compile(
     r"^第\s*(?P<num>[0-9０-９一二三四五六七八九十百千]+)\s*[章話话回幕部巻卷]"
+)
+_CJK_TWO = re.compile(
+    r"^第\s*(?P<div>[0-9０-９一二三四五六七八九十百千]+)\s*[部巻卷]\s*"
+    r"(?P<chapter>第\s*[0-9０-９一二三四五六七八九十百千]+\s*[章話话回幕].*)$"
 )
 _SPECIAL = re.compile(
     r"^(?:prologue|epilogue|interlude|afterword|intermission|side story|extra|"
@@ -168,7 +192,11 @@ _SPECIAL = re.compile(
     r"プロローグ|エピローグ|あとがき|幕間|序章|終章)(?:\s*[:.\-–—]\s*.*|\s+\d+\b.*)?$",
     re.IGNORECASE,
 )
-_PART = re.compile(r"^(?:part|act|volume|book|phần|quyển|tập)\b|^第.+[部巻卷]", re.IGNORECASE)
+_AFTER_DIVISION = re.compile(rf"^{_DIVISION}[\s,.:\-–—]*(?P<special>.+)$", re.IGNORECASE)
+_CJK_DIVISION = re.compile(r"^第.+[部巻卷]")
+# Marks some exports put around a heading: Markdown "# …", "**…**", and "[…]" or "【…】".
+_MARKS = re.compile(r"^#{1,6}\s+(?P<md>.+?)\s*#*$|^(?P<em>\*\*|__)(?P<bold>.+?)(?P=em)$")
+_BRACKETS = re.compile(r"^(?:\[(?P<a>[^\[\]]+)\]|【(?P<b>[^【】]+)】)$")
 _SCENE_BREAK = re.compile(r"^\s*(?:[*＊◇◆○●□■☆★#~=\-–—•·]\s*){3,}$")
 MAX_HEADING_CHARS = 80
 
@@ -210,21 +238,103 @@ def _cjk_number(s: str) -> int | None:
     return total + cur
 
 
-def heading_number(line: str) -> int | None:
-    """Chapter number of a heading line, 0 for prologue-like headings, None for prose."""
+@dataclass(frozen=True, slots=True)
+class _Heading:
+    title: str  # without the marks around it
+    # (chapter, ".5" of 1.5, piece of a chapter posted in parts), compared in this order;
+    # (0, 0, 0) for a prologue-like heading, which may stand anywhere.
+    number: tuple[int, int, int] = (0, 0, 0)
+    volume: int | None = None  # "Volume 2 Chapter 1": 2
+    division: bool = False  # a volume or part on a line of its own
+
+    @property
+    def free(self) -> bool:
+        return self.number == (0, 0, 0)
+
+
+def _count(raw: str) -> tuple[int, int] | None:
+    """(3, 5) for "3.5": compared as two numbers, chapter 5.10 comes after 5.9."""
+    raw = raw.lower()
+    if raw[0].isdigit():
+        whole, _, part = raw.partition(".")
+        return int(whole), int(part or 0)
+    n = _NUM_WORDS.get(raw.replace(" ", "-")) or _roman(raw)
+    return None if n is None else (n, 0)
+
+
+def _is_sentence(rest: str) -> bool:
+    """The words after the number read on as prose: "Chapter 3 was her favourite." """
+    words = rest.strip().lstrip(".:-–— ")
+    if not words[:1].islower():
+        return False
+    if rest.lstrip()[:1] in tuple(".:-–—"):  # a subtitle may be lower case, and short
+        return words[-1] in '.”"' and len(words.split()) >= 4
+    return words[-1] in '.!?…”"'
+
+
+def _bare(line: str) -> str | None:
+    """A line without the marks around it; None when the brackets hold more than a heading."""
+    if m := _MARKS.match(line):
+        return (m.group("md") or m.group("bold")).strip()
+    if not (m := _BRACKETS.match(line)):
+        return line
+    inner = (m.group("a") or m.group("b")).strip()
+    # Game stories print "[Book 3 acquired]": only a chapter with nothing, or a separator and a
+    # title, after its number is a heading there.
+    found = _TWO_NUMBERS.match(inner) or _ONE_NUMBER.match(inner)
+    if found and (found.group("num") or found.group("no")):
+        rest = (found.group("rest") or "").strip()
+        return inner if not rest or rest[0] in ".:-–—(" else None
+    return inner if _CJK_CHAPTER.match(inner) or _SPECIAL.match(inner) else None
+
+
+def _heading(line: str) -> _Heading | None:
+    """What a line says as a heading; None for prose."""
     text = line.strip()
     if not text or len(text) > MAX_HEADING_CHARS:
         return None
-    if m := _CHAPTER.match(text):
-        raw = m.group("num").lower()
-        if raw.isdigit():
-            return int(raw)
-        return _NUM_WORDS.get(raw) or _roman(raw)
-    if m := _CJK_CHAPTER.match(text):
-        return _cjk_number(m.group("num"))
-    if _SPECIAL.match(text):
-        return 0
-    return None
+    bare = _bare(text)
+    if not bare:
+        return None
+    if m := _CJK_TWO.match(bare):
+        inner = _CJK_CHAPTER.match(m.group("chapter"))
+        n = _cjk_number(inner.group("num")) if inner else None
+        return None if n is None else _Heading(bare, (n, 0, 0), _cjk_number(m.group("div")))
+    if m := _CJK_CHAPTER.match(bare):
+        n = _cjk_number(m.group("num"))
+        division = _CJK_DIVISION.match(bare) is not None
+        return None if n is None else _Heading(bare, (n, 0, 0), division=division)
+    if _SPECIAL.match(bare):
+        return _Heading(bare)
+    two = _TWO_NUMBERS.match(bare)
+    if (m := two or _ONE_NUMBER.match(bare)) is None:
+        return None
+    rest = m.group("rest") or ""
+    if rest.strip() and _is_sentence(rest):
+        return None
+    div = m.group("div") or m.group("divno") or (two.group("tap") if two else None)
+    volume = _count(div) if div else None
+    chapter = m.group("num") or m.group("no")
+    if chapter is None:
+        if volume is None:
+            return None
+        after = _AFTER_DIVISION.match(bare)
+        if after and _SPECIAL.match(after.group("special")):  # "Volume 2 Epilogue"
+            return _Heading(bare, volume=volume[0])
+        return _Heading(bare, (*volume, 0), division=True)
+    number = _count(chapter)
+    if number is None:
+        return None
+    piece = _PIECE.search(rest)
+    return _Heading(
+        bare, (*number, int(piece.group(1)) if piece else 0), volume[0] if volume else None
+    )
+
+
+def heading_number(line: str) -> int | None:
+    """Chapter number of a heading line, 0 for prologue-like headings, None for prose."""
+    found = _heading(line)
+    return found.number[0] if found is not None else None
 
 
 # Hard-wrapped files (Project Gutenberg wraps at ~70) break paragraphs into lines; a file whose
@@ -277,8 +387,15 @@ def _wrap_width(lines: list[str]) -> int | None:
     return p90
 
 
-def _paragraphs(text: str) -> list[tuple[str, bool]]:
-    """(paragraph, stands alone) pairs.
+@dataclass(frozen=True, slots=True)
+class _Para:
+    text: str
+    alone: bool
+    opens: bool  # the first line of a block: blank before it, its text right below
+
+
+def _paragraphs(text: str) -> list[_Para]:
+    """Paragraphs with how they stand.
 
     One paragraph per line is the common shape; a hard-wrapped file is unwrapped first.
     "Stands alone" means a single-line paragraph with blank lines (or the file edges) on both
@@ -286,7 +403,7 @@ def _paragraphs(text: str) -> list[tuple[str, bool]]:
     """
     lines = [" ".join(raw.split()) for raw in text.split("\n")]
     width = _wrap_width(lines)
-    out: list[tuple[str, bool]] = []
+    out: list[_Para] = []
     buf: list[str] = []
     start = 0
 
@@ -295,7 +412,8 @@ def _paragraphs(text: str) -> list[tuple[str, bool]]:
             return
         before = start == 0 or not lines[start - 1]
         after = end >= len(lines) or not lines[end]
-        out.append((" ".join(buf), len(buf) == 1 and before and after))
+        single = len(buf) == 1
+        out.append(_Para(" ".join(buf), single and before and after, single and before))
         buf.clear()
 
     for i, line in enumerate(lines):
@@ -322,28 +440,28 @@ def split_chapters(text: str, *, fallback_title: str = "Chương 1") -> list[Txt
     """Paragraphs grouped under detected headings; no heading at all → one chapter."""
     paras = _paragraphs(text)
     dense = _dense(paras)  # once: per candidate it made hostile input quadratic
-    candidates = [
-        (i, n)
-        for i, (p, alone) in enumerate(paras)
-        if (n := heading_number(p)) is not None and (alone or dense)
-    ]
+    found = {
+        i: h
+        for i, p in enumerate(paras)
+        if (p.alone or p.opens or dense) and (h := _heading(p.text)) is not None
+    }
+    inner, intros = _divisions_beside_chapters(found, len(paras))
     # A part heading right before a chapter heading ("Part 2" / "Chapter 1") prefixes that
     # chapter's title and restarts the chapter numbers.
-    parts: dict[int, str] = {}
-    following = {i for i, _n in candidates}
-    for i, _n in candidates:
-        if _PART.match(paras[i][0]) and i + 1 in following:
-            parts[i + 1] = paras[i][0]
-    candidates = [(i, n) for i, n in candidates if i + 1 not in parts]
-    heads = _select(_with_body(candidates, len(paras)), set(parts))
+    parts = {
+        i + 1: h.title for i, h in found.items() if h.division and i + 1 in found and i not in inner
+    }
+    candidates = [(i, h) for i, h in found.items() if i + 1 not in parts and i not in inner]
+    heads = _select(_with_body(candidates, set(found), len(paras)), set(parts), intros)
     chapters: list[TxtChapter] = []
-    head_at = {i for i, _n in heads}
     current: TxtChapter | None = None
-    for i, (p, _alone) in enumerate(paras):
-        if i + 1 in parts and i + 1 in head_at:
+    for i, para in enumerate(paras):
+        p = para.text
+        if i + 1 in parts and i + 1 in heads:
             continue  # folded into the next title
-        if i in head_at:
-            current = TxtChapter(title=f"{parts[i]} — {p}" if i in parts else p)
+        if i in heads:
+            title = found[i].title
+            current = TxtChapter(title=f"{parts[i]} — {title}" if i in parts else title)
             chapters.append(current)
             continue
         if current is None:
@@ -361,45 +479,102 @@ def split_chapters(text: str, *, fallback_title: str = "Chương 1") -> list[Txt
     return [ch for ch in chapters if ch.blocks or ch.title]
 
 
-def _dense(paras: list[tuple[str, bool]]) -> bool:
+def _dense(paras: list[_Para]) -> bool:
     """A one-paragraph-per-line file has no blank lines: headings cannot "stand alone" there."""
-    return not any(alone for _p, alone in paras)
+    return not any(p.alone for p in paras)
 
 
-def _with_body(candidates: list[tuple[int, int]], total: int) -> list[tuple[int, int]]:
+def _divisions_beside_chapters(found: dict[int, _Heading], total: int) -> tuple[set[int], set[int]]:
+    """Volume/part headings of a book that also numbers its chapters: (inner, intros).
+
+    ``inner``: "Part 1…3" under every chapter stay lines of that chapter. Compared with chapter
+    numbers in one sequence they won over the chapters themselves (review 2026-12-22).
+    ``intros``: a volume with text of its own before its chapters start again at 1; it is a
+    heading and restarts the numbers. Both are empty when parts are what the book is made of.
+    """
+    order = list(found)
+    chapters = [i for i in order if not found[i].division and not found[i].free]
+    divisions = [i for i in order if found[i].division]
+    if len(chapters) < 2 or not divisions:
+        return set(), set()
+    # Runs that start at 1 again below a chapter heading: Chapter 5, Part 1, Part 2…
+    runs: list[list[int]] = []
+    below = False  # a chapter heading came since the last run, volume or part
+    for k, i in enumerate(order):
+        h = found[i]
+        if not h.division:
+            below = below or not h.free
+            continue
+        prefix = k + 1 < len(order) and order[k + 1] == i + 1 and not found[i + 1].division
+        if below and h.number[0] == 1 and not prefix:
+            runs.append([i])
+        elif not below and runs and h.number[0] == found[runs[-1][-1]].number[0] + 1:
+            runs[-1].append(i)
+        below = False
+    inner = {i for run in runs for i in run} if len(runs) > 1 else set()
+    rest = [i for i in divisions if i not in inner]
+    numbered = {i: found[i].number for i in order}
+    if not inner and len(_longest_increasing([(i, numbered[i]) for i in chapters])) < len(
+        _longest_increasing([(i, numbered[i]) for i in rest])
+    ):
+        return set(), set()
+    intros: set[int] = set()
+    for i in rest:
+        if i + 1 in found or i + 1 >= total:
+            continue  # right above a chapter: its title's prefix
+        at = bisect(chapters, i)  # the chapters just before and after it
+        if 0 < at < len(chapters) and numbered[chapters[at]] <= numbered[chapters[at - 1]]:
+            intros.add(i)
+        else:
+            inner.add(i)
+    return inner, intros
+
+
+def _with_body(
+    candidates: list[tuple[int, _Heading]], headings: set[int], total: int
+) -> list[tuple[int, _Heading]]:
     """Drop headings with no paragraph before the next one: a table of contents at the top.
 
     Otherwise TOC entries "Chapter 1…N" claim the numbers first and the real headings are
     then out of sequence, so the whole book fell into one chapter.
     """
     out = []
-    for k, (i, n) in enumerate(candidates):
+    for k, (i, h) in enumerate(candidates):
         nxt = candidates[k + 1][0] if k + 1 < len(candidates) else total
-        if nxt - i > 1:
-            out.append((i, n))
+        if any(j not in headings for j in range(i + 1, nxt)):
+            out.append((i, h))
     return out
 
 
-def _select(candidates: list[tuple[int, int]], restarts: set[int]) -> list[tuple[int, int]]:
+def _select(
+    candidates: list[tuple[int, _Heading]], restarts: set[int], intros: set[int]
+) -> set[int]:
     """Headings whose numbers form the longest increasing run, per part.
 
     The longest run, not the first: a TOC entry that survived ``_with_body`` ("Chapter 3"
     before a credit line) would otherwise claim the top number and push every real chapter
-    out, and a quoted "Chapter 2" inside chapter 7 is still left out. Number 0
-    (prologue/afterword) may appear anywhere; a part heading (``restarts``) starts a new run.
+    out, and a quoted "Chapter 2" inside chapter 7 is still left out. A prologue or afterword
+    may appear anywhere; a part heading (``restarts``) or a volume with its own introduction
+    (``intros``) starts a new run. "Volume 2 Chapter 1" comes after "Volume 1 Chapter 9", and a
+    chapter that names no volume is in the last one named.
     """
-    out: list[tuple[int, int]] = []
-    group: list[tuple[int, int]] = []
-    for item in candidates:
-        if item[0] in restarts and group:
-            out += _longest_increasing(group)
+    keep = {i for i, h in candidates if h.free or i in intros}
+    group: list[tuple[int, tuple[int, ...]]] = []
+    volume = 0
+    for i, h in candidates:
+        if i in restarts or i in intros:
+            keep.update(i for i, _n in _longest_increasing(group))
             group = []
-        group.append(item)
-    return sorted(out + _longest_increasing(group))
+        if h.volume is not None:
+            volume = h.volume
+        if i not in keep:
+            group.append((i, (volume, *h.number)))
+    return keep | {i for i, _n in _longest_increasing(group)}
 
 
-def _longest_increasing(group: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    numbered = [(i, n) for i, n in group if n > 0]
+def _longest_increasing(
+    numbered: Sequence[tuple[int, tuple[int, ...]]],
+) -> list[tuple[int, tuple[int, ...]]]:
     # Patience sorting, O(n log n): tails[k] = index into ``numbered`` ending a run of k+1.
     tails: list[int] = []
     prev = [-1] * len(numbered)
@@ -416,12 +591,12 @@ def _longest_increasing(group: list[tuple[int, int]]) -> list[tuple[int, int]]:
             tails.append(k)
         else:
             tails[lo] = k
-    keep: list[tuple[int, int]] = []
+    keep: list[tuple[int, tuple[int, ...]]] = []
     k = tails[-1] if tails else -1
     while k >= 0:
         keep.append(numbered[k])
         k = prev[k]
-    return [*keep, *((i, n) for i, n in group if n == 0)]
+    return keep
 
 
 # ------------------------------------------------------------------ EPUB writer

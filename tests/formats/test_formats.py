@@ -150,6 +150,27 @@ def test_reimport_refuses_an_encoding_it_cannot_use(tmp_path: Path) -> None:
         ("プロローグ", 0),
         ("Rin said that chapter 3 of the textbook was boring.", None),
         ("Chapter 3 " + "x" * 90, None),
+        ("Volume 2 Chapter 7: Rain", 7),
+        ("Vol. 2 Ch. 7", 7),
+        ("Quyển 2 - Chương 7", 7),
+        ("第二巻 第七章 雨", 7),
+        ("Volume 2 Epilogue", 0),
+        ("Chapter Twenty-One", 21),
+        ("Chapter Thirty Two: Dusk", 32),
+        ("Chapter Twenty Nights", 20),
+        ("Chapter 1.5", 1),
+        ("## Chapter 4", 4),
+        ("**Chapter 4**", 4),
+        ("[Chapter 4: Rain]", 4),
+        ("Ch. 12", 12),
+        ("Chapter 3 was the hardest one to write, Rin thought.", None),
+        ("Part 2 of the plan was simple.", None),
+        ("Part of me wanted to leave.", None),
+        ("Chapter and verse, he knew it all.", None),
+        ("Vol au vent for dinner", None),
+        ("[Book 3 acquired]", None),
+        ("[Quest: Chapter 3 complete]", None),
+        ("#3 on the list", None),
     ],
 )
 def test_heading_number(line: str, num: int | None) -> None:
@@ -262,6 +283,88 @@ def test_a_toc_tail_and_parts_keep_every_chapter() -> None:
         "Part 2 — Chapter 1",
         "Chapter 2",
     ]
+
+
+def _novel(*headings: str) -> str:
+    return "".join(f"{h}\n\nText of {h}.\n\nMore of it.\n\n" for h in headings)
+
+
+@pytest.mark.parametrize(
+    ("headings", "titles"),
+    [
+        # Review V14: each of these came out as one or two huge chapters.
+        ([f"Volume {v} Chapter {n}" for v in (1, 2) for n in (1, 2, 3)], None),
+        ([f"Vol. {v} Ch. {n}" for v in (1, 2) for n in (1, 2)], None),
+        (["Volume 1 Prologue", "Volume 1 Chapter 1", "Chapter 2", "Volume 2 Chapter 1"], None),
+        ([f"第{v}巻 第{n}章" for v in "一二" for n in "一二三"], None),
+        ([f"Chapter {n}" for n in ("1", "1.5", "2", "2.5", "3")], None),
+        ([f"Chapter {n}" for n in ("5.8", "5.9", "5.10", "6")], None),
+        ([f"Chapter {n}" for n in ("Nineteen", "Twenty", "Twenty-One", "Twenty-Two")], None),
+        ([f"Chapter {n} (Part {k})" for n in (1, 2) for k in (1, 2)], None),
+        ([f"# Chapter {n}: Rain" for n in (1, 2, 3)], [f"Chapter {n}: Rain" for n in (1, 2, 3)]),
+        ([f"[Chapter {n}]" for n in (1, 2, 3)], [f"Chapter {n}" for n in (1, 2, 3)]),
+        ([f"Ch. {n}" for n in (1, 2, 3)], None),
+    ],
+)
+def test_common_numbering_styles_keep_every_chapter(
+    headings: list[str], titles: list[str] | None
+) -> None:
+    want = titles or headings
+    chapters = split_chapters(_novel(*headings))
+    assert [c.title for c in chapters] == want
+    assert all(len(c.blocks) == 2 for c in chapters)
+    # One paragraph per line, no blank lines at all.
+    dense = split_chapters(_novel(*headings).replace("\n\n", "\n"))
+    assert [c.title for c in dense] == want
+    # A table of contents at the start of the file does not claim the numbers.
+    toc = "Contents\n\n" + "".join(f"{h}\n\n" for h in headings)
+    assert [c.title for c in split_chapters(toc + _novel(*headings))] == ["Mở đầu", *want]
+
+
+def test_parts_inside_chapters_stay_in_their_chapter() -> None:
+    def chapter(n: int) -> str:
+        return f"Chapter {n}\n\n" + _novel("Part 1", "Part 2", "Part 3")
+
+    chapters = split_chapters("".join(chapter(n) for n in (1, 2, 3)))
+    assert [c.title for c in chapters] == ["Chapter 1", "Chapter 2", "Chapter 3"]
+    assert chapters[1].blocks[0] == "Part 1" and len(chapters[1].blocks) == 9
+    toc = "".join(f"Chapter {n}\n\nPart 1\n\nPart 2\n\nPart 3\n\n" for n in (1, 2, 3))
+    again = split_chapters("Contents\n\n" + toc + "".join(chapter(n) for n in (1, 2, 3)))
+    assert [c.title for c in again] == ["Mở đầu", "Chapter 1", "Chapter 2", "Chapter 3"]
+
+
+def test_one_chapter_line_does_not_swallow_a_book_made_of_parts() -> None:
+    parts = [f"Part {n}" for n in range(1, 9)]
+    titles = [c.title for c in split_chapters("Chapter 1\n\n" + _novel(*parts))]
+    assert titles[-8:] == parts
+
+
+def test_a_volume_with_an_introduction_restarts_the_chapters() -> None:
+    text = _novel("Volume 1", "Chapter 1", "Chapter 2", "Volume 2", "Chapter 1", "Chapter 2")
+    assert [c.title for c in split_chapters(text)][-3:] == ["Volume 2", "Chapter 1", "Chapter 2"]
+
+
+def test_a_heading_right_above_its_text_is_found() -> None:
+    text = "".join(f"Chapter {n}: Rain\nRin ran home.\n\nIt got dark.\n\n" for n in (1, 2, 3))
+    chapters = split_chapters(text)
+    assert [(c.title, len(c.blocks)) for c in chapters] == [
+        (f"Chapter {n}: Rain", 2) for n in (1, 2, 3)
+    ]
+
+
+def test_sentences_that_open_like_a_heading_split_nothing() -> None:
+    prose = [
+        "Chapter 2 was the one she liked best.",
+        "Part of me wanted to run.",
+        "Part 3 of the plan was to wait, he said.",
+        "Volume 4 of the encyclopedia fell on his foot!",
+        "[Part 2 of the quest is complete]",
+        "Chapter 2: she read the words again, slowly.",
+    ]
+    text = "Chapter 1\n\n" + "\n\n".join(["Rin ran home.", *prose]) + "\n\n" + _novel("Chapter 2")
+    chapters = split_chapters(text)
+    assert [c.title for c in chapters] == ["Chapter 1", "Chapter 2"]
+    assert chapters[0].blocks == ["Rin ran home.", *prose]
 
 
 def test_reimport_keeps_the_txt_duplicate_guard(tmp_path: Path) -> None:

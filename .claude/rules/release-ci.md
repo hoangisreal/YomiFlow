@@ -27,6 +27,8 @@ paths:
 Scripts (`scripts/` repo-wide, `desktop/scripts/` for the app; the `pre-push` hook runs the public-tree scan)
 - `scripts/public_snapshot.py`: `ALLOW` list of the public tree and `scan` (secrets, private words, links to
   docs or ADRs that do not ship). A new top-level or `docs/` file must be added to `ALLOW`
+- `.github/workflows/ci_apt_install.sh`: how the test and desktop workflows install Ubuntu packages, never
+  `apt-get` directly (a slow mirror used up the job's time)
 - `desktop/scripts/release_manifest.py`: checksums and the updater manifest
 - `desktop/scripts/openapi.py`: `schema`
 - `desktop/scripts/e2e_server.py`: sidecar with the echo model for Playwright

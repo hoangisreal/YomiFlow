@@ -229,11 +229,9 @@ fn health_check_validates_bearer_header_status_and_connect_errors() {
     assert!(err.contains("health check failed"), "{err}");
     assert!(err.contains("401"), "{err}");
 
-    // 3. Closed loopback port fails with a connect error.
-    let unused = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let closed_port = unused.local_addr().unwrap().port();
-    drop(unused);
-    let err = health_check(closed_port, "tok").unwrap_err();
+    // 3. Closed loopback port fails with a connect error. Port 1, not one just freed: the system
+    // may hand that one to a test running beside this one, which then answers.
+    let err = health_check(1, "tok").unwrap_err();
     assert!(err.starts_with("connect:"), "{err}");
 }
 

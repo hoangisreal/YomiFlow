@@ -81,6 +81,9 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
   const volume = page.url()
   await page.goto(`${volume}/inbox`)
   await expect(page.getByRole('heading', { name: /^Not really translated/ })).toBeVisible()
+  // The findings are stored in Vietnamese and reworded for an English reader.
+  await expect(page.getByText('The AI did not really translate this: it is almost the original.').first()).toBeVisible()
+  await expect(page.getByText(/^AI chưa dịch thật/)).toHaveCount(0)
   await page.getByRole('button', { name: /^Retranslate \d+ lines? of this kind$/ }).first().click()
   const ask = page.getByRole('dialog')
   await expect(ask).toContainText('flagged “Not really translated”')

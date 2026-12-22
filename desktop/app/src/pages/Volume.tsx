@@ -30,6 +30,7 @@ import { finishedNotice, jobMessage, needsReview, stoppedOnErrors } from '../lib
 import { progressText, STEP_MESSAGE } from '../lib/progress'
 import { dropIssue, issuePageKey, useIssuePage, type IssueFilter, type IssueItem, type IssuePage } from '../lib/issuePage'
 import { readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/issues'
+import { issueText } from '../lib/issueText'
 import { stripTags } from '../lib/text'
 import { plainChapterTitle, stepPrice, usePlan, useStartJob, useVid } from '../lib/volume'
 
@@ -698,7 +699,7 @@ function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem; pageKe
       <div className="flex items-baseline justify-between gap-4">
         <span className="min-w-0">
           {row && <span className="mb-0.5 block text-reading-vi">{shown(row)}</span>}
-          <span className="text-ink-muted">{readableIssueMessage(issue.message, characters)}</span>
+          <span className="text-ink-muted">{readableIssueMessage(issueText(issue.message, t), characters)}</span>
         </span>
         <span className="flex shrink-0 gap-3">
           <button type="button" title={t('flow.ignoreHint')} className={LINK} disabled={ignore.isPending} onClick={() => ignore.mutate()}>

@@ -1,0 +1,49 @@
+name: Feature request / Đề xuất tính năng
+description: Suggest something new or a better way to do something YomiFlow already does.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search open issues first: a comment there helps more than a second issue. Do **not** paste copyrighted
+        book text or API keys. Wrong pronouns or terms in a translation belong in "Translation quality".
+        Tìm trong các issue đang mở trước. Đừng dán văn bản sách có bản quyền hay API key. Bản dịch sai xưng hô
+        hay thuật ngữ thì dùng mẫu "Chất lượng bản dịch".
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do? / Bạn đang muốn làm gì?
+      description: The problem or the step that is slow today, before the solution. / Vấn đề hay bước đang mất công.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should YomiFlow do? / Bạn muốn YomiFlow làm gì?
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / Phần liên quan
+      options:
+        - Nhập sách / import
+        - Sổ tay nhân vật, xưng hô / notebook, forms of address
+        - Dịch và soát / translation, review
+        - Xuất sách / export
+        - Kết nối AI, chi phí / AI connection, cost
+        - Giao diện app / desktop app
+        - Dòng lệnh / command line
+        - Khác / other
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What do you do today instead? / Hiện giờ bạn xoay xở thế nào?
+  - type: checkboxes
+    id: contribute
+    attributes:
+      label: Contributing / Đóng góp
+      options:
+        - label: I would like to work on this myself / Tôi muốn tự làm phần này

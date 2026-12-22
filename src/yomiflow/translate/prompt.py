@@ -518,7 +518,7 @@ def refine_scene_request(
 
 
 # Revisions of autonomous AI review prompts (ADR-0023).
-RESOLVE_VERSION = "res-v1"
+RESOLVE_VERSION = "res-v2"
 CONSISTENCY_VERSION = "cons-v1"
 AUDIT_VERSION = "aud-v1"
 
@@ -530,8 +530,9 @@ def resolve_system_prompt(bible: Bible, lang: str = "en") -> str:
         "Mỗi đoạn lỗi được cung cấp kèm ngữ cảnh xung quanh, bảng xưng hô đang hiệu lực và lý do "
         "cảnh báo. Với MỖI đoạn mục tiêu `[n]`, hãy chọn ĐÚNG MỘT hành động:\n"
         '- `"fix"`: sửa thật sự khi lỗi rõ ràng (sai nghĩa, sót chữ gốc, xưng hô lệch bảng, sai '
-        "thuật ngữ, ngoặc kép/dính chữ). Trả `text` là bản đã sửa (GIỮ ĐỦ thẻ `<tN>…</tN>`, `<tN/>` "
-        "và ghi chú `⟦n#k|sp>to⟧` nếu bản cũ có; không thêm tiền tố `[n]` vào `text`).\n"
+        "thuật ngữ, ngoặc kép/dính chữ). Trả `text` là bản đã sửa (GIỮ ĐỦ thẻ `<tN>…</tN>`, `<tN/>`; "
+        "không thêm tiền tố `[n]` vào `text`). Mã `⟦…⟧` cuối bản nháp chỉ cho biết ai nói với ai: "
+        "KHÔNG chép vào `text`.\n"
         '- `"dismiss"`: cảnh báo là báo nhầm (false positive: nhân vật đang đóng vai/trích lời '
         "người khác, cụm từ thông thường, tên riêng giữ nguyên có chủ ý…). Để `text` là `null`.\n"
         '- `"escalate"`: thật sự mơ hồ, thiếu ngữ cảnh hoặc chơi chữ khó mà bạn không chắc sửa '

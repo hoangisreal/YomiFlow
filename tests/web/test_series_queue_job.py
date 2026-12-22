@@ -224,3 +224,16 @@ def test_queue_translates_only_the_volumes_it_holds(saga: Setup) -> None:
     assert moved == [v1]
     with open_db(settings.db_path) as conn:
         assert repo.get_volume(conn, v2).status != "translated"
+
+
+def test_a_failed_read_ahead_stops_the_series_job_with_its_code(
+    saga: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _settings, sid, (v1, _v2) = saga
+    monkeypatch.setattr(services, "prescan_map_failures", lambda *_a: [2, 5])
+    monkeypatch.setattr(services, "translate", lambda *_a, **_k: pytest.fail("translated"))
+    row = _wait(client, client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"])
+    assert (row["status"], row["outcome"], row["volume_id"]) == ("failed", "queue_failed", v1)
+    data = row["outcome_data"]
+    assert isinstance(data, dict)
+    assert (data["error_code"], data["chapters"]) == ("prescan_failed", "2, 5")

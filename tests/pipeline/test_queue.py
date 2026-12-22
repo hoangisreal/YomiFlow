@@ -5,9 +5,16 @@ from pathlib import Path
 import pytest
 from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from fastapi.testclient import TestClient
+from yf_helpers import translator_responder
 
 from yomiflow import cli, services
 from yomiflow.config import Settings
+from yomiflow.errors import code_of
+from yomiflow.llm.errors import ProviderError
+from yomiflow.llm.mock import MockProvider
+from yomiflow.llm.pricing import Budget
+from yomiflow.llm.runtime import LLMRunner
+from yomiflow.llm.types import LLMRequest
 from yomiflow.project import import_epub
 from yomiflow.store import repo
 from yomiflow.store.db import connect
@@ -194,3 +201,79 @@ def test_approve_over_the_api(tmp_path: Path) -> None:
     bible = load_bible(conn, repo.get_volume(conn, v1).series_id)
     assert all(e.status != "proposed" for e in bible.edges)
     assert client.post("/api/v1/volumes/999/bible/approve").status_code == 404
+
+
+class _ReadAhead:
+    """Stands in for the models: chapter two's map fails while ``broken``."""
+
+    def __init__(self) -> None:
+        self.broken = True
+        self.mapped: list[str] = []
+
+    def __call__(self, request: LLMRequest) -> str:
+        user = request.messages[-1].content
+        if request.messages[0].content.startswith("TASK: map"):
+            chapter = "two" if "Chapter Two" in user else "one"
+            if chapter == "two" and self.broken:
+                raise ProviderError("odd", 418)
+            self.mapped.append(chapter)
+        return translator_responder(request)
+
+
+def _half_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Settings, int, _ReadAhead]:
+    models = _ReadAhead()
+    provider = MockProvider(responder=models)
+    monkeypatch.setattr(
+        services, "make_runner", lambda *_a, **_k: LLMRunner(provider, budget=Budget(None))
+    )
+    settings = Settings(data_dir=tmp_path / "d")
+    settings.ensure_dirs()
+    epub = build_epub(
+        tmp_path / "v.epub",
+        [
+            Chapter("c1.xhtml", "Chapter One", SCENE_BREAK_BODY),
+            Chapter("c2.xhtml", "Chapter Two", SCENE_BREAK_BODY),
+        ],
+    )
+    conn = connect(settings.db_path)
+    vid = import_epub(conn, epub, books_dir=settings.books_dir, series="Saga", volume=1)
+    return settings, vid, models
+
+
+@pytest.mark.parametrize("auto_approve", [True, False])
+def test_queue_never_translates_with_a_partial_notebook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, auto_approve: bool
+) -> None:
+    # The one-button run refuses this ("a partial bible would translate names and pronouns
+    # wrong"); the queue paid for the whole volume with it.
+    settings, vid, _models = _half_read(tmp_path, monkeypatch)
+    monkeypatch.setattr(services, "translate", lambda *_a, **_k: pytest.fail("translated"))
+    result = services.run_queue(settings, "Saga", auto_approve=auto_approve)
+    assert (result.failed, result.translated, result.waiting_for) == (vid, [], None)
+    assert result.cause is not None
+    assert code_of(result.cause) == ("prescan_failed", {"chapters": "2"})
+    assert "chương 2" in result.error and "chạy lại" in result.error
+
+
+def test_queue_retries_only_the_failed_chapter_and_asks_for_a_new_review(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vid, models = _half_read(tmp_path, monkeypatch)
+    translated: list[int] = []
+
+    def translate(_s: Settings, volume_id: int, **_k: object) -> RunStats:
+        translated.append(volume_id)
+        return RunStats()
+
+    monkeypatch.setattr(services, "translate", translate)
+    services.prescan(settings, vid)
+    services.approve_bible(settings, vid)  # the reader approved the notebook of half the book
+    models.broken = False
+    models.mapped.clear()
+    result = services.run_queue(settings, "Saga")
+    assert models.mapped == ["two"]  # chapter one's facts were already paid for
+    # The notebook grew after it was approved: it is reviewed again before anything is paid.
+    assert result.waiting_for == vid and translated == []
+    services.approve_bible(settings, vid)
+    assert services.run_queue(settings, "Saga").translated == [vid]
+    assert models.mapped == ["two"]

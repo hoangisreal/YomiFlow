@@ -1717,15 +1717,29 @@ def run_series_queue(
             dry = settings.translate.provider == repo.DRY_RUN_MODEL
             finished = _queue_finished(conn, settings, vol)
             have_bible = repo.prescan_done(conn, vol.id, dry_run=dry) is not None
-            approved = repo.bible_approved(conn, vol.id)
         if finished:
             continue
         try:
             run = _within_series_budget(settings, series_id, vol.id, series_budget_usd)
-            if not have_bible:
+            # The one-button run's rule: a chapter whose map failed is read again (only it is
+            # paid), and a notebook that still misses chapters is not translated with.
+            if not have_bible or prescan_map_failures(settings, vol.id):
                 if on_step is not None:
                     on_step(vol.id, "prescan")
                 prescan(run, vol.id, progress=progress, cancel=cancel)
+                if failed_maps := prescan_map_failures(settings, vol.id):
+                    chapters = ", ".join(map(str, failed_maps))
+                    raise coded(
+                        StoreError(
+                            f"đọc trước lỗi ở chương {chapters}; chạy lại queue để thử lại các "
+                            "chương đó"
+                        ),
+                        "prescan_failed",
+                        chapters=chapters,
+                    )
+            with open_db(settings.db_path) as conn:
+                # After reading ahead: a notebook that just changed waits for a new review.
+                approved = repo.bible_approved(conn, vol.id)
             if not approved:
                 if not auto_approve:
                     result.waiting_for = vol.id

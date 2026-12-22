@@ -18,6 +18,9 @@ one `volume_id`, so a series-wide run did not fit the job table, the SSE stream 
 - The job row points at the volume the queue is on (`repo.move_job` before each paid step, and at the volume it
   stopped at), so the SSE stream, the tray, the shelf chip and that volume's page show it without a schema change
   or a migration. Its progress is spread over the volumes it had left when it started.
+- Like the one-button run, the queue never translates with a partial notebook: when chapters failed in reading
+  ahead it runs that step again (only those chapters are paid), and if some still fail it stops at that volume with
+  the `prescan_failed` error. A notebook changed by that retry waits for a new review.
 - While it runs, the `JobManager` holds **every** volume of the series: a volume job there gets 409
   `series_queue_running` instead of being merged into the queue, and archiving one is refused. The queue refuses
   to start (409 `queue_volume_busy`) while any of those volumes runs a job; starting it again returns the running

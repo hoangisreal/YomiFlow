@@ -2913,6 +2913,10 @@ export interface components {
             /** Nested */
             nested: components["schemas"]["NestedNameView"][];
         };
+        Param: string | number;
+        Params: {
+            [key: string]: components["schemas"]["Param"];
+        };
         /** PasswordBody */
         PasswordBody: {
             /** Password */
@@ -3372,6 +3376,17 @@ export interface components {
             replacement: string;
         };
         /**
+         * RuleProblem
+         * @description Why a stored rule is skipped on every line (:func:`replace_rules.problem_of`).
+         */
+        RuleProblem: {
+            /** Code */
+            code?: string | null;
+            /** Detail */
+            detail: string;
+            params?: components["schemas"]["Params"];
+        };
+        /**
          * RuleRow
          * @description A post-translation replacement rule; ``series_id`` None = applies to every series.
          */
@@ -3407,6 +3422,40 @@ export interface components {
             /** Series Id */
             series_id: number | null;
         };
+        /** RuleView */
+        RuleView: {
+            /**
+             * Case Sensitive
+             * @default false
+             */
+            case_sensitive: boolean;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Id */
+            id: number;
+            /**
+             * Is Regex
+             * @default false
+             */
+            is_regex: boolean;
+            /**
+             * Note
+             * @default
+             */
+            note: string;
+            /** Ordinal */
+            ordinal: number;
+            /** Pattern */
+            pattern: string;
+            problem?: components["schemas"]["RuleProblem"] | null;
+            /** Replacement */
+            replacement: string;
+            /** Series Id */
+            series_id: number | null;
+        };
         /** RulesApplied */
         RulesApplied: {
             /** Changes */
@@ -3417,7 +3466,7 @@ export interface components {
         /** RulesView */
         RulesView: {
             /** Rules */
-            rules: components["schemas"]["RuleRow"][];
+            rules: components["schemas"]["RuleView"][];
             /** Series Id */
             series_id: number;
         };

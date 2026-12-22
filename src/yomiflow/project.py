@@ -43,8 +43,10 @@ from yomiflow.segment.placeholder import (
     PlaceholderError,
     Skeleton,
     apply_translation,
+    from_searchable,
     local_name,
     skeleton_from_text,
+    to_searchable,
     unescape,
 )
 from yomiflow.segment.structure import (
@@ -1152,7 +1154,7 @@ def find_replacements(
     """
     if not find:
         return []
-    body = re.escape(find)
+    body = re.escape(to_searchable(find))
     pattern = re.compile(
         rf"(?<!\w){body}(?!\w)" if whole_word else body, re.I if ignore_case else 0
     )
@@ -1162,9 +1164,9 @@ def find_replacements(
         trs = repo.get_translations(conn, [s.id for s in segs])
         for s in segs:
             tr = trs.get(s.id)
-            if tr is None or not pattern.search(tr.text):
+            if tr is None or not pattern.search(shown := to_searchable(tr.text)):
                 continue
-            after = pattern.sub(lambda _m: replace, tr.text)
+            after = from_searchable(pattern.sub(lambda _m: replace, shown))
             out.append(
                 Replacement(
                     segment_id=s.id,

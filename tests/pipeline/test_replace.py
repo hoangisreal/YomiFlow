@@ -66,6 +66,20 @@ def test_find_is_literal_and_reports_each_match(tmp_path: Path) -> None:
     assert find_replacements(conn, [vid], "", "x") == []
 
 
+def test_replacing_an_ampersand_leaves_no_entity_behind(tmp_path: Path) -> None:
+    _client, settings, vid = _setup(tmp_path)
+    conn = connect(settings.db_path)
+    alpha, beta = repo.list_segments(conn, volume_id=vid)[:2]
+    repo.set_human_translation(conn, segment_id=alpha.id, text="Rin &amp; Tomo &lt;3")
+    # Typed by hand, never escaped.
+    repo.set_human_translation(conn, segment_id=beta.id, text="Rin & <t1>Tomo</t1>")
+    found = find_replacements(conn, [vid], "&", "và")
+    assert [m.after for m in found] == ["Rin và Tomo &lt;3", "Rin và <t1>Tomo</t1>"]
+    assert [m.error for m in found] == [None, None]
+    assert find_replacements(conn, [vid], "amp", "x") == []
+    assert [m.after for m in find_replacements(conn, [vid], "<3", "♥")] == ["Rin &amp; Tomo ♥"]
+
+
 def test_replacement_that_breaks_tags_is_flagged_and_never_applied(tmp_path: Path) -> None:
     _client, settings, vid = _setup(tmp_path)
     conn = connect(settings.db_path)

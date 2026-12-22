@@ -2965,6 +2965,11 @@ export interface components {
             sample_high_usd?: number | null;
             /** Sample Low Usd */
             sample_low_usd?: number | null;
+            /**
+             * Sample Ready
+             * @default true
+             */
+            sample_ready: boolean;
             /** Spent Usd */
             spent_usd: number;
             /**

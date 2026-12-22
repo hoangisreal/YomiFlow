@@ -406,6 +406,8 @@ export const en: Dict = {
       refine: 'Edit wording',
       qa: 'Check issues',
       redo: 'Retranslate',
+      review: 'AI review',
+      learn: 'Learning from the reference',
       compare: 'Model comparison',
     },
   },

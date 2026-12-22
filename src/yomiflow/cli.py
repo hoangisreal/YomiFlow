@@ -131,7 +131,7 @@ def _result(data: Any) -> None:
     _OUT.data = TypeAdapter(Any).dump_python(data, mode="json")
 
 
-# Commands that call a model; off a terminal they need --budget or --yes (ADR-0012).
+# Commands that call a model: a terminal asks first, a script needs --budget or --yes (ADR-0012).
 PAID_COMMANDS = frozenset(
     {
         "prescan",
@@ -198,6 +198,89 @@ def _spends(
         if profile.kind != "echo" and profile.requires_key:
             return True
     return False
+
+
+def _will_spend(args: argparse.Namespace, settings: Settings) -> bool:
+    return _spends(
+        settings, args.command, getattr(args, "mode", None), override_model=bool(args.model)
+    )
+
+
+def _spend_estimate(args: argparse.Namespace, settings: Settings) -> tuple[bool, float | None]:
+    """(has an estimate, its USD or None when a model has no known price) for this command."""
+    from yomiflow import services
+    from yomiflow.estimate import phase1_cost
+
+    if args.command == "queue":
+        return True, services.estimate_series(settings, args.series).total_usd
+    if args.command not in {"run", "prescan", "translate"}:
+        return False, None
+    e = services.estimate(settings, args.volume_id)
+    if args.command == "prescan":  # asked for by name, it runs again even when done before
+        return True, phase1_cost(settings, e.source_tokens)
+    if args.command == "translate":
+        return True, e.phase2_usd
+    both = e.phase1_usd is not None and e.phase2_usd is not None
+    return True, (e.phase1_usd or 0.0) + (e.phase2_usd or 0.0) if both else None
+
+
+def _can_ask() -> bool:
+    """A person can read a question and answer it. With stdout and stderr both sent elsewhere the
+    question would land in a file or a pipe, and the command would wait for ever unseen."""
+    return sys.stdin.isatty() and (sys.stderr.isatty() or sys.stdout.isatty())
+
+
+def _confirm_spend(args: argparse.Namespace, settings: Settings) -> bool:
+    """Ask a person at a terminal once, before the first paid call (ADR-0012).
+
+    Off a terminal ``_dispatch`` has already refused or been given --budget/--yes. The question
+    goes to stderr, so stdout stays clean for a pipe; to stdout when only that is the screen.
+    """
+    if args.yes or args.budget is not None or args.json or not _paid(args):
+        return True
+    if not _can_ask():
+        return True
+    if args.command == "probe":  # it tries one model, which may not be the configured one
+        spec = args.probe_model or args.model
+        choice = ModelChoice.parse(spec) if spec else settings.translate
+        settings = settings.all_on(choice.provider, choice.model)
+    if not _will_spend(args, settings):
+        return True
+    from yomiflow.services import PROBE_BUDGET_USD
+
+    parts: list[str] = []
+    has_estimate, usd = _spend_estimate(args, settings)
+    if has_estimate:
+        parts.append(
+            "chưa ước tính được: model chưa có giá hoặc dùng hạn mức gói, mức trần không chặn được"
+            if usd is None
+            else f"ước tính ~{usd:.3f} USD (để tham khảo, không phải báo giá)"
+        )
+    if args.command == "probe":
+        parts.append(f"một lần gọi, mức trần {PROBE_BUDGET_USD:.2f} USD")
+    elif settings.budget_usd is None:
+        parts.append("không đặt mức trần")
+    else:
+        parts.append(f"mức trần {settings.budget_usd:.2f} USD mỗi tập, tính cả phần đã tiêu")
+    if getattr(args, "series_budget", None) is not None:
+        parts.append(f"mức trần cả bộ {args.series_budget:.2f} USD")
+    screen = sys.stderr if sys.stderr.isatty() else sys.stdout
+    print(
+        f"`{args.command}` tốn tiền hoặc hạn mức gói: {'; '.join(parts)}\ntiếp tục? [y/N] ",
+        end="",
+        file=screen,
+        flush=True,
+    )
+    answer = sys.stdin.readline()
+    if not answer:  # Ctrl-D leaves the cursor on the question's line
+        print(file=screen)
+    return answer.strip().lower() in {"y", "yes", "có"}
+
+
+def _not_confirmed(message: str = "đã hủy, chưa gọi model nào") -> int:
+    print(message, file=sys.stderr)
+    _OUT.fail("ConfirmationRequired", message)
+    return ExitCode.USAGE
 
 
 def _budget(text: str) -> float:
@@ -323,7 +406,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--yes",
         action="store_true",
-        help="confirm a paid command when not run from a terminal (or pass --budget)",
+        help="confirm a paid command without being asked (or pass --budget)",
     )
     sub = parser.add_subparsers(dest="command")
 
@@ -822,6 +905,8 @@ def _say_warning(message: str, *, stream: TextIO | None = None) -> None:
 
 
 def _not_segmented(doc: str, missing: int, total: int) -> str:
+    if not total:
+        return f"{doc}: chương này thiếu hoặc không đọc được trong tệp sách nên sẽ không được dịch"
     return f"{doc}: {missing}/{total} chữ cái nằm ngoài mọi đoạn nên sẽ không được dịch"
 
 
@@ -967,18 +1052,13 @@ def _dispatch(args: argparse.Namespace) -> int:
     if (
         _paid(args)
         and not (args.yes or args.budget is not None)
-        and not sys.stdin.isatty()
-        and _spends(
-            settings,
-            args.command,
-            getattr(args, "mode", None),
-            override_model=bool(args.model),
-        )
+        and not _can_ask()
+        and _will_spend(args, settings)
     ):
-        # A script or agent must say how much it may spend; a person at a terminal sees the
-        # budget from config.toml and can stop with Ctrl-C.
+        # A script or agent must say how much it may spend; a person at a terminal is asked
+        # (_confirm_spend).
         message = (
-            f"`{args.command}` tốn tiền hoặc hạn mức gói mà không chạy từ terminal: "
+            f"`{args.command}` tốn tiền hoặc hạn mức gói mà không có terminal để hỏi: "
             "thêm --budget USD (mức trần cho mỗi tập) hoặc --yes (dùng ngân sách đã cấu hình)"
         )
         _say_error(message)
@@ -998,6 +1078,9 @@ def _dispatch(args: argparse.Namespace) -> int:
     handler = _COMMANDS[args.command]
     try:
         with disk_full_named():
+            # `run` asks by itself, once the book is imported and there is something to estimate.
+            if args.command != "run" and not _confirm_spend(args, settings):
+                return _not_confirmed()
             if args.command in _LONG_COMMANDS or (_paid(args) and args.command != "probe"):
                 with keep_awake(f"yomiflow {args.command}"):
                     return handler(args, settings)
@@ -1854,6 +1937,18 @@ def _warn_export(report: ExportReport) -> None:
             "tập trước khi chia sẻ sách.",
             stream=sys.stdout,
         )
+    if report.long_untranslated:
+        _say_warning(
+            f"trong đó {report.long_untranslated} đoạn quá dài, thường dịch lỗi mỗi lần chạy; "
+            "hãy nhập lại tập (reimport) để cắt ngắn chúng, các đoạn ngắn giữ nguyên bản dịch.",
+            stream=sys.stdout,
+        )
+    if report.long_translated and (report.long_untranslated or report.pipeline_stale):
+        _say_warning(
+            f"nhập lại cũng cắt {report.long_translated} đoạn quá dài đã dịch: bản dịch của chúng "
+            "nằm lại ở tập cũ và phần đó phải dịch lại (tốn thêm tiền).",
+            stream=sys.stdout,
+        )
     if report.dry_run:
         _say_warning(
             f"{report.dry_run} đoạn chỉ là bản chép tiếng Anh của --dry-run, chưa phải bản "
@@ -2071,6 +2166,12 @@ def _run(args: argparse.Namespace, settings: Settings) -> int:
         dry = settings.prescan_map.provider == repo.DRY_RUN_MODEL
         prescanned = repo.prescan_done(conn, vol, dry_run=dry) is not None
     print(f"resuming volume {vol}" if resumed else f"imported volume {vol}")
+    args.volume_id = vol
+    if not _confirm_spend(args, settings):
+        return _not_confirmed(
+            f"đã hủy, chưa gọi model nào; tập {vol} vẫn ở trong thư viện, chạy lại đúng lệnh này "
+            "để dịch"
+        )
     # A finished Phase 1 is not redone (the reduce call would be paid again and could undo a
     # reviewed bible); one with failed chapters reruns, and prescan retries only those.
     if not prescanned or services.prescan_map_failures(settings, vol):

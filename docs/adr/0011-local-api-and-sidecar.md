@@ -20,8 +20,15 @@ drifted from `/api/v1` guards and was one more attack surface.
 - **SSE** `GET /api/v1/events` reads the `job` table every 0.5 s (so it also sees CLI jobs) and emits full job states
   with volume cost; each (re)connect gets a snapshot (running jobs + latest 20). The client reads it with `fetch` +
   a stream reader because `EventSource` cannot send an `Authorization` header; the token is never in a URL.
-- Only the first `JobManager` holding `<data>/jobs.lock` marks stale `running` jobs as failed, so serve and the
-  sidecar can share a database. One job per volume; a series queue job holds every volume of its series while it
+- Several windows, serve and the sidecar can share a database. A running job holds the file lock
+  `<data>/locks/job-<id>.lock` from before its row is visible until the row is closed; a lock that can be taken
+  means the owner is dead, and any open window then closes the row as `interrupted` (at start, on Stop, and every
+  2 s from the event stream). `<data>/jobs.lock` stays for versions up to 0.1.3, whose rows have no lock of their
+  own (2026-12-22).
+- `POST /jobs/{id}/stop` for a job of another window writes a `job.stop` event that the owner reads every second;
+  409 `job_other_window` when the owner cannot be asked. A job's last write is retried for ten minutes on new
+  connections (409 `job_not_saved` on Stop meanwhile) while its volume is free again at once (2026-12-22).
+- One job per volume; a series queue job holds every volume of its series while it
   runs (ADR-0021, 2026-12-18).
 - A finished job carries a stable `outcome` code plus `outcome_data` numbers (e.g. `pipeline_review`,
   `{"pairs": 2}`; stale rows get `interrupted`). Clients branch and translate on these; `message` stays the
@@ -40,7 +47,8 @@ drifted from `/api/v1` guards and was one more attack surface.
 - Destructive bulk actions recompute their targets server-side from the filter parameters.
 - The API never listens on the LAN. Sending books to a phone over OPDS is a separate, read-only, PIN-guarded
   listener that serves only `out/` and is started by hand through `/api/v1/sharing/opds` (ADR-0016, 2026-12-18).
-- A `flock` per volume guards every paid use case; `backup` uses the SQLite backup API and runs before migrations.
+- A `flock` per volume guards every paid use case; `backup` uses the SQLite backup API and runs before migrations
+  (to a temporary name, renamed once whole; an unusable earlier copy is replaced, 2026-12-22).
 
 ## Consequences
 Browser-mode use goes through the desktop frontend's dev server with `VITE_API_BASE`/`VITE_API_TOKEN`.

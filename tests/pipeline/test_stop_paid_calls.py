@@ -261,7 +261,7 @@ def test_a_full_disk_ends_the_job_with_a_code(
         real(conn, job_id, **kw)  # type: ignore[arg-type]
 
     monkeypatch.setattr(repo, "update_job", update)
-    monkeypatch.setattr(jobs, "FULL_DISK_RETRY_S", 0.01)
+    monkeypatch.setattr(jobs, "SAVE_RETRY_S", 0.01)
 
     def full(_progress: jobs.Progress, _cancel: threading.Event) -> jobs.Outcome:
         raise OSError(errno.ENOSPC, "No space left on device")

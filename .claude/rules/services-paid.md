@@ -3,19 +3,48 @@ paths:
   - src/yomiflow/services.py
   - src/yomiflow/pipeline.py
   - src/yomiflow/cli.py
+  - src/yomiflow/config.py
   - src/yomiflow/estimate.py
 ---
 
-# Paid use cases
+# Use cases, pipeline, CLI, settings
 
-- Use cases that call an LLM (`prescan`, `translate`, `refine`, `fix_pronouns`, `retranslate_*`, `reimport`,
-  `auto_review`, `resolve_issues`, `reference_learn`, the pipeline) run under `@_locked` or
-  `with volume_lock(settings, volume_id)` (file lock `<data_dir>/locks/volume-<id>.lock`).
-- The budget always comes from `volume_budget(conn, settings, volume_id)` (adds what was already spent, refuses
-  archived volumes); runners come from `make_runner` so every call is recorded in `llm_call`.
-- Refuse `:free` models for Phase 2/refine with `ProviderError`; a fallback model must be from another family
-  (`model_family`).
-- After writing translations run `run_qa` (pass `segment_ids` when only a few segments changed).
-- Off-peak waiting goes through `offpeak_gate`; cancellation through a `threading.Event` named `cancel`.
-- CLI exit codes and `--json` shapes are a public contract (`docs/agents/SKILL.md`): add fields, never rename.
-- Constants in `estimate.py` are calibrated from measured `llm_call` rows; tests allow ±30%.
+Rules
+- CLI and API call the same functions in `services.py`; logic goes there, not into a handler or a route.
+- A use case that calls a model runs under `@_locked` (or `with volume_lock(…)`), takes its budget from
+  `volume_budget` (counts what was spent, refuses archived volumes) and its runners from `make_runner` (writes
+  `llm_call`). `probe_model` is the exception: no volume, its own small cap.
+- After writing translations run `run_qa`, with `segment_ids` when few lines changed.
+- Refuse `:free` models (`_free_refused`). A fallback of the same family as the main model is dropped.
+- Stop is a `threading.Event` named `cancel`. Off-peak waiting: `offpeak_gate` for Phase 1 and learning, the engine's
+  `offpeak_only` for Phase 2.
+- Exit codes and `--json` shapes are a public contract (`docs/agents/SKILL.md`): add fields, never rename. A new paid
+  command also joins `PAID_COMMANDS` and that file.
+- `estimate.py` constants are calibrated from `llm_call` rows; tests allow ±30%.
+
+Recipes
+- New CLI command: parser in `build_parser`, a `_name` handler, the `_COMMANDS` table, a line in SKILL.md.
+- New `[run]` key: `RUN_KEYS` and a `Settings` field; also `APP_RUN_KEYS` when the app may save it.
+
+Map (`src/yomiflow/`), in file order
+- `services.py`: locks and runners `volume_lock`, `volume_budget`, `make_runner`, `RetryNotice` · connections and
+  settings `list_connection_views`, `stage_readiness`, `upsert_custom_provider`, `set_stage_models`, `set_budget` ·
+  sign-in and keys `start_chatgpt_sign_in`, `set_connection_secret`, `unlock_vault` · Phase 1 `prescan` · library
+  `import_book`, `remove_volume`, `reimport`, `library`, `volume_summary` · line jobs `fix_pronouns`,
+  `retranslate_segments`, `find_replace`, `apply_replace` · queue `approve_bible`, `run_series_queue` · Phase 2
+  `translator`, `translate`, `refine`, `retranslate_scene`, `retranslate_for_bible`, `switch_route` · AI review
+  `auto_review`, `resolve_issues` · compare `compare_models`, `pick_compare` · export `export`, `save_export_copy`,
+  `set_export_style` · notebook `replace_bible`, `notebook_usage`, `import_termset`, `address_review`,
+  `set_edge_relation`, `set_address_style`, `set_translator_notes` · editor `list_segment_views`, `edit_segment`,
+  `unlock_segment` · issues `issue_page`, `keep_phrase`, `set_qa_rule` · rules `add_rule`, `apply_rules`,
+  `rule_suggestions` · reference `add_reference`, `learn_from_reference`, `set_style_examples`
+- `pipeline.py`: `run` (`STEPS`: prescan, translate, pronoun-fix, refine, qa), `plan` (cost question), `compare`,
+  `queue_plan`, `paid_stages`
+- `cli.py`: `main`, `_dispatch` (paid confirmation, error → exit code), `exit_code_for`, `_spends`, `_JsonOut`
+- `config.py`: `Settings`, `RUN_KEYS`, `default_data_dir`, `config_dir`, `merge_app_settings` (what the app may set)
+- `estimate.py`: `estimate_volume`, `phase1_cost`, `phase2_cost`
+
+Not the same thing: `pipeline.run` (the app's one button, five steps) and `yomiflow run` (`_run` in `cli.py`: import,
+prescan, translate, export); a queue only does Phase 1 and Phase 2.
+
+Tests: `tests/cli/`, `tests/pipeline/`, `tests/contract/test_coded_errors.py`.

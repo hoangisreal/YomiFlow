@@ -143,6 +143,8 @@ def _rewrite_css(css: str, drop: set[str]) -> str:
     lowered = {d.lower() for d in drop}
     out: list[str] = []
     for node in tinycss2.parse_stylesheet(css):
+        if node.type == "error":
+            continue  # invalid CSS: reading apps skip it, and tinycss2 cannot write it back
         if node.type == "at-rule" and node.lower_at_keyword == "font-face":
             faces = list(_font_faces(node.serialize(), ""))
             if faces and faces[0].family.lower() in lowered:
@@ -158,6 +160,8 @@ def _rewrite_css(css: str, drop: set[str]) -> str:
 def _rewrite_declarations(block: str, lowered: set[str]) -> str:
     parts: list[str] = []
     for decl in tinycss2.parse_blocks_contents(block):
+        if decl.type == "error":
+            continue  # e.g. the IE hack "*zoom: 1" (see _rewrite_css)
         if decl.type == "declaration" and decl.lower_name == "font-family":
             keep = [
                 raw.strip()

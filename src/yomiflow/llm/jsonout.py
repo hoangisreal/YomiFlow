@@ -5,8 +5,9 @@ from __future__ import annotations
 import json
 import logging
 import re
+from collections.abc import Callable
 
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel
 
 from yomiflow.llm.errors import ProviderError
 from yomiflow.llm.runtime import LLMRunner
@@ -50,7 +51,10 @@ def ask_json[T: BaseModel](
     max_output_tokens: int | None = None,
     repairs: int = 1,
     max_echo_chars: int = 800,
+    check: Callable[[T], None] | None = None,
 ) -> T:
+    """``check`` raises ``ValueError`` (its text goes back to the model) for a reply that fits
+    the schema but cannot be right; it is retried like one that does not fit."""
     messages = [Message(role="system", content=system), Message(role="user", content=user)]
     for attempt in range(repairs + 1):
         result = runner.complete(
@@ -65,8 +69,11 @@ def ask_json[T: BaseModel](
             purpose=purpose,
         )
         try:
-            return schema.model_validate(json.loads(extract_json(result.text)))
-        except (json.JSONDecodeError, ValidationError) as exc:
+            reply = schema.model_validate(json.loads(extract_json(result.text)))
+            if check is not None:
+                check(reply)
+            return reply
+        except ValueError as exc:  # JSONDecodeError, ValidationError, check
             logger.warning(
                 "%s: JSON không hợp lệ (lần %d): %s", purpose, attempt + 1, str(exc)[:300]
             )

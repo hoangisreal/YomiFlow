@@ -4,7 +4,9 @@ import json
 import sqlite3
 import stat
 import sys
+from functools import partial
 from pathlib import Path
+from typing import Any
 
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
@@ -31,10 +33,11 @@ def test_backup_is_a_consistent_copy_that_opens_and_restores(tmp_path: Path) -> 
         backup_db(conn, copy)  # never overwrite an earlier backup
 
 
-def test_migration_backs_up_an_existing_database_first(tmp_path: Path) -> None:
+def _v3_database(tmp_path: Path) -> Path:
+    """A database that predates migrations 0004 to 0009."""
     db, conn, _vol = fixture_volume(tmp_path)
     conn.close()
-    raw = sqlite3.connect(db)  # a database that predates migrations 0004 to 0009
+    raw = sqlite3.connect(db)
     raw.execute("ALTER TABLE volume DROP COLUMN archived_at")
     raw.execute("DROP TABLE replace_rule")
     raw.execute("DROP TABLE qa_rule_off")
@@ -45,6 +48,36 @@ def test_migration_backs_up_an_existing_database_first(tmp_path: Path) -> None:
     raw.execute("PRAGMA user_version = 3")
     raw.commit()
     raw.close()
+    return db
+
+
+def _good_v3_copy(path: Path) -> bool:
+    copy = sqlite3.connect(path)
+    try:
+        return bool(
+            copy.execute("PRAGMA user_version").fetchone()[0] == 3
+            and copy.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+            and copy.execute("SELECT COUNT(*) FROM volume").fetchone()[0] == 1
+        )
+    finally:
+        copy.close()
+
+
+def _half_way(monkeypatch: pytest.MonkeyPatch, error: BaseException) -> None:
+    """The copy writes some pages to its file, then ``error`` ends it."""
+    real = sqlite3.connect
+
+    class Broken(sqlite3.Connection):
+        def backup(self, target: sqlite3.Connection, **_kwargs: Any) -> None:
+            file = target.execute("PRAGMA database_list").fetchone()[2]
+            Path(file).write_bytes(b"SQLite format 3\x00" + b"\x01" * 8000)
+            raise error
+
+    monkeypatch.setattr(sqlite3, "connect", partial(real, factory=Broken))
+
+
+def test_migration_backs_up_an_existing_database_first(tmp_path: Path) -> None:
+    db = _v3_database(tmp_path)
     connect(db).close()  # migrates 3 -> latest
     backups = list(tmp_path.glob("state.db.pre-migration-v3-*.bak"))
     assert len(backups) == 1
@@ -56,6 +89,74 @@ def test_migration_backs_up_an_existing_database_first(tmp_path: Path) -> None:
     assert len(list(tmp_path.glob("state.db.pre-migration-*.bak"))) == 1
     connect(tmp_path / "new.db").close()  # a brand-new database has nothing to protect
     assert not list(tmp_path.glob("new.db.pre-migration-*"))
+
+
+def test_a_backup_cut_off_midway_is_never_taken_for_a_good_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = _v3_database(tmp_path)
+    with monkeypatch.context() as broken:
+        _half_way(broken, sqlite3.OperationalError("database or disk is full"))
+        with pytest.raises(sqlite3.OperationalError, match="disk is full"):
+            connect(db)
+    assert not list(tmp_path.glob("state.db.pre-migration-*"))  # no partial file is left
+    assert _good_v3_copy(db)  # and the schema change did not go ahead without a backup
+    connect(db).close()
+    (made,) = tmp_path.glob("state.db.pre-migration-*")
+    assert _good_v3_copy(made)
+
+
+@pytest.mark.parametrize("bad", ["cut", "empty", "other version", "no pages"])
+def test_an_unusable_backup_from_an_earlier_start_is_replaced(tmp_path: Path, bad: str) -> None:
+    db = _v3_database(tmp_path)
+    connect(db).close()
+    (bak,) = tmp_path.glob("state.db.pre-migration-*.bak")
+    whole = bak.read_bytes()
+    db.write_bytes(whole)  # back to v3, as if the first start had died before migrating
+    if bad == "cut":
+        bak.write_bytes(whole[: len(whole) // 2])
+    elif bad == "empty":
+        bak.write_bytes(b"")
+    elif bad == "no pages":
+        bak.write_bytes(b"\x00" * len(whole))
+    else:
+        other = sqlite3.connect(bak)
+        other.execute("PRAGMA user_version = 2")
+        other.close()
+    leftover = tmp_path / f"{bak.name}.123.tmp"  # a copy killed midway
+    leftover.write_bytes(b"x")
+    connect(db).close()
+    assert _good_v3_copy(bak)
+    assert not leftover.exists()
+
+
+def test_a_good_earlier_backup_is_kept(tmp_path: Path) -> None:
+    db = _v3_database(tmp_path)
+    connect(db).close()
+    (bak,) = tmp_path.glob("state.db.pre-migration-*.bak")
+    db.write_bytes(bak.read_bytes())
+    raw = sqlite3.connect(bak)
+    raw.execute("UPDATE volume SET title = 'first copy'")
+    raw.commit()
+    raw.close()
+    connect(db).close()
+    kept = sqlite3.connect(bak)
+    assert kept.execute("SELECT title FROM volume").fetchone()[0] == "first copy"
+    kept.close()
+
+
+def test_a_failed_backup_leaves_no_file_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db, conn, _vol = fixture_volume(tmp_path)
+    conn.close()
+    with monkeypatch.context() as broken:
+        _half_way(broken, sqlite3.OperationalError("database or disk is full"))
+        conn = connect(db)
+        with pytest.raises(sqlite3.OperationalError, match="disk is full"):
+            backup_db(conn, tmp_path / "bk" / "copy.db")
+        conn.close()
+    assert list((tmp_path / "bk").iterdir()) == []
 
 
 def test_cli_backup_and_bible_roundtrip(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

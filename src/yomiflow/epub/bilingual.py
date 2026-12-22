@@ -20,18 +20,19 @@ from lxml import etree
 from yomiflow.epub.book import NS, XHTML, XML_LANG, EpubBook
 
 SRC_CLASS = "yf-src"
+SRC_GAP = "0.6em"  # above each pair; `style.py` keeps it when a paragraph gap is chosen
 CSS_PATH = "yomiflow-bilingual.css"  # next to the OPF
 CSS_ID = "yomiflow-bilingual-css"
 # Smaller and grey rather than translucent: e-ink screens render opacity poorly, #555 stays
 # readable there and in night modes that invert colours. ``body .yf-src`` outranks a plain
 # ``p.calibre`` and the link comes last in <head>, so the publisher's paragraph style does not
 # undo it while indents and fonts still come from the book.
-BILINGUAL_CSS = """/* YomiFlow bilingual export: the English original above each paragraph */
-body .yf-src {
+BILINGUAL_CSS = f"""/* YomiFlow bilingual export: the English original above each paragraph */
+body .yf-src {{
   font-size: 0.85em;
   color: #555555;
-  margin-top: 0.6em;
-}
+  margin-top: {SRC_GAP};
+}}
 """
 
 # Only prose blocks are doubled; list items and table cells would gain a bullet or a column.
@@ -79,6 +80,16 @@ def pair_block(el: etree._Element, toc_ids: Container[str]) -> etree._Element | 
         if parent is None or any(_name(c) != "span" for c in parent if isinstance(c.tag, str)):
             return None
         el = parent
+        # The runs may sit inside the one inline element that wraps the paragraph's whole text
+        # (<p><i>…</i></p>, PIPELINE_VERSION 10): the pair is still the paragraph.
+        while (
+            _name(el) not in _PAIRED
+            and (up := el.getparent()) is not None
+            and len(up) == 1
+            and not (up.text or "").strip()
+            and not (el.tail or "").strip()
+        ):
+            el = up
     if _name(el) not in _PAIRED:
         return None
     if _kinds(el) & _SINGLE_TYPES:
@@ -162,6 +173,8 @@ def drop_untranslated_runs(
     the runs that have a Vietnamese counterpart. Both blocks hold the same runs in the same
     order: the copy was taken before any of them changed.
     """
+    while len(block) == 1 and block[0] not in translated:  # the runs' own wrapper
+        block, source = block[0], source[0]
     for vi_run, en_run in zip(list(block), list(source), strict=True):
         if vi_run not in translated:
             source.remove(en_run)  # its tail (the gap to the next run) goes with it

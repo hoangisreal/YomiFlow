@@ -658,6 +658,8 @@ export const en: Dict = {
     setKey: 'Save key',
     keyPlaceholder: 'Paste the API key (never shown again)',
     keySaved: 'Key saved',
+    keyChecking: 'Asking the provider with the key just saved…',
+    keyUnchecked: 'Key saved, not checked yet. To check it, choose a model of this provider under “Model for each step” and press “Test”.',
     removeKey: 'Remove key',
     removeKeyAsk: 'Remove the {{name}} key from this computer? Steps that use this provider stop until you add a new key.',
     configured: 'Key set (…{{last4}}, source: {{source}})',

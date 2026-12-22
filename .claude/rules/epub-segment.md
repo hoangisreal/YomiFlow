@@ -14,9 +14,9 @@ Rules
   `apply_translation`, which validates every placeholder (all present, once, well nested) before touching the DOM.
 - Changing what cleanup + segmentation produce bumps `PIPELINE_VERSION` (`segment/structure.py`, its comment is the
   version history) and the fingerprint in `tests/segment/test_segment.py`: export matches stored segments by
-  (document, index, hash), so a silent change loses translations. Longer cuts of giant text also exist in an older
-  form (`LINE_CUTS_VERSION`, `line_cuts=False`): export of a volume imported before it uses whichever matches better,
-  so never drop that branch.
+  (document, index, hash), so a silent change loses translations. The rules before `LINE_CUTS_VERSION` and
+  `LOOSE_BLOCKS_VERSION` still exist (`line_cuts=False`, `loose_blocks=False`): export of an older volume uses whichever
+  matches better, so never drop those branches.
 - Hand edits are exported as typed (NFC only); machine lines go through `polish`. Note codes that v0.1.3 stored in a
   line are cut on export (`strip_note_codes`).
 - English output must stay byte-identical when you work on Japanese (`lang == "ja"` branches, ADR-0018).

@@ -2559,7 +2559,7 @@ export interface components {
             };
             /**
              * Imported Pipeline
-             * @default 10
+             * @default 11
              */
             imported_pipeline: number;
             /**
@@ -2581,7 +2581,7 @@ export interface components {
             output: string;
             /**
              * Pipeline
-             * @default 10
+             * @default 11
              */
             pipeline: number;
             /**

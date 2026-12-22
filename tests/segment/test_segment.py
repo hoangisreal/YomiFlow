@@ -385,6 +385,8 @@ PIPELINE_FINGERPRINTS = {
     9: "ba7e0567ff9eac92",
     # Giant blocks are cut (V13); without the "v10" body added for it the digest is still 9's.
     10: "d7c9083882fdd368",
+    # Text outside paragraphs; without the "v11" body added for it the digest is still 10's.
+    11: "648d74b210daf6ba",
 }
 
 
@@ -403,6 +405,7 @@ def _fingerprint(tmp_path: Path) -> str:
         "v6": _COMMENT_BODY,
         "v7": _LONG_BODY,
         "v10": f"<h1>T</h1>{_LINES}<center>{_PARAS}</center>",
+        "v11": "<address>Mill Lane</address><pre>One,\n  two.</pre><figure>Loose<p>P</p></figure>",
     }
     src = build_epub(
         tmp_path / "fp.epub",

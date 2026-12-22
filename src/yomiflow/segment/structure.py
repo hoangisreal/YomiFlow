@@ -32,7 +32,9 @@ BLOCK_LEVEL = (
     | frozenset({"ul", "ol", "dl", "table", "tr", "tbody", "thead", "tfoot", "figure", "hr", "pre"})
     | frozenset({"nav", "main", "body", "hgroup", "address", "details", "summary"})
 )
-_SKIP = frozenset({"script", "style", "svg", "math", "pre", "code", "nav"})
+# Blocks whose own text was never translated before LOOSE_BLOCKS_VERSION: they are containers too.
+_LATE_CONTAINERS = frozenset({"address", "details", "figure", "hgroup", "main", "summary"})
+_SKIP = frozenset({"script", "style", "svg", "math", "code", "nav"})
 _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 # Dinkus/ornament glyphs used as scene breaks (full-width variants are intended).
 _BREAK_TEXT = re.compile(r"^[\s*＊◇◆○●☆★◊♦•·~～\-–—#=_+⁂❖❦❧♢♤♧♡]+$")  # noqa: RUF001
@@ -62,11 +64,15 @@ SPEECH_QUOTES = re.compile(
 # export re-stamps once every segment matches; 10: text past SEGMENT_MAX_CHARS that has no block
 # of its own, or only <br/> between its lines, is cut too, and a giant <center>/<font> around
 # blocks is walked (it was one line that failed on every run). Shorter text is segmented as
-# before, and a page without xmlns or named in another letter case is read at all.
-PIPELINE_VERSION = 10
-# The first version with the cuts above. Export falls back to the older rules for a volume
-# imported before it, so its paid translation of a giant segment still finds its place.
+# before, and a page without xmlns or named in another letter case is read at all; 11: text of
+# <address>, <pre> (one segment per line) and loose text in <figure>, <main>… is segmented; a
+# document the spine lists twice is read once (it could not be imported before).
+PIPELINE_VERSION = 11
+# The first versions with the rules above. Export falls back to the older rules for a volume
+# imported before them, so its paid translation still finds its place: a giant segment that is
+# cut now, or lines whose number shifts because a segment appeared above them.
 LINE_CUTS_VERSION = 10
+LOOSE_BLOCKS_VERSION = 11
 
 # A paragraph longer than this is cut into sentence runs (spans inside the same <p>): one line
 # past the output limit could not be halved and failed on every run (release audit 2026-12-15).
@@ -266,7 +272,9 @@ def _wrap_loose_runs(
     def ends_run(node: etree._Element) -> bool:
         return node in apart or _is_block(node)
 
-    def wrap(text: str | None, nodes: list[etree._Element], index: int) -> str | None:
+    def wrap(
+        text: str | None, nodes: list[etree._Element], after: etree._Element | None
+    ) -> str | None:
         letters = any(c.isalpha() for c in text or "") or any(
             _has_words(n) or any(c.isalpha() for c in n.tail or "") for n in nodes
         )
@@ -276,7 +284,12 @@ def _wrap_loose_runs(
         span.text = text
         for n in nodes:
             span.append(n)  # moves the node with its tail
-        el.insert(index, span)
+        # Next to its neighbour, not by number: finding the number walks every sibling, which
+        # made a page of 16,000 paragraphs take half a minute.
+        if after is None:
+            el.insert(0, span)
+        else:
+            after.addnext(span)
         wrappers.append(span)
         return None
 
@@ -286,7 +299,7 @@ def _wrap_loose_runs(
     while i < len(children) and not ends_run(children[i]):
         run.append(children[i])
         i += 1
-    el.text = wrap(el.text, run, 0)
+    el.text = wrap(el.text, run, None)
     while i < len(children):
         block = children[i]
         i += 1
@@ -295,8 +308,55 @@ def _wrap_loose_runs(
             run.append(children[i])
             i += 1
         tail, block.tail = block.tail, None
-        block.tail = wrap(tail, run, list(el).index(block) + 1)
+        block.tail = wrap(tail, run, block)
     return wrappers
+
+
+def _wrap_pre_lines(el: etree._Element) -> list[etree._Element]:
+    """Wrap each worded line of a ``<pre>`` in a <span>: a segment's text has its white space
+    folded, so the line breaks and the indents, which are the layout here, stay outside. Code
+    (``<code>``) is left alone."""
+    items: list[str | etree._Element] = [el.text or ""]
+    for child in list(el):
+        tail, child.tail = child.tail, None
+        items += [child, tail or ""]
+        el.remove(child)
+    el.text = None
+    lines: list[list[str | etree._Element]] = [[]]
+    for it in items:
+        if isinstance(it, str):
+            for part in re.findall(r"\n|[^\n]+", it):
+                if part == "\n":
+                    lines += [[part], []]
+                else:
+                    lines[-1].append(part)
+        elif local_name(it) in _SKIP:
+            lines += [[it], []]
+        else:
+            lines[-1].append(it)
+    out: list[str | etree._Element] = []
+    spans: list[etree._Element] = []
+    for line in lines:
+        worded = any(
+            any(c.isalpha() for c in it) if isinstance(it, str) else _has_words(it) for it in line
+        )
+        code = any(not isinstance(it, str) and local_name(it) in _SKIP for it in line)
+        if code or not worded:
+            out += line
+            continue
+        lead = trail = ""
+        if isinstance(first := line[0], str):
+            line[0] = first.lstrip()
+            lead = first[: len(first) - len(line[0])]
+        if isinstance(last := line[-1], str):
+            line[-1] = last.rstrip()
+            trail = last[len(line[-1]) :]
+        span = etree.Element(f"{XHTML}span")
+        _refill(span, line)
+        out += [lead, span, trail]
+        spans.append(span)
+    _refill(el, out)
+    return spans
 
 
 def _item_text(item: str | etree._Element) -> str:
@@ -507,12 +567,19 @@ def _refill(el: etree._Element, items: list[str | etree._Element]) -> None:
 
 
 def segment_document(
-    book: EpubBook, item: ManifestItem, lang: SourceLang = "en", *, line_cuts: bool = True
+    book: EpubBook,
+    item: ManifestItem,
+    lang: SourceLang = "en",
+    *,
+    line_cuts: bool = True,
+    loose_blocks: bool = True,
 ) -> list[list[Segment]]:
     """Segments of one spine document grouped into scenes (break markers start a new scene).
 
     ``lang`` "ja" (ADR-0018): ruby becomes text, sentences end at 。, speech is 「…」.
-    ``line_cuts=False``: the rules before LINE_CUTS_VERSION."""
+    ``line_cuts=False``: the rules before LINE_CUTS_VERSION; ``loose_blocks=False``: before
+    LOOSE_BLOCKS_VERSION."""
+    containers = CONTAINER_BLOCKS | _LATE_CONTAINERS if loose_blocks else CONTAINER_BLOCKS
     ruby_inline = lang == "ja"
     limit = SEGMENT_MAX_CHARS_JA if lang == "ja" else SEGMENT_MAX_CHARS
     tree = book.document(item.path)
@@ -557,13 +624,18 @@ def segment_document(
             name = local_name(child)
             if name in _SKIP:
                 continue
+            if name == "pre":
+                if loose_blocks:
+                    loose.update(_wrap_pre_lines(child))
+                    visit(child)
+                continue
             if _is_break(child):
                 if scenes[-1]:
                     scenes.append([])
                 continue
             # A footnote <aside> is an ordinary container: a block-less one is one segment (its
             # text used to be skipped and shipped in English), one with blocks is walked below.
-            if name in LEAF_BLOCKS | CONTAINER_BLOCKS and not _has_block_child(child):
+            if name in LEAF_BLOCKS | containers and not _has_block_child(child):
                 if name in _HEADINGS:
                     if _has_words(child):
                         add(child, "heading", monologue=False)
@@ -575,7 +647,7 @@ def segment_document(
                     add(child, "text", monologue=_whole_italic(child, styles))
                 continue
             # <li>/<td>/<dd> holding a block can carry loose text too (`<li>text<p>…</p></li>`).
-            if name in CONTAINER_BLOCKS | LEAF_BLOCKS or child in holders:
+            if name in containers | LEAF_BLOCKS or child in holders:
                 wrap(child)
             visit(child)
 
@@ -703,14 +775,16 @@ def segment_book(
     cap: int = SESSION_TOKEN_CAP,
     lang: SourceLang = "en",
     line_cuts: bool = True,
+    loose_blocks: bool = True,
 ) -> list[Chapter]:
     """Spine documents with prose become chapters; oversized scenes are cut.
 
     A document outside the TOC with no heading of its own continues the previous chapter:
     publishers split long chapters into several files, and translating them as separate
     chapters would cut the model's context mid-chapter. Segments keep their own ``doc_path``,
-    so export still finds them by (document, position). ``line_cuts=False``: the rules before
-    LINE_CUTS_VERSION, for a volume imported with them.
+    so export still finds them by (document, position). ``line_cuts=False`` and
+    ``loose_blocks=False``: the rules before LINE_CUTS_VERSION and LOOSE_BLOCKS_VERSION, for a
+    volume imported with them.
     """
     toc: dict[str, str] = {}
     for entry in book.toc():
@@ -720,7 +794,7 @@ def segment_book(
     for item in book.spine_documents():
         if item.path in nav_paths:
             continue
-        scenes = segment_document(book, item, lang, line_cuts=line_cuts)
+        scenes = segment_document(book, item, lang, line_cuts=line_cuts, loose_blocks=loose_blocks)
         if not scenes:
             continue
         segments = [s for sc in scenes for s in sc]

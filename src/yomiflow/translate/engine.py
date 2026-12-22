@@ -1421,16 +1421,35 @@ class Translator:
 
     def _run_pool[T](self, work: Callable[[T], None], items: Sequence[T]) -> None:
         """Run ``work`` over ``items`` in parallel; Ctrl-C stops the paid calls at once."""
+        idle = threading.Condition()
+        busy = 0
+
+        def tracked(item: T) -> None:
+            nonlocal busy
+            with idle:
+                busy += 1
+            try:
+                work(item)
+            finally:
+                with idle:
+                    busy -= 1
+                    idle.notify_all()
+
         with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
             try:
-                futures = [pool.submit(work, item) for item in items]
+                futures = [pool.submit(tracked, item) for item in items]
                 # Short waits: Windows delivers Ctrl-C to the main thread only between them.
                 while wait(futures, timeout=0.5).not_done:
                     pass
             except KeyboardInterrupt:
                 self._halt_calls()
                 pool.shutdown(wait=False, cancel_futures=True)
-                raise  # leaving the pool waits for the calls in flight, whose text is saved
+                # Wait for the calls in flight, whose text is saved. Leaving the pool is not
+                # enough: it forgets a thread that Ctrl-C caught while it was being started.
+                with idle:
+                    while busy:
+                        idle.wait(0.5)
+                raise
         for future in futures:
             future.result()
 

@@ -7,8 +7,8 @@ import unicodedata
 from pathlib import Path
 
 import pytest
-from epub_builder import Chapter, build_epub
 from fastapi.testclient import TestClient
+from support.epub_builder import Chapter, build_epub
 
 from yomiflow import cli, services
 from yomiflow.bible.io import load_bible, save_bible

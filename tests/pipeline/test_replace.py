@@ -4,8 +4,8 @@ import io
 from pathlib import Path
 
 import pytest
-from epub_builder import Chapter, build_epub
 from fastapi.testclient import TestClient
+from support.epub_builder import Chapter, build_epub
 
 from yomiflow.config import Settings
 from yomiflow.project import apply_replacements, find_replacements

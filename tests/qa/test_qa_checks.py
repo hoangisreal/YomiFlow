@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from support.pipeline import run_mock_prescan
-from yf_helpers import fixture_volume, translator_responder
+from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.bible.io import load_bible, save_bible
 from yomiflow.bible.model import Bible, Character, Edge, GlossaryEntry, assign_codes

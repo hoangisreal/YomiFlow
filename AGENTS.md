@@ -35,8 +35,9 @@ How the pieces fit: `docs/ARCHITECTURE.md`. Why they are built this way: `docs/a
   guards for `yomiflow serve`, and `sidecar.py` serves the same routes to the desktop app. No server-rendered UI.
 - `desktop/app/` React + TypeScript (TanStack Router/Query, i18next, Tailwind) · `desktop/src-tauri/` Tauri 2 shell
   that starts the Python sidecar (token over stdin) · `desktop/sidecar/` PyInstaller build · `desktop/scripts/`.
-- `tests/` (synthetic EPUBs from `tests/epub_builder.py`, helpers in `yf_helpers.py`) · `bench/` (paid benchmarks).
+- `tests/` (helpers in `tests/support/`: synthetic EPUBs from `epub_builder.py`, `yf_helpers.py`) · `bench/` (paid benchmarks).
 - Path-scoped rules for each area live in `.claude/rules/*.md`; read the one matching the files you touch.
+- `scripts/`: repo-wide maintainer tools (version bump, public-snapshot scan, `pre-push` hook).
 
 ## Invariants (breaking one = stop and ask)
 - Hand-edited translations (`human_locked`) are never overwritten: every write goes through the `store` guard.
@@ -54,7 +55,7 @@ How the pieces fit: `docs/ARCHITECTURE.md`. Why they are built this way: `docs/a
   (`p1-v*` map, `red-v*` reduce, `p2-v*` translate, `ref-v*` refine, `rev-v*` review, `redo-v*` redo,
   `res-v*` resolve, `cons-v*` consistency, `aud-v*` audit, `pf-s-v*` standalone fix, `lrn-v*` learn).
 - The app version lives in eight files (Python, npm, Cargo, both lockfiles): change it only with
-  `uv run python desktop/scripts/set_version.py X.Y.Z`, then regenerate the OpenAPI snapshot.
+  `uv run python scripts/set_version.py X.Y.Z`, then regenerate the OpenAPI snapshot.
 
 ## Code conventions
 - Python 3.14, mypy strict (tests too), pydantic at module/LLM boundaries; stdlib `sqlite3` with parameterised

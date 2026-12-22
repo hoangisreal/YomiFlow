@@ -512,7 +512,7 @@ def test_cli_reference_commands(tmp_path: Path, capsys: pytest.CaptureFixture[st
 def test_cli_only_learning_is_paid() -> None:
     learn_args = cli.build_parser().parse_args(["reference", "1", "learn"])
     add_args = cli.build_parser().parse_args(["reference", "1", "add", "x.epub"])
-    assert cli._paid(learn_args) and not cli._paid(add_args)
+    assert cli.spending._paid(learn_args) and not cli.spending._paid(add_args)
 
 
 # ---------------------------------------------------------------- review fixes

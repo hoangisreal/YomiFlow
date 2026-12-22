@@ -81,7 +81,8 @@ def test_vault_is_unlocked_only_when_a_key_is_needed(
         asked.append(prompt)
         return "master-pass" if "mật khẩu" in prompt.lower() else "sk-vault-key-987654"
 
-    monkeypatch.setattr(cli, "_ask_secret", ask)
+    monkeypatch.setattr(cli.app, "_ask_secret", ask)  # unlocking the vault
+    monkeypatch.setattr(cli.connections, "_ask_secret", ask)  # `secrets setup`, `secrets set`
     assert _run(tmp_path, "secrets", "setup", "--backend", "vault") == 0
     assert _run(tmp_path, "secrets", "set", "DEEPSEEK_API_KEY") == 0
     keys.reset_for_tests()
@@ -135,6 +136,6 @@ def test_serve_never_prompts_for_the_vault(tmp_path: Path, monkeypatch: pytest.M
         seen.append(ask_password)
 
     monkeypatch.setattr(services, "init_secret_store", fake_init)
-    monkeypatch.setitem(cli._COMMANDS, "serve", lambda args, settings: 0)
+    monkeypatch.setitem(cli.app._COMMANDS, "serve", lambda args, settings: 0)
     assert _run(tmp_path, "serve") == 0
     assert seen == [None]

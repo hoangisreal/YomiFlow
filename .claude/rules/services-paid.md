@@ -2,7 +2,7 @@
 paths:
   - src/yomiflow/services/**
   - src/yomiflow/pipeline.py
-  - src/yomiflow/cli.py
+  - src/yomiflow/cli/**
   - src/yomiflow/config.py
   - src/yomiflow/estimate.py
 ---
@@ -24,14 +24,14 @@ Rules
 - `estimate.py` constants are calibrated from `llm_call` rows; tests allow ±30%.
 
 Recipes
-- New CLI command: parser in `build_parser`, a `_name` handler, the `_COMMANDS` table, a line in SKILL.md.
+- New CLI command: `build_parser`, a `_name` handler in its area's `cli/` module, `_COMMANDS`, a line in SKILL.md.
 - New `[run]` key: `RUN_KEYS` and a `Settings` field; also `APP_RUN_KEYS` when the app may save it.
 
-Map (`src/yomiflow/`), in file order
-- `services/`: the package re-exports every use case; call it as `services.translate(…)`. A module never has a use
-  case's name. A test that fakes a function another use case calls patches the module that calls it.
-- `services/locks.py`: `volume_lock` · `services/runners.py`: `volume_budget`, `make_runner`, `offpeak_gate`, `RetryNotice`
-- `services/connections.py`: `list_connection_views`, `probe_model` · `services/secret_store.py`: `unlock_vault` ·
+Map (`src/yomiflow/`)
+- `services/` re-exports every use case: call `services.translate(…)`. No module has a use case's name. A test that
+  fakes a function another use case calls patches the module that calls it.
+- `services/locks.py`: `volume_lock` · `services/runners.py`: `volume_budget`, `make_runner`, `RetryNotice`
+- `services/connections.py`: `list_connection_views` · `services/secret_store.py`: `unlock_vault` ·
   `services/chatgpt.py`: `start_chatgpt_sign_in` · `services/app_settings.py`: `set_stage_models`, `set_budget` ·
   `services/readiness.py`: `stage_readiness`
 - `services/volumes.py`: `import_book`, `reimport`, `library`, `volume_summary` · `services/phase1.py`: `prescan`,
@@ -45,11 +45,12 @@ Map (`src/yomiflow/`), in file order
   `services/suggestions.py`: `rule_suggestions` · `services/reference.py`: `learn_from_reference`
 - `pipeline.py`: `run` (`STEPS`: prescan, translate, pronoun-fix, refine, qa), `plan` (cost question), `compare`,
   `queue_plan`, `paid_stages`
-- `cli.py`: `main`, `_dispatch` (paid confirmation, error → exit code), `_confirm_spend`, `_can_ask`, `exit_code_for`, `_spends`, `_JsonOut`
+- `cli/app.py`: `main`, `_dispatch` (error → exit code), `_COMMANDS` · `cli/parser.py`: `build_parser` ·
+  `cli/spending.py`: `PAID_COMMANDS`, `_confirm_spend`, `_spends` · `cli/output.py`: `exit_code_for`, `_JsonOut`
 - `config.py`: `Settings`, `RUN_KEYS`, `default_data_dir`, `config_dir`, `merge_app_settings` (what the app may set)
 - `estimate.py`: `estimate_volume`, `phase1_cost`, `phase2_cost`
 
-Not the same thing: `pipeline.run` (the app's one button, five steps) and `yomiflow run` (`_run` in `cli.py`: import,
+Not the same thing: `pipeline.run` (the app's one button, five steps) and `yomiflow run` (`_run` in `cli/translation.py`: import,
 prescan, translate, export); a queue only does Phase 1 and Phase 2. Neither the app's button nor the queue translates
 with a notebook that misses chapters (`prescan_map_failures` → `prescan_failed`).
 

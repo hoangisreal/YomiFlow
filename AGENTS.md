@@ -9,8 +9,8 @@ This file is canonical for every coding agent; `CLAUDE.md` only imports it.
    Claude Code loads it by itself once you open a matching file; other agents open it themselves.
 2. Open only the region you need: `grep -n "def export_volume" src/yomiflow/project.py`, then read from that line.
    Outline of a Python module: `grep -nE '^(    )?(async )?(def|class) |^[A-Z_]+ *=' FILE`.
-3. Never read whole, always grep then a range: `cli.py`, `project.py`, `translate/engine.py`,
-   `translate/prompt.py`, `store/repo.py`, `prescan/phase1.py`, `web/api_v1.py`, `web/jobs.py`, `qa/checks.py`,
+3. Never read whole, always grep then a range: `project.py`, `translate/engine.py`, `translate/prompt.py`,
+   `store/repo.py`, `prescan/phase1.py`, `web/api_v1.py`, `web/jobs.py`, `qa/checks.py`,
    `epub/book.py` (all in `src/yomiflow/`), `locales/vi.ts`, `locales/en.ts`, `pages/Volume.tsx` (in
    `desktop/app/src/`).
 4. Generated, never open or hand-edit: `desktop/app/openapi.json`, `desktop/app/src/api/schema.d.ts` (one type:
@@ -23,7 +23,7 @@ This file is canonical for every coding agent; `CLAUDE.md` only imports it.
 | `translate/`: prompts, engine, refine, AI review | `translate.md` | 0005 0006 0014 0023 |
 | `prescan/` `bible/` `align/`: Phase 1, notebook, address terms | `notebook.md` | 0003 0004 0017 |
 | `llm/` `secrets/`: providers, keys, prices | `llm-providers.md` | 0008 0009 0010 |
-| `services/` `pipeline.py` `cli.py` `config.py` `estimate.py` | `services-paid.md` | 0012 0013 0020 |
+| `services/` `pipeline.py` `cli/` `config.py` `estimate.py` | `services-paid.md` | 0012 0013 0020 |
 | `store/`: queries, migrations | `store-sqlite.md` | 0001 0007 |
 | `web/` `sidecar.py`: `/api/v1`, jobs, SSE, OPDS | `web-api.md` | 0011 0016 0021 |
 | `desktop/app/` `desktop/src-tauri/`: React UI, shell | `desktop-ui.md` | 0013 |

@@ -19,7 +19,7 @@ from support.epub_builder import (
     build_epub,
 )
 
-from yomiflow.cli import _warn_export
+from yomiflow.cli.exports import _warn_export
 from yomiflow.epub.book import XHTML, XML_LANG, EpubBook, EpubError, parse_xml, text_of
 from yomiflow.epub.css import clean_book
 from yomiflow.project import export_volume, import_epub, reimport_volume

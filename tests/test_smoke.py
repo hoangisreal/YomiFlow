@@ -13,6 +13,7 @@ SUBPACKAGES = [
     "store",
     "llm",
     "bible",
+    "cli",
     "prescan",
     "translate",
     "qa",

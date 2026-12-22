@@ -39,7 +39,8 @@ def test_cli_wires_token_optimization_flags(
     monkeypatch.setattr(services, "translate", fake_translate)
     monkeypatch.setattr(services, "fix_pronouns", fake_fix)
     monkeypatch.setattr(services, "refine", fake_refine)
-    monkeypatch.setattr(cli, "_chapter_ids", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli.translation, "_chapter_ids", lambda *_a, **_k: None)
+    monkeypatch.setattr(cli.review, "_chapter_ids", lambda *_a, **_k: None)
 
     assert cli.main([*data, "prescan", "1", "--compact-reduce"]) == 0
     assert seen["prescan"] == (1, True)

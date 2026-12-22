@@ -40,6 +40,7 @@ Map (`desktop/app/src/`)
   joins `LINE_JOBS`)
 - `lib/dropGuard.ts`: `guardFileDrops`; a page that takes dropped files keeps its own listeners
 - `lib/progress.ts`: `FORMS`, regexes over the Vietnamese progress lines of the core: change both together
+- `lib/text.ts`: `stripTags`, for every stored line shown as text (tags out, `&amp;` read back)
 - `lib/volume.ts`: `JobKind`, `PAID`
 
 Logic worth testing goes to a pure `lib/*.ts` with a `*.test.ts` beside it; component tests are `*.test.tsx` with

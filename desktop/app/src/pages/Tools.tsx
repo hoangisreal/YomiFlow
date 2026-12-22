@@ -9,6 +9,7 @@ import { api, unwrap, unwrapVoid, type Schemas } from '../api/client'
 import { Badge, BOX, Button, Card, ErrorBox, Loading, Page } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
 import { useConfirm } from '../lib/confirm'
+import { stripTags } from '../lib/text'
 import { useVid } from '../lib/volume'
 
 type Query = Schemas['ReplaceQuery']
@@ -16,10 +17,6 @@ type RuleInput = Schemas['RuleInput']
 type Suggestion = Schemas['Suggestion']
 
 const FIELD = BOX
-
-function stripTags(text: string): string {
-  return text.replace(/<\/?t\d+\/?>/g, '')
-}
 
 export function Tools() {
   const { t } = useTranslation()
@@ -143,7 +140,9 @@ function FindReplace({ vid }: { vid: number }) {
               <li key={m.segment_id} className="py-2">
                 <span className="mr-2 text-xs text-ink-muted">#{m.ordinal}</span>
                 {m.error ? (
-                  <Badge tone="amber">{m.error}</Badge>
+                  <span title={m.error}>
+                    <Badge tone="amber">{t('tools.cannotReplace')}</Badge>
+                  </span>
                 ) : (
                   <>
                     <del className="text-ink-muted">{stripTags(m.before)}</del>

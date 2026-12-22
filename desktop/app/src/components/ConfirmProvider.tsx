@@ -9,6 +9,7 @@ export function ConfirmProvider({ children, onNavigate }: { children: ReactNode;
   const dialog = useRef<HTMLDialogElement>(null)
   const cancel = useRef<HTMLButtonElement>(null)
   const settle = useRef<((ok: boolean) => void) | null>(null)
+  const leaving = useRef(false)
   const [message, setMessage] = useState('')
   const [budget, setBudget] = useState<BudgetAsk | null>(null)
   const [cap, setCap] = useState<CapAsk | null>(null)
@@ -27,6 +28,7 @@ export function ConfirmProvider({ children, onNavigate }: { children: ReactNode;
 
   const ask = useCallback<Ask>((text, opts) => {
     settle.current?.(false) // a second question replaces an unanswered one
+    leaving.current = opts?.leaving ?? false
     setMessage(text)
     setBudget(opts?.budget ?? null)
     setTyped(opts?.budget ? String(opts.budget.usd) : '')
@@ -70,9 +72,12 @@ export function ConfirmProvider({ children, onNavigate }: { children: ReactNode;
 
   // The modal blocks clicks but not Back/Forward (Alt+Left, mouse buttons) nor the router's own
   // pushState (which fires neither event): a question asked on one volume must not be answered
-  // "yes" from another page.
+  // "yes" from another page. "Leave without saving?" is the exception: Back itself asks it, in the
+  // same popstate, and closing it there answered "no" before anyone could read it.
   useEffect(() => {
-    const leave = () => close(false)
+    const leave = () => {
+      if (!leaving.current) close(false)
+    }
     window.addEventListener('popstate', leave)
     window.addEventListener('hashchange', leave)
     const unsubscribe = onNavigate?.(leave)

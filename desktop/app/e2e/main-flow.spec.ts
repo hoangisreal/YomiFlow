@@ -116,6 +116,14 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
   await expect(page.getByText('unsaved')).toBeVisible()
   await page.locator('[id^="para-"] > p').first().click()
   await expect(box).toHaveValue('Bản sửa tay của tôi.')
+  // Back asks before dropping it, and the question waits for an answer.
+  await page.goBack()
+  const leave = page.getByRole('dialog')
+  await expect(leave).toContainText('1 edited line is not saved')
+  await page.waitForTimeout(300) // it used to close itself within some 20 ms
+  await expect(leave).toBeVisible()
+  await leave.getByRole('button', { name: 'Cancel' }).click()
+  await expect(box).toHaveValue('Bản sửa tay của tôi.')
   await page.getByRole('button', { name: 'Save & lock' }).first().click()
   await expect(page.getByText('Hand-edited (locked)').first()).toBeVisible()
   await expect(box).toHaveValue('Bản sửa tay của tôi.')

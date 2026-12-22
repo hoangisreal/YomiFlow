@@ -717,6 +717,7 @@ export const vi = {
     found: '{{count}} đoạn sẽ đổi',
     noneFound: 'Không thấy đoạn nào.',
     truncated: '(chỉ hiện một phần)',
+    cannotReplace: 'Bỏ qua: thay vào sẽ hỏng thẻ định dạng hoặc để trống đoạn',
     apply: 'Thay tất cả',
     replaceAsk:
       'Thay trong {{count}} đoạn? Đoạn đã sửa tay vẫn giữ nguyên; các đoạn khác thì lần dịch lại sau vẫn có thể đổi.',
@@ -980,6 +981,10 @@ export const vi = {
   },
   errors: {
     not_found: 'Không tìm thấy: {{what}}',
+    translation_empty: 'Bản dịch đang trống',
+    tags_missing: 'Thiếu thẻ {{tags}}. Chép lại từ câu gốc (nút hiện thẻ) vào đúng chỗ.',
+    tags_wrong:
+      'Thẻ {{tags}} chưa đúng. Mỗi thẻ của câu gốc phải có đúng một lần, viết và lồng nhau như câu gốc.',
     volume_taken: 'Bộ “{{series}}” đã có tập {{volume}}; chọn số tập khác',
     volume_out_of_range: 'Số tập phải từ 1 đến {{max}}, không phải {{volume}}',
     job_running: 'Đang có việc chạy cho tập này',

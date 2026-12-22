@@ -8,7 +8,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from yomiflow.config import Settings
-from yomiflow.project import preview_apply
+from yomiflow.project import HandEditError, check_hand_edit
 from yomiflow.qa.checks import run_qa
 from yomiflow.store import repo
 from yomiflow.store.db import open_db, transaction
@@ -88,9 +88,10 @@ def _one_view(conn: sqlite3.Connection, seg: repo.SegmentRow) -> SegmentView:
 
 
 def _write_by_hand(conn: sqlite3.Connection, seg: repo.SegmentRow, text: str) -> None:
-    error = preview_apply(seg.source_text, text)
-    if error is not None:
-        raise SegmentEditError(error)
+    try:
+        check_hand_edit(seg.source_text, text)
+    except HandEditError as exc:
+        raise SegmentEditError(str(exc)) from exc  # its code goes along with the cause
     # One transaction: a reimport archiving the volume between the check and the write would
     # let an old window seed a series override from a replaced volume.
     with transaction(conn):

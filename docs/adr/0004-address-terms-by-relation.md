@@ -35,8 +35,9 @@ with a Vietnamese label instead of writing TOML.
   usable with the default table and a warning, but Phase 1 and "apply" stop.
 - A saved edit that changes how characters are rendered is kept per volume as a `bible.changed` event, so the offer
   to retranslate their scenes (`pending_characters`) outlives the page and the app. It ends with a `bible.redone`
-  event: the `bible-retranslate` job for those characters finished, or the reader dismissed it. Text translated
-  after the change already uses it and is not offered. Other volumes of the series are not offered.
+  event: the `bible-retranslate` job for those characters finished, or the reader dismissed it. No offer when
+  every machine line of the volume is newer than the change (one older line keeps it, and the job then redoes all
+  scenes of those characters). Other volumes of the series are not offered.
 - "The bible may be wrong": when refine is refused because it used a different pair, QA counts those refusals per
   edge; ≥ 4 segments → `bible_suspect` and `doubt` on the edge (not for pinned or user-chosen edges). The pipeline
   pauses after the read-ahead step only when an unreviewed `doubt` edge of this volume exists. Nothing is changed

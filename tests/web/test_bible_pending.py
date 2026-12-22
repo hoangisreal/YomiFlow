@@ -156,3 +156,34 @@ def test_a_reimport_keeps_the_offer(ctx: Ctx, tmp_path: Path) -> None:
     with open_db(settings.db_path) as conn:
         report = reimport_volume(conn, vid, epub, books_dir=settings.books_dir)
     assert _view(client, report.volume_id)["pending_characters"] == ["rin"]
+
+
+@pytest.mark.parametrize("kind", ["prescan", "pipeline", "sample", "series-queue"])
+def test_an_edit_while_reading_ahead_is_not_offered(ctx: Ctx, tmp_path: Path, kind: str) -> None:
+    """Those jobs read the notebook only after Phase 1, so what they write has the edit: the
+    offer would sell a retranslation of a volume that is already right."""
+    client, settings, _vid = ctx
+    other = build_epub(tmp_path / "n.epub", [Chapter("c1.xhtml", "One", "<p>Rin waved.</p>")])
+    with open_db(settings.db_path) as conn:
+        fresh = import_epub(conn, other, books_dir=settings.books_dir, series="Other")
+        repo.start_job(conn, volume_id=fresh, kind=kind)
+    _rename(client, fresh, rin="Lâm")
+    with open_db(settings.db_path) as conn:
+        repo.add_event(conn, volume_id=fresh, kind="prescan.done", payload={})
+    _translate(settings, fresh)
+    assert _view(client, fresh)["pending_characters"] == []
+    if kind != "prescan":  # past Phase 1 the job may hold the old notebook
+        _rename(client, fresh, rin="Linh")
+        _translate(settings, fresh)
+        assert _view(client, fresh)["pending_characters"] == ["rin"]
+
+
+def test_a_deleted_character_is_not_offered(ctx: Ctx) -> None:
+    client, _settings, vid = ctx
+    _rename(client, vid, rin="Lâm", mia="Mai")
+    view = _view(client, vid)
+    kept = [c for c in view["bible"]["characters"] if c["id"] != "rin"]
+    body = {"bible": view["bible"] | {"characters": kept}, "revision": view["revision"]}
+    assert client.put(f"/api/v1/volumes/{vid}/bible", json=body).status_code == 200
+    # Its id matches no scene any more: a job for it would redo nothing.
+    assert _view(client, vid)["pending_characters"] == ["mia"]

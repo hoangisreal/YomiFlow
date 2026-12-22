@@ -1594,22 +1594,29 @@ def bible_approved(conn: sqlite3.Connection, volume_id: int) -> bool:
 
 # A notebook change waits, per volume, for its scenes to be redone. Kept as events so the offer
 # outlives the page and the app; a volume's own rows, since each volume is redone by itself.
-BIBLE_CHANGED = "bible.changed"  # {"characters": ids, "running": a job was at work}
+BIBLE_CHANGED = "bible.changed"  # {"characters": ids, "running": see note_bible_change}
 BIBLE_REDONE = "bible.redone"  # {"characters": ids, "upto": last event id it covers}
+_READ_AHEAD_FIRST = ("pipeline", "sample", "series-queue")  # jobs that start with Phase 1
 
 
 def note_bible_change(conn: sqlite3.Connection, volume_id: int, characters: Sequence[str]) -> None:
-    """Remember characters whose scenes no longer match the notebook."""
+    """Remember characters whose scenes no longer match the notebook, and whether a job that may
+    hold the old notebook is writing (``running``)."""
     if not characters:
         return
-    running = conn.execute(
-        "SELECT 1 FROM job WHERE volume_id = ? AND status = 'running' LIMIT 1", (volume_id,)
+    row = conn.execute(
+        "SELECT kind FROM job WHERE volume_id = ? AND status = 'running' LIMIT 1", (volume_id,)
     ).fetchone()
+    # A job that is still reading ahead opens the notebook for translating only afterwards.
+    reading = row is not None and (
+        row["kind"] == "prescan"
+        or (row["kind"] in _READ_AHEAD_FIRST and not phase1_done(conn, volume_id))
+    )
     add_event(
         conn,
         volume_id=volume_id,
         kind=BIBLE_CHANGED,
-        payload={"characters": list(characters), "running": running is not None},
+        payload={"characters": list(characters), "running": row is not None and not reading},
     )
 
 

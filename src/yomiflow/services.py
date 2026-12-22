@@ -2939,7 +2939,12 @@ def bible_view(settings: Settings, volume_id: int) -> BibleView:
             bible=bible,
             revision=bible.digest(),
             approved=repo.bible_approved(conn, volume_id),
-            pending_characters=repo.pending_bible_changes(conn, volume_id),
+            # A character deleted since matches no scene: there is nothing to redo for it.
+            pending_characters=[
+                cid
+                for cid in repo.pending_bible_changes(conn, volume_id)
+                if bible.by_id(cid) is not None
+            ],
         )
 
 

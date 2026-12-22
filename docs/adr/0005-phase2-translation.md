@@ -22,6 +22,7 @@ translator also needs the address table and the previous context in view, or it 
   no success stop the run. Transient errors are retried and then fail only that scene.
 - **Ctrl-C** sends no further request, retries and repair turns included; replies already on their way are saved. Stop
   in the app is softer: a scene that started is finished.
+- **A failed database write** (e.g. a full disk) in one chapter stops the others: their replies could not be saved.
 - **`scene_turn` stores the exact bytes sent** and is never overwritten by fix/review/refine. History always replays
   the original turns; only the scene being fixed is shown in its current form; the previous-part tail reads the
   original turns except hand-locked lines, which always propagate. Measured on one volume: `pronoun_fix` cache hit

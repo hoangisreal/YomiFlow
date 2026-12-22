@@ -1,14 +1,18 @@
-"""Ctrl-C ends the paid calls at once."""
+"""Ctrl-C, or a database that takes no more writes, ends the paid calls at once."""
 
 from __future__ import annotations
 
 import _thread
+import errno
+import sqlite3
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from epub_builder import Chapter, build_epub
+from support.pipeline import make_translator
 from yf_helpers import translator_responder
 
 from yomiflow import cli, services
@@ -22,6 +26,7 @@ from yomiflow.project import import_epub
 from yomiflow.store import repo
 from yomiflow.store.db import connect
 from yomiflow.translate.engine import Translator
+from yomiflow.web import jobs
 
 CHAPTERS, SCENES, WORKERS = 6, 5, 4
 
@@ -158,3 +163,96 @@ def test_ctrl_c_during_a_repair_keeps_the_lines_already_paid_for(tmp_path: Path)
     conn = connect(settings.db_path)
     ids = [s.id for s in repo.list_segments(conn, volume_id=1)]
     assert len(repo.get_translations(conn, ids)) == 1
+
+
+# ------------------------------------------------------------------ a database that is full
+def _full_after(monkeypatch: pytest.MonkeyPatch, writes: int) -> None:
+    """The disk fills up: every translation write past the first few is refused."""
+    real = repo.write_machine_translation
+    lock, done = threading.Lock(), [0]
+
+    def write(conn: sqlite3.Connection, **kw: object) -> bool:
+        with lock:
+            done[0] += 1
+            full = done[0] > writes
+        if full:
+            raise sqlite3.OperationalError("database or disk is full")
+        return real(conn, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(repo, "write_machine_translation", write)
+
+
+def test_a_failed_write_stops_the_other_chapters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _library(tmp_path)
+    _full_after(monkeypatch, 4)
+    mock = MockProvider(responder=translator_responder)
+    with pytest.raises(sqlite3.OperationalError):
+        make_translator(settings.db_path, mock).translate_volume(1)
+    # Two workers: two scenes saved, then at most the one each was working on.
+    assert len(mock.calls) <= 4
+
+
+def test_a_failed_write_stops_the_editor_scenes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _library(tmp_path)
+    make_translator(
+        settings.db_path, MockProvider(responder=translator_responder)
+    ).translate_volume(1)
+    real = repo.add_event
+
+    def full(
+        conn: sqlite3.Connection, *, volume_id: int | None, kind: str, payload: dict[str, object]
+    ) -> int:
+        if kind == "refine.scene":
+            raise sqlite3.OperationalError("database or disk is full")
+        return real(conn, volume_id=volume_id, kind=kind, payload=payload)
+
+    monkeypatch.setattr(repo, "add_event", full)
+    mock = MockProvider(responder=lambda _r: "OK")
+    with pytest.raises(sqlite3.OperationalError):
+        make_translator(settings.db_path, mock).refine_volume(1, mode="editor")
+    assert len(mock.calls) <= 4
+
+
+def test_a_full_disk_is_one_vietnamese_line_in_the_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = _library(tmp_path)
+    _full_after(monkeypatch, 4)
+    _use(monkeypatch, translator_responder)
+    assert _cli(settings, tmp_path, "translate", "1") == 1
+    err = capsys.readouterr().err
+    assert err.count("ổ đĩa đã đầy") == 1
+    assert "Traceback" not in err and "disk is full" not in err
+
+
+def test_a_full_disk_ends_the_job_with_a_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _library(tmp_path)
+    real, refused = repo.update_job, [0]
+
+    def update(conn: sqlite3.Connection, job_id: int, **kw: object) -> None:
+        # The disk is still full when the job writes its last line; room appears later.
+        if kw.get("status") == "failed" and refused[0] < 2:
+            refused[0] += 1
+            raise sqlite3.OperationalError("database or disk is full")
+        real(conn, job_id, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(repo, "update_job", update)
+    monkeypatch.setattr(jobs, "FULL_DISK_RETRY_S", 0.01)
+
+    def full(_progress: jobs.Progress, _cancel: threading.Event) -> jobs.Outcome:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    job_id = jobs.JobManager(settings.db_path).start(1, "translate", full)
+    conn = connect(settings.db_path)
+    deadline = time.monotonic() + 10
+    while (job := repo.get_job(conn, job_id)).status in ("queued", "running"):
+        assert time.monotonic() < deadline, "the job never closed"
+        time.sleep(0.02)
+    assert job.status == "failed" and "ổ đĩa đã đầy" in job.message
+    assert (job.outcome_data or {}).get("error_code") == "disk_full"

@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import sqlite3
 import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -22,10 +25,11 @@ from yomiflow.llm.keys import redact
 from yomiflow.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.store import repo
 from yomiflow.store.db import connect, open_db
-from yomiflow.store.errors import StoreError
+from yomiflow.store.errors import DiskFullError, StoreError, disk_full_named, is_disk_full
 from yomiflow.translate.engine import Cancelled
 
 logger = logging.getLogger(__name__)
+FULL_DISK_RETRY_S = 2.0
 
 Progress = Callable[[float, str], None]
 
@@ -707,18 +711,30 @@ class JobManager:
         def finish(out: Outcome, status: str, progress: float | None = None) -> None:
             # Error text can quote a vendor reply or a command line: no known key is stored.
             data = {k: redact(v) if isinstance(v, str) else v for k, v in out.data.items()}
-            repo.update_job(
-                conn,
-                job_id,
-                progress=progress,
-                message=redact(out.message),
-                status=status,
-                outcome=out.code,
-                outcome_data=data,
-            )
+            while True:
+                try:
+                    repo.update_job(
+                        conn,
+                        job_id,
+                        progress=progress,
+                        message=redact(out.message),
+                        status=status,
+                        outcome=out.code,
+                        outcome_data=data,
+                    )
+                    return
+                except sqlite3.Error as exc:
+                    if not is_disk_full(exc):
+                        raise
+                # The full disk that ended the job refuses its last line too, and the app would
+                # show it running for good. Folding the write-ahead log into the database gives
+                # its room back, which this line needs little of; else wait for the user's.
+                with contextlib.suppress(sqlite3.Error):
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                time.sleep(FULL_DISK_RETRY_S)
 
         try:
-            with keep_awake(f"YomiFlow job {job_id}"):
+            with disk_full_named(), keep_awake(f"YomiFlow job {job_id}"):
                 outcome = fn(progress, cancel)
             finish(outcome, outcome.status, progress=1.0 if outcome.status == "done" else None)
         except Cancelled, PrescanCancelled:
@@ -734,6 +750,8 @@ class JobManager:
             if "error_code" not in data:  # say what kind of failure, never the class name
                 data.update(error_code=llm_error_code(exc), reason=detail)
             finish(Outcome("llm_error", f"lỗi model: {detail}", data), "failed")
+        except DiskFullError as exc:
+            finish(Outcome("error", str(exc), _error_data(exc, str(exc))), "failed")
         except Exception as exc:  # the thread must always close its job row
             logger.exception("việc %d thất bại", job_id)
             detail = f"{type(exc).__name__}: {exc}"

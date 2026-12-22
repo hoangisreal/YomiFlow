@@ -59,7 +59,7 @@ from yomiflow.llm.types import LLMRequest, Message, Thinking
 from yomiflow.qa import checks as qa_checks
 from yomiflow.store import repo
 from yomiflow.store.db import connect, open_db, transaction
-from yomiflow.store.errors import HumanLockedError
+from yomiflow.store.errors import HumanLockedError, is_disk_full
 from yomiflow.translate import prompt, rules
 from yomiflow.translate.parse import (
     SHORT,
@@ -835,6 +835,9 @@ class Translator:
                     self._refine_scene(conn, ctx, ch, sc, sys_msg, narrator, qa_by_seg, tag)
             except Cancelled:
                 return
+            except BaseException:
+                self._abort.set()  # e.g. a full disk: the other scenes could not be saved either
+                raise
 
         if self.concurrency == 1 or len(todo) <= 1:
             for item in todo:
@@ -1406,8 +1409,13 @@ class Translator:
                 self._abort.set()
                 errors.append(exc)
             except BaseException as exc:  # surfaced after the pool drains
-                logger.exception("chương %d thất bại", chapter_id)
+                if not isinstance(exc, LLMError):
+                    # A write failed (a full disk, a broken database): the other chapters would
+                    # pay for replies that cannot be saved either.
+                    self._abort.set()
                 errors.append(exc)
+                if not is_disk_full(exc):  # the one message at the end says it all
+                    logger.exception("chương %d thất bại", chapter_id)
 
         self._run_pool(work, chapter_ids)
         if self.cancel.is_set():

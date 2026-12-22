@@ -1131,6 +1131,8 @@ const vi = {
     route_no_job: 'Tập này không có việc dịch đang chạy; hãy đổi model trong Cài đặt',
     route_empty: 'Cần ít nhất một model',
     route_job_ended: 'Việc vừa kết thúc trước khi đổi được model',
+    disk_full:
+      'Ổ đĩa đã đầy nên không lưu thêm được: đã dừng và giữ phần đã lưu. Hãy giải phóng dung lượng rồi chạy lại để làm tiếp',
     export_stale:
       '{{segments}} đoạn còn bản dịch cũ (dịch lại theo sổ tay thất bại): dịch lại hoặc xác nhận xuất kèm bản cũ',
     export_missing: 'Chưa có bản xuất của tập {{volume}}',
@@ -2451,6 +2453,8 @@ const en: Dict = {
     route_no_job: 'No translation is running for this volume; change the model in Settings',
     route_empty: 'At least one model is needed',
     route_job_ended: 'The job ended before the model could be changed',
+    disk_full:
+      'The disk is full, so nothing more can be saved: stopped, and what was saved is kept. Free some space and run it again to continue',
     export_stale:
       '{{segments}} segments still have an old translation (retranslating after the notebook change failed): retranslate them or confirm exporting with the old text',
     export_missing: 'Volume {{volume}} has no export yet',

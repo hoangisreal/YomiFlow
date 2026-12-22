@@ -29,7 +29,12 @@ from yomiflow.llm.errors import LLMError
 from yomiflow.llm.keys import install_log_redaction, redact
 from yomiflow.llm.profiles import PLAN_KINDS
 from yomiflow.secrets.store import SecretStoreError
-from yomiflow.store.errors import AlreadyImportedError, NotFoundError, StoreError
+from yomiflow.store.errors import (
+    AlreadyImportedError,
+    NotFoundError,
+    StoreError,
+    disk_full_named,
+)
 
 if TYPE_CHECKING:
     from yomiflow.project import ExportReport
@@ -992,10 +997,11 @@ def _dispatch(args: argparse.Namespace) -> int:
     )
     handler = _COMMANDS[args.command]
     try:
-        if args.command in _LONG_COMMANDS or (_paid(args) and args.command != "probe"):
-            with keep_awake(f"yomiflow {args.command}"):
-                return handler(args, settings)
-        return handler(args, settings)
+        with disk_full_named():
+            if args.command in _LONG_COMMANDS or (_paid(args) and args.command != "probe"):
+                with keep_awake(f"yomiflow {args.command}"):
+                    return handler(args, settings)
+            return handler(args, settings)
     except (LLMError, EpubError, FormatError, StoreError, SecretStoreError) as exc:
         # Typed errors carry no secrets (keys are named, never shown) and no traceback is useful.
         # The class name is for agents (--json "type"), not for the person reading the line.

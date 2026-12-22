@@ -17,7 +17,7 @@ Rules
 
 Map
 - `qa/checks.py`: `run_qa` (loads the volume, runs everything, drops codes switched off for the series, stores the
-  findings); `_check_segment` (per line, in order: untranslated, placeholder, override, stale, fallback,
+  findings); `_check_segment` (per line, in order: untranslated, placeholder, leaked_note, override, stale, fallback,
   translator_note_long, echo, english, length, repeat, quotes, utterances, deviation, pronoun, glossary);
   `_japanese_left` replaces echo/english/length for `ja`
 
@@ -26,6 +26,7 @@ Map
 | `pronoun` | `forbidden_pronouns`: terms outside the active edge; exceptions in `KINSHIP_PREV`, `KINSHIP_NEXT`, `MINH_PREV`, `ANH_COMPOUND_PREV`, `ANH_COMPOUND_NEXT`, `FRIEND_PREV`, `FRIEND_NEXT`, `PLURAL_PREV`, `THIRD_PERSON_NEXT` |
 | `english` / `echo` | `english_leftovers`, `is_echo`, `allowed_words`, `EN_STOPWORDS`, `EN_VI_AMBIGUOUS`; kept phrases: `keep_phrases` |
 | `length` | `LENGTH_MIN`, `LENGTH_MAX`, `JA_LENGTH_MIN`, `JA_LENGTH_MAX` |
+| `leaked_note` | `leaked_codes` in `translate/parse.py`: a `⟦…⟧` code inside the text; also on locked lines |
 | `glossary` / `glossary_drift` | `active_glossary` / `_volume_issues` |
 | `pronoun_flip` | `pronoun_flips`, `ADDRESS_REGISTER` |
 | `bible_suspect` | `_volume_issues` and `refine_pushback` |

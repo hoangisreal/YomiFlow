@@ -16,10 +16,11 @@ Rules
   `llm_call`). `probe_model` is the exception: no volume, its own small cap.
 - After writing translations run `run_qa`, with `segment_ids` when few lines changed.
 - Refuse `:free` models (`_free_refused`). A fallback of the same family as the main model is dropped.
-- Stop is a `threading.Event` named `cancel`. Off-peak waiting: `offpeak_gate` for Phase 1 and learning, the engine's
+- Stop is a `threading.Event` named `cancel`; Ctrl-C on the CLI also calls `LLMRunner.stop_calls`. Off-peak waiting: `offpeak_gate` for Phase 1 and learning, the engine's
   `offpeak_only` for Phase 2.
 - Exit codes and `--json` shapes are a public contract (`docs/agents/SKILL.md`): add fields, never rename. A new paid
-  command also joins `PAID_COMMANDS` and that file.
+  command also joins `PAID_COMMANDS` and that file; `_confirm_spend` then asks for it at a terminal (`run` asks by
+  itself, after the import).
 - `estimate.py` constants are calibrated from `llm_call` rows; tests allow ±30%.
 
 Recipes
@@ -35,16 +36,17 @@ Map (`src/yomiflow/`), in file order
   `translator`, `translate`, `refine`, `retranslate_scene`, `retranslate_for_bible`, `switch_route` · AI review
   `auto_review`, `resolve_issues` · compare `compare_models`, `pick_compare` · export `export`, `save_export_copy`,
   `set_export_style` · notebook `replace_bible`, `notebook_usage`, `import_termset`, `address_review`,
-  `set_edge_relation`, `set_address_style`, `set_translator_notes` · editor `list_segment_views`, `edit_segment`,
+  `set_edge_relation`, `set_address_style`, `dismiss_bible_changes`, `set_translator_notes` · editor `list_segment_views`, `edit_segment`,
   `unlock_segment` · issues `issue_page`, `keep_phrase`, `set_qa_rule` · rules `add_rule`, `apply_rules`,
   `rule_suggestions` · reference `add_reference`, `learn_from_reference`, `set_style_examples`
 - `pipeline.py`: `run` (`STEPS`: prescan, translate, pronoun-fix, refine, qa), `plan` (cost question), `compare`,
   `queue_plan`, `paid_stages`
-- `cli.py`: `main`, `_dispatch` (paid confirmation, error → exit code), `exit_code_for`, `_spends`, `_JsonOut`
+- `cli.py`: `main`, `_dispatch` (paid confirmation, error → exit code), `_confirm_spend`, `_can_ask`, `exit_code_for`, `_spends`, `_JsonOut`
 - `config.py`: `Settings`, `RUN_KEYS`, `default_data_dir`, `config_dir`, `merge_app_settings` (what the app may set)
 - `estimate.py`: `estimate_volume`, `phase1_cost`, `phase2_cost`
 
 Not the same thing: `pipeline.run` (the app's one button, five steps) and `yomiflow run` (`_run` in `cli.py`: import,
-prescan, translate, export); a queue only does Phase 1 and Phase 2.
+prescan, translate, export); a queue only does Phase 1 and Phase 2. Neither the app's button nor the queue translates
+with a notebook that misses chapters (`prescan_map_failures` → `prescan_failed`).
 
 Tests: `tests/cli/`, `tests/pipeline/`, `tests/contract/test_coded_errors.py`.

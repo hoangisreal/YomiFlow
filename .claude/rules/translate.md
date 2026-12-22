@@ -6,13 +6,22 @@ paths:
 # Phase 2: prompts, engine, refine, AI review
 
 Rules
-- The model sees placeholder text only, and every answer passes `parse_output` + `check_line` before it is written.
+- The model sees placeholder text only, and every answer passes `parse_output` + `check_line` before it is written;
+  a reply that carries one line in a JSON field goes through `parse_reply_text`, which cuts `⟦…⟧` codes.
 - The bible is read-only here (`freeze` snapshots it per run); only Phase 1, learning and the user edit it.
 - The prompt prefix must stay byte-stable (provider cache, ADR-0005): rendering is deterministic, and a stored
   `scene_turn` is replayed exactly as sent, never rewritten by a fix.
 - Machine text is written by `Translator._write` (polish → NFC → replacement rules → `write_machine_translation`).
 - A changed prompt bumps its version constant below; `translation_cache` keys and refine checkpoints contain it.
   Prompt strategy changes start as an issue and are judged blind (`docs/ARCHITECTURE.md`, §6).
+
+- Stop (`cancel`) finishes the scene at work; Ctrl-C (`_halt_calls`) sends no further request. Run threads through
+  `_run_pool`, catch neither `Cancelled` nor `CallsStoppedError` as a failed call, and stop all chapters on
+  `_SAVE_ERRORS` (database, disk).
+- `retranslate_for_bible` flags the lines `stale` first and records its scenes (event `bible.redo`): the same request
+  after a stop pays only for the scenes left.
+- AI review never makes up a score: a chapter whose audit call failed has null scores and counts in
+  `chapters_unscored`.
 
 Prompt versions (`translate/prompt.py`): `prompt_version` picks one per series
 | Text changed | Bump |
@@ -37,7 +46,7 @@ Map (`src/yomiflow/`)
 - `translate/prompt.py`: `system_prompt` (tier 1), `chapter_message` (tier 2), `scene_request` (tier 3),
   `repair_request`, `pronoun_fix_request`
 - `translate/parse.py`: `parse_output`, `check_line`, `length_problem`, `refine_problem`, `polish`,
-  `parse_translator_notes`
+  `parse_translator_notes`, `parse_reply_text`, `leaked_codes`
 - `translate/reviewer.py`: `resolve_open_issues`, `review_volume_consistency`, `audit_volume_quality`
 - `translate/rules.py`: `apply_rules`, `apply_rules_to_volume`, `_check_regex_safety`
 - `translate/suggest.py`: `suggest` (rules and terms from repeated hand edits)

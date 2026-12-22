@@ -36,3 +36,23 @@ export function stoppedOnErrors(job: JobOutcome): boolean {
   if (!job.outcome) return job.message.startsWith(LEGACY_STOPPED)
   return job.outcome === 'pipeline_failed'
 }
+
+// Jobs that rewrite lines of a finished volume and report nowhere else (the AI review has its card).
+const LINE_JOBS = new Set(['segments', 'scene', 'bible-retranslate', 'pronoun-fix', 'refine', 'resolve-issues'])
+
+/**
+ * What the "done" screen says about the volume's last job: a failure, a stop or a job that did
+ * nothing stays until the next one; a line job's counts show only while they are news (`fresh`).
+ */
+export function finishedNotice(
+  job: JobOutcome & { kind: string; status: string },
+  fresh: boolean,
+): 'failed' | 'attention' | 'done' | null {
+  if (job.status === 'failed') return 'failed'
+  if (job.status === 'cancelled') return 'attention'
+  if (job.status !== 'done') return null
+  if (needsReview(job) || stoppedOnErrors(job)) return 'attention'
+  if (job.outcome === 'segments_skipped' || job.outcome === 'prescan_partial') return 'attention'
+  if (!fresh || !LINE_JOBS.has(job.kind)) return null
+  return Number(job.outcome_data?.failed ?? 0) > 0 ? 'attention' : 'done'
+}

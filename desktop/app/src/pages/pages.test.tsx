@@ -1,0 +1,321 @@
+// @vitest-environment happy-dom
+// The app's own router, pages and providers over a faked sidecar: what a user sees when moving
+// between pages, which tests of single components miss.
+import '@testing-library/jest-dom/vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { RouterProvider } from '@tanstack/react-router'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ConfirmProvider } from '../components/ConfirmProvider'
+import { JobsProvider } from '../components/JobsProvider'
+import i18n from '../i18n'
+import type { JobRow } from '../lib/jobs'
+import { router } from '../router'
+
+const sse = vi.hoisted(() => ({ onEvent: null as ((ev: { event: string; data: string }) => void) | null }))
+vi.mock('../lib/sidecar', () => ({ sidecar: async () => ({ base: 'http://127.0.0.1:1', token: 't' }) }))
+vi.mock('../lib/sse', () => ({
+  streamEvents: async (opts: { onEvent: (ev: { event: string; data: string }) => void }) => {
+    sse.onEvent = opts.onEvent
+  },
+}))
+
+const volume = {
+  id: 1, series_id: 1, series_name: 'Fixture', ordinal: 1, title: 'Fixture Book', source_path: '', source_sha256: '',
+  status: 'translated', created_at: '2026-12-22T04:00:00.000Z', pipeline_version: 9, archived_at: null, source_lang: 'en',
+}
+const LINES = 4
+let jobSeq = 100
+const jobRow = (over: Partial<JobRow> = {}): JobRow => ({
+  id: (jobSeq += 1), volume_id: 1, kind: 'segments', status: 'done', progress: 1, message: 'x',
+  started_at: '2026-12-22T04:05:00.000Z', finished_at: '2026-12-22T04:06:00.000Z',
+  outcome: 'segments', outcome_data: { written: 3, failed: 0 }, ...over,
+})
+const line = (id: number) => ({
+  segment: {
+    id, volume_id: 1, chapter_id: 1, scene_id: 1, ordinal: id, doc_path: 'a.xhtml', doc_index: id, kind: 'p',
+    source_text: `Line ${id}.`, plain_text: `Line ${id}.`, source_hash: String(id),
+  },
+  translation: {
+    segment_id: id, text: `Dòng ${id}.`, origin: 'llm', model: 'm', cache_key: null, notes: '', flag: null,
+    human_locked: false, locked_at: null as string | null, updated_at: '2026-12-22T04:05:00.000Z', raw_text: null,
+  },
+  issues: [],
+  translator_note: null,
+})
+
+const freshDb = () => ({
+  jobs: [] as JobRow[],
+  translated: LINES,
+  pending: [] as string[],
+  segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
+  plan: {
+    volume_id: 1, model: 'deepseek:x', low_usd: 0.1, high_usd: 0.2, low_minutes: 1, high_minutes: 2, cap_usd: 5,
+    spent_usd: 0, needs_prescan: false, unpriced: [], ready: true, not_ready: [], local: false,
+    sample_low_usd: 0.1, sample_high_usd: 0.1, step_usd: {},
+  },
+})
+let db = freshDb()
+let writes: { method: string; path: string; body: unknown }[] = []
+
+const bibleView = () => ({
+  bible: {
+    series: 'Fixture', style_notes: '', edges: [], glossary: [], pov: [], proposals: [], address_style: 'modern',
+    characters: [{ id: 'rin', name: 'Rin', name_vi: 'Rin', code: 'RI', gender: 'female' }],
+  },
+  revision: 'r1',
+  approved: true,
+  pending_characters: db.pending,
+})
+
+function answer(method: string, path: string, body: Record<string, unknown> | null): unknown {
+  const saved = /^\/segments\/(\d+)$/.exec(path)
+  if (method === 'PUT' && saved) {
+    const row = db.segments[Number(saved[1]) - 1]
+    row.translation = { ...row.translation, text: String(body?.text), origin: 'human', human_locked: true }
+    return row
+  }
+  if (path === '/volumes') return [{ ...volume, segments: LINES, translated: db.translated, open_issues: 0, exported: false, has_cover: false }]
+  if (path === '/settings/budget') return body
+  if (method === 'PUT' && path === '/volumes/1/bible/style') {
+    db.pending = ['rin'] // the server keeps what an edit left to redo
+    return { revision: 'r2', address_style: 'classic', changed_edges: 1, changed_characters: ['rin'] }
+  }
+  if (path === '/volumes/1/bible/pending/dismiss') {
+    const gone = (body?.characters ?? []) as string[]
+    db.pending = db.pending.filter((c) => !gone.includes(c))
+    return bibleView()
+  }
+  if (method === 'POST' && path === '/volumes/1/jobs') return { job_id: 1, already_running: false }
+  const get: Record<string, () => unknown> = {
+    '/volumes/1': () => ({
+      volume, chapters: [{ id: 1, volume_id: 1, ordinal: 1, doc_path: 'a.xhtml', title: 'One', token_estimate: 9 }],
+      segments: LINES, translated: db.translated, open_issues: 0, stale: 0, dry_run: 0, uncovered: [],
+      cost: { calls: 0, input_tokens: 0, output_tokens: 0, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0 },
+      jobs: db.jobs, running_job: null,
+      chapter_progress: [{ chapter_id: 1, segments: LINES, translated: db.translated, open_issues: 0 }],
+    }),
+    '/volumes/1/plan': () => db.plan,
+    '/volumes/1/bible': bibleView,
+    '/volumes/1/bible/usage': () => ({ entries: [], nested: [] }),
+    '/volumes/1/bible/address': () => ({ revision: 'r1', rows: [] }),
+    '/volumes/1/segments': () => db.segments,
+    '/volumes/1/step-costs': () => [],
+    '/volumes/1/qa-rules': () => [],
+    '/volumes/1/review-report': () => ({ report: null, actions: [] }),
+    '/volumes/1/issues/page': () => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
+    '/readiness': () => [],
+    '/fonts': () => [],
+    '/settings/export-style': () => ({ font_preset: 'book', text_align: 'default' }),
+  }
+  return get[path]?.()
+}
+
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+const go = async (to: string, search: Record<string, number> = {}) => {
+  await act(async () => { await router.navigate({ to, search } as never) })
+  await settle()
+}
+
+async function open(to: string, search: Record<string, number> = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, staleTime: 5000 } } })
+  render(
+    <QueryClientProvider client={qc}>
+      <JobsProvider>
+        <ConfirmProvider>
+          <RouterProvider router={router} />
+        </ConfirmProvider>
+      </JobsProvider>
+    </QueryClientProvider>,
+  )
+  await settle()
+  await go(to, search)
+}
+
+/** The sidecar's event for a job, after its row is what the volume summary returns. */
+async function jobEvent(job: JobRow) {
+  db.jobs = [job, ...db.jobs.filter((j) => j.id !== job.id)]
+  await act(async () => sse.onEvent!({ event: 'job', data: JSON.stringify({ job, volume_cost_usd: 1 }) }))
+  await settle()
+}
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+  db = freshDb()
+  writes = []
+  HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.setAttribute('open', '') }
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const path = new URL(req.url).pathname.replace('/api/v1', '')
+    const body = req.method === 'GET' ? null : ((await req.clone().json().catch(() => null)) as Record<string, unknown> | null)
+    if (req.method !== 'GET') writes.push({ method: req.method, path, body })
+    const out = answer(req.method, path, body)
+    return new Response(JSON.stringify(out ?? { detail: 'nf' }), {
+      status: out === undefined ? 404 : 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+describe('a finished volume tells how its last job ended', () => {
+  const done = () => screen.findByText(i18n.t('flow.done'))
+
+  it('shows a failed job, also when the volume is opened later', async () => {
+    const job = jobRow({ status: 'running', outcome: null })
+    await open('/v/1')
+    await done()
+    await jobEvent(job)
+    const failed = { ...job, status: 'failed', outcome: 'budget', outcome_data: { detail: 'cap 5 USD' } }
+    await jobEvent(failed)
+    await done()
+    expect(screen.getByRole('status')).toHaveTextContent('Over budget: cap 5 USD')
+    expect(screen.getByRole('status')).toHaveTextContent('Retranslate selected lines')
+    await go('/settings')
+    await go('/v/1')
+    expect(await screen.findByRole('status')).toHaveTextContent('Over budget')
+  })
+
+  it('shows a job that skipped every line', async () => {
+    db.jobs = [jobRow({ outcome: 'segments_skipped', outcome_data: { locked: 2, untranslated: 0, missing: 0 } })]
+    await open('/v/1')
+    await done()
+    expect(screen.getByRole('status')).toHaveTextContent('No line retranslated: 2 hand-edited')
+  })
+
+  it('shows the counts of a line job that just finished, once', async () => {
+    const job = jobRow({ status: 'running', outcome: null })
+    await open('/v/1')
+    await jobEvent(job)
+    await go('/settings') // it ends while another page is open
+    await jobEvent({ ...job, status: 'done', outcome: 'segments' })
+    await go('/v/1')
+    expect(await screen.findByRole('status')).toHaveTextContent('Retranslated 3 lines, 0 failed')
+    await go('/settings')
+    await go('/v/1')
+    await done()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('says nothing about an old success', async () => {
+    db.jobs = [jobRow()]
+    await open('/v/1')
+    await jobEvent(db.jobs[0]) // the stream's first snapshot lists old jobs too
+    await done()
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+})
+
+describe('the offer to retranslate after a notebook change', () => {
+  const offer = () => screen.queryByRole('button', { name: i18n.t('bible.retranslate') })
+  const change = async () => {
+    await open('/v/1/bible')
+    fireEvent.change(await screen.findByDisplayValue(i18n.t('bible.styles.modern')), { target: { value: 'classic' } })
+    await waitFor(() => expect(offer()).toBeVisible())
+  }
+
+  it('is still there after leaving the page and after a restart', async () => {
+    await change()
+    await go('/v/1/editor')
+    await go('/v/1/bible')
+    await waitFor(() => expect(offer()).toBeVisible())
+    cleanup() // a new app with an empty cache
+    await open('/v/1/bible')
+    await waitFor(() => expect(offer()).toBeVisible())
+  })
+
+  it('starts the job for those characters, hides while it runs and ends with it', async () => {
+    await change()
+    fireEvent.click(offer()!)
+    fireEvent.click(within(await screen.findByRole('dialog', { name: i18n.t('common.confirm') })).getByRole('button', { name: i18n.t('common.confirm') }))
+    await settle()
+    expect(writes.at(-1)).toMatchObject({ path: '/volumes/1/jobs', body: { kind: 'bible-retranslate', characters: ['rin'] } })
+    const job = jobRow({ kind: 'bible-retranslate', status: 'running', outcome: null })
+    await jobEvent(job)
+    expect(offer()).toBeNull()
+    await jobEvent({ ...job, status: 'failed', outcome: 'budget' }) // nothing was redone
+    expect(offer()).toBeVisible()
+    await jobEvent({ ...job, id: job.id + 1000, status: 'running' })
+    db.pending = []
+    await jobEvent({ ...job, id: job.id + 1000, status: 'done', outcome: 'bible_retranslate' })
+    expect(offer()).toBeNull()
+  })
+
+  it('can be dismissed', async () => {
+    await change()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep the old text' }))
+    await waitFor(() => expect(offer()).toBeNull())
+    expect(writes.at(-1)).toEqual({ method: 'POST', path: '/volumes/1/bible/pending/dismiss', body: { characters: ['rin'] } })
+    await go('/v/1/editor')
+    await go('/v/1/bible')
+    expect(offer()).toBeNull()
+  })
+})
+
+it('the start question says that a cap typed there holds for every volume', async () => {
+  db.translated = 0
+  await open('/v/1')
+  for (const [lang, label, note] of [
+    ['en', 'Spending cap per volume (USD)', /applies to every volume from now on/],
+    ['vi', 'Trần chi tiêu mỗi tập (USD)', /áp dụng cho mọi tập từ giờ/],
+  ] as const) {
+    await act(async () => { await i18n.changeLanguage(lang) })
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${i18n.t('flow.start')}`) }))
+    const field = await screen.findByRole('textbox', { name: label })
+    expect(field).toHaveAccessibleDescription(note)
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))
+    await settle()
+  }
+})
+
+it('side by side, a save does not scroll back to the line the link named', async () => {
+  const scrolled: string[] = []
+  vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function scroll(this: Element) {
+    if (this.id.startsWith('seg-')) scrolled.push(this.id)
+  })
+  await open('/v/1/editor', { chapter: 1, segment: 1 })
+  fireEvent.click(await screen.findByText(i18n.t('reader.side')))
+  await settle()
+  expect(new Set(scrolled)).toEqual(new Set(['seg-1']))
+  scrolled.length = 0
+  for (const id of [2, 3]) {
+    const box = document.querySelector<HTMLTextAreaElement>(`#seg-${id} textarea`)!
+    fireEvent.focus(box)
+    fireEvent.change(box, { target: { value: `Sửa ${id}.` } })
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.save') }))
+    await waitFor(() => expect(db.segments[id - 1].translation.human_locked).toBe(true))
+    await settle()
+  }
+  expect(scrolled).toEqual([])
+  await go('/v/1/editor', { chapter: 1, segment: 4 }) // another target still scrolls
+  expect(scrolled).toEqual(['seg-4'])
+})
+
+describe('a file dropped on the window', () => {
+  const fire = (type: string, types: string[], target: Element = document.body) => {
+    const e = new Event(type, { bubbles: true, cancelable: true })
+    Object.assign(e, { dataTransfer: { types, files: [] } })
+    act(() => void target.dispatchEvent(e))
+    return e.defaultPrevented
+  }
+
+  it.each(['/', '/v/1', '/v/1/bible', '/v/1/editor', '/settings'])('never opens in place of the app (%s)', async (path) => {
+    await open(path)
+    expect(fire('dragover', ['Files'])).toBe(true)
+    expect(fire('drop', ['Files'])).toBe(true)
+  })
+
+  it('leaves dragged text and file inputs alone', async () => {
+    await open('/settings')
+    expect(fire('drop', ['text/plain'])).toBe(false)
+    const input = document.createElement('input')
+    input.type = 'file'
+    document.body.append(input)
+    expect(fire('dragover', ['Files'], input)).toBe(false)
+    expect(fire('drop', ['Files'], input)).toBe(false)
+    input.remove()
+  })
+})

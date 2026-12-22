@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../api/client'
 import { inDesktop } from '../lib/desktop'
+import { guardFileDrops } from '../lib/dropGuard'
 import { touchRecent, useRecent } from '../lib/recent'
 import { isFoldShortcut, isSearchShortcut, leftPage, useSidebar } from '../lib/sidebar'
 import { badgeVersion, maybeAutoCheckUpdate, useUpdateState } from '../lib/update'
@@ -50,6 +51,7 @@ export function Shell() {
   useEffect(() => {
     if (inDesktop()) void maybeAutoCheckUpdate()
   }, [])
+  useEffect(() => guardFileDrops(window), [])
   const [searching, setSearching] = useState(false)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

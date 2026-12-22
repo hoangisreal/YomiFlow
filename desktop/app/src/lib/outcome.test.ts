@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
-import { jobMessage, needsReview, stoppedOnErrors } from './outcome'
+import { finishedNotice, jobMessage, needsReview, stoppedOnErrors } from './outcome'
 
 const job = (outcome: string | null, data: Record<string, number | string> = {}, message = 'thông điệp gốc') => ({
   outcome,
@@ -59,5 +59,22 @@ describe('job outcome', () => {
     expect(needsReview(job(null, {}, 'chờ xem 2 cặp xưng hô bị đánh dấu ở trang Sổ tay, …'))).toBe(true)
     expect(stoppedOnErrors(job(null, {}, 'dừng sau bước dịch: 3 đoạn lỗi; bấm dịch tiếp để thử lại'))).toBe(true)
     expect(stoppedOnErrors(job(null, {}, 'xong: dịch 40 đoạn'))).toBe(false)
+  })
+})
+
+describe('finishedNotice', () => {
+  const job = (over: object) => ({ kind: 'segments', status: 'done', message: '', outcome: 'segments', ...over })
+  it.each([
+    ['a failure stays', job({ status: 'failed', outcome: 'budget' }), false, 'failed'],
+    ['a stop stays', job({ status: 'cancelled', outcome: 'cancelled' }), false, 'attention'],
+    ['a job that did nothing stays', job({ outcome: 'segments_skipped' }), false, 'attention'],
+    ['a run waiting for the notebook stays', job({ kind: 'pipeline', outcome: 'pipeline_review' }), false, 'attention'],
+    ['a new success shows', job({ outcome_data: { failed: 0 } }), true, 'done'],
+    ['a new partial success stands out', job({ outcome_data: { failed: 2 } }), true, 'attention'],
+    ['an old success is quiet', job({ outcome_data: { failed: 2 } }), false, null],
+    ['the whole run says "Translated" already', job({ kind: 'pipeline', outcome: 'pipeline_done' }), true, null],
+    ['a running job has its own panel', job({ status: 'running', outcome: null }), true, null],
+  ])('%s', (_name, row, fresh, want) => {
+    expect(finishedNotice(row, fresh)).toBe(want)
   })
 })

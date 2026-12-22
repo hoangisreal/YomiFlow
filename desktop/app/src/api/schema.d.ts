@@ -934,6 +934,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/bible/pending/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bible Pending Dismiss
+         * @description Stop offering to retranslate these changed characters' scenes (until they change
+         *     again); a finished ``bible-retranslate`` job does the same by itself.
+         */
+        post: operations["bible_pending_dismiss_api_v1_volumes__vid__bible_pending_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/bible/style": {
         parameters: {
             query?: never;
@@ -1951,6 +1972,8 @@ export interface components {
             /** Approved */
             approved: boolean;
             bible: components["schemas"]["Bible"];
+            /** Pending Characters */
+            pending_characters: string[];
             /** Revision */
             revision: string;
         };
@@ -2894,6 +2917,11 @@ export interface components {
         PasswordBody: {
             /** Password */
             password: string;
+        };
+        /** PendingDismissBody */
+        PendingDismissBody: {
+            /** Characters */
+            characters: string[];
         };
         /** PickBody */
         PickBody: {
@@ -5706,6 +5734,41 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BibleView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_pending_dismiss_api_v1_volumes__vid__bible_pending_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PendingDismissBody"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

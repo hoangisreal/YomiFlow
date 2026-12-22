@@ -108,7 +108,7 @@ test('settings tabs, theme, language, budget and data folders work end to end', 
 
   // Budget card validates bad numbers and persists valid caps (retry-safe against current value).
   await page.getByRole('tab', { name: 'Budget & Sharing' }).click()
-  const budgetField = page.getByLabel('Spending cap for the volume (USD)')
+  const budgetField = page.getByLabel('Spending cap per volume (USD)')
   const saveBudget = page.getByRole('button', { name: 'Save budget' })
   await expect(budgetField).toBeVisible()
   const nextBudget = (await budgetField.inputValue()) === '12.5' ? '15.5' : '12.5'
@@ -121,7 +121,7 @@ test('settings tabs, theme, language, budget and data folders work end to end', 
   await expect(saveBudget).toBeDisabled() // matches server value once saved
   await page.reload()
   await page.getByRole('tab', { name: 'Budget & Sharing' }).click()
-  await expect(page.getByLabel('Spending cap for the volume (USD)')).toHaveValue(nextBudget)
+  await expect(page.getByLabel('Spending cap per volume (USD)')).toHaveValue(nextBudget)
 
   // Data folders card renders both local paths from the sidecar.
   await page.getByRole('tab', { name: 'Data & Updates' }).click()

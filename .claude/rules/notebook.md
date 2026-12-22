@@ -16,7 +16,7 @@ Rules
   `_check_reduced` (a reduce without characters is asked again, then `notebook_unusable`; never stored).
 - `self_term`/`other_term` must pass `is_address_term`; names and honorifics belong in `call_name`.
 - New optional `Bible` fields stay out of the JSON at their default (`canonical_json`): the digest keys scene turns.
-- A use case that saves an edited bible calls `_note_changes` (`services.py`) in the same transaction: the event
+- A use case that saves an edited bible calls `_note_changes` (`services/notebook.py`) in the same transaction: the event
   `bible.changed` keeps the offer to retranslate (`pending_characters`) until `bible.redone` (job done or dismissed).
 - Version constants: `PROMPT_VERSION` (`p1-v*`, cast + map) and `PROMPT_VERSION_JA` key the checkpoints, so a bump
   makes users pay for a new map; `REDUCE_VERSION` (`red-v*`), `REDUCE_VERSION_COMPACT` and `REDUCE_VERSION_JA` cover
@@ -43,8 +43,8 @@ Map (`src/yomiflow/`)
 - `align/store.py`: `build_alignment`, `load_alignment`, `MIN_ALIGNED_SHARE` (wrong-book refusal)
 - `align/learn.py`: `ask_batches`, `merge_learned`, `example_candidates`
 
-Review list, approval, relation edits and style switches are use cases in `services.py` (`address_review`,
-`set_edge_relation`, `approve_bible`, `set_address_style`, `dismiss_bible_changes`). The product always runs reduce with
+Use cases: review list, relation edits and style switches in `services/address.py`, approval in `services/phase1.py`,
+saving and `dismiss_bible_changes` in `services/notebook.py`. The product always runs reduce with
 `checkpoint_reduce`; `compact_reduce` is the CLI's opt-in `--compact-reduce`.
 
 Tests: `tests/pipeline/test_prescan_phase1.py`, `tests/bible/`, `tests/align/`.

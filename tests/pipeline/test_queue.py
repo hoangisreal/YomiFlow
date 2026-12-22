@@ -118,7 +118,7 @@ def test_a_series_budget_caps_the_whole_queue(
         )
         return RunStats()
 
-    monkeypatch.setattr(services, "translate", translate)
+    monkeypatch.setattr(services.queues, "translate", translate)
     result = services.run_queue(settings, "Saga", auto_approve=True, series_budget_usd=1.0)
     # Volume 1 may spend what the series has left (0.75 on top of its 0.25), below its own 2.0;
     # volume 2 then finds 0.25 left of the series' 1.0.
@@ -224,7 +224,7 @@ def _half_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Setting
     models = _ReadAhead()
     provider = MockProvider(responder=models)
     monkeypatch.setattr(
-        services, "make_runner", lambda *_a, **_k: LLMRunner(provider, budget=Budget(None))
+        services.phase1, "make_runner", lambda *_a, **_k: LLMRunner(provider, budget=Budget(None))
     )
     settings = Settings(data_dir=tmp_path / "d")
     settings.ensure_dirs()
@@ -247,7 +247,7 @@ def test_queue_never_translates_with_a_partial_notebook(
     # The one-button run refuses this ("a partial bible would translate names and pronouns
     # wrong"); the queue paid for the whole volume with it.
     settings, vid, _models = _half_read(tmp_path, monkeypatch)
-    monkeypatch.setattr(services, "translate", lambda *_a, **_k: pytest.fail("translated"))
+    monkeypatch.setattr(services.queues, "translate", lambda *_a, **_k: pytest.fail("translated"))
     result = services.run_queue(settings, "Saga", auto_approve=auto_approve)
     assert (result.failed, result.translated, result.waiting_for) == (vid, [], None)
     assert result.cause is not None
@@ -265,7 +265,7 @@ def test_queue_retries_only_the_failed_chapter_and_asks_for_a_new_review(
         translated.append(volume_id)
         return RunStats()
 
-    monkeypatch.setattr(services, "translate", translate)
+    monkeypatch.setattr(services.queues, "translate", translate)
     services.prescan(settings, vid)
     services.approve_bible(settings, vid)  # the reader approved the notebook of half the book
     models.broken = False

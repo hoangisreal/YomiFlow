@@ -2294,7 +2294,7 @@ def _chatgpt(args: argparse.Namespace, settings: Settings) -> int:
 
         def show(url: str) -> None:
             print(f"Đăng nhập ChatGPT trong trình duyệt (nếu không tự mở, mở link này):\n{url}")
-            services._open_browser(url)
+            services.chatgpt._open_browser(url)
 
         try:
             services.chatgpt_login(show)

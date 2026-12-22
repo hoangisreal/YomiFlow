@@ -174,7 +174,7 @@ def test_a_new_vault_needs_eight_characters(client: TestClient) -> None:
 
 def test_busy_unlock_is_refused(client: TestClient) -> None:
     backend.setup(services.secrets_dir(), "vault", password="pw", kdf=FAST)
-    with services._unlock_lock:
+    with services.secret_store._unlock_lock:
         assert client.post("/api/v1/secrets/unlock", json={"password": "pw"}).status_code == 429
 
 
@@ -234,7 +234,7 @@ def test_lock_waits_for_a_running_unlock(client: TestClient) -> None:
         services.lock_vault()
         done.set()
 
-    with services._unlock_lock:  # an unlock is deriving its key
+    with services.secret_store._unlock_lock:  # an unlock is deriving its key
         locker = threading.Thread(target=lock)
         locker.start()
         assert not done.wait(0.2)  # lock queues behind the unlock instead of racing it
@@ -529,7 +529,7 @@ def test_switch_mid_job_applies_at_the_next_scene(
 def test_switch_spends_from_the_jobs_budget(vol_client: VolClient) -> None:
     _client, settings, vid = vol_client
     eng = services.translator(settings, vid)
-    with services._live_route(vid, eng):
+    with services.routes._live_route(vid, eng):
         services.switch_route(settings, vid, ["echo:b", "echo:c"])
         assert eng._pending is not None
         assert all(e.runner.budget is eng.route_state().budget for e in eng._pending)
@@ -539,7 +539,7 @@ def test_missing_key_is_a_conflict(vol_client: VolClient, monkeypatch: pytest.Mo
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     _client, settings, vid = vol_client
     eng = services.translator(settings, vid)
-    with services._live_route(vid, eng), pytest.raises(services.RouteError) as err:
+    with services.routes._live_route(vid, eng), pytest.raises(services.RouteError) as err:
         services.switch_route(settings, vid, ["deepseek:deepseek-flash"])
     # The app says it in its own language, not "No API key for this model: <Vietnamese>".
     found = code_of(err.value)
@@ -555,7 +555,7 @@ def test_switch_to_a_stopped_local_server_is_a_coded_conflict(
     monkeypatch.setattr(connections, "listening", lambda _host, _port: False)
     _client, settings, vid = vol_client
     eng = services.translator(settings, vid)
-    with services._live_route(vid, eng), pytest.raises(services.RouteError) as err:
+    with services.routes._live_route(vid, eng), pytest.raises(services.RouteError) as err:
         services.switch_route(settings, vid, ["ollama:qwen3:8b"])
     found = code_of(err.value)
     assert found is not None and found[0] == "ai_not_running"
@@ -568,10 +568,10 @@ def test_switch_on_a_job_that_just_ended_is_refused(vol_client: VolClient) -> No
 
     def end_job_meanwhile(entries: Sequence[RouteEntry]) -> None:
         real(entries)
-        services._live.pop(vid)  # the job finishes between lookup and queueing
+        services.routes._live.pop(vid)  # the job finishes between lookup and queueing
 
     eng.switch_route = end_job_meanwhile  # type: ignore[method-assign]
-    with services._live_route(vid, eng), pytest.raises(services.RouteError):
+    with services.routes._live_route(vid, eng), pytest.raises(services.RouteError):
         services.switch_route(settings, vid, ["echo:b"])
 
 
@@ -583,7 +583,7 @@ def test_failing_switch_notice_keeps_the_scene(
     def broken(*_args: object) -> None:
         raise RuntimeError("disk full")
 
-    monkeypatch.setattr(services, "_record_switch", broken)
+    monkeypatch.setattr(services.translation, "_record_switch", broken)
     queued: list[bool] = []
 
     def progress(_frac: float, _msg: str) -> None:
@@ -631,7 +631,7 @@ def test_events_stream_carries_route_events(
 
     def write_route_event() -> None:
         assert watching.wait(10)
-        services._record_switch(settings.db_path, vid, "user", "echo:b", ["echo:b"])
+        services.routes._record_switch(settings.db_path, vid, "user", "echo:b", ["echo:b"])
 
     threading.Thread(target=write_route_event).start()
     text = client.get("/api/v1/events?limit=2").text

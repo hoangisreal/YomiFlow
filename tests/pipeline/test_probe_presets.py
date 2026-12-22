@@ -97,7 +97,7 @@ def test_probe_reports_a_missing_key_as_the_problem(
     def no_key(*_a: object, **_k: object) -> object:
         raise MissingAPIKeyError("no API key for deepseek")
 
-    monkeypatch.setattr(services, "make_runner", no_key)
+    monkeypatch.setattr(services.connections, "make_runner", no_key)
     res = services.probe_model(settings, "deepseek:deepseek-flash")
     # The error's own words, never a Python class name (trial report 2026-12-18).
     assert not res.ok and res.problem == "no API key for deepseek" and res.cost_usd == 0

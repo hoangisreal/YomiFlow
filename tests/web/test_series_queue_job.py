@@ -128,7 +128,7 @@ def test_running_queue_blocks_volume_jobs_and_stops_on_cancel(
         cancel.wait(10)
         raise Cancelled
 
-    monkeypatch.setattr(services, "translate", translate)
+    monkeypatch.setattr(services.queues, "translate", translate)
     job_id = client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"]
     assert entered.wait(10)
     # Every volume of the series is held, not only the one translating now.
@@ -151,7 +151,7 @@ def test_failed_lines_and_budget_name_the_volume(
     client, settings, sid, (v1, _v2) = saga
     services.prescan(settings, v1)
     services.approve_bible(settings, v1)
-    monkeypatch.setattr(services, "translate", lambda *_a, **_k: RunStats(segments_failed=3))
+    monkeypatch.setattr(services.queues, "translate", lambda *_a, **_k: RunStats(segments_failed=3))
     row = _wait(client, client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"])
     assert (row["status"], row["outcome"]) == ("failed", "queue_failed_lines")
     data = row["outcome_data"]
@@ -160,7 +160,7 @@ def test_failed_lines_and_budget_name_the_volume(
     def broke(*_a: object, **_k: object) -> RunStats:
         raise BudgetExceededError("hết tiền")
 
-    monkeypatch.setattr(services, "translate", broke)
+    monkeypatch.setattr(services.queues, "translate", broke)
     row = _wait(client, client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"])
     assert (row["status"], row["outcome"], row["volume_id"]) == ("failed", "queue_budget", v1)
 
@@ -230,8 +230,8 @@ def test_a_failed_read_ahead_stops_the_series_job_with_its_code(
     saga: Setup, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client, _settings, sid, (v1, _v2) = saga
-    monkeypatch.setattr(services, "prescan_map_failures", lambda *_a: [2, 5])
-    monkeypatch.setattr(services, "translate", lambda *_a, **_k: pytest.fail("translated"))
+    monkeypatch.setattr(services.queues, "prescan_map_failures", lambda *_a: [2, 5])
+    monkeypatch.setattr(services.queues, "translate", lambda *_a, **_k: pytest.fail("translated"))
     row = _wait(client, client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"])
     assert (row["status"], row["outcome"], row["volume_id"]) == ("failed", "queue_failed", v1)
     data = row["outcome_data"]

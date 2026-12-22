@@ -158,7 +158,7 @@ def test_review_replies_leave_room_for_reasoning(
     settings = settings.model_copy(update={"thinking": thinking, "max_output_tokens": cap})
     mock = MockProvider(responder=_failing())
     monkeypatch.setattr(
-        services, "make_runner", lambda *_a, **_k: LLMRunner(mock, budget=Budget(None))
+        services.review, "make_runner", lambda *_a, **_k: LLMRunner(mock, budget=Budget(None))
     )
     services.auto_review(settings, vol, run_editor=False, resolve_issues=False)
     assert [c.max_output_tokens for c in mock.calls] == [expected]
@@ -178,7 +178,7 @@ def test_resolve_replies_leave_room_for_reasoning(
 
     monkeypatch.setattr(reviewer, "resolve_open_issues", resolve)
     monkeypatch.setattr(
-        services,
+        services.review,
         "make_runner",
         lambda *_a, **_k: LLMRunner(MockProvider(responder=_failing()), budget=Budget(None)),
     )

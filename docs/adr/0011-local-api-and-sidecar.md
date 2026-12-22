@@ -8,7 +8,7 @@ without authentication is reachable by any local program and by DNS-rebinding pa
 drifted from `/api/v1` guards and was one more attack surface.
 
 ## Decision
-- One JSON API, `/api/v1/*` (pydantic), with thin routes over `services.py`. OpenAPI is snapshotted and generates
+- One JSON API, `/api/v1/*` (pydantic), with thin routes over `services/`. OpenAPI is snapshotted and generates
   the TypeScript client. There are no server-rendered pages.
 - **Sidecar:** the Tauri shell picks a random token and passes it on **stdin** (never argv); the sidecar binds port
   0, prints `READY <port>` and exits when stdin closes; the shell waits for `/api/v1/health` and kills the process

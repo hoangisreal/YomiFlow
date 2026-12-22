@@ -18,6 +18,7 @@ SUBPACKAGES = [
     "qa",
     "web",
     "secrets",
+    "services",
     "formats",
 ]
 

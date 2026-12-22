@@ -30,7 +30,7 @@ def _settings(tmp_path: Path, fallback: ModelChoice) -> tuple[Settings, int]:
 def _no_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ("GEMINI_API_KEY", "OPENROUTER_API_KEY"):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setattr(services, "_skipped_said", set())
+    monkeypatch.setattr(services.translation, "_skipped_said", set())
 
 
 def test_the_default_fallback_without_a_key_is_not_a_warning(

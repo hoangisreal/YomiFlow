@@ -7,7 +7,7 @@ import re
 import sqlite3
 from pathlib import Path
 
-from epub_builder import (
+from support.epub_builder import (
     CALIBRE_CSS,
     CALIBRE_SOUP_BODY,
     FOOTNOTE_BODY,
@@ -15,7 +15,6 @@ from epub_builder import (
     Chapter,
     build_epub,
 )
-
 from yomiflow.llm.types import LLMRequest
 from yomiflow.project import import_epub
 from yomiflow.store.db import connect

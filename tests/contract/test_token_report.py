@@ -7,11 +7,16 @@ import sqlite3
 import sys
 from pathlib import Path
 
+import pytest
+from support.paths import REPO_ROOT
+
 from yomiflow.store.db import open_db
+
+pytestmark = pytest.mark.contract
 
 
 def _load_module() -> object:
-    path = Path(__file__).resolve().parent.parent / "bench" / "token_report.py"
+    path = REPO_ROOT / "bench" / "token_report.py"
     spec = importlib.util.spec_from_file_location("token_report", path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)

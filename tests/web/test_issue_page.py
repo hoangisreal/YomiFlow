@@ -5,8 +5,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from fastapi.testclient import TestClient
+from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
 from yomiflow import services
 from yomiflow.config import Settings

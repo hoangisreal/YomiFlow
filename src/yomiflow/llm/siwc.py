@@ -1,7 +1,7 @@
 """Sign in with ChatGPT (SIWC) for a local open-source app — experimental, **UNVERIFIED**.
 
 Written from developers.openai.com/siwc/token-sharing-open-source (read 2026-12-08) and tested
-only against ``tests/fake_siwc.py``: nobody on the project has a ChatGPT plan yet, so the UI
+only against ``tests/support/fake_siwc.py``: nobody on the project has a ChatGPT plan yet, so the UI
 must label this connection "thử nghiệm, chưa kiểm chứng" until a beta tester confirms it.
 
 Flow: OAuth authorization code + PKCE (S256) through a loopback redirect
@@ -91,7 +91,7 @@ class SiwcAuthError(AccountError):
 
 
 def endpoints() -> Endpoints:
-    """The real service (tests point this at tests/fake_siwc.py)."""
+    """The real service (tests point this at tests/support/fake_siwc.py)."""
     return Endpoints()
 
 

@@ -711,3 +711,105 @@ def test_loose_text_beside_blocks_is_segmented_and_exported(tmp_path: Path) -> N
     assert " ".join(text_of(div).split()) == (
         "VI Intro words here.VI Inside.VI Tail words after bold end."
     )
+
+
+_PLAIN_CHAPTERS = [
+    Chapter("c1.xhtml", "One", "<h1>One</h1><p>First chapter text.</p>"),
+    Chapter("c2.xhtml", "Two", "<h1>Two</h1><p>Second chapter text.</p>"),
+]
+
+
+def _repacked(src: Path, edit: Callable[[str, bytes], tuple[str, bytes] | None]) -> Path:
+    """A copy of ``src`` with each zip entry renamed, rewritten or (None) left out."""
+    out = src.with_name(f"re-{src.name}")
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(out, "w") as zout:
+        for info in zin.infolist():
+            if (new := edit(info.filename, zin.read(info))) is not None:
+                zout.writestr(new[0], new[1], info.compress_type)
+    return out
+
+
+def _import_translated(tmp_path: Path, src: Path) -> tuple[sqlite3.Connection, int]:
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(conn, src, books_dir=tmp_path / "books", series="S")
+    for row in repo.list_segments(conn, volume_id=vol):
+        repo.write_machine_translation(
+            conn,
+            segment_id=row.id,
+            text="VI " + row.source_text,
+            origin="llm",
+            model="m",
+            cache_key=None,
+        )
+    return conn, vol
+
+
+def _no_namespace(data: bytes) -> bytes:
+    return data.replace(b' xmlns="http://www.w3.org/1999/xhtml"', b"").replace(
+        b' xmlns:epub="http://www.idpf.org/2007/ops"', b""
+    )
+
+
+@pytest.mark.parametrize("which", ["c2.xhtml", ".xhtml"])  # one chapter; every file, nav included
+def test_a_chapter_without_the_xhtml_namespace_is_translated(tmp_path: Path, which: str) -> None:
+    # Review V12: it was skipped without a word and stayed English in the exported book.
+    src = _repacked(
+        build_epub(tmp_path / "b.epub", _PLAIN_CHAPTERS),
+        lambda n, d: (n, _no_namespace(d) if n.endswith(which) else d),
+    )
+    conn, vol = _import_translated(tmp_path, src)
+    assert [c.title for c in repo.list_chapters(conn, vol)] == ["One", "Two"]
+    assert repo.latest_event(conn, volume_id=vol, kind="coverage") is None
+    export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    out = EpubBook.open(tmp_path / "vi.epub")
+    assert b"<p>VI Second chapter text.</p>" in out.read_bytes("OEBPS/Text/c2.xhtml")
+    assert [e.label for e in out.toc()] == ["VI One", "VI Two"]
+
+
+def test_broken_markup_without_a_namespace_is_repaired_as_html() -> None:
+    page = b"<html><head><title>T</title></head><body><p>A<br>B</p><p>C</span></p></body></html>"
+    root = parse_xml(page).getroot()
+    assert [text_of(p) for p in root.iter(f"{XHTML}p")] == ["AB", "C"]
+    typed = b'<!-- <html> --><html><body><p epub:type="x">A</p></body></html>'
+    assert parse_xml(typed).getroot().find(f"{XHTML}body/{XHTML}p") is not None
+
+
+def test_a_chapter_named_in_another_letter_case_is_found(tmp_path: Path) -> None:
+    src = _repacked(
+        build_epub(tmp_path / "b.epub", _PLAIN_CHAPTERS),
+        lambda n, d: (n.replace("c2.xhtml", "C2.xhtml"), d),
+    )
+    conn, vol = _import_translated(tmp_path, src)
+    assert [c.title for c in repo.list_chapters(conn, vol)] == ["One", "Two"]
+    assert repo.latest_event(conn, volume_id=vol, kind="coverage") is None
+    export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    out = EpubBook.open(tmp_path / "vi.epub")
+    assert b"VI Second chapter text." in out.read_bytes("OEBPS/Text/C2.xhtml")
+    assert [e.label for e in out.toc()] == ["VI One", "VI Two"]
+
+
+@pytest.mark.parametrize("case", ["missing", "ambiguous", "no body"])
+def test_an_unreadable_chapter_is_reported_at_import(tmp_path: Path, case: str) -> None:
+    def edit(name: str, data: bytes) -> tuple[str, bytes] | None:
+        if not name.endswith("c2.xhtml"):
+            return name, data
+        if case == "missing":
+            return None
+        return name, data.replace(b"body>", b"BODY>")
+
+    src = _repacked(build_epub(tmp_path / "b.epub", _PLAIN_CHAPTERS), edit)
+    if case == "ambiguous":  # two files differ from the manifest's name only by case
+        with zipfile.ZipFile(src, "a") as zf:
+            page = zf.read("OEBPS/Text/c1.xhtml")
+        src = _repacked(src, lambda n, d: None if n.endswith("c2.xhtml") else (n, d))
+        with zipfile.ZipFile(src, "a") as zf:
+            zf.writestr("OEBPS/Text/C2.xhtml", page)
+            zf.writestr("OEBPS/Text/c2.XHTML", page)
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(conn, src, books_dir=tmp_path / "books", series="S")
+    event = repo.latest_event(conn, volume_id=vol, kind="coverage")
+    assert event is not None
+    (gap,) = event["documents"]
+    assert gap["doc"] == "OEBPS/Text/c2.xhtml"
+    # A file that is not there has no letters to count.
+    assert (gap["total"] > 0) == (case == "no body") and gap["missing"] == gap["total"]

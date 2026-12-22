@@ -817,6 +817,8 @@ def _say_warning(message: str, *, stream: TextIO | None = None) -> None:
 
 
 def _not_segmented(doc: str, missing: int, total: int) -> str:
+    if not total:
+        return f"{doc}: chương này thiếu hoặc không đọc được trong tệp sách nên sẽ không được dịch"
     return f"{doc}: {missing}/{total} chữ cái nằm ngoài mọi đoạn nên sẽ không được dịch"
 
 

@@ -192,6 +192,9 @@ def _prepare(
             stored.unlink(missing_ok=True)
         raise
     for gap in gaps:
+        if not gap.total:
+            logger.warning("%s: chương này thiếu hoặc không đọc được trong tệp sách", gap.doc_path)
+            continue
         logger.warning(
             "%s: %d trên %d chữ nằm ngoài mọi đoạn và sẽ không được dịch",
             gap.doc_path,
@@ -916,7 +919,7 @@ def _translate_toc(
         return
 
     def vi_for(base: str, href: str, label: str) -> str | None:
-        target = (resolve_href(base, href), href.partition("#")[2])
+        target = (book.entry_name(resolve_href(base, href)), href.partition("#")[2])
         return anchors.get(target) or labels.get(" ".join(label.split()))  # None: text match
 
     for item in book.manifest.values():

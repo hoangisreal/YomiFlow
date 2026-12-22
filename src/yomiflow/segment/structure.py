@@ -493,7 +493,7 @@ def _letters(el: etree._Element, *, tail: bool = False) -> int:
 @dataclass(frozen=True, slots=True)
 class CoverageGap:
     doc_path: str
-    total: int  # letters in the document body
+    total: int  # letters in the document body; 0 = the file is missing or cannot be read
     missing: int  # letters outside every segment
 
 
@@ -555,19 +555,23 @@ def coverage_gaps(
     """Spine documents whose segments miss more than ``tolerance`` of the body's letters.
 
     Both sides use the same letter count on the same (cached) DOM, so footnote refs and ruby
-    glosses cancel out; what remains is prose no segment will ever translate.
+    glosses cancel out; what remains is prose no segment will ever translate. A chapter the
+    spine lists but the book does not hold is a gap too.
     """
     covered: dict[str, int] = {}
     for ch in chapters:
         for seg in ch.segments:
             covered[seg.doc_path] = covered.get(seg.doc_path, 0) + _letters(seg.element)
     nav_paths = {i.path for i in book.manifest.values() if "nav" in i.properties}
-    gaps: list[CoverageGap] = []
+    gaps = [CoverageGap(path, 0, 0) for path in book.unreadable]
     for item in book.spine_documents():
         if item.path in nav_paths:
             continue
-        body = book.document(item.path).getroot().find(f"{XHTML}body")
-        total = _letters(body) if body is not None else 0
+        root = book.document(item.path).getroot()
+        body = root.find(f"{XHTML}body")
+        # No <body> this reader knows: everything but the <head> is text nobody will translate.
+        parts = [body] if body is not None else [c for c in root if local_name(c) != "head"]
+        total = sum(_letters(part) for part in parts)
         missing = total - covered.get(item.path, 0)
         if missing > total * tolerance:
             gaps.append(CoverageGap(item.path, total, missing))

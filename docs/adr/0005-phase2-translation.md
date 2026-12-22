@@ -20,11 +20,16 @@ translator also needs the address table and the previous context in view, or it 
 - **Errors per scene:** 400/422 (including content filters) → a fallback of another family for that scene, then mark
   the scene failed and continue. 401/402/403/404 or exhausted quota stop the run; ≥ 3 failed primary sessions with
   no success stop the run. Transient errors are retried and then fail only that scene.
+- **Ctrl-C** sends no further request, retries and repair turns included; replies already on their way are saved. Stop
+  in the app is softer: a scene that started is finished.
+- **A failed database write** (e.g. a full disk) in one chapter stops the others: their replies could not be saved.
 - **`scene_turn` stores the exact bytes sent** and is never overwritten by fix/review/refine. History always replays
   the original turns; only the scene being fixed is shown in its current form; the previous-part tail reads the
   original turns except hand-locked lines, which always propagate. Measured on one volume: `pronoun_fix` cache hit
   81.9% → 99.0%.
-- Retranslating after a bible change never deletes first: a failure keeps the old text and flags it `stale`.
+- Retranslating after a bible change never deletes first: the affected lines (hand-locked ones aside) are flagged
+  `stale` before the first call and keep the old text until replaced. The run records its scenes (event `bible.redo`),
+  so after a stop the same request with the same notebook redoes only the scenes still to do.
 - Thinking is off by default (`low` burned ~10k reasoning tokens per scene).
 - **Redo selected lines** (`redo-v1`, job `segments`): replay the scene's session (cache hit), add one turn "Retranslate
   segments [n]…" with a reason per line (user note, else open QA findings). Only the asked lines are written; locked

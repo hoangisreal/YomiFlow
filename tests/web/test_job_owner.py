@@ -219,7 +219,7 @@ def test_a_failed_last_write_is_retried_and_frees_the_volume(
     disk.full = False
     _until(lambda: library.row(job_id).status == "failed")
     row = library.row(job_id)
-    assert row.outcome == "error" and "disk is full" in row.message
+    assert (row.outcome, (row.outcome_data or {}).get("error_code")) == ("error", "disk_full")
     assert manager.start(library.vol, "qa", lambda _p, _c: Outcome("qa", "ok")) != job_id
 
 

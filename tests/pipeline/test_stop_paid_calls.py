@@ -1,0 +1,305 @@
+"""Ctrl-C, or a database that takes no more writes, ends the paid calls at once."""
+
+from __future__ import annotations
+
+import _thread
+import errno
+import sqlite3
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from support.epub_builder import Chapter, build_epub
+from support.pipeline import make_translator
+from support.yf_helpers import translator_responder
+
+from yomiflow import cli, services
+from yomiflow.config import Settings
+from yomiflow.llm.errors import TransientError
+from yomiflow.llm.mock import MockProvider
+from yomiflow.llm.profiles import PRESETS
+from yomiflow.llm.runtime import LLMRunner
+from yomiflow.llm.types import LLMRequest
+from yomiflow.project import import_epub
+from yomiflow.store import repo
+from yomiflow.store.db import connect
+from yomiflow.translate.engine import Translator
+from yomiflow.web import jobs
+
+CHAPTERS, SCENES, WORKERS = 6, 5, 4
+
+
+def _library(tmp_path: Path) -> Settings:
+    """Six chapters of five two-line scenes, as volume 1 of a data folder."""
+    settings = Settings(data_dir=tmp_path / "d")
+    settings.ensure_dirs()
+    scene = "<p>The lamp went out in room {0}.</p><p>Nobody spoke for a while there.</p>"
+    chapters = [
+        Chapter(f"c{c}.xhtml", f"Part {c}", "<hr/>".join(scene.format(s) for s in range(SCENES)))
+        for c in range(1, CHAPTERS + 1)
+    ]
+    epub = build_epub(tmp_path / "src.epub", chapters)
+    conn = connect(settings.db_path)
+    vol = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+    assert vol == 1
+    assert sum(len(repo.list_scenes(conn, c.id)) for c in repo.list_chapters(conn, vol)) == 30
+    conn.close()
+    return settings
+
+
+class _CtrlC:
+    """A model that answers normally until its ``at``-th call, where the user presses Ctrl-C.
+    Calls in flight then answer only once the stop was noticed; ``late`` counts new ones."""
+
+    def __init__(self, reply: Callable[[LLMRequest], str], at: int = 6) -> None:
+        self.reply, self.at = reply, at
+        self.runner: LLMRunner | None = None
+        self.calls = self.late = 0
+        self.lock = threading.Lock()
+
+    def __call__(self, request: LLMRequest) -> str:
+        assert self.runner is not None
+        with self.lock:
+            self.calls += 1
+            nth = self.calls
+            self.late += self.runner._stopped.is_set()
+        if nth == self.at:
+            _thread.interrupt_main()
+        if nth >= self.at:
+            assert self.runner._stopped.wait(10), "Ctrl-C was not noticed"
+        return self.reply(request)
+
+
+def _cli(settings: Settings, tmp_path: Path, *command: str) -> int:
+    config = tmp_path / "c.toml"
+    config.write_text('[models]\nfallback = "none"\n', encoding="utf-8")
+    return cli.main(
+        ["--config", str(config), "--data-dir", str(settings.data_dir), "--yes", *command]
+    )
+
+
+def _use(monkeypatch: pytest.MonkeyPatch, model: Callable[[LLMRequest], str]) -> None:
+    def make(_choice: object, settings: Settings, vid: int, budget: object, *_a: object) -> object:
+        runner = LLMRunner(
+            MockProvider(responder=model),
+            budget=budget,  # type: ignore[arg-type]
+            recorder=services._Recorder(settings.db_path, vid),
+        )
+        if isinstance(model, _CtrlC):
+            model.runner = runner
+        return runner
+
+    monkeypatch.setattr(services, "make_runner", make)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [("translate", "1"), ("refine", "1"), ("refine", "1", "--mode", "editor")],
+    ids=["translate", "session", "editor"],
+)
+def test_one_ctrl_c_sends_no_further_paid_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
+    command: tuple[str, ...],
+) -> None:
+    settings = _library(tmp_path)
+    if command[0] == "refine":
+        _use(monkeypatch, translator_responder)
+        assert _cli(settings, tmp_path, "translate", "1") == 0
+    model = _CtrlC(translator_responder if command[0] == "translate" else lambda _r: "OK")
+    _use(monkeypatch, model)
+    assert _cli(settings, tmp_path, *command) == 130
+    assert model.late == 0
+    assert model.calls <= model.at + WORKERS - 1  # only what was already in flight
+    assert "đang dừng ngay" in caplog.text and "đã dừng" in capsys.readouterr().err
+
+    # Every reply that came back is saved: a rerun pays only for the rest.
+    paid = model.calls
+    rest = MockProvider(responder=model.reply)
+    _use(monkeypatch, lambda request: rest.complete(request).text)
+    assert _cli(settings, tmp_path, *command) == 0
+    assert paid + len(rest.calls) == CHAPTERS * SCENES
+
+
+def test_ctrl_c_also_ends_retries_and_calls_queued_behind_a_one_at_a_time_provider(
+    tmp_path: Path,
+) -> None:
+    settings = _library(tmp_path)
+
+    def busy(_request: LLMRequest) -> str:
+        raise TransientError("busy")
+
+    model = _CtrlC(busy, at=1)
+    provider = MockProvider(responder=model)
+    one_at_a_time = PRESETS["chatgpt"].model_copy(update={"max_parallel": 1})
+    provider.profile = one_at_a_time  # type: ignore[attr-defined]
+    model.runner = LLMRunner(provider)  # the real backoff: waiting it out would take minutes
+    t = Translator(settings.db_path, runner=model.runner, model="m", concurrency=WORKERS)
+    with pytest.raises(KeyboardInterrupt):
+        t.translate_volume(1)
+    assert model.calls == 1
+    conn = connect(settings.db_path)
+    failed = conn.execute("SELECT COUNT(*) FROM translation_attempt").fetchone()[0]
+    assert failed == 0  # stopped, not failed
+
+
+def test_ctrl_c_during_a_repair_keeps_the_lines_already_paid_for(tmp_path: Path) -> None:
+    settings = _library(tmp_path)
+
+    def half(request: LLMRequest) -> str:
+        reply = translator_responder(request)
+        return reply.splitlines()[0]  # the second line is missing: a repair request is due
+
+    model = _CtrlC(half, at=1)
+    model.runner = LLMRunner(MockProvider(responder=model))
+    t = Translator(settings.db_path, runner=model.runner, model="m", concurrency=1)
+    with pytest.raises(KeyboardInterrupt):
+        t.translate_volume(1)
+    assert model.calls == 1
+    conn = connect(settings.db_path)
+    ids = [s.id for s in repo.list_segments(conn, volume_id=1)]
+    assert len(repo.get_translations(conn, ids)) == 1
+
+
+def test_ctrl_c_while_the_workers_start_still_waits_for_the_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A pool forgets a thread whose start() was interrupted, so leaving the pool did not wait
+    # for it: seen on a busy runner, where the first reply was not saved yet when the run ended.
+    settings = _library(tmp_path)
+    start = threading.Thread.start
+
+    def slow_start(thread: threading.Thread) -> None:
+        start(thread)
+        if thread.name.startswith("ThreadPoolExecutor"):
+            time.sleep(1)
+
+    monkeypatch.setattr(threading.Thread, "start", slow_start)
+
+    def slow_reply(request: LLMRequest) -> str:
+        time.sleep(0.3)
+        return translator_responder(request)
+
+    model = _CtrlC(slow_reply, at=1)
+    model.runner = LLMRunner(MockProvider(responder=model))
+    t = Translator(settings.db_path, runner=model.runner, model="m", concurrency=1)
+    with pytest.raises(KeyboardInterrupt):
+        t.translate_volume(1)
+    conn = connect(settings.db_path)
+    ids = [s.id for s in repo.list_segments(conn, volume_id=1)]
+    assert len(repo.get_translations(conn, ids)) == 2
+
+
+# ------------------------------------------------------------------ a database that is full
+def _full_after(monkeypatch: pytest.MonkeyPatch, writes: int) -> None:
+    """The disk fills up: every translation write past the first few is refused."""
+    real = repo.write_machine_translation
+    lock, done = threading.Lock(), [0]
+
+    def write(conn: sqlite3.Connection, **kw: object) -> bool:
+        with lock:
+            done[0] += 1
+            full = done[0] > writes
+        if full:
+            raise sqlite3.OperationalError("database or disk is full")
+        return real(conn, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(repo, "write_machine_translation", write)
+
+
+def test_a_failed_write_stops_the_other_chapters(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _library(tmp_path)
+    _full_after(monkeypatch, 4)
+    mock = MockProvider(responder=translator_responder)
+    with pytest.raises(sqlite3.OperationalError):
+        make_translator(settings.db_path, mock).translate_volume(1)
+    # Two workers: two scenes saved, then at most the one each was working on.
+    assert len(mock.calls) <= 4
+
+
+def test_an_error_of_one_chapter_leaves_the_others_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _library(tmp_path)
+    real = Translator._run_chapter
+
+    def run(self: Translator, ctx: object, chapter_id: int, **kw: object) -> None:
+        if chapter_id == 1:
+            raise KeyError("odd text")
+        real(self, ctx, chapter_id, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Translator, "_run_chapter", run)
+    mock = MockProvider(responder=translator_responder)
+    with pytest.raises(KeyError):
+        make_translator(settings.db_path, mock).translate_volume(1)
+    assert len(mock.calls) == (CHAPTERS - 1) * SCENES
+
+
+def test_a_failed_write_stops_the_editor_scenes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _library(tmp_path)
+    make_translator(
+        settings.db_path, MockProvider(responder=translator_responder)
+    ).translate_volume(1)
+    real = repo.add_event
+
+    def full(
+        conn: sqlite3.Connection, *, volume_id: int | None, kind: str, payload: dict[str, object]
+    ) -> int:
+        if kind == "refine.scene":
+            raise sqlite3.OperationalError("database or disk is full")
+        return real(conn, volume_id=volume_id, kind=kind, payload=payload)
+
+    monkeypatch.setattr(repo, "add_event", full)
+    mock = MockProvider(responder=lambda _r: "OK")
+    with pytest.raises(sqlite3.OperationalError):
+        make_translator(settings.db_path, mock).refine_volume(1, mode="editor")
+    assert len(mock.calls) <= 4
+
+
+def test_a_full_disk_is_one_vietnamese_line_in_the_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = _library(tmp_path)
+    _full_after(monkeypatch, 4)
+    _use(monkeypatch, translator_responder)
+    assert _cli(settings, tmp_path, "translate", "1") == 1
+    err = capsys.readouterr().err
+    assert err.count("ổ đĩa đã đầy") == 1
+    assert "Traceback" not in err and "disk is full" not in err
+
+
+def test_a_full_disk_ends_the_job_with_a_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _library(tmp_path)
+    real, refused = repo.update_job, [0]
+
+    def update(conn: sqlite3.Connection, job_id: int, **kw: object) -> None:
+        # The disk is still full when the job writes its last line; room appears later.
+        if kw.get("status") == "failed" and refused[0] < 2:
+            refused[0] += 1
+            raise sqlite3.OperationalError("database or disk is full")
+        real(conn, job_id, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(repo, "update_job", update)
+    monkeypatch.setattr(jobs, "SAVE_RETRY_S", 0.01)
+
+    def full(_progress: jobs.Progress, _cancel: threading.Event) -> jobs.Outcome:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    job_id = jobs.JobManager(settings.db_path).start(1, "translate", full)
+    conn = connect(settings.db_path)
+    deadline = time.monotonic() + 10
+    while (job := repo.get_job(conn, job_id)).status in ("queued", "running"):
+        assert time.monotonic() < deadline, "the job never closed"
+        time.sleep(0.02)
+    assert job.status == "failed" and "ổ đĩa đã đầy" in job.message
+    assert (job.outcome_data or {}).get("error_code") == "disk_full"

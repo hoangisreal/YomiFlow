@@ -18,7 +18,7 @@ import re
 import sqlite3
 import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -382,6 +382,8 @@ class Translator:
         self._lock = threading.Lock()
         # Set on an account error (wrong key, no credit): other chapters stop at their next scene.
         self._abort = threading.Event()
+        # Set by Ctrl-C: unlike Stop in the app, not even a running scene sends its next request.
+        self._halt = threading.Event()
         # Session prefixes the primary model refused: the content filter rejects every later
         # request that still carries the same chapter text, so those go straight to fallback.
         self._rejected_prefixes: set[str] = set()
@@ -828,17 +830,17 @@ class Translator:
             ch, sc, narrator = item
             if self.cancel.is_set() or self._abort.is_set():
                 return
-            with open_db(self.db_path) as conn:
-                self._refine_scene(conn, ctx, ch, sc, sys_msg, narrator, qa_by_seg, tag)
+            try:
+                with open_db(self.db_path) as conn:
+                    self._refine_scene(conn, ctx, ch, sc, sys_msg, narrator, qa_by_seg, tag)
+            except Cancelled:
+                return
 
         if self.concurrency == 1 or len(todo) <= 1:
             for item in todo:
                 _run_one(item)
         else:
-            with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
-                futs = [pool.submit(_run_one, item) for item in todo]
-                for f in futs:
-                    f.result()
+            self._run_pool(_run_one, todo)
         return self._stats
 
     def _review_volume(
@@ -1363,6 +1365,34 @@ class Translator:
             noun_bank=noun_bank,
         )
 
+    def _run_pool[T](self, work: Callable[[T], None], items: Sequence[T]) -> None:
+        """Run ``work`` over ``items`` in parallel; Ctrl-C stops the paid calls at once."""
+        with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
+            try:
+                futures = [pool.submit(work, item) for item in items]
+                # Short waits: Windows delivers Ctrl-C to the main thread only between them.
+                while wait(futures, timeout=0.5).not_done:
+                    pass
+            except KeyboardInterrupt:
+                self._halt_calls()
+                pool.shutdown(wait=False, cancel_futures=True)
+                raise  # leaving the pool waits for the calls in flight, whose text is saved
+        for future in futures:
+            future.result()
+
+    def _halt_calls(self) -> None:
+        self._halt.set()
+        self.cancel.set()
+        with self._lock:
+            runners = [entry.runner for entry in self._route]
+        if self.fallback is not None:
+            runners.append(self.fallback[0])
+        for runner in runners:
+            runner.stop_calls()
+        logger.warning(
+            "đang dừng ngay: không gọi model thêm lần nào, chỉ chờ lưu các câu trả lời đang về"
+        )
+
     def _run_chapters(self, ctx: _Ctx, chapter_ids: list[int]) -> None:
         errors: list[BaseException] = []
 
@@ -1379,8 +1409,7 @@ class Translator:
                 logger.exception("chương %d thất bại", chapter_id)
                 errors.append(exc)
 
-        with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
-            list(pool.map(work, chapter_ids))
+        self._run_pool(work, chapter_ids)
         if self.cancel.is_set():
             raise Cancelled
         if errors:
@@ -2001,7 +2030,7 @@ class Translator:
         parsed = parse_output(reply)
         problems = self._accept(parsed, by_ord, accepted, short, by_ord, lang=ctx.lang)
         rounds = 0
-        fatal: FatalProviderError | BudgetExceededError | MissingAPIKeyError | None = None
+        fatal: LLMError | Cancelled | None = None
         # Each round continues the conversation, so the model sees its latest attempt.
         repair_msgs = [*messages, Message(role="assistant", content=reply)]
         while problems and rounds < self.repair_rounds:
@@ -2020,6 +2049,9 @@ class Translator:
             except _ABORT_ERRORS as exc:
                 self._abort.set()
                 fatal = exc  # write what was already accepted (and paid for) first
+                break
+            except Cancelled as exc:  # Ctrl-C: the same
+                fatal = exc
                 break
             except LLMError as exc:
                 logger.warning("sửa lỗi cảnh %d thất bại: %s", scene.id, exc)
@@ -2168,16 +2200,23 @@ class Translator:
     def _complete(
         self, runner: LLMRunner, model: str, messages: list[Message], purpose: str
     ) -> str:
-        result = runner.complete(
-            LLMRequest(
-                model=model,
-                messages=tuple(messages),
-                thinking=self.thinking,
-                max_output_tokens=self.max_output_tokens,
-                temperature=self.temperature,
-            ),
-            purpose=purpose,
-        )
+        if self._halt.is_set():
+            raise Cancelled
+        try:
+            result = runner.complete(
+                LLMRequest(
+                    model=model,
+                    messages=tuple(messages),
+                    thinking=self.thinking,
+                    max_output_tokens=self.max_output_tokens,
+                    temperature=self.temperature,
+                ),
+                purpose=purpose,
+            )
+        except LLMError:
+            if self._halt.is_set():  # stopped, not failed: no fallback, no line marked as failed
+                raise Cancelled from None
+            raise
         return result.text
 
     def _rules_for(self, conn: sqlite3.Connection, volume_id: int) -> list[rules.CompiledRule]:

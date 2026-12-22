@@ -20,6 +20,8 @@ translator also needs the address table and the previous context in view, or it 
 - **Errors per scene:** 400/422 (including content filters) → a fallback of another family for that scene, then mark
   the scene failed and continue. 401/402/403/404 or exhausted quota stop the run; ≥ 3 failed primary sessions with
   no success stop the run. Transient errors are retried and then fail only that scene.
+- **Ctrl-C** sends no further request, retries and repair turns included; replies already on their way are saved. Stop
+  in the app is softer: a scene that started is finished.
 - **`scene_turn` stores the exact bytes sent** and is never overwritten by fix/review/refine. History always replays
   the original turns; only the scene being fixed is shown in its current form; the previous-part tail reads the
   original turns except hand-locked lines, which always propagate. Measured on one volume: `pronoun_fix` cache hit

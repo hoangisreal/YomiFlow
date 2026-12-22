@@ -261,6 +261,8 @@ class OpenAICompatProvider:
                 # The SDK lets these through. No chained cause: they hold the whole reply.
                 raise _unreadable_json(who, exc) from None
         latency = int((time.monotonic() - started) * 1000)
+        if isinstance(resp, str) and not resp.strip():  # an empty reply says nothing about the URL
+            raise TransientError(f"{who}: câu trả lời trống")
         if not hasattr(resp, "choices"):  # the SDK hands a web page over as a plain str
             raise _not_openai(who)
         if not resp.choices:
@@ -269,6 +271,9 @@ class OpenAICompatProvider:
         if getattr(choice, "finish_reason", None) == "content_filter":
             raise RefusalError(f"{who}: bộ lọc nội dung đã chặn câu trả lời")
         if getattr(choice, "message", None) is None:
+            if getattr(choice, "finish_reason", None) == "error" or hasattr(choice, "error"):
+                # A gateway passing on its upstream's failure: this call only, not the address.
+                raise ProviderError(f"{who} không trả về câu trả lời nào (choices báo lỗi)")
             raise _not_openai(who)
         u = resp.usage
         hit, miss, write = _cache_tokens(u)

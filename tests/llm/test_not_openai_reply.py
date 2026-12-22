@@ -122,3 +122,31 @@ def test_a_completion_is_still_read() -> None:
     empty, _calls = _provider((b'{"choices": []}', "application/json"))
     with pytest.raises(ProviderError, match="choices"):  # a gateway's upstream trouble
         empty.complete(REQ)
+
+
+@pytest.mark.parametrize("kind", ["text/plain", "text/html"])
+def test_an_empty_reply_is_retried_whatever_its_type(kind: str) -> None:
+    provider, calls = _provider((b"", kind), (GOOD, "application/json"))
+    runner = LLMRunner(provider, retry=RetryPolicy(sleep=lambda _s: None))
+    assert runner.complete(REQ, purpose="t").text == "xin chào"
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize(
+    "choice",
+    [{"finish_reason": "error", "message": None}, {"error": {"code": 502}, "message": None}],
+)
+def test_an_upstream_error_inside_choices_does_not_stop_the_run(choice: dict[str, object]) -> None:
+    provider, _calls = _provider((json.dumps({"choices": [choice]}).encode(), "application/json"))
+    with pytest.raises(ProviderError) as err:
+        provider.complete(REQ)
+    assert not isinstance(err.value, FatalProviderError)
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 504, 520])
+def test_a_proxy_error_page_stays_transient(status: int) -> None:
+    page = httpx2.Response(status, content=PAGE, headers={"content-type": "text/html"})
+    http = httpx2.Client(transport=httpx2.MockTransport(lambda _r: page))
+    provider = OpenAICompatProvider(PROFILE, client=make_client(PROFILE, "k", http_client=http))
+    with pytest.raises(TransientError):
+        provider.complete(REQ)

@@ -5,23 +5,21 @@ paths:
 
 # Test conventions
 
-- Tests are under mypy strict too (`[tool.mypy] files = ["src", "tests"]`): every test returns `-> None`,
-  fixtures are typed (`pytest.CaptureFixture[str]`).
-- Layout mirrors `src/yomiflow/` by domain (`formats/`, `segment/`, `store/`, `bible/`, `align/`, `llm/`,
-  `secrets/`, `pipeline/`, `qa/`, `web/`, `cli/`, `contract/`), with `tests/test_smoke.py`, `tests/epub_builder.py`,
-  `tests/yf_helpers.py`, `tests/fake_*.py`, and `tests/support/` (`paths.py`, `keyring.py`, `llm_fakes.py`,
-  `pipeline.py`) for shared helpers. Never import one test module from another; share doubles through
-  `tests/support/`.
-- Keep `tests/conftest.py` limited to universal hermetic guards (temp config/data dirs, secret-store reset,
-  `awake.ENABLED = False`, default `_epubcheck` stub unless `@pytest.mark.epubcheck`).
-- Registered pytest markers (`--strict-markers`): `calibre`, `epubcheck`, `slow`, `contract`. Run fast suites
-  with `uv run pytest -m "not slow and not calibre"`.
-- Patterns from `tests/test_smoke.py`: `@pytest.mark.parametrize` for lists, `capsys.readouterr().out` for CLI
-  output, `pytest.raises(SystemExit)` for `--version`.
-- Call the CLI through `cli.main([...])` with explicit argv, not a subprocess.
-- No network: LLMs always go through `MockProvider` or the fakes in `tests/fake_*.py` and `tests/support/`;
-  never read real API-key environment variables.
-- Sample EPUBs are built in code (`tests/epub_builder.py`, see `tests/fixtures/README.md`): Calibre-style span
-  soup, italic classes, `epub:type="noteref"` footnotes, fonts without Vietnamese diacritics, ruby.
-- Use `tmp_path` for temporary EPUB/SQLite files; never write into `tests/fixtures/` at runtime.
-- Never commit copyrighted book text or character names; use invented names in examples.
+- Run one area while you work (`uv run pytest -q tests/store`), everything before a pull request. Markers (strict):
+  `calibre`, `epubcheck`, `slow`, `contract`; fast run: `uv run pytest -m "not slow and not calibre"`.
+- mypy strict covers tests: every test returns `-> None`, fixtures are typed (`pytest.CaptureFixture[str]`).
+- Folders mirror `src/yomiflow/` by area; `pipeline/` also holds `prescan/` and `translate/`, `formats/` also `epub/`,
+  `contract/` the cross-layer gates (OpenAPI, error codes, versions, docs, public tree).
+- Never import one test module from another. Shared code:
+  - `tests/epub_builder.py`: `build_epub`, `Chapter`, `build_font`, sample bodies (`CALIBRE_SOUP_BODY`,
+    `FOOTNOTE_BODY`, `SCENE_BREAK_BODY`, `JA_BODY`)
+  - `tests/yf_helpers.py`: `fixture_volume` (imported two-chapter book), `translator_responder` (answers every prompt)
+  - `tests/support/pipeline.py`: `make_translator`, `run_mock_prescan`, `flagged_volume`
+  - `tests/support/llm_fakes.py`: `FakeOpenAI`, `FakeGenai`
+  - `tests/support/paths.py`: `REPO_ROOT`, `load_script`
+- No network, no real key variables: models are `MockProvider` or a fake from `tests/support/`, `tests/fake_*.py`.
+- `tests/conftest.py` holds only the hermetic guards (temp config and data dirs, secret store reset, no sleep
+  inhibitor, epubcheck stub unless marked).
+- Call the CLI through `cli.main([...])` and read `capsys`, not a subprocess.
+- Write files under `tmp_path`, never into `tests/fixtures/`. Books are built in code with invented text and names.
+- A new subpackage joins `SUBPACKAGES` in `tests/test_smoke.py`.

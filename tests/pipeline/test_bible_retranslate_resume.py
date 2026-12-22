@@ -152,3 +152,18 @@ def test_a_plain_translate_leaves_the_marked_lines_alone(tmp_path: Path) -> None
     mock = MockProvider(responder=_new)
     make_translator(db, mock).translate_volume(vol)
     assert mock.calls == [] and _flags(conn, vol) == before
+
+
+def test_a_stop_during_the_last_scene_leaves_nothing_to_pay_again(tmp_path: Path) -> None:
+    # The scene in flight is finished after Stop: every scene is new, the job still "cancelled",
+    # so the app keeps offering the same request. Accepting it must not pay for the scenes twice.
+    db, conn, vol, affected = _volume(tmp_path)
+    assert _stop_after(db, vol, affected) >= affected
+    assert repo.count_stale(conn, vol) == 0
+
+    mock = MockProvider(responder=_new)
+    assert make_translator(db, mock).retranslate_for_bible(vol, EVERYONE).scenes == 0
+    assert mock.calls == []
+
+    # That request is closed now: the next one is a new wish.
+    assert make_translator(db, mock).retranslate_for_bible(vol, EVERYONE).scenes == affected

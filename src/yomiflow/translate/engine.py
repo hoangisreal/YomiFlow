@@ -1335,11 +1335,9 @@ class Translator:
                         affected[sc.id] = ch.id
             started = repo.latest_event(conn, volume_id=volume_id, kind=BIBLE_REDO_EVENT) or {}
             earlier: set[int] = set()
-            if started.get("bible") == ctx.digest:
+            if started.get("bible") == ctx.digest and not started.get("done"):
                 earlier = set(started["scenes"])
                 left = self._not_redone(conn, ctx, earlier)
-                # Nothing left: that request was carried out, so this one is new.
-                earlier = earlier if left else set()
                 affected = {s: c for s, c in affected.items() if s in left or s not in earlier}
             if self.runner.provider.name != repo.DRY_RUN_MODEL:  # its echo replaces no line
                 with transaction(conn):
@@ -1359,6 +1357,18 @@ class Translator:
         self._run_chapters(ctx, list(dict.fromkeys(affected.values())))
         with open_db(self.db_path) as conn:
             self._finish_volume(conn, volume_id)
+            scenes = earlier | set(affected)
+            # Only now is the request carried out: a run stopped while its last scenes were in
+            # flight has them all, and the same request must finish without paying again.
+            if self.runner.provider.name != repo.DRY_RUN_MODEL and not self._not_redone(
+                conn, ctx, scenes
+            ):
+                repo.add_event(
+                    conn,
+                    volume_id=volume_id,
+                    kind=BIBLE_REDO_EVENT,
+                    payload={"bible": ctx.digest, "scenes": sorted(scenes), "done": True},
+                )
         return self._stats
 
     @staticmethod

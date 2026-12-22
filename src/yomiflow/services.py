@@ -133,7 +133,14 @@ from yomiflow.translate import probe as model_probe
 from yomiflow.translate import reviewer as ai_reviewer
 from yomiflow.translate import rules as replace_rules
 from yomiflow.translate import suggest as edit_suggest
-from yomiflow.translate.engine import Cancelled, RefineMode, RouteEntry, RunStats, Translator
+from yomiflow.translate.engine import (
+    REASONING_RESERVE,
+    Cancelled,
+    RefineMode,
+    RouteEntry,
+    RunStats,
+    Translator,
+)
 from yomiflow.translate.parse import (
     TN_MAX_CHARS,
     clean_note_text,
@@ -150,6 +157,7 @@ logger = logging.getLogger(__name__)
 
 REFINE_TEMPERATURE = 0.3
 REFINE_MAX_OUTPUT = 8_000
+REVIEW_MAX_OUTPUT = 4_000  # consistency and audit replies: short JSON
 
 Progress = Callable[[float, str], None]
 
@@ -2519,6 +2527,12 @@ def refine(
     return stats
 
 
+def _review_cap(settings: Settings, answer: int, thinking: Thinking) -> int:
+    """Output cap of a review call: ``answer`` tokens plus room for reasoning, which counts
+    against the same cap; never above the user's own ``max_output_tokens``."""
+    return min(settings.max_output_tokens, answer + REASONING_RESERVE.get(thinking, 0))
+
+
 @_locked
 def auto_review(
     settings: Settings,
@@ -2592,7 +2606,7 @@ def auto_review(
             volume_id,
             max_rounds=max_rounds,
             thinking=eff_thinking,
-            max_output_tokens=min(settings.max_output_tokens, REFINE_MAX_OUTPUT),
+            max_output_tokens=_review_cap(settings, REFINE_MAX_OUTPUT, eff_thinking),
             progress=(
                 (lambda f, m: progress((0.5 if run_editor else 0.05) + 0.25 * f, f"tự sửa: {m}"))
                 if progress is not None
@@ -2611,7 +2625,7 @@ def auto_review(
             choice.model,
             volume_id,
             thinking=eff_thinking,
-            max_output_tokens=min(settings.max_output_tokens, 4_000),
+            max_output_tokens=_review_cap(settings, REVIEW_MAX_OUTPUT, eff_thinking),
         )
 
     if progress is not None:
@@ -2622,7 +2636,7 @@ def auto_review(
         choice.model,
         volume_id,
         thinking=eff_thinking,
-        max_output_tokens=min(settings.max_output_tokens, 4_000),
+        max_output_tokens=_review_cap(settings, REVIEW_MAX_OUTPUT, eff_thinking),
         rounds_run=rounds_run,
         editor_edits=editor_edits,
         actions=actions,
@@ -2650,6 +2664,7 @@ def resolve_issues(
     choice = model or review_model(settings)
     if choice.model.endswith(":free"):
         raise _free_refused(ProviderError, choice, "bước tự xử lý cảnh báo QA")
+    eff_thinking = thinking or settings.thinking
     with open_db(settings.db_path) as conn:
         budget = volume_budget(conn, settings, volume_id)
     notice = RetryNotice(progress)
@@ -2660,8 +2675,8 @@ def resolve_issues(
         choice.model,
         volume_id,
         max_rounds=max_rounds,
-        thinking=thinking or settings.thinking,
-        max_output_tokens=min(settings.max_output_tokens, REFINE_MAX_OUTPUT),
+        thinking=eff_thinking,
+        max_output_tokens=_review_cap(settings, REFINE_MAX_OUTPUT, eff_thinking),
         progress=progress,
         cancel=cancel,
     )

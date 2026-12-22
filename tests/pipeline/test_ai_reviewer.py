@@ -314,7 +314,7 @@ def test_consistency_fallback_and_deterministic_audit(tmp_path: Path) -> None:
         consistency_findings=findings,
         score_with_llm=False,
     )
-    assert report.overall_score > 0
+    assert report.overall_score is not None and report.overall_score > 0
     assert report.chapters[0].open_issues == 1
 
 

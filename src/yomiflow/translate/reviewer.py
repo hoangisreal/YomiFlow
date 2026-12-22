@@ -72,6 +72,9 @@ Verdict = Literal["ready", "minor_review", "needs_attention"]
 W_TERMINOLOGY = 0.3
 W_CONSISTENCY = 0.3
 W_STYLE = 0.4
+# Share of the sampled chapters the model must have scored before a verdict may say this much.
+READY_SCORED_SHARE = 0.8
+MINOR_REVIEW_SCORED_SHARE = 0.5
 
 BATCH_TARGET_LIMIT = 12
 CONTEXT_RADIUS = 2
@@ -124,13 +127,15 @@ class ResolvedAction(BaseModel):
 
 
 class ChapterAuditScore(BaseModel):
+    """One chapter's scores; None when the model's call for it failed (never made up)."""
+
     chapter_id: int
     ordinal: int
     title: str
-    terminology_score: int = Field(ge=0, le=100)
-    consistency_score: int = Field(ge=0, le=100)
-    style_score: int = Field(ge=0, le=100)
-    overall_score: int = Field(ge=0, le=100)
+    terminology_score: int | None = Field(ge=0, le=100)
+    consistency_score: int | None = Field(ge=0, le=100)
+    style_score: int | None = Field(ge=0, le=100)
+    overall_score: int | None = Field(ge=0, le=100)
     open_issues: int = 0
     note: str = ""
     highlights: list[str] = Field(default_factory=list)
@@ -140,10 +145,10 @@ class AuditReport(BaseModel):
     volume_id: int
     model: str
     ran_at: str
-    overall_score: int = Field(ge=0, le=100)
-    terminology_score: int = Field(ge=0, le=100)
-    consistency_score: int = Field(ge=0, le=100)
-    style_score: int = Field(ge=0, le=100)
+    overall_score: int | None = Field(ge=0, le=100)
+    terminology_score: int | None = Field(ge=0, le=100)
+    consistency_score: int | None = Field(ge=0, le=100)
+    style_score: int | None = Field(ge=0, le=100)
     verdict: Verdict
     rounds_run: int = 0
     editor_edits: int = 0
@@ -155,6 +160,7 @@ class AuditReport(BaseModel):
     open_errors: int = 0
     consistency_findings: list[ConsistencyFinding] = Field(default_factory=list)
     chapters: list[ChapterAuditScore] = Field(default_factory=list)
+    chapters_unscored: int = 0  # left out of the averages; absent from older stored reports
 
 
 class ReviewActionLog(BaseModel):
@@ -176,8 +182,17 @@ def _weighted_otqs(terminology: float, consistency: float, style: float) -> int:
     return round(W_TERMINOLOGY * terminology + W_CONSISTENCY * consistency + W_STYLE * style)
 
 
-def _verdict_for(overall: int, open_errors: int) -> Verdict:
-    if overall >= 82 and open_errors == 0:
+def _average(scores: list[int | None]) -> int:
+    """Mean of the chapters that have a score (100 for a volume without chapters)."""
+    known = [s for s in scores if s is not None]
+    return round(sum(known) / len(known)) if known else 100
+
+
+def _verdict_for(overall: int | None, open_errors: int, scored_share: float = 1.0) -> Verdict:
+    """A few good chapters say little about a volume whose other chapters were not scored."""
+    if overall is None or scored_share < MINOR_REVIEW_SCORED_SHARE:
+        return "needs_attention"
+    if overall >= 82 and open_errors == 0 and scored_share >= READY_SCORED_SHARE:
         return "ready"
     if overall >= 65 and open_errors <= 5:
         return "minor_review"
@@ -187,7 +202,7 @@ def _verdict_for(overall: int, open_errors: int) -> Verdict:
 def _deterministic_chapter_scores(
     open_issues: int, open_errors: int, seg_count: int
 ) -> tuple[int, int, int]:
-    """Fallback score if a chapter has no samples or audit scoring was skipped."""
+    """Score for a chapter with no samples, or when audit scoring was switched off."""
     density = open_issues / max(1, seg_count)
     penalty = min(45, round(density * 120) + open_errors * 8)
     base = max(40, 92 - penalty)
@@ -648,6 +663,7 @@ def audit_volume_quality(
 
     sys_prompt = prompt.audit_system_prompt(bible, lang)
     ch_scores: list[ChapterAuditScore] = []
+    sampled = unscored = 0  # chapters the model was asked about, and those it did not score
     for idx, ch in enumerate(chapters, start=1):
         if cancel is not None and cancel.is_set():
             raise Cancelled
@@ -657,12 +673,13 @@ def audit_volume_quality(
         ch_issues = issues_by_ch.get(ch.id, [])
         ch_errors = sum(1 for i in ch_issues if i.severity == "error")
         samples = _pick_samples(ch_segs, trs)
-        term_s, cons_s, style_s = _deterministic_chapter_scores(
+        scores: tuple[int, int, int] | None = _deterministic_chapter_scores(
             len(ch_issues), ch_errors, len(ch_segs)
         )
         note = ""
         highlights: list[str] = []
         if score_with_llm and samples:
+            sampled += 1
             sample_ords = {ord_ for ord_, _, _ in samples}
             sample_segs = [s for s in ch_segs if s.ordinal in sample_ords] or ch_segs
             present = bible.present_characters(" ".join(s.plain_text for s in sample_segs))
@@ -690,15 +707,17 @@ def audit_volume_quality(
                     thinking=thinking,
                     max_output_tokens=max_output_tokens,
                 )
-                term_s = res.terminology_score
-                cons_s = res.consistency_score
-                style_s = res.style_score
+                scores = (res.terminology_score, res.consistency_score, res.style_score)
                 note = res.note.strip()
                 highlights = [h.strip() for h in res.highlights[:3] if h.strip()]
             except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
                 raise
             except LLMError as exc:
                 logger.warning("chấm điểm chương %d thất bại: %s", ch.id, exc)
+                # A computed score here would stand under the model's name (92 when QA is clean).
+                scores = None
+                unscored += 1
+        term_s, cons_s, style_s = scores or (None, None, None)
         ch_scores.append(
             ChapterAuditScore(
                 chapter_id=ch.id,
@@ -707,20 +726,19 @@ def audit_volume_quality(
                 terminology_score=term_s,
                 consistency_score=cons_s,
                 style_score=style_s,
-                overall_score=_weighted_otqs(term_s, cons_s, style_s),
+                overall_score=None if scores is None else _weighted_otqs(*scores),
                 open_issues=len(ch_issues),
                 note=note,
                 highlights=highlights,
             )
         )
 
-    if ch_scores:
-        term_avg = round(sum(c.terminology_score for c in ch_scores) / len(ch_scores))
-        cons_avg = round(sum(c.consistency_score for c in ch_scores) / len(ch_scores))
-        style_avg = round(sum(c.style_score for c in ch_scores) / len(ch_scores))
-    else:
-        term_avg = cons_avg = style_avg = 100
-    overall = _weighted_otqs(term_avg, cons_avg, style_avg)
+    term_avg = cons_avg = style_avg = overall = None
+    if not sampled or unscored < sampled:  # else only textless chapters' computed scores are left
+        term_avg = _average([c.terminology_score for c in ch_scores])
+        cons_avg = _average([c.consistency_score for c in ch_scores])
+        style_avg = _average([c.style_score for c in ch_scores])
+        overall = _weighted_otqs(term_avg, cons_avg, style_avg)
     open_errors = sum(1 for i in all_issues if i.severity == "error")
     report = AuditReport(
         volume_id=volume_id,
@@ -730,7 +748,7 @@ def audit_volume_quality(
         terminology_score=term_avg,
         consistency_score=cons_avg,
         style_score=style_avg,
-        verdict=_verdict_for(overall, open_errors),
+        verdict=_verdict_for(overall, open_errors, 1 - unscored / max(1, sampled)),
         rounds_run=rounds_run,
         editor_edits=editor_edits,
         auto_fixed=sum(1 for a in actions if a.action == "fix"),
@@ -741,6 +759,7 @@ def audit_volume_quality(
         open_errors=open_errors,
         consistency_findings=consistency_findings,
         chapters=ch_scores,
+        chapters_unscored=unscored,
     )
     with open_db(db_path) as conn, transaction(conn):
         repo.add_event(

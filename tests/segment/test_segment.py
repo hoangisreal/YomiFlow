@@ -1,5 +1,7 @@
+import functools
 import hashlib
 import random
+import re
 import sqlite3
 import zipfile
 from collections.abc import Callable
@@ -17,9 +19,10 @@ from support.epub_builder import (
     build_epub,
 )
 
+from yomiflow.cli import _warn_export
 from yomiflow.epub.book import XHTML, XML_LANG, EpubBook, EpubError, parse_xml, text_of
 from yomiflow.epub.css import clean_book
-from yomiflow.project import export_volume, import_epub
+from yomiflow.project import export_volume, import_epub, reimport_volume
 from yomiflow.segment.placeholder import (
     PlaceholderError,
     apply_translation,
@@ -30,7 +33,9 @@ from yomiflow.segment.structure import (
     MERGE_TOKEN_CAP,
     PIPELINE_VERSION,
     SEGMENT_MAX_CHARS,
+    SEGMENT_MAX_CHARS_JA,
     Scene,
+    Segment,
     coverage_gaps,
     cut_scene,
     segment_book,
@@ -378,6 +383,8 @@ PIPELINE_FINGERPRINTS = {
     8: "ba7e0567ff9eac92",
     # Japanese sources (ADR-0018); English output is the same.
     9: "ba7e0567ff9eac92",
+    # Giant blocks are cut (V13); without the "v10" body added for it the digest is still 9's.
+    10: "d7c9083882fdd368",
 }
 
 
@@ -395,6 +402,7 @@ def _fingerprint(tmp_path: Path) -> str:
         "v5": "<p>Tom & Jerry ran.<p>Next <span>one</span> line.<div><p>Inner</div>",
         "v6": _COMMENT_BODY,
         "v7": _LONG_BODY,
+        "v10": f"<h1>T</h1>{_LINES}<center>{_PARAS}</center>",
     }
     src = build_epub(
         tmp_path / "fp.epub",
@@ -678,6 +686,154 @@ def test_ncx_labels_uid_and_language_follow_the_export(tmp_path: Path) -> None:
     assert root.get(XML_LANG) == "vi"
 
 
+def _toc_epub(conn: sqlite3.Connection, vol: int, label: str) -> None:
+    """Give the library copy landmarks and an NCX that carry the same label as the nav."""
+
+    def edit(name: str, data: bytes) -> bytes:
+        if name.endswith("nav.xhtml"):
+            return data.replace(
+                b"</body>",
+                b'<nav epub:type="landmarks"><ol><li><a epub:type="bodymatter" '
+                b'href="Text/c.xhtml">' + label.encode() + b"</a></li></ol></nav></body>",
+            )
+        if name.endswith(".opf"):
+            data = data.replace(
+                b"</manifest>",
+                b'<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>',
+            )
+            return data.replace(b"<spine>", b'<spine toc="ncx">')
+        return data
+
+    ncx = _NCX.replace("Prologue: Rain", label)
+    _rewrite_source(conn, vol, edit, {"OEBPS/toc.ncx": ncx.encode()})
+
+
+def _exported_labels(conn: sqlite3.Connection, vol: int, out: Path) -> set[str]:
+    """Every label of nav (toc + landmarks) and NCX in a fresh export."""
+    export_volume(conn, vol, out, run_epubcheck=False)
+    book = EpubBook.open(out)
+    nav = book.document("OEBPS/nav.xhtml").getroot()
+    ncx = book.document("OEBPS/toc.ncx").getroot()
+    points = ncx.iter("{http://www.daisy.org/z3986/2005/ncx/}navPoint")
+    links = [text_of(a) for a in nav.iter(f"{XHTML}a")]
+    assert len(links) == 2
+    return {*links, *("".join(text_of(p).split("\n")).strip() for p in points)}
+
+
+@pytest.mark.parametrize(
+    ("body", "vi", "label", "want"),
+    [
+        # A line break in the heading is a space in the label, never glued words …
+        (
+            "<h1>Chapter 1<br/>Dawn</h1>",
+            ["Chương 1<t1/>Bình minh"],
+            "Chapter 1 Dawn",
+            "Chương 1 Bình minh",
+        ),
+        (
+            '<p class="t">Chapter 1<br/>Dawn</p>',
+            ["Chương 1<t1/>Bình minh"],
+            "Chapter 1 Dawn",
+            "Chương 1 Bình minh",
+        ),
+        # … while other inline tags and note references add none.
+        (
+            '<h1><em>D</em>awn<a epub:type="noteref" href="#n">1</a>!</h1>',
+            ["<t1>B</t1>ình minh<t2/>!"],
+            "Dawn!",
+            "Bình minh!",
+        ),
+        # A label made of two headings keeps both halves and the label's own separator.
+        (
+            "<h1>Chapter 1</h1><h2>The Start</h2>",
+            ["Chương 1", "Khởi đầu"],
+            "Chapter 1: The Start",
+            "Chương 1: Khởi đầu",
+        ),
+        (
+            "<h1>CHAPTER 1</h1><h2>“The Start”</h2>",
+            ["CHƯƠNG 1", "“Khởi đầu”"],
+            "Chapter 1 — “The Start”",
+            "CHƯƠNG 1 — “Khởi đầu”",
+        ),
+        (
+            '<p class="n">Chapter 3</p><p class="t">Day</p>',
+            ["Chương 3", "Ngày"],
+            "Chapter 3: Day",
+            "Chương 3: Ngày",
+        ),
+        # The label names only the first heading: the second one stays out.
+        ("<h1>Chapter 1</h1><h2>The Start</h2>", ["Chương 1", "Khởi đầu"], "Ch. 1", "Chương 1"),
+    ],
+)
+def test_toc_label_follows_line_breaks_and_joined_headings(
+    tmp_path: Path, body: str, vi: list[str], label: str, want: str
+) -> None:
+    conn, vol = _translated(tmp_path, [Chapter("c.xhtml", label, body + "<p>Some prose.</p>")])
+    rows = repo.list_segments(conn, volume_id=vol)
+    for row, text in zip(rows, vi, strict=False):
+        repo.set_human_translation(conn, segment_id=row.id, text=text)
+    _toc_epub(conn, vol, label)
+    assert _exported_labels(conn, vol, tmp_path / "a.epub") == {want}
+
+
+def test_joined_toc_label_stays_whole_while_one_heading_is_untranslated(tmp_path: Path) -> None:
+    body = "<h1>Chapter 1</h1><h2>The Start</h2><p>Some prose.</p>"
+    conn, vol = _translated(tmp_path, [Chapter("c.xhtml", "Chapter 1: The Start", body)])
+    second = repo.list_segments(conn, volume_id=vol)[1]
+    repo.clear_machine_translations(conn, segment_ids=[second.id])
+    _toc_epub(conn, vol, "Chapter 1: The Start")
+    assert _exported_labels(conn, vol, tmp_path / "a.epub") == {"Chapter 1: The Start"}
+
+
+def test_joined_toc_label_uses_the_headings_its_link_points_to(tmp_path: Path) -> None:
+    # Two parts of one file with the same English titles, translated differently.
+    part = '<section id="s{0}"><h1>Interlude</h1><h2>Rin</h2><p>Prose {0}.</p></section>'
+    conn, vol = _translated(
+        tmp_path, [Chapter("c.xhtml", "Interlude: Rin", part.format(1) + part.format(2))]
+    )
+    rows = repo.list_segments(conn, volume_id=vol)
+    for i, text in ((0, "Khúc dạo"), (1, "Rin A"), (3, "Khúc đệm"), (4, "Rin B")):
+        repo.set_human_translation(conn, segment_id=rows[i].id, text=text)
+    _toc_epub(conn, vol, "Interlude: Rin")
+
+    def second(name: str, data: bytes) -> bytes:
+        return (
+            data.replace(b"c.xhtml", b"c.xhtml#s2") if name.endswith(("nav.xhtml", "ncx")) else data
+        )
+
+    _rewrite_source(conn, vol, second)
+    assert _exported_labels(conn, vol, tmp_path / "a.epub") == {"Khúc đệm: Rin B"}
+
+
+@pytest.mark.parametrize("origin", ["human", "override", "unlocked"])
+def test_hand_edits_are_exported_as_typed(tmp_path: Path, origin: str) -> None:
+    # The machine-text polish put a space inside "Không", curled inch marks and spaced "10:Anh".
+    src = "<p>“Then <i>no</i> one came,” he said. A 5 by 6 board, note 10.</p>"
+    typed = 'Rồi <t1>Kh</t1>ông ai tới. Tấm 5" x 6", mục 10:Anh & em'
+    conn, vol = _translated(tmp_path, [Chapter("c.xhtml", "C", src + src)])
+    first, second = repo.list_segments(conn, volume_id=vol)
+    repo.set_human_translation(conn, segment_id=first.id, text=typed)
+    if origin == "override":  # the same source line elsewhere in the series takes the edit
+        assert repo.apply_overrides(conn, volume_id=vol) == 1
+        first = second
+    elif origin == "unlocked":  # still your words until a machine pass replaces them
+        repo.unlock_translation(conn, segment_id=first.id)
+    export_volume(conn, vol, tmp_path / "a.epub", run_epubcheck=False)
+    root = EpubBook.open(tmp_path / "a.epub").document("OEBPS/Text/c.xhtml").getroot()
+    lines = [text_of(p) for p in root.iter(f"{XHTML}p")]
+    assert lines[first.doc_index] == 'Rồi Không ai tới. Tấm 5" x 6", mục 10:Anh & em'
+
+
+def test_machine_text_is_still_polished_on_export(tmp_path: Path) -> None:
+    conn, vol = _translated(tmp_path, [Chapter("c.xhtml", "C", "<p>“The <i>end</i>,” I said.</p>")])
+    row = repo.list_segments(conn, volume_id=vol)[0]
+    repo.replace_unlocked_text(conn, segment_id=row.id, text='"Hết<t1>rồi</t1>," tôi nói.')
+    export_volume(conn, vol, tmp_path / "a.epub", run_epubcheck=False)
+    root = EpubBook.open(tmp_path / "a.epub").document("OEBPS/Text/c.xhtml").getroot()
+    assert [text_of(p) for p in root.iter(f"{XHTML}p")] == ["“Hết rồi,” tôi nói."]
+
+
 def test_loose_text_beside_blocks_is_segmented_and_exported(tmp_path: Path) -> None:
     # Text loose in a container that also holds blocks became its own
     # segment instead of staying in English.
@@ -711,3 +867,296 @@ def test_loose_text_beside_blocks_is_segmented_and_exported(tmp_path: Path) -> N
     assert " ".join(text_of(div).split()) == (
         "VI Intro words here.VI Inside.VI Tail words after bold end."
     )
+
+
+_PLAIN_CHAPTERS = [
+    Chapter("c1.xhtml", "One", "<h1>One</h1><p>First chapter text.</p>"),
+    Chapter("c2.xhtml", "Two", "<h1>Two</h1><p>Second chapter text.</p>"),
+]
+
+
+def _repacked(src: Path, edit: Callable[[str, bytes], tuple[str, bytes] | None]) -> Path:
+    """A copy of ``src`` with each zip entry renamed, rewritten or (None) left out."""
+    out = src.with_name(f"re-{src.name}")
+    with zipfile.ZipFile(src) as zin, zipfile.ZipFile(out, "w") as zout:
+        for info in zin.infolist():
+            if (new := edit(info.filename, zin.read(info))) is not None:
+                zout.writestr(new[0], new[1], info.compress_type)
+    return out
+
+
+def _import_translated(tmp_path: Path, src: Path) -> tuple[sqlite3.Connection, int]:
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(conn, src, books_dir=tmp_path / "books", series="S")
+    for row in repo.list_segments(conn, volume_id=vol):
+        repo.write_machine_translation(
+            conn,
+            segment_id=row.id,
+            text="VI " + row.source_text,
+            origin="llm",
+            model="m",
+            cache_key=None,
+        )
+    return conn, vol
+
+
+def _no_namespace(data: bytes) -> bytes:
+    return data.replace(b' xmlns="http://www.w3.org/1999/xhtml"', b"").replace(
+        b' xmlns:epub="http://www.idpf.org/2007/ops"', b""
+    )
+
+
+@pytest.mark.parametrize("which", ["c2.xhtml", ".xhtml"])  # one chapter; every file, nav included
+def test_a_chapter_without_the_xhtml_namespace_is_translated(tmp_path: Path, which: str) -> None:
+    # Review V12: it was skipped without a word and stayed English in the exported book.
+    src = _repacked(
+        build_epub(tmp_path / "b.epub", _PLAIN_CHAPTERS),
+        lambda n, d: (n, _no_namespace(d) if n.endswith(which) else d),
+    )
+    conn, vol = _import_translated(tmp_path, src)
+    assert [c.title for c in repo.list_chapters(conn, vol)] == ["One", "Two"]
+    assert repo.latest_event(conn, volume_id=vol, kind="coverage") is None
+    export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    out = EpubBook.open(tmp_path / "vi.epub")
+    assert b"<p>VI Second chapter text.</p>" in out.read_bytes("OEBPS/Text/c2.xhtml")
+    assert [e.label for e in out.toc()] == ["VI One", "VI Two"]
+
+
+def test_broken_markup_without_a_namespace_is_repaired_as_html() -> None:
+    page = b"<html><head><title>T</title></head><body><p>A<br>B</p><p>C</span></p></body></html>"
+    root = parse_xml(page).getroot()
+    assert [text_of(p) for p in root.iter(f"{XHTML}p")] == ["AB", "C"]
+    typed = b'<!-- <html> --><html><body><p epub:type="x">A</p></body></html>'
+    assert parse_xml(typed).getroot().find(f"{XHTML}body/{XHTML}p") is not None
+
+
+def test_a_chapter_named_in_another_letter_case_is_found(tmp_path: Path) -> None:
+    src = _repacked(
+        build_epub(tmp_path / "b.epub", _PLAIN_CHAPTERS),
+        lambda n, d: (n.replace("c2.xhtml", "C2.xhtml"), d),
+    )
+    conn, vol = _import_translated(tmp_path, src)
+    assert [c.title for c in repo.list_chapters(conn, vol)] == ["One", "Two"]
+    assert repo.latest_event(conn, volume_id=vol, kind="coverage") is None
+    export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    out = EpubBook.open(tmp_path / "vi.epub")
+    assert b"VI Second chapter text." in out.read_bytes("OEBPS/Text/C2.xhtml")
+    assert [e.label for e in out.toc()] == ["VI One", "VI Two"]
+
+
+@pytest.mark.parametrize("case", ["missing", "ambiguous", "no body"])
+def test_an_unreadable_chapter_is_reported_at_import(tmp_path: Path, case: str) -> None:
+    def edit(name: str, data: bytes) -> tuple[str, bytes] | None:
+        if not name.endswith("c2.xhtml"):
+            return name, data
+        if case == "missing":
+            return None
+        return name, data.replace(b"body>", b"BODY>")
+
+    src = _repacked(build_epub(tmp_path / "b.epub", _PLAIN_CHAPTERS), edit)
+    if case == "ambiguous":  # two files differ from the manifest's name only by case
+        with zipfile.ZipFile(src, "a") as zf:
+            page = zf.read("OEBPS/Text/c1.xhtml")
+        src = _repacked(src, lambda n, d: None if n.endswith("c2.xhtml") else (n, d))
+        with zipfile.ZipFile(src, "a") as zf:
+            zf.writestr("OEBPS/Text/C2.xhtml", page)
+            zf.writestr("OEBPS/Text/c2.XHTML", page)
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(conn, src, books_dir=tmp_path / "books", series="S")
+    event = repo.latest_event(conn, volume_id=vol, kind="coverage")
+    assert event is not None
+    (gap,) = event["documents"]
+    assert gap["doc"] == "OEBPS/Text/c2.xhtml"
+    # A file that is not there has no letters to count.
+    assert (gap["total"] > 0) == (case == "no body") and gap["missing"] == gap["total"]
+
+
+_LINE = "Line {}, where the wind moved over the hill and nobody said a word."
+_LINES = "<br/>\n".join(_LINE.format(i) for i in range(120))
+_PARAS = "".join(f"<p>{_LINE.format(i)}</p>" for i in range(120))
+
+
+def _letters_of(text: str) -> str:
+    return "".join(text.split())
+
+
+def _shown(body: str) -> str:
+    return text_of(_block(f"<div>{re.sub('<!--.*?-->', '', body)}</div>"))
+
+
+def _segments(tmp_path: Path, body: str, *, line_cuts: bool = True) -> list[Segment]:
+    src = build_epub(tmp_path / "g.epub", [Chapter("g.xhtml", "G", body)])
+    book = EpubBook.open(src)
+    clean_book(book)
+    return [s for ch in segment_book(book, line_cuts=line_cuts) for s in ch.segments]
+
+
+@pytest.mark.parametrize(
+    ("body", "count"),
+    [
+        (f"<p>{_LINES}</p>", None),  # one sentence per <br/> line
+        (f"<div><h1>T</h1>{_LINES}</div>", None),  # loose text beside a heading
+        (f"<h1>T</h1>{_LINES}", None),
+        (
+            f"<h1>T</h1>{_LINES.replace('<br/>', ' ')}",
+            None,
+        ),  # loose text no <br/> at all
+        (f'<font size="3">{_LINES}</font>', None),
+        (f"<center>{_PARAS}</center>", 120),
+        (f'<h1>T</h1><font size="3"><b>{_PARAS}</b></font>', 121),
+    ],
+)
+def test_a_chapter_without_blocks_of_its_own_is_not_one_segment(
+    tmp_path: Path, body: str, count: int | None
+) -> None:
+    # Review V13: one line of the whole chapter failed, was sent again and paid again each run.
+    segs = _segments(tmp_path, body)
+    assert count is None or len(segs) == count
+    assert len(segs) > 3 and all(len(s.skeleton.plain) <= SEGMENT_MAX_CHARS for s in segs)
+    # Nothing lost, nothing out of order.
+    assert _letters_of("".join(s.skeleton.plain for s in segs)) == _letters_of(_shown(body))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<p>One.<br/>Two.<br/>Three.</p>",
+        "<div><h1>T</h1>One.<br/>Two.</div>",
+        "<center><h1>Title</h1><p>Author</p></center><p>After.</p>",
+        '<a href="#x"><div>Block link</div></a><p>After.</p>',
+        "<p>He <b>said</b> so.</p><center>* * *</center><font>Loose words.</font>",
+        _LOOSE_BODY,
+        _LONG_BODY,
+    ],
+)
+def test_ordinary_blocks_are_segmented_as_in_version_9(tmp_path: Path, body: str) -> None:
+    keys = [(s.index, s.hash) for s in _segments(tmp_path, body, line_cuts=False)]
+    assert [(s.index, s.hash) for s in _segments(tmp_path, body)] == keys
+
+
+def test_a_chapter_of_br_lines_exports_every_line_in_place(tmp_path: Path) -> None:
+    body = f"<h1>T</h1>{_LINES}<p>Between.</p><p>{_LINES}</p>"
+    src = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", body)])
+    conn, vol = _import_translated(tmp_path, src)
+    for bilingual in (False, True):
+        out = tmp_path / f"vi{bilingual}.epub"
+        report = export_volume(conn, vol, out, run_epubcheck=False, bilingual=bilingual)
+        assert (report.mismatched, report.untranslated, report.failed) == (0, 0, [])
+        assert report.validation_warnings == []
+    page = EpubBook.open(tmp_path / "viFalse.epub").document("OEBPS/Text/c.xhtml").getroot()
+    body_el = page.find(f"{XHTML}body")
+    assert body_el is not None
+    assert _letters_of(text_of(body_el).replace("VI ", "")) == _letters_of(_shown(body))
+    assert sum(1 for _ in page.iter(f"{XHTML}br")) == 2 * 119
+    # The long paragraph is one pair: the whole English one above the Vietnamese one.
+    both = EpubBook.open(tmp_path / "viTrue.epub").document("OEBPS/Text/c.xhtml").getroot()
+    assert [text_of(p).count("VI ") for p in both.iter(f"{XHTML}p")][-2] == 0
+
+
+def _import_with_version_9(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bodies: list[str]
+) -> tuple[sqlite3.Connection, int]:
+    import yomiflow.project as project
+
+    chapters = [Chapter(f"c{i}.xhtml", f"C{i}", b) for i, b in enumerate(bodies)]
+    src = build_epub(tmp_path / "old.epub", chapters)
+    with monkeypatch.context() as m:
+        m.setattr(project, "segment_book", functools.partial(segment_book, line_cuts=False))
+        m.setattr(project, "PIPELINE_VERSION", 9)
+        return _import_translated(tmp_path, src)
+
+
+_GIANT = f"<h1>T</h1>{_LINES}<p>After the lines.</p>"
+
+
+def test_a_translated_volume_from_before_the_line_cuts_still_exports_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Its giant segment is paid for: the new cuts must not turn that chapter back to English.
+    conn, vol = _import_with_version_9(tmp_path, monkeypatch, [_GIANT, "<p>Short.</p>"])
+    for _ in range(2):  # and again: the volume is not stamped as cut by the new rules
+        report = export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+        assert (report.applied, report.untranslated, report.mismatched) == (4, 0, 0)
+        assert not report.pipeline_stale and report.long_untranslated == 0
+        assert repo.get_volume(conn, vol).pipeline_version == 9
+    page = EpubBook.open(tmp_path / "vi.epub").read_bytes("OEBPS/Text/c0.xhtml").decode()
+    assert page.count("VI ") == 3 and "VI After the lines." in page
+
+
+def test_an_old_volume_with_no_giant_block_is_stamped_with_the_new_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    conn, vol = _import_with_version_9(tmp_path, monkeypatch, [SCENE_BREAK_BODY, _LONG_BODY])
+    report = export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    assert report.mismatched == 0 and report.untranslated == 0
+    assert repo.get_volume(conn, vol).pipeline_version == PIPELINE_VERSION
+
+
+def test_an_old_giant_that_never_got_translated_asks_for_a_reimport(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    conn, vol = _import_with_version_9(tmp_path, monkeypatch, [_GIANT, "<p>Short.</p>"])
+    giant = max(repo.list_segments(conn, volume_id=vol), key=lambda s: len(s.plain_text))
+    conn.execute("DELETE FROM translation WHERE segment_id = ?", (giant.id,))
+    report = export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    assert (report.untranslated, report.long_untranslated, report.mismatched) == (1, 1, 0)
+    _warn_export(report)
+    assert "reimport" in capsys.readouterr().out
+    # Reimport of the same file, though most of its lines are new: nothing else is paid again.
+    done = reimport_volume(conn, vol, None, books_dir=tmp_path / "books")
+    assert (done.kept, done.lost, done.dropped) == (3, 0, 0) and done.untranslated > 3
+    after = export_volume(conn, done.volume_id, tmp_path / "vi2.epub", run_epubcheck=False)
+    assert (after.applied, after.mismatched, after.long_untranslated) == (3, 0, 0)
+
+
+def test_the_reimport_advice_names_long_lines_that_would_be_paid_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    whole = "Word and " * 400  # one sentence, no line break: the new rules cannot cut it either
+    bodies = [_GIANT, _GIANT.replace("Line", "Row"), f"<p>{whole}</p>"]
+    conn, vol = _import_with_version_9(tmp_path, monkeypatch, bodies)
+    giant = max(repo.list_segments(conn, volume_id=vol), key=lambda s: len(s.plain_text))
+    conn.execute("DELETE FROM translation WHERE segment_id = ?", (giant.id,))
+    report = export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    assert (report.long_untranslated, report.long_translated) == (1, 1)
+    _warn_export(report)
+    assert "cắt 1 đoạn quá dài đã dịch" in " ".join(capsys.readouterr().out.split())
+    done = reimport_volume(conn, vol, None, books_dir=tmp_path / "books")
+    assert done.lost == report.long_translated
+
+
+@pytest.mark.parametrize("wrap", ["<p>{}</p>", "<p><i>{}</i></p>", "<div><b><i>{}</i></b></div>"])
+def test_a_long_paragraph_inside_one_wrapper_stays_bilingual(tmp_path: Path, wrap: str) -> None:
+    src = build_epub(
+        tmp_path / "b.epub", [Chapter("c.xhtml", "C", "<h1>T</h1>" + wrap.format(_LINES))]
+    )
+    conn, vol = _import_translated(tmp_path, src)
+    last = repo.list_segments(conn, volume_id=vol)[-1]
+    conn.execute("DELETE FROM translation WHERE segment_id = ?", (last.id,))
+    out = tmp_path / "vi.epub"
+    report = export_volume(conn, vol, out, run_epubcheck=False, bilingual=True)
+    assert report.bilingual_pairs == 1 and report.validation_warnings == []
+    page = EpubBook.open(out).document("OEBPS/Text/c.xhtml").getroot()
+    shown = text_of(page)
+    # Each line twice, but once where it is still English.
+    assert shown.count("Line 0,") == 2 and shown.count("Line 119,") == 1
+
+
+def test_a_comment_in_a_very_long_paragraph_does_not_stop_the_import(tmp_path: Path) -> None:
+    # Measuring the comment's text raised ValueError.
+    segs = _segments(tmp_path, f"<p>{_LINES}<!-- page 12 --> The end.</p>")
+    assert len(segs) > 3 and segs[-1].skeleton.plain.endswith("The end.")
+
+
+def test_long_japanese_lines_are_cut_between_quotes(tmp_path: Path) -> None:
+    line = "「風が丘を越えて行く<br/>誰も何も言わなかった」"
+    src = build_epub(
+        tmp_path / "j.epub", [Chapter("j.xhtml", "J", f"<p>{'<br/>'.join([line] * 60)}</p>")]
+    )
+    book = EpubBook.open(src)
+    clean_book(book)
+    segs = [s for ch in segment_book(book, lang="ja") for s in ch.segments]
+    # A quote open at the limit is finished first.
+    assert len(segs) > 1
+    assert all(len(s.skeleton.plain) <= SEGMENT_MAX_CHARS_JA + len(line) for s in segs)
+    assert all(s.skeleton.plain[0] == "「" and s.skeleton.plain[-1] == "」" for s in segs)

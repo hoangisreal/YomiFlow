@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import json
 import logging
 import threading
 import time
@@ -28,6 +29,8 @@ from yomiflow import __version__
 from yomiflow.errors import coded
 from yomiflow.llm.errors import (
     ConnectionLostError,
+    FatalProviderError,
+    LLMError,
     ProviderError,
     RateLimitError,
     RefusalError,
@@ -250,15 +253,28 @@ class OpenAICompatProvider:
         started = time.monotonic()
         with self._gate or contextlib.nullcontext(), _mapped_errors(who):
             started = time.monotonic()  # time in the queue is not the model's latency
-            resp = self._client.chat.completions.create(
-                model=request.model, messages=messages, **kwargs
-            )
+            try:
+                resp = self._client.chat.completions.create(
+                    model=request.model, messages=messages, **kwargs
+                )
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                # The SDK lets these through. No chained cause: they hold the whole reply.
+                raise _unreadable_json(who, exc) from None
         latency = int((time.monotonic() - started) * 1000)
+        if isinstance(resp, str) and not resp.strip():  # an empty reply says nothing about the URL
+            raise TransientError(f"{who}: câu trả lời trống")
+        if not hasattr(resp, "choices"):  # the SDK hands a web page over as a plain str
+            raise _not_openai(who)
         if not resp.choices:
             raise ProviderError(f"{who} không trả về câu trả lời nào (choices rỗng)")
         choice = resp.choices[0]
-        if choice.finish_reason == "content_filter":
+        if getattr(choice, "finish_reason", None) == "content_filter":
             raise RefusalError(f"{who}: bộ lọc nội dung đã chặn câu trả lời")
+        if getattr(choice, "message", None) is None:
+            if getattr(choice, "finish_reason", None) == "error" or hasattr(choice, "error"):
+                # A gateway passing on its upstream's failure: this call only, not the address.
+                raise ProviderError(f"{who} không trả về câu trả lời nào (choices báo lỗi)")
+            raise _not_openai(who)
         u = resp.usage
         hit, miss, write = _cache_tokens(u)
         details = getattr(u, "completion_tokens_details", None)
@@ -284,6 +300,27 @@ class OpenAICompatProvider:
             finish_reason=choice.finish_reason,
             latency_ms=latency,
         )
+
+
+def _not_openai(who: str) -> ProviderError:
+    """The address answered 200 with something else (a web page, a sign-in portal, another
+    API). Fatal: every later call would get the same page."""
+    return coded(
+        FatalProviderError(
+            f"{who}: địa chỉ này không trả lời như một API tương thích OpenAI; hãy kiểm tra "
+            "Base URL (thường kết thúc bằng /v1)"
+        ),
+        "llm_not_openai",
+        conn=who,
+    )
+
+
+def _unreadable_json(who: str, exc: json.JSONDecodeError | UnicodeDecodeError) -> LLMError:
+    """A page labelled as JSON is a wrong address; anything else is a reply cut on its way
+    (also inside a UTF-8 character), which a retry can get whole."""
+    if isinstance(exc, json.JSONDecodeError) and exc.doc.lstrip().startswith("<"):
+        return _not_openai(who)
+    return TransientError(f"{who}: câu trả lời bị cắt giữa chừng (JSON không đọc được)")
 
 
 def _not_a_model_list(who: str, kind: str = "") -> ProviderError:

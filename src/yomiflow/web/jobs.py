@@ -186,18 +186,31 @@ def job_fn(
             )
         if kind == "auto-review":
             rep = services.auto_review(settings, vid, progress=progress, cancel=cancel)
-            return Outcome(
-                "auto_review",
-                f"tổng duyệt AI: {rep.overall_score}/100 · "
+            numbers: dict[str, int | str] = {
+                "fixed": rep.auto_fixed + rep.editor_edits,
+                "dismissed": rep.auto_dismissed,
+                "escalated": rep.escalated,
+                "open": rep.open_issues,
+            }
+            did = (
                 f"sửa {rep.auto_fixed + rep.editor_edits}, "
-                f"bỏ qua {rep.auto_dismissed}, còn {rep.open_issues}",
-                {
-                    "score": rep.overall_score,
-                    "fixed": rep.auto_fixed + rep.editor_edits,
-                    "dismissed": rep.auto_dismissed,
-                    "escalated": rep.escalated,
-                    "open": rep.open_issues,
-                },
+                f"bỏ qua {rep.auto_dismissed}, còn {rep.open_issues}"
+            )
+            missed = rep.chapters_unscored
+            if missed:
+                numbers["unscored"] = missed
+            if rep.overall_score is None:
+                return Outcome(
+                    "auto_review_unscored",
+                    f"tổng duyệt AI: model không chấm được điểm ({missed} chương) · {did}",
+                    numbers,
+                )
+            numbers["score"] = rep.overall_score
+            return Outcome(
+                "auto_review_partial" if missed else "auto_review",
+                f"tổng duyệt AI: {rep.overall_score}/100 · {did}"
+                + (f"; {missed} chương chưa chấm được" if missed else ""),
+                numbers,
             )
         if kind == "resolve-issues":
             acts, rejected, rounds_run = services.resolve_issues(

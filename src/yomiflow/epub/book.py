@@ -16,7 +16,7 @@ import re
 import secrets
 import zipfile
 import zlib
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import quote, unquote
 
@@ -36,6 +36,7 @@ NS = {
 }
 XHTML = "{" + NS["xhtml"] + "}"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+NCX_TYPE = "application/x-dtbncx+xml"
 XHTML_TYPES = frozenset({"application/xhtml+xml", "text/html"})
 
 # Untrusted zips are checked from their central directory before anything is read, and each
@@ -246,12 +247,46 @@ def _body_chars(data: bytes) -> int:
 
 
 def _dom_chars(root: etree._Element) -> int:
-    body = root.find(f"{XHTML}body")
+    body = root.find("{*}body")  # a page without xmlns counts the same way
     node = body if body is not None else root
     return sum(not c.isspace() for c in text_of(node))
 
 
+def _first_tag(markup: str) -> re.Match[str] | None:
+    """The root element's start tag (comments, doctype and declarations skipped)."""
+    return next((m for m in _MARKUP.finditer(markup) if m.group(2)), None)
+
+
+def _namespaced(tree: etree._ElementTree) -> etree._ElementTree:
+    """An ``<html>`` page written without ``xmlns``, moved into the XHTML namespace.
+
+    Home-made books leave it out and lenient readers show the page anyway; here every lookup is
+    by namespace, so the whole chapter was skipped and stayed in English (review 2026-12-22).
+    """
+    root = tree.getroot()
+    if root.tag != "html":
+        return tree
+    markup = etree.tostring(tree, encoding="unicode")
+    first = _first_tag(markup)
+    if first is None:
+        return tree
+    declared = f' xmlns="{NS["xhtml"]}"'
+    if "epub" not in root.nsmap and " epub:" in markup:
+        declared += f' xmlns:epub="{NS["epub"]}"'
+    at = first.end(2)
+    # The markup was just written by lxml, so recover mode has only an undeclared prefix to
+    # forgive, never text to lose.
+    fixed = etree.fromstring(
+        (markup[:at] + declared + markup[at:]).encode("utf-8"), _parser(recover=True)
+    )
+    return etree.ElementTree(fixed) if fixed is not None else tree
+
+
 def parse_xml(data: bytes, *, name: str = "<xml>") -> etree._ElementTree:
+    return _namespaced(_parse_xml(data, name=name))
+
+
+def _parse_xml(data: bytes, *, name: str) -> etree._ElementTree:
     data = _numeric_entities(data)
     try:
         return etree.ElementTree(etree.fromstring(data, _parser()))
@@ -261,7 +296,9 @@ def parse_xml(data: bytes, *, name: str = "<xml>") -> etree._ElementTree:
         markup = data.decode("utf-8")
         markup, amps = _BARE_AMP.subn("&amp;", markup)
         # Void semantics are HTML-only: an OPF <meta> carries text.
-        repaired, fixes = balance_tags(markup, html=NS["xhtml"] in markup)
+        first = _first_tag(markup)
+        is_html = NS["xhtml"] in markup or (first is not None and first.group(2) == "html")
+        repaired, fixes = balance_tags(markup, html=is_html)
         fixes += amps
         tree = etree.ElementTree(etree.fromstring(repaired.encode("utf-8"), _parser()))
     except UnicodeDecodeError, etree.XMLSyntaxError:
@@ -358,6 +395,10 @@ class EpubBook:
     _replaced: set[str] = field(default_factory=set)
     _opf_dirty: bool = False
     obfuscated: dict[str, str] = field(default_factory=dict)  # zip path → algorithm
+    _folded: dict[str, list[str]] | None = None  # casefolded name → entries, built on demand
+    # Spine entries that name no readable document: a chapter readers cannot show either, or show
+    # by guessing. Import reports them (``coverage_gaps``).
+    unreadable: list[str] = field(default_factory=list)
 
     # ---------------------------------------------------------------- reading
     @classmethod
@@ -404,14 +445,54 @@ class EpubBook:
                 path=resolve_href(opf_path, href),
                 properties=frozenset((item.get("properties") or "").split()),
             )
-        spine = [
-            SpineItem(idref=ref, linear=itemref.get("linear", "yes") != "no")
+        refs = [
+            (ref, itemref.get("linear", "yes") != "no")
             for itemref in opf.iterfind(".//opf:spine/opf:itemref", NS)
-            if (ref := itemref.get("idref")) and ref in manifest
+            if (ref := itemref.get("idref"))
         ]
+        spine = [SpineItem(idref=ref, linear=linear) for ref, linear in refs if ref in manifest]
         book = cls(source, entries, order, opf_path, opf, manifest, spine)
+        book._match_letter_case()
+        book.unreadable = [
+            manifest[ref].path if ref in manifest else ref
+            for ref in dict.fromkeys(ref for ref, _linear in refs)
+            if ref not in manifest or book._is_lost(manifest[ref])
+        ]
         book._read_encryption()
         return book
+
+    def _match_letter_case(self) -> None:
+        """Point documents whose file name differs only in letter case at the real entry.
+
+        Books made on Windows or macOS name ``c2.xhtml`` a file stored as ``C2.xhtml``; the
+        chapter was dropped without a word (review 2026-12-22). Only a single candidate that no
+        other manifest item names counts: anything else stays missing and is reported.
+        """
+        named = {i.path for i in self.manifest.values()}
+        for key, item in self.manifest.items():
+            if not (item.is_xhtml or item.media_type == NCX_TYPE) or item.path in self._entries:
+                continue
+            path = self.entry_name(item.path)
+            if path != item.path and path not in named:
+                self.manifest[key] = replace(item, path=path)
+
+    def entry_name(self, path: str) -> str:
+        """``path``, or the one zip entry that differs from it only in letter case."""
+        if path in self._entries:
+            return path
+        if self._folded is None:
+            self._folded = {}
+            for name in self._order:
+                self._folded.setdefault(name.casefold(), []).append(name)
+        found = self._folded.get(path.casefold(), [])
+        return found[0] if len(found) == 1 and found[0] in self._entries else path
+
+    def _is_lost(self, item: ManifestItem) -> bool:
+        """A spine page :meth:`spine_documents` leaves out although it should hold text."""
+        if "nav" in item.properties:
+            return False
+        page = item.is_xhtml or item.path.lower().endswith((".xhtml", ".html", ".htm"))
+        return page and not (item.is_xhtml and item.path in self._entries)
 
     def names(self) -> list[str]:
         return list(self._order)
@@ -551,7 +632,7 @@ class EpubBook:
                 entries.append(
                     TocEntry(
                         label=(text.text or "").strip() if text is not None else "",
-                        path=resolve_href(ncx.path, src),
+                        path=self.entry_name(resolve_href(ncx.path, src)),
                         fragment=src.partition("#")[2],
                         depth=depth,
                     )
@@ -559,8 +640,7 @@ class EpubBook:
             return entries
         return []
 
-    @staticmethod
-    def _toc_from_nav(nav_path: str, nav_el: etree._Element) -> list[TocEntry]:
+    def _toc_from_nav(self, nav_path: str, nav_el: etree._Element) -> list[TocEntry]:
         entries = []
         for a in nav_el.iter(f"{XHTML}a"):
             href = a.get("href")
@@ -570,7 +650,7 @@ class EpubBook:
             entries.append(
                 TocEntry(
                     label=" ".join(text_of(a).split()),
-                    path=resolve_href(nav_path, href),
+                    path=self.entry_name(resolve_href(nav_path, href)),
                     fragment=href.partition("#")[2],
                     depth=max(depth, 0),
                 )

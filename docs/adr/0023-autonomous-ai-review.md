@@ -25,7 +25,7 @@ export. Research on document-level literary post-editing shows four consistent f
     opted in).
   - The pipeline cost estimate accounts for `editor` mode when selected (~5× `session` per
     ADR-0006).
-- **Targeted Auto-Resolve loop (`translate/reviewer.py`, `res-v1`).**
+- **Targeted Auto-Resolve loop (`translate/reviewer.py`, `res-v2`).**
   - Runs at most 2 bounded rounds over open segment-level QA issues (never `human_locked`, never
     `override`/`untranslated`).
   - Batches flagged lines by scene with ±2 surrounding context lines, active address edges, and
@@ -34,7 +34,10 @@ export. Research on document-level literary post-editing shows four consistent f
     Vietnamese reason.
     - `fix` passes every existing guard (`check_line`, `refine_problem`, `length_problem`,
       `qa_checks.regressions`) and writes through `repo.write_machine_translation`. Rejected lines
-      are frozen (Lock-on-Clean) so round 2 does not retry them.
+      are frozen (Lock-on-Clean) so round 2 does not retry them. The `text` of a fix goes through
+      the Phase 2 line parser first, so no `⟦…⟧` note code can enter the book; the stored notes
+      are kept as they are. `res-v1` asked for the codes inside `text` and v0.1.3 stored them:
+      export cuts such codes and QA flags the line (`leaked_note`).
     - `dismiss` resolves the finding via fingerprint (`repo.resolve_qa_issue`) and records a
       `review.auto_dismiss` event with the AI's reason for full auditability.
     - `escalate` leaves the finding open, freezes the line, and records `review.escalated`.
@@ -46,7 +49,13 @@ export. Research on document-level literary post-editing shows four consistent f
     Terminology (0.3), Narrative/Address Consistency (0.3), and Style (0.4) on a 0–100 scale.
   - Computes weighted OTQS and verdict (`ready` | `minor_review` | `needs_attention`), combining
     model scores with real open-issue counts and actions taken.
+  - A chapter whose audit call fails has no score (null): it is left out of the averages and counted in
+    `chapters_unscored`; a score computed from QA counts never stands in for the model's. If the model scored no
+    sampled chapter there is no overall score. `ready` needs at least 80% of the sampled chapters scored,
+    `minor_review` at least 50%; below that the verdict is `needs_attention`.
   - Stored in the existing `event` table (`kind = "review.audit"`): no SQLite migration needed.
+- **Output caps** are 8k tokens (resolve) and 4k (consistency, audit), plus the translator's reasoning reserve when
+  thinking is on, never above `max_output_tokens`.
 - **Runs under `volume_lock` and `volume_budget`**, refuses `:free` models, and exposes both
   one-button pipeline integration (`auto_review=true`) and standalone buttons (`auto-review` and
   `resolve-issues` jobs + `yomiflow review`).

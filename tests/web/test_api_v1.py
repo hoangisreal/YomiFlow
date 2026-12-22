@@ -314,6 +314,16 @@ def test_volumes_and_summary(vol_client: VolClient) -> None:
     assert [c["id"] for c in chapters] == [c["id"] for c in summary["chapters"]]
 
 
+def test_the_summary_names_chapters_the_import_could_not_read(vol_client: VolClient) -> None:
+    # Review V12: the command line warned at import, the app never did.
+    client, settings, vid = vol_client
+    assert client.get(f"/api/v1/volumes/{vid}").json()["uncovered"] == []
+    gap = {"doc": "OEBPS/Text/c2.xhtml", "missing": 0, "total": 0}
+    with open_db(settings.db_path) as conn:
+        repo.add_event(conn, volume_id=vid, kind="coverage", payload={"documents": [gap]})
+    assert client.get(f"/api/v1/volumes/{vid}").json()["uncovered"] == [gap]
+
+
 def test_job_lifecycle(vol_client: VolClient) -> None:
     client, _settings, vid = vol_client
     started = client.post(f"/api/v1/volumes/{vid}/jobs", json={"kind": "qa"})

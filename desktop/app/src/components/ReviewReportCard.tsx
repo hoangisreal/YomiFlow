@@ -63,7 +63,7 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
           <div className="space-y-4 border-t border-line pt-4">
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-2xl font-semibold tabular-nums">
-                {report.overall_score}/100
+                {report.overall_score == null ? t('review.notScored') : `${report.overall_score}/100`}
               </span>
               <StatusChip tone={verdictTone}>
                 {t(`review.verdict.${report.verdict}`)}
@@ -78,11 +78,24 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
               </span>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-3">
-              <ScoreBar label={t('review.pillars.terminology')} value={report.terminology_score} />
-              <ScoreBar label={t('review.pillars.consistency')} value={report.consistency_score} />
-              <ScoreBar label={t('review.pillars.style')} value={report.style_score} />
-            </div>
+            {(report.chapters_unscored ?? 0) > 0 && (
+              <p className="text-xs text-ink-muted">
+                {t('review.unscoredNote', {
+                  count: report.chapters_unscored,
+                  total: report.chapters?.length ?? 0,
+                })}
+              </p>
+            )}
+
+            {report.terminology_score != null &&
+              report.consistency_score != null &&
+              report.style_score != null && (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <ScoreBar label={t('review.pillars.terminology')} value={report.terminology_score} />
+                  <ScoreBar label={t('review.pillars.consistency')} value={report.consistency_score} />
+                  <ScoreBar label={t('review.pillars.style')} value={report.style_score} />
+                </div>
+              )}
 
             {(report.consistency_findings?.length ?? 0) > 0 && (
               <div className="space-y-1.5 rounded-lg border border-line bg-paper p-3">
@@ -116,7 +129,9 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
                           {String(ch.ordinal).padStart(2, '0')} · {ch.title}
                         </Link>
                         <span className="font-mono tabular-nums text-ink-muted">
-                          {ch.overall_score}/100 (T{ch.terminology_score} · C{ch.consistency_score} · S{ch.style_score})
+                          {ch.overall_score == null
+                            ? t('review.notScored')
+                            : `${ch.overall_score}/100 (T${ch.terminology_score} · C${ch.consistency_score} · S${ch.style_score})`}
                         </span>
                       </div>
                       {ch.note && <p className="mt-1 text-ink-muted">{ch.note}</p>}

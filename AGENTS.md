@@ -10,8 +10,8 @@ This file is canonical for every coding agent; `CLAUDE.md` only imports it.
 2. Open only the region you need: `grep -n "def export_volume" src/yomiflow/project.py`, then read from that line.
    Outline of a Python module: `grep -nE '^(    )?(async )?(def|class) |^[A-Z_]+ *=' FILE`.
 3. Never read whole, always grep then a range: `services.py`, `cli.py`, `project.py`, `translate/engine.py`,
-   `translate/prompt.py`, `store/repo.py`, `prescan/phase1.py`, `web/api_v1.py`, `qa/checks.py` (all in
-   `src/yomiflow/`), `desktop/app/src/i18n.ts`, `desktop/app/src/pages/Volume.tsx`.
+   `translate/prompt.py`, `store/repo.py`, `prescan/phase1.py`, `web/api_v1.py`, `web/jobs.py`, `qa/checks.py`,
+   `epub/book.py` (all in `src/yomiflow/`), `desktop/app/src/i18n.ts`, `desktop/app/src/pages/Volume.tsx`.
 4. Generated, never open or hand-edit: `desktop/app/openapi.json`, `desktop/app/src/api/schema.d.ts` (one type:
    `grep -n -A20 " JobRow: {"`), `uv.lock`, the pnpm and Cargo lockfiles. Skip `desktop/licenses/`.
 

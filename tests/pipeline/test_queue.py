@@ -4,7 +4,8 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from yf_helpers import translator_responder
+from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+from support.yf_helpers import translator_responder
 
 from yomiflow import cli, services
 from yomiflow.config import Settings

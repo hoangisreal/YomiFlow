@@ -165,6 +165,35 @@ def test_ctrl_c_during_a_repair_keeps_the_lines_already_paid_for(tmp_path: Path)
     assert len(repo.get_translations(conn, ids)) == 1
 
 
+def test_ctrl_c_while_the_workers_start_still_waits_for_the_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A pool forgets a thread whose start() was interrupted, so leaving the pool did not wait
+    # for it: seen on a busy runner, where the first reply was not saved yet when the run ended.
+    settings = _library(tmp_path)
+    start = threading.Thread.start
+
+    def slow_start(thread: threading.Thread) -> None:
+        start(thread)
+        if thread.name.startswith("ThreadPoolExecutor"):
+            time.sleep(1)
+
+    monkeypatch.setattr(threading.Thread, "start", slow_start)
+
+    def slow_reply(request: LLMRequest) -> str:
+        time.sleep(0.3)
+        return translator_responder(request)
+
+    model = _CtrlC(slow_reply, at=1)
+    model.runner = LLMRunner(MockProvider(responder=model))
+    t = Translator(settings.db_path, runner=model.runner, model="m", concurrency=1)
+    with pytest.raises(KeyboardInterrupt):
+        t.translate_volume(1)
+    conn = connect(settings.db_path)
+    ids = [s.id for s in repo.list_segments(conn, volume_id=1)]
+    assert len(repo.get_translations(conn, ids)) == 2
+
+
 # ------------------------------------------------------------------ a database that is full
 def _full_after(monkeypatch: pytest.MonkeyPatch, writes: int) -> None:
     """The disk fills up: every translation write past the first few is refused."""

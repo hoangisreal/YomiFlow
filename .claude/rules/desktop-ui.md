@@ -9,15 +9,15 @@ paths:
 Rules
 - The shipped CSP is `style-src 'self'`: no inline `style={{…}}`, no injected `<style>`. Use Tailwind classes and the
   tokens in `desktop/app/src/index.css`; data-driven looks are predefined classes or SVG attributes.
-- Every visible string is in `desktop/app/src/i18n.ts`, Vietnamese and English.
+- Every visible string is in `locales/vi.ts` and `locales/en.ts` (`desktop/app/src/`); `i18n.ts` only loads them.
 - Confirm through `useConfirm`, never `window.confirm`; a paid job always asks with its cost first.
 - Server data comes from the typed client `api()` + `unwrap` in a TanStack query. Query keys start with
   `['volume', vid]` or `['volumes']` so `JobsProvider` can refresh them when a job ends.
 - The token lives in memory only, never in storage or a URL.
 - Accessible names used by `desktop/app/e2e/` change together with those tests.
 
-Reading `i18n.ts` cheaply: `const vi = {`, then `const en: Dict = {` with the same keys, so each key is found
-twice: `grep -n "pipeline_review" desktop/app/src/i18n.ts`. Top-level groups: `grep -nE "^  [a-zA-Z]+: \{"`.
+Reading the strings cheaply: both files have the same keys, so `grep -rn "pipeline_review" desktop/app/src/locales`
+finds a string in both languages. Top-level groups: `grep -nE "^  [a-zA-Z]+: \{"`.
 
 Map (`desktop/app/src/`)
 - `router.tsx`: all routes

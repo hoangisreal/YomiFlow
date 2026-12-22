@@ -26,7 +26,7 @@ Add a route: use case in `services.py` → body model and route inside `router()
 neighbours → snapshot → test in `tests/web/` → UI (`desktop-ui.md`).
 
 Add a job kind: `JobKind` + a branch in `job_fn` returning an `Outcome` + `_stages_for` in `web/jobs.py`; in
-`desktop/app/src/i18n.ts` `status.kinds.<kind>` and `jobs.outcome.<code>` in both languages; `PAID` in
+`desktop/app/src/locales/` `status.kinds.<kind>` and `jobs.outcome.<code>` in both languages; `PAID` in
 `desktop/app/src/lib/volume.ts` when it costs money.
 
 Map (`src/yomiflow/`)

@@ -36,7 +36,7 @@ Map
 Volume-level findings are only recomputed by a full `run_qa` (no `segment_ids`).
 
 New code: emit an `Issue`, decide membership in `SWITCHABLE_CODES` and `REGRESSION_CODES`, label it in
-`desktop/app/src/i18n.ts` (`flow.rules.codes` when switchable, else `inbox.codes`, both languages). How sure a
+`desktop/app/src/locales/` (`flow.rules.codes` when switchable, else `inbox.codes`, both languages). How sure a
 finding is for the app: `issue_group` in `src/yomiflow/services.py`.
 
 Tests: `tests/qa/test_qa_checks.py`, `tests/qa/test_qa_pronoun.py`, `tests/qa/test_pronoun_flips.py`.

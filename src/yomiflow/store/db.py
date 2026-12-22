@@ -76,10 +76,13 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield conn
+        conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        # A full disk makes SQLite roll back by itself: a second ROLLBACK would only replace the
+        # real error. A COMMIT that failed can leave it open, and later writes would join it.
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
         raise
-    conn.execute("COMMIT")
 
 
 def _migrations() -> list[tuple[int, str, str]]:

@@ -4,7 +4,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from epub_builder import (
+from lxml import etree
+from support.epub_builder import (
     FOOTNOTE_BODY,
     RUBY_BODY,
     SCENE_BREAK_BODY,
@@ -12,7 +13,6 @@ from epub_builder import (
     Resource,
     build_epub,
 )
-from lxml import etree
 
 from yomiflow.epub.book import XML_LANG, EpubBook, EpubError, parse_xml, text_of
 

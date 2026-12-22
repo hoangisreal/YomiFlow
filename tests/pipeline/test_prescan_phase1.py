@@ -11,7 +11,7 @@ import pytest
 from support.pipeline import make_runner as _runner
 from support.pipeline import make_translator as _translator
 from support.pipeline import run_mock_prescan as _prescan
-from yf_helpers import fixture_volume, translator_responder
+from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.bible.io import load_bible, save_bible
 from yomiflow.bible.model import Bible
@@ -627,7 +627,7 @@ def test_fix_edges_skips_edges_a_rule_will_decide() -> None:
 
 
 def test_a_broken_user_rule_file_stops_phase1_before_any_call(tmp_path: Path) -> None:
-    from epub_builder import Chapter, build_epub
+    from support.epub_builder import Chapter, build_epub
 
     from yomiflow import services
     from yomiflow.bible.xungho import RulesError

@@ -39,7 +39,7 @@ def test_terms_match_whatever_unicode_form_the_book_uses() -> None:
 
 def test_notebook_usage_counts_a_name_stored_decomposed(tmp_path: Path) -> None:
     # An NFD name made /bible/usage raise KeyError.
-    from epub_builder import Chapter, build_epub
+    from support.epub_builder import Chapter, build_epub
 
     from yomiflow.bible.io import load_bible, save_bible
     from yomiflow.bible.model import Character

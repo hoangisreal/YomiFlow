@@ -13,7 +13,7 @@ from yomiflow.cli import PAID_COMMANDS
 pytestmark = pytest.mark.contract
 
 _BACKTICK = re.compile(r"`([^`\n]+)`")
-_PATH_PREFIXES = ("src/yomiflow/", "desktop/", "docs/", "tests/", ".claude/")
+_PATH_PREFIXES = ("src/yomiflow/", "desktop/", "docs/", "tests/", "scripts/", ".claude/")
 _DOC_FILES = (
     "AGENTS.md",
     "CLAUDE.md",

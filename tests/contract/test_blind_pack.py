@@ -6,7 +6,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
-from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.paths import REPO_ROOT
 
 from yomiflow import services

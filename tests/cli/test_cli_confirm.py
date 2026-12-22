@@ -1,0 +1,158 @@
+"""At a terminal a paid command asks once before its first paid call (ADR-0012)."""
+
+import io
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+
+from yomiflow import cli, services
+from yomiflow.cli import ExitCode
+from yomiflow.store.errors import StoreError
+from yomiflow.translate.engine import RunStats
+
+
+class _Terminal(io.StringIO):
+    def isatty(self) -> bool:
+        return True
+
+
+class _Desk:
+    """A person at a terminal with a library of one book; paid use cases only take notes."""
+
+    def __init__(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.data = ["--data-dir", str(tmp_path / "d")]
+        self.epub = str(
+            build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "One", SCENE_BREAK_BODY)])
+        )
+        self.paid: list[str] = []
+        self.monkeypatch = monkeypatch
+        for name in ("prescan", "translate", "fix_pronouns", "run_queue", "probe_model"):
+            monkeypatch.setattr(services, name, self._note(name))
+
+    def _note(self, name: str) -> Any:
+        def paid(*_args: Any, **_kwargs: Any) -> RunStats:
+            self.paid.append(name)
+            raise StoreError("stop here: the paid step was reached")
+
+        return paid
+
+    def type(self, answer: str, *argv: str, screen: tuple[str, ...] = ("stderr",)) -> int:
+        """``screen``: the output streams that show on the terminal; the others are redirected."""
+        self.monkeypatch.setattr("sys.stdin", _Terminal(answer))
+        for name in ("stdout", "stderr"):
+            self.monkeypatch.setattr(getattr(sys, name), "isatty", lambda n=name: n in screen)
+        return cli.main([*self.data, *argv])
+
+
+@pytest.fixture
+def desk(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> _Desk:
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    monkeypatch.chdir(tmp_path)  # no ./.env: nothing real is ever called
+    at = _Desk(tmp_path, monkeypatch)
+    assert cli.main([*at.data, "import", at.epub, "--series", "S"]) == 0
+    capsys.readouterr()
+    return at
+
+
+@pytest.mark.parametrize("answer", ["", "\n", "n\n", "không\n", "yesterday\n"])
+def test_anything_but_yes_spends_nothing(
+    desk: _Desk, answer: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert desk.type(answer, "translate", "1") == ExitCode.USAGE
+    out, err = capsys.readouterr()
+    assert desk.paid == []
+    assert "tiếp tục? [y/N]" in err and "USD" in err and "chưa gọi model nào" in err
+    assert out == ""  # stdout stays clean for whoever pipes it
+
+
+@pytest.mark.parametrize("answer", ["y\n", "YES\n", " có \n"])
+def test_yes_starts_the_command(desk: _Desk, answer: str) -> None:
+    desk.type(answer, "translate", "1")
+    assert desk.paid == ["translate"]
+
+
+@pytest.mark.parametrize(
+    ("argv", "shown"),
+    [
+        (["prescan", "1"], "ước tính ~0."),
+        (["translate", "1"], "ước tính ~0."),
+        (["queue", "S"], "ước tính ~0."),
+        (["fix-pronouns", "1"], "mức trần 5.00 USD"),  # no estimate: the cap from the config
+        (["probe"], "0.05 USD"),
+    ],
+)
+def test_the_question_says_what_it_may_cost(
+    desk: _Desk, argv: list[str], shown: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert desk.type("n\n", *argv) == ExitCode.USAGE
+    assert shown in capsys.readouterr().err
+    assert desk.paid == []
+
+
+def test_run_imports_first_then_asks_with_the_estimate(
+    tmp_path: Path, desk: _Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    new = build_epub(tmp_path / "n.epub", [Chapter("c.xhtml", "New", SCENE_BREAK_BODY)])
+    assert desk.type("n\n", "run", str(new), "--series", "New") == ExitCode.USAGE
+    out, err = capsys.readouterr()
+    assert "imported volume 2" in out and "ước tính ~0." in err
+    assert desk.paid == []
+    desk.type("y\n", "run", str(new), "--series", "New")  # the import is kept
+    assert "resuming volume 2" in capsys.readouterr().out
+    assert desk.paid == ["prescan"]
+
+
+@pytest.mark.parametrize(
+    "flags", [["--yes"], ["--budget", "1"], ["--json"], ["--all-models", "ollama:m"]]
+)
+def test_confirmed_scripted_and_free_runs_are_not_asked(
+    desk: _Desk, flags: list[str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    desk.type("n\n", *flags, "translate", "1")
+    assert desk.paid == ["translate"]
+    assert "[y/N]" not in capsys.readouterr().err
+
+
+def test_a_dry_run_is_not_asked(desk: _Desk, capsys: pytest.CaptureFixture[str]) -> None:
+    desk.type("n\n", "--dry-run", "translate", "1")
+    assert "[y/N]" not in capsys.readouterr().err
+
+
+def test_probe_asks_about_the_model_it_tries(
+    desk: _Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    desk.type("n\n", "probe", "--model", "ollama:m")  # local, though the config's is paid
+    assert desk.paid == ["probe_model"]
+    argv = ["--all-models", "ollama:m", "probe", "--model", "deepseek:deepseek-flash"]
+    assert desk.type("n\n", *argv) == ExitCode.USAGE
+    assert desk.paid == ["probe_model"]
+    assert "[y/N]" in capsys.readouterr().err
+
+
+def test_a_command_that_calls_no_model_is_not_asked(
+    desk: _Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert desk.type("", "status", "1") == 0
+    assert "[y/N]" not in capsys.readouterr().err
+
+
+def test_a_question_nobody_could_see_is_not_asked(
+    desk: _Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # `yomiflow translate 1 >log 2>&1` at a terminal waited for ever for an unseen question.
+    assert desk.type("y\n", "translate", "1", screen=()) == ExitCode.USAGE
+    err = capsys.readouterr().err
+    assert desk.paid == [] and "[y/N]" not in err and "--budget" in err
+
+
+def test_the_question_moves_to_stdout_when_only_that_is_the_screen(
+    desk: _Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert desk.type("n\n", "translate", "1", screen=("stdout",)) == ExitCode.USAGE
+    out, err = capsys.readouterr()
+    assert "tiếp tục? [y/N]" in out and "[y/N]" not in err

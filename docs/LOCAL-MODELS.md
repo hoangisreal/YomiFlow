@@ -38,9 +38,15 @@ nguồn khoảng 2,4 lần tính theo token. Context mặc định của Ollama 
 
 ## Thiết lập trong YomiFlow
 
+Đặt model trên máy cho **mọi bước**, không chỉ bước dịch: bước nào bỏ trống sẽ dùng model mặc định trên đám mây
+(DeepSeek, Gemini), nghĩa là tốn tiền và gửi văn bản ra ngoài.
+
 ```toml
-[models]
-translate = "ollama:qwen3-14b-32k"      # hoặc "lmstudio:<tên model trong LM Studio>"
+[models]                                       # hoặc "lmstudio:<tên model trong LM Studio>"
+translate = "ollama:qwen3-14b-32k"             # dịch, soát xưng hô, biên tập lại
+prescan_map = "ollama:qwen3-14b-32k"           # đọc trước từng chương
+prescan_reduce = "ollama:qwen3-14b-32k"        # gộp sổ tay; tổng duyệt AI cũng dùng model này
+fallback = "none"                              # không chuyển cảnh bị từ chối sang model đám mây
 
 [providers.ollama]
 # max_parallel = 1    # số yêu cầu gửi cùng lúc; mặc định 1 cho máy cục bộ (2 yêu cầu chỉ làm nhau chậm đi
@@ -48,6 +54,8 @@ translate = "ollama:qwen3-14b-32k"      # hoặc "lmstudio:<tên model trong LM 
 # timeout_s = 1800    # giây chờ một yêu cầu; mặc định 900 cho máy cục bộ, tăng lên nếu máy chậm
 ```
 
+- Trong app, chọn cùng các bước đó ở **Cài đặt → Model cho từng bước** và tắt "Dùng model khác khi một cảnh bị bộ
+  lọc nội dung từ chối". Lựa chọn trong app được ưu tiên hơn `config.toml`. Kiểm tra bằng `yomiflow providers`.
 - `concurrency` (mục `[run]`) vẫn là số chương chạy song song, nhưng mọi yêu cầu tới cùng một máy cục bộ xếp
   hàng theo `max_parallel`.
 - Ollama/LM Studio phải đang chạy. Nếu chưa, app báo "Ollama chưa chạy": mở chương trình, chờ nó khởi động xong rồi

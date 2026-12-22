@@ -246,6 +246,7 @@ class _Heading:
     number: tuple[int, int, int] = (0, 0, 0)
     volume: int | None = None  # "Volume 2 Chapter 1": 2
     division: bool = False  # a volume or part on a line of its own
+    doubtful: bool = False  # reads like a sentence: kept only where the numbering needs it
 
     @property
     def free(self) -> bool:
@@ -310,8 +311,7 @@ def _heading(line: str) -> _Heading | None:
     if (m := two or _ONE_NUMBER.match(bare)) is None:
         return None
     rest = m.group("rest") or ""
-    if rest.strip() and _is_sentence(rest):
-        return None
+    doubtful = bool(rest.strip()) and _is_sentence(rest)
     div = m.group("div") or m.group("divno") or (two.group("tap") if two else None)
     volume = _count(div) if div else None
     chapter = m.group("num") or m.group("no")
@@ -321,20 +321,46 @@ def _heading(line: str) -> _Heading | None:
         after = _AFTER_DIVISION.match(bare)
         if after and _SPECIAL.match(after.group("special")):  # "Volume 2 Epilogue"
             return _Heading(bare, volume=volume[0])
-        return _Heading(bare, (*volume, 0), division=True)
+        return _Heading(bare, (*volume, 0), division=True, doubtful=doubtful)
     number = _count(chapter)
     if number is None:
         return None
     piece = _PIECE.search(rest)
     return _Heading(
-        bare, (*number, int(piece.group(1)) if piece else 0), volume[0] if volume else None
+        bare,
+        (*number, int(piece.group(1)) if piece else 0),
+        volume[0] if volume else None,
+        doubtful=doubtful,
     )
 
 
-def heading_number(line: str) -> int | None:
-    """Chapter number of a heading line, 0 for prologue-like headings, None for prose."""
+def heading_number(line: str, *, is_title: bool = False) -> int | None:
+    """Chapter number of a heading line, 0 for prologue-like headings, None for prose.
+
+    ``is_title``: the line is known to be a title, so one that reads like a sentence counts."""
     found = _heading(line)
-    return found.number[0] if found is not None else None
+    if found is None or (found.doubtful and not is_title):
+        return None
+    return found.number[0]
+
+
+def _without_sentences(found: dict[int, _Heading]) -> dict[int, _Heading]:
+    """Drop the lines that only open like a heading ("Chapter 3 was her favourite.").
+
+    Titles may read like a sentence too ("Chương 3: kẻ thù đã xuất hiện."), in every chapter or in
+    one. Such a line stays when no plain heading has its number and a heading next to it in the
+    numbering exists; a part, only in a book without plain headings.
+    """
+    sure = {(h.division, h.number[0]) for h in found.values() if not h.doubtful and not h.free}
+    numbers = {(h.division, h.number[0]) for h in found.values() if not h.free}
+
+    def fits(h: _Heading) -> bool:
+        kind, n = h.division, h.number[0]
+        if (kind, n) in sure or (kind and sure):
+            return False
+        return (kind, n - 1) in numbers or (kind, n + 1) in numbers
+
+    return {i: h for i, h in found.items() if not h.doubtful or fits(h)}
 
 
 # Hard-wrapped files (Project Gutenberg wraps at ~70) break paragraphs into lines; a file whose
@@ -445,6 +471,7 @@ def split_chapters(text: str, *, fallback_title: str = "Chương 1") -> list[Txt
         for i, p in enumerate(paras)
         if (p.alone or p.opens or dense) and (h := _heading(p.text)) is not None
     }
+    found = _without_sentences(found)
     inner, intros = _divisions_beside_chapters(found, len(paras))
     # A part heading right before a chapter heading ("Part 2" / "Chapter 1") prefixes that
     # chapter's title and restarts the chapter numbers.

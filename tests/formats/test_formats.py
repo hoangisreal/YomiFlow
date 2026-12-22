@@ -367,6 +367,25 @@ def test_sentences_that_open_like_a_heading_split_nothing() -> None:
     assert chapters[0].blocks == ["Rin ran home.", *prose]
 
 
+@pytest.mark.parametrize(
+    "headings",
+    [
+        [f"Chương {n}: kẻ thù đã xuất hiện..." for n in range(1, 6)],
+        [f"Chapter {n} who is she?" for n in range(1, 6)],
+        [f"Phần {n}: kẻ thù đã xuất hiện." for n in range(1, 6)],
+        ["Chapter 1: Rain", "Chapter 2: the road goes on forever...", "Chapter 3: Dusk"],
+    ],
+)
+def test_titles_that_read_like_a_sentence_are_still_chapters(headings: list[str]) -> None:
+    assert [c.title for c in split_chapters(_novel(*headings))] == headings
+    assert heading_number(headings[1], is_title=True) == 2  # what the aligner asks
+
+
+def test_a_sentence_about_a_chapter_far_away_splits_nothing() -> None:
+    text = _novel("Chapter 1", "Chapter 2") + "Chapter 9 was the one she liked best.\n\nThe end.\n"
+    assert [c.title for c in split_chapters(text)] == ["Chapter 1", "Chapter 2"]
+
+
 def test_reimport_keeps_the_txt_duplicate_guard(tmp_path: Path) -> None:
     from yomiflow.project import import_epub, reimport_volume
 

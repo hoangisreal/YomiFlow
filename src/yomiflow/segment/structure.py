@@ -37,9 +37,17 @@ _HEADINGS = frozenset({"h1", "h2", "h3", "h4", "h5", "h6"})
 # Dinkus/ornament glyphs used as scene breaks (full-width variants are intended).
 _BREAK_TEXT = re.compile(r"^[\s*＊◇◆○●☆★◊♦•·~～\-–—#=_+⁂❖❦❧♢♤♧♡]+$")  # noqa: RUF001
 _BREAK_CLASS = re.compile(r"(break|scene|separator|divider|ornament|dinkus|asterism)", re.I)
+# Word processors turn the apostrophe of a clipped word ("'cause", "'em", "rock 'n' roll") into an
+# opening quote. It opens speech only when a closing quote follows before the next opening one.
+_ELISION = (
+    r"n’|(?i:cause|em|til|till|tis|twas|twere|bout|round|fore|kay|nuff|cept|nother|course|sup"
+    r"|fraid|neath|gainst)\b(?:[^’‘]|’(?=\w))*(?:‘|$)"
+)
 # British-style ‘…’ speech: a ’ followed by a letter is an apostrophe (don’t), not the close.
 # Public: QA counts a translation's speech with the same pattern, or the two counts disagree.
-SPEECH_QUOTES = re.compile(r"“[^”]*”?|\"[^\"]*\"?|「[^」]*」?|『[^』]*』?|‘(?:[^’]|’(?=\w))*’?")
+SPEECH_QUOTES = re.compile(
+    r"“[^”]*”?|\"[^\"]*\"?|「[^」]*」?|『[^』]*』?|‘(?!" + _ELISION + r")(?:[^’]|’(?=\w))*’?"
+)
 
 # Version of span cleanup + balance_tags + segmentation. Export matches stored segments by
 # (document, index, hash), so any change to their output must bump this; the fingerprint test in

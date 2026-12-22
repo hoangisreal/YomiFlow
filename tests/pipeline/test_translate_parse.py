@@ -13,9 +13,11 @@ from yomiflow.translate.parse import (
     length_problem,
     normalize_quotes,
     parse_output,
+    parse_reply_text,
     parse_unresolved,
     polish,
     refine_problem,
+    strip_note_codes,
 )
 
 
@@ -35,6 +37,37 @@ def test_parse_output_keeps_a_paragraph_broken_before_its_second_utterance() -> 
     assert out[5].text == "“Đợi đã,” tôi nói. “Cậu định đi đâu?”"
     assert [n.utterance for n in out[5].notes] == [1, 2]
     assert out[6].text == "Không ai trả lời."  # trailing remarks never reach the book
+
+
+def test_parse_output_cuts_a_speaker_code_the_model_never_closed() -> None:
+    out = parse_output(
+        "[3] “Một,” Rin nói. ⟦3#1|aq>kz\n[4] “Hai” ⟦4#1|aq>kz|p=tao/mày “Ba” ⟦4#2|a>b⟧"
+    )
+    assert out[3].text == "“Một,” Rin nói."
+    assert "⟦" not in out[4].text
+
+
+def test_strip_note_codes_leaves_the_books_own_brackets() -> None:
+    assert strip_note_codes("A ⟦2#1|Rn>Tm|p=tao/mày⟧ ⟦2#tn|x: y⟧ B", "A B") == "A B"
+    assert strip_note_codes("⟦Trạng thái⟧ ⟦2⟧ ⟦#1⟧", "⟦Status⟧") == "⟦Trạng thái⟧ ⟦2⟧ ⟦#1⟧"
+    assert strip_note_codes("Mã ⟦2#1|a>b⟧ đây", "Code ⟦2#1|a&gt;b⟧ here") == "Mã ⟦2#1|a>b⟧ đây"
+    # A tag inside a code belongs to the line: without it the line could not be applied at all.
+    assert strip_note_codes("Một ⟦2#tn|<t1/>x⟧", "One <t1/>") == "Một<t1/>"
+
+
+def test_an_unclosed_code_does_not_take_the_text_glued_to_it() -> None:
+    assert parse_output("[3] <t1>Một ⟦3#1|aq>kz</t1> hết.")[3].text == "<t1>Một</t1> hết."
+    assert parse_output("[3] Một ⟦3#1|aq>kz.Rồi đi.")[3].text == "Một.Rồi đi."
+
+
+def test_reply_text_and_export_keep_brackets_the_source_line_has() -> None:
+    source = "Use ⟦Fireball⟧ now"
+    reply = "[3] Dùng ⟦Hỏa cầu⟧ đi. ⟦3#1|aq>kz⟧ ⟦3#tn|bí mật⟧"
+    assert parse_reply_text(3, reply, source) == "Dùng ⟦Hỏa cầu⟧ đi."
+    assert parse_reply_text(3, "Dùng ⟦Rn⟧ đi.", "Use it now") == "Dùng đi."
+    # The book's own translator's note, typed in by hand.
+    text = "Sân ⟦TN: chiếu cói⟧ ⟦3#tn|bí mật⟧"
+    assert strip_note_codes(text, "Mat ⟦TN: tatami⟧") == "Sân ⟦TN: chiếu cói⟧"
 
 
 @pytest.mark.parametrize(

@@ -55,6 +55,15 @@ _TN_UNCLOSED = re.compile(r"\s*⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟧]*$", re.IGNOR
 _TN_WRAPPED = re.compile(r"⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟦⟧]*⟧", re.IGNORECASE)
 _NUMBERED_LINE = re.compile(r"\n[\s`]*\[\d+\]")
 
+# Exactly the codes this app writes, closed or not. Text stored by v0.1.3's AI review can hold
+# them, and there "cut every ⟦…⟧" would be too much: a book may use the brackets itself.
+# An unclosed code ends at a tag or a sentence mark too: what is glued to it is the book's.
+_CODE = re.compile(
+    r"\s*⟦\s*(?:(?:\d+\s*#\s*)?tn\s*[|:][^⟧]*(?:⟧|$)"
+    r"|\d+\s*#\s*\d+\s*\|(?:[^⟦⟧]*⟧|[^\s⟦⟧“”\"<.,!?…]*))",
+    re.IGNORECASE,
+)
+
 
 def _unwrap_note(m: re.Match[str]) -> str:
     span = m.group()
@@ -123,6 +132,33 @@ def with_translator_note(notes: str, segment: int, text: str | None) -> str:
     if not clean:
         return rest
     return f"{rest} {TranslatorNote(segment, clean).render()}".strip()
+
+
+def leaked_codes(text: str, source_text: str) -> list[str]:
+    """Utterance and translator's note codes inside a line's text, but for the source's own."""
+    source = unescape(source_text)
+    # A book with a translator's note of its own ("⟦TN: …⟧"): the line holds it translated.
+    own_tn = _TN_BARE.search(source) is not None
+    return [
+        c
+        for m in _CODE.finditer(text)
+        if unescape(c := m.group().strip()) not in source and not (own_tn and _TN_BARE.match(c))
+    ]
+
+
+def strip_note_codes(text: str, source_text: str) -> str:
+    """``text`` without its ``leaked_codes``. A ``<tN>`` tag inside a code stays: the line could
+    not be applied without it."""
+    leaked = set(leaked_codes(text, source_text))
+    if not leaked:
+        return text
+
+    def cut(m: re.Match[str]) -> str:
+        if m.group().strip() not in leaked:
+            return m.group()
+        return "".join(t.group() for t in _TAG.finditer(m.group()))
+
+    return _CODE.sub(cut, text).strip()
 
 
 @dataclass(slots=True)
@@ -230,6 +266,7 @@ def parse_output(text: str) -> dict[int, ParsedLine]:
         if _TN_UNCLOSED.search(no_notes):
             in_unclosed_tn = True
             no_notes = _TN_UNCLOSED.sub("", no_notes)
+        no_notes = _CODE.sub("", no_notes)  # an utterance note the model never closed
         clean = no_notes.replace("⟧", "").strip()
         pl.text = f"{pl.text} {clean}".strip() if pl.text else clean
         pl.notes.extend(notes)
@@ -239,6 +276,28 @@ def parse_output(text: str) -> dict[int, ParsedLine]:
         if n in out:
             out[n].tn = TranslatorNote(n, tn_text)
     return out
+
+
+# Private-use stand-ins for a book's own ⟦ ⟧ while a reply goes through `parse_output`.
+_SHIELD = str.maketrans("⟦⟧", "\ue000\ue001")
+_UNSHIELD = str.maketrans("\ue000\ue001", "⟦⟧")
+
+
+def parse_reply_text(ordinal: int, raw: str, source_text: str = "") -> str:
+    """The book text of line ``ordinal`` from a reply that carries it alone (a JSON field), cut
+    by the same rules as a ``[n] text ⟦notes⟧`` line; empty when nothing but notes is there.
+    When the source line has ⟦ ⟧ of its own, only this app's codes are cut."""
+    # One field is one line: a break inside it is not a new line to prove (see _continues).
+    body = " ".join(part.strip() for part in raw.splitlines() if part.strip())
+    own_brackets = "⟦" in source_text
+    if own_brackets:
+        body = strip_note_codes(body, source_text).translate(_SHIELD)
+    if not body.startswith(f"[{ordinal}]"):
+        body = f"[{ordinal}] {body}"
+    line = parse_output(body).get(ordinal)
+    # A note cut from the middle leaves the spaces of both its sides.
+    out = re.sub(" {2,}", " ", line.text) if line is not None else ""
+    return out.translate(_UNSHIELD) if own_brackets else out
 
 
 def parse_unresolved(text: str) -> dict[int, str]:

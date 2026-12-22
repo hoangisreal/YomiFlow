@@ -1841,10 +1841,15 @@ export interface components {
             auto_fixed: number;
             /** Chapters */
             chapters?: components["schemas"]["ChapterAuditScore"][];
+            /**
+             * Chapters Unscored
+             * @default 0
+             */
+            chapters_unscored: number;
             /** Consistency Findings */
             consistency_findings?: components["schemas"]["ConsistencyFinding"][];
             /** Consistency Score */
-            consistency_score: number;
+            consistency_score: number | null;
             /**
              * Editor Edits
              * @default 0
@@ -1868,7 +1873,7 @@ export interface components {
              */
             open_issues: number;
             /** Overall Score */
-            overall_score: number;
+            overall_score: number | null;
             /** Ran At */
             ran_at: string;
             /**
@@ -1882,9 +1887,9 @@ export interface components {
              */
             rounds_run: number;
             /** Style Score */
-            style_score: number;
+            style_score: number | null;
             /** Terminology Score */
-            terminology_score: number;
+            terminology_score: number | null;
             /**
              * Verdict
              * @enum {string}
@@ -2009,12 +2014,15 @@ export interface components {
             /** Budget Usd */
             budget_usd: number;
         };
-        /** ChapterAuditScore */
+        /**
+         * ChapterAuditScore
+         * @description One chapter's scores; None when the model's call for it failed (never made up).
+         */
         ChapterAuditScore: {
             /** Chapter Id */
             chapter_id: number;
             /** Consistency Score */
-            consistency_score: number;
+            consistency_score: number | null;
             /** Highlights */
             highlights?: string[];
             /**
@@ -2030,11 +2038,11 @@ export interface components {
             /** Ordinal */
             ordinal: number;
             /** Overall Score */
-            overall_score: number;
+            overall_score: number | null;
             /** Style Score */
-            style_score: number;
+            style_score: number | null;
             /** Terminology Score */
-            terminology_score: number;
+            terminology_score: number | null;
             /** Title */
             title: string;
         };
@@ -2526,9 +2534,19 @@ export interface components {
             };
             /**
              * Imported Pipeline
-             * @default 9
+             * @default 10
              */
             imported_pipeline: number;
+            /**
+             * Long Translated
+             * @default 0
+             */
+            long_translated: number;
+            /**
+             * Long Untranslated
+             * @default 0
+             */
+            long_untranslated: number;
             /**
              * Mismatched
              * @default 0
@@ -2538,7 +2556,7 @@ export interface components {
             output: string;
             /**
              * Pipeline
-             * @default 9
+             * @default 10
              */
             pipeline: number;
             /**
@@ -3739,6 +3757,18 @@ export interface components {
             /** Translator Notes */
             translator_notes: boolean;
         };
+        /**
+         * UncoveredDocument
+         * @description A chapter file import could not fully turn into lines: its text stays in English.
+         */
+        UncoveredDocument: {
+            /** Doc */
+            doc: string;
+            /** Missing */
+            missing: number;
+            /** Total */
+            total: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -3859,6 +3889,11 @@ export interface components {
             stale: number;
             /** Translated */
             translated: number;
+            /**
+             * Uncovered
+             * @default []
+             */
+            uncovered: components["schemas"]["UncoveredDocument"][];
             volume: components["schemas"]["VolumeRow"];
         };
     };

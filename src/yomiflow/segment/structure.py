@@ -51,8 +51,14 @@ SPEECH_QUOTES = re.compile(r"“[^”]*”?|\"[^\"]*\"?|「[^」]*」?|『[^』]
 # SEGMENT_MAX_CHARS is cut into sentence runs; 8: script/style inside prose copied whole;
 # 9: Japanese sources (ADR-0018: ruby as text, 「」 speech, 。 sentence ends). English output is
 # unchanged (same fingerprint); the bump marks volumes made before Japanese existed, which
-# export re-stamps once every segment matches.
-PIPELINE_VERSION = 9
+# export re-stamps once every segment matches; 10: text past SEGMENT_MAX_CHARS that has no block
+# of its own, or only <br/> between its lines, is cut too, and a giant <center>/<font> around
+# blocks is walked (it was one line that failed on every run). Shorter text is segmented as
+# before, and a page without xmlns or named in another letter case is read at all.
+PIPELINE_VERSION = 10
+# The first version with the cuts above. Export falls back to the older rules for a volume
+# imported before it, so its paid translation of a giant segment still finds its place.
+LINE_CUTS_VERSION = 10
 
 # A paragraph longer than this is cut into sentence runs (spans inside the same <p>): one line
 # past the output limit could not be halved and failed on every run (release audit 2026-12-15).
@@ -230,15 +236,27 @@ def _is_block(node: etree._Element) -> bool:
     return isinstance(node.tag, str) and local_name(node) in BLOCK_LEVEL | _SKIP
 
 
-def _wrap_loose_runs(el: etree._Element) -> list[etree._Element]:
+def _wrap_loose_runs(
+    el: etree._Element, limit: int | None = None, holders: set[etree._Element] | None = None
+) -> list[etree._Element]:
     """Wrap each run of loose text (+ its inline elements) between block children in a <span>.
 
     Text sitting directly in a container next to block children has no block of its own, so
     it was never translated. An unattributed span changes nothing visible and gives the
     run an element to segment and to apply the translation to. Deterministic: export repeats
     it on the same DOM.
+
+    In a run longer than ``limit``, an inline element that holds blocks (a whole chapter inside
+    ``<center>`` or ``<font>``) ends the run instead of joining it, and is added to ``holders``
+    for the caller to walk.
     """
     wrappers: list[etree._Element] = []
+    apart = _giant_holders(el, limit) if limit is not None and holders is not None else set()
+    if holders is not None:
+        holders |= apart
+
+    def ends_run(node: etree._Element) -> bool:
+        return node in apart or _is_block(node)
 
     def wrap(text: str | None, nodes: list[etree._Element], index: int) -> str | None:
         letters = any(c.isalpha() for c in text or "") or any(
@@ -257,7 +275,7 @@ def _wrap_loose_runs(el: etree._Element) -> list[etree._Element]:
     children = list(el)
     run: list[etree._Element] = []
     i = 0
-    while i < len(children) and not _is_block(children[i]):
+    while i < len(children) and not ends_run(children[i]):
         run.append(children[i])
         i += 1
     el.text = wrap(el.text, run, 0)
@@ -265,7 +283,7 @@ def _wrap_loose_runs(el: etree._Element) -> list[etree._Element]:
         block = children[i]
         i += 1
         run = []
-        while i < len(children) and not _is_block(children[i]):
+        while i < len(children) and not ends_run(children[i]):
             run.append(children[i])
             i += 1
         tail, block.tail = block.tail, None
@@ -273,13 +291,42 @@ def _wrap_loose_runs(el: etree._Element) -> list[etree._Element]:
     return wrappers
 
 
-def _split_long(el: etree._Element, lang: SourceLang = "en") -> list[etree._Element]:
+def _item_text(item: str | etree._Element) -> str:
+    """The text of one inline item; a comment or processing instruction shows none."""
+    if isinstance(item, str):
+        return item
+    return text_of(item) if isinstance(item.tag, str) else ""
+
+
+def _giant_holders(el: etree._Element, limit: int) -> set[etree._Element]:
+    """Inline children of ``el`` that hold blocks, in the loose runs longer than ``limit``."""
+    found: set[etree._Element] = set()
+    run: list[etree._Element] = []
+    size = len(el.text or "")
+    for child in [*el, None]:
+        if child is None or _is_block(child):
+            if size > limit:
+                found.update(n for n in run if isinstance(n.tag, str) and _has_block_child(n))
+            run, size = [], len(child.tail or "") if child is not None else 0
+            continue
+        run.append(child)
+        size += len(_item_text(child)) + len(child.tail or "")
+    return found
+
+
+def _split_long(
+    el: etree._Element, lang: SourceLang = "en", *, line_cuts: bool = True
+) -> list[etree._Element]:
     """Wrap sentence runs of a too-long block in unattributed spans (nothing visible changes).
 
     Runs break only between sentences in the block's own text (never inside an inline child),
     each kept under SEGMENT_MAX_CHARS where the sentences allow; the space between two runs
     stays outside both spans, so translated runs do not run together. Deterministic: export
     repeats it on the same DOM. [] = nothing to split.
+
+    A run still too long (one sentence per ``<br/>`` line leaves no other place to cut) is cut
+    after a ``<br/>``; ``line_cuts=False`` is how volumes imported before
+    LINE_CUTS_VERSION were segmented.
     """
     items: list[str | etree._Element] = []
     ends = _SENTENCE_END_JA if lang == "ja" else _SENTENCE_END
@@ -306,7 +353,7 @@ def _split_long(el: etree._Element, lang: SourceLang = "en") -> list[etree._Elem
     ja_depth = {"「": 0, "『": 0, "（": 0}
     split_at: int | None = None
     for it in items:
-        n = len(it) if isinstance(it, str) else len(text_of(it))
+        n = len(_item_text(it))
         starts_sentence = isinstance(it, str) and (
             not runs[-1] or (isinstance(runs[-1][-1], str) and _ends_sentence(runs[-1][-1], lang))
         )
@@ -326,7 +373,7 @@ def _split_long(el: etree._Element, lang: SourceLang = "en") -> list[etree._Elem
                 tail_run = runs[-1][split_at:]
                 del runs[-1][split_at:]
                 runs.append(tail_run)
-                size = sum(len(x) if isinstance(x, str) else len(text_of(x)) for x in tail_run)
+                size = sum(len(_item_text(x)) for x in tail_run)
                 split_at = None
                 if size + n > limit and starts_sentence:
                     runs.append([])
@@ -339,10 +386,13 @@ def _split_long(el: etree._Element, lang: SourceLang = "en") -> list[etree._Elem
         runs[-1].append(it)
         size += n
         if lang == "ja":
-            _track_ja_depth(ja_depth, it if isinstance(it, str) else text_of(it))
+            _track_ja_depth(ja_depth, _item_text(it))
+    if line_cuts:
+        runs = [piece for run in runs for piece in _cut_at_line_breaks(run, limit, lang)]
     if len(runs) < 2:
         _refill(el, items)  # the tails taken out above go back
-        return []
+        inner = _only_wrapper(el) if line_cuts else None
+        return _split_long(inner, lang) if inner is not None else []
     el.text = None
     for child in list(el):
         el.remove(child)
@@ -361,6 +411,58 @@ def _split_long(el: etree._Element, lang: SourceLang = "en") -> list[etree._Elem
             span.tail = gap
         spans.append(span)
     return spans
+
+
+def _cut_at_line_breaks(
+    run: list[str | etree._Element], limit: int, lang: SourceLang
+) -> list[list[str | etree._Element]]:
+    """Group the ``<br/>`` lines of a run longer than ``limit`` into runs that fit it.
+
+    The ``<br/>`` stays at the end of its line, inside the run: between two runs it would be a
+    child of the paragraph the bilingual export cannot pair. Japanese brackets are not cut
+    open unless the quote alone passes the limit.
+    """
+
+    def length(items: list[str | etree._Element]) -> int:
+        return sum(len(_item_text(it)) for it in items)
+
+    if length(run) <= limit:
+        return [run]
+    lines: list[list[str | etree._Element]] = [[]]
+    broken = False  # a <br/> ended the line; blank lines after it still belong to it
+    for it in run:
+        is_break = not isinstance(it, str) and local_name(it) == "br"
+        if broken and not is_break and not (isinstance(it, str) and not it.strip()):
+            lines.append([])
+            broken = False
+        lines[-1].append(it)
+        broken = broken or is_break
+    pieces: list[list[str | etree._Element]] = [[]]
+    size = 0
+    depth = {"「": 0, "『": 0, "（": 0}
+    for line in lines:
+        n = length(line)
+        words = any(c.isalpha() for it in line for c in _item_text(it))  # "* * *" is no segment
+        may_cut = words and (not any(depth.values()) or size > limit)
+        if pieces[-1] and size + n > limit and may_cut:
+            pieces.append([])
+            size = 0
+        pieces[-1] += line
+        size += n
+        if lang == "ja":
+            _track_ja_depth(depth, "".join(_item_text(x) for x in line))
+    return pieces
+
+
+def _only_wrapper(el: etree._Element) -> etree._Element | None:
+    """The inline element that holds all of ``el``'s text in <br/> lines (``<font>`` around a
+    whole chapter): the place to cut is inside it."""
+    if len(el) != 1 or (el.text or "").strip() or (el[0].tail or "").strip():
+        return None
+    child = el[0]
+    if not isinstance(child.tag, str) or not any(local_name(d) == "br" for d in child.iter()):
+        return None
+    return child
 
 
 _JA_CLOSE = {"」": "「", "』": "『", "）": "（"}
@@ -397,11 +499,12 @@ def _refill(el: etree._Element, items: list[str | etree._Element]) -> None:
 
 
 def segment_document(
-    book: EpubBook, item: ManifestItem, lang: SourceLang = "en"
+    book: EpubBook, item: ManifestItem, lang: SourceLang = "en", *, line_cuts: bool = True
 ) -> list[list[Segment]]:
     """Segments of one spine document grouped into scenes (break markers start a new scene).
 
-    ``lang`` "ja" (ADR-0018): ruby becomes text, sentences end at 。, speech is 「…」."""
+    ``lang`` "ja" (ADR-0018): ruby becomes text, sentences end at 。, speech is 「…」.
+    ``line_cuts=False``: the rules before LINE_CUTS_VERSION."""
     ruby_inline = lang == "ja"
     limit = SEGMENT_MAX_CHARS_JA if lang == "ja" else SEGMENT_MAX_CHARS
     tree = book.document(item.path)
@@ -413,19 +516,33 @@ def segment_document(
     count = 0
 
     loose: set[etree._Element] = set()
+    holders: set[etree._Element] = set()  # inline elements walked like containers
 
-    def add(child: etree._Element, kind: str) -> None:
+    def wrap(el: etree._Element) -> None:
+        if line_cuts:
+            loose.update(_wrap_loose_runs(el, limit, holders))
+        else:
+            loose.update(_wrap_loose_runs(el))
+
+    def add(child: etree._Element, kind: str, *, monologue: bool) -> None:
         nonlocal count
         sk = build_skeleton(child, ruby_inline=ruby_inline)
         seg = Segment(item.path, count, kind, sk, child)
-        seg.utterances = split_utterances(
-            sk.plain, monologue=kind == "text" and _whole_italic(child, styles), lang=lang
-        )
+        seg.utterances = split_utterances(sk.plain, monologue=monologue, lang=lang)
         scenes[-1].append(seg)
         count += 1
 
+    def add_runs(child: etree._Element) -> bool:
+        """The sentence runs of a too-long block as segments; False when it is not cut."""
+        if len(text_of(child)) <= limit:
+            return False
+        runs = _split_long(child, lang, line_cuts=line_cuts)
+        monologue = bool(runs) and _whole_italic(child, styles)
+        for span in runs:
+            add(span, "text", monologue=monologue)
+        return bool(runs)
+
     def visit(el: etree._Element) -> None:
-        nonlocal count
         for child in list(el):
             if not isinstance(child.tag, str):
                 continue
@@ -439,40 +556,22 @@ def segment_document(
             # A footnote <aside> is an ordinary container: a block-less one is one segment (its
             # text used to be skipped and shipped in English), one with blocks is walked below.
             if name in LEAF_BLOCKS | CONTAINER_BLOCKS and not _has_block_child(child):
-                if (
-                    name not in _HEADINGS
-                    and len(text_of(child)) > limit
-                    and (runs := _split_long(child, lang))
-                ):
-                    monologue = _whole_italic(child, styles)
-                    for span in runs:
-                        sk = build_skeleton(span, ruby_inline=ruby_inline)
-                        seg = Segment(item.path, count, "text", sk, span)
-                        seg.utterances = split_utterances(sk.plain, monologue=monologue, lang=lang)
-                        scenes[-1].append(seg)
-                        count += 1
-                    continue
-                if _has_words(child):
-                    sk = build_skeleton(child, ruby_inline=ruby_inline)
-                    kind = "heading" if name in _HEADINGS else "text"
-                    seg = Segment(item.path, count, kind, sk, child)
-                    seg.utterances = split_utterances(
-                        sk.plain,
-                        monologue=kind == "text" and _whole_italic(child, styles),
-                        lang=lang,
-                    )
-                    scenes[-1].append(seg)
-                    count += 1
+                if name in _HEADINGS:
+                    if _has_words(child):
+                        add(child, "heading", monologue=False)
+                elif not add_runs(child) and _has_words(child):
+                    add(child, "text", monologue=_whole_italic(child, styles))
                 continue
             if child in loose:
-                add(child, "text")
+                if not (line_cuts and add_runs(child)):
+                    add(child, "text", monologue=_whole_italic(child, styles))
                 continue
             # <li>/<td>/<dd> holding a block can carry loose text too (`<li>text<p>…</p></li>`).
-            if name in CONTAINER_BLOCKS | LEAF_BLOCKS:
-                loose.update(_wrap_loose_runs(child))
+            if name in CONTAINER_BLOCKS | LEAF_BLOCKS or child in holders:
+                wrap(child)
             visit(child)
 
-    loose.update(_wrap_loose_runs(body))
+    wrap(body)
     visit(body)
     return [s for s in scenes if s]
 
@@ -493,7 +592,7 @@ def _letters(el: etree._Element, *, tail: bool = False) -> int:
 @dataclass(frozen=True, slots=True)
 class CoverageGap:
     doc_path: str
-    total: int  # letters in the document body
+    total: int  # letters in the document body; 0 = the file is missing or cannot be read
     missing: int  # letters outside every segment
 
 
@@ -555,19 +654,23 @@ def coverage_gaps(
     """Spine documents whose segments miss more than ``tolerance`` of the body's letters.
 
     Both sides use the same letter count on the same (cached) DOM, so footnote refs and ruby
-    glosses cancel out; what remains is prose no segment will ever translate.
+    glosses cancel out; what remains is prose no segment will ever translate. A chapter the
+    spine lists but the book does not hold is a gap too.
     """
     covered: dict[str, int] = {}
     for ch in chapters:
         for seg in ch.segments:
             covered[seg.doc_path] = covered.get(seg.doc_path, 0) + _letters(seg.element)
     nav_paths = {i.path for i in book.manifest.values() if "nav" in i.properties}
-    gaps: list[CoverageGap] = []
+    gaps = [CoverageGap(path, 0, 0) for path in book.unreadable]
     for item in book.spine_documents():
         if item.path in nav_paths:
             continue
-        body = book.document(item.path).getroot().find(f"{XHTML}body")
-        total = _letters(body) if body is not None else 0
+        root = book.document(item.path).getroot()
+        body = root.find(f"{XHTML}body")
+        # No <body> this reader knows: everything but the <head> is text nobody will translate.
+        parts = [body] if body is not None else [c for c in root if local_name(c) != "head"]
+        total = sum(_letters(part) for part in parts)
         missing = total - covered.get(item.path, 0)
         if missing > total * tolerance:
             gaps.append(CoverageGap(item.path, total, missing))
@@ -587,14 +690,19 @@ def _chapter_title(
 
 
 def segment_book(
-    book: EpubBook, *, cap: int = SESSION_TOKEN_CAP, lang: SourceLang = "en"
+    book: EpubBook,
+    *,
+    cap: int = SESSION_TOKEN_CAP,
+    lang: SourceLang = "en",
+    line_cuts: bool = True,
 ) -> list[Chapter]:
     """Spine documents with prose become chapters; oversized scenes are cut.
 
     A document outside the TOC with no heading of its own continues the previous chapter:
     publishers split long chapters into several files, and translating them as separate
     chapters would cut the model's context mid-chapter. Segments keep their own ``doc_path``,
-    so export still finds them by (document, position).
+    so export still finds them by (document, position). ``line_cuts=False``: the rules before
+    LINE_CUTS_VERSION, for a volume imported with them.
     """
     toc: dict[str, str] = {}
     for entry in book.toc():
@@ -604,7 +712,7 @@ def segment_book(
     for item in book.spine_documents():
         if item.path in nav_paths:
             continue
-        scenes = segment_document(book, item, lang)
+        scenes = segment_document(book, item, lang, line_cuts=line_cuts)
         if not scenes:
             continue
         segments = [s for sc in scenes for s in sc]

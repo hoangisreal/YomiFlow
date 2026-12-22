@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
+import zipfile
 from pathlib import Path
 
+import pytest
 from support.epub_builder import Chapter, build_epub
 
 from yomiflow import services
@@ -15,7 +18,7 @@ from yomiflow.llm.mock import MockProvider
 from yomiflow.llm.pricing import Budget
 from yomiflow.llm.runtime import LLMRunner
 from yomiflow.llm.types import LLMRequest
-from yomiflow.project import import_epub
+from yomiflow.project import export_volume, import_epub
 from yomiflow.qa import checks as qa_checks
 from yomiflow.store import repo
 from yomiflow.store.db import open_db, transaction
@@ -314,7 +317,7 @@ def test_consistency_fallback_and_deterministic_audit(tmp_path: Path) -> None:
         consistency_findings=findings,
         score_with_llm=False,
     )
-    assert report.overall_score > 0
+    assert report.overall_score is not None and report.overall_score > 0
     assert report.chapters[0].open_issues == 1
 
 
@@ -438,3 +441,99 @@ def test_audit_volume_quality_scopes_edges_to_samples(tmp_path: Path) -> None:
     reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol)
     assert len(seen_prompts) == 1
     assert "mk→rn" not in seen_prompts[0]
+
+
+def _seed_fix(settings: Settings, vol: int, seg: repo.SegmentRow, notes: str) -> None:
+    with open_db(settings.db_path) as conn, transaction(conn):
+        conn.execute("UPDATE translation SET notes = ? WHERE segment_id = ?", (notes, seg.id))
+        repo.replace_qa_issues(
+            conn, volume_id=vol, issues=[(seg.id, "warning", "pronoun", "dùng tôi thay vì tớ")]
+        )
+
+
+def _resolve_with(
+    settings: Settings, vol: int, ordinal: int, text: str
+) -> tuple[list[reviewer.ResolvedAction], int]:
+    reply = {"decisions": [{"ordinal": ordinal, "action": "fix", "text": text, "reason": "x"}]}
+    runner = LLMRunner(MockProvider(responder=lambda _r: json.dumps(reply)), budget=Budget(10.0))
+    actions, rejected, _rounds = reviewer.resolve_open_issues(
+        settings.db_path, runner, "mock-model", vol, max_rounds=1
+    )
+    return actions, rejected
+
+
+def _exported(settings: Settings, vol: int, out: Path) -> str:
+    with open_db(settings.db_path) as conn:
+        export_volume(conn, vol, out, books_dir=settings.books_dir, run_epubcheck=False)
+    with zipfile.ZipFile(out) as z:
+        return "".join(z.read(n).decode() for n in z.namelist() if n.endswith((".xhtml", ".ncx")))
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "“Hôm nay cậu thế nào?” Rin hỏi. ⟦2#1|Rn>Tm⟧ ⟦2#tn|Chú thích bí mật⟧",
+        "[{n}] “Hôm nay cậu thế nào?” ⟦2#1|Tm>Rn⟧ Rin hỏi.",
+        "“Hôm nay cậu thế nào?”\nRin hỏi.\n⟦2#1|Rn>Tm⟧",
+        "“Hôm nay cậu thế nào?” Rin hỏi. ⟦2#1|Rn>Tm",
+        "“Hôm nay cậu thế nào?” Rin hỏi. ⟦2#tn|chưa đóng\n“nửa sau”",
+    ],
+)
+def test_resolve_keeps_note_codes_out_of_the_book(tmp_path: Path, reply: str) -> None:
+    settings, vol, segs = _setup_volume(tmp_path)
+    seg = segs[2]
+    notes = f"⟦{seg.ordinal}#1|Rn>Tm⟧ ⟦{seg.ordinal}#tn|Chú thích bí mật⟧"
+    _seed_fix(settings, vol, seg, notes)
+    actions, rejected = _resolve_with(
+        settings, vol, seg.ordinal, reply.replace("{n}", str(seg.ordinal))
+    )
+    assert rejected == 0
+    clean = "“Hôm nay cậu thế nào?” Rin hỏi."
+    assert [a.after for a in actions] == [clean]
+    with open_db(settings.db_path) as conn:
+        tr = repo.get_translations(conn, [seg.id])[seg.id]
+    assert (tr.text, tr.base_text) == (clean, clean)
+    assert tr.notes == notes  # who speaks to whom and the translator's note are kept as stored
+    book = _exported(settings, vol, tmp_path / "vi.epub")
+    assert clean in book
+    assert "⟦" not in book and "bí mật" not in book
+
+
+def test_resolve_rejects_an_answer_that_is_only_note_codes(tmp_path: Path) -> None:
+    settings, vol, segs = _setup_volume(tmp_path)
+    seg = segs[2]
+    _seed_fix(settings, vol, seg, f"⟦{seg.ordinal}#1|Rn>Tm⟧")
+    actions, rejected = _resolve_with(settings, vol, seg.ordinal, f"⟦{seg.ordinal}#1|Rn>Tm⟧")
+    assert (actions, rejected) == ([], 1)
+    with open_db(settings.db_path) as conn:
+        assert repo.get_translations(conn, [seg.id])[seg.id].text.endswith("Rin hỏi tôi.")
+
+
+def test_codes_already_stored_in_the_text_are_flagged_and_never_exported(tmp_path: Path) -> None:
+    """v0.1.3 stored them: the library stays as it is, the book must be clean."""
+    settings, vol, segs = _setup_volume(tmp_path)
+    leaked = "“Hôm nay cậu thế nào?” Rin hỏi. ⟦2#1|Rn>Tm⟧ ⟦2#tn|Bí mật⟧"
+    with open_db(settings.db_path) as conn, transaction(conn):
+        for seg, text in (
+            (segs[0], "Chương Một ⟦0#tn|Bí mật⟧"),  # a heading also feeds the contents page
+            (segs[1], "Rin chào Tomo ⟦niềm nở⟧."),  # brackets that are not a code stay
+            (segs[2], leaked),
+        ):
+            conn.execute("UPDATE translation SET text = ? WHERE segment_id = ?", (text, seg.id))
+        # A line approved by hand with the code still in it.
+        conn.execute(
+            "UPDATE translation SET text = text || ' ⟦3#1|Tm>Rn⟧' WHERE segment_id = ?",
+            (segs[3].id,),
+        )
+    with open_db(settings.db_path) as conn:
+        issues = qa_checks.run_qa(conn, vol)
+    flagged = {i.segment_id for i in issues if i.code == qa_checks.LEAKED_NOTE}
+    assert flagged == {segs[0].id, segs[2].id, segs[3].id}
+    book = _exported(settings, vol, tmp_path / "vi.epub")
+    assert "“Hôm nay cậu thế nào?” Rin hỏi.</p>" in book
+    assert "Rin chào Tomo ⟦niềm nở⟧." in book
+    assert "Tomo đáp.</p>" in book
+    assert re.findall(r"⟦[^⟧]*⟧?", book) == ["⟦niềm nở⟧"]
+    assert "Bí mật" not in book
+    with open_db(settings.db_path) as conn:
+        assert repo.get_translations(conn, [segs[2].id])[segs[2].id].text == leaked

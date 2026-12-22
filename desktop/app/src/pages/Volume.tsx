@@ -21,11 +21,11 @@ import { useConfirm } from '../lib/confirm'
 import { costQuestions } from '../lib/costQuestion'
 import { useCoverUrl } from '../lib/cover'
 import { getExportStyle, NEUTRAL_STYLE, runStyledExport, type ExportStyle } from '../lib/features'
-import { doneKind, written } from '../lib/finished'
+import { checksCut, doneKind, written } from '../lib/finished'
 import { saveExport } from '../lib/download'
 import { inDesktop } from '../lib/desktop'
 import { duration, percent, usd } from '../lib/format'
-import { useJustEnded, useVolumeJob, type JobEvent } from '../lib/jobs'
+import { useJustEnded, useStopJob, useVolumeJob, type JobEvent } from '../lib/jobs'
 import { finishedNotice, jobMessage, needsReview, stoppedOnErrors } from '../lib/outcome'
 import { progressText, STEP_MESSAGE } from '../lib/progress'
 import { dropIssue, issuePageKey, useIssuePage, type IssueFilter, type IssueItem, type IssuePage } from '../lib/issuePage'
@@ -99,7 +99,7 @@ export function Volume() {
           </div>
           <CoverageNotice documents={s.uncovered} />
           <Stepper s={s} job={job} plan={plan.data} />
-          {job ? <Running s={s} job={job} plan={plan.data} /> : finished ? <Finished s={s} /> : <Start s={s} plan={plan} />}
+          {job ? <Running job={job} plan={plan.data} /> : finished ? <Finished s={s} /> : <Start s={s} plan={plan} />}
           <div>
             <p className="text-sm text-ink-muted tabular-nums">{t('volume.progress', { done: s.translated, total: s.segments })}</p>
             {/* A pipeline or trial shows its progress line in Running already. */}
@@ -491,14 +491,9 @@ function LastJob({ s }: { s: Summary }) {
 }
 
 /** While running: what runs now, what it has cost against the cap, and that closing the app pauses it. */
-function Running({ s, job, plan }: { s: Summary; job: JobEvent; plan: Plan | undefined }) {
+function Running({ job, plan }: { job: JobEvent; plan: Plan | undefined }) {
   const { t, i18n } = useTranslation()
-  const qc = useQueryClient()
-  const stop = useMutation({
-    mutationFn: async () =>
-      unwrap(await (await api()).POST('/api/v1/jobs/{job_id}/stop', { params: { path: { job_id: job.job.id } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', s.volume.id] }),
-  })
+  const { stop, stopping, error } = useStopJob(job.job.id)
   const m = STEP_MESSAGE.exec(job.job.message)
   const cap = plan?.cap_usd
   const kind = t(`volume.actions.${job.job.kind}`, { defaultValue: job.job.kind })
@@ -512,17 +507,21 @@ function Running({ s, job, plan }: { s: Summary; job: JobEvent; plan: Plan | und
               {Math.round(job.job.progress * 100)}% · {t('flow.spent', { usd: money(job.volume_cost_usd, i18n.language) })}
               {cap ? ` · ${t('flow.capShort', { cap: money(cap, i18n.language) })}` : ''}
             </p>
-            {m && <p className="text-amber">{progressText(job.job.message, t)}</p>}
+            {stopping ? (
+              <p className="text-amber">{t('flow.stoppingHint')}</p>
+            ) : (
+              m && <p className="text-amber">{progressText(job.job.message, t)}</p>
+            )}
           </>
         }
         action={
-          <Button variant="ghost" onClick={() => stop.mutate()} disabled={stop.isPending} pending={stop.isPending}>
-            {t('flow.pause')}
+          <Button variant="ghost" onClick={stop} disabled={stopping} pending={stopping}>
+            {stopping ? t('jobs.stopping') : t('flow.pause')}
           </Button>
         }
       />
       <p className="max-w-prose px-1 text-sm text-ink-muted">{t('flow.background')}</p>
-      {stop.isError && <ErrorBox error={stop.error} />}
+      {error && <ErrorBox error={error} />}
     </section>
   )
 }
@@ -565,6 +564,10 @@ function Finished({ s }: { s: Summary }) {
     .map((c) => `${t(`flow.steps.${c.step}`, { defaultValue: c.step })} ${money(c.cost_usd, i18n.language)}`)
     .join(' · ')
   const open = (issues.data?.kinds ?? []).reduce((n, k) => n + k.issues, 0)
+  // "Nothing left" is a claim: not while the list loads (a job just ended, thousands of lines may
+  // come), nor when the last run stopped before its checks.
+  const counting = !open && issues.isFetching
+  const unchecked = !open && checksCut(s.jobs)
 
   return (
     <section className="space-y-6">
@@ -596,7 +599,18 @@ function Finished({ s }: { s: Summary }) {
       />
       <LastJob s={s} />
       <div className="space-y-5">
-        <h2 className="text-heading">{open ? t('flow.toLook', { count: open }) : t('flow.nothingToLook')}</h2>
+        {counting ? (
+          <Loading />
+        ) : issues.isError ? null : (
+          <h2 className="text-heading">
+            {open ? t('flow.toLook', { count: open }) : unchecked ? t('flow.unchecked') : t('flow.nothingToLook')}
+          </h2>
+        )}
+        {unchecked && !counting && (
+          <Button variant="ghost" size="sm" disabled={start.isPending} onClick={() => start.mutate({ kind: 'qa' })}>
+            {t('volume.actions.qa')}
+          </Button>
+        )}
         {issues.isError && <ErrorBox error={issues.error} />}
         {start.isError && <ErrorBox error={start.error} />}
         {(['certain', 'notebook', 'guess'] as const).map((g) => {

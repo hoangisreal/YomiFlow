@@ -50,6 +50,7 @@ const freshDb = () => ({
   translated: LINES,
   pending: [] as string[],
   rules: [] as Schemas['RuleView'][],
+  issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
     volume_id: 1, model: 'deepseek:x', low_usd: 0.1, high_usd: 0.2, low_minutes: 1, high_minutes: 2, cap_usd: 5,
@@ -89,6 +90,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     return bibleView()
   }
   if (method === 'POST' && path === '/volumes/1/jobs') return { job_id: 1, already_running: false }
+  if (method === 'POST' && /^\/jobs\/\d+\/stop$/.test(path)) return db.jobs[0]
   const get: Record<string, () => unknown> = {
     '/volumes/1': () => ({
       volume, chapters: [{ id: 1, volume_id: 1, ordinal: 1, doc_path: 'a.xhtml', title: 'One', token_estimate: 9 }],
@@ -105,7 +107,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     '/volumes/1/step-costs': () => [],
     '/volumes/1/qa-rules': () => [],
     '/volumes/1/review-report': () => ({ report: null, actions: [] }),
-    '/volumes/1/issues/page': () => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
+    '/volumes/1/issues/page': () => db.issues(),
     '/volumes/1/rules': () => ({ series_id: 1, rules: db.rules }),
     '/volumes/1/rule-suggestions': () => ({ edited_lines: 0, suggestions: [] }),
     '/volumes/1/export': () => ({
@@ -155,7 +157,7 @@ beforeEach(async () => {
     const path = new URL(req.url).pathname.replace('/api/v1', '')
     const body = req.method === 'GET' ? null : ((await req.clone().json().catch(() => null)) as Record<string, unknown> | null)
     if (req.method !== 'GET') writes.push({ method: req.method, path, body })
-    const out = answer(req.method, path, body)
+    const out = await answer(req.method, path, body)
     return new Response(JSON.stringify(out ?? { detail: 'nf' }), {
       status: out === undefined ? 404 : 200,
       headers: { 'content-type': 'application/json' },
@@ -214,6 +216,49 @@ describe('a finished volume tells how its last job ended', () => {
     await done()
     expect(screen.queryByRole('status')).toBeNull()
   })
+})
+
+describe('"nothing left to look at" is said only when it is known', () => {
+  const heading = (key: string) => screen.queryByRole('heading', { name: i18n.t(key) })
+
+  it('not while the list of findings loads', async () => {
+    const waiting: (() => void)[] = [] // one request per group
+    db.issues = () => new Promise((r) => waiting.push(() => r({ total: 0, kinds: [], segment_ids: [], items: [] })))
+    await open('/v/1')
+    await screen.findByText(i18n.t('flow.done'))
+    expect(heading('flow.nothingToLook')).toBeNull()
+    await act(async () => waiting.forEach((send) => send()))
+    await waitFor(() => expect(heading('flow.nothingToLook')).toBeVisible())
+  })
+
+  it('not when the last run stopped before its checks, which can be run from here', async () => {
+    db.jobs = [jobRow({ kind: 'pipeline', status: 'cancelled', outcome: 'cancelled' })]
+    await open('/v/1')
+    await waitFor(() => expect(heading('flow.unchecked')).toBeVisible())
+    expect(heading('flow.nothingToLook')).toBeNull()
+    fireEvent.click(within(heading('flow.unchecked')!.parentElement!).getByRole('button', { name: i18n.t('volume.actions.qa') }))
+    await settle()
+    expect(writes.at(-1)).toMatchObject({ path: '/volumes/1/jobs', body: { kind: 'qa' } })
+  })
+})
+
+it('a stop shows on every screen until the job has really ended', async () => {
+  const job = jobRow({ kind: 'pipeline', status: 'running', outcome: null, message: '2/5 Dịch: cảnh 3/9' })
+  await open('/v/1')
+  await jobEvent(job)
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('flow.pause') }))
+  await settle()
+  expect(writes.at(-1)).toMatchObject({ method: 'POST', path: `/jobs/${job.id}/stop` })
+  // The page and the job card in the sidebar.
+  expect(screen.getAllByRole('button', { name: i18n.t('jobs.stopping') })).toHaveLength(2)
+  screen.getAllByRole('button', { name: i18n.t('jobs.stopping') }).forEach((b) => expect(b).toBeDisabled())
+  expect(screen.getByText(i18n.t('flow.stoppingHint'))).toBeVisible()
+  await go('/settings')
+  await go('/v/1')
+  expect(await screen.findByText(i18n.t('flow.stoppingHint'))).toBeVisible() // still, after a look elsewhere
+  await jobEvent({ ...job, status: 'cancelled', outcome: 'cancelled' })
+  expect(screen.queryByText(i18n.t('flow.stoppingHint'))).toBeNull()
+  expect(screen.queryByRole('button', { name: i18n.t('jobs.stopping') })).toBeNull()
 })
 
 describe('the offer to retranslate after a notebook change', () => {

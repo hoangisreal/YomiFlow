@@ -13,7 +13,7 @@ import { VolumeCrumb } from '../components/VolumeCrumb'
 import { compareStep, pairReady, stripTags, suggestSecondModel } from '../lib/compare'
 import { useConfirm } from '../lib/confirm'
 import { usd } from '../lib/format'
-import { useVolumeJob, type JobEvent } from '../lib/jobs'
+import { useStopJob, useVolumeJob, type JobEvent } from '../lib/jobs'
 import { jobMessage } from '../lib/outcome'
 import { progressText } from '../lib/progress'
 import { useVid } from '../lib/volume'
@@ -208,10 +208,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
 /** The comparison job: which of the two translations runs (never which side or model), and Stop. */
 function Running({ job }: { job: JobEvent }) {
   const { t, i18n } = useTranslation()
-  const stop = useMutation({
-    mutationFn: async () =>
-      unwrap(await (await api()).POST('/api/v1/jobs/{job_id}/stop', { params: { path: { job_id: job.job.id } } })),
-  })
+  const { stop, stopping, error } = useStopJob(job.job.id)
   const step = compareStep(job.job.message)
   const what = step === 'prescan' ? t('compare.stepPrescan') : step ? t('compare.stepSide', { n: step }) : ''
   return (
@@ -223,10 +220,10 @@ function Running({ job }: { job: JobEvent }) {
           {Math.round(job.job.progress * 100)}% · {progressText(job.job.message, t)} ·{' '}
           {t('flow.spent', { usd: usd(job.volume_cost_usd, i18n.language) })}
         </p>
-        <Button variant="ghost" onClick={() => stop.mutate()} disabled={stop.isPending} pending={stop.isPending}>
-          {t('flow.pause')}
+        <Button variant="ghost" onClick={stop} disabled={stopping} pending={stopping}>
+          {stopping ? t('jobs.stopping') : t('flow.pause')}
         </Button>
-        {stop.isError && <ErrorBox error={stop.error} />}
+        {error && <ErrorBox error={error} />}
       </div>
     </Panel>
   )

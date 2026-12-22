@@ -1,16 +1,37 @@
 // The one job tray, as cards at the foot of the sidebar:
 // each running job with its book, %, time left and a real "Stop"; model and cost on hover or
 // focus. Hidden when nothing runs. Below 900px the cards become a bar fixed at the bottom.
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../api/client'
 import { duration, remaining, usd } from '../lib/format'
-import { ACTIVE, useJobs } from '../lib/jobs'
+import { ACTIVE, useJobs, useStopJob } from '../lib/jobs'
 import { BookCover } from './BookCover'
 import { Button, ErrorBox, Progress } from './ui'
 
 const SHOWN = 3
+
+function StopButton({ jobId }: { jobId: number }) {
+  const { t } = useTranslation()
+  const { stop, stopping } = useStopJob(jobId)
+  return (
+    <Button variant="quiet" size="sm" className="-mr-2" onClick={stop} disabled={stopping}>
+      {stopping ? t('jobs.stopping') : t('jobs.stop')}
+    </Button>
+  )
+}
+
+/** E.g. the job belongs to another window: a Stop that does nothing must say so. */
+function StopError({ jobId }: { jobId: number }) {
+  const { error } = useStopJob(jobId)
+  if (!error) return null
+  return (
+    <div className="mb-2 max-[899px]:mx-4">
+      <ErrorBox error={error} />
+    </div>
+  )
+}
 
 export function JobTray({ folded = false }: { folded?: boolean }) {
   const { t, i18n } = useTranslation()
@@ -21,10 +42,6 @@ export function JobTray({ folded = false }: { folded?: boolean }) {
     queryKey: ['volumes'],
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes')),
     enabled: active.length > 0,
-  })
-  const stop = useMutation({
-    mutationFn: async (id: number) =>
-      unwrap(await (await api()).POST('/api/v1/jobs/{job_id}/stop', { params: { path: { job_id: id } } })),
   })
   const byId = new Map((volumes.data ?? []).map((v) => [v.id, v]))
 
@@ -59,12 +76,9 @@ export function JobTray({ folded = false }: { folded?: boolean }) {
           })}
         </ul>
       )}
-      {/* E.g. the job belongs to another window: a Stop that does nothing must say so. */}
-      {stop.isError && active.some(({ job }) => job.id === stop.variables) && (
-        <div className="mb-2 max-[899px]:mx-4">
-          <ErrorBox error={stop.error} />
-        </div>
-      )}
+      {active.map(({ job }) => (
+        <StopError key={job.id} jobId={job.id} />
+      ))}
       {active.length > 0 && (
         <ul
           className={`flex flex-col gap-2 ${folded ? 'min-[900px]:hidden' : ''} max-[899px]:h-14 max-[899px]:justify-center max-[899px]:border-t max-[899px]:border-line max-[899px]:bg-paper max-[899px]:px-4`}
@@ -104,15 +118,7 @@ export function JobTray({ folded = false }: { folded?: boolean }) {
                   <span className="min-w-0 truncate tabular-nums">
                     {left === null ? `${pct}%` : t('jobs.eta', { pct, eta: duration(left, t) })}
                   </span>
-                  <Button
-                    variant="quiet"
-                    size="sm"
-                    className="-mr-2"
-                    onClick={() => stop.mutate(job.id)}
-                    disabled={stop.isPending}
-                  >
-                    {t('jobs.stop')}
-                  </Button>
+                  <StopButton jobId={job.id} />
                 </div>
                 {/* Model and cost: shown on hover/focus of the card, always read by screen readers. */}
                 <p aria-hidden className="mt-1 hidden text-xs text-ink-muted group-focus-within:block group-hover:block max-[899px]:!hidden">

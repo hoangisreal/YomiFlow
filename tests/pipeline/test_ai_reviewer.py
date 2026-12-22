@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from epub_builder import Chapter, build_epub
+from support.epub_builder import Chapter, build_epub
 
 from yomiflow import services
 from yomiflow.bible.io import load_bible, save_bible

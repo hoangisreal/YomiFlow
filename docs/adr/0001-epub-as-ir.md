@@ -23,6 +23,7 @@ illustrations, TOC and manifest intact. Rebuilding a book from extracted text lo
   duplicate sha256 in the same series is refused unless `--force`.
 - `polish` runs on write and on export: straight quotes → curly, split words glued across tags, add the missing
   space after `:` (except title tokens like `Re:` prefixes and URIs) and after sentence punctuation before an opening quote.
+  Hand edits (locked, or human/override origin) skip it: export prints them as typed, in NFC.
 
 ## Consequences
 Any change to segmentation needs a version bump and a re-import path. Text is stored as Unicode NFC.
@@ -36,6 +37,8 @@ Any change to segmentation needs a version bump and a re-import path. Text is st
 - 2026-12-15: `PIPELINE_VERSION = 7` — a paragraph longer than `SEGMENT_MAX_CHARS` (2,000) is cut between
   sentences of its own text into unattributed `<span>`s, each one segment; the book keeps one `<p>`. One line past
   the output limit could not be halved and failed on every run.
+- `PIPELINE_VERSION = 8` — script and style elements inside prose are copied whole, never shown as text.
+- 2026-12-18: `PIPELINE_VERSION = 9` — Japanese sources (ADR-0018); English output is unchanged.
 - 2026-12-22: `PIPELINE_VERSION = 10` — text past the limit is cut wherever it sits: after a `<br/>` when a line holds
   one sentence, in loose text beside blocks, and inside a `<center>`/`<font>` that wraps a whole chapter (its blocks
   become segments of their own). Such a chapter was one segment that failed, and was paid for, on every run. Shorter

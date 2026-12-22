@@ -39,7 +39,7 @@ Never start a paid command without the user's go-ahead and a budget.
 ## Typical flow
 ```bash
 yomiflow --json import book.epub --series "Series name"        # data.volume_id
-yomiflow --json import book.txt --series "S" --encoding cp1252  # TXT; MOBI/AZW3/DOCX need Calibre
+yomiflow --json import book.txt --series "S" --encoding cp1252  # TXT; MOBI/AZW3/FB2/DOCX need Calibre
 yomiflow --json import ja.epub --series "S" --source-lang ja      # Japanese original (default: detected)
 yomiflow --json estimate 1
 yomiflow --json --budget 2 prescan 1                            # Phase 1: characters & pronouns
@@ -52,15 +52,22 @@ yomiflow --json export 1 -o "out.epub"                          # data.output
 yomiflow --json export 1 --bilingual                            # EN above VI; "… (vi) (song ngữ).epub"
 yomiflow --json status 1                                        # progress, cost, recent jobs, duplicate_series
 ```
-Run `yomiflow --help` for utility subcommands (`list`, `inspect`, `rules`, `notebook`, `style`, `backup`,
-`providers`, `secrets`, `serve`, etc.).
+`run <epub> --series "S"` chains import, prescan, translate and export; it does not fix pronouns, refine or stop for
+a bible review. Whole series: `yomiflow --json --budget 5 queue "Series name"` (cap per volume; `--series-budget`
+caps the series) stops with exit 3 at each volume whose bible needs review.
+
+All other commands (`yomiflow <command> --help` for arguments):
+- Look: `list`, `status`, `inspect <file>`, `estimate`, `qa`, `providers`.
+- Library: `reimport` (re-segment, keeps translations), `remove` (archives), `restore`, `backup`.
+- Fix a volume, paid: `fix-pronouns`, `refine`, `retranslate-lines`, `retranslate-scene`, `bible-retranslate`.
+- Notebook and wording, free: `bible-import`, `address-style`, `translator-notes`, `notebook`, `style`, `rules`,
+  `replace`.
+- Connections: `probe` (paid, one line), `secrets`, `chatgpt` (sign in), `serve` (local API), `share`.
+
 Reference translation the user already has (their own file only; never download one):
 `yomiflow --json reference 1 add vi.epub` (free: aligns paragraphs, the file stays local),
 `yomiflow --json --budget 1 reference 1 learn` (paid: proposes names/terms/address with evidence; ask first,
 excerpts go to the model provider), `yomiflow --json reference 1 examples --auto` (style examples for the prompt).
-
-Whole series: `yomiflow --json --budget 5 queue "Series name"` stops with exit 3 at each volume whose
-bible needs review.
 
 ## Don't
 - Don't read or print API keys or `.env` files; keys come from the user's secret store.

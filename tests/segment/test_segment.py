@@ -686,6 +686,154 @@ def test_ncx_labels_uid_and_language_follow_the_export(tmp_path: Path) -> None:
     assert root.get(XML_LANG) == "vi"
 
 
+def _toc_epub(conn: sqlite3.Connection, vol: int, label: str) -> None:
+    """Give the library copy landmarks and an NCX that carry the same label as the nav."""
+
+    def edit(name: str, data: bytes) -> bytes:
+        if name.endswith("nav.xhtml"):
+            return data.replace(
+                b"</body>",
+                b'<nav epub:type="landmarks"><ol><li><a epub:type="bodymatter" '
+                b'href="Text/c.xhtml">' + label.encode() + b"</a></li></ol></nav></body>",
+            )
+        if name.endswith(".opf"):
+            data = data.replace(
+                b"</manifest>",
+                b'<item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/></manifest>',
+            )
+            return data.replace(b"<spine>", b'<spine toc="ncx">')
+        return data
+
+    ncx = _NCX.replace("Prologue: Rain", label)
+    _rewrite_source(conn, vol, edit, {"OEBPS/toc.ncx": ncx.encode()})
+
+
+def _exported_labels(conn: sqlite3.Connection, vol: int, out: Path) -> set[str]:
+    """Every label of nav (toc + landmarks) and NCX in a fresh export."""
+    export_volume(conn, vol, out, run_epubcheck=False)
+    book = EpubBook.open(out)
+    nav = book.document("OEBPS/nav.xhtml").getroot()
+    ncx = book.document("OEBPS/toc.ncx").getroot()
+    points = ncx.iter("{http://www.daisy.org/z3986/2005/ncx/}navPoint")
+    links = [text_of(a) for a in nav.iter(f"{XHTML}a")]
+    assert len(links) == 2
+    return {*links, *("".join(text_of(p).split("\n")).strip() for p in points)}
+
+
+@pytest.mark.parametrize(
+    ("body", "vi", "label", "want"),
+    [
+        # A line break in the heading is a space in the label, never glued words …
+        (
+            "<h1>Chapter 1<br/>Dawn</h1>",
+            ["Chương 1<t1/>Bình minh"],
+            "Chapter 1 Dawn",
+            "Chương 1 Bình minh",
+        ),
+        (
+            '<p class="t">Chapter 1<br/>Dawn</p>',
+            ["Chương 1<t1/>Bình minh"],
+            "Chapter 1 Dawn",
+            "Chương 1 Bình minh",
+        ),
+        # … while other inline tags and note references add none.
+        (
+            '<h1><em>D</em>awn<a epub:type="noteref" href="#n">1</a>!</h1>',
+            ["<t1>B</t1>ình minh<t2/>!"],
+            "Dawn!",
+            "Bình minh!",
+        ),
+        # A label made of two headings keeps both halves and the label's own separator.
+        (
+            "<h1>Chapter 1</h1><h2>The Start</h2>",
+            ["Chương 1", "Khởi đầu"],
+            "Chapter 1: The Start",
+            "Chương 1: Khởi đầu",
+        ),
+        (
+            "<h1>CHAPTER 1</h1><h2>“The Start”</h2>",
+            ["CHƯƠNG 1", "“Khởi đầu”"],
+            "Chapter 1 — “The Start”",
+            "CHƯƠNG 1 — “Khởi đầu”",
+        ),
+        (
+            '<p class="n">Chapter 3</p><p class="t">Day</p>',
+            ["Chương 3", "Ngày"],
+            "Chapter 3: Day",
+            "Chương 3: Ngày",
+        ),
+        # The label names only the first heading: the second one stays out.
+        ("<h1>Chapter 1</h1><h2>The Start</h2>", ["Chương 1", "Khởi đầu"], "Ch. 1", "Chương 1"),
+    ],
+)
+def test_toc_label_follows_line_breaks_and_joined_headings(
+    tmp_path: Path, body: str, vi: list[str], label: str, want: str
+) -> None:
+    conn, vol = _translated(tmp_path, [Chapter("c.xhtml", label, body + "<p>Some prose.</p>")])
+    rows = repo.list_segments(conn, volume_id=vol)
+    for row, text in zip(rows, vi, strict=False):
+        repo.set_human_translation(conn, segment_id=row.id, text=text)
+    _toc_epub(conn, vol, label)
+    assert _exported_labels(conn, vol, tmp_path / "a.epub") == {want}
+
+
+def test_joined_toc_label_stays_whole_while_one_heading_is_untranslated(tmp_path: Path) -> None:
+    body = "<h1>Chapter 1</h1><h2>The Start</h2><p>Some prose.</p>"
+    conn, vol = _translated(tmp_path, [Chapter("c.xhtml", "Chapter 1: The Start", body)])
+    second = repo.list_segments(conn, volume_id=vol)[1]
+    repo.clear_machine_translations(conn, segment_ids=[second.id])
+    _toc_epub(conn, vol, "Chapter 1: The Start")
+    assert _exported_labels(conn, vol, tmp_path / "a.epub") == {"Chapter 1: The Start"}
+
+
+def test_joined_toc_label_uses_the_headings_its_link_points_to(tmp_path: Path) -> None:
+    # Two parts of one file with the same English titles, translated differently.
+    part = '<section id="s{0}"><h1>Interlude</h1><h2>Rin</h2><p>Prose {0}.</p></section>'
+    conn, vol = _translated(
+        tmp_path, [Chapter("c.xhtml", "Interlude: Rin", part.format(1) + part.format(2))]
+    )
+    rows = repo.list_segments(conn, volume_id=vol)
+    for i, text in ((0, "Khúc dạo"), (1, "Rin A"), (3, "Khúc đệm"), (4, "Rin B")):
+        repo.set_human_translation(conn, segment_id=rows[i].id, text=text)
+    _toc_epub(conn, vol, "Interlude: Rin")
+
+    def second(name: str, data: bytes) -> bytes:
+        return (
+            data.replace(b"c.xhtml", b"c.xhtml#s2") if name.endswith(("nav.xhtml", "ncx")) else data
+        )
+
+    _rewrite_source(conn, vol, second)
+    assert _exported_labels(conn, vol, tmp_path / "a.epub") == {"Khúc đệm: Rin B"}
+
+
+@pytest.mark.parametrize("origin", ["human", "override", "unlocked"])
+def test_hand_edits_are_exported_as_typed(tmp_path: Path, origin: str) -> None:
+    # The machine-text polish put a space inside "Không", curled inch marks and spaced "10:Anh".
+    src = "<p>“Then <i>no</i> one came,” he said. A 5 by 6 board, note 10.</p>"
+    typed = 'Rồi <t1>Kh</t1>ông ai tới. Tấm 5" x 6", mục 10:Anh & em'
+    conn, vol = _translated(tmp_path, [Chapter("c.xhtml", "C", src + src)])
+    first, second = repo.list_segments(conn, volume_id=vol)
+    repo.set_human_translation(conn, segment_id=first.id, text=typed)
+    if origin == "override":  # the same source line elsewhere in the series takes the edit
+        assert repo.apply_overrides(conn, volume_id=vol) == 1
+        first = second
+    elif origin == "unlocked":  # still your words until a machine pass replaces them
+        repo.unlock_translation(conn, segment_id=first.id)
+    export_volume(conn, vol, tmp_path / "a.epub", run_epubcheck=False)
+    root = EpubBook.open(tmp_path / "a.epub").document("OEBPS/Text/c.xhtml").getroot()
+    lines = [text_of(p) for p in root.iter(f"{XHTML}p")]
+    assert lines[first.doc_index] == 'Rồi Không ai tới. Tấm 5" x 6", mục 10:Anh & em'
+
+
+def test_machine_text_is_still_polished_on_export(tmp_path: Path) -> None:
+    conn, vol = _translated(tmp_path, [Chapter("c.xhtml", "C", "<p>“The <i>end</i>,” I said.</p>")])
+    row = repo.list_segments(conn, volume_id=vol)[0]
+    repo.replace_unlocked_text(conn, segment_id=row.id, text='"Hết<t1>rồi</t1>," tôi nói.')
+    export_volume(conn, vol, tmp_path / "a.epub", run_epubcheck=False)
+    root = EpubBook.open(tmp_path / "a.epub").document("OEBPS/Text/c.xhtml").getroot()
+    assert [text_of(p) for p in root.iter(f"{XHTML}p")] == ["“Hết rồi,” tôi nói."]
+
+
 def test_loose_text_beside_blocks_is_segmented_and_exported(tmp_path: Path) -> None:
     # Text loose in a container that also holds blocks became its own
     # segment instead of staying in English.

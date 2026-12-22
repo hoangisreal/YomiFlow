@@ -1,8 +1,10 @@
 # Changelog
 
-Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
+Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer (how: "Version numbers" in `CONTRIBUTING.md`).
 
 ## [Unreleased]
+
+## [0.2.0] — 2026-12-22
 
 ### Changed
 - At a terminal, a command that spends money asks once before its first paid call and shows the estimate when it has one (`ADR-0012`). `--yes`, `--budget`, `--json`, `--dry-run`, free local models and runs without a terminal behave as before.

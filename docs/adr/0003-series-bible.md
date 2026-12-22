@@ -12,7 +12,11 @@ whole series. A scene-level translator cannot see enough of the book to decide e
   Phase 2 only reads the bible and never edits it.
 - Cast/map checkpoints are keyed `@PROMPT_VERSION@model` (`p1-v*`). A failed chapter map is skipped by reduce
   and retried alone next time. `REDUCE_VERSION` (`red-v*`) covers the reduce and edge-fix prompts and is recorded
-  in the `prescan.done` event; reduce is not checkpointed, so changing it never re-maps a volume.
+  in the `prescan.done` event; its checkpoint has its own key (input, version, model), so changing it never re-maps
+  a volume.
+- A reduce reply without characters while the cast list names some (`{}`, an error object, the notebook wrapped in
+  another key) is asked for once more, then ends Phase 1 with `notebook_unusable`. It is never stored, and one stored
+  by an older version is not reused. With an empty cast list an empty notebook is accepted.
 - Map interactions whose `quote` (≥ 16 chars) does not occur in the chapter text are dropped before
   checkpointing (guards small models against invented relations).
 - Address edges A→B carry anchors (volume, chapter, segment) and an event. `self_term`/`other_term` must be

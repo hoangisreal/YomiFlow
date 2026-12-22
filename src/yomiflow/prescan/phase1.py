@@ -48,6 +48,7 @@ from yomiflow.bible.xungho import (
     load_rules,
     resolve,
 )
+from yomiflow.errors import coded
 from yomiflow.llm.errors import (
     BudgetExceededError,
     ConnectionLostError,
@@ -56,7 +57,7 @@ from yomiflow.llm.errors import (
     MissingAPIKeyError,
     TruncatedError,
 )
-from yomiflow.llm.jsonout import ask_json
+from yomiflow.llm.jsonout import BadJSONError, ask_json
 from yomiflow.llm.keys import redact
 from yomiflow.llm.runtime import LLMRunner
 from yomiflow.source_lang import strip_ruby
@@ -469,6 +470,21 @@ REDUCE_SYSTEM_JA = _variant(
 
 
 # ---------------------------------------------------------------------------- helpers
+def _check_reduced(reduced: Reduced, cast: CastList) -> None:
+    """Refuse a reduce without characters for a book that has some.
+
+    Every field has a default, so ``{}``, ``{"error": …}`` or the notebook wrapped in another key
+    pass the schema as an empty notebook, and the whole volume would be translated with it. A
+    book whose cast list is empty too may really have no named characters."""
+    if any(c.name.strip() for c in reduced.characters):
+        return
+    if any(c.name.strip() for c in cast.characters):
+        raise ValueError(
+            'the top-level key "characters" is missing or empty, but the cast list names '
+            'characters; "characters", "edges" and "glossary" must be top-level keys'
+        )
+
+
 def _edge_ok(edge: ReducedEdge) -> bool:
     return is_address_term(edge.self_term) and is_address_term(edge.other_term)
 
@@ -1442,8 +1458,16 @@ def _run(
         ).hexdigest()[:16]
         reduce_stage = f"reduce@{reduce_version}@{reduce_model}@{digest}"
         cached_reduce = repo.get_prescan(conn, volume_id=volume_id, stage=reduce_stage)
+    stored: Reduced | None = None
     if cached_reduce is not None:
-        reduced = Reduced.model_validate_json(cached_reduce)
+        stored = Reduced.model_validate_json(cached_reduce)
+        try:
+            _check_reduced(stored, cast)
+        except ValueError:  # stored before replies were checked: ask again
+            logger.warning("bỏ sổ tay trống đã lưu của tập %d, hỏi lại model", volume_id)
+            stored = None
+    if stored is not None:
+        reduced = stored
     else:
         before_call(reduce_model)
         reduce_sys = (
@@ -1451,15 +1475,26 @@ def _run(
             if compact_reduce
             else (REDUCE_SYSTEM_JA if ja else REDUCE_SYSTEM)
         )
-        reduced = ask_json(
-            reduce_runner,
-            model=reduce_model,
-            system=reduce_sys,
-            user=reduce_user,
-            schema=Reduced,
-            purpose="prescan.reduce",
-            max_output_tokens=32_000,
-        )
+        try:
+            reduced = ask_json(
+                reduce_runner,
+                model=reduce_model,
+                system=reduce_sys,
+                user=reduce_user,
+                schema=Reduced,
+                purpose="prescan.reduce",
+                max_output_tokens=32_000,
+                check=lambda r: _check_reduced(r, cast),
+            )
+        except BadJSONError as exc:
+            raise coded(
+                BadJSONError(
+                    f"{reduce_model} không trả về sổ tay dùng được (thiếu nhân vật hoặc sai "
+                    "định dạng); chạy lại đọc trước, hoặc chọn model khác cho bước này"
+                ),
+                "notebook_unusable",
+                model=reduce_model,
+            ) from exc
         if reduce_stage is not None:
             repo.put_prescan(
                 conn,

@@ -13,15 +13,19 @@ from fake_siwc import FakeSiwc
 
 from yomiflow.llm.cli import QuotaExhaustedError
 from yomiflow.llm.errors import ConnectionLostError, FatalProviderError, TransientError
+from yomiflow.llm.profiles import PRESETS
+from yomiflow.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.llm.siwc import (
     FIRST_REGISTRATION_CLIENT,
     Endpoints,
     SiwcAuthError,
+    SiwcProvider,
     SiwcSession,
     TokenSet,
     load_or_create_host_id,
     login,
 )
+from yomiflow.llm.types import LLMRequest, Message
 
 
 def browser(url: str) -> None:
@@ -205,6 +209,30 @@ def test_network_failures_are_typed_so_the_runner_can_retry(tmp_path: Path) -> N
     with pytest.raises(ConnectionLostError):
         session.models()
     assert issubclass(ConnectionLostError, TransientError)  # still retried by older callers
+
+
+@pytest.mark.parametrize("trouble", [500, 502, 504, "server_error", "reset", "close"])
+def test_a_server_hiccup_is_retried_and_the_run_goes_on(
+    fake: FakeSiwc, tmp_path: Path, trouble: int | str
+) -> None:
+    # One 502 or a dropped connection used to end a whole-book run after a single call.
+    profile = PRESETS["chatgpt"]
+    provider = SiwcProvider(profile, ep=_ep(fake))
+    provider._session = SiwcSession(_ep(fake), _login(fake, tmp_path), lambda t: None)
+    runner = LLMRunner(provider, retry=RetryPolicy(sleep=lambda _: None))
+    fake.state.trouble = [trouble]
+    request = LLMRequest(model="gpt-6.2-sol", messages=(Message(role="user", content="hi"),))
+    assert runner.complete(request, purpose="t").text == fake.state.reply
+    assert sum(path == "/v1/responses" for _m, path, _b in fake.state.requests) == 2
+
+
+def test_account_errors_keep_their_type_whatever_the_status() -> None:
+    from yomiflow.llm.siwc import classify_error
+
+    quota = {"error": {"code": "subscription_sharing_usage_limit_exceeded"}}
+    signed_out = {"error": {"code": "subscription_sharing_invalid_user"}}
+    assert isinstance(classify_error(500, quota), QuotaExhaustedError)
+    assert isinstance(classify_error(500, signed_out), SiwcAuthError)
 
 
 def test_a_busy_callback_port_is_a_sign_in_error(fake: FakeSiwc, tmp_path: Path) -> None:

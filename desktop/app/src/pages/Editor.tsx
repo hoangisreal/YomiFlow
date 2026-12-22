@@ -13,6 +13,7 @@ import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, LockIcon } from '../c
 import { Button, ErrorBox, Loading, SELECT_SM, StatusChip, TEXTAREA } from '../components/ui'
 import { useConfirm } from '../lib/confirm'
 import { issueLabel, originLabel } from '../lib/issues'
+import { issueText } from '../lib/issueText'
 import { estimateRows, plainChapterTitle, useVid } from '../lib/volume'
 
 type SegmentView = Schemas['SegmentView']
@@ -718,7 +719,7 @@ const SegmentRow = memo(function SegmentRow({
           {tr && <StatusChip tone="idle">{originLabel(tr.model, tr.origin, t)}</StatusChip>}
           {view.issues.map((i) => (
             <StatusChip key={i.id} tone={i.severity === 'error' ? 'error' : 'running'}>
-              <span title={i.message}>{issueLabel(i.code, t)}</span>
+              <span title={issueText(i.message, t)}>{issueLabel(i.code, t)}</span>
             </StatusChip>
           ))}
           {changedMeanwhile && <StatusChip tone="running">{t('editor.changedMeanwhile')}</StatusChip>}
@@ -743,7 +744,7 @@ const SegmentRow = memo(function SegmentRow({
         {view.issues.length > 0 && (
           <ul className="space-y-0.5 text-xs text-ink-muted">
             {view.issues.map((i) => (
-              <li key={i.id}>• {i.message}</li>
+              <li key={i.id}>• {issueText(i.message, t)}</li>
             ))}
           </ul>
         )}

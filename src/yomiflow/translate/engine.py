@@ -74,6 +74,7 @@ from yomiflow.translate.parse import (
     polish,
     refine_problem,
     translator_note_of,
+    with_translator_note,
     without_translator_note,
 )
 
@@ -715,7 +716,7 @@ class Translator:
         for ordinal, line in accepted.items():
             seg = targets[ordinal]
             notes = _merge_notes(trs[seg.id].notes, line)
-            self._write(conn, seg, line.text, "llm", notes, "", None)
+            self._write(conn, seg, line.text, "llm", notes, "", None, fixing=True)
         if problems:
             logger.warning("soát xưng hô cho cảnh %d bị loại các dòng %s", scene.id, problems)
             with transaction(conn):
@@ -849,6 +850,8 @@ class Translator:
                 _run_one(item)
         else:
             self._run_pool(_run_one, todo)
+        if self.cancel.is_set():
+            raise Cancelled  # like the other modes: stopped halfway is not "done"
         return self._stats
 
     def _review_volume(
@@ -1146,7 +1149,7 @@ class Translator:
                 continue
             if repo.nfc(new_text) == old_base and new_notes == old_tr.notes:
                 continue
-            self._write(conn, seg, new_text, "llm", new_notes, "", None)
+            self._write(conn, seg, new_text, "llm", new_notes, "", None, fixing=True)
             with self._lock:
                 self._stats.edits_accepted += 1
             changed = True
@@ -1226,7 +1229,7 @@ class Translator:
             seg = targets[ordinal]
             notes = _merge_notes(current[seg.id].notes, line)
             # No cache key: a fix answers a different request than the scene translation.
-            self._write(conn, seg, line.text, "llm", notes, "", None)
+            self._write(conn, seg, line.text, "llm", notes, "", None, fixing=True)
         if problems:
             logger.warning("%s cho cảnh %d bị loại các dòng %s", label, scene.id, problems)
             with transaction(conn):
@@ -2314,23 +2317,30 @@ class Translator:
         key: str,
         flag: str | None,
         model: str | None = None,
+        *,
+        fixing: bool = False,
     ) -> None:
+        """``fixing``: the line's text changes, its translator's note does not (ADR-0019), so the
+        note stored now is kept: the user may have written it while the model answered."""
         # NFC before the rules: rule patterns are stored precomposed, and a model may answer with
         # combining marks that would otherwise never match.
         raw = repo.nfc(polish(seg.source_text, text))
         text, _used = rules.apply_rules(seg.source_text, raw, self._rules_for(conn, seg.volume_id))
         try:
-            wrote = repo.write_machine_translation(
-                conn,
-                segment_id=seg.id,
-                text=text,
-                origin=origin,
-                model=model or self.model,
-                cache_key=key,
-                notes=notes,
-                flag=flag,
-                raw_text=raw,
-            )
+            with transaction(conn):  # the note is read and written under one lock
+                if fixing and (now := repo.get_translations(conn, [seg.id]).get(seg.id)):
+                    notes = with_translator_note(notes, seg.ordinal, translator_note_of(now.notes))
+                wrote = repo.write_machine_translation(
+                    conn,
+                    segment_id=seg.id,
+                    text=text,
+                    origin=origin,
+                    model=model or self.model,
+                    cache_key=key,
+                    notes=notes,
+                    flag=flag,
+                    raw_text=raw,
+                )
         except HumanLockedError:
             # The user locked it while we were translating: their text wins, ours is dropped.
             logger.info("segment %d was locked during translation; skipped", seg.id)

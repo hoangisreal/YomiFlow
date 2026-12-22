@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Schemas } from '../api/client'
 import { ConfirmProvider } from '../components/ConfirmProvider'
 import { JobsProvider } from '../components/JobsProvider'
 import i18n from '../i18n'
@@ -48,6 +49,7 @@ const freshDb = () => ({
   jobs: [] as JobRow[],
   translated: LINES,
   pending: [] as string[],
+  rules: [] as Schemas['RuleView'][],
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
     volume_id: 1, model: 'deepseek:x', low_usd: 0.1, high_usd: 0.2, low_minutes: 1, high_minutes: 2, cap_usd: 5,
@@ -104,6 +106,8 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     '/volumes/1/qa-rules': () => [],
     '/volumes/1/review-report': () => ({ report: null, actions: [] }),
     '/volumes/1/issues/page': () => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
+    '/volumes/1/rules': () => ({ series_id: 1, rules: db.rules }),
+    '/volumes/1/rule-suggestions': () => ({ edited_lines: 0, suggestions: [] }),
     '/volumes/1/export': () => ({
       report: null, downloadable: false, file_name: 'Fixture - T01 (vi).epub', file_name_bilingual: 'Fixture - T01 (vi) (song ngữ).epub',
     }),
@@ -272,6 +276,19 @@ it('the start question says that a cap typed there holds for every volume', asyn
     fireEvent.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))
     await settle()
   }
+})
+
+it('a stored rule that is skipped on every line says so and why', async () => {
+  const rule = { series_id: null, ordinal: 1, replacement: 'x', is_regex: true, case_sensitive: false, enabled: true, note: '' }
+  const problem = { detail: 'chậm', code: 'rule_unsafe_regex', params: {} }
+  db.rules = [
+    { ...rule, id: 1, pattern: '(ab|a|b)*!', problem },
+    { ...rule, id: 2, pattern: 'fine', problem: null },
+    { ...rule, id: 3, pattern: '(a+)+', enabled: false, problem }, // off anyway: nothing to say
+  ]
+  await open('/v/1/tools')
+  expect(await screen.findByText(/^This rule does not run: Regular expression may run far too slowly/)).toBeVisible()
+  expect(screen.getAllByText(/does not run/)).toHaveLength(1)
 })
 
 it('the export panel names the file the export will really write', async () => {

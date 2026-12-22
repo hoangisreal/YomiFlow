@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import unicodedata
 from collections.abc import Callable
 from pathlib import Path
@@ -78,6 +79,99 @@ def test_a_rule_that_breaks_placeholders_is_skipped_for_that_line() -> None:
 def test_validate_rejects_broken_rules(pattern: str, replacement: str, is_regex: bool) -> None:
     with pytest.raises(RuleError):
         validate(_rule(pattern, replacement, is_regex=is_regex))
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        # Each hung for over six seconds on one 1,500-letter line when it was accepted.
+        r"(\w\s|a\s)*!",
+        r"(ab|a|b)*!",
+        r"(\w{2}|\w{3})+!",
+        r"(?=(\w+)+!)",
+        r"(\w+){30}!",
+        r"(?:a?){25}a{25}!",
+        r".*.*!",
+        r"(.*?)(.*?)(.*)!",
+        r"\w+\w+\w+!",
+        r"(\w+)?(\w+)?(\w+)?!",
+    ],
+)
+def test_slow_patterns_are_refused(pattern: str) -> None:
+    with pytest.raises(RuleError, match="quá chậm"):
+        validate(_rule(pattern, "x", is_regex=True))
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        r"(\w+)-kun",
+        r"“(.*?)”.*?!",
+        r"^(.*?): (.*)$",
+        r"(\w+\s){3}",
+        r"(?:anh|em|cậu)+",
+        r"(?:\w+-)?san",  # an optional group is no loop
+        r"(?<=\s)Onii-?chan",
+        r"“([^”]*)”\s*[,.]\s*(\w+)",
+        r"\w+\s*\w+",
+        r"(?>\w+)+!",
+        r"[ \t]{2,}",
+    ],
+)
+def test_ordinary_patterns_are_accepted_and_fast(pattern: str) -> None:
+    rule = _rule(pattern, "x", is_regex=True)
+    validate(rule)
+    start = time.process_time()
+    for line in ("a" * 1500, "ab " * 500, "“a, " * 400):
+        apply_rules(line, line, [rule])
+    assert time.process_time() - start < 2
+
+
+def test_rules_see_an_ampersand_as_one_character() -> None:
+    # Stored as "&amp;": replacing the "&" left "amp;" in the book.
+    line = "Rin &amp; Tomo &lt;3 <t1>R&amp;D</t1>"
+    assert apply_rules(line, line, [_rule("&", "và")]) == (
+        "Rin và Tomo &lt;3 <t1>RvàD</t1>",
+        [0],
+    )
+    assert apply_rules(line, line, [_rule("amp", "x")]) == (line, [])
+    assert apply_rules(line, line, [_rule("&amp;", "và")])[0].startswith("Rin và Tomo")
+    assert apply_rules(line, line, [_rule("<3", "♥")])[0] == "Rin &amp; Tomo ♥ <t1>R&amp;D</t1>"
+    assert apply_rules("x", "a và b", [_rule(r"\bvà\b", "&", is_regex=True)])[0] == "a &amp; b"
+
+
+def test_a_stored_rule_that_no_longer_runs_says_why(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+
+    from yomiflow import cli, services
+    from yomiflow.config import Settings
+    from yomiflow.project import import_epub
+    from yomiflow.store.db import open_db
+
+    settings = Settings(data_dir=tmp_path / "d")
+    settings.ensure_dirs()
+    epub = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", SCENE_BREAK_BODY)])
+    with open_db(settings.db_path) as conn:
+        vol = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+        for pattern, is_regex in (("(ab|a|b)*!", True), ("ok", False)):
+            repo.insert_rule(  # past the check, like a rule saved by an older version
+                conn,
+                series_id=None,
+                pattern=pattern,
+                replacement="x",
+                is_regex=is_regex,
+                case_sensitive=False,
+                enabled=True,
+                note="",
+            )
+    slow, fine = services.list_rules(settings, vol).rules
+    assert slow.problem is not None and slow.problem.code == "rule_unsafe_regex"
+    assert fine.problem is None
+    assert cli.main(["--data-dir", str(settings.data_dir), "rules", str(vol)]) == 0
+    out = capsys.readouterr().out
+    assert out.count("does not run: ") == 1 and "quá chậm" in out
 
 
 def test_compile_rules_reuses_compiled_patterns_and_skips_unsafe() -> None:

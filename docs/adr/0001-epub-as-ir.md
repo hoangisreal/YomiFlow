@@ -39,3 +39,12 @@ Any change to segmentation needs a version bump and a re-import path. Text is st
   the output limit could not be halved and failed on every run.
 - `PIPELINE_VERSION = 8` — script and style elements inside prose are copied whole, never shown as text.
 - 2026-12-18: `PIPELINE_VERSION = 9` — Japanese sources (ADR-0018); English output is unchanged.
+- 2026-12-22: `PIPELINE_VERSION = 10` — text past the limit is cut wherever it sits: after a `<br/>` when a line holds
+  one sentence, in loose text beside blocks, and inside a `<center>`/`<font>` that wraps a whole chapter (its blocks
+  become segments of their own). Such a chapter was one segment that failed, and was paid for, on every run. Shorter
+  text gives the same segments as version 9. A page without `xmlns` or named in another letter case is read too.
+  A giant segment that was translated must not be lost: for a volume imported before version 10, export compares the
+  stored rows with both rule sets and keeps the older one when it matches better; the volume then keeps its version.
+  Export asks for a re-import only when a giant line is still untranslated or a chapter was missing. Re-import keeps
+  every line that is cut the same way; a translated giant line has no counterpart and is reported as lost; whenever
+  export advises a re-import it also says how many translated long lines would be paid for again.

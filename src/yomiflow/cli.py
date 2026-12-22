@@ -817,6 +817,8 @@ def _say_warning(message: str, *, stream: TextIO | None = None) -> None:
 
 
 def _not_segmented(doc: str, missing: int, total: int) -> str:
+    if not total:
+        return f"{doc}: chương này thiếu hoặc không đọc được trong tệp sách nên sẽ không được dịch"
     return f"{doc}: {missing}/{total} chữ cái nằm ngoài mọi đoạn nên sẽ không được dịch"
 
 
@@ -1846,6 +1848,18 @@ def _warn_export(report: ExportReport) -> None:
         _say_warning(
             f"{report.untranslated} đoạn chưa có bản dịch nên vẫn là tiếng Anh; hãy dịch hết "
             "tập trước khi chia sẻ sách.",
+            stream=sys.stdout,
+        )
+    if report.long_untranslated:
+        _say_warning(
+            f"trong đó {report.long_untranslated} đoạn quá dài, thường dịch lỗi mỗi lần chạy; "
+            "hãy nhập lại tập (reimport) để cắt ngắn chúng, các đoạn ngắn giữ nguyên bản dịch.",
+            stream=sys.stdout,
+        )
+    if report.long_translated and (report.long_untranslated or report.pipeline_stale):
+        _say_warning(
+            f"nhập lại cũng cắt {report.long_translated} đoạn quá dài đã dịch: bản dịch của chúng "
+            "nằm lại ở tập cũ và phần đó phải dịch lại (tốn thêm tiền).",
             stream=sys.stdout,
         )
     if report.dry_run:

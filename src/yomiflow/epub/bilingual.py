@@ -80,6 +80,16 @@ def pair_block(el: etree._Element, toc_ids: Container[str]) -> etree._Element | 
         if parent is None or any(_name(c) != "span" for c in parent if isinstance(c.tag, str)):
             return None
         el = parent
+        # The runs may sit inside the one inline element that wraps the paragraph's whole text
+        # (<p><i>…</i></p>, PIPELINE_VERSION 10): the pair is still the paragraph.
+        while (
+            _name(el) not in _PAIRED
+            and (up := el.getparent()) is not None
+            and len(up) == 1
+            and not (up.text or "").strip()
+            and not (el.tail or "").strip()
+        ):
+            el = up
     if _name(el) not in _PAIRED:
         return None
     if _kinds(el) & _SINGLE_TYPES:
@@ -163,6 +173,8 @@ def drop_untranslated_runs(
     the runs that have a Vietnamese counterpart. Both blocks hold the same runs in the same
     order: the copy was taken before any of them changed.
     """
+    while len(block) == 1 and block[0] not in translated:  # the runs' own wrapper
+        block, source = block[0], source[0]
     for vi_run, en_run in zip(list(block), list(source), strict=True):
         if vi_run not in translated:
             source.remove(en_run)  # its tail (the gap to the next run) goes with it

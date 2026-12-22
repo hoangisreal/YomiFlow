@@ -22,7 +22,7 @@ twice: `grep -n "pipeline_review" desktop/app/src/i18n.ts`. Top-level groups: `g
 Map (`desktop/app/src/`)
 - `router.tsx`: all routes
 - `pages/Library.tsx`: `Shelf`, `QueueButton`, `ImportSheet`
-- `pages/Volume.tsx`: `Volume` picks the panel by state: `Start`, `Running`, `Finished`; also `Stepper`, `IssueRow`,
+- `pages/Volume.tsx`: `Volume` picks the panel by state: `Start`, `Running`, `Finished`; also `LastJob`, `Stepper`, `IssueRow`,
   `EstimatePanel`, `ExportActions`, `Contents`
 - `pages/Editor.tsx`: `Reader` (read mode), `SegmentRow` (side by side), `TranslatorNote`, `Layers` (versions)
 - `pages/Bible.tsx`: `CharacterCard`, `AddressLine`, `StyleNotes`, `Termsets`
@@ -31,16 +31,20 @@ Map (`desktop/app/src/`)
 - `pages/settings/Connections.tsx`: `ConnectionRow`, `ProviderForm`, `ChatGptSignIn`
 - `pages/settings/StageModels.tsx`: `ModelPicker`
 - `components/ui.tsx`: `Button`, `Panel`, `Badge`, `ErrorBox`, `Segmented`, `Page`, class strings `INPUT`, `SELECT`
-- `components/JobsProvider.tsx`: the one SSE stream; `lib/jobs.ts` reads it, `lib/sse.ts` parses it
+- `components/JobsProvider.tsx`: the one SSE stream; `lib/jobs.ts` reads it (`useVolumeJob`, `useJustEnded`),
+  `lib/sse.ts` parses it
 - `components/Shell.tsx`: sidebar and navigation; job cards are `components/JobTray.tsx`
 - `api/client.ts`: `api`, `unwrap`, `unwrapVoid`, `upload`, `ApiError`, type `Schemas`
 - `lib/errors.ts`: `errorText` (`errors.<code>`)
-- `lib/outcome.ts`: `jobMessage`, `needsReview` (how a job ended)
+- `lib/outcome.ts`: `jobMessage`, `needsReview`, `finishedNotice` (how a job ended; a new kind that rewrites lines
+  joins `LINE_JOBS`)
+- `lib/dropGuard.ts`: `guardFileDrops`; a page that takes dropped files keeps its own listeners
 - `lib/progress.ts`: `FORMS`, regexes over the Vietnamese progress lines of the core: change both together
 - `lib/volume.ts`: `JobKind`, `PAID`
 
 Logic worth testing goes to a pure `lib/*.ts` with a `*.test.ts` beside it; component tests are `*.test.tsx` with
-`// @vitest-environment happy-dom`.
+`// @vitest-environment happy-dom`; whole pages over a faked sidecar: `pages/pages.test.tsx`, whose fixtures need every new
+required API field.
 
 Shell: `desktop/src-tauri/src/main.rs` starts the sidecar (token over stdin, waits for `READY`), and has the commands
 `sidecar_info`, `update_check`, `update_install`, `notify`, mirrored in `lib/sidecar.ts` and `lib/desktop.ts`. The

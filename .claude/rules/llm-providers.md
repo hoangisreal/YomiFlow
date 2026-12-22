@@ -14,7 +14,8 @@ Rules
   folder raises `SandboxViolationError` and stops the run.
 - Callers branch on the error type (`llm/errors.py`), never on text: `AccountError` switches the route,
   `RequestRejectedError`/`RefusalError` go to a fallback of another family for that scene, `TransientError` is retried
-  by the runner, `FatalProviderError` stops the run. `http_error` words an HTTP failure without the vendor body.
+  by the runner, `FatalProviderError` stops the run (also an address that is no OpenAI-compatible API),
+  `CallsStoppedError` means Ctrl-C came first and nothing was sent. `http_error` words an HTTP failure without the vendor body.
 - Providers, default models or terms: discuss in an issue first. No OpenRouter `:free` models.
 
 Add a provider preset (OpenAI-compatible: no new adapter)
@@ -28,7 +29,7 @@ Add a provider preset (OpenAI-compatible: no new adapter)
 Map (`src/yomiflow/`)
 - `llm/base.py`: `Provider`, `make_provider` (profile kind → adapter), `model_family`
 - `llm/profiles.py`: `ProviderProfile`, `ModelCaps`, `PRESETS`, `build_profiles`, `is_loopback`
-- `llm/runtime.py`: `LLMRunner` (`complete`: budget, `_fit_caps`, retries, usage record), `RetryPolicy`
+- `llm/runtime.py`: `LLMRunner` (`complete`: budget, `_fit_caps`, retries, usage record; `stop_calls`), `RetryPolicy`
 - `llm/openai_compat.py`: `OpenAICompatProvider`, `_mapped_errors`, `_cache_tokens`
 - `llm/gemini.py`: `GeminiProvider`
 - `llm/anthropic.py`: `AnthropicNativeProvider`; only for a profile with `kind = "anthropic"` in `config.toml`. The
@@ -39,7 +40,7 @@ Map (`src/yomiflow/`)
 - `llm/pricing.py`: `price_for`, `cost_usd`, `Budget`, `is_deepseek_offpeak`
 - `llm/keys.py`: `resolve_key`, `redact`, `install_log_redaction`, `scrubbed_env`
 - `llm/connections.py`: `list_connections`, `local_server_down` (status without network)
-- `llm/jsonout.py`: `ask_json` (validate with pydantic, one retry)
+- `llm/jsonout.py`: `ask_json` (validate with pydantic and an optional `check`, one retry)
 - `llm/mock.py`: `MockProvider` (tests), `EchoProvider` (`--dry-run`)
 - `llm/batch.py`: `BatchRunner`, a finished Batch API client that nothing calls yet
 - `secrets/backend.py`: `setup`, `open_saved`, `DeferredStore`

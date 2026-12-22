@@ -12,9 +12,12 @@ Rules
   words a pair gets, edit `bible/xungho.toml` (first match wins, special cases first), not a prompt.
 - Reviewed entries win: `confirmed`/`pinned` entries and `terms_from` `user`/`reference` are never overwritten by a
   run; a disagreement becomes a proposal. Load → merge → save of a bible is one `transaction`.
-- Model output is checked against the text before it counts: `verify_chapter_facts` (map quotes), `_grounded` (learn).
+- Model output is checked against the text before it counts: `verify_chapter_facts` (map quotes), `_grounded` (learn),
+  `_check_reduced` (a reduce without characters is asked again, then `notebook_unusable`; never stored).
 - `self_term`/`other_term` must pass `is_address_term`; names and honorifics belong in `call_name`.
 - New optional `Bible` fields stay out of the JSON at their default (`canonical_json`): the digest keys scene turns.
+- A use case that saves an edited bible calls `_note_changes` (`services.py`) in the same transaction: the event
+  `bible.changed` keeps the offer to retranslate (`pending_characters`) until `bible.redone` (job done or dismissed).
 - Version constants: `PROMPT_VERSION` (`p1-v*`, cast + map) and `PROMPT_VERSION_JA` key the checkpoints, so a bump
   makes users pay for a new map; `REDUCE_VERSION` (`red-v*`), `REDUCE_VERSION_COMPACT` and `REDUCE_VERSION_JA` cover
   reduce and edge fixes; `LEARN_VERSION` (`lrn-v*`) covers learning.
@@ -41,7 +44,7 @@ Map (`src/yomiflow/`)
 - `align/learn.py`: `ask_batches`, `merge_learned`, `example_candidates`
 
 Review list, approval, relation edits and style switches are use cases in `services.py` (`address_review`,
-`set_edge_relation`, `approve_bible`, `set_address_style`). `compact_reduce` and `checkpoint_reduce` of `run_prescan`
-have no caller in the product.
+`set_edge_relation`, `approve_bible`, `set_address_style`, `dismiss_bible_changes`). The product always runs reduce with
+`checkpoint_reduce`; `compact_reduce` is the CLI's opt-in `--compact-reduce`.
 
 Tests: `tests/pipeline/test_prescan_phase1.py`, `tests/bible/`, `tests/align/`.

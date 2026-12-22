@@ -14,6 +14,9 @@ Rules
 - Bulk actions recompute their targets server-side from the filter, never trust ids of the page; no filter → an
   explicit `all` flag or 400.
 - Files inside an EPUB: `zipfile.ZipFile.getinfo` and a size cap; test `../`, absolute paths and missing entries.
+- A job's row is `running` exactly while its process holds `locks/job-<id>.lock` (`JobLock`): start one only through
+  `JobManager`, which also passes on a Stop from another window (event `job.stop`), closes rows of dead processes
+  (`sweep`) and retries a last write that failed (`_save_later`). Never set a job's status elsewhere.
 - Loopback only: `install_loopback_guard` (Host, Origin) and a bearer token on every request (sidecar: from stdin;
   `serve`: minted and printed). The LAN listener (`web/opds.py`) is a separate read-only app; never mount the API there.
 - **The API contract is snapshotted.** After any change to a route, body or returned model:

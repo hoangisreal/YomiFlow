@@ -16,7 +16,8 @@ Never start a paid command without the user's go-ahead and a budget.
 - Paid commands (`prescan`, `translate`, `retranslate-scene`, `retranslate-lines`, `bible-retranslate`,
   `probe`, `fix-pronouns`, `refine`, `review`, `run`, `queue`, `reference <id> learn`) refuse to run off a terminal (exit 2,
   `ConfirmationRequired`) unless you pass `--budget USD` (cap per volume, already spent money counts)
-  or `--yes` (use the configured budget). Prefer `--budget`. In a terminal without `--json` they ask
+  or `--yes` (use the configured budget). Prefer `--budget`. Output sent wholly to a file or pipe counts as no
+  terminal. In a terminal without `--json` they ask
   `[y/N]` once instead; both flags skip the question, and anything but yes exits 2.
 - `--dry-run` uses the offline `echo` model: free, no key, output is not a translation. Use it to
   check a pipeline end to end; a later real command reads ahead and translates again instead
@@ -28,7 +29,7 @@ Never start a paid command without the user's go-ahead and a budget.
 | Code | Meaning | What to do |
 |---|---|---|
 | 0 | done | |
-| 1 | other error, or some segments failed | read `error`; rerun the same command to resume |
+| 1 | other error (full disk, failed chapters in reading ahead…), or some segments failed | read `error`; rerun the same command to resume |
 | 2 | bad arguments/config, or paid command not confirmed | fix the call; ask the user for a budget |
 | 3 | the series bible waits for review (`queue`) | ask the user to review, then `approve <id>` |
 | 4 | the volume budget would be exceeded | ask the user to raise `--budget` |
@@ -48,8 +49,8 @@ yomiflow --json bible 1 --review                                # pronoun pairs;
 yomiflow --json approve 1                                       # only after the user reviewed the bible
 yomiflow --json --budget 2 translate 1                          # resumable; exit 1 = some segments failed
 yomiflow --json qa 1                                            # data = list of issues
-yomiflow --json --budget 2 review 1                             # optional AI review/resolve/audit (ADR-0023)
-yomiflow --json export 1 -o "out.epub"                          # data.output
+yomiflow --json --budget 2 review 1                             # optional AI review/resolve/audit (ADR-0023); null score = not scored
+yomiflow --json export 1 -o "out.epub"                          # data.output; report untranslated, stale, mismatched > 0
 yomiflow --json export 1 --bilingual                            # EN above VI; "… (vi) (song ngữ).epub"
 yomiflow --json status 1                                        # progress, cost, recent jobs, duplicate_series
 ```

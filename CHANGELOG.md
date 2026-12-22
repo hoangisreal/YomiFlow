@@ -2,6 +2,25 @@
 
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow SemVer.
 
+## [Unreleased]
+
+### Changed
+- At a terminal, a command that spends money asks once before its first paid call and shows the estimate when it has one (`ADR-0012`). `--yes`, `--budget`, `--json`, `--dry-run`, free local models and runs without a terminal behave as before.
+- Text separated only by `<br/>`, or wrapped in one `<center>`/`<font>`, is cut into lines at import (pipeline 10). Volumes imported earlier keep their translation and export as before; export says when a re-import would help.
+- An AI review leaves chapters the model did not score out of the average and says how many there are.
+- The agent docs name one rule file per area, each with a map from file to symbols.
+
+### Fixed
+- The AI review could write speaker codes and note text into the translation, and from there into the exported book. Codes already stored by 0.1.3 are left out of the export and reported by the checks.
+- Export failed when a font without Vietnamese letters was dropped and the CSS held an invalid declaration.
+- The table of contents glued the two halves of a heading with a line break and lost the second of two headings; hand-edited lines were changed on export; export styling lost to the book's own classes and justified centred pages.
+- Chapters without `xmlns`, or named in another letter case, were skipped in silence; TXT chapters such as "Volume 1 Chapter 3" or "Chapter 1.5" were not recognised.
+- Ctrl-C kept sending paid calls; a stopped retranslation of changed characters started again from the first scene; a full disk did not stop the other chapters; one server error ended a run signed in with ChatGPT.
+- A series queue translated with a notebook that missed chapters; an empty notebook reply was stored as finished.
+- With two windows open, Stop did nothing in the second one and a live job could be shown as interrupted; a job could stay "running" after a full disk; a cut-off backup made before an upgrade counted as a good one.
+- A wrong model address showed a Python error; the example in `docs/LOCAL-MODELS.md` still sent the read-ahead to a paid model.
+- The app: the last job's failure shows on a finished volume, the offer to retranslate after a notebook change survives leaving the page, saving no longer scrolls back to the linked line, and a file dropped outside the library cannot replace the app.
+
 ## [0.1.3] — 2026-12-21
 
 ### Added

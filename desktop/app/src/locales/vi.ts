@@ -631,6 +631,8 @@ export const vi = {
     setKey: 'Lưu khóa',
     keyPlaceholder: 'Dán khóa API (không bao giờ hiển thị lại)',
     keySaved: 'Đã lưu khóa',
+    keyChecking: 'Đang hỏi nhà cung cấp bằng khóa vừa lưu…',
+    keyUnchecked: 'Đã lưu khóa, chưa kiểm tra. Để kiểm tra, chọn model của nhà cung cấp này ở “Model cho từng bước” rồi bấm “Thử”.',
     removeKey: 'Xóa khóa',
     removeKeyAsk: 'Xóa khóa của {{name}} khỏi máy? Các bước dùng nhà cung cấp này sẽ dừng cho tới khi bạn thêm khóa mới.',
     configured: 'Đã có khóa (…{{last4}}, nguồn: {{source}})',

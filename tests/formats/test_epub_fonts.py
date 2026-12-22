@@ -50,6 +50,38 @@ def test_body_font_missing_glyph_is_removed(tmp_path: Path) -> None:
     assert out.has("OEBPS/Fonts/deco.ttf")
 
 
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "p { color: red; *zoom: 1; margin: 1px }",
+        "p { color: red; color red; margin: 1px }",
+        "} p { color: red; margin: 1px }",
+        "p { color: red; margin: 1px; // note\n top: 0 }",
+        "p { color: red; margin: 1px } trailing garbage",
+        "@media print { p { *zoom: 1 } } p { color: red; margin: 1px }",
+    ],
+)
+def test_invalid_css_does_not_stop_a_font_from_being_removed(tmp_path: Path, bad: str) -> None:
+    """Real books carry IE hacks and typos; reading apps skip them, and so must the export."""
+    src = _book(tmp_path, VI_CHARS.replace("ệ", ""))
+    book = EpubBook.open(src)
+    path = "OEBPS/Styles/style.css"
+    book.write_bytes(path, f"{CSS}\n.a {{ top: 1px }}\n{bad}".encode())
+    # The same mistake in an inline style, which goes through the same rewriting.
+    doc = book.document("OEBPS/Text/ch01.xhtml")
+    para = next(el for el in doc.iter() if str(el.tag).endswith("}p"))
+    para.set("style", "*zoom: 1; font-family: FixtureSerif, serif; color: blue")
+    assert fix_fonts(book).removed_families == ["FixtureSerif"]
+    css = " ".join(book.read_bytes(path).decode().split())
+    assert "FixtureSerif" not in css
+    assert "Deco" in css
+    style = para.get("style") or ""
+    assert "zoom" not in style and "font-family: serif;" in style and "color: blue" in style
+    # The valid rules and declarations around the mistake survive.
+    for kept in ("top: 1px", "color: red", "margin: 1px"):
+        assert kept in css
+
+
 def test_complete_font_is_kept_byte_for_byte(tmp_path: Path) -> None:
     src = _book(tmp_path, VI_CHARS + "abc")
     book = EpubBook.open(src)

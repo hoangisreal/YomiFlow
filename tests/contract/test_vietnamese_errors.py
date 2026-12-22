@@ -273,7 +273,7 @@ def test_the_cli_console_handler_gets_the_vietnamese_format(
 def _drm_epub(tmp_path: Path) -> Path:
     import zipfile
 
-    from epub_builder import Chapter, build_epub
+    from support.epub_builder import Chapter, build_epub
 
     src = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", "<p>x</p>")])
     out = tmp_path / "drm.epub"
@@ -432,8 +432,8 @@ def test_import_race_is_a_coded_vietnamese_conflict(
 ) -> None:
     import sqlite3
 
-    from epub_builder import Chapter, build_epub
     from fastapi.testclient import TestClient
+    from support.epub_builder import Chapter, build_epub
 
     from yomiflow import services
     from yomiflow.config import Settings

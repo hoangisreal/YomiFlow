@@ -11,8 +11,8 @@ import re
 from pathlib import Path
 
 import pytest
-from epub_builder import JA_BODY, JA_VERTICAL_CSS, Chapter, build_epub
-from yf_helpers import translator_responder
+from support.epub_builder import JA_BODY, JA_VERTICAL_CSS, Chapter, build_epub
+from support.yf_helpers import translator_responder
 
 from yomiflow.bible.model import Bible
 from yomiflow.llm.mock import MockProvider

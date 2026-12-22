@@ -3,8 +3,8 @@
 from pathlib import Path
 
 import pytest
-from epub_builder import Chapter, build_epub
 from fastapi.testclient import TestClient
+from support.epub_builder import Chapter, build_epub
 
 from yomiflow import cli, services
 from yomiflow.bible.io import load_bible, save_bible
@@ -301,7 +301,7 @@ def test_api_v1_address_review_and_relation(tmp_path: Path) -> None:
 def test_prescan_records_dialogue_lines_per_pair(tmp_path: Path) -> None:
     import json
 
-    from yf_helpers import fixture_volume, translator_responder
+    from support.yf_helpers import fixture_volume, translator_responder
 
     from yomiflow.llm.mock import MockProvider
     from yomiflow.llm.runtime import LLMRunner

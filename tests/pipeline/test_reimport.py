@@ -4,8 +4,8 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from epub_builder import Chapter, build_epub
-from yf_helpers import translator_responder
+from support.epub_builder import Chapter, build_epub
+from support.yf_helpers import translator_responder
 
 from yomiflow.llm.mock import MockProvider
 from yomiflow.llm.runtime import LLMRunner, RetryPolicy

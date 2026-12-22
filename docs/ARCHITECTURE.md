@@ -92,7 +92,7 @@ replacement rules) · `translation_attempt` (append-only history, including refu
 request/answer for replay) · `bible` + `bible_snapshot` (JSON) · `prescan_result` (cast/map checkpoints) ·
 `qa_issue` · `qa_rule_off` (`0007_qa_rule_off.sql`) · `replace_rule` · `batch_job` (`0009_batch_job.sql`) · `llm_call` (tokens, cache hit/miss, reasoning, USD, latency, error by `purpose`:
 `prescan.map`, `translate.scene`, `translate.review`…) · `event` (refine checkpoints, `prescan.done`,
-`bible.approved`, `source.lang` (a Japanese volume, ADR-0018), export, `compare.run`/`compare.pick`, dismissed rule suggestions…) · `job`.
+`bible.approved`, `source.lang` (a Japanese volume, ADR-0018), export, `compare.run`/`compare.pick`, `job.stop` (asked in another window), dismissed rule suggestions…) · `job`.
 
 Data folder (`--data-dir`/`YOMIFLOW_DATA_DIR`; default `./data` if `./data/yomiflow.db` exists, otherwise the OS
 folder via `platformdirs`: `~/.local/share/YomiFlow` · `%LOCALAPPDATA%\YomiFlow` ·

@@ -23,6 +23,7 @@ illustrations, TOC and manifest intact. Rebuilding a book from extracted text lo
   duplicate sha256 in the same series is refused unless `--force`.
 - `polish` runs on write and on export: straight quotes → curly, split words glued across tags, add the missing
   space after `:` (except title tokens like `Re:` prefixes and URIs) and after sentence punctuation before an opening quote.
+  Hand edits (locked, or human/override origin) skip it: export prints them as typed, in NFC.
 
 ## Consequences
 Any change to segmentation needs a version bump and a re-import path. Text is stored as Unicode NFC.

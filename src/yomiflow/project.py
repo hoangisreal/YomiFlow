@@ -41,7 +41,9 @@ from yomiflow.llm.errors import FatalProviderError
 from yomiflow.llm.keys import scrubbed_env
 from yomiflow.segment.placeholder import (
     PlaceholderError,
+    Skeleton,
     apply_translation,
+    local_name,
     skeleton_from_text,
     unescape,
 )
@@ -723,12 +725,77 @@ class ExportReport(BaseModel):
     style: StyleReport | None = None  # embedded font / typography applied on export (ADR-0022)
 
 
-_TAGS = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
+_TAGS = re.compile(r"<\s*/?\s*t(\d+)\s*/?\s*>")
 _BCP47 = re.compile(r"^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$")
 
 
-def _plain(text: str) -> str:
-    return unescape(" ".join(_TAGS.sub("", text).split()))
+def _plain(text: str, skeleton: Skeleton) -> str:
+    """Placeholder text as a one-line label: a line break reads as a space, any other tag as
+    nothing (a drop cap or a note reference must not open a gap inside a word)."""
+
+    def gap(m: re.Match[str]) -> str:
+        tok = skeleton.tokens.get(int(m.group(1)))
+        return " " if tok is not None and local_name(tok.template) == "br" else ""
+
+    return unescape(" ".join(_TAGS.sub(gap, text).split()))
+
+
+def _fold(text: str) -> str:
+    """Letters and digits only: a TOC label and its headings differ in punctuation and case."""
+    return "".join(c for c in text.casefold() if c.isalnum())
+
+
+@dataclass(slots=True)
+class _Title:
+    """A heading, or a short paragraph that may be a styled chapter title."""
+
+    folded: str
+    vi: str | None = None  # None: left in English
+
+
+def _joined_title(label: str, titles: list[_Title], start: int) -> str | None:
+    """Vietnamese for a label made of consecutive titles ("Chapter 1: The Start" over an h1 and
+    an h2), or None. The run at or after ``start`` (the heading the entry points to) wins; one
+    part still in English keeps the whole label as it is, rather than half of it."""
+    want = _fold(label)
+    if start < len(titles) and titles[start].folded == want:
+        return None  # one heading is the whole label
+    for i in [*range(start, len(titles)), *range(start)]:
+        got = ""
+        for j in range(i, len(titles)):
+            piece = titles[j].folded
+            if not piece or not want.startswith(piece, len(got)):
+                break
+            got += piece
+            if got == want and j > i:
+                return _join(label, titles[i : j + 1])
+    return None
+
+
+# What a label puts between two titles; any other mark there (a quote) belongs to a title.
+_TITLE_SEPARATORS = frozenset(":-–—―.,·・|/")  # noqa: RUF001
+
+
+def _join(label: str, parts: list[_Title]) -> str:
+    """The parts' translations with the separators ``label`` has between their sources."""
+    out = ""
+    pos = 0
+    for part in parts:
+        if part.vi is None:
+            return label
+        begin = pos
+        while not _fold(label[pos]):
+            pos += 1
+        if out:
+            gap = "".join(c for c in label[begin:pos] if c.isspace() or c in _TITLE_SEPARATORS)
+            mark = gap.strip()
+            out += gap if mark and not out.endswith(mark) else " "
+        out += part.vi
+        left = len(part.folded)
+        while left > 0:  # past this part's letters in the label
+            left -= len(_fold(label[pos]))
+            pos += 1
+    return " ".join(out.split())
 
 
 def export_volume(
@@ -785,6 +852,10 @@ def export_volume(
     titles: dict[str, str] = {}  # short non-heading text → Vietnamese (last resort)
     # (document, fragment) → Vietnamese heading; None = claimed by a heading left in English
     anchors: dict[tuple[str, str], str | None] = {}
+    # Per document: its headings and short paragraphs in order, and where each anchor's heading
+    # stands among them, for TOC labels made of several titles.
+    runs: dict[str, list[_Title]] = defaultdict(list)
+    starts: dict[tuple[str, str], int] = {}
     seen: set[tuple[str, int]] = set()
     for ch in chapters:
         for seg in ch.segments:
@@ -796,6 +867,12 @@ def export_volume(
                 keys = [(seg.doc_path, ""), *((seg.doc_path, f) for f in _ids_around(seg.element))]
                 claimed = [k for k in keys if k not in anchors]
                 anchors.update(dict.fromkeys(claimed))
+                starts.update(dict.fromkeys(claimed, len(runs[seg.doc_path])))
+            source_label = _plain(seg.text, seg.skeleton)
+            # Prose stands in the list as an empty title, so no label is joined across it.
+            is_title = seg.kind == "heading" or len(source_label) <= TOC_TITLE_MAX
+            title_part = _Title(_fold(source_label) if is_title else "")
+            runs[seg.doc_path].append(title_part)
             row = by_pos.get((seg.doc_path, seg.index))
             if row is None or row.source_hash != seg.hash:
                 report.mismatched += 1
@@ -818,8 +895,12 @@ def export_volume(
                 if block is not None and block not in sources:
                     # Before the first of its runs is translated: the untouched English block.
                     sources[block] = (seg.doc_path, copy.deepcopy(block))
+            # A line you wrote is printed as you wrote it (ADR-0007): polish repairs model slips and
+            # would split a word whose first letters you set in italics ("<t1>Kh</t1>ông").
+            yours = tr.human_locked or tr.origin in ("human", "override")
+            text = repo.nfc(vi_text) if yours else polish(row.source_text, vi_text)
             try:
-                apply_translation(seg.element, seg.skeleton, polish(row.source_text, vi_text))
+                apply_translation(seg.element, seg.skeleton, text)
             except PlaceholderError as exc:
                 report.failed.append(f"segment {row.id}: {exc}")
                 continue
@@ -832,17 +913,19 @@ def export_volume(
             if notes is not None and (note := translator_note_of(tr.notes)) is not None:
                 notes.add(seg.doc_path, seg.element, note)
             if seg.kind == "heading":
-                vi = _plain(vi_text)
-                labels[key] = vi
+                vi = title_part.vi = _plain(vi_text, seg.skeleton)
+                labels[key] = labels[source_label] = vi
                 anchors.update(dict.fromkeys(claimed, vi))
-            elif len(key) <= TOC_TITLE_MAX:
+            elif is_title:
                 # Chapter titles styled as <p class="…"> instead of h1-h6: match by exact text.
-                titles.setdefault(key, _plain(vi_text))
+                title_part.vi = _plain(vi_text, seg.skeleton)
+                titles.setdefault(key, title_part.vi)
+                titles.setdefault(source_label, title_part.vi)
     # Stored segments the current pipeline no longer produces would vanish from the book.
     report.mismatched += sum(1 for r in rows if (r.doc_path, r.doc_index) not in seen)
     if notes is not None:
         report.translator_notes = notes.finish()
-    _translate_toc(book, anchors, {**titles, **labels})
+    _translate_toc(book, anchors, {**titles, **labels}, runs, starts)
     fonts: FontReport = fix_fonts(book)
     report.fonts = {
         "removed": fonts.removed_families,
@@ -911,15 +994,21 @@ def _ids_around(el: etree._Element) -> list[str]:
 
 
 def _translate_toc(
-    book: EpubBook, anchors: dict[tuple[str, str], str | None], labels: dict[str, str]
+    book: EpubBook,
+    anchors: dict[tuple[str, str], str | None],
+    labels: dict[str, str],
+    runs: dict[str, list[_Title]],
+    starts: dict[tuple[str, str], int],
 ) -> None:
-    """Rename nav/NCX entries by the heading they point to; matching text is the fallback."""
+    """Rename nav/NCX entries by the heading(s) they point to; matching text is the fallback."""
     if not anchors and not labels:
         return
 
     def vi_for(base: str, href: str, label: str) -> str | None:
         target = (resolve_href(base, href), href.partition("#")[2])
-        return anchors.get(target) or labels.get(" ".join(label.split()))  # None: text match
+        label = " ".join(label.split())
+        joined = _joined_title(label, runs.get(target[0], []), starts.get(target, 0))
+        return joined or anchors.get(target) or labels.get(label)  # None: text match
 
     for item in book.manifest.values():
         if "nav" in item.properties and book.has(item.path):

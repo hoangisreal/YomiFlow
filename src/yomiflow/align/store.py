@@ -15,7 +15,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field, computed_field
 
-from yomiflow.align.aligner import align_chapters, align_paragraphs, ratio_of
+from yomiflow.align.aligner import align_chapters, align_paragraphs
 from yomiflow.align.reader import RefChapter
 from yomiflow.store import repo
 
@@ -96,9 +96,7 @@ def build_alignment(
             continue
         vi = chapters[pair.vi]
         en_text = [s.plain_text for s in segs]
-        beads = align_paragraphs(
-            en_text, vi.paragraphs, ratio_of(en_text, vi.paragraphs, lang=lang), lang=lang
-        )
+        beads = align_paragraphs(en_text, vi.paragraphs, lang=lang)
         pairs = [
             AlignedPair(en=[segs[i].id for i in b.en], vi=list(b.vi), score=b.score)
             for b in beads

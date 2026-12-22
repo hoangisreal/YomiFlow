@@ -10,15 +10,16 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { Button, ErrorBox, Loading, Page, Panel, Progress } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
-import { compareStep, pairReady, stripTags, suggestSecondModel } from '../lib/compare'
+import { compareStep, pairReady, suggestSecondModel } from '../lib/compare'
 import { useConfirm } from '../lib/confirm'
 import { usd } from '../lib/format'
-import { useVolumeJob, type JobEvent } from '../lib/jobs'
+import { useStopJob, useVolumeJob, type JobEvent } from '../lib/jobs'
 import { jobMessage } from '../lib/outcome'
 import { progressText } from '../lib/progress'
+import { stripTags } from '../lib/text'
 import { useVid } from '../lib/volume'
 import { ModelPicker } from './settings/StageModels'
-import { useConnections } from './settings/useConnections'
+import { useConnections, useModelList } from './settings/useConnections'
 
 type Run = Schemas['CompareRun']
 type Verdict = Schemas['CompareVerdict']
@@ -124,20 +125,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
   const a = draftA ?? saved.data?.translate ?? ''
   const atA = a.indexOf(':')
   const providerA = atA > 0 ? a.slice(0, atA) : ''
-  const connA = list.find((c) => c.id === providerA)
-  const listableA = Boolean(
-    connA &&
-      connA.status === 'ready' &&
-      (connA.kind === 'acp_agent' || connA.kind === 'chatgpt_plan' || (connA.base_url && (connA.kind === 'api_key' || connA.kind === 'local'))),
-  )
-  const listedA = useQuery({
-    queryKey: ['models', providerA],
-    enabled: listableA,
-    staleTime: 10 * 60_000,
-    retry: false,
-    queryFn: async () =>
-      unwrap(await (await api()).GET('/api/v1/connections/{conn_id}/models', { params: { path: { conn_id: providerA } } })),
-  })
+  const listedA = useModelList(list.find((c) => c.id === providerA))
   const fallbackB = saved.data?.translate_chain?.[0] || suggestSecondModel(a, listedA.data?.models ?? [], list)
   const b = draftB ?? fallbackB
   const ready = pairReady(a, b)
@@ -221,10 +209,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
 /** The comparison job: which of the two translations runs (never which side or model), and Stop. */
 function Running({ job }: { job: JobEvent }) {
   const { t, i18n } = useTranslation()
-  const stop = useMutation({
-    mutationFn: async () =>
-      unwrap(await (await api()).POST('/api/v1/jobs/{job_id}/stop', { params: { path: { job_id: job.job.id } } })),
-  })
+  const { stop, stopping, error } = useStopJob(job.job.id)
   const step = compareStep(job.job.message)
   const what = step === 'prescan' ? t('compare.stepPrescan') : step ? t('compare.stepSide', { n: step }) : ''
   return (
@@ -236,10 +221,10 @@ function Running({ job }: { job: JobEvent }) {
           {Math.round(job.job.progress * 100)}% · {progressText(job.job.message, t)} ·{' '}
           {t('flow.spent', { usd: usd(job.volume_cost_usd, i18n.language) })}
         </p>
-        <Button variant="ghost" onClick={() => stop.mutate()} disabled={stop.isPending} pending={stop.isPending}>
-          {t('flow.pause')}
+        <Button variant="ghost" onClick={stop} disabled={stopping} pending={stopping}>
+          {stopping ? t('jobs.stopping') : t('flow.pause')}
         </Button>
-        {stop.isError && <ErrorBox error={stop.error} />}
+        {error && <ErrorBox error={error} />}
       </div>
     </Panel>
   )

@@ -81,6 +81,9 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
   const volume = page.url()
   await page.goto(`${volume}/inbox`)
   await expect(page.getByRole('heading', { name: /^Not really translated/ })).toBeVisible()
+  // The findings are stored in Vietnamese and reworded for an English reader.
+  await expect(page.getByText('The AI did not really translate this: it is almost the original.').first()).toBeVisible()
+  await expect(page.getByText(/^AI chưa dịch thật/)).toHaveCount(0)
   await page.getByRole('button', { name: /^Retranslate \d+ lines? of this kind$/ }).first().click()
   const ask = page.getByRole('dialog')
   await expect(ask).toContainText('flagged “Not really translated”')
@@ -115,6 +118,14 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
   await page.locator('[id^="para-"] > p').nth(1).click()
   await expect(page.getByText('unsaved')).toBeVisible()
   await page.locator('[id^="para-"] > p').first().click()
+  await expect(box).toHaveValue('Bản sửa tay của tôi.')
+  // Back asks before dropping it, and the question waits for an answer.
+  await page.goBack()
+  const leave = page.getByRole('dialog')
+  await expect(leave).toContainText('1 edited line is not saved')
+  await page.waitForTimeout(300) // it used to close itself within some 20 ms
+  await expect(leave).toBeVisible()
+  await leave.getByRole('button', { name: 'Cancel' }).click()
   await expect(box).toHaveValue('Bản sửa tay của tôi.')
   await page.getByRole('button', { name: 'Save & lock' }).first().click()
   await expect(page.getByText('Hand-edited (locked)').first()).toBeVisible()
@@ -268,6 +279,10 @@ test('ChatGPT signs in from its connection row and can be signed out', async ({ 
 })
 
 test('settings never shows a saved key again', async ({ page }) => {
+  // A saved key is tried on the provider at once: answered here, nothing leaves.
+  await page.route('**/api/v1/connections/deepseek/models', (route) =>
+    route.fulfill({ json: { models: [], problem: 'HTTP 401: fake key refused' } }),
+  )
   await page.goto('/#/settings')
   const session = page.getByRole('radio', { name: /^Keep for this session only/ })
   const open = page.getByRole('button', { name: /^(Add key|Change key) DeepSeek API$/ })
@@ -287,6 +302,7 @@ test('settings never shows a saved key again', async ({ page }) => {
   await expect(key).toHaveValue('')
   await expect(page.getByText(/Key set …1234/)).toBeVisible() // only the last 4 come back
   await expect(page.getByText('sk-test-e2e-fake-key-1234')).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: 'fake key refused' })).toBeVisible()
   // Removing a saved key asks first, then the provider shows no key again.
   await key.locator('..').getByRole('button', { name: 'Remove key' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()

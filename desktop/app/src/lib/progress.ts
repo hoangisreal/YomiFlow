@@ -28,10 +28,23 @@ const FORMS: [RegExp, string, (m: RegExpExecArray) => Record<string, number>][] 
   // services.learn_from_reference (ADR-0017): one batch of paired paragraphs.
   [/^học (\d+)\/(\d+)$/, 'learn', (m) => ({ done: Number(m[1]), total: Number(m[2]) })],
   [/^chờ giờ thấp điểm DeepSeek \(~(\d+) phút\)$/, 'offpeak', (m) => ({ minutes: Number(m[1]) })],
+  [/^tổng duyệt AI$/, 'aiReview', () => ({})],
 ]
+
+// pipeline.LABELS → flow.steps. A step that has said nothing yet ("5/5 Soát lỗi: bắt đầu") is
+// named: "Starting…" at 97 % read as if the run began again.
+const STEP_STARTS = /^(?!1\/)\d+\/\d+ ([^:]+): bắt đầu$/
+const STEPS: Record<string, string> = {
+  Dịch: 'translate',
+  'Soát xưng hô': 'pronoun-fix',
+  'Biên tập lại': 'refine',
+  'Soát lỗi': 'qa',
+}
 
 /** The detail of a progress message (without the pipeline's "2/5 Step:" prefix), translated. */
 export function progressText(message: string, t: TFunction): string {
+  const started = STEPS[STEP_STARTS.exec(message)?.[1] ?? '']
+  if (started) return t('jobs.progress.step', { step: t(`flow.steps.${started}`) })
   const step = STEP_MESSAGE.exec(message)
   const detail = step ? step[3] : message
   for (const [re, key, values] of FORMS) {

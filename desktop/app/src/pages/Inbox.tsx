@@ -13,6 +13,7 @@ import { useVolumeJob } from '../lib/jobs'
 import { inboxEmpty } from '../lib/finished'
 import { dropIssue, issuePageKey, useIssuePage, type IssueItem, type IssuePage } from '../lib/issuePage'
 import { issueLabel, readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/issues'
+import { issueText } from '../lib/issueText'
 import { useStartJob, useVid } from '../lib/volume'
 
 // Rows per "show more": a book can hold tens of thousands of findings.
@@ -180,7 +181,7 @@ export function Inbox() {
                 className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 transition-colors duration-150 hover:bg-paper-sunk/60"
               >
                 <StatusChip tone={i.severity === 'error' ? 'error' : 'running'}>{t(`inbox.severity.${i.severity}`, { defaultValue: i.severity })}</StatusChip>
-                <span className="min-w-0 flex-1 basis-60">{readableIssueMessage(i.message, characters)}</span>
+                <span className="min-w-0 flex-1 basis-60">{readableIssueMessage(issueText(i.message, t), characters)}</span>
                 {i.segment_id !== null ? (
                   <Link
                     className="shrink-0 font-medium text-moss underline-offset-4 hover:underline"

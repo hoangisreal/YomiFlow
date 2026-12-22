@@ -9,6 +9,8 @@ import { api, unwrap, unwrapVoid, type Schemas } from '../api/client'
 import { Badge, BOX, Button, Card, ErrorBox, Loading, Page } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
 import { useConfirm } from '../lib/confirm'
+import { errorText } from '../lib/errors'
+import { stripTags } from '../lib/text'
 import { useVid } from '../lib/volume'
 
 type Query = Schemas['ReplaceQuery']
@@ -16,10 +18,6 @@ type RuleInput = Schemas['RuleInput']
 type Suggestion = Schemas['Suggestion']
 
 const FIELD = BOX
-
-function stripTags(text: string): string {
-  return text.replace(/<\/?t\d+\/?>/g, '')
-}
 
 export function Tools() {
   const { t } = useTranslation()
@@ -143,7 +141,9 @@ function FindReplace({ vid }: { vid: number }) {
               <li key={m.segment_id} className="py-2">
                 <span className="mr-2 text-xs text-ink-muted">#{m.ordinal}</span>
                 {m.error ? (
-                  <Badge tone="amber">{m.error}</Badge>
+                  <span title={m.error}>
+                    <Badge tone="amber">{t('tools.cannotReplace')}</Badge>
+                  </span>
                 ) : (
                   <>
                     <del className="text-ink-muted">{stripTags(m.before)}</del>
@@ -229,7 +229,7 @@ function Rules({ vid, check }: { vid: number; check: RulesCheck }) {
       {rules.data && rules.data.rules.length === 0 && <p className="text-sm text-ink-muted">{t('tools.noRules')}</p>}
       <ul className="divide-y divide-line text-sm">
         {rules.data?.rules.map((r) => (
-          <li key={r.id} className={`flex items-center gap-3 py-2 ${r.enabled ? '' : 'opacity-50'}`}>
+          <li key={r.id} className={`flex flex-wrap items-center gap-3 py-2 ${r.enabled ? '' : 'opacity-50'}`}>
             <input type="checkbox" className="size-4 accent-moss" aria-label={t('tools.ruleOn')} checked={r.enabled} onChange={() => toggle.mutate(r)} />
             <code className="rounded bg-paper-sunk px-1.5 py-0.5">{r.pattern}</code>
             <span className="text-ink-muted">→</span>
@@ -240,6 +240,11 @@ function Rules({ vid, check }: { vid: number; check: RulesCheck }) {
             <Button variant="ghost" onClick={() => remove.mutate(r.id)}>
               {t('tools.ruleDelete')}
             </Button>
+            {r.enabled && r.problem && (
+              <p className="basis-full text-amber">
+                {t('tools.ruleSkipped', { reason: errorText(r.problem.code, r.problem.params, r.problem.detail) })}
+              </p>
+            )}
           </li>
         ))}
       </ul>

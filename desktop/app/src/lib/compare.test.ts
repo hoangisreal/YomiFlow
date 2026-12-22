@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { compareStep, complete, pairReady, stripTags, suggestSecondModel } from './compare'
+import { compareStep, complete, pairReady, suggestSecondModel } from './compare'
 
 describe('compare helpers', () => {
   it('reads the step from the job message', () => {
@@ -17,10 +17,6 @@ describe('compare helpers', () => {
     expect(pairReady('a:x', 'a:y')).toBe(true)
     expect(pairReady('a:x', ' a:x ')).toBe(false)
     expect(pairReady('a:x', 'a:')).toBe(false)
-  })
-
-  it('drops formatting tags before the reader judges the text', () => {
-    expect(stripTags('<t1>Xin</t1> chào<t2/>')).toBe('Xin chào')
   })
 
   it('suggests another ready provider or another distinct model on the same provider', () => {

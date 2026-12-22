@@ -13,6 +13,8 @@ import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, LockIcon } from '../c
 import { Button, ErrorBox, Loading, SELECT_SM, StatusChip, TEXTAREA } from '../components/ui'
 import { useConfirm } from '../lib/confirm'
 import { issueLabel, originLabel } from '../lib/issues'
+import { issueText } from '../lib/issueText'
+import { stripTags } from '../lib/text'
 import { estimateRows, plainChapterTitle, useVid } from '../lib/volume'
 
 type SegmentView = Schemas['SegmentView']
@@ -22,7 +24,7 @@ type Draft = { text: string; base: string }
 type Drafts = ReadonlyMap<number, Draft>
 // Stable (useCallback): rows are memoised, so a keystroke re-renders only the row being typed
 // in, not the hundreds of others in the chapter (measured 47–110 ms per key before).
-type SetDraft = (sid: number, d: Draft | null) => void
+type SetDraft = (sid: number, d: Draft | null | ((current: Draft | null) => Draft | null)) => void
 type Chapter = Schemas['ChapterRow']
 type VolumeRow = Schemas['VolumeRow']
 
@@ -125,9 +127,28 @@ function TypoPanel({ typo, onChange }: { typo: Typo; onChange: (t: Typo) => void
   )
 }
 
-function stripTags(text: string): string {
-  return text.replace(/<\/?t\d+\/?>/g, '')
+/** Edits not saved yet, by line; the setter is stable (see `SetDraft`). */
+function useDrafts(): [Drafts, SetDraft] {
+  const [drafts, setDrafts] = useState<Drafts>(new Map())
+  const setDraft = useCallback<SetDraft>(
+    (sid, d) =>
+      setDrafts((prev) => {
+        const value = typeof d === 'function' ? d(prev.get(sid) ?? null) : d
+        const next = new Map(prev)
+        if (value) next.set(sid, value)
+        else next.delete(sid)
+        return next
+      }),
+    [],
+  )
+  return [drafts, setDraft]
 }
+
+const isUnsaved = (d: Draft) => d.text !== d.base
+
+/** What is left to save once `sent` is stored as `stored`: the words typed meanwhile, if any. */
+const afterSave = (sent: string, stored: string) => (current: Draft | null): Draft | null =>
+  current && current.text !== sent ? { text: current.text, base: stored } : null
 
 function Reader({
   vol,
@@ -141,6 +162,8 @@ function Reader({
   focus,
   drafts,
   setDraft,
+  noteDrafts,
+  setNoteDraft,
   onSide,
   notesOn,
 }: {
@@ -155,6 +178,8 @@ function Reader({
   focus: number | undefined
   drafts: Drafts
   setDraft: SetDraft
+  noteDrafts: Drafts
+  setNoteDraft: SetDraft
   onSide: () => void
   notesOn: boolean
 }) {
@@ -260,6 +285,8 @@ function Reader({
                 nextId={rows[idx + 1]?.segment.id ?? null}
                 setOpen={setOpen}
                 setDraft={setDraft}
+                noteDraft={noteDrafts.get(v.segment.id) ?? null}
+                setNoteDraft={setNoteDraft}
                 notesOn={notesOn}
               />
             ))}
@@ -341,6 +368,8 @@ const Paragraph = memo(function Paragraph({
   nextId,
   setOpen,
   setDraft,
+  noteDraft,
+  setNoteDraft,
   notesOn,
 }: {
   view: SegmentView
@@ -350,6 +379,8 @@ const Paragraph = memo(function Paragraph({
   nextId: number | null
   setOpen: (sid: number | null) => void
   setDraft: SetDraft
+  noteDraft: Draft | null
+  setNoteDraft: SetDraft
   notesOn: boolean
 }) {
   const { t } = useTranslation()
@@ -370,8 +401,8 @@ const Paragraph = memo(function Paragraph({
         onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), toggle())}
         className={`reader-text cursor-text rounded-lg px-3 py-1 transition-colors duration-150 ${flag ? 'bg-amber-soft/60 shadow-[inset_2px_0_0_var(--color-amber)]' : ''} ${isOpen ? 'bg-paper-sunk' : 'hover:bg-paper-sunk/60'} ${text ? '' : 'text-ink-muted italic'}`}
       >
-        {text ? stripTags(text) : stripTags(v.segment.plain_text)}
-        {unsaved && !isOpen && (
+        {text ? stripTags(text) : v.segment.plain_text}
+        {(unsaved || (noteDraft !== null && isUnsaved(noteDraft))) && !isOpen && (
           <span className="ml-2 align-middle font-sans text-xs text-amber">{t('reader.unsaved')}</span>
         )}
       </p>
@@ -389,6 +420,8 @@ const Paragraph = memo(function Paragraph({
             focused
             edit={draft}
             setDraft={setDraft}
+            noteEdit={noteDraft}
+            setNoteDraft={setNoteDraft}
             onNext={() => setOpen(nextId)}
             notesOn={notesOn}
           />
@@ -414,27 +447,21 @@ export function Editor() {
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes/{vid}', { params: { path: { vid } } })),
   })
   // Unsaved edits live here, not in the rows: closing a paragraph, switching chapter or view
-  // unmounts the row, and a half-typed edit must survive that.
-  const [drafts, setDrafts] = useState<Drafts>(new Map())
-  const setDraft = useCallback<SetDraft>(
-    (sid, d) =>
-      setDrafts((prev) => {
-        const next = new Map(prev)
-        if (d) next.set(sid, d)
-        else next.delete(sid)
-        return next
-      }),
-    [],
-  )
+  // unmounts the row, and a half-typed edit (of a line or of its note) must survive that.
+  const [drafts, setDraft] = useDrafts()
+  const [noteDrafts, setNoteDraft] = useDrafts()
+  const unsavedLines = new Set(
+    [...drafts, ...noteDrafts].filter(([, d]) => isUnsaved(d)).map(([sid]) => sid),
+  ).size
   // Leaving the editor (back arrow, notebook link, Alt+Left, closing the window) would drop
   // the drafts without a word; switching chapter or view keeps them, so only leaving asks.
   const confirm = useConfirm()
   useBlocker({
     shouldBlockFn: async ({ current, next }) =>
-      drafts.size > 0 &&
+      unsavedLines > 0 &&
       next.pathname !== current.pathname &&
-      !(await confirm(t('editor.leaveUnsaved', { count: drafts.size }))),
-    enableBeforeUnload: () => drafts.size > 0,
+      !(await confirm(t('editor.leaveUnsaved', { count: unsavedLines }), { leaving: true })),
+    enableBeforeUnload: () => unsavedLines > 0,
   })
   // A link to a line without its chapter (e.g. from an issue list): find the chapter owning it
   // instead of opening chapter 1, where the line is not.
@@ -520,6 +547,8 @@ export function Editor() {
         focus={search.segment}
         drafts={drafts}
         setDraft={setDraft}
+        noteDrafts={noteDrafts}
+        setNoteDraft={setNoteDraft}
         onSide={() => setMode('side')}
         notesOn={notesOn}
       />
@@ -591,6 +620,8 @@ export function Editor() {
               focused={search.segment === v.segment.id}
               edit={drafts.get(v.segment.id) ?? null}
               setDraft={setDraft}
+              noteEdit={noteDrafts.get(v.segment.id) ?? null}
+              setNoteDraft={setNoteDraft}
               notesOn={notesOn}
               showRuby={showRuby}
               lazy
@@ -611,6 +642,8 @@ const SegmentRow = memo(function SegmentRow({
   focused,
   edit,
   setDraft,
+  noteEdit,
+  setNoteDraft,
   onNext,
   notesOn,
   showRuby = true,
@@ -621,6 +654,8 @@ const SegmentRow = memo(function SegmentRow({
   focused: boolean
   edit: Draft | null
   setDraft: SetDraft
+  noteEdit: Draft | null
+  setNoteDraft: SetDraft
   onNext?: () => void
   notesOn: boolean
   showRuby?: boolean
@@ -640,13 +675,19 @@ const SegmentRow = memo(function SegmentRow({
   }, [focused])
   const refresh = () => void qc.invalidateQueries({ queryKey: ['volume', vid] })
   const save = useMutation({
-    mutationFn: async () =>
+    mutationFn: async ({ sent }: { sent: string; moveOn?: boolean }) =>
       unwrap(
-        await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: view.segment.id } }, body: { text } }),
+        await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: view.segment.id } }, body: { text: sent } }),
       ),
-    onSuccess: () => {
-      setEdit(null)
+    onSuccess: (saved, { sent, moveOn }) => {
+      const typed = ref.current?.value // undefined: the row was closed meanwhile
+      setDraft(view.segment.id, afterSave(sent, saved.translation?.text ?? ''))
+      // The saved line shows at once, not the old text until the refetch below is back.
+      qc.setQueriesData<SegmentView[]>({ queryKey: ['volume', vid, 'segments'] }, (rows) =>
+        rows?.map((r) => (r.segment.id === saved.segment.id ? saved : r)),
+      )
       refresh()
+      if (moveOn && typed === sent) onNext?.()
     },
   })
   const unlock = useMutation({
@@ -664,11 +705,11 @@ const SegmentRow = memo(function SegmentRow({
       if (onNext) {
         // Reading view: moving on closes this row, and with it the error box. Move only once
         // the save went through, so a refused edit (a tag out of place) stays open and says why.
-        if (dirty) save.mutate(undefined, { onSuccess: onNext })
+        if (dirty) save.mutate({ sent: text, moveOn: true })
         else onNext()
         return
       }
-      if (dirty) save.mutate()
+      if (dirty) save.mutate({ sent: text })
       const next = e.currentTarget.closest('li')?.nextElementSibling?.querySelector('textarea')
       next?.focus()
     }
@@ -718,7 +759,7 @@ const SegmentRow = memo(function SegmentRow({
           {tr && <StatusChip tone="idle">{originLabel(tr.model, tr.origin, t)}</StatusChip>}
           {view.issues.map((i) => (
             <StatusChip key={i.id} tone={i.severity === 'error' ? 'error' : 'running'}>
-              <span title={i.message}>{issueLabel(i.code, t)}</span>
+              <span title={issueText(i.message, t)}>{issueLabel(i.code, t)}</span>
             </StatusChip>
           ))}
           {changedMeanwhile && <StatusChip tone="running">{t('editor.changedMeanwhile')}</StatusChip>}
@@ -729,7 +770,7 @@ const SegmentRow = memo(function SegmentRow({
             </Button>
           )}
           {dirty && (
-            <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending} pending={save.isPending}>
+            <Button size="sm" onClick={() => save.mutate({ sent: text })} disabled={save.isPending} pending={save.isPending}>
               {t('editor.save')}
             </Button>
           )}
@@ -743,12 +784,21 @@ const SegmentRow = memo(function SegmentRow({
         {view.issues.length > 0 && (
           <ul className="space-y-0.5 text-xs text-ink-muted">
             {view.issues.map((i) => (
-              <li key={i.id}>• {i.message}</li>
+              <li key={i.id}>• {issueText(i.message, t)}</li>
             ))}
           </ul>
         )}
         {save.isError && <ErrorBox error={save.error} />}
-        {tr && <TranslatorNote sid={view.segment.id} vid={vid} note={view.translator_note ?? null} notesOn={notesOn} />}
+        {tr && (
+          <TranslatorNote
+            sid={view.segment.id}
+            vid={vid}
+            note={view.translator_note ?? null}
+            edit={noteEdit}
+            setDraft={setNoteDraft}
+            notesOn={notesOn}
+          />
+        )}
         {tr && <Layers sid={view.segment.id} vid={vid} current={tr.text} />}
       </div>
     </li>
@@ -757,28 +807,43 @@ const SegmentRow = memo(function SegmentRow({
 
 // The line's translator's note (ADR-0019): shown, edited or deleted here. Saving a note does
 // not lock the line; it only changes the note.
-function TranslatorNote({ sid, vid, note, notesOn }: { sid: number; vid: number; note: string | null; notesOn: boolean }) {
+function TranslatorNote({
+  sid,
+  vid,
+  note,
+  edit,
+  setDraft,
+  notesOn,
+}: {
+  sid: number
+  vid: number
+  note: string | null
+  edit: Draft | null // null: not editing
+  setDraft: SetDraft
+  notesOn: boolean
+}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const [text, setText] = useState<string | null>(null) // null: not editing
+  const text = edit?.text ?? null
+  const setText = (value: string) => setDraft(sid, { text: value, base: edit?.base ?? note ?? '' })
   const discard = () => {
-    setText(null)
+    setDraft(sid, null)
     save.reset()
     remove.reset()
   }
-  const done = () => {
-    discard()
-    void qc.invalidateQueries({ queryKey: ['volume', vid] })
-  }
+  const refresh = () => void qc.invalidateQueries({ queryKey: ['volume', vid] })
   const save = useMutation({
     mutationFn: async (value: string) =>
       unwrap(await (await api()).PUT('/api/v1/segments/{sid}/note', { params: { path: { sid } }, body: { text: value } })),
-    onSuccess: done,
+    onSuccess: (_saved, sent) => {
+      setDraft(sid, afterSave(sent, sent))
+      refresh()
+    },
   })
   const remove = useMutation({
     mutationFn: async () =>
       unwrap(await (await api()).DELETE('/api/v1/segments/{sid}/note', { params: { path: { sid } } })),
-    onSuccess: done,
+    onSuccess: refresh,
   })
   const error = save.isError ? save.error : remove.isError ? remove.error : null
   if (text !== null) {

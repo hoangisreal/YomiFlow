@@ -42,6 +42,17 @@ describe('job progress', () => {
     )
   })
 
+  it('names a later step that has said nothing yet', async () => {
+    // "Starting…" at 97 % read as if the run had begun again (trial 2026-12-22).
+    await i18n.changeLanguage('en')
+    expect(progressText('5/5 Soát lỗi: bắt đầu', i18n.t)).toBe('Working on “Check issues”…')
+    expect(progressText('4/5 Biên tập lại: bắt đầu', i18n.t)).toBe('Working on “Edit wording”…')
+    expect(progressText('2/3 Dịch: bắt đầu', i18n.t)).toBe('Working on “Translate”…')
+    expect(progressText('5/5 Soát lỗi: tổng duyệt AI', i18n.t)).toBe('AI review in progress…')
+    await i18n.changeLanguage('vi')
+    expect(progressText('3/5 Soát xưng hô: bắt đầu', i18n.t)).toBe('Đang làm bước “Soát xưng hô”…')
+  })
+
   it('shows any other text as sent', () => {
     expect(progressText('4/5 Kiểm tra: something new', i18n.t)).toBe('something new')
     expect(progressText('đang làm', i18n.t)).toBe('đang làm')

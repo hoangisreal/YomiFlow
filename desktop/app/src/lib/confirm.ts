@@ -17,6 +17,9 @@ export interface CapAsk {
 export interface AskOptions {
   budget?: BudgetAsk
   cap?: CapAsk
+  /** The question is about leaving the page, asked while Back is under way: navigation events
+   * must not close it, only an answer. */
+  leaving?: boolean
 }
 export type Ask = (message: string, opts?: AskOptions) => Promise<boolean>
 /** Calls `leave` on every in-app navigation; returns the unsubscribe. */

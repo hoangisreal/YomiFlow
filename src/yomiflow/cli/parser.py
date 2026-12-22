@@ -251,7 +251,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="retranslate every scene where these characters appear (after a notebook change)",
     )
     p.add_argument("volume_id", type=int)
-    p.add_argument("characters", nargs="+", help="character ids from the notebook")
+    p.add_argument("characters", nargs="+", help="character ids or names from the notebook")
 
     p = sub.add_parser(
         "rules",

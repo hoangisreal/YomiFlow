@@ -136,6 +136,37 @@ def test_segments_list_and_chapter_scope(ctx: Ctx, tmp_path: Path) -> None:
     assert client.get(f"/api/v1/volumes/{vid + 99}/segments").status_code == 404
 
 
+@pytest.mark.parametrize(
+    ("text", "code", "tags"),
+    [
+        ("Cậu nghiêm túc đấy à<t2/>?", "tags_missing", "<t1>…</t1>"),
+        ("Cậu nghiêm túc đấy à?", "tags_missing", "<t1>…</t1>, <t2/>"),
+        ("Cậu <t1>nghiêm túc đấy à?<t2/>", "tags_wrong", "<t1>…</t1>, <t2/>"),  # t2 inside t1
+        ("Cậu <t9>nghiêm túc</t9> đấy à<t2/>?", "tags_wrong", "<t1>…</t1>, <t9>"),
+    ],
+)
+def test_a_hand_edit_breaking_a_tag_says_which_in_the_apps_language(
+    tmp_path: Path, text: str, code: str, tags: str
+) -> None:
+    settings = Settings(data_dir=tmp_path / "data").all_on("echo")
+    settings.ensure_dirs()
+    body = "<p>Are you <i>serious</i><br/>?</p>"
+    epub = build_epub(tmp_path / "b.epub", [Chapter("c1.xhtml", "Chapter One", body)])
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="Fixture")
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    rows = client.get(f"/api/v1/volumes/{vid}/segments").json()
+    sid = next(r["segment"]["id"] for r in rows if "<t1>" in r["segment"]["source_text"])
+    refused = client.put(f"/api/v1/segments/{sid}", json={"text": text})
+    empty = client.put(f"/api/v1/segments/{sid}", json={"text": " "})
+    assert refused.status_code == 422
+    reply = refused.json()
+    assert reply["code"] == code and reply["params"] == {"tags": tags}
+    # The fallback for a client without the code is Vietnamese too, not the engine's own log line.
+    assert tags in reply["detail"] and "missing" not in reply["detail"]
+    assert empty.status_code == 422 and empty.json()["code"] == "translation_empty"
+
+
 def test_hand_edit_locks_and_survives_a_run(ctx: Ctx) -> None:
     client, settings, vid = ctx
     services.translate(settings, vid)
@@ -298,7 +329,12 @@ def test_issues_rerun_and_resolve(ctx: Ctx) -> None:
 def test_export_and_download(ctx: Ctx, tmp_path: Path) -> None:
     client, settings, vid = ctx
     url = f"/api/v1/volumes/{vid}/export"
-    assert client.get(url).json() == {"report": None, "downloadable": False}
+    assert client.get(url).json() == {
+        "report": None,
+        "downloadable": False,
+        "file_name": "Fixture - T01 (vi).epub",
+        "file_name_bilingual": "Fixture - T01 (vi) (song ngữ).epub",
+    }
     assert client.get(f"{url}/file").status_code == 404
     services.translate(settings, vid)
     assert client.post(url).status_code == 200  # the body is optional

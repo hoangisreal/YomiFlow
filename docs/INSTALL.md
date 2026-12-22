@@ -76,8 +76,8 @@ telemetry). Tùy bản phát hành bạn tải, app trả lời một trong hai 
   macOS và AppImage): bấm nút, app tải bản mới, kiểm chữ ký (tệp sai chữ ký bị từ chối), cài rồi mở lại. Không có
   gì tự tải hay tự cài khi bạn chưa bấm.
 - **"Bản này chưa bật tự cập nhật"**, hoặc có bản mới mà không có nút cài (bản portable, bản .deb): bấm link trang
-  phát hành (trong app, link được chép vào bộ nhớ tạm để dán vào trình duyệt), tải tệp cùng loại với tệp bạn đang
-  dùng rồi cài đè: Windows chạy `_Setup.exe` mới (hoặc giải nén zip portable đè thư mục cũ); macOS kéo YomiFlow mới
+  phát hành (app mở link bằng trình duyệt của máy; nếu không mở được thì chép link để bạn dán), tải tệp cùng loại với
+  tệp bạn đang dùng rồi cài đè: Windows chạy `_Setup.exe` mới (hoặc giải nén zip portable đè thư mục cũ); macOS kéo YomiFlow mới
   vào Applications, chọn **Thay thế**; AppImage thay tệp cũ bằng tệp mới; .deb `sudo apt install ./YomiFlow_v*.deb`.
 
 Cách nào cũng giữ nguyên sách, bản dịch, cài đặt và key. App khởi động lại sẽ dừng việc đang dịch; bấm dịch tiếp,

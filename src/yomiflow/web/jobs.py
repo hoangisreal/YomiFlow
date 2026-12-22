@@ -670,7 +670,12 @@ class JobManager:
                     self._close_dead_job(conn, job_id)
 
     def _close_dead_job(self, conn: sqlite3.Connection, job_id: int) -> None:
-        if repo.fail_stale_job(conn, job_id):
+        try:
+            closed = repo.fail_stale_job(conn, job_id)
+        except sqlite3.Error as exc:  # a full disk must not keep the app from starting
+            logger.warning("chưa đóng được việc %d đã bị ngắt: %s", job_id, exc)
+            return  # its lock file stays: a later sweep closes the row
+        if closed:
             logger.warning("việc %d bị ngắt: tiến trình chạy nó không còn", job_id)
         _drop_lock_file(JobLock.path(self._locks, job_id))
 

@@ -268,3 +268,23 @@ def test_a_database_that_cannot_be_opened_frees_the_volume(
     broken.clear()
     _until(lambda: library.row(job_id).status == "failed")
     assert "unable to open database file" in library.row(job_id).message
+
+
+def test_the_app_opens_on_a_full_disk_and_closes_the_dead_job_later(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with open_db(library.db) as conn:
+        job_id = repo.start_job(conn, volume_id=library.vol, kind="translate")
+    real, full = repo.fail_stale_job, threading.Event()
+    full.set()
+
+    def close(conn: sqlite3.Connection, dead: int) -> bool:
+        if full.is_set():
+            raise sqlite3.OperationalError("database or disk is full")
+        return real(conn, dead)
+
+    monkeypatch.setattr(repo, "fail_stale_job", close)
+    window = library.window()
+    assert _shown(window, job_id) == "running"
+    full.clear()
+    _until(lambda: _shown(window, job_id) == "failed")

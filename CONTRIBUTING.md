@@ -43,3 +43,28 @@ The API contract is snapshotted: after changing `/api/v1`, run
 
 ## Pull requests
 Small, focused changes with a test that fails before the fix. Explain *why* in the description.
+A change a user can notice adds a line to `CHANGELOG.md` under `[Unreleased]`, in the section that fits: Added,
+Changed, Deprecated, Removed, Fixed or Security.
+
+## Version numbers
+[Semantic Versioning](https://semver.org), read off the `[Unreleased]` section: the biggest change in it decides.
+
+| Next version | When `[Unreleased]` holds |
+|---|---|
+| Patch, `0.2.0` → `0.2.1` | only Fixed and Security: nothing to learn, nothing to change |
+| Minor, `0.2.1` → `0.3.0` | anything under Added, Changed, Deprecated or Removed |
+| Major, `1.4.0` → `2.0.0` | from 1.0 on, a break of the promise below; until then a break is a minor version, and its changelog line starts with **Breaking:** and says what to do |
+
+- **The promise** covers what others build on: CLI commands, flags, exit codes and `--json` fields
+  (`docs/agents/SKILL.md`), `config.toml` keys and environment variables, and the data folder, which a newer
+  version always opens. It does not cover `/api/v1` (the app and its core ship together), Python modules, prompts
+  or the wording of messages.
+- **1.0.0** comes when that promise can be kept: no planned break of the CLI or the data folder, and installers
+  tested by hand on Windows, macOS and Linux.
+- Docs, tests, CI and refactoring alone do not make a release.
+- A published version is never changed and its tag never moved: a bad release is followed by the next patch.
+- Versions are plain `X.Y.Z`, no `-beta` (`scripts/set_version.py` says why).
+
+To release (maintainer): `uv run python scripts/set_version.py X.Y.Z`, regenerate the API snapshot (see Checks),
+rename `[Unreleased]` to `[X.Y.Z] — YYYY-MM-DD` under a new empty one, merge that as its own pull request, run the
+`desktop` workflow by hand, then tag `vX.Y.Z`. The tag builds a draft release to review and publish.

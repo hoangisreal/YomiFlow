@@ -21,7 +21,7 @@ from yomiflow.llm.errors import FatalProviderError, RefusalError, TransientError
 from yomiflow.llm.profiles import PRESETS, ModelCaps, ProviderProfile
 from yomiflow.llm.types import LLMRequest, Message
 
-FAKE = str(REPO_ROOT / "tests/fake_acp_agent.py")
+FAKE = str(REPO_ROOT / "tests/support/fake_acp_agent.py")
 REQ = LLMRequest(
     model="gemini-4-neon",
     messages=(

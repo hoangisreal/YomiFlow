@@ -14,7 +14,7 @@ choice are in [`docs/adr/`](adr/README.md); commands and conventions are in `AGE
   `em/chị`… by age, rank and closeness, and stay consistent across volumes. The bible, speech notes, negative QA and
   per-scene address pairs all exist for this (ADR-0003, ADR-0004).
 - **Copyright:** real books live only in the gitignored data folder. Tests build synthetic EPUBs
-  (`tests/epub_builder.py`) with invented names.
+  (`tests/support/epub_builder.py`) with invented names.
 
 ## 2. Terms
 | Term | Meaning |
@@ -110,7 +110,7 @@ folder via `platformdirs`: `~/.local/share/YomiFlow` · `%LOCALAPPDATA%\YomiFlow
 
 ## 7. Tests and tooling
 - `tests/` never touch the network: `MockProvider`/`EchoProvider`, fake subprocesses for CLI providers. Helpers:
-  `tests/yf_helpers.py` (`fixture_volume`, `translator_responder`), `tests/epub_builder.py` (span soup, footnotes,
-  ruby, fonts without Vietnamese glyphs). A segmentation fingerprint test forces a `PIPELINE_VERSION` bump.
+  `tests/support/yf_helpers.py` (`fixture_volume`, `translator_responder`), `tests/support/epub_builder.py` (span
+  soup, footnotes, ruby, fonts without Vietnamese glyphs). A segmentation fingerprint test forces a `PIPELINE_VERSION` bump.
 - The OpenAPI snapshot test fails when `/api/v1` changes without regenerating `desktop/app/openapi.json` and the
   TypeScript client.

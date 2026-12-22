@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from yf_helpers import fixture_volume, translator_responder
+from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.llm.mock import MockProvider
 from yomiflow.llm.runtime import LLMRunner, RetryPolicy
@@ -189,7 +189,7 @@ def test_an_unvalidated_broken_rule_is_skipped_not_fatal(tmp_path: Path) -> None
 def test_rules_cli_add_list_apply_and_reject_broken_regex(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+    from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
     from yomiflow import cli
     from yomiflow.config import Settings

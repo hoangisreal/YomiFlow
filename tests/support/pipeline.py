@@ -5,8 +5,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from yf_helpers import fixture_volume, translator_responder
-
+from support.yf_helpers import fixture_volume, translator_responder
 from yomiflow.bible.io import load_bible
 from yomiflow.bible.model import Bible
 from yomiflow.llm.mock import MockProvider

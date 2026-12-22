@@ -247,11 +247,20 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # A tag can name any commit, also one whose tests failed or never ran: run the whole suite on
+  # it, beside the build.
+  tests:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    uses: ./.github/workflows/tests.yml
+    permissions:
+      contents: read
+      checks: write # its audit job asks for it; a caller that grants less makes the run invalid
+
   # Only a tag publishes: a draft, so nothing is public until the maintainer clicks "Publish".
   release:
     # Not on a manual run from a tag ref: its OS list may be partial.
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [build, lgpl-sources]
+    needs: [build, lgpl-sources, tests]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

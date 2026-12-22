@@ -4,7 +4,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from epub_builder import VI_CHARS, Chapter, Resource, build_epub, build_font
+from support.epub_builder import VI_CHARS, Chapter, Resource, build_epub, build_font
 
 from yomiflow.epub.book import EpubBook, EpubError
 from yomiflow.epub.fonts import fix_fonts, missing_vietnamese

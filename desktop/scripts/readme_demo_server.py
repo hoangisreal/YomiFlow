@@ -25,7 +25,7 @@ import uvicorn
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))  # the fixture builder
 
-from epub_builder import Chapter, build_epub  # noqa: E402
+from support.epub_builder import Chapter, build_epub  # noqa: E402
 
 import yomiflow.translate.dryrun as dryrun  # noqa: E402
 from yomiflow.cli import main as cli  # noqa: E402

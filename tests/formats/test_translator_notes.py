@@ -7,10 +7,10 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from fastapi.testclient import TestClient
 from lxml import etree
-from yf_helpers import fixture_volume, translator_responder
+from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow import cli, services
 from yomiflow.bible.io import load_bible, save_bible
@@ -402,7 +402,7 @@ def test_export_is_unchanged_when_off_or_without_notes(
 
 def test_footnote_ids_never_clash_with_the_books_own(tmp_path: Path) -> None:
     """A book with its own footnotes, ids that look like ours and a stylesheet of our name."""
-    from epub_builder import Resource
+    from support.epub_builder import Resource
 
     body = """<h1>Chapter One</h1>
 <p id="yf-tn-1">The morning was quiet.<a epub:type="noteref" href="#fn1" id="yf-tnref-2">1</a></p>

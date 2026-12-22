@@ -8,11 +8,11 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from epub_builder import Chapter, build_epub
+from support.epub_builder import Chapter, build_epub
 from support.pipeline import make_runner as _runner
 from support.pipeline import make_translator as _translator
 from support.pipeline import run_mock_prescan as _prescan
-from yf_helpers import fixture_volume, translator_responder
+from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.bible.io import load_bible, save_bible
 from yomiflow.bible.model import Character, Edge, ScenePov

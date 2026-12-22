@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from epub_builder import VI_CHARS, Chapter, build_epub, build_font
 from fastapi.testclient import TestClient
+from support.epub_builder import VI_CHARS, Chapter, build_epub, build_font
 
 from yomiflow.config import Settings
 from yomiflow.project import import_epub

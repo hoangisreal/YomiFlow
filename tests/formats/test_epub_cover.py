@@ -4,8 +4,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from epub_builder import Chapter, Resource, build_epub
 from fastapi.testclient import TestClient
+from support.epub_builder import Chapter, Resource, build_epub
 
 from yomiflow import services
 from yomiflow.config import Settings

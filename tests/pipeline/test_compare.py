@@ -10,9 +10,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from fastapi.testclient import TestClient
-from yf_helpers import translator_responder
+from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+from support.yf_helpers import translator_responder
 
 from yomiflow import pipeline, services
 from yomiflow.config import Settings

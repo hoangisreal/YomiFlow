@@ -590,7 +590,7 @@ def test_run_section_tunes_thinking_temperature_caps_and_output(tmp_path: Path) 
 
 
 def test_translator_sends_the_configured_run_parameters(tmp_path: Path) -> None:
-    from yf_helpers import fixture_volume, translator_responder
+    from support.yf_helpers import fixture_volume, translator_responder
 
     from yomiflow.llm.mock import MockProvider
     from yomiflow.llm.runtime import LLMRunner

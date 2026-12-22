@@ -1091,3 +1091,40 @@ def test_a_book_without_named_characters_still_gets_a_notebook(tmp_path: Path) -
     calls = len(mock.calls)
     _checkpointed(db, vol, mock)
     assert len(mock.calls) == calls  # and its empty character list is a valid checkpoint
+
+
+@pytest.mark.parametrize(
+    ("names", "reply", "accepted"),
+    [
+        (["Narrator"], {"characters": [], "edges": [], "glossary": []}, True),
+        (["Narrator"], {}, False),  # the key is missing: not an answer
+        (["Narrator"], {"characters": [], "edges": [{"src": "A", "dst": "B"}]}, False),
+        (["Rin", "Tomo", "Aoi"], {"characters": [], "edges": [], "glossary": []}, False),
+    ],
+)
+def test_a_tiny_cast_may_reduce_to_no_characters_when_the_model_insists(
+    tmp_path: Path, names: list[str], reply: dict[str, object], accepted: bool
+) -> None:
+    # A short story told by an unnamed narrator could never finish Phase 1.
+    from yomiflow.llm.jsonout import BadJSONError
+
+    db, conn, vol = fixture_volume(tmp_path)
+    reduces: list[int] = []
+
+    def responder(request: LLMRequest) -> str:
+        system = request.messages[0].content
+        if system.startswith("TASK: cast"):
+            return json.dumps({"narrator": None, "characters": [{"name": n} for n in names]})
+        if system.startswith("TASK: map"):
+            return json.dumps({"present": [], "interactions": []})
+        reduces.append(1)
+        return json.dumps(reply)
+
+    mock = MockProvider(responder=responder)
+    if accepted:
+        assert _checkpointed(db, vol, mock).characters == []
+    else:
+        with pytest.raises(BadJSONError):
+            _checkpointed(db, vol, mock)
+    assert len(reduces) == 2  # asked once more either way
+    assert repo.phase1_done(conn, vol) is accepted

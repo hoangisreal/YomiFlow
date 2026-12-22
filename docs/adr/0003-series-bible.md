@@ -16,7 +16,9 @@ whole series. A scene-level translator cannot see enough of the book to decide e
   a volume.
 - A reduce reply without characters while the cast list names some (`{}`, an error object, the notebook wrapped in
   another key) is asked for once more, then ends Phase 1 with `notebook_unusable`. It is never stored, and one stored
-  by an older version is not reused. With an empty cast list an empty notebook is accepted.
+  by an older version is not reused. With an empty cast list an empty notebook is accepted;
+  with at most two names (often just an unnamed narrator) an explicit `"characters": []` is accepted when the model
+  repeats it.
 - Map interactions whose `quote` (≥ 16 chars) does not occur in the chapter text are dropped before
   checkpointing (guards small models against invented relations).
 - Address edges A→B carry anchors (volume, chapter, segment) and an event. `self_term`/`other_term` must be

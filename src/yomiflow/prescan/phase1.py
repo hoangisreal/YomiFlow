@@ -485,6 +485,17 @@ def _check_reduced(reduced: Reduced, cast: CastList) -> None:
         )
 
 
+# A cast this small may be only an unnamed narrator or a passer-by, whom reduce rightly drops.
+TINY_CAST = 2
+
+
+def _no_characters_on_purpose(reduced: Reduced, cast: CastList) -> bool:
+    """An explicit empty list (not a missing key) for a tiny cast, and no edges naming anyone."""
+    named = sum(1 for c in cast.characters if c.name.strip())
+    explicit = "characters" in reduced.model_fields_set and not reduced.characters
+    return explicit and not reduced.edges and named <= TINY_CAST
+
+
 def _edge_ok(edge: ReducedEdge) -> bool:
     return is_address_term(edge.self_term) and is_address_term(edge.other_term)
 
@@ -1462,7 +1473,10 @@ def _run(
     if cached_reduce is not None:
         stored = Reduced.model_validate_json(cached_reduce)
         try:
-            _check_reduced(stored, cast)
+            # The stored form spells out every key, so ``{}`` looks explicit too: only one with
+            # terms in it was surely meant.
+            if not (stored.glossary and _no_characters_on_purpose(stored, cast)):
+                _check_reduced(stored, cast)
         except ValueError:  # stored before replies were checked: ask again
             logger.warning("bỏ sổ tay trống đã lưu của tập %d, hỏi lại model", volume_id)
             stored = None
@@ -1475,6 +1489,15 @@ def _run(
             if compact_reduce
             else (REDUCE_SYSTEM_JA if ja else REDUCE_SYSTEM)
         )
+        asked = 0
+
+        def check(reply: Reduced) -> None:
+            nonlocal asked
+            asked += 1
+            if asked > 1 and _no_characters_on_purpose(reply, cast):
+                return  # told that the list was empty, the model says so again
+            _check_reduced(reply, cast)
+
         try:
             reduced = ask_json(
                 reduce_runner,
@@ -1484,7 +1507,7 @@ def _run(
                 schema=Reduced,
                 purpose="prescan.reduce",
                 max_output_tokens=32_000,
-                check=lambda r: _check_reduced(r, cast),
+                check=check,
             )
         except BadJSONError as exc:
             raise coded(

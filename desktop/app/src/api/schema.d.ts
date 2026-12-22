@@ -2534,9 +2534,19 @@ export interface components {
             };
             /**
              * Imported Pipeline
-             * @default 9
+             * @default 10
              */
             imported_pipeline: number;
+            /**
+             * Long Translated
+             * @default 0
+             */
+            long_translated: number;
+            /**
+             * Long Untranslated
+             * @default 0
+             */
+            long_untranslated: number;
             /**
              * Mismatched
              * @default 0
@@ -2546,7 +2556,7 @@ export interface components {
             output: string;
             /**
              * Pipeline
-             * @default 9
+             * @default 10
              */
             pipeline: number;
             /**
@@ -3747,6 +3757,18 @@ export interface components {
             /** Translator Notes */
             translator_notes: boolean;
         };
+        /**
+         * UncoveredDocument
+         * @description A chapter file import could not fully turn into lines: its text stays in English.
+         */
+        UncoveredDocument: {
+            /** Doc */
+            doc: string;
+            /** Missing */
+            missing: number;
+            /** Total */
+            total: number;
+        };
         /** ValidationError */
         ValidationError: {
             /** Context */
@@ -3867,6 +3889,11 @@ export interface components {
             stale: number;
             /** Translated */
             translated: number;
+            /**
+             * Uncovered
+             * @default []
+             */
+            uncovered: components["schemas"]["UncoveredDocument"][];
             volume: components["schemas"]["VolumeRow"];
         };
     };

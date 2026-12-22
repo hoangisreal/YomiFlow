@@ -6,11 +6,15 @@ import shutil
 import zipfile
 from pathlib import Path
 
+import cssselect2
 import pytest
+from lxml import etree
 from support.epub_builder import VI_CHARS, Chapter, build_epub, build_font
 from support.yf_helpers import fixture_volume
 
+from yomiflow.epub.bilingual import SRC_CLASS
 from yomiflow.epub.book import EpubBook, validate_epub
+from yomiflow.epub.css import StyleResolver, document_stylesheets
 from yomiflow.epub.fonts import missing_vietnamese
 from yomiflow.epub.style import (
     APPLE_OPTIONS_PATH,
@@ -23,6 +27,7 @@ from yomiflow.epub.style import (
 )
 from yomiflow.errors import code_of
 from yomiflow.project import export_volume
+from yomiflow.store import repo
 from yomiflow.store.errors import NotFoundError
 
 
@@ -202,3 +207,178 @@ def test_escape_css_family_strips_newlines_and_missing_font_warns(tmp_path: Path
     assert report.font_family is None
     assert report.embedded_fonts == []
     assert any("không tìm thấy" in w for w in report.warnings)
+
+
+# ---------------------------------------------------------------- the cascade on a real page
+_FONT = '"Liberation Serif", serif'
+
+
+def _computed(
+    tmp_path: Path, body: str, css: str, style: ExportStyle, *, body_tag: str = "<body>"
+) -> dict[str, dict[str, str | None]]:
+    """Export-style a one-page book and return, per element id, the cascaded value of the
+    properties the options set (own winner, else the nearest ancestor's when it inherits)."""
+    src = build_epub(tmp_path / "s.epub", [Chapter("c.xhtml", "C", body)], css=css)
+    book = EpubBook.open(src)
+    path = "OEBPS/Text/c.xhtml"
+    book.write_bytes(path, book.read_bytes(path).replace(b"<body>", body_tag.encode()))
+    apply_export_style(book, style)
+    book.save(tmp_path / "o.epub")
+    assert validate_epub(tmp_path / "o.epub") == []
+    tree = EpubBook.open(tmp_path / "o.epub").document(path)
+    assert not [e for e in tree.getroot().iter() if "yf" in (e.get("style") or "")]
+    resolver = StyleResolver(document_stylesheets(book, path, tree))
+    declared = {
+        w.etree_element: resolver.declared(w)
+        for w in cssselect2.ElementWrapper.from_xml_root(tree).iter_subtree()
+    }
+
+    def value(el: etree._Element, prop: str) -> str | None:
+        own = declared[el].get(prop)
+        if own is not None and own != "inherit":
+            return own
+        parent = el.getparent()
+        if own is None and prop.startswith("margin"):
+            return None
+        return value(parent, prop) if parent is not None else None
+
+    props = ["font-family", "line-height", "text-align", "text-indent", "font-size", "hyphens"]
+    props += ["margin-top", "margin-bottom", "margin-left"]
+    return {i: {p: value(el, p) for p in props} for el in declared if (i := el.get("id"))}
+
+
+def test_chosen_style_wins_over_the_books_paragraph_classes(tmp_path: Path) -> None:
+    css = (
+        '.calibre { font-family: "Foo"; line-height: 1.2; margin-left: 5pt; font-size: 1em }'
+        ".wrap { line-height: 1.1; font-family: Bar }"
+        '.calibre1 { text-indent: 0; line-height: 1.2; font-family: "Foo"; text-align: left;'
+        " margin-top: 1em; margin-bottom: 1em; -webkit-hyphens: auto; hyphens: auto }"
+        "div.wrap p.indent { text-indent: 2em; margin-bottom: 3em }"
+    )
+    body = (
+        '<p id="a" class="calibre1">One.</p>'
+        '<div class="wrap"><p id="b" class="indent">Two.</p><p id="c">Three.</p></div>'
+        '<p id="d">Four.</p>'
+    )
+    style = STYLE_PRESETS["novel"].model_copy(update={"font_size_pct": 110, "page_margin_pct": 4})
+    got = _computed(tmp_path, body, css, style, body_tag='<body id="body" class="calibre">')
+    for i in "abcd":
+        assert got[i] == {
+            "font-family": _FONT,
+            "line-height": "1.5",
+            "text-align": "justify",
+            "text-indent": "1.3em",
+            "font-size": "110%",
+            "hyphens": "none",
+            "margin-top": "0",
+            "margin-bottom": "0.15em",
+            "margin-left": None,
+        }, i
+    assert got["body"]["margin-left"] == "4%"
+
+
+def test_absolute_paragraph_sizes_follow_the_chosen_size(tmp_path: Path) -> None:
+    css = ".w { font-size: 12pt } .a { font-size: 16px } .rel { font-size: 0.8em }"
+    body = '<div class="w"><p id="a" class="a">One.</p><p id="b" class="rel">Two.</p></div>'
+    got = _computed(tmp_path, body, css, ExportStyle(font_size_pct=120))
+    assert got["a"]["font-size"] == "120%"
+    assert got["b"]["font-size"] == "0.8em"  # relative: scales with the page by itself
+
+
+def test_centred_and_right_aligned_text_stays_as_in_the_book(tmp_path: Path) -> None:
+    css = (
+        ".center { text-align: center } .r { text-align: right } p.t { text-indent: 0 }"
+        " p { margin-top: 2em; margin-bottom: 2em; text-indent: 1em }"
+    )
+    body = (
+        '<div class="center"><p id="a" class="t">One.</p>'
+        '<blockquote id="b"><p id="c">Two.</p></blockquote><p id="d" class="r">Three.</p></div>'
+        '<p id="e" style="text-align: center">Four.</p><p id="f" align="right">Five.</p>'
+        '<center><p id="g">Six.</p></center><p id="h">Seven.</p>'
+        '<blockquote id="i">Eight.</blockquote>'
+    )
+    got = _computed(tmp_path, body, css, STYLE_PRESETS["novel"])
+    align = {i: got[i]["text-align"] for i in "abcdehi"}
+    assert align == {
+        **dict.fromkeys("abce", "center"),
+        "d": "right",
+        **dict.fromkeys("hi", "justify"),
+    }
+    assert got["f"]["text-align"] is None and got["g"]["text-align"] is None  # attributes decide
+    assert got["a"]["text-indent"] == "0"
+    for i in "cdefg":
+        assert got[i]["text-indent"] == "1em" and got[i]["margin-top"] == "2em", i
+        assert got[i]["font-family"] == _FONT, i
+    assert got["h"]["text-indent"] == "1.3em"
+
+
+def test_wrappers_and_inline_text_keep_the_books_own_font(tmp_path: Path) -> None:
+    css = ".foo { font-family: Foo } .c { text-align: center }"
+    body = (
+        '<h2 id="h">T</h2><div class="foo"><p id="a">One <span id="b" class="foo">sign '
+        '<i id="c">x</i></span></p><h3 id="d">Sub</h3></div>'
+        '<p class="foo c" id="e">Sign <i id="f">y</i></p>'
+        '<blockquote id="g"><h3 id="i">Letter</h3><p id="j">Two.</p></blockquote>'
+    )
+    got = _computed(tmp_path, body, css, STYLE_PRESETS["novel"])
+    fonts = {i: v["font-family"] for i, v in got.items()}
+    assert fonts["a"] == fonts["j"] == _FONT
+    assert [fonts[i] for i in "bcdef"] == ["Foo"] * 5
+    assert fonts["h"] is None and fonts["i"] is None
+    assert got["i"]["text-align"] is None and got["j"]["text-align"] == "justify"
+
+
+@pytest.mark.parametrize("apply_headings", [False, True])
+def test_headings_take_the_font_only_when_asked(tmp_path: Path, apply_headings: bool) -> None:
+    css = ".own { font-family: Foo }"
+    body = (
+        '<h1 id="a">Title</h1><p id="b">One.</p><div>Loose <h2 id="c">Sub</h2>'
+        '<ul><li id="d">Item</li><li><h3 id="e" class="own">In a list</h3><p id="f">Two.</p>'
+        "</li></ul></div><pre id='g'>code</pre><div><div id='h' class='x'>Div text.</div></div>"
+    )
+    style = STYLE_PRESETS["novel"].model_copy(update={"font_apply_headings": apply_headings})
+    got = {i: v["font-family"] for i, v in _computed(tmp_path, body, css, style).items()}
+    assert [got[i] for i in "bdfh"] == [_FONT] * 4
+    assert [got[i] for i in "ace"] == ([_FONT] * 3 if apply_headings else [None, None, "Foo"])
+    assert got["g"] == "monospace"
+
+
+def test_pages_and_paragraphs_without_text_are_not_restyled(tmp_path: Path) -> None:
+    css = ".cover { margin-left: 0 } .img { text-indent: 0 }"
+    style = ExportStyle(page_margin_pct=5, text_indent_em=2)
+    pic = '<p id="a" class="img"><img src="x.png" alt=""/></p>'
+    got = _computed(tmp_path, pic, css, style, body_tag='<body id="body" class="cover">')
+    assert got["body"]["margin-left"] == "0" and got["a"]["text-indent"] == "0"
+    got = _computed(tmp_path, pic + '<p id="b">One.</p>', css, style)
+    assert got["a"]["text-indent"] == "0" and got["b"]["text-indent"] == "2em"
+
+
+def test_bilingual_copy_keeps_its_gap_under_a_preset(tmp_path: Path) -> None:
+    _db, conn, vol = fixture_volume(tmp_path)
+    for row in repo.list_segments(conn, volume_id=vol):
+        repo.set_human_translation(conn, segment_id=row.id, text=row.source_text)
+    out = tmp_path / "bi.epub"
+    report = export_volume(
+        conn, vol, out, run_epubcheck=False, bilingual=True, style=STYLE_PRESETS["novel"]
+    )
+    assert report.bilingual_pairs and report.validation_warnings == []
+    book = EpubBook.open(out)
+    path = "OEBPS/Text/ch01.xhtml"
+    tree = book.document(path)
+    resolver = StyleResolver(document_stylesheets(book, path, tree))
+    gaps = {
+        (SRC_CLASS in (w.etree_element.get("class") or "").split()): resolver.declared(w)
+        for w in cssselect2.ElementWrapper.from_xml_root(tree).iter_subtree()
+        if "yf-para" in (w.etree_element.get("class") or "").split()
+    }
+    assert (gaps[True]["margin-top"], gaps[False]["margin-top"]) == ("0.6em", "0")
+    assert gaps[True]["font-size"] == "0.85em"
+
+
+def test_restyling_a_styled_export_adds_no_second_mark(tmp_path: Path) -> None:
+    book = EpubBook.open(_make_sample_epub(tmp_path))
+    pages = []
+    for _ in range(2):
+        apply_export_style(book, STYLE_PRESETS["novel"])
+        pages.append(etree.tostring(book.document("OEBPS/Text/ch1.xhtml")))
+    assert pages[0] == pages[1]

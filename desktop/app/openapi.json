@@ -1987,8 +1987,18 @@
       "type": "object"
      },
      "imported_pipeline": {
-      "default": 9,
+      "default": 10,
       "title": "Imported Pipeline",
+      "type": "integer"
+     },
+     "long_translated": {
+      "default": 0,
+      "title": "Long Translated",
+      "type": "integer"
+     },
+     "long_untranslated": {
+      "default": 0,
+      "title": "Long Untranslated",
       "type": "integer"
      },
      "mismatched": {
@@ -2001,7 +2011,7 @@
       "type": "string"
      },
      "pipeline": {
-      "default": 9,
+      "default": 10,
       "title": "Pipeline",
       "type": "integer"
      },
@@ -5019,6 +5029,30 @@
     "title": "TranslatorNotesSaved",
     "type": "object"
    },
+   "UncoveredDocument": {
+    "description": "A chapter file import could not fully turn into lines: its text stays in English.",
+    "properties": {
+     "doc": {
+      "title": "Doc",
+      "type": "string"
+     },
+     "missing": {
+      "title": "Missing",
+      "type": "integer"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "doc",
+     "missing",
+     "total"
+    ],
+    "title": "UncoveredDocument",
+    "type": "object"
+   },
    "ValidationError": {
     "properties": {
      "ctx": {
@@ -5293,6 +5327,14 @@
      "translated": {
       "title": "Translated",
       "type": "integer"
+     },
+     "uncovered": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/UncoveredDocument"
+      },
+      "title": "Uncovered",
+      "type": "array"
      },
      "volume": {
       "$ref": "#/components/schemas/VolumeRow"

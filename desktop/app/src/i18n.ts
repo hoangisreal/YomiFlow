@@ -193,6 +193,16 @@ const vi = {
     epubcheckIssues: 'Có cảnh báo/lỗi',
     epubcheckDetails: 'Xem chi tiết epubcheck',
     exportUntranslated: '{{count}} đoạn chưa dịch vẫn để nguyên bản gốc trong bản xuất.',
+    exportLong:
+      '{{count}} đoạn trong số đó quá dài nên thường dịch lỗi. Nhập lại tập bằng lệnh "yomiflow reimport {{vid}}" để cắt ngắn chúng; các đoạn ngắn giữ nguyên bản dịch.',
+    exportLongPaid:
+      'Nhập lại cũng cắt {{count}} đoạn quá dài đã dịch: bản dịch của chúng nằm lại ở tập cũ và phần đó phải dịch lại (tốn thêm tiền).',
+    exportMismatched:
+      '{{count}} đoạn không khớp với sách gốc và vẫn là bản gốc trong bản xuất. Nhập lại tập bằng lệnh "yomiflow reimport {{vid}}"; các đoạn khớp giữ nguyên bản dịch.',
+    uncovered: '{{count}} tệp chương không đọc được hết khi nhập; phần đó sẽ không được dịch:',
+    uncoveredFile: '{{doc}}: thiếu hoặc không đọc được trong tệp sách',
+    uncoveredPart: '{{doc}}: khoảng {{percent}}% chữ nằm ngoài mọi đoạn',
+    uncoveredMore: 'và {{count}} tệp khác',
     exportDryRun: '{{count}} đoạn chỉ là bản chạy thử (dry run), chưa dịch thật: bản xuất để nguyên bản gốc.',
     stale: '{{count}} đoạn còn bản dịch cũ',
     staleConfirm:
@@ -839,6 +849,7 @@ const vi = {
       override: 'Theo bản sửa tay ở chỗ khác',
       fallback: 'Dịch bằng model dự phòng',
       refine_unresolved: 'Biên tập nghi ngờ, chưa sửa',
+      leaked_note: 'Lọt mã ghi chú vào câu',
       deviation: 'Cố ý xưng hô khác sổ tay',
       translator_note_long: 'Chú thích của người dịch quá dài',
       translator_note_dup: 'Chú thích của người dịch lặp lại',
@@ -1484,6 +1495,24 @@ const en: Dict = {
     epubcheckDetails: 'Show epubcheck details',
     exportUntranslated: '{{count}} segments are not translated yet and stay in the original language in the export.',
     exportUntranslated_one: '{{count}} segment is not translated yet and stays in the original language in the export.',
+    exportLong:
+      '{{count}} of them are too long and tend to fail each time. Re-import the volume with "yomiflow reimport {{vid}}" to cut them shorter; short lines keep their translation.',
+    exportLong_one:
+      '{{count}} of them is too long and tends to fail each time. Re-import the volume with "yomiflow reimport {{vid}}" to cut it shorter; short lines keep their translation.',
+    exportLongPaid:
+      'Re-importing also cuts {{count}} long lines that are translated: their translation stays with the old volume and that text must be translated again, at extra cost.',
+    exportLongPaid_one:
+      'Re-importing also cuts {{count}} long line that is translated: its translation stays with the old volume and that text must be translated again, at extra cost.',
+    exportMismatched:
+      '{{count}} segments do not match the source book and stay in the original language in the export. Re-import the volume with "yomiflow reimport {{vid}}"; matching lines keep their translation.',
+    exportMismatched_one:
+      '{{count}} segment does not match the source book and stays in the original language in the export. Re-import the volume with "yomiflow reimport {{vid}}"; matching lines keep their translation.',
+    uncovered: '{{count}} chapter files could not be read in full at import; that text will not be translated:',
+    uncovered_one: '{{count}} chapter file could not be read in full at import; that text will not be translated:',
+    uncoveredFile: '{{doc}}: missing or unreadable in the book file',
+    uncoveredPart: '{{doc}}: about {{percent}}% of the text is outside every line',
+    uncoveredMore: 'and {{count}} more files',
+    uncoveredMore_one: 'and {{count}} more file',
     exportDryRun: '{{count}} segments only went through a dry run, not a real translation: they stay in the original language in the export.',
     exportDryRun_one: '{{count}} segment only went through a dry run, not a real translation: it stays in the original language in the export.',
     stale: '{{count}} segments keep old text',
@@ -2161,6 +2190,7 @@ const en: Dict = {
       override: 'Follows a hand edit elsewhere',
       fallback: 'Translated by the fallback model',
       refine_unresolved: 'Editor doubted it, left as is',
+      leaked_note: 'Note code left in the text',
       translator_note_long: "Translator's note too long",
       translator_note_dup: "Translator's note repeated",
       deviation: 'Deliberate change of address terms',

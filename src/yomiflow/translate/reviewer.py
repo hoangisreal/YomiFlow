@@ -49,6 +49,7 @@ from yomiflow.translate.parse import (
     check_line,
     length_problem,
     parse_notes,
+    parse_reply_text,
     polish,
     refine_problem,
 )
@@ -439,7 +440,8 @@ def resolve_open_issues(
                         continue
 
                     # dec.action == "fix"
-                    cand_raw = (dec.text or "").strip()
+                    # Notes stay as stored: a fix changes the words, not who speaks to whom.
+                    cand_raw = parse_reply_text(seg.ordinal, dec.text or "", seg.source_text)
                     if not cand_raw:
                         frozen.add(seg.id)
                         rejected += 1

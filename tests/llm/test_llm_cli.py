@@ -5,10 +5,12 @@ from __future__ import annotations
 import json
 import os
 import signal
+import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -51,18 +53,28 @@ def test_a_timed_out_cli_takes_its_whole_process_tree_down(tmp_path: Path) -> No
 
 
 @pytest.mark.skipif(os.name != "posix", reason="process groups; Windows uses taskkill /T")
-def test_ctrl_c_takes_the_cli_tree_down_too(tmp_path: Path) -> None:
+def test_ctrl_c_takes_the_cli_tree_down_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     # In its own session the child no longer gets the terminal's SIGINT: we must kill it.
     shim, pid_file = tmp_path / "shim.py", tmp_path / "worker.pid"
     shim.write_text(_SHIM, encoding="utf-8")
     argv = [sys.executable, str(shim), str(pid_file)]
-    stop = threading.Event()
+    stop, waiting = threading.Event(), threading.Event()
+    communicate = subprocess.Popen.communicate
+
+    def tracked(proc: subprocess.Popen[str], *args: Any, **kwargs: Any) -> tuple[str, str]:
+        waiting.set()
+        return communicate(proc, *args, **kwargs)
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", tracked)
 
     def interrupt_once_the_worker_runs() -> None:
-        # A fixed delay raced the shim on a loaded machine: wait for the worker's pid instead.
+        # A fixed delay raced the shim on a loaded machine: wait for the worker's pid instead,
+        # and for the parent, which a busy runner can leave behind just after the fork.
         deadline = time.monotonic() + 30
         while not stop.is_set() and time.monotonic() < deadline:
-            if pid_file.exists() and pid_file.read_text():
+            if waiting.is_set() and pid_file.exists() and pid_file.read_text():
                 os.kill(os.getpid(), signal.SIGINT)
                 return
             time.sleep(0.05)

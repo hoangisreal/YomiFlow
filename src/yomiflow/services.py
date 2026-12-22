@@ -1885,6 +1885,14 @@ def translator(
     return eng
 
 
+class UncoveredDocument(BaseModel):
+    """A chapter file import could not fully turn into lines: its text stays in English."""
+
+    doc: str
+    missing: int  # letters outside every line
+    total: int  # letters in the file; 0 = the file is missing or cannot be read
+
+
 class VolumeSummary(BaseModel):
     """What `yomiflow status` and GET /api/v1/volumes/{id} show; counted in SQL."""
 
@@ -1900,6 +1908,7 @@ class VolumeSummary(BaseModel):
     running_job: int | None  # the web/sidecar job manager's running job, when known
     # Lines per chapter for the contents, so the page needs no list of every line.
     chapter_progress: list[repo.ChapterProgress] = []
+    uncovered: list[UncoveredDocument] = []  # what `yomiflow import` warns about
 
 
 class VolumeCard(repo.VolumeRow):
@@ -1965,6 +1974,12 @@ def volume_summary(
             jobs=repo.list_jobs(conn, volume_id=volume_id, limit=5),
             running_job=running_job,
             chapter_progress=repo.chapter_progress(conn, volume_id),
+            uncovered=[
+                UncoveredDocument.model_validate(doc)
+                for doc in (
+                    repo.latest_event(conn, volume_id=volume_id, kind="coverage") or {}
+                ).get("documents", [])
+            ],
         )
 
 

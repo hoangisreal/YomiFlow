@@ -36,3 +36,11 @@ Any change to segmentation needs a version bump and a re-import path. Text is st
 - 2026-12-15: `PIPELINE_VERSION = 7` — a paragraph longer than `SEGMENT_MAX_CHARS` (2,000) is cut between
   sentences of its own text into unattributed `<span>`s, each one segment; the book keeps one `<p>`. One line past
   the output limit could not be halved and failed on every run.
+- 2026-12-22: `PIPELINE_VERSION = 10` — text past the limit is cut wherever it sits: after a `<br/>` when a line holds
+  one sentence, in loose text beside blocks, and inside a `<center>`/`<font>` that wraps a whole chapter (its blocks
+  become segments of their own). Such a chapter was one segment that failed, and was paid for, on every run. Shorter
+  text gives the same segments as version 9. A page without `xmlns` or named in another letter case is read too.
+  A giant segment that was translated must not be lost: for a volume imported before version 10, export compares the
+  stored rows with both rule sets and keeps the older one when it matches better; the volume then keeps its version.
+  Export asks for a re-import only when a giant line is still untranslated or a chapter was missing. Re-import keeps
+  every line that is cut the same way; a translated giant line has no counterpart and is reported as lost.

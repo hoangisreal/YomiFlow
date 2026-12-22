@@ -1850,6 +1850,12 @@ def _warn_export(report: ExportReport) -> None:
             "tập trước khi chia sẻ sách.",
             stream=sys.stdout,
         )
+    if report.long_untranslated:
+        _say_warning(
+            f"trong đó {report.long_untranslated} đoạn quá dài, thường dịch lỗi mỗi lần chạy; "
+            "hãy nhập lại tập (reimport) để cắt ngắn chúng, các đoạn khác giữ nguyên bản dịch.",
+            stream=sys.stdout,
+        )
     if report.dry_run:
         _say_warning(
             f"{report.dry_run} đoạn chỉ là bản chép tiếng Anh của --dry-run, chưa phải bản "

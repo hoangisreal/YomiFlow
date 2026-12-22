@@ -46,7 +46,10 @@ from yomiflow.segment.placeholder import (
     unescape,
 )
 from yomiflow.segment.structure import (
+    LINE_CUTS_VERSION,
     PIPELINE_VERSION,
+    SEGMENT_MAX_CHARS,
+    SEGMENT_MAX_CHARS_JA,
     SESSION_TOKEN_CAP,
     Chapter,
     CoverageGap,
@@ -538,7 +541,10 @@ def _reimport_prepared(
             for seg in new_segs
             if by_hash[(seg.doc_path, seg.hash)] or by_text[seg.skeleton.plain]
         )
-        other_book = bool(old_segs) and matched < len(new_segs) * SAME_BOOK_SHARE
+        # The volume's own file is the same book whatever share matches: newer rules can cut one
+        # giant segment into more pieces than the volume has other lines.
+        same_file = prep.digest == old.source_sha256
+        other_book = bool(old_segs) and not same_file and matched < len(new_segs) * SAME_BOOK_SHARE
         if other_book and not force:
             # A fixed edition shares most paragraphs; another volume of the series shares almost
             # none and would silently replace this one (test report 2026-12-15).
@@ -710,6 +716,9 @@ class ExportReport(BaseModel):
     output: str
     applied: int = 0
     untranslated: int = 0
+    # Of those, lines past the length limit in a volume imported before such text was cut
+    # (LINE_CUTS_VERSION): they tend to fail on every run until a reimport cuts them.
+    long_untranslated: int = 0
     failed: list[str] = Field(default_factory=list)
     mismatched: int = 0
     fonts: dict[str, list[str]] = Field(default_factory=dict)
@@ -734,6 +743,32 @@ def _plain(text: str) -> str:
     return unescape(" ".join(_TAGS.sub("", text).split()))
 
 
+def _source_segments(
+    vol: repo.VolumeRow, rows: list[repo.SegmentRow], lang: SourceLang, books_dir: Path | None
+) -> tuple[EpubBook, list[Chapter], bool]:
+    """The source book, cleaned and segmented to match the volume's stored segments.
+
+    A volume imported before LINE_CUTS_VERSION may hold a giant segment that is cut now. Its
+    translation is paid for, so when the older rules match the stored rows better they are used
+    (the last item is True), and the user need not reimport.
+    """
+    stored = {(r.doc_path, r.doc_index): r.source_hash for r in rows}
+
+    def segmented(line_cuts: bool) -> tuple[EpubBook, list[Chapter], int]:
+        book = EpubBook.open(source_file(vol.source_path, books_dir))
+        clean_book(book)
+        chapters = segment_book(book, lang=lang, line_cuts=line_cuts)
+        got = {(s.doc_path, s.index): s.hash for ch in chapters for s in ch.segments}
+        return book, chapters, len(got.items() ^ stored.items())
+
+    book, chapters, misses = segmented(True)
+    if misses and vol.pipeline_version < LINE_CUTS_VERSION:
+        old_book, old_chapters, old_misses = segmented(False)
+        if old_misses < misses:
+            return old_book, old_chapters, True
+    return book, chapters, False
+
+
 def export_volume(
     conn: sqlite3.Connection,
     volume_id: int,
@@ -751,9 +786,8 @@ def export_volume(
     translation (`epub/bilingual.py`)."""
     vol = repo.get_volume(conn, volume_id)
     lang: SourceLang = "ja" if vol.source_lang == "ja" else "en"
-    book = EpubBook.open(source_file(vol.source_path, books_dir))
-    clean_book(book)
-    chapters = segment_book(book, lang=lang)
+    rows = repo.list_segments(conn, volume_id=volume_id)
+    book, chapters, old_cuts = _source_segments(vol, rows, lang, books_dir)
     raw_lang = next(iter(book.metadata("language")), "").strip().replace("_", "-")
     source_lang = raw_lang if _BCP47.fullmatch(raw_lang) else lang
     if source_lang.lower().startswith("vi"):
@@ -773,11 +807,11 @@ def export_volume(
     paired: dict[etree._Element, tuple[str, etree._Element]] = {}
     # paired block → its sentence runs whose translation was applied (long paragraphs only)
     runs_done: dict[etree._Element, set[etree._Element]] = defaultdict(set)
-    rows = repo.list_segments(conn, volume_id=volume_id)
     by_pos = {(r.doc_path, r.doc_index): r for r in rows}
     translations = repo.get_translations(conn, [r.id for r in rows])
     # Notes off: no writer, so the book is byte for byte what it was before the option.
     notes = FootnoteWriter(book) if load_bible(conn, vol.series_id).translator_notes else None
+    max_chars = SEGMENT_MAX_CHARS_JA if lang == "ja" else SEGMENT_MAX_CHARS
     report = ExportReport(
         output=str(out.resolve()),  # the web server resolves it against its own cwd
         imported_pipeline=vol.pipeline_version,
@@ -806,6 +840,7 @@ def export_volume(
             tr = translations.get(row.id)
             if tr is None:
                 report.untranslated += 1
+                report.long_untranslated += old_cuts and len(row.plain_text) > max_chars
                 continue
             if repo.is_dry_run(tr):
                 # Echoed English (after rules and polish): never written into the book.
@@ -887,6 +922,16 @@ def export_volume(
         logger.warning(
             "EPUB xuất ra có cảnh báo kiểm tra: %s", "; ".join(report.validation_warnings)
         )
+    if old_cuts and not report.mismatched:
+        # Every segment found its place under the rules the volume was imported with: the export
+        # is whole and the volume keeps its version, or the next one would look with the new cuts.
+        report.pipeline_stale = False
+        if report.long_untranslated:
+            logger.warning(
+                "%d đoạn quá dài chưa dịch được; nhập lại tập %d (reimport) để cắt ngắn chúng",
+                report.long_untranslated,
+                volume_id,
+            )
     if report.mismatched:
         logger.warning("%d đoạn không còn khớp với EPUB gốc", report.mismatched)
     if report.pipeline_stale and not report.mismatched:

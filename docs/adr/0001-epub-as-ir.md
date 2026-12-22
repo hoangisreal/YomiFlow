@@ -36,3 +36,5 @@ Any change to segmentation needs a version bump and a re-import path. Text is st
 - 2026-12-15: `PIPELINE_VERSION = 7` — a paragraph longer than `SEGMENT_MAX_CHARS` (2,000) is cut between
   sentences of its own text into unattributed `<span>`s, each one segment; the book keeps one `<p>`. One line past
   the output limit could not be halved and failed on every run.
+- `PIPELINE_VERSION = 8` — script and style elements inside prose are copied whole, never shown as text.
+- 2026-12-18: `PIPELINE_VERSION = 9` — Japanese sources (ADR-0018); English output is unchanged.

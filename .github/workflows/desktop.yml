@@ -41,8 +41,8 @@ jobs:
       - name: Linux packages (WebKitGTK, xvfb, Secret Service)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
+          .github/workflows/ci_apt_install.sh \
+            libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev \
             patchelf xvfb gnome-keyring dbus-x11
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -216,6 +216,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
+            .github/workflows
             desktop/scripts
             desktop/src-tauri/tauri.conf.json
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -230,8 +231,7 @@ jobs:
           printf 'deb-src http://archive.ubuntu.com/ubuntu %s main restricted universe multiverse\n' \
             "$codename" "$codename-updates" "$codename-security" \
             | sudo tee /etc/apt/sources.list.d/yomiflow-deb-src.list
-          sudo apt-get update
-          sudo apt-get install -y ubuntu-dev-tools  # pull-lp-source
+          .github/workflows/ci_apt_install.sh ubuntu-dev-tools  # pull-lp-source
           ver=$(python3 -c 'import json; print(json.load(open("desktop/src-tauri/tauri.conf.json"))["version"])')
           top="YomiFlow_v${ver}_LGPL-sources"
           out="$RUNNER_TEMP/lgpl/$top"

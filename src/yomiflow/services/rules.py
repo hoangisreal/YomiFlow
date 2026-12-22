@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from yomiflow.config import Settings
+from yomiflow.errors import Params, code_of
 from yomiflow.project import MAX_REPLACEMENTS, Replacement, apply_replacements, find_replacements
 from yomiflow.qa.checks import run_qa
 from yomiflow.services.locks import volume_lock
@@ -105,9 +106,21 @@ class RuleInput(BaseModel):
     note: str = ""
 
 
+class RuleProblem(BaseModel):
+    """Why a stored rule is skipped on every line (:func:`replace_rules.problem_of`)."""
+
+    detail: str
+    code: str | None = None
+    params: Params = Field(default_factory=dict)
+
+
+class RuleView(repo.RuleRow):
+    problem: RuleProblem | None = None
+
+
 class RulesView(BaseModel):
     series_id: int
-    rules: list[repo.RuleRow]  # global (series_id None) first, then this series', each in order
+    rules: list[RuleView]  # global (series_id None) first, then this series', each in order
 
 
 class RuleChangeView(BaseModel):
@@ -125,7 +138,16 @@ class RulesApplied(BaseModel):
 def list_rules(settings: Settings, volume_id: int) -> RulesView:
     with open_db(settings.db_path) as conn:
         series_id = repo.get_volume(conn, volume_id).series_id
-        return RulesView(series_id=series_id, rules=repo.list_rules(conn, series_id=series_id))
+        rows = repo.list_rules(conn, series_id=series_id)
+    return RulesView(series_id=series_id, rules=[_rule_view(r) for r in rows])
+
+
+def _rule_view(row: repo.RuleRow) -> RuleView:
+    problem: RuleProblem | None = None
+    if (err := replace_rules.problem_of(row)) is not None:
+        code, params = code_of(err) or (None, {})
+        problem = RuleProblem(detail=str(err), code=code, params=params)
+    return RuleView(**row.model_dump(), problem=problem)
 
 
 def add_rule(

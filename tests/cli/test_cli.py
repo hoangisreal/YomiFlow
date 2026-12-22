@@ -13,7 +13,12 @@ from support.epub_builder import (
 )
 
 from yomiflow import cli
+from yomiflow.bible.io import load_bible, save_bible
+from yomiflow.bible.model import Character
+from yomiflow.config import Settings
 from yomiflow.epub.book import EpubBook
+from yomiflow.store import repo
+from yomiflow.store.db import open_db
 
 
 def _epub(tmp_path: Path) -> Path:
@@ -85,7 +90,7 @@ def test_dry_run_end_to_end(tmp_path: Path, capsys: pytest.CaptureFixture[str]) 
     # Echo lines are English: the book is not tagged Vietnamese (release audit).
     assert EpubBook.open(out_epub).metadata("language") != ["vi"]
     assert cli.main(["--data-dir", data, "list"]) == 0
-    assert "S T1  [translated]" in capsys.readouterr().out
+    assert "S T1  [dry run, not translated]" in capsys.readouterr().out
     assert cli.main(["--data-dir", data, "--dry-run", "qa", "1"]) == 0
     assert cli.main(["--data-dir", data, "bible", "1"]) == 0
     assert '"series": "S"' in capsys.readouterr().out
@@ -250,8 +255,47 @@ def test_bible_retranslate_runs_from_the_cli(
     data = ["--data-dir", str(tmp_path / "d")]
     assert cli.main([*data, "--dry-run", "run", str(_epub(tmp_path)), "--series", "S"]) == 0
     capsys.readouterr()
-    assert cli.main([*data, "--dry-run", "bible-retranslate", "1", "nobody"]) == 0
+    settings = Settings(data_dir=tmp_path / "d")
+    with open_db(settings.db_path) as conn:
+        series = repo.get_volume(conn, 1).series_id
+        bible = load_bible(conn, series)
+        bible.characters = [Character(id="rin", name="Rin"), Character(id="aki", name="Aki")]
+        save_bible(conn, series, bible)
+    # By id or by name, as the notebook shows them; Aki is in the notebook, not in this volume.
+    for who in ("rin", "Rin"):
+        assert cli.main([*data, "--dry-run", "bible-retranslate", "1", who]) == 0
+        out = capsys.readouterr().out
+        assert "retranslated " in out and "retranslated 0 scenes" not in out
+    assert cli.main([*data, "--dry-run", "bible-retranslate", "1", "aki"]) == 0
     assert "retranslated 0 scenes" in capsys.readouterr().out
+
+
+def test_bible_retranslate_refuses_an_unknown_character(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # A typo reported "retranslated 0 scenes" and exit 0: an agent took the job as done.
+    data = ["--data-dir", str(tmp_path / "d")]
+    assert cli.main([*data, "--dry-run", "run", str(_epub(tmp_path)), "--series", "S"]) == 0
+    capsys.readouterr()
+    assert cli.main([*data, "--dry-run", "--json", "bible-retranslate", "1", "nobody"]) == 2
+    reply = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert reply["ok"] is False and reply["error"]["type"] == "UsageError"
+    assert "nobody" in reply["error"]["message"]
+
+
+def test_list_does_not_call_a_dry_run_translated(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = ["--data-dir", str(tmp_path / "d")]
+    assert cli.main([*data, "--dry-run", "run", str(_epub(tmp_path)), "--series", "S"]) == 0
+    for cmd in (["list"], ["status", "1"]):
+        capsys.readouterr()
+        assert cli.main([*data, *cmd]) == 0
+        out = capsys.readouterr().out
+        assert "[dry run, not translated]" in out and "[translated]" not in out
+    assert cli.main([*data, "--json", "list"]) == 0
+    row = json.loads(capsys.readouterr().out.splitlines()[-1])["data"][0]
+    assert row["dry_run"] > 0
 
 
 def test_bible_import_refuses_a_file_exported_before_the_bible_changed(

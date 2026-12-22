@@ -268,6 +268,10 @@ test('ChatGPT signs in from its connection row and can be signed out', async ({ 
 })
 
 test('settings never shows a saved key again', async ({ page }) => {
+  // A saved key is tried on the provider at once: answered here, nothing leaves.
+  await page.route('**/api/v1/connections/deepseek/models', (route) =>
+    route.fulfill({ json: { models: [], problem: 'HTTP 401: fake key refused' } }),
+  )
   await page.goto('/#/settings')
   const session = page.getByRole('radio', { name: /^Keep for this session only/ })
   const open = page.getByRole('button', { name: /^(Add key|Change key) DeepSeek API$/ })
@@ -287,6 +291,7 @@ test('settings never shows a saved key again', async ({ page }) => {
   await expect(key).toHaveValue('')
   await expect(page.getByText(/Key set …1234/)).toBeVisible() // only the last 4 come back
   await expect(page.getByText('sk-test-e2e-fake-key-1234')).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: 'fake key refused' })).toBeVisible()
   // Removing a saved key asks first, then the provider shows no key again.
   await key.locator('..').getByRole('button', { name: 'Remove key' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()

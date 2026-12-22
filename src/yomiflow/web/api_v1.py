@@ -1002,22 +1002,25 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
                 jobs: list[tuple[str, BaseModel]] = [("job", e) for e in watcher.poll()]
                 return jobs + [("route", e) for e in watcher.poll_routes()]
 
-            sent, quiet = 0, 0.0
+            sent, quiet, held = 0, 0.0, False
             try:
                 yield f"retry: {SSE_RETRY_MS}\n\n"
                 while True:
                     for name, ev in await run_in_threadpool(poll):
                         yield _sse(name, ev.model_dump_json())
-                        sent, quiet = sent + 1, 0.0
+                        sent, quiet, held = sent + 1, 0.0, True
                         if limit is not None and sent >= limit:
                             return
                     if await request.is_disconnected():
                         return
                     await asyncio.sleep(SSE_POLL_S)
                     quiet += SSE_POLL_S
-                    if quiet >= SSE_HEARTBEAT_S:  # keeps idle proxies/WebViews from timing out
+                    # The heartbeat keeps idle proxies/WebViews from timing out. The one right
+                    # after an event pushes it through: WebKitGTK holds the tail of a chunk until
+                    # more bytes arrive, so a job's end showed up to 15 s late.
+                    if held or quiet >= SSE_HEARTBEAT_S:
                         yield ": ping\n\n"
-                        quiet = 0.0
+                        quiet, held = 0.0, False
             finally:
                 watcher.close()
 

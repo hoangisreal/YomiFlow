@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimateRows, exportFilename, plainChapterTitle, stepPrice } from './volume'
+import { estimateRows, plainChapterTitle, stepPrice } from './volume'
 
 describe('price on a paid button', () => {
   const plan = { step_usd: { prescan: 0.0123, translate: 0.4, refine: null, 'pronoun-fix': 0 } }
@@ -16,12 +16,7 @@ describe('price on a paid button', () => {
   })
 })
 
-describe('export file name', () => {
-  it('marks the bilingual book', () => {
-    expect(exportFilename('Lantern Guild', false)).toBe('Lantern Guild.epub')
-    expect(exportFilename('Lantern Guild', true)).toBe('Lantern Guild (song ngữ).epub')
-  })
-
+describe('text helpers', () => {
   it('strips Aozora furigana from stored chapter titles', () => {
     expect(plainChapterTitle('｜眉山《びざん》')).toBe('眉山')
     expect(plainChapterTitle('Chapter One')).toBe('Chapter One')

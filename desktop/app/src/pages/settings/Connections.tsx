@@ -11,7 +11,7 @@ import { useConfirm } from '../../lib/confirm'
 import { allStepsOn, allStepsTo } from '../../lib/stages'
 import { inDesktop } from '../../lib/desktop'
 import { errorText } from '../../lib/errors'
-import { GROUPS, useConnections } from './useConnections'
+import { canList, GROUPS, useConnections, useKeyChanged, useModelList } from './useConnections'
 
 type Conn = Schemas['ConnectionView']
 
@@ -120,19 +120,26 @@ export function OutLink({ href, children }: { href: string; children: ReactNode 
 
 function ConnectionRow({ c }: { c: Conn }) {
   const { t } = useTranslation()
-  const qc = useQueryClient()
   const confirm = useConfirm()
   const [value, setValue] = useState('')
   const [editing, setEditing] = useState(false)
+  // A key saved here is tried at once, also when no step uses this provider: a wrong one would
+  // otherwise only show when a job stops on it.
+  const [check, setCheck] = useState(false)
+  const checked = useModelList(c, check)
+  const keyChanged = useKeyChanged(c.id)
   const refresh = () => {
     setValue('') // the key is write-only: never kept in the page once sent
-    void qc.invalidateQueries({ queryKey: ['connections'] })
+    keyChanged()
   }
   const path = { params: { path: { conn_id: c.id } } }
   const save = useMutation({
     mutationFn: async () =>
       unwrap(await (await api()).PUT('/api/v1/connections/{conn_id}/secret', { ...path, body: { value } })),
-    onSuccess: refresh,
+    onSuccess: () => {
+      setCheck(true)
+      refresh()
+    },
   })
   const [open, setOpen] = useState(false)
   // Same query as the Secret store card above: a key pasted before a store is chosen (or while
@@ -237,6 +244,16 @@ function ConnectionRow({ c }: { c: Conn }) {
           )}
         </div>
       )}
+      {check && c.status === 'ready' && (
+        <p role="status" className={`mt-2 pl-11 text-xs ${checked.data?.problem && !checked.isFetching ? 'text-rust' : 'text-ink-muted'}`}>
+          {!canList(c)
+            ? t('settings.keyUnchecked')
+            : checked.isFetching
+              ? t('settings.keyChecking')
+              : checked.data?.problem || (checked.data && t('models.fetched', { count: checked.data.models.length }))}
+        </p>
+      )}
+      {check && checked.isError && <ErrorBox error={checked.error} />}
       {c.status === 'ready' && <UseEverywhere c={c} />}
       {[save, removeKey, drop].map((m, i) => m.isError && <ErrorBox key={i} error={m.error} />)}
     </li>

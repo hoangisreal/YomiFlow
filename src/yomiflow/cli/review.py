@@ -67,6 +67,8 @@ def _rules(args: argparse.Namespace, settings: Settings) -> int:
             f for f, on in (("R", r.is_regex), ("C", r.case_sensitive), ("-", not r.enabled)) if on
         )
         print(f"{r.id:>4} {scope:<6} {flags:<3} {r.pattern!r} → {r.replacement!r}")
+        if r.enabled and r.problem is not None:
+            print(f"     does not run: {r.problem.detail}")
     if not view.rules:
         print("no rules")
     _result(view)

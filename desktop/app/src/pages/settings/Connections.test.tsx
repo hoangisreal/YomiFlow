@@ -1,0 +1,115 @@
+// @vitest-environment happy-dom
+// Saving an API key tells at once whether the provider takes it.
+import '@testing-library/jest-dom/vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { ConfirmProvider } from '../../components/ConfirmProvider'
+import i18n from '../../i18n'
+import { Connections } from './Connections'
+import { StageModels } from './StageModels'
+
+vi.mock('../../lib/sidecar', () => ({ sidecar: async () => ({ base: 'http://127.0.0.1:1', token: 't' }) }))
+
+const REFUSED = 'HTTP 401: invalid api key'
+let keys: Record<string, string> = {}
+let listed: string[] = [] // providers asked for their models, in order
+
+const conn = (id: string, base_url: string | null) => ({
+  id, kind: 'api_key', preset: id, label: id, safety: 'official', badge: '', status: keys[id] ? 'ready' : 'missing_key', note: '',
+  secret: { name: `${id}_KEY`, configured: Boolean(keys[id]), source: keys[id] ? 'store' : 'none', backend: 'session', last4: keys[id]?.slice(-4) ?? null },
+  group: 'official', custom: false, base_url, key_url: '', docs_url: '', suggested_models: ['m1'],
+})
+
+function answer(method: string, path: string, body: Record<string, string> | null): unknown {
+  const secret = /^\/connections\/(\w+)\/secret$/.exec(path)
+  if (method === 'PUT' && secret) {
+    keys[secret[1]] = String(body?.value)
+    return conn(secret[1], '').secret
+  }
+  const models = /^\/connections\/(\w+)\/models$/.exec(path)
+  if (models) {
+    listed.push(models[1])
+    return keys[models[1]] === 'good-key' ? { models: ['m1', 'm2'], problem: '' } : { models: [], problem: REFUSED }
+  }
+  if (path === '/probe') return { model: 'used:m1', ok: false, text: '', problem: `probe ${REFUSED}`, latency_ms: 1, input_tokens: 0, cache_hit_tokens: 0, output_tokens: 0, cost_usd: 0 }
+  // "native" has no OpenAI-compatible endpoint, so there is no model list to ask for.
+  if (path === '/connections') return [conn('used', 'https://used.invalid/v1'), conn('spare', 'https://spare.invalid/v1'), conn('native', null)]
+  if (path === '/secrets') return { choice: 'session', locked: false }
+  if (path === '/stage-models') return { translate: 'used:m1', prescan_map: 'used:m1', prescan_reduce: 'used:m1', fallback: null, translate_chain: [] }
+  return undefined
+}
+
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 30)) })
+
+async function open() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } })
+  render(
+    <QueryClientProvider client={qc}>
+      <ConfirmProvider>
+        <Connections />
+        <StageModels />
+      </ConfirmProvider>
+    </QueryClientProvider>,
+  )
+  await settle()
+}
+
+async function saveKey(id: string, value: string) {
+  const field = `${i18n.t('settings.secret')} ${id}`
+  if (!screen.queryByLabelText(field)) {
+    const name = `${keys[id] ? i18n.t('settings.changeKey') : i18n.t('settings.addKey')} ${id}`
+    fireEvent.click(screen.getByRole('button', { name }))
+  }
+  fireEvent.change(screen.getByLabelText(field), { target: { value } })
+  fireEvent.click(screen.getByLabelText(field).parentElement!.querySelector('button')!)
+  await settle()
+}
+const row = (id: string) => screen.getByLabelText(`${i18n.t('settings.secret')} ${id}`).closest('li')!
+
+beforeEach(async () => {
+  await i18n.changeLanguage('en')
+  keys = { used: 'old-bad-key' }
+  listed = []
+  HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.setAttribute('open', '') }
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const body = req.method === 'GET' ? null : ((await req.clone().json().catch(() => null)) as Record<string, string> | null)
+    const out = answer(req.method, new URL(req.url).pathname.replace('/api/v1', ''), body)
+    return new Response(JSON.stringify(out ?? { detail: 'nf' }), {
+      status: out === undefined ? 404 : 200,
+      headers: { 'content-type': 'application/json' },
+    })
+  })
+})
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
+
+it('checks the key of a provider no step uses yet, when it is saved', async () => {
+  await open()
+  expect(listed).toEqual(['used']) // a visit asks nobody but the providers in use
+  await saveKey('spare', 'bad-key')
+  await waitFor(() => expect(row('spare')).toHaveTextContent(REFUSED))
+  await saveKey('spare', 'good-key')
+  await waitFor(() => expect(row('spare')).toHaveTextContent(i18n.t('models.fetched', { count: 2 })))
+  expect(row('spare')).not.toHaveTextContent(REFUSED)
+})
+
+it('forgets what the old key got once a new one is saved', async () => {
+  await open()
+  fireEvent.click(screen.getAllByRole('button', { name: i18n.t('models.test') })[0])
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+  await settle()
+  await waitFor(() => expect(document.body).toHaveTextContent(`probe ${REFUSED}`))
+  await saveKey('used', 'good-key')
+  await waitFor(() => expect(document.body).not.toHaveTextContent(REFUSED))
+})
+
+it('says so when a key cannot be checked without a paid call', async () => {
+  await open()
+  await saveKey('native', 'any-key')
+  await waitFor(() => expect(row('native')).toHaveTextContent(i18n.t('settings.keyUnchecked')))
+  expect(listed).not.toContain('native')
+})

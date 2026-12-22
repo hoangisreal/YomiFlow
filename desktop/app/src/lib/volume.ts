@@ -69,13 +69,6 @@ export function usePlan(vid: number) {
 
 type StepPrices = { step_usd?: Record<string, number | null> } | undefined
 
-/** Name of a browser download of the export (the desktop shell saves the sidecar's own file
- * name). A bilingual book is marked like the sidecar marks it, so both copies can sit side by
- * side in Downloads. */
-export function exportFilename(title: string, bilingual: boolean): string {
-  return `${title}${bilingual ? ' (song ngữ)' : ''}.epub`
-}
-
 /** "≈ 0,12 US$" for a paid step's button, or null when there is nothing to quote (no known
  * price: a subscription, an unpriced model; or a free step such as a dry run). */
 export function stepPrice(plan: StepPrices, step: string, lang: string): string | null {

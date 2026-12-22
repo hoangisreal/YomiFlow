@@ -1,7 +1,7 @@
 """Set (or check) the one version shared by the Python package, the desktop app and lockfiles.
 
-    uv run python desktop/scripts/set_version.py 0.2.0    # rewrite every file below
-    uv run python desktop/scripts/set_version.py --check  # exit 1 when they disagree
+    uv run python scripts/set_version.py 0.2.0    # rewrite every file below
+    uv run python scripts/set_version.py --check  # exit 1 when they disagree
 
 Only plain ``X.Y.Z``: Python (PEP 440) and Cargo/npm (semver) spell pre-releases differently,
 so a ``-beta.1`` would not round-trip through ``uv lock``. Regenerate the OpenAPI snapshot
@@ -15,7 +15,7 @@ import re
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 # Group 1 of each pattern is the version; only that span is rewritten, so formatting stays.
 FILES: dict[str, re.Pattern[str]] = {
     "pyproject.toml": re.compile(r'(?ms)^\[project\]$.*?^version = "([^"]+)"'),

@@ -18,7 +18,7 @@ FAKE_KEY = "sk-" + "a1B2" * 8  # built at runtime: the repo itself must never ho
 
 def _module() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
-        "public_snapshot", ROOT / "desktop/scripts/public_snapshot.py"
+        "public_snapshot", ROOT / "scripts/public_snapshot.py"
     )
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
@@ -124,7 +124,7 @@ def test_adr_refs_resolve_to_shipped_records_and_the_script_itself_is_exempt() -
         "docs/adr/0001-a.md": b"",
         "src/x.py": b"# ADR-0001 ADR-0002\n",
         # The script names private paths on purpose: what to keep out.
-        "desktop/scripts/public_snapshot.py": b'DENY = ("docs/TASKS.md",)  # ADR-0042\n',
+        "scripts/public_snapshot.py": b'DENY = ("docs/TASKS.md",)  # ADR-0042\n',
     }
     assert snap.scan(tree, []) == ["src/x.py: points at missing ADR-0002"]
 
@@ -168,12 +168,12 @@ def test_the_snapshot_keeps_executable_files_executable(tmp_path: Path) -> None:
     snap = _module()
     repo = _repo(
         tmp_path,
-        {"desktop/scripts/pre-push": "#!/bin/sh\n", "README.md": "readme\n"},
-        executable=("desktop/scripts/pre-push",),
+        {"scripts/pre-push": "#!/bin/sh\n", "README.md": "readme\n"},
+        executable=("scripts/pre-push",),
     )
     out = tmp_path / "out"
     assert snap.main([str(out), "--repo", str(repo), "--no-deny-words"]) == 0
-    assert os.access(out / "desktop/scripts/pre-push", os.X_OK)
+    assert os.access(out / "scripts/pre-push", os.X_OK)
     assert not os.access(out / "README.md", os.X_OK)
 
 
@@ -212,6 +212,6 @@ def test_public_tests_find_what_they_load() -> None:
             test.read_text(encoding="utf-8"),
         )
     }
-    assert "desktop/scripts/public_snapshot.py" in loaded
+    assert "scripts/public_snapshot.py" in loaded
     assert snap.allowed("tests/contract/test_public_snapshot.py")
     assert sorted(p for p in loaded if not snap.allowed(p)) == []

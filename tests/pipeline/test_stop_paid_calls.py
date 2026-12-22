@@ -194,6 +194,24 @@ def test_a_failed_write_stops_the_other_chapters(
     assert len(mock.calls) <= 4
 
 
+def test_an_error_of_one_chapter_leaves_the_others_alone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _library(tmp_path)
+    real = Translator._run_chapter
+
+    def run(self: Translator, ctx: object, chapter_id: int, **kw: object) -> None:
+        if chapter_id == 1:
+            raise KeyError("odd text")
+        real(self, ctx, chapter_id, **kw)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Translator, "_run_chapter", run)
+    mock = MockProvider(responder=translator_responder)
+    with pytest.raises(KeyError):
+        make_translator(settings.db_path, mock).translate_volume(1)
+    assert len(mock.calls) == (CHAPTERS - 1) * SCENES
+
+
 def test_a_failed_write_stops_the_editor_scenes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

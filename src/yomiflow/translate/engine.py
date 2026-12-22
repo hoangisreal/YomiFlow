@@ -86,6 +86,9 @@ STANDALONE_PRONOUN_FIX_LIMIT = 12
 # One per "retranslate the affected scenes": the notebook digest and the scenes to redo.
 BIBLE_REDO_EVENT = "bible.redo"
 _ABORT_ERRORS = (FatalProviderError, BudgetExceededError, MissingAPIKeyError)
+# A full disk or a broken database: no other reply could be saved either. Any other error (one
+# chapter's odd text) stays with its chapter, or every rerun would stop the book at that point.
+_SAVE_ERRORS = (sqlite3.Error, OSError)
 
 Progress = Callable[[float, str], None]
 
@@ -837,8 +840,8 @@ class Translator:
                     self._refine_scene(conn, ctx, ch, sc, sys_msg, narrator, qa_by_seg, tag)
             except Cancelled:
                 return
-            except BaseException:
-                self._abort.set()  # e.g. a full disk: the other scenes could not be saved either
+            except _SAVE_ERRORS:
+                self._abort.set()
                 raise
 
         if self.concurrency == 1 or len(todo) <= 1:
@@ -1447,9 +1450,7 @@ class Translator:
                 self._abort.set()
                 errors.append(exc)
             except BaseException as exc:  # surfaced after the pool drains
-                if not isinstance(exc, LLMError):
-                    # A write failed (a full disk, a broken database): the other chapters would
-                    # pay for replies that cannot be saved either.
+                if isinstance(exc, _SAVE_ERRORS):
                     self._abort.set()
                 errors.append(exc)
                 if not is_disk_full(exc):  # the one message at the end says it all

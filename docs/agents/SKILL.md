@@ -16,7 +16,8 @@ Never start a paid command without the user's go-ahead and a budget.
 - Paid commands (`prescan`, `translate`, `retranslate-scene`, `retranslate-lines`, `bible-retranslate`,
   `probe`, `fix-pronouns`, `refine`, `review`, `run`, `queue`, `reference <id> learn`) refuse to run off a terminal (exit 2,
   `ConfirmationRequired`) unless you pass `--budget USD` (cap per volume, already spent money counts)
-  or `--yes` (use the configured budget). Prefer `--budget`.
+  or `--yes` (use the configured budget). Prefer `--budget`. In a terminal without `--json` they ask
+  `[y/N]` once instead; both flags skip the question, and anything but yes exits 2.
 - `--dry-run` uses the offline `echo` model: free, no key, output is not a translation. Use it to
   check a pipeline end to end; a later real command reads ahead and translates again instead
   of reusing what the dry run only echoed.

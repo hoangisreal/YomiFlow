@@ -11,6 +11,11 @@
   prompts for the vault password (locked store → 6).
 - Never prompt interactively without a TTY: a paid command (a model that needs a key or a plan) with non-TTY stdin
   requires `--budget` or `--yes`, else exit 2.
+- At a TTY the same command asks once, on stderr, before its first paid call: the estimate (`prescan`, `translate`,
+  `run`, `queue`) and the cap, then `tiếp tục? [y/N]`. Anything but yes, EOF included, spends nothing and exits 2
+  (added 2026-12-22: before, a terminal run started spending at once). `run` imports first, which is free, so that
+  there is a volume to estimate. `--yes`, `--budget` and `--json` skip the question; a run whose models are all free
+  is never asked.
 - `queue <series>`: Phase 1 → stop at a volume whose bible is not approved (exit 3) → Phase 2; `--auto-approve` for
   unattended runs.
 - A how-to for coding agents ships as an Agent Skill, `docs/agents/SKILL.md`. Exit codes and `--json` shapes are

@@ -255,8 +255,9 @@ uv run yomiflow secrets setup                      # choose where keys are kept
 uv run yomiflow run book.epub --series "My Series" # import → Phase 1 → translate → export; rerun to resume
 ```
 
-Every paid command asks for confirmation first. `--dry-run` runs without spending money, `--json` is for scripts
-and agents.
+In a terminal, every paid command asks for confirmation once before it calls a model, showing an estimate (when there
+is one) and the spending cap. `--yes` or `--budget 5` skips the question; a script without a terminal must pass one of
+them. `--dry-run` runs without spending money, `--json` is for scripts and agents.
 
 <details>
 <summary>The pipeline step by step</summary>

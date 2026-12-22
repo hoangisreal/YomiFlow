@@ -11,9 +11,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from epub_builder import Chapter, build_epub
+from support.epub_builder import Chapter, build_epub
 from support.pipeline import make_translator
-from yf_helpers import translator_responder
+from support.yf_helpers import translator_responder
 
 from yomiflow import cli, services
 from yomiflow.config import Settings

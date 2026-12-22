@@ -6,7 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed
 - At a terminal, a command that spends money asks once before its first paid call and shows the estimate when it has one (`ADR-0012`). `--yes`, `--budget`, `--json`, `--dry-run`, free local models and runs without a terminal behave as before.
-- Text separated only by `<br/>`, or wrapped in one `<center>`/`<font>`, is cut into lines at import (pipeline 10). Volumes imported earlier keep their translation and export as before; export says when a re-import would help.
+- Text separated only by `<br/>`, or wrapped in one `<center>`/`<font>`, is cut into lines at import, and text in `<address>`, `<pre>` or directly in `<figure>` is translated (pipeline 11). Volumes imported earlier keep their translation and export as before; export says when a re-import would help.
+- A trial chapter is a chapter of the story, not the contents page or a foreword, and only that chapter is checked afterwards. It no longer needs the review model's key.
+- An API key is tried as soon as it is saved, also for a provider no step uses yet.
+- `bible-retranslate` takes names as well as ids and exits with 2 for a name that is not in the notebook; `list` and `status` mark a dry run instead of calling it translated.
+- A release is drafted only after the whole test suite passes on that commit.
 - An AI review leaves chapters the model did not score out of the average and says how many there are.
 - The agent docs name one rule file per area, each with a map from file to symbols.
 
@@ -20,6 +24,18 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - With two windows open, Stop did nothing in the second one and a live job could be shown as interrupted; a job could stay "running" after a full disk; a cut-off backup made before an upgrade counted as a good one.
 - A wrong model address showed a Python error; the example in `docs/LOCAL-MODELS.md` still sent the read-ahead to a paid model.
 - The app: the last job's failure shows on a finished volume, the offer to retranslate after a notebook change survives leaving the page, saving no longer scrolls back to the linked line, and a file dropped outside the library cannot replace the app.
+- The editor: Back with an unsaved line really asks before leaving; words typed while a line is being saved and half-typed translator's notes are kept; a broken formatting tag is named in the app's language; `&` no longer shows as `&amp;`.
+- The app said "running" for up to 15 s after a job had ended (Linux), "Starting…" near the end of a run, nothing at all after Stop, and "Nothing left to look at" while the findings were loading or had never been checked.
+- With the app in English, the findings were still in Vietnamese. After a wrong API key was replaced, the old key's error stayed on the page.
+- Replies refused by a content filter were left out of the budget; a connection dropped while Anthropic answered failed the scene without a retry.
+- Replacing `&` printed `vàamp;` in the book; some slow replacement patterns could hang a run, and a rule that is skipped now says why.
+- Stopping the editing pass reported it as finished; a translator's note written during a retranslation was lost.
+- Long pages imported in half a minute instead of a second; a page listed twice broke the import; re-importing an edited book swapped the translations of repeated lines.
+- A reference translation that lacks a scene was paired wrongly from there on; learning from one called a Japanese source English.
+- The export panel named the wrong file; very long series names could not be exported; the bilingual book printed inline pictures twice and was listed outside its series on the shared shelf.
+- One device on the network could take every connection of the shared shelf.
+- False alarms about repeated words that the source repeats too, words that start with an apostrophe, and jobs such as "ông bác sĩ".
+- The finished page counted edited lines as translated again and put the AI review's cost under Translate.
 
 ## [0.1.3] — 2026-12-21
 

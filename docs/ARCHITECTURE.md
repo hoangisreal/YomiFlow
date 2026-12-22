@@ -55,7 +55,7 @@ after the reader picks (ADR-0020). A reference translation the user owns can tea
 ## 4. Processes
 The CLI runs everything in-process. The desktop app is a Tauri shell that starts the Python sidecar and
 talks to its `/api/v1` over loopback with a token (ADR-0011). Both may use one library at the same time: a file lock
-per volume keeps two jobs off the same book.
+per volume keeps two jobs off the same book, and one per running job shows whether its process is still alive.
 
 ## 5. Files on disk
 - Data folder: `--data-dir`, else `YOMIFLOW_DATA_DIR`, else `./data` if it holds a `yomiflow.db`, else the OS folder

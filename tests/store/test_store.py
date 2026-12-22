@@ -211,7 +211,8 @@ def test_cost_qa_and_jobs(conn: sqlite3.Connection) -> None:
     assert repo.list_qa_issues(conn, volume_id=vol) == []
     job = repo.start_job(conn, volume_id=vol, kind="translate")
     assert repo.get_job(conn, job).outcome is None
-    assert repo.fail_stale_jobs(conn) == 1
+    assert repo.running_jobs(conn) == [job]
+    assert repo.fail_stale_job(conn, job) and not repo.fail_stale_job(conn, job)
     stale = repo.get_job(conn, job)
     assert (stale.status, stale.outcome, stale.outcome_data) == ("failed", "interrupted", {})
 

@@ -524,10 +524,10 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
 
     @r.post("/jobs/{job_id}/stop")
     def job_stop(job_id: int) -> repo.JobRow:
-        """Asks the job to stop at its next checkpoint; the row turns ``cancelled`` later."""
-        row = job(job_id)
-        manager.stop(job_id)
-        return row
+        """Asks the job to stop at its next checkpoint; the row turns ``cancelled`` later. A job
+        that another window runs is asked too; 409 when it cannot be (``job_other_window``) or
+        when the job has ended but its result cannot be written yet (``job_not_saved``)."""
+        return _store_call(lambda: manager.stop(job_id))
 
     @r.get("/volumes/{vid}/route")
     def route(vid: int) -> services.RouteView:
@@ -988,6 +988,7 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
             watcher = await run_in_threadpool(JobWatcher, settings.db_path)
 
             def poll() -> list[tuple[str, BaseModel]]:
+                manager.sweep()  # a job whose window was killed must not stay "running" here
                 jobs: list[tuple[str, BaseModel]] = [("job", e) for e in watcher.poll()]
                 return jobs + [("route", e) for e in watcher.poll_routes()]
 

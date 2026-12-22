@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from epub_builder import Chapter, build_epub
+from support.epub_builder import Chapter, build_epub
 
 from yomiflow import services
 from yomiflow.bible.io import load_bible, save_bible

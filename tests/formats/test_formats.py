@@ -6,7 +6,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
-from epub_builder import Chapter, build_epub
+from support.epub_builder import Chapter, build_epub
 
 from yomiflow import cli
 from yomiflow.config import Settings

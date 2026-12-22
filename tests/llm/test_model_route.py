@@ -5,7 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from yf_helpers import fixture_volume, translator_responder
+from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.config import ConfigError, ModelChoice, Settings
 from yomiflow.llm.acp import SandboxViolationError

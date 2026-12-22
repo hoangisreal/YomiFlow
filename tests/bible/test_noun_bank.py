@@ -6,7 +6,7 @@ from pathlib import Path
 
 from support.pipeline import make_translator as _translator
 from support.pipeline import run_mock_prescan as _prescan
-from yf_helpers import fixture_volume, translator_responder
+from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.bible.io import load_bible, save_bible
 from yomiflow.bible.model import (

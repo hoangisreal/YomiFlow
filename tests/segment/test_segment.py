@@ -8,7 +8,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from epub_builder import (
+from lxml import etree
+from support.epub_builder import (
     CALIBRE_CSS,
     CALIBRE_SOUP_BODY,
     FOOTNOTE_BODY,
@@ -17,7 +18,6 @@ from epub_builder import (
     Chapter,
     build_epub,
 )
-from lxml import etree
 
 from yomiflow.cli import _warn_export
 from yomiflow.epub.book import XHTML, XML_LANG, EpubBook, EpubError, parse_xml, text_of

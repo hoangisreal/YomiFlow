@@ -53,7 +53,7 @@ jobs:
       - name: Versions agree with each other and with the tag
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-        run: uv run --no-project --python 3.14 desktop/scripts/set_version.py --check ${TAG:+--tag "$TAG"}
+        run: uv run --no-project --python 3.14 scripts/set_version.py --check ${TAG:+--tag "$TAG"}
       # No dev group in what PyInstaller freezes (pytest, mypy…): `uv run` would re-add it
       # unless told not to, so the freeze says --no-dev too (release audit).
       - run: uv sync --locked --no-dev --group build

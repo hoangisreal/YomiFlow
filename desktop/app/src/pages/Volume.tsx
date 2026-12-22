@@ -30,7 +30,7 @@ import { finishedNotice, jobMessage, needsReview, stoppedOnErrors } from '../lib
 import { progressText, STEP_MESSAGE } from '../lib/progress'
 import { dropIssue, issuePageKey, useIssuePage, type IssueFilter, type IssueItem, type IssuePage } from '../lib/issuePage'
 import { readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/issues'
-import { exportFilename, plainChapterTitle, stepPrice, usePlan, useStartJob, useVid } from '../lib/volume'
+import { plainChapterTitle, stepPrice, usePlan, useStartJob, useVid } from '../lib/volume'
 
 const STEP_KEYS = ['prescan', 'translate', 'pronoun-fix', 'refine', 'qa'] as const
 // The steps of a trial chapter (pipeline.SAMPLE_STEPS); kinds whose message counts steps.
@@ -803,8 +803,8 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
   // Keyed by its volume: the router reuses this page across $vid, so an old "saved to" line
   // must not show on another volume (nor after a newer export, which resets it).
   const save = useMutation({
-    mutationFn: (forVid: number) =>
-      saveExport(forVid, exportFilename(s.volume.title, exported.data?.report?.bilingual ?? false)),
+    // The name is for a browser download; the desktop shell saves the sidecar's own file name.
+    mutationFn: (forVid: number) => saveExport(forVid, (exported.data?.report?.output ?? '').split(/[\\/]/).pop() || 'book.epub'),
   })
   const savedPath = save.variables === vid ? save.data : null
   const stale = s.stale ?? 0
@@ -846,9 +846,11 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
         <span>
           <span className="font-medium">{t('volume.exportBilingual')}</span>
           <span className="block text-xs text-ink-muted">{t('volume.exportBilingualHint')}</span>
-          <span className="mt-1 block font-mono text-xs text-ink-muted">
-            {t('volume.exportFilePreview', { name: exportFilename(title.trim() || s.volume.title, bilingual) })}
-          </span>
+          {exported.data && (
+            <span className="mt-1 block font-mono text-xs text-ink-muted">
+              {t('volume.exportFilePreview', { name: bilingual ? exported.data.file_name_bilingual : exported.data.file_name })}
+            </span>
+          )}
         </span>
       </label>
       <ExportStylePanel value={effectiveStyle} onChange={setStyleDraft} />

@@ -108,6 +108,9 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     '/volumes/1/issues/page': () => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
     '/volumes/1/rules': () => ({ series_id: 1, rules: db.rules }),
     '/volumes/1/rule-suggestions': () => ({ edited_lines: 0, suggestions: [] }),
+    '/volumes/1/export': () => ({
+      report: null, downloadable: false, file_name: 'Fixture - T01 (vi).epub', file_name_bilingual: 'Fixture - T01 (vi) (song ngữ).epub',
+    }),
     '/readiness': () => [],
     '/fonts': () => [],
     '/settings/export-style': () => ({ font_preset: 'book', text_align: 'default' }),
@@ -286,6 +289,15 @@ it('a stored rule that is skipped on every line says so and why', async () => {
   await open('/v/1/tools')
   expect(await screen.findByText(/^This rule does not run: Regular expression may run far too slowly/)).toBeVisible()
   expect(screen.getAllByText(/does not run/)).toHaveLength(1)
+})
+
+it('the export panel names the file the export will really write', async () => {
+  await open('/v/1')
+  expect((await screen.findAllByText('Expected file: Fixture - T01 (vi).epub'))[0]).toBeInTheDocument()
+  fireEvent.change(screen.getAllByPlaceholderText('Fixture Book')[0], { target: { value: 'Tên khác 1/2?' } })
+  fireEvent.click(screen.getAllByRole('checkbox', { name: new RegExp(`^${i18n.t('volume.exportBilingual').replace(/[()+]/g, '\\$&')}`) })[0])
+  expect(screen.getAllByText('Expected file: Fixture - T01 (vi) (song ngữ).epub')[0]).toBeInTheDocument()
+  expect(screen.queryByText(/Tên khác/)).toBeNull()
 })
 
 it('side by side, a save does not scroll back to the line the link named', async () => {

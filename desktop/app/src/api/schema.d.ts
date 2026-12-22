@@ -2657,6 +2657,10 @@ export interface components {
         ExportView: {
             /** Downloadable */
             downloadable: boolean;
+            /** File Name */
+            file_name: string;
+            /** File Name Bilingual */
+            file_name_bilingual: string;
             report: components["schemas"]["ExportReport"] | null;
         };
         /**

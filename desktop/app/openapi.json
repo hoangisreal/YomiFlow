@@ -1929,6 +1929,11 @@
       "title": "Imported Pipeline",
       "type": "integer"
      },
+     "long_translated": {
+      "default": 0,
+      "title": "Long Translated",
+      "type": "integer"
+     },
      "long_untranslated": {
       "default": 0,
       "title": "Long Untranslated",

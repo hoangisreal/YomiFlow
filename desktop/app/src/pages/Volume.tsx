@@ -862,6 +862,12 @@ function ExportActions({ s, primary = false }: { s: Summary; primary?: boolean }
           {t('volume.exportMismatched', { count: exported.data?.report?.mismatched, vid })}
         </p>
       )}
+      {(exported.data?.report?.long_translated ?? 0) > 0 &&
+        ((exported.data?.report?.long_untranslated ?? 0) > 0 || (exported.data?.report?.mismatched ?? 0) > 0) && (
+          <p className="text-amber">
+            {t('volume.exportLongPaid', { count: exported.data?.report?.long_translated })}
+          </p>
+        )}
       {(exported.data?.report?.dry_run ?? 0) > 0 && (
         <p className="text-amber">{t('volume.exportDryRun', { count: exported.data?.report?.dry_run })}</p>
       )}

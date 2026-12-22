@@ -2530,6 +2530,11 @@ export interface components {
              */
             imported_pipeline: number;
             /**
+             * Long Translated
+             * @default 0
+             */
+            long_translated: number;
+            /**
              * Long Untranslated
              * @default 0
              */

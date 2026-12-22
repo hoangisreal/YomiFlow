@@ -961,6 +961,39 @@ def test_an_old_giant_that_never_got_translated_asks_for_a_reimport(
     assert (after.applied, after.mismatched, after.long_untranslated) == (3, 0, 0)
 
 
+def test_the_reimport_advice_names_long_lines_that_would_be_paid_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    whole = "Word and " * 400  # one sentence, no line break: the new rules cannot cut it either
+    bodies = [_GIANT, _GIANT.replace("Line", "Row"), f"<p>{whole}</p>"]
+    conn, vol = _import_with_version_9(tmp_path, monkeypatch, bodies)
+    giant = max(repo.list_segments(conn, volume_id=vol), key=lambda s: len(s.plain_text))
+    conn.execute("DELETE FROM translation WHERE segment_id = ?", (giant.id,))
+    report = export_volume(conn, vol, tmp_path / "vi.epub", run_epubcheck=False)
+    assert (report.long_untranslated, report.long_translated) == (1, 1)
+    _warn_export(report)
+    assert "cắt 1 đoạn quá dài đã dịch" in " ".join(capsys.readouterr().out.split())
+    done = reimport_volume(conn, vol, None, books_dir=tmp_path / "books")
+    assert done.lost == report.long_translated
+
+
+@pytest.mark.parametrize("wrap", ["<p>{}</p>", "<p><i>{}</i></p>", "<div><b><i>{}</i></b></div>"])
+def test_a_long_paragraph_inside_one_wrapper_stays_bilingual(tmp_path: Path, wrap: str) -> None:
+    src = build_epub(
+        tmp_path / "b.epub", [Chapter("c.xhtml", "C", "<h1>T</h1>" + wrap.format(_LINES))]
+    )
+    conn, vol = _import_translated(tmp_path, src)
+    last = repo.list_segments(conn, volume_id=vol)[-1]
+    conn.execute("DELETE FROM translation WHERE segment_id = ?", (last.id,))
+    out = tmp_path / "vi.epub"
+    report = export_volume(conn, vol, out, run_epubcheck=False, bilingual=True)
+    assert report.bilingual_pairs == 1 and report.validation_warnings == []
+    page = EpubBook.open(out).document("OEBPS/Text/c.xhtml").getroot()
+    shown = text_of(page)
+    # Each line twice, but once where it is still English.
+    assert shown.count("Line 0,") == 2 and shown.count("Line 119,") == 1
+
+
 def test_a_comment_in_a_very_long_paragraph_does_not_stop_the_import(tmp_path: Path) -> None:
     # Measuring the comment's text raised ValueError.
     segs = _segments(tmp_path, f"<p>{_LINES}<!-- page 12 --> The end.</p>")

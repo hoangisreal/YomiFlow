@@ -1853,7 +1853,13 @@ def _warn_export(report: ExportReport) -> None:
     if report.long_untranslated:
         _say_warning(
             f"trong đó {report.long_untranslated} đoạn quá dài, thường dịch lỗi mỗi lần chạy; "
-            "hãy nhập lại tập (reimport) để cắt ngắn chúng, các đoạn khác giữ nguyên bản dịch.",
+            "hãy nhập lại tập (reimport) để cắt ngắn chúng, các đoạn ngắn giữ nguyên bản dịch.",
+            stream=sys.stdout,
+        )
+    if report.long_translated and (report.long_untranslated or report.pipeline_stale):
+        _say_warning(
+            f"nhập lại cũng cắt {report.long_translated} đoạn quá dài đã dịch: bản dịch của chúng "
+            "nằm lại ở tập cũ và phần đó phải dịch lại (tốn thêm tiền).",
             stream=sys.stdout,
         )
     if report.dry_run:

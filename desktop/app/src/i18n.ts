@@ -194,7 +194,9 @@ const vi = {
     epubcheckDetails: 'Xem chi tiết epubcheck',
     exportUntranslated: '{{count}} đoạn chưa dịch vẫn để nguyên bản gốc trong bản xuất.',
     exportLong:
-      '{{count}} đoạn trong số đó quá dài nên thường dịch lỗi. Nhập lại tập bằng lệnh "yomiflow reimport {{vid}}" để cắt ngắn chúng; các đoạn khác giữ nguyên bản dịch.',
+      '{{count}} đoạn trong số đó quá dài nên thường dịch lỗi. Nhập lại tập bằng lệnh "yomiflow reimport {{vid}}" để cắt ngắn chúng; các đoạn ngắn giữ nguyên bản dịch.',
+    exportLongPaid:
+      'Nhập lại cũng cắt {{count}} đoạn quá dài đã dịch: bản dịch của chúng nằm lại ở tập cũ và phần đó phải dịch lại (tốn thêm tiền).',
     exportMismatched:
       '{{count}} đoạn không khớp với sách gốc và vẫn là bản gốc trong bản xuất. Nhập lại tập bằng lệnh "yomiflow reimport {{vid}}"; các đoạn khớp giữ nguyên bản dịch.',
     uncovered: '{{count}} tệp chương không đọc được hết khi nhập; phần đó sẽ không được dịch:',
@@ -1486,9 +1488,13 @@ const en: Dict = {
     exportUntranslated: '{{count}} segments are not translated yet and stay in the original language in the export.',
     exportUntranslated_one: '{{count}} segment is not translated yet and stays in the original language in the export.',
     exportLong:
-      '{{count}} of them are too long and tend to fail each time. Re-import the volume with "yomiflow reimport {{vid}}" to cut them shorter; other lines keep their translation.',
+      '{{count}} of them are too long and tend to fail each time. Re-import the volume with "yomiflow reimport {{vid}}" to cut them shorter; short lines keep their translation.',
     exportLong_one:
-      '{{count}} of them is too long and tends to fail each time. Re-import the volume with "yomiflow reimport {{vid}}" to cut it shorter; other lines keep their translation.',
+      '{{count}} of them is too long and tends to fail each time. Re-import the volume with "yomiflow reimport {{vid}}" to cut it shorter; short lines keep their translation.',
+    exportLongPaid:
+      'Re-importing also cuts {{count}} long lines that are translated: their translation stays with the old volume and that text must be translated again, at extra cost.',
+    exportLongPaid_one:
+      'Re-importing also cuts {{count}} long line that is translated: its translation stays with the old volume and that text must be translated again, at extra cost.',
     exportMismatched:
       '{{count}} segments do not match the source book and stay in the original language in the export. Re-import the volume with "yomiflow reimport {{vid}}"; matching lines keep their translation.',
     exportMismatched_one:

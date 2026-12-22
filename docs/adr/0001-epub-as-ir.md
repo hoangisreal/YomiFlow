@@ -43,4 +43,5 @@ Any change to segmentation needs a version bump and a re-import path. Text is st
   A giant segment that was translated must not be lost: for a volume imported before version 10, export compares the
   stored rows with both rule sets and keeps the older one when it matches better; the volume then keeps its version.
   Export asks for a re-import only when a giant line is still untranslated or a chapter was missing. Re-import keeps
-  every line that is cut the same way; a translated giant line has no counterpart and is reported as lost.
+  every line that is cut the same way; a translated giant line has no counterpart and is reported as lost; whenever
+  export advises a re-import it also says how many translated long lines would be paid for again.

@@ -250,7 +250,9 @@ export interface paths {
         put?: never;
         /**
          * Job Stop
-         * @description Asks the job to stop at its next checkpoint; the row turns ``cancelled`` later.
+         * @description Asks the job to stop at its next checkpoint; the row turns ``cancelled`` later. A job
+         *     that another window runs is asked too; 409 when it cannot be (``job_other_window``) or
+         *     when the job has ended but its result cannot be written yet (``job_not_saved``).
          */
         post: operations["job_stop_api_v1_jobs__job_id__stop_post"];
         delete?: never;

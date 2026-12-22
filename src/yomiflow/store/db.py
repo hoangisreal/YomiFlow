@@ -3,10 +3,11 @@
 import logging
 import os
 import re
+import secrets
 import sqlite3
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import closing, contextmanager, suppress
 from importlib import resources
 from pathlib import Path
 
@@ -75,10 +76,13 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield conn
+        conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        # A full disk makes SQLite roll back by itself: a second ROLLBACK would only replace the
+        # real error. A COMMIT that failed can leave it open, and later writes would join it.
+        if conn.in_transaction:
+            conn.execute("ROLLBACK")
         raise
-    conn.execute("COMMIT")
 
 
 def _migrations() -> list[tuple[int, str, str]]:
@@ -97,26 +101,68 @@ def _migrations() -> list[tuple[int, str, str]]:
 def backup_db(conn: sqlite3.Connection, dest: Path | str) -> Path:
     """Consistent copy of the open database (sqlite backup API, safe while others write).
 
-    Never overwrites: a backup that already exists is what you restore from.
+    Never overwrites: a backup that already exists is what you restore from. ``dest`` appears
+    only once the copy is whole and on disk.
     """
     target = Path(dest)
     if target.exists():
         raise FileExistsError(f"{target} đã có, không ghi đè bản sao lưu")
+    return _write_backup(conn, target)
+
+
+def _write_backup(conn: sqlite3.Connection, target: Path) -> Path:
+    """Copy to a temporary name, then rename: a crash or a full disk leaves no half backup."""
     target.parent.mkdir(parents=True, exist_ok=True)
-    # Create private before SQLite opens it so backups never start world-readable (0o644).
+    tmp = target.with_name(f"{target.name}.{secrets.token_hex(4)}.tmp")
     try:
-        os.close(os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
-    except FileExistsError as exc:
-        raise FileExistsError(f"{target} đã có, không ghi đè bản sao lưu") from exc
-    except OSError:  # Windows ACLs, or a file system without modes
-        pass
-    copy = sqlite3.connect(target)
-    try:
-        conn.backup(copy)
-    finally:
-        copy.close()
-    _private(target)
+        # Create private before SQLite opens it so backups never start world-readable (0o644).
+        with suppress(OSError):  # Windows ACLs, or a file system without modes
+            os.close(os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        copy = sqlite3.connect(tmp)
+        try:
+            conn.backup(copy)
+        finally:
+            copy.close()
+        _private(tmp)
+        with tmp.open("rb+") as fh:  # writable: Windows cannot flush a read-only handle
+            os.fsync(fh.fileno())
+        os.replace(tmp, target)
+    except BaseException:
+        _remove_partial(tmp)
+        raise
+    _sync_folder(target.parent)
     return target
+
+
+def _remove_partial(tmp: Path) -> None:
+    for name in (tmp, *(Path(f"{tmp}{side}") for side in ("-journal", "-wal", "-shm"))):
+        try:
+            name.unlink(missing_ok=True)
+        except OSError as exc:  # keep the error that broke the copy
+            logger.warning("không xóa được bản sao lưu dở %s: %s", name, exc)
+
+
+def _sync_folder(folder: Path) -> None:
+    """Make the rename itself survive a power cut (POSIX; Windows cannot open a folder)."""
+    with suppress(OSError):
+        fd = os.open(folder, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def _usable_backup(path: Path, version: int) -> bool:
+    """A whole, readable database of the schema ``version``. Copies written before backups were
+    renamed into place can be cut off midway."""
+    try:
+        with closing(sqlite3.connect(path)) as conn:
+            if int(conn.execute("PRAGMA user_version").fetchone()[0]) != version:
+                return False
+            return str(conn.execute("PRAGMA quick_check").fetchone()[0]) == "ok"
+    except sqlite3.DatabaseError as exc:
+        logger.warning("bản sao lưu %s không đọc được: %s", path, exc)
+        return False
 
 
 def _backup_before_migration(
@@ -124,11 +170,18 @@ def _backup_before_migration(
 ) -> None:
     """Hand edits live in this file: keep a copy before a schema change touches it."""
     target = Path(f"{file}.pre-migration-v{current}-to-v{latest}.bak")
-    if not target.exists():
-        backup_db(conn, target)
-        logger.warning(
-            "đã sao lưu cơ sở dữ liệu vào %s trước khi nâng cấp v%d -> v%d", target, current, latest
-        )
+    # Copies killed midway; no one else writes here while we hold the migration lock.
+    for left in target.parent.iterdir():
+        if left.name.startswith(f"{target.name}.") and left.name.endswith(".tmp"):
+            _remove_partial(left)
+    if target.exists():
+        if _usable_backup(target, current):
+            return
+        logger.warning("bản sao lưu %s không dùng được, sao lưu lại", target)
+    _write_backup(conn, target)
+    logger.warning(
+        "đã sao lưu cơ sở dữ liệu vào %s trước khi nâng cấp v%d -> v%d", target, current, latest
+    )
 
 
 def _known_version(conn: sqlite3.Connection, latest: int) -> int:

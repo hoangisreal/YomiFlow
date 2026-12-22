@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import sqlite3
 import threading
@@ -24,7 +25,7 @@ from yomiflow.llm.keys import redact
 from yomiflow.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.store import repo
 from yomiflow.store.db import connect, open_db, transaction
-from yomiflow.store.errors import StoreError
+from yomiflow.store.errors import DiskFullError, StoreError, disk_full_named, is_disk_full
 from yomiflow.translate.engine import Cancelled
 
 logger = logging.getLogger(__name__)
@@ -963,6 +964,11 @@ class JobManager:
                 )
         except Exception as exc:  # whatever it is, the row must not stay 'running'
             logger.exception("chưa ghi được kết quả của việc %d", job_id)
+            if is_disk_full(exc):
+                # Folding the write-ahead log into the database gives its room back, which this
+                # line needs little of; else the retries wait for the user to free some.
+                with contextlib.suppress(Exception), open_db(self.db_path) as conn:
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             return redact(str(exc)) or type(exc).__name__
         return None
 
@@ -988,6 +994,7 @@ class JobManager:
                 open_db(self.db_path) as conn,
                 self._heed_other_windows(job_id, asked_after, cancel),
                 keep_awake(f"YomiFlow job {job_id}"),
+                disk_full_named(),
             ):
 
                 def progress(frac: float, message: str) -> None:
@@ -1009,6 +1016,8 @@ class JobManager:
             if "error_code" not in data:  # say what kind of failure, never the class name
                 data.update(error_code=llm_error_code(exc), reason=detail)
             return _End("failed", Outcome("llm_error", f"lỗi model: {detail}", data))
+        except DiskFullError as exc:
+            return _End("failed", Outcome("error", str(exc), _error_data(exc, str(exc))))
         except Exception as exc:  # the thread must always close its job row
             logger.exception("việc %d thất bại", job_id)
             detail = f"{type(exc).__name__}: {exc}"

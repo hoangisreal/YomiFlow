@@ -16,6 +16,7 @@ store:false`` and without ``temperature``/``max_output_tokens`` (rejected in the
 import base64
 import contextlib
 import hashlib
+import http.client
 import json
 import logging
 import os
@@ -194,7 +195,7 @@ def _post_form(url: str, form: dict[str, str]) -> tuple[int, dict[str, Any]]:
 def _error_body(err: urllib.error.HTTPError) -> dict[str, Any]:
     try:
         body = json.loads(err.read() or b"{}")
-    except json.JSONDecodeError:
+    except ValueError, OSError, http.client.HTTPException:  # a gateway's HTML page, or cut off
         return {}
     return body if isinstance(body, dict) else {}
 
@@ -458,6 +459,8 @@ def classify_error(status: int, body: dict[str, Any]) -> LLMError:
         return TransientError(f"ChatGPT tạm thời không phục vụ ({code or status})")
     if status == 401 or code == "subscription_sharing_invalid_user":
         return SiwcAuthError(f"ChatGPT: phiên đăng nhập không còn hợp lệ ({code or status})")
+    if status >= 500 or code == "server_error":  # a hiccup on their side: the runner retries
+        return TransientError(f"ChatGPT tạm thời lỗi ({code or status})")
     return FatalProviderError(f"ChatGPT từ chối yêu cầu ({status} {code})")
 
 
@@ -583,6 +586,12 @@ class SiwcSession:
             raise classify_error(err.code, _error_body(err)) from None
         except urllib.error.URLError as err:
             raise _unreachable(err.reason) from None
+        except OSError as err:  # connected, then reset, closed or silent before any header
+            raise coded(
+                TransientError(f"không kết nối được ChatGPT: {err}"),
+                "chatgpt_unreachable",
+                reason=str(err),
+            ) from None
         parts: list[str] = []
         usage = Usage()
         try:

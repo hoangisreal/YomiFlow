@@ -426,7 +426,7 @@ def resolve_open_issues(
 
                     # dec.action == "fix"
                     # Notes stay as stored: a fix changes the words, not who speaks to whom.
-                    cand_raw = parse_reply_text(seg.ordinal, dec.text or "")
+                    cand_raw = parse_reply_text(seg.ordinal, dec.text or "", seg.source_text)
                     if not cand_raw:
                         frozen.add(seg.id)
                         rejected += 1

@@ -13,7 +13,8 @@ pipeline; the EPUB path (ADR-0001) is already well tested.
 - TXT encoding: BOM → strict UTF-8 → `charset-normalizer`. Never `errors="replace"`; low confidence raises a
   typed error and the user picks `--encoding`.
 - TXT chapters: a short standalone line between blank lines that matches a heading pattern (`Chapter N`,
-  `Prologue`/`Epilogue`/`Interlude`/`Afterword`, `第…章`, `プロローグ`…) with increasing numbers. Scene breaks
+  `Prologue`/`Epilogue`/`Interlude`/`Afterword`, `第…章`, `プロローグ`…) with increasing numbers, compared as volume,
+  chapter, decimal (`Volume 2 Chapter 1.5`). `Part 1…3` under every chapter stay lines of it. Scene breaks
   (`* * *`, `＊＊＊`, `◇◇◇`) become `<hr/>`.
 - The generated EPUB is deterministic (fixed timestamps, uid from the content hash) so duplicate imports are
   still caught by sha256.

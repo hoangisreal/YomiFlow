@@ -932,6 +932,7 @@ const vi = {
     keepRelation: 'Giữ quan hệ này',
     changed: 'Đã đổi. Dịch lại các cảnh có {{count}} nhân vật bị ảnh hưởng?',
     retranslate: 'Dịch lại các cảnh liên quan',
+    keepOld: 'Giữ bản dịch cũ',
     fromReference: 'Từ bản dịch có sẵn',
   },
   reference: {
@@ -2252,6 +2253,7 @@ const en: Dict = {
     changed: 'Changed. Re-translate scenes of {{count}} characters?',
     changed_one: 'Changed. Re-translate scenes of {{count}} character?',
     retranslate: 'Re-translate affected scenes',
+    keepOld: 'Keep the old text',
     fromReference: 'From your translation',
   },
   reference: {

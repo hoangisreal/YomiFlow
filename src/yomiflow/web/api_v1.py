@@ -164,6 +164,10 @@ class JobBody(BaseModel):
     review_characters: bool = False
 
 
+class PendingDismissBody(BaseModel):
+    characters: list[str]  # the ``pending_characters`` the page showed
+
+
 class StylePresetBody(BaseModel):
     text: Annotated[str, Field(max_length=8000)]
 
@@ -649,6 +653,12 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
             return services.bible_view(settings, vid)
 
         return _store_call(approve)
+
+    @r.post("/volumes/{vid}/bible/pending/dismiss")
+    def bible_pending_dismiss(vid: int, body: PendingDismissBody) -> services.BibleView:
+        """Stop offering to retranslate these changed characters' scenes (until they change
+        again); a finished ``bible-retranslate`` job does the same by itself."""
+        return _store_call(lambda: services.dismiss_bible_changes(settings, vid, body.characters))
 
     @r.get("/volumes/{vid}/bible/usage")
     def bible_usage(vid: int) -> services.NotebookUsage:

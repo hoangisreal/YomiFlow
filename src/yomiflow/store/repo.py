@@ -951,6 +951,16 @@ def has_dry_run(conn: sqlite3.Connection, volume_id: int) -> bool:
     return row is not None
 
 
+def has_machine_text(conn: sqlite3.Connection, volume_id: int) -> bool:
+    """Whether a real model's text (not a --dry-run's echo, not a hand edit) is in the volume."""
+    row = conn.execute(
+        "SELECT 1 FROM translation t JOIN segment s ON s.id = t.segment_id "
+        "WHERE s.volume_id = ? AND t.model IS NOT ? AND t.human_locked = 0 LIMIT 1",
+        (volume_id, DRY_RUN_MODEL),
+    ).fetchone()
+    return row is not None
+
+
 def count_dry_run(conn: sqlite3.Connection, volume_id: int) -> int:
     """Lines holding a --dry-run's echo (not counted as translated by `volume_progress`)."""
     row = conn.execute(
@@ -1580,6 +1590,69 @@ def bible_approved(conn: sqlite3.Connection, volume_id: int) -> bool:
     approved = _last_event_id(conn, volume_id, "bible.approved")
     changed = max(_last_event_id(conn, volume_id, kind) for kind in REVIEW_EVENTS)
     return approved > 0 and approved > changed
+
+
+# A notebook change waits, per volume, for its scenes to be redone. Kept as events so the offer
+# outlives the page and the app; a volume's own rows, since each volume is redone by itself.
+BIBLE_CHANGED = "bible.changed"  # {"characters": ids, "running": a job was at work}
+BIBLE_REDONE = "bible.redone"  # {"characters": ids, "upto": last event id it covers}
+
+
+def note_bible_change(conn: sqlite3.Connection, volume_id: int, characters: Sequence[str]) -> None:
+    """Remember characters whose scenes no longer match the notebook."""
+    if not characters:
+        return
+    running = conn.execute(
+        "SELECT 1 FROM job WHERE volume_id = ? AND status = 'running' LIMIT 1", (volume_id,)
+    ).fetchone()
+    add_event(
+        conn,
+        volume_id=volume_id,
+        kind=BIBLE_CHANGED,
+        payload={"characters": list(characters), "running": running is not None},
+    )
+
+
+def close_bible_changes(
+    conn: sqlite3.Connection, volume_id: int, characters: Iterable[str], *, upto: int
+) -> None:
+    """These characters' changes up to event ``upto`` are dealt with (redone or dismissed); a
+    change made later, while the job ran, stays pending."""
+    add_event(
+        conn,
+        volume_id=volume_id,
+        kind=BIBLE_REDONE,
+        payload={"characters": sorted(characters), "upto": upto},
+    )
+
+
+def pending_bible_changes(conn: sqlite3.Connection, volume_id: int) -> list[str]:
+    """Characters changed in the notebook whose scenes still wait to be translated again.
+
+    A change counts only while the volume holds machine text at least as old as it: text
+    translated afterwards already used the new entry. A job at work during the change had read
+    the old notebook, so its later rows prove nothing.
+    """
+    oldest = conn.execute(
+        "SELECT MIN(t.updated_at) FROM translation t JOIN segment s ON s.id = t.segment_id "
+        "WHERE s.volume_id = ? AND t.human_locked = 0",
+        (volume_id,),
+    ).fetchone()[0]
+    rows = conn.execute(
+        "SELECT id, kind, payload, created_at FROM event "
+        "WHERE volume_id = ? AND kind IN (?, ?) ORDER BY id",
+        (volume_id, BIBLE_CHANGED, BIBLE_REDONE),
+    ).fetchall()
+    changed: dict[str, int] = {}
+    redone: dict[str, int] = {}
+    for row in rows:
+        payload = json.loads(row["payload"])
+        if row["kind"] == BIBLE_REDONE:
+            for cid in payload["characters"]:
+                redone[cid] = max(redone.get(cid, 0), int(payload["upto"]))
+        elif payload["running"] or (oldest is not None and oldest <= row["created_at"]):
+            changed.update(dict.fromkeys(payload["characters"], int(row["id"])))
+    return sorted(cid for cid, at in changed.items() if at > redone.get(cid, 0))
 
 
 def phase1_done(conn: sqlite3.Connection, volume_id: int) -> bool:

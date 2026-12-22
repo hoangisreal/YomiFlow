@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 import weakref
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -2688,10 +2688,17 @@ def retranslate_for_bible(
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> RunStats:
+    with open_db(settings.db_path) as conn:
+        upto = repo.last_event_id(conn)  # before the notebook is read: later edits stay pending
     eng = translator(settings, volume_id, progress=progress, cancel=cancel)
     with _live_route(volume_id, eng):
         stats = eng.retranslate_for_bible(volume_id, character_ids)
     with open_db(settings.db_path) as conn:
+        # Lines that failed are flagged "stale" and offered by QA. An echo never replaces real
+        # text, so a --dry-run over a translated volume has redone nothing.
+        dry = eng.runner.provider.name == repo.DRY_RUN_MODEL
+        if not (dry and repo.has_machine_text(conn, volume_id)):
+            repo.close_bible_changes(conn, volume_id, character_ids, upto=upto)
         run_qa(conn, volume_id)
     return stats
 
@@ -2914,6 +2921,9 @@ class BibleView(BaseModel):
     bible: Bible
     revision: str  # send it back with a replace: a concurrent change is refused, not lost
     approved: bool  # the queue translates this volume only once its bible is approved
+    # Changed since their scenes of this volume were translated: a "bible-retranslate" job for
+    # them, or dismissing, takes them off.
+    pending_characters: list[str]
 
 
 class BibleSaved(BaseModel):
@@ -2926,8 +2936,29 @@ def bible_view(settings: Settings, volume_id: int) -> BibleView:
         vol = repo.get_volume(conn, volume_id)
         bible = load_bible(conn, vol.series_id)
         return BibleView(
-            bible=bible, revision=bible.digest(), approved=repo.bible_approved(conn, volume_id)
+            bible=bible,
+            revision=bible.digest(),
+            approved=repo.bible_approved(conn, volume_id),
+            pending_characters=repo.pending_bible_changes(conn, volume_id),
         )
+
+
+def dismiss_bible_changes(
+    settings: Settings, volume_id: int, characters: Sequence[str]
+) -> BibleView:
+    """The reader keeps these characters' scenes as they are; the next change offers again."""
+    with open_db(settings.db_path) as conn:
+        repo.get_volume(conn, volume_id)
+        with transaction(conn):
+            repo.close_bible_changes(conn, volume_id, characters, upto=repo.last_event_id(conn))
+    return bible_view(settings, volume_id)
+
+
+def _note_changes(conn: sqlite3.Connection, volume_id: int, old: Bible, saved: Bible) -> list[str]:
+    """Characters an edit changed, remembered with the edit until their scenes are redone."""
+    changed = sorted(changed_characters(old, saved))
+    repo.note_bible_change(conn, volume_id, changed)
+    return changed
 
 
 def replace_bible(
@@ -2958,9 +2989,8 @@ def replace_bible(
             # Read back under the write lock: a Phase 1 merge waiting on it would otherwise be
             # read here, and its revision handed out would let the next PUT overwrite it.
             saved = load_bible(conn, vol.series_id)  # codes are assigned on save
-    return BibleSaved(
-        revision=saved.digest(), changed_characters=sorted(changed_characters(old, saved))
-    )
+            changed = _note_changes(conn, volume_id, old, saved)
+    return BibleSaved(revision=saved.digest(), changed_characters=changed)
 
 
 class EntryUsageView(BaseModel):
@@ -3380,10 +3410,11 @@ def set_edge_relation(
                     edge.status = "confirmed"
             save_bible(conn, vol.series_id, new)
             saved = load_bible(conn, vol.series_id)
+            changed = _note_changes(conn, volume_id, old, saved)
         row = next(r for r in address_rows(conn, volume_id, saved, rules) if r.key == key)
     return RelationSaved(
         revision=saved.digest(),
-        changed_characters=sorted(changed_characters(old, saved)),
+        changed_characters=changed,
         row=row,
     )
 
@@ -3411,14 +3442,15 @@ def set_address_style(
                     "bible_changed",
                 )
             new = old.model_copy(deep=True)
-            changed = apply_style(new, style, rules)
+            edges = apply_style(new, style, rules)
             save_bible(conn, vol.series_id, new)
             saved = load_bible(conn, vol.series_id)
+            changed = _note_changes(conn, volume_id, old, saved)
     return StyleSaved(
         revision=saved.digest(),
         address_style=saved.address_style,
-        changed_edges=len(changed),
-        changed_characters=sorted(changed_characters(old, saved)),
+        changed_edges=len(edges),
+        changed_characters=changed,
     )
 
 

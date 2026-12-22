@@ -1,0 +1,158 @@
+"""The offer to retranslate after a notebook change is kept by the server (ADR-0004): it survives
+leaving the page and restarting the app, until the job for them ends or it is dismissed."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+from fastapi.testclient import TestClient
+
+from yomiflow import services
+from yomiflow.config import Settings
+from yomiflow.project import import_epub, reimport_volume
+from yomiflow.store import repo
+from yomiflow.store.db import open_db
+from yomiflow.translate.engine import Cancelled, RunStats
+from yomiflow.web.app import create_app
+
+Ctx = tuple[TestClient, Settings, int]
+
+
+@pytest.fixture
+def ctx(tmp_path: Path) -> Ctx:
+    settings = Settings(data_dir=tmp_path / "data").all_on("echo")
+    settings.ensure_dirs()
+    epub = build_epub(tmp_path / "b.epub", [Chapter("c1.xhtml", "Chapter One", SCENE_BREAK_BODY)])
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="Fixture")
+    _translate(settings, vid)
+    return TestClient(base_url="http://localhost", app=create_app(settings)), settings, vid
+
+
+def _translate(settings: Settings, vid: int) -> None:
+    with open_db(settings.db_path) as conn:
+        for seg in repo.list_segments(conn, volume_id=vid):
+            repo.write_machine_translation(
+                conn,
+                segment_id=seg.id,
+                text=seg.source_text,
+                origin="llm",
+                model="m",
+                cache_key=None,
+            )
+
+
+def _view(client: TestClient, vid: int) -> dict[str, Any]:
+    res = client.get(f"/api/v1/volumes/{vid}/bible")
+    assert res.status_code == 200
+    out: dict[str, Any] = res.json()
+    return out
+
+
+def _rename(client: TestClient, vid: int, **names: str) -> None:
+    view = _view(client, vid)
+    have = {c["id"]: c for c in view["bible"]["characters"]}
+    for cid, name_vi in names.items():
+        have[cid] = have.get(cid, {"id": cid, "name": cid.title()}) | {"name_vi": name_vi}
+    body = {
+        "bible": view["bible"] | {"characters": list(have.values())},
+        "revision": view["revision"],
+    }
+    assert client.put(f"/api/v1/volumes/{vid}/bible", json=body).status_code == 200
+
+
+def _fake_job(monkeypatch: pytest.MonkeyPatch, run: Any) -> None:
+    class Engine:
+        class runner:
+            class provider:
+                name = "deepseek"
+
+        def retranslate_for_bible(self, volume_id: int, ids: set[str]) -> RunStats:
+            run()
+            return RunStats(scenes=1)
+
+        def switch_route(self, *_a: object) -> None: ...
+
+    monkeypatch.setattr(services, "translator", lambda *_a, **_k: Engine())
+
+
+def test_changes_add_up_and_survive_a_restart(ctx: Ctx) -> None:
+    client, settings, vid = ctx
+    assert _view(client, vid)["pending_characters"] == []
+    _rename(client, vid, rin="Lâm")
+    _rename(client, vid, mia="Mai")
+    _rename(client, vid, rin="Linh")
+    again = TestClient(base_url="http://localhost", app=create_app(settings))
+    assert _view(again, vid)["pending_characters"] == ["mia", "rin"]
+
+
+def test_a_finished_job_clears_only_what_it_redid(
+    ctx: Ctx, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings, vid = ctx
+    _rename(client, vid, rin="Lâm", mia="Mai")
+
+    def stopped() -> None:
+        raise Cancelled("stop")
+
+    _fake_job(monkeypatch, stopped)
+    with pytest.raises(Cancelled):
+        services.retranslate_for_bible(settings, vid, {"rin"})
+    assert _view(client, vid)["pending_characters"] == ["mia", "rin"]
+
+    # An edit made while the job runs is not what the job read: it stays on offer.
+    _fake_job(monkeypatch, lambda: _rename(client, vid, mia="My"))
+    services.retranslate_for_bible(settings, vid, {"rin", "mia"})
+    assert _view(client, vid)["pending_characters"] == ["mia"]
+    _fake_job(monkeypatch, lambda: None)
+    services.retranslate_for_bible(settings, vid, {"mia"})
+    assert _view(client, vid)["pending_characters"] == []
+
+
+def test_a_dry_run_over_real_text_keeps_the_offer(ctx: Ctx) -> None:
+    client, settings, vid = ctx
+    _rename(client, vid, rin="Lâm")
+    services.retranslate_for_bible(settings, vid, {"rin"})  # echo: the real text stays old
+    assert _view(client, vid)["pending_characters"] == ["rin"]
+
+
+def test_dismissing_drops_the_offer_until_the_next_change(ctx: Ctx) -> None:
+    client, _settings, vid = ctx
+    _rename(client, vid, rin="Lâm", mia="Mai")
+    url = f"/api/v1/volumes/{vid}/bible/pending/dismiss"
+    done = client.post(url, json={"characters": ["rin"]})
+    assert done.status_code == 200 and done.json()["pending_characters"] == ["mia"]
+    _rename(client, vid, rin="Linh")
+    assert _view(client, vid)["pending_characters"] == ["mia", "rin"]
+    missing = client.post(
+        f"/api/v1/volumes/{vid + 99}/bible/pending/dismiss", json={"characters": ["rin"]}
+    )
+    assert missing.status_code == 404
+
+
+def test_no_offer_without_text_older_than_the_change(ctx: Ctx, tmp_path: Path) -> None:
+    client, settings, _vid = ctx
+    other = build_epub(tmp_path / "n.epub", [Chapter("c1.xhtml", "One", "<p>Rin waved.</p>")])
+    with open_db(settings.db_path) as conn:
+        fresh = import_epub(conn, other, books_dir=settings.books_dir, series="Other")
+    _rename(client, fresh, rin="Lâm")
+    assert _view(client, fresh)["pending_characters"] == []  # nothing translated yet
+    _translate(settings, fresh)
+    assert _view(client, fresh)["pending_characters"] == []  # translated with the new name
+
+    # A job at work read the notebook before the change: what it writes later is old too.
+    with open_db(settings.db_path) as conn:
+        repo.start_job(conn, volume_id=fresh, kind="translate")
+    _rename(client, fresh, rin="Linh")
+    assert _view(client, fresh)["pending_characters"] == ["rin"]
+
+
+def test_a_reimport_keeps_the_offer(ctx: Ctx, tmp_path: Path) -> None:
+    client, settings, vid = ctx
+    _rename(client, vid, rin="Lâm")
+    body = SCENE_BREAK_BODY + "<p>One more line.</p>"
+    epub = build_epub(tmp_path / "b2.epub", [Chapter("c1.xhtml", "Chapter One", body)])
+    with open_db(settings.db_path) as conn:
+        report = reimport_volume(conn, vid, epub, books_dir=settings.books_dir)
+    assert _view(client, report.volume_id)["pending_characters"] == ["rin"]

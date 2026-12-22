@@ -11,6 +11,7 @@ import { VolumeCrumb } from '../components/VolumeCrumb'
 import { withNameVi, withTarget } from '../lib/bible'
 import { useConfirm } from '../lib/confirm'
 import { toneIndex } from '../lib/cover'
+import { useVolumeJob } from '../lib/jobs'
 import { stepPrice, usePlan, useStartJob, useVid } from '../lib/volume'
 
 type Relation = Schemas['Relation']
@@ -61,8 +62,18 @@ export function Bible() {
       unwrap(await (await api()).POST('/api/v1/volumes/{vid}/bible/approve', { params: { path: { vid } } })),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }),
   })
-  const [changed, setChanged] = useState<string[]>([])
   const start = useStartJob(vid)
+  const running = useVolumeJob(vid)
+  const dismiss = useMutation({
+    mutationFn: async (ids: string[]) =>
+      unwrap(
+        await (await api()).POST('/api/v1/volumes/{vid}/bible/pending/dismiss', {
+          params: { path: { vid } },
+          body: { characters: ids },
+        }),
+      ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid, 'bible'] }),
+  })
   const prescanPrice = stepPrice(usePlan(vid).data, 'prescan', i18n.language)
   // The address convention re-derives every rule-decided pair; the changed characters' scenes
   // then wait in the retranslate banner like any other bible change.
@@ -74,10 +85,7 @@ export function Bible() {
           body: { address_style, revision: bible.data?.revision ?? '' },
         }),
       ),
-    onSuccess: (saved) => {
-      setChanged((prev) => [...new Set([...prev, ...saved.changed_characters])])
-      void qc.invalidateQueries({ queryKey: ['volume', vid] })
-    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }),
   })
   // Translator's notes (ADR-0019): off by default; only lines translated afterwards change, so
   // there is no retranslate banner to show.
@@ -102,10 +110,7 @@ export function Bible() {
           body: { bible: next as Schemas['Bible'], revision: bible.data?.revision ?? '' },
         }),
       ),
-    onSuccess: (saved) => {
-      setChanged((prev) => [...new Set([...prev, ...saved.changed_characters])])
-      void qc.invalidateQueries({ queryKey: ['volume', vid] })
-    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }),
   })
 
   if (bible.isPending) return <Page><Loading /></Page>
@@ -119,6 +124,9 @@ export function Bible() {
   const b = bible.data.bible
   const characters = b.characters ?? []
   const glossary = b.glossary ?? []
+  // Kept by the server until their scenes are redone, so leaving the page or closing the app
+  // does not lose them. The job that redoes them is already the answer while it runs.
+  const changed = running?.job.kind === 'bible-retranslate' ? [] : bible.data.pending_characters
 
   return (
     <Page className="space-y-6">
@@ -183,21 +191,18 @@ export function Bible() {
           <span className="min-w-0 flex-1">{t('bible.changed', { count: changed.length })}</span>
           <Button
             disabled={start.isPending}
-            onClick={() =>
-              // Keep the list until the job really started: a cancelled confirm, an error or
-              // another running job must not silently drop the scenes that need redoing.
-              start.mutate(
-                { kind: 'bible-retranslate', characters: changed },
-                { onSuccess: (r) => r && !r.already_running && setChanged([]) },
-              )
-            }
+            onClick={() => start.mutate({ kind: 'bible-retranslate', characters: changed })}
           >
             {t('bible.retranslate')}
+          </Button>
+          <Button variant="ghost" disabled={dismiss.isPending} onClick={() => dismiss.mutate(changed)}>
+            {t('bible.keepOld')}
           </Button>
           {start.data?.already_running && <span>{t('jobs.already')}</span>}
         </div>
       )}
       {start.isError && <ErrorBox error={start.error} />}
+      {dismiss.isError && <ErrorBox error={dismiss.error} />}
       {save.isError && <ErrorBox error={save.error} />}
 
       {/* No characters yet: the amber notice above says so and offers the analysis. */}
@@ -238,7 +243,6 @@ export function Bible() {
                   row={row}
                   revision={review.data.revision}
                   vid={vid}
-                  onChanged={(c) => setChanged((old) => [...new Set([...old, ...c])])}
                 />
               ))}
             </tbody>
@@ -571,12 +575,10 @@ function AddressLine({
   row,
   revision,
   vid,
-  onChanged,
 }: {
   row: AddressRow
   revision: string
   vid: number
-  onChanged: (characters: string[]) => void
 }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -589,10 +591,7 @@ function AddressLine({
           body: { key: row.key, relation: rel, revision },
         }),
       ),
-    onSuccess: (saved) => {
-      onChanged(saved.changed_characters)
-      void qc.invalidateQueries({ queryKey: ['volume', vid] })
-    },
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }),
   })
   const select = <K extends keyof Relation>(field: K, choices: Relation[K][]) => (
     <select

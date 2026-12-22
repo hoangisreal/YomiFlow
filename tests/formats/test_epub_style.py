@@ -8,9 +8,9 @@ from pathlib import Path
 
 import cssselect2
 import pytest
-from epub_builder import VI_CHARS, Chapter, build_epub, build_font
 from lxml import etree
-from yf_helpers import fixture_volume
+from support.epub_builder import VI_CHARS, Chapter, build_epub, build_font
+from support.yf_helpers import fixture_volume
 
 from yomiflow.epub.bilingual import SRC_CLASS
 from yomiflow.epub.book import EpubBook, validate_epub

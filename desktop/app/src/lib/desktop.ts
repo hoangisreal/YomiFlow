@@ -1,4 +1,4 @@
-// Desktop-shell features (Rust commands in desktop/src-tauri/src/main.rs). In a plain browser
+// Desktop-shell features (Rust commands in desktop/src-tauri/src/). In a plain browser
 // they are absent: notifications are skipped and updates report "not available".
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core'
 import { listen as tauriListen } from '@tauri-apps/api/event'

@@ -27,7 +27,7 @@ from yomiflow.content.bible.xungho import (
     Rule,
     load_rules,
 )
-from yomiflow.engines.qa.checks import refine_pushback
+from yomiflow.engines.qa.volume_checks import refine_pushback
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.shared.errors import coded

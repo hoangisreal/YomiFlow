@@ -6,7 +6,7 @@ import pytest
 
 from yomiflow.content.bible.model import Bible, GlossaryEntry, render_glossary
 from yomiflow.engines.lines import strip_note_codes
-from yomiflow.engines.qa.checks import term_pattern
+from yomiflow.engines.qa.line_checks import term_pattern
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.parse import (
     MERGED,

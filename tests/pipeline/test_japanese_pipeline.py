@@ -19,7 +19,8 @@ from yomiflow.engines.prescan import chapter_map, cues, prompts
 from yomiflow.engines.prescan.cues import _cue_for, japanese_address_cues
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.engines.prescan.schema import ChapterFacts, Interaction
-from yomiflow.engines.qa.checks import is_japanese_echo, japanese_leftovers, run_qa
+from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.qa.leftovers import is_japanese_echo, japanese_leftovers
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.parse import SHORT, length_problem
 from yomiflow.infra.llm.mock import MockProvider

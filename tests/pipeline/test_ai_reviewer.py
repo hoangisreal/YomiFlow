@@ -13,6 +13,7 @@ from support.epub_builder import Chapter, build_epub
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Character, Edge
 from yomiflow.engines.qa import checks as qa_checks
+from yomiflow.engines.qa import line_checks
 from yomiflow.engines.translate import reviewer
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
@@ -528,7 +529,7 @@ def test_codes_already_stored_in_the_text_are_flagged_and_never_exported(tmp_pat
         )
     with open_db(settings.db_path) as conn:
         issues = qa_checks.run_qa(conn, vol)
-    flagged = {i.segment_id for i in issues if i.code == qa_checks.LEAKED_NOTE}
+    flagged = {i.segment_id for i in issues if i.code == line_checks.LEAKED_NOTE}
     assert flagged == {segs[0].id, segs[2].id, segs[3].id}
     book = _exported(settings, vol, tmp_path / "vi.epub")
     assert "“Hôm nay cậu thế nào?” Rin hỏi.</p>" in book

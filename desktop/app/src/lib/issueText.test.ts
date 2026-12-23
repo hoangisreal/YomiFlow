@@ -3,7 +3,7 @@ import i18n from '../i18n'
 import { issueText } from './issueText'
 
 const NOTEBOOK = 'sổ tay có thể sai, xem cặp này ở trang Sổ tay'
-// What qa/checks.py stores (tests/contract/test_issue_text.py checks that every message it can
+// What the core's qa/ stores (tests/contract/test_issue_text.py checks that every message it can
 // write has a form), and the same finding in English.
 const SAMPLES: [string, string][] = [
   ['Chưa có bản dịch (sẽ giữ tiếng Anh khi xuất).', 'Not translated yet (the export keeps the original).'],

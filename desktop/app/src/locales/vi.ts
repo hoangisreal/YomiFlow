@@ -865,7 +865,7 @@ export const vi = {
       translator_note_dup: 'Chú thích của người dịch lặp lại',
     },
   },
-  // The findings' texts exactly as qa/checks.py stores them: lib/issueText.ts reads the values out
+  // The findings' texts exactly as the core's qa/ stores them: lib/issueText.ts reads the values out
   // of a stored text with these. Never reword one here alone (tests/contract/test_issue_text.py).
   issueText: {
     untranslated: 'Chưa có bản dịch (sẽ giữ {{source}} khi xuất).',

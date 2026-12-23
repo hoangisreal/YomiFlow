@@ -2,7 +2,7 @@
 
 ## Rules
 - QA reports, it never edits a translation. A `human_locked` line only gets the format and status checks.
-- The same checks guard refine and AI review: `regressions` runs `_check_segment` on draft and candidate and refuses
+- The same checks guard refine and AI review: `regressions` runs `check_segment` on draft and candidate and refuses
   an edit that adds a finding. Loosening a check also loosens that guard; say so in the pull request.
 - A false positive is fixed by the narrowest exception (a word pair, a neighbour), with the sentence as a new test
   case; keep the true positives in the same parametrised test.
@@ -16,19 +16,22 @@
 
 ## Files
 - `checks.py`: `run_qa` (loads the volume, runs everything, drops switched-off codes, stores findings),
-  `_check_segment` (per line: untranslated, placeholder, leaked_note, override, stale, fallback,
-  translator_note_long, echo, english, length, repeat, quotes, utterances, deviation, pronoun, glossary);
-  `_japanese_left` replaces echo/english/length for `ja`
+  `SWITCHABLE_CODES`
+- `line_checks.py`: `check_segment` (per line: untranslated, placeholder, leaked_note, override, stale, fallback,
+  translator_note_long, echo, english, length, repeat, quotes, utterances, deviation, pronoun, glossary),
+  `_japanese_left` (replaces echo/english/length for `ja`), `regressions`
+- `pronouns.py`: `forbidden_pronouns` · `leftovers.py`: `english_leftovers`, `is_echo`, `keep_phrases`
+- `volume_checks.py`: `volume_issues`, `pronoun_flips`, `unresolved_issues`, `refine_pushback`
 
-| Finding | Where in `checks.py` |
+| Finding | Where |
 |---|---|
 | `pronoun` | `forbidden_pronouns`: terms outside the active edge; exceptions in `KINSHIP_PREV`, `KINSHIP_NEXT`, `MINH_PREV`, `ANH_COMPOUND_PREV`, `ANH_COMPOUND_NEXT`, `FRIEND_PREV`, `FRIEND_NEXT`, `PLURAL_PREV`, `THIRD_PERSON_NEXT` |
 | `english` / `echo` | `english_leftovers`, `is_echo`, `allowed_words`, `EN_STOPWORDS`, `EN_VI_AMBIGUOUS`; kept phrases: `keep_phrases` |
 | `length` | `LENGTH_MIN`, `LENGTH_MAX`, `JA_LENGTH_MIN`, `JA_LENGTH_MAX` |
 | `leaked_note` | `leaked_codes` in `lines.py`: a `⟦…⟧` code inside the text; also on locked lines |
-| `glossary` / `glossary_drift` | `active_glossary` / `_volume_issues` |
+| `glossary` / `glossary_drift` | `active_glossary` / `volume_issues` |
 | `pronoun_flip` | `pronoun_flips`, `ADDRESS_REGISTER` |
-| `bible_suspect` | `_volume_issues` and `refine_pushback` |
+| `bible_suspect` | `volume_issues` and `refine_pushback` |
 | `refine_unresolved` | `unresolved_issues` |
 | `translator_note_dup` | `translator_note_dupes` |
 

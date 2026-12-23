@@ -23,7 +23,9 @@ from yomiflow.engines.lines import (
     with_translator_note,
     without_translator_note,
 )
-from yomiflow.engines.qa.checks import TN_DUP, TN_LONG, run_qa
+from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.qa.line_checks import TN_LONG
+from yomiflow.engines.qa.volume_checks import TN_DUP
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.engine import Translator, _merge_notes
 from yomiflow.engines.translate.parse import ParsedLine, parse_output

@@ -8,7 +8,9 @@ from support.yf_helpers import fixture_volume
 
 from yomiflow.content.bible.io import save_bible
 from yomiflow.content.bible.model import Bible, Character, Edge, assign_codes
-from yomiflow.engines.qa.checks import forbidden_pronouns, is_echo, run_qa, without_kept
+from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.qa.leftovers import is_echo, without_kept
+from yomiflow.engines.qa.pronouns import forbidden_pronouns
 from yomiflow.infra.store import repo
 
 

@@ -481,23 +481,17 @@ def test_senpai_turns_a_classmate_bond_into_senior_junior() -> None:
 
 
 @pytest.mark.parametrize(
-    ("rel", "kept_age"),
+    ("rel", "age"),
     [
         ({"bond": "sibling", "age": "same", "tone": "warm"}, "same"),  # not a school honorific
         ({"bond": "teacher", "age": "same", "tone": "polite"}, "same"),
+        ({"bond": "lovers", "age": "same", "tone": "warm"}, "younger"),  # still lovers
     ],
 )
-def test_senpai_leaves_family_and_teacher_bonds_alone(rel: dict[str, str], kept_age: str) -> None:
+def test_senpai_keeps_family_teacher_and_lover_bonds(rel: dict[str, str], age: str) -> None:
     got = _senpai_bible(rel, rel, "Senpai")
     r = got[("tanaka", "mori")][2]
-    assert r is not None and r.age == kept_age
-
-
-def test_a_lover_called_senpai_stays_a_lover() -> None:
-    lovers = {"bond": "lovers", "age": "same", "tone": "warm"}
-    got = _senpai_bible(lovers, lovers, "Senpai")
-    r = got[("tanaka", "mori")][2]
-    assert r is not None and (r.bond, r.age) == ("lovers", "younger")
+    assert r is not None and (r.bond, r.age) == (rel["bond"], age)
 
 
 def _cue_bible(

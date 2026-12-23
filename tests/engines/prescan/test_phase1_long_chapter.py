@@ -3,6 +3,7 @@
 import json
 from pathlib import Path
 
+import pytest
 from support.epub_builder import Chapter, build_epub
 from support.yf_helpers import translator_responder
 
@@ -60,18 +61,25 @@ def test_a_name_after_the_map_limit_reaches_a_map_call(tmp_path: Path) -> None:
     assert done is not None and done["map_failed"] == []
 
 
-def test_split_for_map_prefers_scene_boundaries() -> None:
-    a, b, c = ["a" * 40] * 2, ["b" * 40] * 2, ["c" * 40] * 2
-    assert split_for_map([a, b, c], limit=170) == ["\n".join(a + b), "\n".join(c)]
-
-
-def test_split_for_map_cuts_an_over_long_scene_between_paragraphs() -> None:
-    scene = [f"{n}" * 30 for n in range(5)]
-    parts = split_for_map([scene], limit=70)
-    assert parts == ["\n".join(scene[:2]), "\n".join(scene[2:4]), scene[4]]
-    assert "\n".join(parts) == "\n".join(scene)  # nothing dropped
-
-
-def test_split_for_map_keeps_a_short_chapter_whole() -> None:
-    scenes = [["x"], ["y", "z"]]
-    assert split_for_map(scenes, limit=MAP_MAX_CHARS) == ["x\ny\nz"]
+@pytest.mark.parametrize(
+    ("scenes", "limit", "parts"),
+    [
+        pytest.param([["x"], ["y", "z"]], MAP_MAX_CHARS, ["x\ny\nz"], id="short chapter whole"),
+        pytest.param(  # the first "c" paragraph would still fit: its scene stays together
+            [["a" * 40] * 2, ["b" * 40] * 2, ["c" * 40] * 2],
+            205,
+            ["\n".join(["a" * 40] * 2 + ["b" * 40] * 2), "\n".join(["c" * 40] * 2)],
+            id="cut between scenes",
+        ),
+        pytest.param(
+            [["1" * 30, "2" * 30, "3" * 30]],
+            70,
+            ["1" * 30 + "\n" + "2" * 30, "3" * 30],
+            id="long scene cut between paragraphs",
+        ),
+    ],
+)
+def test_split_for_map(scenes: list[list[str]], limit: int, parts: list[str]) -> None:
+    got = split_for_map(scenes, limit=limit)
+    assert got == parts
+    assert "\n".join(got) == "\n".join(p for s in scenes for p in s)  # nothing dropped

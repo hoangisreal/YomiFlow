@@ -124,15 +124,20 @@ def test_a_bare_title_is_counted_once_not_as_a_name() -> None:
 
 @pytest.mark.parametrize(
     ("call", "cue"),
-    [("佐藤先輩", 0), ("先輩", 0), ("お兄ちゃん", 1), ("お嬢様", 2), ("田中先生", 3)],
+    [
+        ("佐藤先輩", 0),
+        ("先輩", 0),
+        ("お兄ちゃん", 1),
+        ("お嬢様", 2),
+        ("田中先生", 3),
+        # Plain suffixes and bare names say nothing about rank.
+        ("水城さん", None),
+        ("リンちゃん", None),
+        ("Rin", None),
+    ],
 )
-def test_japanese_call_names_are_honorific_cues(call: str, cue: int) -> None:
-    assert _cue_for(call) is cues._CUES[cue]
-
-
-@pytest.mark.parametrize("call", ["水城さん", "リンちゃん", "Rin"])
-def test_plain_suffixes_are_no_cue(call: str) -> None:
-    assert _cue_for(call) is None
+def test_japanese_honorifics_that_are_cues(call: str, cue: int | None) -> None:
+    assert _cue_for(call) is (None if cue is None else cues._CUES[cue])
 
 
 def test_prescan_of_a_japanese_volume_uses_the_japanese_prompts(tmp_path: Path) -> None:

@@ -259,7 +259,8 @@ def test_a_trial_reports_only_its_own_chapter(tmp_path: Path) -> None:
 
 
 def test_a_trial_needs_no_review_model(tmp_path: Path) -> None:
-    from yomiflow.interfaces.web.jobs import JobManager, start_checked
+    from yomiflow.interfaces.web.jobs.kinds import start_checked
+    from yomiflow.interfaces.web.jobs.manager import JobManager
     from yomiflow.usecases.config import ModelChoice
     from yomiflow.usecases.services import ModelNotReadyError
 
@@ -334,7 +335,7 @@ def test_a_trial_with_failed_lines_reports_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from yomiflow.engines.translate.engine import RunStats
-    from yomiflow.interfaces.web.jobs import job_fn
+    from yomiflow.interfaces.web.jobs.kinds import job_fn
 
     settings, vid = _book(tmp_path)
     monkeypatch.setattr(

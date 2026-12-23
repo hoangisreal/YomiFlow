@@ -1,0 +1,341 @@
+"""What each job kind does, and starting one after its checks."""
+
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass
+from typing import Literal, get_args
+
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces.web.jobs.manager import JobFn, JobManager, Outcome, Progress
+from yomiflow.usecases import pipeline, services
+from yomiflow.usecases.config import Settings
+
+JobKind = Literal[
+    "prescan",
+    "translate",
+    "scene",
+    "bible-retranslate",
+    "qa",
+    "pronoun-fix",
+    "refine",
+    "auto-review",  # editor refine + bounded Auto-Resolve + consistency + audit (ADR-0023)
+    "resolve-issues",  # bounded Auto-Resolve over open QA issues (ADR-0023)
+    "segments",
+    "pipeline",
+    "sample",  # a trial: read ahead, translate the first real chapter, check it
+    "reference-learn",  # names, terms and address words from the user's translation (ADR-0017)
+    "compare",  # the sample chapter by two models, judged blind (ADR-0020)
+]
+JOB_KINDS: frozenset[str] = frozenset(get_args(JobKind))
+
+
+class UnknownJobError(ValueError):
+    """Not a job kind, or a kind missing what it needs (``scene`` without a scene id)."""
+
+
+@dataclass(frozen=True)
+class LineSelection:
+    """What a ``segments`` job redoes: picked lines and/or every line with an open QA code."""
+
+    segment_ids: tuple[int, ...] = ()
+    issue_code: str | None = None
+    note: str = ""  # why the lines are redone, sent to the model ("" = their QA findings)
+
+    def empty(self) -> bool:
+        return not self.segment_ids and not self.issue_code
+
+
+@dataclass(frozen=True)
+class CompareSpec:
+    """The two models (``provider:model``) a ``compare`` job translates the sample with."""
+
+    route_a: str
+    route_b: str
+    budget_usd: float | None = None  # this run's cap on top of the volume's own
+
+
+def job_fn(
+    settings: Settings,
+    vid: int,
+    kind: str,
+    *,
+    scene_id: int | None = None,
+    chars: str = "",
+    lines: LineSelection | None = None,
+    review_characters: bool = False,
+    compare: CompareSpec | None = None,
+) -> JobFn:
+    """The work behind a job kind, for ``/api/v1`` (serve, sidecar)."""
+    if (
+        kind not in JOB_KINDS
+        or (kind == "scene" and scene_id is None)
+        or (kind == "segments" and (lines is None or lines.empty()))
+        or (kind == "compare" and compare is None)
+    ):
+        raise UnknownJobError(f"loại việc không hợp lệ: {kind}")
+
+    def run(progress: Progress, cancel: threading.Event) -> Outcome:
+        if kind == "prescan":
+            b = services.prescan(settings, vid, progress=progress, cancel=cancel)
+            failed = services.prescan_map_failures(settings, vid)
+            warn = f"; map lỗi ở chương {failed}, chạy lại Pha 1 để thử lại" if failed else ""
+            counts: dict[str, int | str] = {"characters": len(b.characters), "edges": len(b.edges)}
+            if failed:
+                counts["chapters"] = ", ".join(map(str, failed))
+            return Outcome(
+                "prescan_partial" if failed else "prescan",
+                f"bible: {len(b.characters)} nhân vật, {len(b.edges)} cạnh{warn}",
+                counts,
+            )
+        if kind == "translate":
+            st = services.translate(settings, vid, progress=progress, cancel=cancel)
+            return Outcome(
+                "translate",
+                f"dịch {st.segments_written}, cache {st.segments_cached}, lỗi {st.segments_failed}",
+                {
+                    "written": st.segments_written,
+                    "cached": st.segments_cached,
+                    "failed": st.segments_failed,
+                },
+            )
+        if kind == "scene" and scene_id is not None:
+            st = services.retranslate_scene(settings, scene_id, progress=progress, cancel=cancel)
+            return Outcome(
+                "scene",
+                f"dịch lại cảnh: {st.segments_written} đoạn, lỗi {st.segments_failed}",
+                {"written": st.segments_written, "failed": st.segments_failed},
+            )
+        if kind == "bible-retranslate":
+            ids = {c for c in chars.split(",") if c}
+            rb = services.retranslate_for_bible(
+                settings, vid, ids, progress=progress, cancel=cancel
+            )
+            return Outcome(
+                "bible_retranslate",
+                f"dịch lại {rb.scenes} cảnh bị ảnh hưởng, lỗi {rb.segments_failed} đoạn",
+                {"scenes": rb.scenes, "failed": rb.segments_failed},
+            )
+        if kind == "pronoun-fix":
+            st = services.fix_pronouns(settings, vid, progress=progress, cancel=cancel)
+            return Outcome(
+                "pronoun_fix",
+                f"sửa xưng hô: {st.segments_written} đoạn, lỗi {st.segments_failed}",
+                {"written": st.segments_written, "failed": st.segments_failed},
+            )
+        if kind == "refine":
+            st = services.refine(settings, vid, progress=progress, cancel=cancel)
+            return Outcome(
+                "refine",
+                f"biên tập lại: sửa {st.segments_written} đoạn, lỗi {st.segments_failed}",
+                {"written": st.segments_written, "failed": st.segments_failed},
+            )
+        if kind == "auto-review":
+            rep = services.auto_review(settings, vid, progress=progress, cancel=cancel)
+            numbers: dict[str, int | str] = {
+                "fixed": rep.auto_fixed + rep.editor_edits,
+                "dismissed": rep.auto_dismissed,
+                "escalated": rep.escalated,
+                "open": rep.open_issues,
+            }
+            did = (
+                f"sửa {rep.auto_fixed + rep.editor_edits}, "
+                f"bỏ qua {rep.auto_dismissed}, còn {rep.open_issues}"
+            )
+            missed = rep.chapters_unscored
+            if missed:
+                numbers["unscored"] = missed
+            if rep.overall_score is None:
+                return Outcome(
+                    "auto_review_unscored",
+                    f"tổng duyệt AI: model không chấm được điểm ({missed} chương) · {did}",
+                    numbers,
+                )
+            numbers["score"] = rep.overall_score
+            return Outcome(
+                "auto_review_partial" if missed else "auto_review",
+                f"tổng duyệt AI: {rep.overall_score}/100 · {did}"
+                + (f"; {missed} chương chưa chấm được" if missed else ""),
+                numbers,
+            )
+        if kind == "resolve-issues":
+            acts, rejected, rounds_run = services.resolve_issues(
+                settings, vid, progress=progress, cancel=cancel
+            )
+            fixed = sum(1 for a in acts if a.action == "fix")
+            dismissed = sum(1 for a in acts if a.action == "dismiss")
+            escalated = sum(1 for a in acts if a.action == "escalate")
+            return Outcome(
+                "resolve_issues",
+                f"tự xử lý QA ({rounds_run} lượt): sửa {fixed}, bỏ qua {dismissed}, "
+                f"chờ xem {escalated}, từ chối {rejected}",
+                {
+                    "rounds": rounds_run,
+                    "fixed": fixed,
+                    "dismissed": dismissed,
+                    "escalated": escalated,
+                    "rejected": rejected,
+                },
+            )
+        if kind == "segments" and lines is not None:
+            st = services.retranslate_segments(
+                settings,
+                vid,
+                list(lines.segment_ids),
+                issue_code=lines.issue_code,
+                note=lines.note,
+                progress=progress,
+                cancel=cancel,
+            )
+            skipped = st.skipped_locked + st.skipped_untranslated + st.skipped_missing
+            if not st.segments_sent and skipped:
+                # Nothing was sent: say why rather than "dịch lại 0 dòng".
+                return Outcome(
+                    "segments_skipped",
+                    f"không dịch lại dòng nào: {st.skipped_locked} đã sửa tay, "
+                    f"{st.skipped_untranslated} chưa dịch, {st.skipped_missing} không thuộc tập",
+                    {
+                        "locked": st.skipped_locked,
+                        "untranslated": st.skipped_untranslated,
+                        "missing": st.skipped_missing,
+                    },
+                )
+            return Outcome(
+                "segments",
+                f"dịch lại {st.segments_written} dòng, lỗi {st.segments_failed}",
+                {"written": st.segments_written, "failed": st.segments_failed},
+            )
+        if kind == "compare" and compare is not None:
+            run = pipeline.compare(
+                settings,
+                vid,
+                compare.route_a,
+                compare.route_b,
+                budget_usd=compare.budget_usd,
+                progress=progress,
+                cancel=cancel,
+            )
+            # No model names here: the job row is on screen before the reader picks.
+            return Outcome(
+                "compare",
+                f"so sánh hai model trên “{run.chapter}”: chọn bản hay hơn để biết model nào",
+                {"chapter": run.chapter, "run": run.run_id},
+            )
+        if kind in ("pipeline", "sample"):
+            sample = services.sample_chapter(settings, vid) if kind == "sample" else None
+            res = pipeline.run(
+                settings,
+                vid,
+                review_characters=review_characters,
+                chapter_ids=[sample.chapter_id] if sample is not None else None,
+                progress=progress,
+                cancel=cancel,
+            )
+            if res.stopped_for_review:
+                if n := services.flagged_pairs(settings, vid):
+                    return Outcome(
+                        "pipeline_review_pairs",
+                        f"chờ xem {n} cặp xưng hô bị đánh dấu ở trang Sổ tay, "
+                        "duyệt sổ tay rồi bấm dịch tiếp",
+                        {"pairs": n},
+                    )
+                return Outcome(
+                    "pipeline_review", "chờ xem nhân vật: duyệt sổ tay rồi bấm dịch tiếp"
+                )
+            if sample is not None:
+                return Outcome(
+                    "sample",
+                    f"dịch thử “{sample.title}”: {res.written} đoạn, lỗi {res.failed}",
+                    {"chapter": sample.title, "written": res.written, "failed": res.failed},
+                )
+            if res.failed:
+                return Outcome(
+                    "pipeline_failed",
+                    f"dừng sau bước dịch: {res.failed} đoạn lỗi; bấm dịch tiếp để thử lại",
+                    {"failed": res.failed},
+                )
+            return Outcome(
+                "pipeline_done", f"xong: dịch {res.written} đoạn", {"written": res.written}
+            )
+        if kind == "reference-learn":
+            lr = services.learn_from_reference(settings, vid, progress=progress, cancel=cancel)
+            return Outcome(
+                "reference_learn",
+                f"học từ bản dịch: thêm {lr.added}, cập nhật {lr.updated}, "
+                f"khớp {lr.confirmed}, gợi ý {lr.proposals}",
+                {
+                    "added": lr.added,
+                    "updated": lr.updated,
+                    "confirmed": lr.confirmed,
+                    "proposals": lr.proposals,
+                    "failed": lr.failed_batches,
+                },
+            )
+        issues = len(services.qa(settings, vid))  # kind == "qa"
+        return Outcome("qa", f"{issues} vấn đề", {"issues": issues})
+
+    return run
+
+
+def start_checked(
+    manager: JobManager,
+    settings: Settings,
+    vid: int,
+    kind: str,
+    *,
+    scene_id: int | None = None,
+    chars: str = "",
+    lines: LineSelection | None = None,
+    review_characters: bool = False,
+    compare: CompareSpec | None = None,
+) -> tuple[int, bool]:
+    """Start a job on an active volume → ``(job id, created)``; NotFoundError for an unknown
+    id, StoreError for an archived one (an old tab must not spend money on a replaced
+    volume), ModelNotReadyError (a StoreError) when a model it needs has no key yet,
+    UnknownJobError."""
+    with open_db(settings.db_path) as conn:
+        repo.require_active(conn, vid)
+    fn = job_fn(
+        settings,
+        vid,
+        kind,
+        scene_id=scene_id,
+        chars=chars,
+        lines=lines,
+        review_characters=review_characters,
+        compare=compare,
+    )
+    if compare is not None:
+        # Identical, free or malformed models are refused even while another job runs.
+        choices = services.compare_routes(compare.route_a, compare.route_b)
+    if manager.running(vid) is None:
+        # A missing key would only fail inside the job, after the cost question; say it now.
+        # A running job is returned as is below, whatever its models.
+        services.require_ready(settings, _stages_for(settings, vid, kind))
+        if (
+            kind in ("auto-review", "resolve-issues")
+            or (kind == "refine" and settings.refine_mode == "editor")
+            # Not "sample": a trial stops before editing and the AI review (pipeline.SAMPLE_STEPS).
+            or (kind == "pipeline" and (settings.auto_review or settings.refine_mode == "editor"))
+        ):
+            services.require_review_ready(settings)
+        if compare is not None:
+            services.require_compare_ready(settings, choices)
+    return manager.start_or_get(vid, kind, fn)
+
+
+def _stages_for(settings: Settings, vid: int, kind: str) -> tuple[services.PaidStage, ...]:
+    if kind == "qa":
+        return ()  # checks only, no model
+    if kind == "prescan":
+        return services.PRESCAN_STAGES
+    if kind in ("pipeline", "sample"):
+        return pipeline.paid_stages(settings, vid)
+    if kind == "reference-learn":
+        return ("prescan_map",)
+    if kind == "compare":
+        return pipeline.compare_stages(settings, vid)  # plus its own two models
+    if kind in ("auto-review", "resolve-issues"):
+        return ()  # checked via services.require_review_ready above
+    return ("translate",)  # every redo, pronoun fix and refine (session) use it

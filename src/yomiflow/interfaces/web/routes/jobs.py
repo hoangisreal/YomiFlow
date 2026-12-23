@@ -8,14 +8,9 @@ from pydantic import BaseModel, Field
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.errors import edit_call, route_call, store_call
-from yomiflow.interfaces.web.jobs import (
-    CompareSpec,
-    JobKind,
-    JobManager,
-    LineSelection,
-    start_checked,
-    start_series_queue,
-)
+from yomiflow.interfaces.web.jobs.kinds import CompareSpec, JobKind, LineSelection, start_checked
+from yomiflow.interfaces.web.jobs.manager import JobManager
+from yomiflow.interfaces.web.jobs.series import start_series_queue
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings
 

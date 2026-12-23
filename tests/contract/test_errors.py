@@ -14,7 +14,7 @@ from support.paths import REPO_ROOT
 from yomiflow.content.formats.errors import FormatError
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
+from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome, Progress
 from yomiflow.shared.errors import code_of, coded
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub

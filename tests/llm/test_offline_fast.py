@@ -33,7 +33,7 @@ from yomiflow.infra.llm.runtime import LLMRunner, Retrying, RetryPolicy
 from yomiflow.infra.llm.types import LLMRequest, Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
-from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
+from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome, Progress
 from yomiflow.usecases.services import RetryNotice
 
 

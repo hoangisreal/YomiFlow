@@ -25,7 +25,7 @@ from yomiflow.infra.llm.keys import install_log_redaction
 from yomiflow.interfaces.web import api_v1
 from yomiflow.interfaces.web.auth import TokenAuth, api_lifespan
 from yomiflow.interfaces.web.guards import install_loopback_guard
-from yomiflow.interfaces.web.jobs import JobManager
+from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ConfigError, Settings
 

@@ -13,7 +13,8 @@ from yomiflow.infra.llm.errors import BudgetExceededError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, open_db
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.interfaces.web.jobs import SERIES_QUEUE, JobManager, Outcome, series_queue_fn
+from yomiflow.interfaces.web.jobs.manager import SERIES_QUEUE, JobManager, Outcome
+from yomiflow.interfaces.web.jobs.series import series_queue_fn
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub

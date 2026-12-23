@@ -21,9 +21,9 @@ from yomiflow.engines.translate.engine import Cancelled
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect as db_connect
 from yomiflow.infra.store.db import open_db
-from yomiflow.interfaces.web import jobs
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
+from yomiflow.interfaces.web.jobs import manager as jobs
+from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome, Progress
 from yomiflow.usecases.config import Settings
 
 
@@ -82,7 +82,7 @@ CHILD = """
 import sys, threading
 from pathlib import Path
 from yomiflow.engines.translate.engine import Cancelled
-from yomiflow.interfaces.web.jobs import JobManager
+from yomiflow.interfaces.web.jobs.manager import JobManager
 
 def work(progress, cancel):
     progress(0.1, "x")
@@ -197,7 +197,7 @@ class DiskFull:
             real(conn, job_id, **kw)
 
         monkeypatch.setattr(repo, "update_job", update)
-        monkeypatch.setattr(jobs, "SAVE_RETRY_S", 0.05, raising=False)
+        monkeypatch.setattr(jobs, "SAVE_RETRY_S", 0.05)
 
 
 def test_a_failed_last_write_is_retried_and_frees_the_volume(
@@ -240,7 +240,7 @@ def test_a_row_that_could_not_be_closed_in_time_is_closed_later(
     library: Library, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     DiskFull(monkeypatch)  # for good
-    monkeypatch.setattr(jobs, "SAVE_FOR_S", 0.2, raising=False)
+    monkeypatch.setattr(jobs, "SAVE_FOR_S", 0.2)
     window = library.window()
     job_id = _manager(window).start(library.vol, "qa", lambda _p, _c: Outcome("qa", "ok"))
     _until(lambda: _shown(window, job_id) == "failed")
@@ -258,10 +258,9 @@ def test_a_database_that_cannot_be_opened_frees_the_volume(
             raise sqlite3.OperationalError("unable to open database file")
         return real(path)
 
-    # The job thread opens the database by either name.
-    monkeypatch.setattr(jobs, "connect", connect)
+    # Reached through open_db, which the job thread uses.
     monkeypatch.setattr("yomiflow.infra.store.db.connect", connect)
-    monkeypatch.setattr(jobs, "SAVE_RETRY_S", 0.05, raising=False)
+    monkeypatch.setattr(jobs, "SAVE_RETRY_S", 0.05)
     monkeypatch.setattr(threading, "excepthook", lambda _args: None)
     job_id = manager.start(library.vol, "qa", lambda _p, _c: Outcome("qa", "ok"))
     _until(lambda: manager.running(library.vol) is None)

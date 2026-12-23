@@ -25,7 +25,7 @@ from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
 from yomiflow.interfaces import cli
-from yomiflow.interfaces.web import jobs
+from yomiflow.interfaces.web.jobs import manager as jobs
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub

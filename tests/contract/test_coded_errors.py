@@ -18,7 +18,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
+from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome, Progress
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings

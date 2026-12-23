@@ -24,6 +24,7 @@ JobKind = Literal[
     "resolve-issues",  # bounded Auto-Resolve over open QA issues (ADR-0023)
     "segments",
     "pipeline",
+    "auto",  # the pipeline with the notebook approved and the AI review/redo cycle (ADR-0025)
     "sample",  # a trial: read ahead, translate the first real chapter, check it
     "reference-learn",  # names, terms and address words from the user's translation (ADR-0017)
     "compare",  # the sample chapter by two models, judged blind (ADR-0020)
@@ -222,6 +223,33 @@ def job_fn(
                 f"so sánh hai model trên “{run.chapter}”: chọn bản hay hơn để biết model nào",
                 {"chapter": run.chapter, "run": run.run_id},
             )
+        if kind == "auto":
+            auto = pipeline.run_auto(settings, vid, progress=progress, cancel=cancel)
+            if auto.failed:
+                return Outcome(
+                    "pipeline_failed",
+                    f"dừng sau bước dịch: {auto.failed} đoạn lỗi; bấm dịch tiếp để thử lại",
+                    {"failed": auto.failed},
+                )
+            auto_counts: dict[str, int | str] = {
+                "written": auto.written,
+                "fixed": auto.fixed,
+                "dismissed": auto.dismissed,
+                "escalated": auto.escalated,
+                "open": auto.open_issues,
+                "redo_written": auto.redo_written,
+            }
+            if auto.score is not None:
+                auto_counts["score"] = auto.score
+            did = (
+                f"dịch {auto.written} đoạn, AI sửa {auto.fixed}, "
+                f"dịch lại {auto.redo_written}, còn {auto.open_issues} chỗ cần xem"
+            )
+            return Outcome(
+                "auto_done_open" if auto.open_issues else "auto_done",
+                f"tự động xong: {did}",
+                auto_counts,
+            )
         if kind in ("pipeline", "sample"):
             sample = services.sample_chapter(settings, vid) if kind == "sample" else None
             res = pipeline.run(
@@ -314,7 +342,7 @@ def start_checked(
         # A running job is returned as is below, whatever its models.
         services.require_ready(settings, _stages_for(settings, vid, kind))
         if (
-            kind in ("auto-review", "resolve-issues")
+            kind in ("auto", "auto-review", "resolve-issues")
             or (kind == "refine" and settings.refine_mode == "editor")
             # Not "sample": a trial stops before editing and the AI review (pipeline.SAMPLE_STEPS).
             or (kind == "pipeline" and (settings.auto_review or settings.refine_mode == "editor"))
@@ -330,7 +358,7 @@ def _stages_for(settings: Settings, vid: int, kind: str) -> tuple[services.PaidS
         return ()  # checks only, no model
     if kind == "prescan":
         return services.PRESCAN_STAGES
-    if kind in ("pipeline", "sample"):
+    if kind in ("pipeline", "auto", "sample"):
         return pipeline.paid_stages(settings, vid)
     if kind == "reference-learn":
         return ("prescan_map",)

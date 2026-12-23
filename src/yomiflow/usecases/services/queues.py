@@ -18,6 +18,7 @@ from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.services.phase1 import approve_bible, prescan, prescan_map_failures
+from yomiflow.usecases.services.review import auto_cycle_current
 from yomiflow.usecases.services.runners import Progress
 from yomiflow.usecases.services.translation import translate
 
@@ -30,6 +31,8 @@ class QueueResult(BaseModel):
     # When ``failed`` stopped on failed lines (no ``cause`` then); for the app's series job,
     # not serialized so the CLI's --json stays as it was.
     segments_failed: int = Field(default=0, exclude=True)
+    # Findings left open after an automatic-mode run; app-only, like segments_failed.
+    open_issues: int = Field(default=0, exclude=True)
     # The exception behind ``failed``, so the CLI can give it its own exit code (budget,
     # quota, key); not serialized.
     cause: Exception | None = Field(default=None, exclude=True)
@@ -75,21 +78,37 @@ def run_queue(
     )
 
 
-QueueStep = Literal["prescan", "translate"]
+QueueStep = Literal["prescan", "translate", "auto"]
+QueueMode = Literal["pipeline", "auto"]
 
 
-def queue_volumes(settings: Settings, series_id: int) -> list[repo.VolumeRow]:
-    """The series' active volumes the queue still has work on, in order (404: no series)."""
+def queue_volumes(
+    settings: Settings, series_id: int, *, mode: QueueMode = "pipeline"
+) -> list[repo.VolumeRow]:
+    """The series' active volumes the queue still has work on, in order (404: no series).
+
+    In automatic mode a translated volume without a current automatic review still has work
+    (ADR-0025): the reader can finish a series started in pipeline mode with the AI review on.
+    """
     with open_db(settings.db_path) as conn:
         repo.get_series(conn, series_id)
         volumes = sorted(repo.list_volumes(conn, series_id=series_id), key=lambda v: v.ordinal)
-        return [v for v in volumes if not _queue_finished(conn, settings, v)]
+        return [v for v in volumes if not _queue_finished(conn, settings, v, mode=mode)]
 
 
-def _queue_finished(conn: sqlite3.Connection, settings: Settings, vol: repo.VolumeRow) -> bool:
+def _queue_finished(
+    conn: sqlite3.Connection,
+    settings: Settings,
+    vol: repo.VolumeRow,
+    *,
+    mode: QueueMode = "pipeline",
+) -> bool:
     dry = settings.translate.provider == repo.DRY_RUN_MODEL
     # A --dry-run marks a volume translated and read ahead with echo: not done for real.
-    return vol.status == "translated" and (dry or not repo.has_dry_run(conn, vol.id))
+    translated = vol.status == "translated" and (dry or not repo.has_dry_run(conn, vol.id))
+    if not translated:
+        return False
+    return auto_cycle_current(settings, vol.id) if mode == "auto" else True
 
 
 def run_series_queue(
@@ -121,7 +140,7 @@ def run_series_queue(
         if finished:
             continue
         try:
-            run = _within_series_budget(settings, series_id, vol.id, series_budget_usd)
+            run = within_series_budget(settings, series_id, vol.id, series_budget_usd)
             # The one-button run's rule: a chapter whose map failed is read again (only it is
             # paid), and a notebook that still misses chapters is not translated with.
             if not have_bible or prescan_map_failures(settings, vol.id):
@@ -166,7 +185,7 @@ def run_series_queue(
     return result
 
 
-def _within_series_budget(
+def within_series_budget(
     settings: Settings, series_id: int, volume_id: int, cap_usd: float | None
 ) -> Settings:
     """Settings whose volume cap leaves the series inside ``cap_usd`` (unchanged without one)."""

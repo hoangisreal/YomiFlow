@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimateRows, plainChapterTitle, stepPrice } from './volume'
+import { estimateRows, planMode, plainChapterTitle, stepPrice } from './volume'
 
 describe('price on a paid button', () => {
   const plan = { step_usd: { prescan: 0.0123, translate: 0.4, refine: null, 'pronoun-fix': 0 } }
@@ -13,6 +13,17 @@ describe('price on a paid button', () => {
     expect(stepPrice(plan, 'refine', 'en-US')).toBeNull()
     expect(stepPrice(plan, 'pronoun-fix', 'en-US')).toBeNull()
     expect(stepPrice(undefined, 'translate', 'en-US')).toBeNull()
+  })
+})
+
+describe('planMode', () => {
+  it('follows a running job, so a reload mid-run keeps its plan', () => {
+    expect(planMode(undefined, 'pipeline')).toBe('pipeline')
+    expect(planMode(undefined, 'auto')).toBe('auto')
+    expect(planMode('auto', 'pipeline')).toBe('auto')
+    expect(planMode('series-auto', 'pipeline')).toBe('auto')
+    expect(planMode('pipeline', 'auto')).toBe('pipeline')
+    expect(planMode('translate', 'auto')).toBe('pipeline')
   })
 })
 

@@ -57,10 +57,12 @@ const freshDb = () => ({
     volume_id: 1, model: 'deepseek:x', low_usd: 0.1, high_usd: 0.2, low_minutes: 1, high_minutes: 2, cap_usd: 5,
     spent_usd: 0, needs_prescan: false, unpriced: [], ready: true, sample_ready: true, not_ready: [] as never[], local: false,
     sample_low_usd: 0.1, sample_high_usd: 0.1, step_usd: {},
+    mode: 'pipeline',
   },
 })
 let db = freshDb()
 let writes: { method: string; path: string; body: unknown }[] = []
+let fetched: string[] = []
 
 const bibleView = () => ({
   bible: {
@@ -73,7 +75,7 @@ const bibleView = () => ({
   pending_characters: db.pending,
 })
 
-function answer(method: string, path: string, body: Record<string, unknown> | null): unknown {
+function answer(method: string, path: string, body: Record<string, unknown> | null, query: URLSearchParams): unknown {
   const saved = /^\/segments\/(\d+)$/.exec(path)
   if (method === 'PUT' && saved) {
     const row = db.segments[Number(saved[1]) - 1]
@@ -101,7 +103,10 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
       jobs: db.jobs, running_job: null,
       chapter_progress: [{ chapter_id: 1, segments: LINES, translated: db.translated, open_issues: 0 }],
     }),
-    '/volumes/1/plan': () => db.plan,
+    '/volumes/1/plan': () =>
+      query.get('mode') === 'auto'
+        ? { ...db.plan, mode: 'auto', low_usd: 0.31, high_usd: 0.42, low_minutes: 3, high_minutes: 4, cap_usd: 7 }
+        : { ...db.plan, mode: 'pipeline' },
     '/volumes/1/bible': bibleView,
     '/volumes/1/bible/usage': () => ({ entries: [], nested: [] }),
     '/volumes/1/bible/address': () => ({ revision: 'r1', rows: [] }),
@@ -154,12 +159,15 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   db = freshDb()
   writes = []
+  fetched = []
   HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.setAttribute('open', '') }
   vi.stubGlobal('fetch', async (req: Request) => {
-    const path = new URL(req.url).pathname.replace('/api/v1', '')
+    const url = new URL(req.url)
+    const path = url.pathname.replace('/api/v1', '')
+    fetched.push(`${path}${url.search}`)
     const body = req.method === 'GET' ? null : ((await req.clone().json().catch(() => null)) as Record<string, unknown> | null)
     if (req.method !== 'GET') writes.push({ method: req.method, path, body })
-    const out = await answer(req.method, path, body)
+    const out = await answer(req.method, path, body, url.searchParams)
     return new Response(JSON.stringify(out ?? { detail: 'nf' }), {
       status: out === undefined ? 404 : 200,
       headers: { 'content-type': 'application/json' },
@@ -307,6 +315,71 @@ describe('the offer to retranslate after a notebook change', () => {
     await go('/v/1/bible')
     expect(offer()).toBeNull()
   })
+})
+
+it('automatic mode shows one automatic run with its own cost question and no trial', async () => {
+  db.translated = 0
+  await open('/v/1')
+  const group = await screen.findByRole('group', { name: i18n.t('flow.modeLabel') })
+  expect(within(group).getByRole('button', { name: i18n.t('flow.modes.pipeline') })).toHaveAttribute('aria-pressed', 'true')
+  expect(screen.getByRole('checkbox', { name: /Review characters before translating/ })).toBeVisible()
+  expect(screen.getByRole('button', { name: i18n.t('flow.try') })).toBeVisible()
+  expect(screen.getAllByRole('link', { name: i18n.t('flow.compare') }).length).toBeGreaterThan(0)
+  fireEvent.click(within(group).getByRole('button', { name: i18n.t('flow.modes.auto') }))
+  await waitFor(() => expect(fetched).toContain('/volumes/1/plan?mode=auto'))
+  await waitFor(() => expect(within(group).getByRole('button', { name: i18n.t('flow.modes.auto') })).toHaveAttribute('aria-pressed', 'true'))
+  expect(screen.getByText(i18n.t('flow.modeHints.auto'))).toBeVisible()
+  expect(screen.getByText(i18n.t('flow.howAuto'))).toBeVisible()
+  expect(screen.queryByRole('checkbox', { name: /Review characters before translating/ })).toBeNull()
+  expect(screen.queryByRole('button', { name: i18n.t('flow.try') })).toBeNull()
+  expect(screen.queryAllByRole('link', { name: i18n.t('flow.compare') })).toHaveLength(0)
+  expect(screen.queryByText(i18n.t('volume.more'))).toBeNull()
+  const run = await screen.findByRole('button', { name: new RegExp(`^${i18n.t('flow.startAuto')}`) })
+  await waitFor(() => expect(run).toBeEnabled())
+  fireEvent.click(run)
+  const dialog = await screen.findByRole('dialog', { name: i18n.t('common.confirm') })
+  expect(dialog).toHaveTextContent(i18n.t('flow.askAuto', { range: '$0.31–$0.42', time: '3 min–4 min', cap: '$7.00' }))
+  fireEvent.click(within(dialog).getByRole('button', { name: i18n.t('common.confirm') }))
+  await waitFor(() =>
+    expect(writes.at(-1)).toMatchObject({
+      method: 'POST',
+      path: '/volumes/1/jobs',
+      body: { kind: 'auto', review_characters: false },
+    }),
+  )
+})
+
+it('a running automatic job prices the automatic plan, also after a reload', async () => {
+  db.translated = 0
+  await open('/v/1')
+  const job = jobRow({
+    kind: 'auto',
+    status: 'running',
+    outcome: null,
+    progress: 0.4,
+    message: '5/5 Soát lỗi: tự xử lý cảnh báo QA',
+  })
+  await jobEvent(job)
+  expect(await screen.findByText(i18n.t('flow.running', { kind: i18n.t('volume.actions.auto') }))).toBeVisible()
+  expect(screen.getByText(i18n.t('jobs.progress.resolveIssues'))).toBeVisible()
+  await waitFor(() => expect(fetched).toContain('/volumes/1/plan?mode=auto'))
+  expect(await screen.findByText(/cap \$7\.00/)).toBeVisible()
+})
+
+it('an automatic run with open findings says so on the finished volume', async () => {
+  db.jobs = [
+    jobRow({
+      kind: 'auto',
+      outcome: 'auto_done_open',
+      outcome_data: { written: LINES, fixed: 2, dismissed: 1, escalated: 1, open: 3, redo_written: 2 },
+    }),
+  ]
+  await open('/v/1')
+  await screen.findByText(i18n.t('flow.done'))
+  const status = await screen.findByRole('status')
+  expect(status).toHaveTextContent(
+    i18n.t('jobs.outcome.auto_done_open', { written: LINES, fixed: 2, dismissed: 1, escalated: 1, open: 3, redo_written: 2 }),
+  )
 })
 
 it('the start question says that a cap typed there holds for every volume', async () => {

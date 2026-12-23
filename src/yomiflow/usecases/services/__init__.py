@@ -151,11 +151,13 @@ from yomiflow.usecases.services.quality import (
     set_qa_rule,
 )
 from yomiflow.usecases.services.queues import (
+    QueueMode,
     QueueResult,
     QueueStep,
     queue_volumes,
     run_queue,
     run_series_queue,
+    within_series_budget,
 )
 from yomiflow.usecases.services.readiness import (
     PAID_STAGES,
@@ -188,6 +190,7 @@ from yomiflow.usecases.services.review import (
     REFINE_MAX_OUTPUT,
     REFINE_TEMPERATURE,
     REVIEW_MAX_OUTPUT,
+    auto_cycle_current,
     auto_review,
     last_review_report,
     refine,
@@ -359,6 +362,7 @@ __all__ = [
     "Progress",
     "ProviderBody",
     "QaRule",
+    "QueueMode",
     "QueueResult",
     "QueueStep",
     "ReferenceMismatchError",
@@ -413,6 +417,7 @@ __all__ = [
     "apply_rules",
     "apply_style_preset",
     "approve_bible",
+    "auto_cycle_current",
     "auto_review",
     "bible_view",
     "budget_view",
@@ -537,4 +542,5 @@ __all__ = [
     "volume_budget",
     "volume_lock",
     "volume_summary",
+    "within_series_budget",
 ]

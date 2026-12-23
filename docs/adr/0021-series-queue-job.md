@@ -19,6 +19,8 @@ equivalent, and a `job` row names one volume (ADR-0011).
   `series_queue_running`, and archiving is refused. It does not start while one of them is busy
   (`queue_volume_busy`); starting it again returns the running queue.
 - It has its own outcome codes: `queue_done`, `queue_review`, `queue_failed`, `queue_budget`, `queue_failed_lines`.
+- ADR-0025 adds `series-auto`, the automatic mode: full automatic pipeline per volume, notebook approved by the run,
+  outcome `queue_auto_done`; it never stops for review.
 
 ## Consequences
 - A volume imported into the series meanwhile is neither held nor translated in that run.

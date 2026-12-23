@@ -18,7 +18,7 @@ from yomiflow.infra.store.db import connect
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.shared.errors import code_of
-from yomiflow.usecases import services
+from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
 
@@ -278,3 +278,65 @@ def test_queue_retries_only_the_failed_chapter_and_asks_for_a_new_review(
     services.approve_bible(settings, vid)
     assert services.run_queue(settings, "Saga").translated == [vid]
     assert models.mapped == ["two"]
+
+
+def test_auto_queue_runs_the_whole_pipeline_including_translated_volumes(tmp_path: Path) -> None:
+    settings, (v1, v2) = _series(tmp_path)
+    conn = connect(settings.db_path)
+    sid = repo.get_volume(conn, v1).series_id
+    # Pipeline queue translates only: no AI review was recorded, so automatic mode has work.
+    services.run_queue(settings, "Saga", auto_approve=True)
+    assert services.queue_volumes(settings, sid, mode="pipeline") == []
+    todo = services.queue_volumes(settings, sid, mode="auto")
+    assert [v.id for v in todo] == [v1, v2]
+    result = pipeline.run_auto_queue(settings, sid)
+    assert result.translated == [v1, v2] and result.waiting_for is None and result.failed is None
+    assert services.queue_volumes(settings, sid, mode="auto") == []
+
+
+def test_auto_queue_stops_at_a_volume_with_failed_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, (v1, _v2) = _series(tmp_path)
+    conn = connect(settings.db_path)
+    sid = repo.get_volume(conn, v1).series_id
+    calls: list[int] = []
+
+    def auto(_s: Settings, vid: int, **_k: object) -> pipeline.AutoResult:
+        calls.append(vid)
+        return pipeline.AutoResult(steps_done=["prescan", "translate"], written=2, failed=1)
+
+    monkeypatch.setattr(pipeline, "run_auto", auto)
+    result = pipeline.run_auto_queue(settings, sid)
+    assert result.failed == v1 and result.segments_failed == 1 and calls == [v1]
+
+
+def test_auto_queue_caps_each_volume_with_the_series_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, (v1, v2) = _series(tmp_path)
+    settings = settings.model_copy(update={"budget_usd": 2.0})
+    conn = connect(settings.db_path)
+    sid = repo.get_volume(conn, v1).series_id
+    repo.record_llm_call(
+        conn, volume_id=v1, purpose="translate.scene", provider="p", model="m", cost_usd=0.25
+    )
+    caps: list[tuple[int, float | None]] = []
+
+    def auto(s: Settings, vid: int, **_k: object) -> pipeline.AutoResult:
+        caps.append((vid, s.budget_usd))
+        repo.record_llm_call(
+            connect(s.db_path),
+            volume_id=vid,
+            purpose="translate.scene",
+            provider="p",
+            model="m",
+            cost_usd=0.5,
+        )
+        return pipeline.AutoResult(steps_done=list(pipeline.STEPS), written=1, failed=0)
+
+    monkeypatch.setattr(pipeline, "run_auto", auto)
+    result = pipeline.run_auto_queue(settings, sid, series_budget_usd=1.0)
+    assert [vid for vid, _cap in caps] == [v1, v2]
+    assert caps[0][1] == pytest.approx(1.0) and caps[1][1] == pytest.approx(0.25)
+    assert result.translated == [v1, v2] and result.failed is None

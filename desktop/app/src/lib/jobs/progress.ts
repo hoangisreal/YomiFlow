@@ -29,6 +29,11 @@ const FORMS: [RegExp, string, (m: RegExpExecArray) => Record<string, number>][] 
   [/^học (\d+)\/(\d+)$/, 'learn', (m) => ({ done: Number(m[1]), total: Number(m[2]) })],
   [/^chờ giờ thấp điểm DeepSeek \(~(\d+) phút\)$/, 'offpeak', (m) => ({ minutes: Number(m[1]) })],
   [/^tổng duyệt AI$/, 'aiReview', () => ({})],
+  // services.review: the automatic mode's bounded AI review and redo pass.
+  [/^tự xử lý cảnh báo QA$/, 'resolveIssues', () => ({})],
+  [/^dịch lại dòng còn lỗi QA$/, 'redoQa', () => ({})],
+  [/^rà nhất quán toàn tập$/, 'consistency', () => ({})],
+  [/^chấm điểm chất lượng$/, 'scoring', () => ({})],
 ]
 
 // pipeline.LABELS → flow.steps. A step that has said nothing yet ("5/5 Soát lỗi: bắt đầu") is

@@ -162,6 +162,10 @@ class AuditReport(BaseModel):
     consistency_findings: list[ConsistencyFinding] = Field(default_factory=list)
     chapters: list[ChapterAuditScore] = Field(default_factory=list)
     chapters_unscored: int = 0  # left out of the averages; absent from older stored reports
+    # Marked by the automatic mode (ADR-0025): its audit is the record that the review cycle ran.
+    auto_cycle: bool = False
+    redo_rounds: int = 0
+    redo_written: int = 0
 
 
 class ReviewActionLog(BaseModel):
@@ -639,6 +643,9 @@ def audit_volume_quality(
     rejected: int = 0,
     consistency_findings: list[ConsistencyFinding] | None = None,
     score_with_llm: bool = True,
+    auto_cycle: bool = False,
+    redo_rounds: int = 0,
+    redo_written: int = 0,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> AuditReport:
@@ -762,6 +769,9 @@ def audit_volume_quality(
         consistency_findings=consistency_findings,
         chapters=ch_scores,
         chapters_unscored=unscored,
+        auto_cycle=auto_cycle,
+        redo_rounds=redo_rounds,
+        redo_written=redo_written,
     )
     with open_db(db_path) as conn, transaction(conn):
         repo.add_event(

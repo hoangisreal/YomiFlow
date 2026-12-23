@@ -5,6 +5,7 @@
 // the file, the few lines worth a look). Rarer per-step actions sit behind "More actions".
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { BookCover } from '../../components/BookCover'
@@ -17,7 +18,7 @@ import { useCoverUrl } from '../../lib/ui/cover'
 import { written } from '../../lib/jobs/finished'
 import { useVolumeJob } from '../../lib/jobs/jobs'
 import { jobMessage } from '../../lib/jobs/outcome'
-import { usePlan, useVid } from '../../lib/jobs/volume'
+import { planMode, usePlan, useVid, type RunMode } from '../../lib/jobs/volume'
 import { Contents } from './Contents'
 import { EstimatePanel } from './EstimatePanel'
 import { ExportActions } from './ExportActions'
@@ -31,12 +32,14 @@ export function Volume() {
   const { t } = useTranslation()
   const vid = useVid()
   const job = useVolumeJob(vid)
+  const [mode, setMode] = useState<RunMode>('pipeline')
   const summary = useQuery({
     queryKey: ['volume', vid, 'summary'],
     queryFn: async () =>
       unwrap(await (await api()).GET('/api/v1/volumes/{vid}', { params: { path: { vid } } })),
   })
-  const plan = usePlan(vid)
+  // A running automatic job keeps the page on the automatic plan after a reload.
+  const plan = usePlan(vid, planMode(job?.job.kind, mode))
   const bible = useQuery({
     queryKey: ['volume', vid, 'bible'],
     queryFn: async () =>
@@ -85,7 +88,13 @@ export function Volume() {
           </div>
           <CoverageNotice documents={s.uncovered} />
           <Stepper s={s} job={job} plan={plan.data} />
-          {job ? <Running job={job} plan={plan.data} /> : finished ? <Finished s={s} /> : <Start s={s} plan={plan} />}
+          {job ? (
+            <Running job={job} plan={plan.data} />
+          ) : finished ? (
+            <Finished s={s} />
+          ) : (
+            <Start s={s} plan={plan} mode={mode} onModeChange={setMode} />
+          )}
           <div>
             <p className="text-sm text-ink-muted tabular-nums">{t('volume.progress', { done: s.translated, total: s.segments })}</p>
             {/* A pipeline or trial shows its progress line in Running already. */}

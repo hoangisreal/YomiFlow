@@ -13,7 +13,7 @@ from yomiflow.infra.llm.errors import BudgetExceededError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, open_db
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.interfaces.web.jobs.manager import SERIES_QUEUE, JobManager, Outcome
+from yomiflow.interfaces.web.jobs.manager import SERIES_AUTO, SERIES_QUEUE, JobManager, Outcome
 from yomiflow.interfaces.web.jobs.series import series_queue_fn
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
@@ -238,3 +238,26 @@ def test_a_failed_read_ahead_stops_the_series_job_with_its_code(
     data = row["outcome_data"]
     assert isinstance(data, dict)
     assert (data["error_code"], data["chapters"]) == ("prescan_failed", "2, 5")
+
+
+def test_plan_and_queue_have_an_automatic_mode(saga: Setup) -> None:
+    client, _settings, sid, ids = saga
+    plan = client.get(f"/api/v1/series/{sid}/queue/plan", params={"mode": "auto"}).json()
+    assert plan["mode"] == "auto" and plan["volumes"] == ids
+    assert client.get("/api/v1/series/999/queue/plan", params={"mode": "auto"}).status_code == 404
+    assert (
+        client.get(f"/api/v1/series/{sid}/queue/plan", params={"mode": "bogus"}).status_code == 422
+    )
+    assert client.post(f"/api/v1/series/{sid}/queue", json={"mode": "bogus"}).status_code == 422
+    started = client.post(f"/api/v1/series/{sid}/queue", json={"mode": "auto"})
+    assert started.status_code == 200 and started.json()["already_running"] is False
+    row = _wait(client, started.json()["job_id"])
+    assert (row["status"], row["kind"]) == ("done", SERIES_AUTO)
+    assert row["outcome"] == "queue_auto_done"
+    data = row["outcome_data"]
+    assert isinstance(data, dict)
+    assert data["translated"] == 2 and "open" in data
+    assert (
+        client.get(f"/api/v1/series/{sid}/queue/plan", params={"mode": "auto"}).json()["volumes"]
+        == []
+    )

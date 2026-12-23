@@ -96,6 +96,20 @@ export const en: Dict = {
       'Translate the whole series “{{series}}” ({{count}} volumes left): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Charged to your AI provider account. Start?',
     queueAskUnpriced_one:
       'Translate the whole series “{{series}}” (1 volume left): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Charged to your AI provider account. Start?',
+    queueMode: 'Series translation mode',
+    queueModes: { pipeline: 'Pipeline', auto: 'Automatic' },
+    queueModeHints: {
+      pipeline: 'Stops at the first volume whose notebook is not approved yet, so you can check its characters and address.',
+      auto: 'Runs the full automatic pipeline on every volume, including those already translated without an AI review.',
+    },
+    queueAskAuto:
+      'Translate the whole series “{{series}}” automatically: {{count}} volumes, about {{range}} (~{{time}}). Automatic mode approves each volume’s notebook itself, runs AI review with a bounded redo pass, includes volumes already translated but not yet AI-reviewed, and leaves remaining findings for you to inspect. Each volume still stops at its own cost cap. Charged to your AI provider account. Start?',
+    queueAskAuto_one:
+      'Translate the whole series “{{series}}” automatically: 1 volume, about {{range}} (~{{time}}). Automatic mode approves its notebook itself, runs AI review with a bounded redo pass, includes volumes already translated but not yet AI-reviewed, and leaves remaining findings for you to inspect. The volume still stops at its own cost cap. Charged to your AI provider account. Start?',
+    queueAskAutoUnpriced:
+      'Translate the whole series “{{series}}” automatically ({{count}} volumes): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Automatic mode approves each notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
+    queueAskAutoUnpriced_one:
+      'Translate the whole series “{{series}}” automatically (1 volume): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
     queueCap: 'Series budget (optional)',
     queueCapHint: 'Counts the {{spent}} this series has already cost. Empty: only each volume’s own cap.',
     queueNothing: 'Every volume of this series is translated.',
@@ -129,6 +143,8 @@ export const en: Dict = {
       'bible-retranslate': 'Retranslating from the notebook',
       'reference-learn': 'Learning from a translation',
       'series-queue': 'Translating the series',
+      auto: 'Translating automatically',
+      'series-auto': 'Translating the series automatically',
     } satisfies Record<JobRowKind, string>,
   },
   volume: {
@@ -160,6 +176,8 @@ export const en: Dict = {
       'bible-retranslate': 'Retranslate affected scenes',
       'reference-learn': 'Learn from an existing translation',
       'series-queue': 'Translate whole series',
+      auto: 'Translate automatically',
+      'series-auto': 'Translate whole series automatically',
     } satisfies Record<JobRowKind, string>,
     estimate: {
       title: 'Estimate for what is left',
@@ -271,6 +289,10 @@ export const en: Dict = {
       retryLost: "Can't reach the model, trying again (attempt {{attempt}}/{{total}})…",
       retryBusy: 'The model is busy or slow, trying again (attempt {{attempt}}/{{total}})…',
       learn: 'Learning from the translation, batch {{done}} of {{total}}',
+      resolveIssues: 'Resolving QA warnings automatically…',
+      redoQa: 'Retranslating lines that still fail QA…',
+      consistency: 'Checking consistency across the volume…',
+      scoring: 'Scoring quality…',
     },
     outcome: {
       prescan: 'Notebook: {{characters}} characters, {{edges}} address pairs',
@@ -313,6 +335,11 @@ export const en: Dict = {
       queue_failed: 'Stopped at volume {{ordinal}} “{{title}}”: {{detail}}',
       queue_failed_lines: 'Stopped at volume {{ordinal}} “{{title}}”: {{failed}} segments failed; press Translate whole series to retry them',
       queue_budget: 'Stopped at volume {{ordinal}} “{{title}}” at the cost cap: {{detail}}',
+      auto_done:
+        'Automatic run done: translated {{written}} segments, AI fixed {{fixed}}, dismissed {{dismissed}}, retranslated {{redo_written}}, nothing left to inspect',
+      auto_done_open:
+        'Automatic run done: translated {{written}} segments, AI fixed {{fixed}}, dismissed {{dismissed}}, retranslated {{redo_written}}, remaining findings: {{open}}',
+      queue_auto_done: 'Series automatic run done: {{translated}} volumes, remaining findings: {{open}}',
     },
   },
   flow: {
@@ -330,6 +357,19 @@ export const en: Dict = {
       'Translate the whole volume: {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Charged to your AI provider account. Start?',
     askUnpricedAgain:
       "Asking once more: the app cannot count what {{models}} spends. Set a spending limit on your AI provider's site. Translate anyway?",
+    modeLabel: 'Run mode',
+    modes: { pipeline: 'Pipeline', auto: 'Automatic' },
+    modeHints: {
+      pipeline: 'Stops after reading ahead so you can review the notebook; AI review is left to Settings.',
+      auto: 'Approves the notebook itself, runs AI review with a bounded redo pass, asks for cost once, and leaves remaining findings for you to inspect.',
+    },
+    startAuto: 'Translate automatically',
+    howAuto:
+      'YomiFlow approves the notebook itself, translates the whole volume, runs AI review and retranslates lines that still fail QA, then stops. Nothing is exported automatically.',
+    askAuto:
+      'Translate the whole volume automatically: about {{range}} (~{{time}}), stops before spending past {{cap}}. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
+    askAutoUnpriced:
+      'Translate the whole volume automatically: about {{range}} (~{{time}}), but {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
     noCap: 'no cap set',
     unpriced: 'price unknown',
     local: 'free · runs on this machine',
@@ -1368,6 +1408,8 @@ export const en: Dict = {
     resolveInboxButton: 'Auto-resolve open issues',
     resolveInboxAsk: 'Run bounded AI auto-resolution on open QA findings (up to 2 rounds, never overwrites hand edits)?',
     summaryCounts: 'Fixed {{fixed}} · dismissed {{dismissed}} · escalated {{escalated}} · open {{open}}',
+    redoCount: 'The automatic cycle retranslated {{count}} lines',
+    redoCount_one: 'The automatic cycle retranslated {{count}} line',
     consistencyTitle: 'Volume-level consistency notes',
     chaptersToggle: 'Chapter scores ({{count}})',
     notScored: 'Not scored',

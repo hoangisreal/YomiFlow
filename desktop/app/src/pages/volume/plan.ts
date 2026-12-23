@@ -6,7 +6,7 @@ import { duration, usd } from '../../lib/text/format'
 export const STEP_KEYS = ['prescan', 'translate', 'pronoun-fix', 'refine', 'qa'] as const
 // The steps of a trial chapter (pipeline.SAMPLE_STEPS); kinds whose message counts steps.
 export const SAMPLE_KEYS: readonly (typeof STEP_KEYS)[number][] = ['prescan', 'translate', 'qa']
-export const STAGED = new Set(['pipeline', 'sample'])
+export const STAGED = new Set(['pipeline', 'sample', 'auto'])
 
 export type Summary = Schemas['VolumeSummary']
 export type Plan = Schemas['PipelinePlan']

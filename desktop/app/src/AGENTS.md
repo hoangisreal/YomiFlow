@@ -19,6 +19,7 @@ App
 - `components/BookCover.tsx`: `BookCover` · `components/VolumeCrumb.tsx`: `VolumeCrumb`
 - `components/IssueTools.tsx`: `QaRules`, `KeepForm` · `components/CoverageNotice.tsx`: `CoverageNotice`
 - `components/ExportStylePanel.tsx`: `ExportStylePanel` · `components/ReviewReportCard.tsx`: `ReviewReportCard`
+- `components/RunModeSwitch.tsx`: `RunModeSwitch`, `ModeOption`
 - `components/ReferencePanel.tsx`: `ReferencePanel` · `components/NotConnected.tsx`: `NotConnected`
 
 `lib/`: each file is tested beside it

@@ -24,14 +24,17 @@ class JobBody(BaseModel):
     segment_ids: Annotated[list[int], Field(max_length=services.MAX_REDO_LINES)] = []
     issue: str | None = None
     note: Annotated[str, Field(max_length=500)] = ""
-    # kind == "pipeline": stop after reading ahead so the reader checks the characters first
+    # kind == "pipeline": stop after reading ahead so the reader checks the characters first;
+    # kind == "auto" ignores it: the automatic mode approves the notebook itself (ADR-0025)
     review_characters: bool = False
 
 
 class QueueBody(BaseModel):
     # What the whole series may have cost, every run included (None: only the volume cap).
-    # There is no auto-approve here: the stop for notebook review is the point (ADR-0021).
+    # Pipeline mode has no auto-approve: the stop for notebook review is the point (ADR-0021).
     budget_usd: Annotated[float | None, Field(gt=0, le=100_000)] = None
+    # "auto": the full automatic pipeline per volume, notebook approved (ADR-0025).
+    mode: pipeline.RunMode = "pipeline"
 
 
 class JobStarted(BaseModel):
@@ -109,17 +112,20 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
         return store_call(lambda: services.pick_compare(settings, vid, body.run_id, body.choice))
 
     @r.get("/series/{series_id}/queue/plan")
-    def series_queue_plan(series_id: int) -> pipeline.QueuePlan:
-        """What "translate whole series" has left: volumes, cost range, readiness."""
-        return store_call(lambda: pipeline.queue_plan(settings, series_id))
+    def series_queue_plan(
+        series_id: int, mode: pipeline.RunMode = "pipeline"
+    ) -> pipeline.QueuePlan:
+        """What "translate whole series" has left: volumes, cost range, readiness, per mode."""
+        return store_call(lambda: pipeline.queue_plan(settings, series_id, mode=mode))
 
     @r.post("/series/{series_id}/queue")
     def series_queue(series_id: int, body: QueueBody) -> JobStarted:
         """Translate the series volume by volume (job kind ``series-queue``), stopping at the
-        first notebook not yet approved. 409 when a volume of the series runs a job or a model
-        is not connected; while it runs, volume jobs of the series get 409 too."""
+        first notebook not yet approved; ``mode="auto"`` runs the full automatic pipeline per
+        volume (job kind ``series-auto``, ADR-0025). 409 when a volume of the series runs a job
+        or a model is not connected; while it runs, volume jobs of the series get 409 too."""
         job_id, created = store_call(
-            lambda: start_series_queue(manager, settings, series_id, body.budget_usd)
+            lambda: start_series_queue(manager, settings, series_id, body.budget_usd, body.mode)
         )
         return JobStarted(job_id=job_id, already_running=not created)
 

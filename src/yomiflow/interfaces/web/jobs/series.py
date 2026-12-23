@@ -16,6 +16,8 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces.web.jobs.manager import (
+    SERIES_AUTO,
+    SERIES_QUEUE,
     JobFn,
     JobManager,
     MoveTo,
@@ -37,10 +39,13 @@ def series_queue_fn(
     todo: list[repo.VolumeRow],
     budget_usd: float | None,
     move: MoveTo,
+    mode: pipeline.RunMode = "pipeline",
 ) -> JobFn:
     """The app's "translate whole series": :func:`services.run_series_queue` without
-    auto-approve (the stop for notebook review is the point), its row following the volume it
-    is on, its progress spread over the volumes it had left when it started."""
+    auto-approve (the stop for notebook review is the point) in pipeline mode, or
+    :func:`pipeline.run_auto_queue` (notebook approved, AI review and redo) in automatic mode
+    (ADR-0025). Its row follows the volume it is on, its progress spreads over the volumes it
+    had left when it started."""
     slot = {v.id: i for i, v in enumerate(todo)}
     width = 1.0 / max(1, len(todo))
 
@@ -50,7 +55,9 @@ def series_queue_fn(
         def on_step(vid: int, step: services.QueueStep) -> None:
             move(vid)
             start = slot.get(vid, 0) * width
-            if step == "prescan":
+            if step == "auto":
+                span[:] = [start, width]
+            elif step == "prescan":
                 span[:] = [start, width * _PRESCAN_SHARE]
             else:
                 span[:] = [start + width * _PRESCAN_SHARE, width * (1 - _PRESCAN_SHARE)]
@@ -59,19 +66,37 @@ def series_queue_fn(
         def step_progress(frac: float, message: str) -> None:
             progress(span[0] + span[1] * min(max(frac, 0.0), 1.0), message)
 
-        res = services.run_series_queue(
-            settings,
-            series_id,
-            progress=step_progress,
-            cancel=cancel,
-            series_budget_usd=budget_usd,
-            on_step=on_step,
-            # Only what the manager holds: a volume imported since the start is held by no one.
-            only=set(slot),
-        )
+        # Only what the manager holds: a volume imported since the start is held by no one.
+        held = set(slot)
+        if mode == "auto":
+            res = pipeline.run_auto_queue(
+                settings,
+                series_id,
+                progress=step_progress,
+                cancel=cancel,
+                series_budget_usd=budget_usd,
+                on_step=on_step,
+                only=held,
+            )
+        else:
+            res = services.run_series_queue(
+                settings,
+                series_id,
+                progress=step_progress,
+                cancel=cancel,
+                series_budget_usd=budget_usd,
+                on_step=on_step,
+                only=held,
+            )
         done = len(res.translated)
         at = res.waiting_for if res.waiting_for is not None else res.failed
         if at is None:
+            if mode == "auto":
+                return Outcome(
+                    "queue_auto_done",
+                    f"tự động xong cả bộ: {done} tập, còn {res.open_issues} chỗ cần xem",
+                    {"translated": done, "open": res.open_issues},
+                )
             return Outcome("queue_done", f"xong cả bộ: dịch {done} tập", {"translated": done})
         move(at)
         with open_db(settings.db_path) as conn:
@@ -111,13 +136,18 @@ def series_queue_fn(
 
 
 def start_series_queue(
-    manager: JobManager, settings: Settings, series_id: int, budget_usd: float | None
+    manager: JobManager,
+    settings: Settings,
+    series_id: int,
+    budget_usd: float | None,
+    mode: pipeline.RunMode = "pipeline",
 ) -> tuple[int, bool]:
     """Start (or return the running) queue of a series → ``(job id, created)``.
 
     NotFoundError for an unknown series; StoreError (409) when the series has no volume left
     or one of its volumes already runs a job; ModelNotReadyError when a model it needs has no
-    key yet."""
+    key yet. Automatic mode also needs the review model and the volume's notebook approval is
+    given by the run itself (ADR-0025)."""
     with open_db(settings.db_path) as conn:
         repo.get_series(conn, series_id)
         volumes = sorted(repo.list_volumes(conn, series_id=series_id), key=lambda v: v.ordinal)
@@ -126,12 +156,15 @@ def start_series_queue(
     running = manager.running_series(series_id)
     if running is not None:
         return running, False
-    todo = services.queue_volumes(settings, series_id)
+    todo = services.queue_volumes(settings, series_id, mode=mode)
     services.require_ready(settings, pipeline.queue_stages(settings, [v.id for v in todo]))
+    if mode == "auto" and todo:
+        services.require_review_ready(settings)
     first = (todo or volumes)[0].id
     return manager.start_series(
         series_id,
         [v.id for v in volumes],
         first,
-        lambda move: series_queue_fn(settings, series_id, todo, budget_usd, move),
+        lambda move: series_queue_fn(settings, series_id, todo, budget_usd, move, mode),
+        kind=SERIES_AUTO if mode == "auto" else SERIES_QUEUE,
     )

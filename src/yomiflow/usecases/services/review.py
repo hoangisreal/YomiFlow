@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
+from datetime import UTC, datetime
 from typing import Literal
 
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.translate import reviewer as ai_reviewer
 from yomiflow.engines.translate.budget import REASONING_RESERVE
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.engines.translate.state import RefineMode, RunStats
+from yomiflow.engines.translate.state import Cancelled, RefineMode, RunStats
 from yomiflow.infra.llm.errors import ProviderError
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
@@ -24,6 +26,7 @@ from yomiflow.usecases.services.runners import (
     make_runner,
     volume_budget,
 )
+from yomiflow.usecases.services.translation import MAX_REDO_LINES, redo_segments
 
 REFINE_TEMPERATURE = 0.3
 REFINE_MAX_OUTPUT = 8_000
@@ -96,6 +99,22 @@ def _review_cap(settings: Settings, answer: int, thinking: Thinking) -> int:
     return min(settings.max_output_tokens, answer + REASONING_RESERVE.get(thinking, 0))
 
 
+def _redo_ids(conn: sqlite3.Connection, volume_id: int) -> list[int]:
+    """Lines whose QA findings are still open and can be redone (bounded, de-duplicated)."""
+    found: list[int] = []
+    for issue in repo.list_qa_issues(conn, volume_id=volume_id):
+        if (
+            issue.segment_id is None
+            or issue.code in ai_reviewer.SKIP_RESOLVE_CODES
+            or issue.segment_id in found
+        ):
+            continue
+        found.append(issue.segment_id)
+        if len(found) >= MAX_REDO_LINES:
+            break
+    return found
+
+
 @_locked
 def auto_review(
     settings: Settings,
@@ -106,6 +125,8 @@ def auto_review(
     check_consistency: bool = True,
     score_audit: bool = True,
     max_rounds: int = 2,
+    redo_rounds: int = 0,
+    auto_cycle: bool = False,
     model: ModelChoice | None = None,
     thinking: Thinking | None = None,
     progress: Progress | None = None,
@@ -114,6 +135,8 @@ def auto_review(
     """Autonomous AI review: optional editor refine → bounded Auto-Resolve → consistency → audit.
 
     Runs under ``volume_lock`` and ``volume_budget`` (ADR-0023), never overwrites ``human_locked``.
+    ``redo_rounds`` (ADR-0025) adds bounded passes that translate the lines whose findings
+    remain, each followed by one Auto-Resolve round; the audit is still written once.
     """
     choice = model or review_model(settings)
     if choice.model.endswith(":free"):
@@ -178,6 +201,60 @@ def auto_review(
             cancel=cancel,
         )
 
+    redo_rounds_run = redo_written = 0
+    if redo_rounds > 0:
+        redo_start = (0.5 if run_editor else 0.05) + 0.25
+        redo_span = 0.15 if not run_editor else 0.02
+        resolve_span = 0.08 if not run_editor else 0.01
+        for _ in range(redo_rounds):
+            if cancel is not None and cancel.is_set():
+                raise Cancelled
+            with open_db(settings.db_path) as conn:
+                ids = _redo_ids(conn, volume_id)
+            if not ids:
+                break
+            if progress is not None:
+                progress(redo_start, "dịch lại dòng còn lỗi QA")
+            st = redo_segments(
+                settings,
+                volume_id,
+                ids,
+                progress=(
+                    (lambda f, m: progress(redo_start + redo_span * f, m))
+                    if progress is not None
+                    else None
+                ),
+                cancel=cancel,
+            )
+            redo_rounds_run += 1
+            redo_written += st.segments_written
+            if st.segments_sent == 0 or st.segments_written == 0:
+                break
+            if progress is not None:
+                progress(redo_start + redo_span, "tự xử lý cảnh báo QA")
+            more, rej, rounds = ai_reviewer.resolve_open_issues(
+                settings.db_path,
+                runner,
+                choice.model,
+                volume_id,
+                max_rounds=1,
+                thinking=eff_thinking,
+                max_output_tokens=_review_cap(settings, REFINE_MAX_OUTPUT, eff_thinking),
+                progress=(
+                    (
+                        lambda f, m: progress(
+                            redo_start + redo_span + resolve_span * f, f"tự sửa: {m}"
+                        )
+                    )
+                    if progress is not None
+                    else None
+                ),
+                cancel=cancel,
+            )
+            actions.extend(more)
+            rejected += rej
+            rounds_run += rounds
+
     consistency_findings: list[ai_reviewer.ConsistencyFinding] = []
     if check_consistency:
         if progress is not None:
@@ -206,6 +283,9 @@ def auto_review(
         rejected=rejected,
         consistency_findings=consistency_findings,
         score_with_llm=score_audit,
+        auto_cycle=auto_cycle,
+        redo_rounds=redo_rounds_run,
+        redo_written=redo_written,
         progress=((lambda f, m: progress(0.84 + 0.16 * f, m)) if progress is not None else None),
         cancel=cancel,
     )
@@ -250,3 +330,29 @@ def last_review_report(settings: Settings, volume_id: int) -> ai_reviewer.Review
     with open_db(settings.db_path) as conn:
         repo.get_volume(conn, volume_id)
         return ai_reviewer.load_review_report(conn, volume_id)
+
+
+def _moment(value: str) -> datetime:
+    moment = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
+def auto_cycle_current(settings: Settings, volume_id: int) -> bool:
+    """The newest audit came from the automatic mode and no line was rewritten since.
+
+    Both the automatic pipeline and the automatic series queue skip a review cycle that is
+    already current, so a stop-and-continue run does not pay for the audit again (ADR-0025).
+    """
+    with open_db(settings.db_path) as conn:
+        latest = repo.latest_event(conn, volume_id=volume_id, kind=ai_reviewer.AUDIT_EVENT)
+        if latest is None:
+            return False
+        report = ai_reviewer.AuditReport.model_validate(latest)
+        if not report.auto_cycle:
+            return False
+        segs = repo.list_segments(conn, volume_id=volume_id)
+        trs = repo.get_translations(conn, [s.id for s in segs])
+    if not trs:
+        return False
+    newest = max(_moment(t.updated_at) for t in trs.values())
+    return _moment(report.ran_at) >= newest

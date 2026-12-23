@@ -1,9 +1,10 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { NotConnected } from '../../components/NotConnected'
+import { RunModeSwitch, type ModeOption } from '../../components/RunModeSwitch'
 import { Button, ErrorBox } from '../../components/ui'
 import { useConfirm } from '../../lib/ui/confirm'
 import { usd } from '../../lib/text/format'
@@ -11,26 +12,40 @@ import { ACTIVE, useJobs } from '../../lib/jobs/jobs'
 import { jobMessage } from '../../lib/jobs/outcome'
 import type { StageReadiness } from '../../lib/jobs/readiness'
 import { latestQueueJob, queueQuestions, queueStop } from '../../lib/jobs/seriesQueue'
+import type { RunMode } from '../../lib/jobs/volume'
 import type { Volume } from './Shelf'
 
 /** "Dịch cả bộ" (ADR-0021): the plan's cost question (and an optional series budget), then
- * one series job. It stops at the first notebook not yet approved: there is no auto-approve. */
+ * one series job. Pipeline stops at the first notebook not yet approved; automatic mode runs
+ * the full automatic pipeline per volume (ADR-0025). */
 export function QueueButton({ seriesId, volumes }: { seriesId: number; volumes: Volume[] }) {
   const { t, i18n } = useTranslation()
   const confirm = useConfirm()
   const qc = useQueryClient()
   const { jobs } = useJobs()
+  const [mode, setMode] = useState<RunMode>('pipeline')
   const [missing, setMissing] = useState<StageReadiness[]>([])
   const [nothing, setNothing] = useState(false)
   const ids = volumes.map((v) => v.id)
   const busy = Object.values(jobs).some((e) => ids.includes(e.job.volume_id) && ACTIVE.has(e.job.status))
+  // Switching mode fetches that mode's plan; a click refreshes it once more before the question.
+  const plans = useQuery({
+    queryKey: ['series', seriesId, 'queue-plan', mode],
+    queryFn: async () =>
+      unwrap(
+        await (await api()).GET('/api/v1/series/{series_id}/queue/plan', {
+          params: { path: { series_id: seriesId }, query: { mode } },
+        }),
+      ),
+  })
   const start = useMutation({
     mutationFn: async () => {
       setMissing([])
       setNothing(false)
-      const plan = unwrap(
-        await (await api()).GET('/api/v1/series/{series_id}/queue/plan', { params: { path: { series_id: seriesId } } }),
-      )
+      const fresh = await plans.refetch()
+      if (fresh.isError) throw fresh.error
+      const plan = fresh.data
+      if (!plan) return null
       if (!plan.ready) {
         setMissing(plan.not_ready)
         return null
@@ -57,24 +72,37 @@ export function QueueButton({ seriesId, volumes }: { seriesId: number; volumes: 
       return unwrap(
         await (await api()).POST('/api/v1/series/{series_id}/queue', {
           params: { path: { series_id: seriesId } },
-          body: { budget_usd: budget },
+          body: { budget_usd: budget, mode },
         }),
       )
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['volumes'] }),
   })
+  const modeOptions: ModeOption<RunMode>[] = [
+    { value: 'pipeline', label: t('library.queueModes.pipeline'), hint: t('library.queueModeHints.pipeline') },
+    { value: 'auto', label: t('library.queueModes.auto'), hint: t('library.queueModeHints.auto') },
+  ]
   return (
     <>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="ml-auto"
-        disabled={busy || start.isPending}
-        pending={start.isPending}
-        onClick={() => start.mutate()}
-      >
-        {t('library.queue')}
-      </Button>
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        <RunModeSwitch
+          label={t('library.queueMode')}
+          value={mode}
+          onChange={setMode}
+          options={modeOptions}
+          disabled={busy || start.isPending}
+          showHint={false}
+        />
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy || start.isPending}
+          pending={start.isPending}
+          onClick={() => start.mutate()}
+        >
+          {t('library.queue')}
+        </Button>
+      </div>
       {(missing.length > 0 || nothing || start.isError) && (
         <div className="basis-full">
           {missing.length > 0 && <NotConnected rows={missing} />}

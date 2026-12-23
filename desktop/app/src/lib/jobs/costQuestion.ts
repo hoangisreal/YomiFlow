@@ -12,3 +12,21 @@ export function costQuestions(p: PlanPrice, range: string, cap: string | null, t
   const models = p.unpriced.join(', ')
   return [t('flow.askUnpriced', { models }), t('flow.askUnpricedAgain', { models })]
 }
+
+/**
+ * The questions for the automatic mode: same one-cost-question rule as the pipeline, worded with
+ * the automatic run's range, time and cap (the plan already prices its AI review and redo pass).
+ */
+export function autoQuestions(
+  p: PlanPrice,
+  range: string,
+  time: string,
+  cap: string | null,
+  t: TFunction,
+): string[] {
+  if (p.unpriced.length === 0) {
+    return [t('flow.askAuto', { range, time, cap: cap ?? t('flow.noCap') })]
+  }
+  const models = p.unpriced.join(', ')
+  return [t('flow.askAutoUnpriced', { models, range, time }), t('flow.askUnpricedAgain', { models })]
+}

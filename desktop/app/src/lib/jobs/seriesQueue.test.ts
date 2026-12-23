@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import i18n from '../../i18n'
 import type { JobEvent, JobRow } from './jobs'
 import { needsReview } from './outcome'
-import { latestQueueJob, queueQuestions, queueStop, SERIES_QUEUE } from './seriesQueue'
+import { latestQueueJob, queueQuestions, queueStop, SERIES_AUTO, SERIES_QUEUE } from './seriesQueue'
 
 const row = (id: number, volume_id: number, kind: string, status: string, outcome: string | null = null, data = {}): JobEvent => ({
   job: {
@@ -34,6 +34,7 @@ const plan = {
   ready: true,
   not_ready: [],
   local: false,
+  mode: 'pipeline' as const,
 }
 
 describe('series queue', () => {
@@ -50,9 +51,32 @@ describe('series queue', () => {
     expect(queueQuestions({ ...plan, local: true }, i18n.t, 'en-US')[0]).toContain(i18n.t('flow.local'))
   })
 
-  it('finds the newest queue job of the shelf', () => {
-    const jobs = byId(row(1, 3, SERIES_QUEUE, 'done'), row(2, 3, 'qa', 'done'), row(5, 4, SERIES_QUEUE, 'running'), row(9, 7, SERIES_QUEUE, 'done'))
-    expect(latestQueueJob(jobs, [3, 4])?.id).toBe(5)
+  it('asks in automatic mode with the automatic scope', async () => {
+    await i18n.changeLanguage('en')
+    const auto = { ...plan, mode: 'auto' as const }
+    const [ask, ...rest] = queueQuestions(auto, i18n.t, 'en-US')
+    expect(rest).toEqual([])
+    expect(ask).toContain('automatically')
+    expect(ask).toContain('AI review')
+    expect(ask).toContain('already translated but not yet AI-reviewed')
+    expect(ask).toContain('$0.85–$1.30')
+    expect(ask).toContain('10 min–20 min')
+    const unpriced = queueQuestions({ ...auto, unpriced: ['x:y'] }, i18n.t, 'en-US')
+    expect(unpriced).toHaveLength(2)
+    expect(unpriced[0]).toContain('automatically')
+    expect(unpriced[0]).toContain('x:y')
+  })
+
+  it('finds the newest queue job of the shelf, in either mode', () => {
+    const jobs = byId(
+      row(1, 3, SERIES_QUEUE, 'done'),
+      row(2, 3, 'qa', 'done'),
+      row(5, 4, SERIES_QUEUE, 'running'),
+      row(6, 3, SERIES_AUTO, 'running'),
+      row(9, 7, SERIES_QUEUE, 'done'),
+    )
+    expect(latestQueueJob(jobs, [3, 4])?.id).toBe(6)
+    expect(latestQueueJob(byId(row(1, 3, SERIES_AUTO, 'done')), [3])?.kind).toBe(SERIES_AUTO)
     expect(latestQueueJob(jobs, [8])).toBeUndefined()
   })
 
@@ -68,11 +92,26 @@ describe('series queue', () => {
     expect(queueStop(byId(row(4, 3, SERIES_QUEUE, 'running')), [3])).toBeNull()
   })
 
+  it('treats an automatic queue as finished without a notebook stop and points failures at the volume', () => {
+    const done = row(4, 3, SERIES_AUTO, 'done', 'queue_auto_done', { translated: 2, open: 1 })
+    expect(queueStop(byId(done), [3, 4])).toBeNull()
+    const failed = row(4, 4, SERIES_AUTO, 'failed', 'queue_failed_lines', {
+      volume_id: 4,
+      ordinal: 2,
+      title: 'V2',
+      failed: 2,
+    })
+    expect(queueStop(byId(failed), [3, 4])).toMatchObject({ volumeId: 4, page: 'volume' })
+    // Automatic mode never stops for review, even if an old code were reported.
+    const review = row(4, 3, SERIES_AUTO, 'done', 'queue_review', { volume_id: 3, ordinal: 1 })
+    expect(queueStop(byId(review), [3, 4])).toMatchObject({ volumeId: 3, page: 'volume' })
+  })
+
   it('says each outcome in both languages', async () => {
-    const data = { volume_id: 3, ordinal: 2, title: 'V2', translated: 1, failed: 4, detail: 'x' }
+    const data = { volume_id: 3, ordinal: 2, title: 'V2', translated: 1, open: 2, failed: 4, detail: 'x' }
     for (const lang of ['vi', 'en']) {
       await i18n.changeLanguage(lang)
-      for (const code of ['queue_done', 'queue_review', 'queue_failed', 'queue_failed_lines', 'queue_budget']) {
+      for (const code of ['queue_done', 'queue_auto_done', 'queue_review', 'queue_failed', 'queue_failed_lines', 'queue_budget']) {
         expect(i18n.exists(`jobs.outcome.${code}`)).toBe(true)
         expect(i18n.t(`jobs.outcome.${code}`, data)).not.toContain('{{')
       }

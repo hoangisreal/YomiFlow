@@ -11,6 +11,7 @@
   ahead; otherwise the bible is approved with its edges still `proposed`.
 - **UX:** add a book, answer one cost question, let it run. Costs are a range plus a cap, errors are grouped with a
   reason, and nothing claims "% accurate".
+- **Second mode:** ADR-0025 adds an automatic one-click mode beside this pipeline; the default and its gates stay.
 - **Look:** paper and ink tokens with a dark mode, embedded Literata and Be Vietnam Pro, covers from the EPUB, icons
   drawn as SVG with no icon package.
 - **UI limits:** the CSP is `style-src 'self'`, so no inline `style`: data picks predefined classes or SVG attributes.

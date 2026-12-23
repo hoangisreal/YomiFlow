@@ -29,7 +29,7 @@ from yomiflow.infra.store.repo import RuleRow
 # A placeholder tag is one token: a change must never split or move markup.
 _TOKEN = re.compile(r"</?t\d+/?>|\w+|[^\w\s]")
 _TAG = re.compile(r"</?t\d+/?>")
-WORD = re.compile(r"\w")
+_WORD = re.compile(r"\w")
 _WORDS = re.compile(r"\w+")
 _EN_WORD = re.compile(r"\w+(?:['’-]\w+)*")
 # Function words never make a notebook term on their own or at its edges ("the Guild").
@@ -142,7 +142,7 @@ def tokens(text: str) -> list[re.Match[str]]:
 
 
 def _is_word(tok: re.Match[str]) -> bool:
-    return bool(WORD.match(tok.group())) and not _TAG.fullmatch(tok.group())
+    return bool(_WORD.match(tok.group())) and not _TAG.fullmatch(tok.group())
 
 
 def _snippet(text: str, start: int, end: int) -> str:
@@ -252,8 +252,8 @@ def proposed_rule(old: str, new: str) -> ProposedRule:
     When the new text keeps the old around it (an insertion: "Rin" → "chị Rin"), the rule skips
     places already written that way, or a line the model got right would become "chị chị Rin".
     """
-    head = r"\b" if WORD.match(old[0]) else ""
-    tail = r"\b" if WORD.match(old[-1]) else ""
+    head = r"\b" if _WORD.match(old[0]) else ""
+    tail = r"\b" if _WORD.match(old[-1]) else ""
     if old in new:
         at = new.index(old)
         before, after = new[:at], new[at + len(old) :]
@@ -319,8 +319,8 @@ class _Corpus:
 
 def _whole(text: str) -> str:
     """``text`` as a regex matching it as whole words (Unicode: "em" is not in "xem")."""
-    head = r"(?<!\w)" if WORD.match(text[0]) else ""
-    tail = r"(?!\w)" if WORD.match(text[-1]) else ""
+    head = r"(?<!\w)" if _WORD.match(text[0]) else ""
+    tail = r"(?!\w)" if _WORD.match(text[-1]) else ""
     return head + re.escape(text) + tail
 
 

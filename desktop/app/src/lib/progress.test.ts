@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import i18n from '../i18n'
 import { progressText } from './progress'
 
-// The exact strings the sidecar sends (prescan/phase1.py, translate/engine.py, pipeline.py,
+// The exact strings the sidecar sends (prescan/phase1.py, translate/run_base.py, pipeline.py,
 // services.RetryNotice).
 describe('job progress', () => {
   afterEach(() => void i18n.changeLanguage('vi'))

@@ -1,7 +1,7 @@
 // Errors in the app's language. The sidecar tags user-facing errors with a stable `code` and the
 // values its message names (ADR-0011); `detail` is the Vietnamese text, shown for codes this app
 // does not know yet.
-import i18n from '../i18n'
+import i18n from '../../i18n'
 
 type Params = Record<string, unknown>
 

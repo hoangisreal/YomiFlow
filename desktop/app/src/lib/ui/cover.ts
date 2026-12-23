@@ -2,8 +2,8 @@
 // the bearer token, so a plain <img src> cannot fetch it; the CSP allows img-src blob:.
 import { useQuery, useQueryClient, type QueryCache } from '@tanstack/react-query'
 import { useEffect } from 'react'
-import { ApiError } from '../api/client'
-import { sidecar } from './sidecar'
+import { ApiError } from '../../api/client'
+import { sidecar } from '../desktop/sidecar'
 
 // Not under ['volume', vid]: every finished job invalidates that prefix, and the cover of a book
 // never changes for the same volume id (a reimport makes a new volume).

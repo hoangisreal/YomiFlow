@@ -1,6 +1,6 @@
 // Hand edits to the series notebook: a copy with one value changed and marked confirmed (the
 // reviewer chose it, so a Phase 1 rerun keeps it), saved whole with PUT .../bible + revision.
-import i18n from '../i18n'
+import i18n from '../../i18n'
 
 type Status = 'proposed' | 'confirmed' | 'pinned'
 type Notebook = {

@@ -244,7 +244,7 @@ class RunBase:
         if not self.offpeak_only or not has_offpeak(self.model, self.runner.vendor):
             return
         while (wait := seconds_until_offpeak(self._now())) > 0:
-            # The app translates this form (desktop/app/src/lib/progress.ts).
+            # The app translates this form (desktop/app/src/lib/jobs/progress.ts).
             self.progress(0.0, f"chờ giờ thấp điểm DeepSeek (~{int(wait // 60)} phút)")
             if self._sleep(min(wait, 60.0)) or self._abort.is_set():
                 raise Cancelled
@@ -483,5 +483,5 @@ class RunBase:
                     return
             self._done_scenes += 1
             done, total = self._done_scenes, self._total_scenes
-        # The app translates this form (desktop/app/src/lib/progress.ts).
+        # The app translates this form (desktop/app/src/lib/jobs/progress.ts).
         self.progress(min(done / total, 1.0), f"cảnh {done}/{total}")

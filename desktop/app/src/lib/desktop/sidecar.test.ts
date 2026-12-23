@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import i18n from '../i18n'
+import i18n from '../../i18n'
 import { fromShell } from './sidecar'
 
 const tauriCore = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn(() => false) }))

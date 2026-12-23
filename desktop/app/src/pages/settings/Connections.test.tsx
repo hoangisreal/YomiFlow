@@ -9,7 +9,7 @@ import i18n from '../../i18n'
 import { Connections } from './Connections'
 import { StageModels } from './StageModels'
 
-vi.mock('../../lib/sidecar', () => ({ sidecar: async () => ({ base: 'http://127.0.0.1:1', token: 't' }) }))
+vi.mock('../../lib/desktop/sidecar', () => ({ sidecar: async () => ({ base: 'http://127.0.0.1:1', token: 't' }) }))
 
 const REFUSED = 'HTTP 401: invalid api key'
 let keys: Record<string, string> = {}

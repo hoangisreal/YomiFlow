@@ -6,15 +6,15 @@ import type { ReactNode } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import type { AuditReport, ChapterAuditScore } from '../lib/features'
+import type { AuditReport, ChapterAuditScore } from '../lib/ui/features'
 import { ReviewReportCard } from './ReviewReportCard'
 
 const api = vi.hoisted(() => ({ report: null as unknown }))
 
-vi.mock('../lib/features', () => ({
+vi.mock('../lib/ui/features', () => ({
   getReviewReport: vi.fn(async () => ({ report: api.report, actions: [] })),
 }))
-vi.mock('../lib/volume', () => ({
+vi.mock('../lib/jobs/volume', () => ({
   useStartJob: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
 }))
 vi.mock('@tanstack/react-router', () => ({

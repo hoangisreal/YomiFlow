@@ -5,7 +5,7 @@
 // Plain browser (`pnpm dev`, E2E): fetch with the token (it cannot ride in a link) and hand
 // the browser a blob URL.
 import { isTauri } from '@tauri-apps/api/core'
-import { api, errorFrom, reachCore, unwrap } from '../api/client'
+import { api, errorFrom, reachCore, unwrap } from '../../api/client'
 import { sidecar } from './sidecar'
 
 /** Returns where the file was saved, or null when the browser took over the download. */

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { Button, ErrorBox, Panel } from '../../components/ui'
-import { useConfirm } from '../../lib/confirm'
+import { useConfirm } from '../../lib/ui/confirm'
 import { FIELD } from './InlineEdit'
 
 /** The series' style note and the genre templates that fill it (replace, or append below). */

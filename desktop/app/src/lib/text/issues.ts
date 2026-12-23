@@ -1,6 +1,6 @@
 // Labels for the codes the sidecar sends (QA issue kinds, translation origins): a person sees
 // words, never "deviation" or "override".
-import type { Schemas } from '../api/client'
+import type { Schemas } from '../../api/client'
 import type { Translate } from './format'
 
 type Issue = Schemas['QaIssueRow']

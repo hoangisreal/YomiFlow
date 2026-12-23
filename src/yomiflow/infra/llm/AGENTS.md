@@ -10,7 +10,7 @@
   `FatalProviderError` stops the run, `CallsStoppedError` means nothing was sent.
 - Providers, default models or terms: discuss in an issue first. No OpenRouter `:free` models.
 - New preset (OpenAI-compatible): `PRESETS` (`profiles.py`, `family` must differ from the fallback) → `CATALOG`
-  (`catalog.py`) → optional logo (`lib/providerLogos.ts` + `THIRD_PARTY_NOTICES.md`) → `PRICES` only when verified
+  (`catalog.py`) → optional logo (`lib/ui/providerLogos.ts` + `THIRD_PARTY_NOTICES.md`) → `PRICES` only when verified
   (no price = the budget cannot stop it) → `tests/infra/llm/test_provider_catalog.py`.
 
 ## Files

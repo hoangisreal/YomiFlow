@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Schemas } from '../../api/client'
-import { toneIndex } from '../../lib/cover'
+import { toneIndex } from '../../lib/ui/cover'
 import { FromReference, InlineEdit } from './InlineEdit'
 
 type Character = NonNullable<Schemas['Bible']['characters']>[number]

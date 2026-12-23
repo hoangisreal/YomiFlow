@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, upload, type Schemas } from '../api/client'
-import { useConfirm } from '../lib/confirm'
+import { useConfirm } from '../lib/ui/confirm'
 import {
   alignedPercent,
   chosenIds,
@@ -15,8 +15,8 @@ import {
   otherChosenCount,
   REFERENCE_ACCEPT,
   togglePick,
-} from '../lib/reference'
-import { useStartJob } from '../lib/volume'
+} from '../lib/text/reference'
+import { useStartJob } from '../lib/jobs/volume'
 import { Button, ErrorBox, Loading, Panel, StatusChip } from './ui'
 
 export function ReferencePanel({ vid }: { vid: number }) {

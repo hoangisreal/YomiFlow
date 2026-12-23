@@ -83,7 +83,7 @@ def _result(data: Any) -> None:
     _OUT.data = TypeAdapter(Any).dump_python(data, mode="json")
 
 
-# Progress texts are a fixed protocol the app translates (desktop/app/src/lib/progress.ts) and
+# Progress texts are a fixed protocol the app translates (desktop/app/src/lib/jobs/progress.ts) and
 # --json passes on as sent; a person at the terminal reads them in the CLI's language.
 _PROGRESS_EN: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"cảnh (\d+)/(\d+)"), r"scene \1/\2"),

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import i18n from '../i18n'
+import i18n from '../../i18n'
 import { issueText } from './issueText'
 
 const NOTEBOOK = 'sổ tay có thể sai, xem cặp này ở trang Sổ tay'

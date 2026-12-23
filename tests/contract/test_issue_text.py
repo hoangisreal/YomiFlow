@@ -69,7 +69,7 @@ def test_every_qa_message_has_a_form() -> None:
     ],
 )
 def test_every_tag_problem_has_a_form(broken: str) -> None:
-    forms = _forms("lib/issueText.ts", "const TAG_PROBLEMS = {", "")
+    forms = _forms("lib/text/issueText.ts", "const TAG_PROBLEMS = {", "")
     with pytest.raises(PlaceholderError) as exc:
         validate(skeleton_from_text("He <t1>said</t1><t2/>."), broken)
     assert [p for p in exc.value.problems if not _has_form(p, forms)] == []

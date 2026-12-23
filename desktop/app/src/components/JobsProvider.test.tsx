@@ -5,14 +5,14 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { useJobs } from '../lib/jobs'
+import { useJobs } from '../lib/jobs/jobs'
 import { JobsProvider } from './JobsProvider'
 
-vi.mock('../lib/sidecar', () => ({
+vi.mock('../lib/desktop/sidecar', () => ({
   sidecar: vi.fn(async () => ({ base: 'http://127.0.0.1:8765', token: 'tok' })),
 }))
 
-vi.mock('../lib/desktop', () => ({
+vi.mock('../lib/desktop/desktop', () => ({
   notify: vi.fn(async () => {}),
 }))
 
@@ -20,7 +20,7 @@ const sseHandlers = vi.hoisted(() => ({
   onEvent: null as ((ev: { event: string; data: string }) => void) | null,
 }))
 
-vi.mock('../lib/sse', () => ({
+vi.mock('../lib/jobs/sse', () => ({
   streamEvents: vi.fn(async (opts: { onEvent: (ev: { event: string; data: string }) => void }) => {
     sseHandlers.onEvent = opts.onEvent
   }),

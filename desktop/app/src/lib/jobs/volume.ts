@@ -2,9 +2,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { api, unwrap, type Schemas } from '../api/client'
-import { useConfirm } from './confirm'
-import { usd } from './format'
+import { api, unwrap, type Schemas } from '../../api/client'
+import { useConfirm } from '../ui/confirm'
+import { usd } from '../text/format'
 
 export type JobKind = Schemas['JobBody']['kind']
 /** Every kind a job row can carry: the volume kinds plus the series queue (lib/seriesQueue). */

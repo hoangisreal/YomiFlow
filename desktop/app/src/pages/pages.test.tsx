@@ -10,12 +10,12 @@ import type { Schemas } from '../api/client'
 import { ConfirmProvider } from '../components/ConfirmProvider'
 import { JobsProvider } from '../components/JobsProvider'
 import i18n from '../i18n'
-import type { JobRow } from '../lib/jobs'
+import type { JobRow } from '../lib/jobs/jobs'
 import { router } from '../router'
 
 const sse = vi.hoisted(() => ({ onEvent: null as ((ev: { event: string; data: string }) => void) | null }))
-vi.mock('../lib/sidecar', () => ({ sidecar: async () => ({ base: 'http://127.0.0.1:1', token: 't' }) }))
-vi.mock('../lib/sse', () => ({
+vi.mock('../lib/desktop/sidecar', () => ({ sidecar: async () => ({ base: 'http://127.0.0.1:1', token: 't' }) }))
+vi.mock('../lib/jobs/sse', () => ({
   streamEvents: async (opts: { onEvent: (ev: { event: string; data: string }) => void }) => {
     sse.onEvent = opts.onEvent
   },

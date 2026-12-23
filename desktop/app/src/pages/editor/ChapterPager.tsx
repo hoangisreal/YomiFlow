@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { ChevronLeftIcon, ChevronRightIcon } from '../../components/icons'
-import { plainChapterTitle } from '../../lib/volume'
+import { plainChapterTitle } from '../../lib/jobs/volume'
 import type { Chapter } from './EditorBar'
 
 export function ChapterPager({

@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { stoppedApps, type StageReadiness } from '../lib/readiness'
+import { stoppedApps, type StageReadiness } from '../lib/jobs/readiness'
 import { Button, Panel } from './ui'
 
 // Same shape as <Button> primary/md: a link styled as the page's one main action.

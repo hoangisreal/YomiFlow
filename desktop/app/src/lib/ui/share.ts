@@ -1,5 +1,5 @@
 // "Send books to your reader" (ADR-0016): what the OPDS card shows for the sidecar's answer.
-import type { Schemas } from '../api/client'
+import type { Schemas } from '../../api/client'
 
 type SharingView = Schemas['SharingView']
 

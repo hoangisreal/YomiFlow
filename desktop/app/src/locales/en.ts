@@ -1,5 +1,5 @@
 // English UI strings. The type `Dict` (./vi) makes a missing or extra key a compile error.
-import type { JobRowKind } from '../lib/volume'
+import type { JobRowKind } from '../lib/jobs/volume'
 import type { Dict } from './vi'
 
 export const en: Dict = {

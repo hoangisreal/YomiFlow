@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import i18n from '../i18n'
+import i18n from '../../i18n'
 import type { JobEvent, JobRow } from './jobs'
 import { needsReview } from './outcome'
 import { latestQueueJob, queueQuestions, queueStop, SERIES_QUEUE } from './seriesQueue'

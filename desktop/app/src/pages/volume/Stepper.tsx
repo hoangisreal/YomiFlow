@@ -1,10 +1,10 @@
 import { useTranslation } from 'react-i18next'
 import { CheckIcon } from '../../components/icons'
 import { Progress } from '../../components/ui'
-import { written } from '../../lib/finished'
-import { percent } from '../../lib/format'
-import type { JobEvent } from '../../lib/jobs'
-import { STEP_MESSAGE } from '../../lib/progress'
+import { written } from '../../lib/jobs/finished'
+import { percent } from '../../lib/text/format'
+import type { JobEvent } from '../../lib/jobs/jobs'
+import { STEP_MESSAGE } from '../../lib/jobs/progress'
 import { type Plan, SAMPLE_KEYS, STAGED, STEP_KEYS, type Summary } from './plan'
 
 /** Which of the five steps is current (index 5 = all done) and its %, when one is known. */

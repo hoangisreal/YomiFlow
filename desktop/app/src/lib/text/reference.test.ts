@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Schemas } from '../api/client'
+import type { Schemas } from '../../api/client'
 import { alignedPercent, chosenIds, learnPrice, MAX_EXAMPLES, otherChosenCount, togglePick } from './reference'
 
 const stats = { chapters_en: 3, chapters_vi: 4, chapters_matched: 3, paragraphs_en: 90, paragraphs_aligned: 81, share: 0.9 }

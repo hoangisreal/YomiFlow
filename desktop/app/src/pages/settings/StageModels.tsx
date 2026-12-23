@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../../api/client'
 import { SearchSelect } from '../../components/SearchSelect'
 import { BOX, Button, Card, ErrorBox, Loading } from '../../components/ui'
-import { useConfirm } from '../../lib/confirm'
+import { useConfirm } from '../../lib/ui/confirm'
 import { canList, GROUPS, useConnections, useKeyChangedAt, useModelList } from './useConnections'
 
 type Conn = Schemas['ConnectionView']

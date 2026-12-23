@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { BOX, Button, Card, ErrorBox, Loading } from '../../components/ui'
-import { parseBudget } from '../../lib/confirm'
+import { parseBudget } from '../../lib/ui/confirm'
 
 export function BudgetCard() {
   const { t } = useTranslation()

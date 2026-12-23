@@ -49,8 +49,8 @@ describe('export download and desktop save', () => {
       data: { path: '/home/user/Downloads/Book.epub' },
       response: new Response(null, { status: 200 }),
     }))
-    vi.doMock('../api/client', async () => {
-      const actual = await vi.importActual<typeof import('../api/client')>('../api/client')
+    vi.doMock('../../api/client', async () => {
+      const actual = await vi.importActual<typeof import('../../api/client')>('../../api/client')
       return { ...actual, api: async () => ({ POST: post }) }
     })
     const { saveExport } = await import('./download')
@@ -65,7 +65,7 @@ describe('export download and desktop save', () => {
       vi.fn(async () => new Response(JSON.stringify({ detail: 'chưa xuất bản' }), { status: 404 })),
     )
     vi.doMock('./sidecar', () => ({ sidecar: async () => ({ base: 'http://127.0.0.1:9000', token: 'tok' }) }))
-    const [{ download }, { ApiError }] = await Promise.all([import('./download'), import('../api/client')])
+    const [{ download }, { ApiError }] = await Promise.all([import('./download'), import('../../api/client')])
     await expect(download('/api/v1/volumes/9/export/file', 'x.epub')).rejects.toMatchObject({
       status: 404,
       message: 'chưa xuất bản',

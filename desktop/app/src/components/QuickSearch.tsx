@@ -6,8 +6,8 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../api/client'
-import { search } from '../lib/search'
-import { plainChapterTitle } from '../lib/volume'
+import { search } from '../lib/text/search'
+import { plainChapterTitle } from '../lib/jobs/volume'
 import { SearchIcon } from './icons'
 
 const SHOWN = 30

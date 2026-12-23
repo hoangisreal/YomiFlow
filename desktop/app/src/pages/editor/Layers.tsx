@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { Button, ErrorBox, Loading } from '../../components/ui'
-import { originLabel } from '../../lib/issues'
+import { originLabel } from '../../lib/text/issues'
 
 // Review Desk layers: Source (left column) / Draft = the first valid machine text / Final = what
 // is stored now. Fetched on open only; every attempt can be restored (a restore locks the line).

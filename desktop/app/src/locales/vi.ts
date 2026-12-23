@@ -1,7 +1,7 @@
 // UI strings, Vietnamese first (reader-facing names: Pha 1 → Đọc trước, Bible → Sổ tay bộ
 // truyện, refine → Biên tập lại, QA → Soát lỗi, human_locked → Đã sửa tay (giữ nguyên); "khóa" chỉ là khóa API,
 // kho bí mật thì "mở/đóng kho").
-import type { JobRowKind } from '../lib/volume'
+import type { JobRowKind } from '../lib/jobs/volume'
 
 export const vi = {
   app: { name: 'YomiFlow' },
@@ -865,7 +865,7 @@ export const vi = {
       translator_note_dup: 'Chú thích của người dịch lặp lại',
     },
   },
-  // The findings' texts exactly as the core's qa/ stores them: lib/issueText.ts reads the values out
+  // The findings' texts exactly as the core's qa/ stores them: lib/text/issueText.ts reads the values out
   // of a stored text with these. Never reword one here alone (tests/contract/test_issue_text.py).
   issueText: {
     untranslated: 'Chưa có bản dịch (sẽ giữ {{source}} khi xuất).',
@@ -893,7 +893,7 @@ export const vi = {
     suspectRefine: 'Cặp xưng hô {{pair}}: Biên tập muốn dùng “{{words}}” ở {{lines}} đoạn nhưng sổ tay ghi {{terms}} — sổ tay có thể sai, xem cặp này ở trang Sổ tay',
     refineUnresolved: 'Biên tập nghi ngờ nhưng chưa sửa: {{reason}}',
   },
-  // A tag problem inside `issueText.placeholder`; what is stored is in lib/issueText.ts.
+  // A tag problem inside `issueText.placeholder`; what is stored is in lib/text/issueText.ts.
   issueTags: {
     unknown: 'câu gốc không có thẻ {{tag}}',
     duplicate: 'thẻ {{tag}} bị lặp',

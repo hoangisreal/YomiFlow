@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useConfirm } from '../lib/confirm'
+import { useConfirm } from '../lib/ui/confirm'
 import {
   deleteFont,
   listFonts,
@@ -13,7 +13,7 @@ import {
   uploadFont,
   type ExportStyle,
   type TextAlign,
-} from '../lib/features'
+} from '../lib/ui/features'
 import { Button, ErrorBox, SELECT, StatusChip } from './ui'
 
 interface Props {

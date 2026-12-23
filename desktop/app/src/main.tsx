@@ -7,8 +7,8 @@ import './index.css'
 import { ConfirmProvider } from './components/ConfirmProvider'
 import { JobsProvider } from './components/JobsProvider'
 import { router } from './router'
-import { runSmokeIfAsked } from './lib/smoke'
-import { initTheme } from './lib/theme'
+import { runSmokeIfAsked } from './lib/desktop/smoke'
+import { initTheme } from './lib/ui/theme'
 
 initTheme()
 

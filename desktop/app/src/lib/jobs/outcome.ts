@@ -2,7 +2,7 @@
 // numbers (ADR-0011); `message` is its Vietnamese text, kept for running jobs (progress) and for
 // codes this app does not know yet.
 import type { TFunction } from 'i18next'
-import { errorText } from './errors'
+import { errorText } from '../text/errors'
 import { progressText } from './progress'
 
 export interface JobOutcome {

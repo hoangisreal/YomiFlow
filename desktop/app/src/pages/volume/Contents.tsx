@@ -2,8 +2,8 @@ import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button, Panel, Progress, StatusChip } from '../../components/ui'
-import { percent } from '../../lib/format'
-import { plainChapterTitle } from '../../lib/volume'
+import { percent } from '../../lib/text/format'
+import { plainChapterTitle } from '../../lib/jobs/volume'
 import type { Summary } from './plan'
 
 const TOC_SHOWN = 12

@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { Button, ErrorBox } from '../../components/ui'
-import { useStopJob, type JobEvent } from '../../lib/jobs'
-import { progressText, STEP_MESSAGE } from '../../lib/progress'
+import { useStopJob, type JobEvent } from '../../lib/jobs/jobs'
+import { progressText, STEP_MESSAGE } from '../../lib/jobs/progress'
 import { NextStepPanel } from './NextStepPanel'
 import { money, type Plan } from './plan'
 

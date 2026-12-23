@@ -1,7 +1,7 @@
 // A volume's status in words plus a tone. A running job wins over the stored
 // status; then open warnings; then the stored status, with "exported" beating "translated".
-import type { ChipTone } from '../components/ui'
-import type { Translate } from './format'
+import type { ChipTone } from '../../components/ui'
+import type { Translate } from '../text/format'
 import type { JobEvent } from './jobs'
 
 export interface StatusInput {

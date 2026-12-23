@@ -1,5 +1,5 @@
 // "Use this provider for every step": what the step models become after a key is saved.
-import type { Schemas } from '../api/client'
+import type { Schemas } from '../../api/client'
 
 type Stages = Schemas['StageModels']
 

@@ -2,8 +2,8 @@
 // the first notebook not yet approved. Its row points at the volume it is on, so the shelf finds
 // it among the jobs of its volumes.
 import type { TFunction } from 'i18next'
-import type { Schemas } from '../api/client'
-import { duration, usd } from './format'
+import type { Schemas } from '../../api/client'
+import { duration, usd } from '../text/format'
 import { ACTIVE, type JobEvent, type JobRow } from './jobs'
 
 export const SERIES_QUEUE = 'series-queue'

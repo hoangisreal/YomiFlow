@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { Badge, BOX, Button, Card, ErrorBox, Loading } from '../../components/ui'
-import { MIN_NEW_PASSWORD, newPasswordProblem, recommendedStore, STORE_CHOICES, type StoreChoice } from '../../lib/secretStore'
+import { MIN_NEW_PASSWORD, newPasswordProblem, recommendedStore, STORE_CHOICES, type StoreChoice } from '../../lib/ui/secretStore'
 
 export function SecretStore() {
   const { t } = useTranslation()

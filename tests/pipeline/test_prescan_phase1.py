@@ -15,6 +15,7 @@ from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Bible
+from yomiflow.engines.prescan import prompts
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
@@ -66,7 +67,8 @@ def test_prescan_again_keeps_a_translated_volume_translated(tmp_path: Path) -> N
 
 
 def test_map_facts_accept_common_key_spellings() -> None:
-    from yomiflow.engines.prescan.phase1 import MAP_SYSTEM, ChapterFacts
+    from yomiflow.engines.prescan.prompts import MAP_SYSTEM
+    from yomiflow.engines.prescan.schema import ChapterFacts
 
     facts = ChapterFacts.model_validate(
         {
@@ -81,7 +83,7 @@ def test_map_facts_accept_common_key_spellings() -> None:
 
 
 def test_truncated_map_is_split_in_halves() -> None:
-    from yomiflow.engines.prescan.phase1 import _map_text
+    from yomiflow.engines.prescan.chapter_map import map_text
     from yomiflow.infra.llm.errors import TruncatedError
 
     def responder(request: LLMRequest) -> str:
@@ -92,13 +94,13 @@ def test_truncated_map_is_split_in_halves() -> None:
         return json.dumps({"present": [name, "Kazu"], "terms": [{"term": name + " town"}]})
 
     text = "\n".join(f"[{i}] line {i}" for i in range(1, 9))
-    facts = _map_text(LLMRunner(MockProvider(responder=responder)), "m", "cast", "Ch 1", text)
+    facts = map_text(LLMRunner(MockProvider(responder=responder)), "m", "cast", "Ch 1", text)
     assert facts.present == ["Rin", "Kazu", "Tomo"]
     assert [t.term for t in facts.terms] == ["Rin town", "Tomo town"]
 
 
 def test_reduce_tolerates_null_fields_and_drops_empty_edges() -> None:
-    from yomiflow.engines.prescan.phase1 import Reduced
+    from yomiflow.engines.prescan.schema import Reduced
 
     reduced = Reduced.model_validate(
         {
@@ -115,7 +117,9 @@ def test_reduce_tolerates_null_fields_and_drops_empty_edges() -> None:
 
 def test_reduce_edges_with_names_are_fixed_or_dropped() -> None:
     from yomiflow.content.bible.model import render_edges
-    from yomiflow.engines.prescan.phase1 import Reduced, fix_edges, reduced_to_bible
+    from yomiflow.engines.prescan.edges import fix_edges
+    from yomiflow.engines.prescan.reduce import reduced_to_bible
+    from yomiflow.engines.prescan.schema import Reduced
 
     reduced = Reduced.model_validate(
         {
@@ -235,9 +239,8 @@ def test_reduce_asks_for_relation_facts_and_leaves_the_words_to_the_rules() -> N
     # 2026-12-09: two prompt rounds (p1-v6, red-v2) could not make the model pick tôi/ông for a
     # bickering couple; red-v3 asks for facts only and xungho.toml turns them into words.
     from yomiflow.content.bible.xungho import AGES, BONDS, TONES
-    from yomiflow.engines.prescan import phase1
 
-    system = phase1.REDUCE_SYSTEM
+    system = prompts.REDUCE_SYSTEM
     assert system.startswith("TASK: reduce")
     assert '"relation"' in system
     for value in (*BONDS, *AGES, *TONES):
@@ -250,19 +253,18 @@ def test_reduce_asks_for_relation_facts_and_leaves_the_words_to_the_rules() -> N
     # name itself does not ship in the tests.
     assert "nuku" + "mizu" not in system.casefold()
     # The edge-fix fallback still chooses words itself.
-    assert "mặc định tớ/cậu" in phase1.EDGE_FIX_SYSTEM
+    assert "mặc định tớ/cậu" in prompts.EDGE_FIX_SYSTEM
 
 
 def test_map_tones_can_say_what_reduce_needs() -> None:
     # Real red-v3 runs got bond/age right but tone "unknown" for bickering pairs: the map's
     # tone labels had no "teasing", so reduce never saw evidence of it (p1-v7).
-    from yomiflow.engines.prescan import phase1
 
-    assert phase1.MAP_SYSTEM.startswith("TASK: map")
-    shape = phase1.MAP_SYSTEM.split('"tone": "')[1].split('"')[0].split("|")
+    assert prompts.MAP_SYSTEM.startswith("TASK: map")
+    shape = prompts.MAP_SYSTEM.split('"tone": "')[1].split('"')[0].split("|")
     assert {"teasing", "cold", "polite"} <= set(shape)
-    assert "bicker" in phase1.MAP_SYSTEM
-    assert phase1.PROMPT_VERSION == "p1-v7"
+    assert "bicker" in prompts.MAP_SYSTEM
+    assert prompts.PROMPT_VERSION == "p1-v7"
 
 
 def _relation_reduced() -> dict[str, object]:
@@ -329,7 +331,8 @@ def _relation_reduced() -> dict[str, object]:
 
 def test_reduce_relation_is_turned_into_terms_by_the_rule_table() -> None:
     from yomiflow.content.bible.xungho import Relation
-    from yomiflow.engines.prescan.phase1 import Reduced, reduced_to_bible
+    from yomiflow.engines.prescan.reduce import reduced_to_bible
+    from yomiflow.engines.prescan.schema import Reduced
 
     bible = reduced_to_bible(Reduced.model_validate(_relation_reduced()), series="S", volume=1)
     got = {(e.src, e.dst): (e.self_term, e.other_term, e.terms_from) for e in bible.edges}
@@ -350,7 +353,8 @@ def test_reduce_relation_is_turned_into_terms_by_the_rule_table() -> None:
 
 
 def test_reduce_keeps_the_models_pair_and_follows_the_address_style() -> None:
-    from yomiflow.engines.prescan.phase1 import Reduced, reduced_to_bible
+    from yomiflow.engines.prescan.reduce import reduced_to_bible
+    from yomiflow.engines.prescan.schema import Reduced
 
     reduced = Reduced.model_validate(_relation_reduced())
     modern = {e.pair(): e for e in reduced_to_bible(reduced, series="S", volume=1).edges}
@@ -368,7 +372,8 @@ def test_reduce_keeps_the_models_pair_and_follows_the_address_style() -> None:
 
 def test_reduce_uses_the_rules_it_is_given() -> None:
     from yomiflow.content.bible.xungho import Rule
-    from yomiflow.engines.prescan.phase1 import Reduced, reduced_to_bible
+    from yomiflow.engines.prescan.reduce import reduced_to_bible
+    from yomiflow.engines.prescan.schema import Reduced
 
     mine = Rule(id="classmates", label="x", bond=["classmate"], terms=("mình", "cậu"))
     bible = reduced_to_bible(
@@ -381,7 +386,9 @@ def test_reduce_uses_the_rules_it_is_given() -> None:
 def test_edges_no_rule_decides_are_repaired_not_dropped() -> None:
     # Review of red-v3: the prompt allows empty terms, but a pair no rule covers (a colleague,
     # a gendered rule with an unknown gender) then vanished from the bible without a word.
-    from yomiflow.engines.prescan.phase1 import Reduced, fix_edges, reduced_to_bible
+    from yomiflow.engines.prescan.edges import fix_edges
+    from yomiflow.engines.prescan.reduce import reduced_to_bible
+    from yomiflow.engines.prescan.schema import Reduced
 
     reduced = Reduced.model_validate(
         {
@@ -409,18 +416,18 @@ def test_edges_no_rule_decides_are_repaired_not_dropped() -> None:
 
 
 def test_reduce_prompt_asks_for_master_servant_and_standing() -> None:
-    from yomiflow.engines.prescan import phase1
 
-    assert phase1.REDUCE_SYSTEM.startswith("TASK: reduce")
-    assert "master_servant" in phase1.REDUCE_SYSTEM
-    assert "vai vế" in phase1.REDUCE_SYSTEM.casefold()
-    assert phase1.REDUCE_VERSION == "red-v4"  # the version pin lives here since red-v4
+    assert prompts.REDUCE_SYSTEM.startswith("TASK: reduce")
+    assert "master_servant" in prompts.REDUCE_SYSTEM
+    assert "vai vế" in prompts.REDUCE_SYSTEM.casefold()
+    assert prompts.REDUCE_VERSION == "red-v4"  # the version pin lives here since red-v4
 
 
 def _senpai_bible(
     rel_ab: dict[str, str], rel_ba: dict[str, str], call_ab: str
 ) -> dict[tuple[str, str], tuple[str, str, Any]]:
-    from yomiflow.engines.prescan.phase1 import Reduced, reduced_to_bible
+    from yomiflow.engines.prescan.reduce import reduced_to_bible
+    from yomiflow.engines.prescan.schema import Reduced
 
     reduced = Reduced.model_validate(
         {
@@ -497,7 +504,8 @@ def _cue_bible(
     rel: dict[str, str], call: str, genders: tuple[str, str] = ("female", "male")
 ) -> dict[tuple[str, str], Any]:
     """A (first gender) calls B ``call``; both directions start from ``rel``."""
-    from yomiflow.engines.prescan.phase1 import Reduced, reduced_to_bible
+    from yomiflow.engines.prescan.reduce import reduced_to_bible
+    from yomiflow.engines.prescan.schema import Reduced
 
     reduced = Reduced.model_validate(
         {
@@ -583,7 +591,8 @@ def test_a_name_that_merely_contains_senpai_is_not_an_honorific() -> None:
 
 def test_an_anchored_call_name_change_inherits_the_pairs_relation() -> None:
     # "relation nếu đổi theo": a later edge that only changes the name has no facts and no words.
-    from yomiflow.engines.prescan.phase1 import Reduced, reduced_to_bible
+    from yomiflow.engines.prescan.reduce import reduced_to_bible
+    from yomiflow.engines.prescan.schema import Reduced
 
     rel = {"bond": "classmate", "age": "same", "tone": "warm"}
     reduced = Reduced.model_validate(
@@ -610,7 +619,7 @@ def test_an_anchored_call_name_change_inherits_the_pairs_relation() -> None:
     ],
 )
 def test_odd_relation_shapes_do_not_reject_the_reply(raw: object, bond: str | None) -> None:
-    from yomiflow.engines.prescan.phase1 import ReducedEdge
+    from yomiflow.engines.prescan.schema import ReducedEdge
 
     edge = ReducedEdge.model_validate({"src": "A", "dst": "B", "relation": raw})
     assert (edge.relation.relation().bond if edge.relation else None) == bond
@@ -618,7 +627,8 @@ def test_odd_relation_shapes_do_not_reject_the_reply(raw: object, bond: str | No
 
 def test_fix_edges_skips_edges_a_rule_will_decide() -> None:
     # Paying to repair a name in other_term is wasted when the rule replaces the terms anyway.
-    from yomiflow.engines.prescan.phase1 import Reduced, fix_edges
+    from yomiflow.engines.prescan.edges import fix_edges
+    from yomiflow.engines.prescan.schema import Reduced
 
     reduced = Reduced.model_validate(_relation_reduced())
     mock = MockProvider([])
@@ -649,14 +659,13 @@ def test_a_broken_user_rule_file_stops_phase1_before_any_call(tmp_path: Path) ->
 
 
 def test_reduce_version_is_recorded_but_does_not_drop_map_checkpoints(tmp_path: Path) -> None:
-    from yomiflow.engines.prescan import phase1
 
     db, conn, vol = fixture_volume(tmp_path)
     mock = MockProvider(responder=translator_responder)
     _prescan(db, vol, mock)
     n = len(mock.calls)
     done = repo.latest_event(conn, volume_id=vol, kind="prescan.done")
-    assert done is not None and done["reduce_version"] == phase1.REDUCE_VERSION
+    assert done is not None and done["reduce_version"] == prompts.REDUCE_VERSION
     _prescan(db, vol, mock)
     assert len(mock.calls) == n + 1  # only reduce reruns: its version is not a checkpoint key
 
@@ -694,13 +703,9 @@ def test_rerunning_phase1_replaces_this_volumes_proposals(tmp_path: Path) -> Non
 
 def test_address_changes_across_chapters_become_anchor_hints() -> None:
     # The map already records how each pair addresses each other per chapter.
-    from yomiflow.engines.prescan.phase1 import (
-        CastList,
-        ChapterFacts,
-        Interaction,
-        _aggregate,
-        address_shifts,
-    )
+    from yomiflow.engines.prescan.cues import address_shifts
+    from yomiflow.engines.prescan.reduce import aggregate
+    from yomiflow.engines.prescan.schema import CastList, ChapterFacts, Interaction
 
     def said(seg: int, address: str) -> Interaction:
         return Interaction(speaker="Rin", addressee="Tomo", segment=seg, address=address)
@@ -714,7 +719,7 @@ def test_address_changes_across_chapters_become_anchor_hints() -> None:
     }
     shifts = address_shifts(maps)
     assert shifts == ['ch2#5: Rin → Tomo gọi "Tomo" (trước: "Tomo-san")']
-    digest = _aggregate(CastList(), maps)
+    digest = aggregate(CastList(), maps)
     assert "# Detected address changes" in digest and shifts[0] in digest
 
 
@@ -804,7 +809,8 @@ def test_merge_bibles_never_reissues_a_merged_code() -> None:
 def test_address_shifts_compare_the_name_called_not_the_commentary() -> None:
     # Real map data (benchmark book): `address` is prose with tone, e.g. "calls him 'Sensei', dry".
     # Comparing whole strings flagged 19 shifts, most of them only a change of tone.
-    from yomiflow.engines.prescan.phase1 import ChapterFacts, Interaction, address_shifts
+    from yomiflow.engines.prescan.cues import address_shifts
+    from yomiflow.engines.prescan.schema import ChapterFacts, Interaction
 
     def said(seg: int, address: str) -> Interaction:
         return Interaction(speaker="Hina", addressee="Nishi", segment=seg, address=address)
@@ -843,7 +849,8 @@ def test_call_name_change_with_same_pronouns_keeps_its_anchor() -> None:
 
 
 def test_verify_chapter_facts_drops_hallucinated_quotes() -> None:
-    from yomiflow.engines.prescan.phase1 import ChapterFacts, Interaction, verify_chapter_facts
+    from yomiflow.engines.prescan.chapter_map import verify_chapter_facts
+    from yomiflow.engines.prescan.schema import ChapterFacts, Interaction
 
     text = (
         "[1] “I can’t believe you’re late again, Tomo-kun! Please hurry up right now!” Rin shouted."
@@ -897,10 +904,10 @@ def test_verify_chapter_facts_drops_hallucinated_quotes() -> None:
 
 
 def test_sample_takes_head_middle_and_tail_when_truncated() -> None:
-    from yomiflow.engines.prescan.phase1 import _sample
+    from yomiflow.engines.prescan.chapter_map import sample_text
 
     chapter = "HEAD" + ("a" * 1000) + "MIDDLE" + ("b" * 1000) + "TAIL"
-    sampled = _sample([chapter], 1000)
+    sampled = sample_text([chapter], 1000)
     assert "HEAD" in sampled
     assert "MIDDLE" in sampled
     assert "TAIL" in sampled
@@ -978,7 +985,6 @@ def test_prescan_warms_prefix_cache_before_parallel_map(tmp_path: Path) -> None:
 
 
 def test_compact_reduce_uses_compact_system_and_version(tmp_path: Path) -> None:
-    from yomiflow.engines.prescan import phase1
 
     db, conn, vol = fixture_volume(tmp_path)
     seen_sys: list[str] = []
@@ -999,11 +1005,11 @@ def test_compact_reduce_uses_compact_system_and_version(tmp_path: Path) -> None:
         reduce_model="r",
         compact_reduce=True,
     )
-    assert seen_sys == [phase1.REDUCE_SYSTEM_COMPACT]
+    assert seen_sys == [prompts.REDUCE_SYSTEM_COMPACT]
     assert "name_vi" in seen_sys[0] and '"id"' not in seen_sys[0]
-    assert "Hepburn" in phase1.REDUCE_SYSTEM_COMPACT_JA
+    assert "Hepburn" in prompts.REDUCE_SYSTEM_COMPACT_JA
     done = repo.latest_event(conn, volume_id=vol, kind="prescan.done")
-    assert done is not None and done["reduce_version"] == phase1.REDUCE_VERSION_COMPACT
+    assert done is not None and done["reduce_version"] == prompts.REDUCE_VERSION_COMPACT
 
 
 def _with_reduce_reply(reply: dict[str, object]) -> Callable[[LLMRequest], str]:

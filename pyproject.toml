@@ -106,8 +106,9 @@ ignore_missing_imports = true
 [tool.ruff.lint.per-file-ignores]
 # Prompt texts are Vietnamese prose: long lines and typographic punctuation are intended.
 "src/yomiflow/engines/translate/prompt.py" = ["E501", "RUF001"]
-"src/yomiflow/engines/prescan/phase1.py" = ["E501", "RUF001"]
+"src/yomiflow/engines/prescan/prompts.py" = ["E501", "RUF001"]
+"src/yomiflow/engines/prescan/cues.py" = ["RUF001"]
 # Full-width digits/asterisks and dashes are real heading and scene-break marks in LN TXT files.
 "src/yomiflow/content/formats/txt.py" = ["RUF001"]
-# Expected prescan hints quote phase1's "俺×3" counts.
+# Expected prescan hints quote the "俺×3" counts.
 "tests/pipeline/test_japanese_pipeline.py" = ["RUF001"]

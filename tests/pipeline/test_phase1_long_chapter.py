@@ -6,7 +6,9 @@ from pathlib import Path
 from support.epub_builder import Chapter, build_epub
 from support.yf_helpers import translator_responder
 
-from yomiflow.engines.prescan.phase1 import MAP_MAX_CHARS, run_prescan, split_for_map
+from yomiflow.engines.prescan.chapter_map import split_for_map
+from yomiflow.engines.prescan.phase1 import run_prescan
+from yomiflow.engines.prescan.prompts import MAP_MAX_CHARS
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest

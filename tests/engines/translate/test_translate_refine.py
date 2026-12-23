@@ -21,8 +21,13 @@ from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.volume_checks import unresolved_issues
 from yomiflow.engines.translate.budget import estimate_source_tokens, pack_short_scenes_for_cache
 from yomiflow.engines.translate.parse import ParsedLine
-from yomiflow.engines.translate.state import Cancelled, Ctx, RefineMode
-from yomiflow.infra.llm.errors import BudgetExceededError
+from yomiflow.engines.translate.state import Cancelled, Ctx, RefineMode, RunStats
+from yomiflow.infra.llm.errors import (
+    BudgetExceededError,
+    FatalProviderError,
+    MissingAPIKeyError,
+    RequestRejectedError,
+)
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.types import LLMRequest, Message
 from yomiflow.infra.store import repo
@@ -220,18 +225,43 @@ def test_a_stopped_refine_is_cancelled_not_done(tmp_path: Path, mode: RefineMode
     assert 0 < len(mock.calls) <= 2  # the scenes at work finish, no other starts
 
 
-def test_rejected_fix_is_counted_and_budget_stops_the_run(tmp_path: Path) -> None:
+@pytest.mark.parametrize("standalone", [False, True])
+def test_a_failed_fix_keeps_the_old_text_and_only_fatal_errors_stop_the_run(
+    tmp_path: Path, standalone: bool
+) -> None:
     db, conn, vol, rin, _notes = _flagged(tmp_path)
-    broken = MockProvider(responder=lambda _r: f"[{rin.ordinal}] <t9>hỏng")
-    stats = _translator(db, broken).fix_pronouns(vol, {rin.id: ["x"]})
-    assert stats.segments_failed == 1 and stats.segments_written == 0
+
+    def fix(answer: str | Exception) -> RunStats:
+        def respond(_r: LLMRequest) -> str:
+            if isinstance(answer, Exception):
+                raise answer
+            return answer
+
+        mock = MockProvider(responder=respond)
+        return _translator(db, mock).fix_pronouns(vol, {rin.id: ["x"]}, standalone=standalone)
+
+    rejected = fix(f"[{rin.ordinal}] <t9>hỏng")
+    assert rejected.segments_failed == 1 and rejected.segments_written == 0
+    attempt = conn.execute(
+        "SELECT error FROM translation_attempt WHERE segment_id = ? AND valid = 0", (rin.id,)
+    ).fetchall()
+    assert len(attempt) == 1 and attempt[0]["error"].startswith("soát xưng hô: ")
+    refused = fix(RequestRejectedError("Content Exists Risk", 400))  # other scenes may go through
+    assert refused.segments_written == 0
+    for stops in (BudgetExceededError("cap"), FatalProviderError("401"), MissingAPIKeyError("k")):
+        with pytest.raises(type(stops)):
+            fix(stops)
     assert "Mày" in repo.get_translations(conn, [rin.id])[rin.id].text  # old text kept
 
-    def over(_r: LLMRequest) -> str:
-        raise BudgetExceededError("cap")
 
-    with pytest.raises(BudgetExceededError):
-        _translator(db, MockProvider(responder=over)).fix_pronouns(vol, {rin.id: ["x"]})
+def test_a_standalone_fix_may_be_as_short_as_the_line_it_replaces(tmp_path: Path) -> None:
+    db, conn, vol, rin, notes = _flagged(tmp_path)
+    repo.write_machine_translation(
+        conn, segment_id=rin.id, text="Mày?", origin="llm", model="m", cache_key=None, notes=notes
+    )
+    mock = MockProvider(responder=lambda _r: f"[{rin.ordinal}] Cậu?")
+    _translator(db, mock).fix_pronouns(vol, {rin.id: ["x"]}, standalone=True)
+    assert repo.get_translations(conn, [rin.id])[rin.id].text == "Cậu?"
 
 
 def test_refine_volume_updates_diff_respects_locks_and_checkpoints(tmp_path: Path) -> None:

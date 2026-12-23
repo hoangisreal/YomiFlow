@@ -10,7 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
-from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import BudgetExceededError, LLMError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db

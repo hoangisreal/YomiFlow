@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.engines.translate.engine import RunStats
+from yomiflow.engines.translate.state import RunStats
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.cli import ExitCode

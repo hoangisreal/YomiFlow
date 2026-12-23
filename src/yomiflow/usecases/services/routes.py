@@ -10,7 +10,8 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from yomiflow.engines.translate.engine import RouteEntry, Translator
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.state import RouteEntry
 from yomiflow.infra.llm.base import model_family
 from yomiflow.infra.llm.errors import LocalServerDownError, MissingAPIKeyError, ProviderError
 from yomiflow.infra.store import repo

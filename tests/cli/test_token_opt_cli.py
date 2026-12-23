@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from yomiflow.content.bible.model import Bible
-from yomiflow.engines.translate.engine import RunStats
+from yomiflow.engines.translate.state import RunStats
 from yomiflow.interfaces import cli
 from yomiflow.usecases import services
 

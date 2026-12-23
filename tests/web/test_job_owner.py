@@ -17,7 +17,7 @@ import pytest
 from fastapi.testclient import TestClient
 from support.yf_helpers import fixture_volume
 
-from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect as db_connect
 from yomiflow.infra.store.db import open_db

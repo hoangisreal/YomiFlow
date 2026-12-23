@@ -19,7 +19,8 @@ from yomiflow.content.bible.model import Character, Edge, ScenePov
 from yomiflow.content.epub.book import EpubBook, text_of
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.engines.translate.dryrun import echo_reply
-from yomiflow.engines.translate.engine import Cancelled, Translator
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import (
     FatalProviderError,
     LLMError,

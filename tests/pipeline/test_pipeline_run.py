@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.usecases import pipeline, services
@@ -306,7 +306,7 @@ def test_ai_review_and_learning_have_their_own_cost_lines(tmp_path: Path) -> Non
 def test_lines_polished_later_are_not_counted_as_translated_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.engines.translate.engine import RunStats
+    from yomiflow.engines.translate.state import RunStats
 
     settings, vid = _volume(tmp_path)
     services.prescan(settings, vid)
@@ -334,7 +334,7 @@ def test_a_trial_leaves_the_character_review_to_the_reader(tmp_path: Path) -> No
 def test_a_trial_with_failed_lines_reports_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.engines.translate.engine import RunStats
+    from yomiflow.engines.translate.state import RunStats
     from yomiflow.interfaces.web.jobs.kinds import job_fn
 
     settings, vid = _book(tmp_path)

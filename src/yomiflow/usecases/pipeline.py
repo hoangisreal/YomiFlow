@@ -21,7 +21,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.profiles import PLAN_KINDS, vendor_of
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction

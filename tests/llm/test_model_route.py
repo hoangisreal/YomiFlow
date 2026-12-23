@@ -7,7 +7,8 @@ from pathlib import Path
 import pytest
 from support.yf_helpers import fixture_volume, translator_responder
 
-from yomiflow.engines.translate.engine import RouteEntry, Translator
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.state import RouteEntry
 from yomiflow.infra.llm.acp import SandboxViolationError
 from yomiflow.infra.llm.cli import QuotaExhaustedError
 from yomiflow.infra.llm.errors import (

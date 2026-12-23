@@ -14,7 +14,8 @@ import openai
 import pytest
 from support.yf_helpers import fixture_volume, translator_responder
 
-from yomiflow.engines.translate.engine import NETWORK_DOWN_SCENES, Translator
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.state import NETWORK_DOWN_SCENES
 from yomiflow.infra.llm.errors import ConnectionLostError, NetworkDownError, TransientError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.openai_compat import _mapped_errors

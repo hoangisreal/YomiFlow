@@ -12,7 +12,8 @@ from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.engines.translate.dryrun import echo_reply
-from yomiflow.engines.translate.engine import Cancelled, Translator
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import RefusalError
 from yomiflow.infra.llm.mock import EchoProvider, MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner

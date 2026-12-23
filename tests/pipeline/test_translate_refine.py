@@ -12,15 +12,16 @@ from support.pipeline import make_translator as _translator
 from support.pipeline import run_mock_prescan as _prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
-import yomiflow.engines.translate.engine as engine_module
+import yomiflow.engines.translate.run_base as run_base
 import yomiflow.infra.store.db as db_module
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import GlossaryEntry
 from yomiflow.engines.lines import translator_note_of, with_translator_note
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.volume_checks import unresolved_issues
-from yomiflow.engines.translate.engine import Cancelled, RefineMode
+from yomiflow.engines.translate.budget import estimate_source_tokens, pack_short_scenes_for_cache
 from yomiflow.engines.translate.parse import ParsedLine
+from yomiflow.engines.translate.state import Cancelled, Ctx, RefineMode
 from yomiflow.infra.llm.errors import BudgetExceededError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.types import LLMRequest, Message
@@ -379,7 +380,7 @@ def test_refine_closes_every_connection_it_opens(
         return conn
 
     monkeypatch.setattr(db_module, "connect", tracking)
-    monkeypatch.setattr(engine_module, "connect", tracking)
+    monkeypatch.setattr(run_base, "connect", tracking)
     _translator(db, MockProvider(responder=lambda _r: "OK")).refine_volume(vol, mode="editor")
     assert len(opened) > 1
     still_open = 0
@@ -537,10 +538,10 @@ def test_refine_rejects_sentinel_truncation_and_dropped_glossary(tmp_path: Path)
 
 
 def test_estimate_source_tokens_weights_japanese_and_strips_ruby() -> None:
-    en_tok = engine_module.estimate_source_tokens("Hello world", "en")
-    ja_plain = engine_module.estimate_source_tokens("こんにちは世界", "ja")
-    ja_ruby = engine_module.estimate_source_tokens("｜漢《かん》字", "ja")
-    ja_no_ruby = engine_module.estimate_source_tokens("漢字", "ja")
+    en_tok = estimate_source_tokens("Hello world", "en")
+    ja_plain = estimate_source_tokens("こんにちは世界", "ja")
+    ja_ruby = estimate_source_tokens("｜漢《かん》字", "ja")
+    ja_no_ruby = estimate_source_tokens("漢字", "ja")
     assert en_tok == max(1, len("Hello world") // 4)
     assert ja_plain > en_tok
     assert ja_ruby == ja_no_ruby
@@ -686,7 +687,7 @@ def test_sequential_sub_batches_narrow_pronoun_pairs(
 
     def spy_call(
         _conn: sqlite3.Connection,
-        _ctx: engine_module._Ctx,
+        _ctx: Ctx,
         _scene: repo.SceneRow,
         _need: list[repo.SegmentRow],
         request: str,
@@ -726,11 +727,11 @@ def test_compact_tags_prompt_and_gemini4_scene_packing(tmp_path: Path) -> None:
     assert len(compact_sys) < len(plain_sys)
 
     scenes = [repo.SceneRow(id=i, chapter_id=1, ordinal=i, token_estimate=900) for i in range(1, 5)]
-    assert len(engine_module.pack_short_scenes_for_cache(scenes, model="deepseek-flash")) == 4
-    packed = engine_module.pack_short_scenes_for_cache(scenes, model="gemini-4-pro")
+    assert len(pack_short_scenes_for_cache(scenes, model="deepseek-flash")) == 4
+    packed = pack_short_scenes_for_cache(scenes, model="gemini-4-pro")
     # 900*3 = 2700 >= 2050, trailing 900 merges back into the last group.
     assert len(packed) == 1 and len(packed[0]) == 4
-    packed_exact = engine_module.pack_short_scenes_for_cache(
+    packed_exact = pack_short_scenes_for_cache(
         [repo.SceneRow(id=i, chapter_id=1, ordinal=i, token_estimate=1100) for i in range(1, 5)],
         model="gemini-4-flash",
     )

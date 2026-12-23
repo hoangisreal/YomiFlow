@@ -11,7 +11,7 @@ from yomiflow.interfaces.cli.output import _OUT, ExitCode, _say_error, _say_warn
 from yomiflow.usecases.config import Settings
 
 if TYPE_CHECKING:
-    from yomiflow.engines.translate.engine import RunStats
+    from yomiflow.engines.translate.state import RunStats
     from yomiflow.infra.store.repo import VolumeRow
     from yomiflow.shared.source_lang import SourceLang
 

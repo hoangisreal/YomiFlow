@@ -8,7 +8,9 @@
 - The Rust version in CI equals `rust-toolchain.toml`. From source: see `CONTRIBUTING.md`.
 
 ## Files
-- `src/main.rs`: `Sidecar`, `SidecarInfo`, `sidecar_info`, `UpdateInfo`, `updater_enabled`
-- `src/tests.rs`: startup, updater error and sidecar lifecycle tests without a window
+- `src/main.rs`: `main` (plugins, commands, exit), `notify`, `smoke_done` (CI)
+- `src/sidecar.rs`: `Sidecar`, `sidecar_info`, `start_sidecar`, `stop_sidecar`, `health_check`
+- `src/updater.rs`: `update_check`, `update_install`, `UpdateInfo`, `updater_enabled`, `classify_update_error`
+- `src/sidecar/tests.rs`, `src/updater/tests.rs`: tests without a window
 
 Check: `cargo fmt --check`, `cargo clippy`, `cargo test` in this folder. ADRs: 0011, 0013.

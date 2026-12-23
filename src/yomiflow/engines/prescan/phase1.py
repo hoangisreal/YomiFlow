@@ -173,7 +173,7 @@ def _run(
         n = len(parts[ch.id])
         return map_stage if n == 1 else f"{map_stage}@{n}parts"
 
-    # These progress texts are translated by the app (desktop/app/src/lib/progress.ts).
+    # These progress texts are translated by the app (desktop/app/src/lib/jobs/progress.ts).
     progress(0.02, "cast list")
     raw = repo.get_prescan(conn, volume_id=volume_id, stage=cast_stage)
     if raw is None:

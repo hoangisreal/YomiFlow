@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { useJustEnded } from '../../lib/jobs'
-import { finishedNotice, jobMessage, needsReview, stoppedOnErrors } from '../../lib/outcome'
+import { useJustEnded } from '../../lib/jobs/jobs'
+import { finishedNotice, jobMessage, needsReview, stoppedOnErrors } from '../../lib/jobs/outcome'
 import type { Summary } from './plan'
 
 /** The last job's outcome when it did not finish the book (stopped for review, errors, failure). */

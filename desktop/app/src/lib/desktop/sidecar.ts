@@ -2,7 +2,7 @@
 // hands both over (`sidecar_info`); the token lives in memory only, never in storage (ADR-0011).
 // In a plain browser (`pnpm dev` against `yomiflow sidecar`), VITE_API_BASE/VITE_API_TOKEN.
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core'
-import i18n from '../i18n'
+import i18n from '../../i18n'
 
 export interface Sidecar {
   base: string

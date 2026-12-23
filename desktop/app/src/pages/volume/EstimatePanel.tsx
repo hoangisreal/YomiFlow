@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { ErrorBox, Loading, Panel } from '../../components/ui'
-import { usePlan } from '../../lib/volume'
+import { usePlan } from '../../lib/jobs/volume'
 import { money, planWords } from './plan'
 
 /** "Ước tính chi phí" (§5.2.4): the plan's range, time, model, cap and who pays. */

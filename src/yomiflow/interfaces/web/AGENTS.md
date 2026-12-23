@@ -15,7 +15,7 @@
   `uv run python desktop/scripts/openapi.py desktop/app/openapi.json && pnpm --dir desktop/app gen:api`
 - New route: use case → body model and route in `routes/<area>.py` → snapshot → test in `tests/interfaces/web/` → UI.
 - New job kind: `JobKind` + branch in `job_fn` returning an `Outcome` + `_stages_for`; strings `status.kinds.<kind>`
-  and `jobs.outcome.<code>`; `PAID` in `lib/volume.ts` when it costs money.
+  and `jobs.outcome.<code>`; `PAID` in `lib/jobs/volume.ts` when it costs money.
 
 ## Files
 - `api_v1.py`: `router` (puts the areas together), `install`

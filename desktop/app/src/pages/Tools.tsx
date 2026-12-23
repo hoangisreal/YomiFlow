@@ -8,10 +8,10 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap, unwrapVoid, type Schemas } from '../api/client'
 import { Badge, BOX, Button, Card, ErrorBox, Loading, Page } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
-import { useConfirm } from '../lib/confirm'
-import { errorText } from '../lib/errors'
-import { stripTags } from '../lib/text'
-import { useVid } from '../lib/volume'
+import { useConfirm } from '../lib/ui/confirm'
+import { errorText } from '../lib/text/errors'
+import { stripTags } from '../lib/text/text'
+import { useVid } from '../lib/jobs/volume'
 
 type Query = Schemas['ReplaceQuery']
 type RuleInput = Schemas['RuleInput']

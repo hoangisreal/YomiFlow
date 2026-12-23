@@ -1,8 +1,8 @@
 // Typed client for the sidecar's /api/v1, generated types from openapi.json (`pnpm gen:api`).
 import createClient, { type Middleware } from 'openapi-fetch'
 import i18n from '../i18n'
-import { errorText } from '../lib/errors'
-import { sidecar } from '../lib/sidecar'
+import { errorText } from '../lib/text/errors'
+import { sidecar } from '../lib/desktop/sidecar'
 import type { components, paths } from './schema'
 
 export type Schemas = components['schemas']

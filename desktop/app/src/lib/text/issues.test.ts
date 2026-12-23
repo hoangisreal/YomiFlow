@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import i18n from '../i18n'
+import i18n from '../../i18n'
 import { issueLabel, originLabel, readableIssueMessage } from './issues'
 
 const t = (key: string, options: Record<string, unknown>) =>

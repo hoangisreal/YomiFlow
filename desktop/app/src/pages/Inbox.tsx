@@ -9,12 +9,12 @@ import { CheckCircleIcon } from '../components/icons'
 import { Button, ErrorBox, Loading, Page, SELECT, StatusChip } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
 import { KeepForm, QaRules } from '../components/IssueTools'
-import { useVolumeJob } from '../lib/jobs'
-import { inboxEmpty } from '../lib/finished'
-import { dropIssue, issuePageKey, useIssuePage, type IssueItem, type IssuePage } from '../lib/issuePage'
-import { issueLabel, readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/issues'
-import { issueText } from '../lib/issueText'
-import { useStartJob, useVid } from '../lib/volume'
+import { useVolumeJob } from '../lib/jobs/jobs'
+import { inboxEmpty } from '../lib/jobs/finished'
+import { dropIssue, issuePageKey, useIssuePage, type IssueItem, type IssuePage } from '../lib/text/issuePage'
+import { issueLabel, readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/text/issues'
+import { issueText } from '../lib/text/issueText'
+import { useStartJob, useVid } from '../lib/jobs/volume'
 
 // Rows per "show more": a book can hold tens of thousands of findings.
 const PAGE = 100

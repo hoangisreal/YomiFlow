@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { Badge, Button, Card, ErrorBox } from '../../components/ui'
-import { useConfirm } from '../../lib/confirm'
+import { useConfirm } from '../../lib/ui/confirm'
 
 /** One real call with the translate model on a fixed line: does it answer in our format, how
  * fast, at what cost. Paid (capped at 0.05 USD server-side), so it asks first. */

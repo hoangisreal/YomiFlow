@@ -2,7 +2,7 @@
 // screens read it here and their queries are refreshed when a job of their volume changes.
 import { useMutation, useMutationState } from '@tanstack/react-query'
 import { createContext, useContext, useEffect, useState } from 'react'
-import { api, unwrap, type Schemas } from '../api/client'
+import { api, unwrap, type Schemas } from '../../api/client'
 
 export type JobRow = Schemas['JobRow']
 

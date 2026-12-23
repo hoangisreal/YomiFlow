@@ -2,8 +2,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { getReviewReport } from '../lib/features'
-import { useStartJob } from '../lib/volume'
+import { getReviewReport } from '../lib/ui/features'
+import { useStartJob } from '../lib/jobs/volume'
 import { Button, ErrorBox, Panel, Progress, StatusChip } from './ui'
 
 interface Props {

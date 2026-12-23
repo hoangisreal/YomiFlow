@@ -1,5 +1,5 @@
 // The "learn from an existing translation" panel (ADR-0017): small pure helpers, tested alone.
-import type { Schemas } from '../api/client'
+import type { Schemas } from '../../api/client'
 import { usd } from './format'
 
 type View = Schemas['ReferenceView']

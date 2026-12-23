@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { useConfirm } from '../lib/confirm'
+import { useConfirm } from '../lib/ui/confirm'
 import { ConfirmProvider } from './ConfirmProvider'
 
 beforeAll(() => {

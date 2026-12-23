@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Card, ErrorBox, Loading, Segmented } from '../../components/ui'
-import { getReviewSettings, saveReviewSettings, type RefineMode } from '../../lib/features'
+import { getReviewSettings, saveReviewSettings, type RefineMode } from '../../lib/ui/features'
 
 export function ReviewDefaults() {
   const { t } = useTranslation()

@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next'
 import { describe, expect, it } from 'vitest'
 import { costQuestions } from './costQuestion'
-import i18n from '../i18n'
+import i18n from '../../i18n'
 
 const t = i18n.getFixedT('vi') as TFunction
 

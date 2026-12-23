@@ -5,14 +5,14 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import { JobsContext } from '../lib/jobs'
-import type { JobRow } from '../lib/jobs'
+import { JobsContext } from '../lib/jobs/jobs'
+import type { JobRow } from '../lib/jobs/jobs'
 import { JobTray } from './JobTray'
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
-vi.mock('../lib/sidecar', () => ({
+vi.mock('../lib/desktop/sidecar', () => ({
   sidecar: vi.fn(async () => ({ base: 'http://127.0.0.1:8765', token: 'tok' })),
 }))
 

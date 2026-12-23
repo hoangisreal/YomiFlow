@@ -521,7 +521,7 @@ def ask_batches(
         with lock:
             replies[k] = reply
             done += 1
-            # A fixed form the app translates (desktop/app/src/lib/progress.ts).
+            # A fixed form the app translates (desktop/app/src/lib/jobs/progress.ts).
             progress(0.05 + 0.9 * done / len(groups), f"học {done}/{len(groups)}")
 
     with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:

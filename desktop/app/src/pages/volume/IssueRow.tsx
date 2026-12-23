@@ -5,10 +5,10 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { KeepForm, LINK } from '../../components/IssueTools'
 import { AREA, Button, ErrorBox } from '../../components/ui'
-import { dropIssue, issuePageKey, type IssueItem, type IssuePage } from '../../lib/issuePage'
-import { readableIssueMessage, suggestKeep, TEACHABLE } from '../../lib/issues'
-import { issueText } from '../../lib/issueText'
-import { stripTags } from '../../lib/text'
+import { dropIssue, issuePageKey, type IssueItem, type IssuePage } from '../../lib/text/issuePage'
+import { readableIssueMessage, suggestKeep, TEACHABLE } from '../../lib/text/issues'
+import { issueText } from '../../lib/text/issueText'
+import { stripTags } from '../../lib/text/text'
 
 /** One finding: the line, why it was flagged, and — opened — its context with a quick hand edit.
  *  "Ignore" dismisses a false alarm until the line's translation changes (server fingerprint). */

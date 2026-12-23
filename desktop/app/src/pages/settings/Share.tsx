@@ -5,7 +5,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { Button, Card, ErrorBox, Loading } from '../../components/ui'
-import { shareState } from '../../lib/share'
+import { shareState } from '../../lib/ui/share'
 
 const KEY = ['sharing-opds']
 

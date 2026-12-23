@@ -1,7 +1,7 @@
 // The pipeline steps, and the cost and time words the volume page quotes.
 import type { TFunction } from 'i18next'
 import type { Schemas } from '../../api/client'
-import { duration, usd } from '../../lib/format'
+import { duration, usd } from '../../lib/text/format'
 
 export const STEP_KEYS = ['prescan', 'translate', 'pronoun-fix', 'refine', 'qa'] as const
 // The steps of a trial chapter (pipeline.SAMPLE_STEPS); kinds whose message counts steps.

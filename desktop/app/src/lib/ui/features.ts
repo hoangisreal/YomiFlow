@@ -1,5 +1,5 @@
 // Typed helpers for ADR-0022 (EPUB export styling & custom fonts) and ADR-0023 (autonomous AI review).
-import { api, unwrap, unwrapVoid, upload, type Schemas } from '../api/client'
+import { api, unwrap, unwrapVoid, upload, type Schemas } from '../../api/client'
 
 export type TextAlign = Schemas['ExportStyle']['text_align']
 export type RefineMode = Schemas['ReviewSettingsView']['refine_mode']

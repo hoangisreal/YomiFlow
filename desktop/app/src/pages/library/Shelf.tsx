@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next'
 import type { Schemas } from '../../api/client'
 import { BookCover } from '../../components/BookCover'
 import { StatusChip } from '../../components/ui'
-import { useVolumeJob } from '../../lib/jobs'
-import { volumeStatus } from '../../lib/status'
+import { useVolumeJob } from '../../lib/jobs/jobs'
+import { volumeStatus } from '../../lib/jobs/status'
 import { QueueButton, QueueNote } from './QueueButton'
 
 export type Volume = Schemas['VolumeCard']

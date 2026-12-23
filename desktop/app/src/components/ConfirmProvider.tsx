@@ -1,7 +1,7 @@
 // The dialog behind `useConfirm` (lib/confirm): one per app, asked in the page, never natively.
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ConfirmContext, parseBudget, type Ask, type BudgetAsk, type CapAsk, type OnNavigate } from '../lib/confirm'
+import { ConfirmContext, parseBudget, type Ask, type BudgetAsk, type CapAsk, type OnNavigate } from '../lib/ui/confirm'
 import { BOX, Button } from './ui'
 
 export function ConfirmProvider({ children, onNavigate }: { children: ReactNode; onNavigate?: OnNavigate }) {

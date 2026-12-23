@@ -1,7 +1,7 @@
 // "Chưa kết nối AI": whether the models a run needs can start here (key present, store open,
 // binary installed). The backend computes it without the network; see services.stage_readiness.
 import { useQuery } from '@tanstack/react-query'
-import { api, unwrap, type Schemas } from '../api/client'
+import { api, unwrap, type Schemas } from '../../api/client'
 
 export type StageReadiness = Schemas['StageReadiness']
 

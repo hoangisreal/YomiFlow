@@ -3,7 +3,7 @@
 // (style-src 'self') leaves them alone.
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { COVER_TONES, toneIndex, useCoverUrl, wrapTitle } from '../lib/cover'
+import { COVER_TONES, toneIndex, useCoverUrl, wrapTitle } from '../lib/ui/cover'
 
 type Size = 'thumb' | 'shelf' | 'hero'
 

@@ -118,7 +118,7 @@ class RetryNotice:
                 self._showing = False
             else:
                 self._showing = True
-                # Fixed forms: the app translates them (desktop/app/src/lib/progress.ts).
+                # Fixed forms: the app translates them (desktop/app/src/lib/jobs/progress.ts).
                 what = "mất kết nối tới model" if retrying.lost else "model bận"
                 message = f"{what}, thử lại lần {retrying.attempt + 1}/{retrying.attempts}"
             self._progress(frac, message)

@@ -3,11 +3,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
-import { notify } from '../lib/desktop'
-import { ACTIVE, JobsContext, movedFrom, type JobEvent, type JobRow, type JobsState, type RouteEvent } from '../lib/jobs'
-import { jobMessage, needsReview } from '../lib/outcome'
-import { sidecar } from '../lib/sidecar'
-import { streamEvents } from '../lib/sse'
+import { notify } from '../lib/desktop/desktop'
+import { ACTIVE, JobsContext, movedFrom, type JobEvent, type JobRow, type JobsState, type RouteEvent } from '../lib/jobs/jobs'
+import { jobMessage, needsReview } from '../lib/jobs/outcome'
+import { sidecar } from '../lib/desktop/sidecar'
+import { streamEvents } from '../lib/jobs/sse'
 
 // How often a running job refreshes its volume's counts (the job stream ticks every 0.5 s).
 const LIVE_REFRESH_MS = 5000

@@ -2,7 +2,7 @@
 // initials, Telex), arrows and Enter pick, Esc closes, and a name that is not listed can still
 // be used as typed. Built for long lists such as a gateway's 400+ models.
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { pieces, prepare, scoreOf, type Prepared } from '../lib/search'
+import { pieces, prepare, scoreOf, type Prepared } from '../lib/text/search'
 import { BOX } from './ui'
 
 // Enough to scroll through; a longer list only costs rendering, the search sees every option.

@@ -3,7 +3,7 @@
 // no inline styles, and `currentColor` lets them follow the light/dark theme. Logos are the
 // vendors' trademarks, shown only to name the provider. Anthropic and Google ask for permission
 // before their logos are used, so those (and custom providers) get a letter mark instead.
-const FILES = import.meta.glob('../assets/providers/*.svg', {
+const FILES = import.meta.glob('../../assets/providers/*.svg', {
   query: '?raw',
   import: 'default',
   eager: true,
@@ -39,5 +39,5 @@ const LOGO: Record<string, string> = {
 
 export function logoFor(id: string): string | undefined {
   const name = LOGO[id]
-  return name === undefined ? undefined : FILES[`../assets/providers/${name}.svg`]
+  return name === undefined ? undefined : FILES[`../../assets/providers/${name}.svg`]
 }

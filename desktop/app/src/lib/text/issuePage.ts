@@ -1,7 +1,7 @@
 // One page of a volume's open issues with the line each one flags (GET …/issues/page): the inbox
 // and the finished volume page load this instead of every line of the book.
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { api, unwrap, type Schemas } from '../api/client'
+import { api, unwrap, type Schemas } from '../../api/client'
 
 export type IssuePage = Schemas['IssuePage']
 export type IssueItem = Schemas['IssueItem']

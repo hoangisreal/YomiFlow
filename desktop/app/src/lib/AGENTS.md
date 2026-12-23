@@ -2,21 +2,27 @@
 
 ## Files
 Jobs and volumes
-- `jobs.ts`: `useVolumeJob`, `useStopJob` · `sse.ts`: `SseParser`, `streamEvents` · `volume.ts`: `PAID`, `usePlan`
-- `outcome.ts`: `jobMessage`, `finishedNotice` (a kind that rewrites lines joins `LINE_JOBS`)
-- `progress.ts`: `progressText`; regexes over the core's Vietnamese progress lines: change both together
-- `seriesQueue.ts`: `queueQuestions` · `costQuestion.ts`: `costQuestions` · `stages.ts`: `allStepsTo`
-- `status.ts`: `volumeStatus` · `finished.ts`: `doneKind` · `readiness.ts`: `useReadiness`
+- `jobs/jobs.ts`: `useVolumeJob`, `useStopJob` · `jobs/sse.ts`: `SseParser`, `streamEvents`
+- `jobs/volume.ts`: `PAID`, `usePlan` · `jobs/status.ts`: `volumeStatus` · `jobs/readiness.ts`: `useReadiness`
+- `jobs/outcome.ts`: `jobMessage`, `finishedNotice` (a kind that rewrites lines joins `LINE_JOBS`)
+- `jobs/progress.ts`: `progressText`; regexes over the core's Vietnamese progress lines: change both together
+- `jobs/seriesQueue.ts`: `queueQuestions` · `jobs/costQuestion.ts`: `costQuestions`
+- `jobs/stages.ts`: `allStepsTo` · `jobs/finished.ts`: `doneKind`
+
 Text, issues, notebook
-- `errors.ts`: `errorText` · `text.ts`: `stripTags` (every stored line shown as text)
-- `issueText.ts`: `issueText` · `issues.ts`: `issueLabel` · `issuePage.ts`: `useIssuePage`
-- `bible.ts`: `withNameVi`, `withTarget` · `reference.ts`: `alignedPercent` · `compare.ts`: `compareStep`
-- `search.ts`: `search`, `fold`, `untelex` · `format.ts`: `usd`, `duration`
+- `text/errors.ts`: `errorText` · `text/text.ts`: `stripTags` (every stored line shown as text)
+- `text/issueText.ts`: `issueText` · `text/issues.ts`: `issueLabel` · `text/issuePage.ts`: `useIssuePage`
+- `text/bible.ts`: `withNameVi`, `withTarget` · `text/reference.ts`: `alignedPercent`
+- `text/compare.ts`: `compareStep` · `text/search.ts`: `search`, `fold`, `untelex`
+- `text/format.ts`: `usd`, `duration`
+
 UI preferences and widgets
-- `confirm.ts`: `useConfirm` · `theme.ts`: `useTheme` · `sidebar.ts`: `useSidebar` · `recent.ts`: `useRecent`
-- `cover.ts`: `useCoverUrl` · `providerLogos.ts`: `logoFor` · `dropGuard.ts`: `guardFileDrops`
-- `features.ts`: types and helpers for export style and AI review
-- `secretStore.ts`: `recommendedStore` · `share.ts`: `shareState`
+- `ui/confirm.ts`: `useConfirm` · `ui/theme.ts`: `useTheme` · `ui/sidebar.ts`: `useSidebar`
+- `ui/recent.ts`: `useRecent` · `ui/cover.ts`: `useCoverUrl` · `ui/providerLogos.ts`: `logoFor`
+- `ui/dropGuard.ts`: `guardFileDrops` · `ui/features.ts`: types and helpers for export style and AI review
+- `ui/secretStore.ts`: `recommendedStore` · `ui/share.ts`: `shareState`
+
 Desktop shell and sidecar
-- `sidecar.ts`: `sidecar` (address and token) · `desktop.ts`: `notify`, `checkUpdate` (Rust commands)
-- `update.ts`: `updateView` · `download.ts`: `saveExport` · `smoke.ts`: `runSmokeIfAsked` (CI)
+- `desktop/sidecar.ts`: `sidecar` (address and token) · `desktop/desktop.ts`: `notify`, `checkUpdate` (Rust commands)
+- `desktop/update.ts`: `updateView` · `desktop/download.ts`: `saveExport`
+- `desktop/smoke.ts`: `runSmokeIfAsked` (CI)

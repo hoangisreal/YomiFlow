@@ -16,6 +16,7 @@ from yomiflow.llm.mock import EchoProvider, MockProvider
 from yomiflow.llm.runtime import LLMRunner
 from yomiflow.llm.types import LLMRequest
 from yomiflow.store import repo
+from yomiflow.translate.dryrun import echo_reply
 from yomiflow.translate.engine import Cancelled, Translator
 
 EVERYONE = {"rin", "tomo"}
@@ -138,7 +139,7 @@ def test_refused_scenes_are_the_only_ones_a_rerun_asks(tmp_path: Path) -> None:
 
 def test_a_dry_run_marks_nothing_as_old(tmp_path: Path) -> None:
     db, conn, vol, affected = _volume(tmp_path)
-    dry = Translator(db, runner=LLMRunner(EchoProvider()), model=repo.DRY_RUN_MODEL)
+    dry = Translator(db, runner=LLMRunner(EchoProvider(echo_reply)), model=repo.DRY_RUN_MODEL)
     dry.retranslate_for_bible(vol, EVERYONE)
     assert repo.count_stale(conn, vol) == 0
     mock = MockProvider(responder=_new)

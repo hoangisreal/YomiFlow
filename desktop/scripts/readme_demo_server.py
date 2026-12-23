@@ -153,7 +153,7 @@ def demo_reply(request: object) -> str:
 
 
 ECHO = dryrun.echo_reply
-dryrun.echo_reply = demo_reply  # EchoProvider imports it at call time
+dryrun.echo_reply = demo_reply  # services.runners reads it per run
 
 
 def _bible() -> dict[str, object]:

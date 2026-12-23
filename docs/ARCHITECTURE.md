@@ -83,4 +83,4 @@ desktop/app (React) ── HTTP + SSE ──▶ web/ ─┐
               shared:    bible/ · llm/ ▶ secrets/ · config.py
               bottom:    store/ · errors.py · source_lang.py
 ```
-Calls go downwards (one exception: the echo provider in `llm/mock.py` borrows `translate/dryrun.py`). A front end (`cli/`, `web/`) never holds logic of its own; `store/` imports no engine.
+Calls go downwards. A front end (`cli/`, `web/`) never holds logic of its own; `store/` imports no engine.

@@ -34,6 +34,7 @@ from yomiflow.prescan.phase1 import run_prescan
 from yomiflow.project import export_volume, import_epub
 from yomiflow.store import repo
 from yomiflow.store.db import connect
+from yomiflow.translate.dryrun import echo_reply
 from yomiflow.translate.engine import Cancelled, Translator
 
 
@@ -187,7 +188,7 @@ def test_cache_reused_after_clearing_translations(tmp_path: Path) -> None:
 
 def test_echo_provider_dry_run(tmp_path: Path) -> None:
     db, _conn, vol = fixture_volume(tmp_path)
-    echo = EchoProvider()
+    echo = EchoProvider(echo_reply)
     run_prescan(
         db,
         vol,
@@ -203,7 +204,7 @@ def test_echo_provider_dry_run(tmp_path: Path) -> None:
 def test_paid_jobs_after_a_dry_run_never_replay_its_echo(tmp_path: Path) -> None:
     # Review of the dry-run fix: retranslate/refine/fix replayed echo turns to a paid model.
     db, conn, vol = fixture_volume(tmp_path)
-    Translator(db, runner=LLMRunner(EchoProvider()), model="echo").translate_volume(vol)
+    Translator(db, runner=LLMRunner(EchoProvider(echo_reply)), model="echo").translate_volume(vol)
     chapter = repo.list_chapters(conn, vol)[0]
     last = repo.list_scenes(conn, chapter.id)[-1]
     mock = MockProvider(responder=translator_responder)
@@ -232,7 +233,7 @@ def test_a_dry_run_prescan_does_not_count_for_a_paid_run(tmp_path: Path) -> None
     epub = fixture_volume(tmp_path)[0].parent / "src.epub"
     with connect(settings.db_path) as c:
         vol = import_epub(c, epub, books_dir=settings.books_dir, series="S")
-    echo = EchoProvider()
+    echo = EchoProvider(echo_reply)
     run_prescan(
         settings.db_path,
         vol,
@@ -248,7 +249,7 @@ def test_a_dry_run_prescan_does_not_count_for_a_paid_run(tmp_path: Path) -> None
 def test_a_real_run_translates_what_a_dry_run_only_echoed(tmp_path: Path) -> None:
     # A dry run is a preview: its echoed English must not count as done for a paid run.
     db, conn, vol = fixture_volume(tmp_path)
-    Translator(db, runner=LLMRunner(EchoProvider()), model="echo").translate_volume(vol)
+    Translator(db, runner=LLMRunner(EchoProvider(echo_reply)), model="echo").translate_volume(vol)
     segs = repo.list_segments(conn, volume_id=vol)
     repo.set_human_translation(conn, segment_id=segs[0].id, text="Bản sửa tay")
     mock = MockProvider(responder=translator_responder)

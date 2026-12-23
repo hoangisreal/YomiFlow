@@ -19,11 +19,16 @@ from difflib import SequenceMatcher
 from yomiflow.bible.io import load_bible
 from yomiflow.bible.match import TermMatcher
 from yomiflow.bible.model import GROUP, Bible, Edge, edge_key
+from yomiflow.lines import (
+    TRANSLATOR_NOTE_MAX_WORDS,
+    check_line,
+    leaked_codes,
+    parse_notes,
+    translator_note_of,
+)
 from yomiflow.segment.structure import SPEECH_QUOTES
 from yomiflow.source_lang import JA_RUN, JA_SCRIPT, strip_ruby
 from yomiflow.store import repo
-from yomiflow.translate.parse import check_line, leaked_codes, parse_notes, translator_note_of
-from yomiflow.translate.prompt import TRANSLATOR_NOTE_MAX_WORDS
 
 _TAGS = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
 _WORD = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?", re.UNICODE)

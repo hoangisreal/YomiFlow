@@ -38,6 +38,9 @@ XHTML = "{" + NS["xhtml"] + "}"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 NCX_TYPE = "application/x-dtbncx+xml"
 XHTML_TYPES = frozenset({"application/xhtml+xml", "text/html"})
+# Characters XML forbids (C0 controls but tab/newline/CR, U+FFFE/U+FFFF). Source XHTML cannot hold
+# them, but a hand edit pasted from a word processor or a model reply can.
+XML_BAD = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f" + chr(0xFFFE) + chr(0xFFFF) + "]")
 
 # Untrusted zips are checked from their central directory before anything is read, and each
 # entry is then read in small chunks that stop at its declared size: zf.read() would inflate up

@@ -20,6 +20,7 @@ from yomiflow.llm.types import LLMResult
 from yomiflow.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.store import repo
 from yomiflow.store.db import connect
+from yomiflow.translate import dryrun
 
 Progress = Callable[[float, str], None]
 
@@ -150,7 +151,7 @@ def make_runner(
             models=str(choice),
         )
     return LLMRunner(
-        make_provider(choice.provider, settings.providers),
+        make_provider(choice.provider, settings.providers, echo=dryrun.echo_reply),
         budget=budget,
         recorder=_Recorder(settings.db_path, volume_id, purpose_prefix),
         on_retry=on_retry,

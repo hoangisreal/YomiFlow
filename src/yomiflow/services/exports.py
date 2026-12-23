@@ -138,7 +138,7 @@ class FoldersView(BaseModel):
 
 
 def folders(settings: Settings) -> FoldersView:
-    from yomiflow.config import config_dir
+    from yomiflow.paths import config_dir
 
     return FoldersView(data=str(settings.data_dir.resolve()), config=str(config_dir()))
 

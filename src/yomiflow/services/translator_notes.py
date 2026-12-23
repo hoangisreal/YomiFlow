@@ -9,18 +9,18 @@ from pydantic import BaseModel
 from yomiflow.bible.io import load_bible, save_bible
 from yomiflow.config import Settings
 from yomiflow.errors import coded
-from yomiflow.qa.checks import run_qa
-from yomiflow.services.notebook import BibleConflictError
-from yomiflow.services.segments import SegmentView, _one_view
-from yomiflow.store import repo
-from yomiflow.store.db import open_db, transaction
-from yomiflow.translate.parse import (
+from yomiflow.lines import (
     TN_MAX_CHARS,
     clean_note_text,
     note_has_placeholder,
     translator_note_of,
     with_translator_note,
 )
+from yomiflow.qa.checks import run_qa
+from yomiflow.services.notebook import BibleConflictError
+from yomiflow.services.segments import SegmentView, _one_view
+from yomiflow.store import repo
+from yomiflow.store.db import open_db, transaction
 
 
 class TranslatorNotesSaved(BaseModel):

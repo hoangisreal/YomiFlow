@@ -22,6 +22,7 @@
   `_http_error`, `_validation_error`, `install`
 - `jobs.py`: `JobManager` (one job per volume; `start_series`), `job_fn`, `start_checked`, `series_queue_fn`,
   `JobWatcher` (rows → SSE events)
+- `auth.py`: `TokenAuth`, `api_lifespan` (also used by the sidecar)
 - `app.py`: `create_app` for `yomiflow serve` (the desktop's process is `sidecar.py`)
 - `guards.py`: `install_loopback_guard`, `SECURITY_HEADERS`
 - `opds.py`: `OpdsShare`, `create_opds_app`, `scan_books`, `Lockout`

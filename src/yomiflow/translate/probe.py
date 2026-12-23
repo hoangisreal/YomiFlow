@@ -11,10 +11,11 @@ import time
 from dataclasses import dataclass
 
 from yomiflow.bible.model import Bible
+from yomiflow.lines import check_line
 from yomiflow.llm.runtime import LLMRunner
 from yomiflow.llm.types import LLMRequest, Message, Usage
 from yomiflow.translate import prompt
-from yomiflow.translate.parse import check_line, parse_output
+from yomiflow.translate.parse import parse_output
 
 PROBE_SOURCE = (
     "“You’re <t1>late</t1> again,” Mina said, tapping her watch. “The last train won’t wait.”"

@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel
 
-from yomiflow.config import config_dir
 from yomiflow.errors import coded
+from yomiflow.paths import config_dir
 
 if TYPE_CHECKING:
     from yomiflow.secrets.store import SecretStore

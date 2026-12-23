@@ -412,7 +412,7 @@ def test_same_model_id_on_two_providers_does_not_hit_cache(
     }
     settings = settings.model_copy(update={"providers": providers})
 
-    def provider_for(name: str, _profiles: Any) -> MockProvider:
+    def provider_for(name: str, _profiles: Any, **_kw: Any) -> MockProvider:
         def answer(req: LLMRequest) -> str:
             return translator_responder(req).replace("VI·", f"{name}·")
 

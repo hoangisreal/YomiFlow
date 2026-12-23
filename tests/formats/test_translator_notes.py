@@ -17,6 +17,14 @@ from yomiflow.bible.io import load_bible, save_bible
 from yomiflow.bible.model import Bible, Character, GlossaryEntry
 from yomiflow.config import Settings
 from yomiflow.epub.book import NS, XHTML, EpubBook, text_of
+from yomiflow.lines import (
+    TN_MAX_CHARS,
+    parse_notes,
+    parse_translator_notes,
+    translator_note_of,
+    with_translator_note,
+    without_translator_note,
+)
 from yomiflow.llm.mock import MockProvider
 from yomiflow.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.llm.types import LLMRequest
@@ -26,16 +34,7 @@ from yomiflow.store import repo
 from yomiflow.store.db import open_db
 from yomiflow.translate import prompt
 from yomiflow.translate.engine import Translator, _merge_notes
-from yomiflow.translate.parse import (
-    TN_MAX_CHARS,
-    ParsedLine,
-    parse_notes,
-    parse_output,
-    parse_translator_notes,
-    translator_note_of,
-    with_translator_note,
-    without_translator_note,
-)
+from yomiflow.translate.parse import ParsedLine, parse_output
 from yomiflow.web.app import create_app
 
 NO_SLEEP = RetryPolicy(sleep=lambda _: None)

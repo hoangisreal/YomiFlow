@@ -10,7 +10,8 @@ from pathlib import Path
 import platformdirs
 import pytest
 
-from yomiflow.config import Settings, default_data_dir
+from yomiflow.config import Settings
+from yomiflow.paths import default_data_dir
 
 
 def test_env_override_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -29,7 +30,7 @@ def test_legacy_cwd_data_is_kept_with_a_hint(
     monkeypatch.delenv("YOMIFLOW_DATA_DIR", raising=False)
     (tmp_path / "data").mkdir()
     (tmp_path / "data" / "yomiflow.db").touch()
-    with caplog.at_level(logging.INFO, logger="yomiflow.config"):
+    with caplog.at_level(logging.INFO, logger="yomiflow.paths"):
         assert default_data_dir() == Path("data")
     assert platformdirs.user_data_dir("YomiFlow", appauthor=False) in caplog.text
 

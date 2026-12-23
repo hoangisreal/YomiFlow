@@ -22,9 +22,9 @@ from pathlib import Path
 
 from charset_normalizer import from_bytes
 
+from yomiflow.epub.book import XML_BAD
 from yomiflow.errors import coded
 from yomiflow.formats.errors import EncodingError, FormatError
-from yomiflow.segment.placeholder import XML_BAD
 
 _BOMS = (
     (codecs.BOM_UTF32_LE, "utf-32"),

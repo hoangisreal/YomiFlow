@@ -8,12 +8,12 @@ from typing import Literal
 from pydantic import BaseModel
 
 from yomiflow.config import Settings
+from yomiflow.lines import translator_note_of
 from yomiflow.project import HandEditError, check_hand_edit
 from yomiflow.qa.checks import run_qa
 from yomiflow.store import repo
 from yomiflow.store.db import open_db, transaction
 from yomiflow.store.errors import NotFoundError
-from yomiflow.translate.parse import translator_note_of
 
 
 class SegmentEditError(ValueError):

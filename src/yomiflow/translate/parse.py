@@ -5,12 +5,20 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
+from yomiflow.lines import (
+    BARE_TN_RE,
+    CODE_RE,
+    NOTE_RE,
+    TAG_RE,
+    Note,
+    TranslatorNote,
+    note_or_none,
+    parse_notes,
+    parse_translator_notes,
+    strip_note_codes,
+)
 from yomiflow.segment.placeholder import (
-    XML_BAD,
-    PlaceholderError,
-    skeleton_from_text,
     unescape,
-    validate,
 )
 from yomiflow.source_lang import strip_ruby
 
@@ -23,30 +31,8 @@ _FULLWIDTH_QMARK = chr(0xFF1F)
 _UNRESOLVED = re.compile(
     r"^\s*(?:[-*•]\s*)?\**\s*[?" + _FULLWIDTH_QMARK + r"]\s*\**\s*\[(\d+)\]\**\s*:?\s*(.*?)\s*$"
 )
-_TAG = re.compile(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>")
-_NOTE = re.compile(r"⟦\s*([^⟧]*?)\s*⟧")
-_NOTE_BODY = re.compile(r"^(\d+)#(\d+)\s*\|\s*([^>|]+?)\s*>\s*([^|]+?)\s*(?:\|\s*p\s*=\s*(.+))?$")
 
 
-@dataclass(frozen=True, slots=True)
-class Note:
-    segment: int
-    utterance: int
-    speaker: str
-    addressee: str
-    deviation: str | None = None
-
-    def render(self) -> str:
-        dev = f"|p={self.deviation}" if self.deviation else ""
-        return f"⟦{self.segment}#{self.utterance}|{self.speaker}>{self.addressee}{dev}⟧"
-
-
-# Translator's notes (ADR-0019): `⟦n#tn|text⟧` at the end of line n, beside the utterance notes.
-# The ⟦…⟧ form means a note can never reach the book text, even with the option off: every ⟦…⟧
-# is cut from a line, and _NOTE_BODY never reads "tn" as an utterance.
-_TN = re.compile(r"⟦\s*(\d+)\s*#\s*tn\s*[|:]\s*([^⟧\n]*?)\s*⟧", re.IGNORECASE)
-# Without its line id (`⟦tn|…⟧`): belongs to the line it sits on.
-_TN_BARE = re.compile(r"⟦\s*tn\s*[|:]\s*([^⟧\n]*?)\s*⟧", re.IGNORECASE)
 # A note the model never closed would otherwise stay in the text and print in the book.
 _TN_UNCLOSED = re.compile(r"\s*⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟧]*$", re.IGNORECASE)
 # A note the model wrapped over several lines: joined back onto its line before the reply is
@@ -55,110 +41,12 @@ _TN_UNCLOSED = re.compile(r"\s*⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟧]*$", re.IGNOR
 _TN_WRAPPED = re.compile(r"⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟦⟧]*⟧", re.IGNORECASE)
 _NUMBERED_LINE = re.compile(r"\n[\s`]*\[\d+\]")
 
-# Exactly the codes this app writes, closed or not. Text stored by v0.1.3's AI review can hold
-# them, and there "cut every ⟦…⟧" would be too much: a book may use the brackets itself.
-# An unclosed code ends at a tag or a sentence mark too: what is glued to it is the book's.
-_CODE = re.compile(
-    r"\s*⟦\s*(?:(?:\d+\s*#\s*)?tn\s*[|:][^⟧]*(?:⟧|$)"
-    r"|\d+\s*#\s*\d+\s*\|(?:[^⟦⟧]*⟧|[^\s⟦⟧“”\"<.,!?…]*))",
-    re.IGNORECASE,
-)
-
 
 def _unwrap_note(m: re.Match[str]) -> str:
     span = m.group()
     if "\n" not in span or _NUMBERED_LINE.search(span):
         return span
     return " ".join(span.split())
-
-
-# Far past the 40 words asked for: a runaway reply, not a note. Dropped, the line is kept.
-TN_MAX_CHARS = 600
-
-
-def clean_note_text(text: str) -> str:
-    """One line, no ⟦ ⟧ (they delimit the stored note), no XML-forbidden control chars."""
-    stripped = XML_BAD.sub("", text).replace("⟦", "").replace("⟧", "")
-    return " ".join(stripped.split())
-
-
-@dataclass(frozen=True, slots=True)
-class TranslatorNote:
-    segment: int  # the line's ordinal in its chapter, as in `[n]`
-    text: str
-
-    def render(self) -> str:
-        return f"⟦{self.segment}#tn|{self.text}⟧"
-
-
-def note_has_placeholder(text: str) -> bool:
-    """Whether a note carries a ``<tN>`` tag: printed as is in the footnote, and the export's
-    validation reports it as a leaked placeholder."""
-    return _TAG.search(text) is not None
-
-
-def _note_or_none(raw: str) -> str | None:
-    # The model sees the source's <tN> tags and may quote one; a note has no markup to keep.
-    text = clean_note_text(_TAG.sub("", raw))
-    return text if text and len(text) <= TN_MAX_CHARS else None
-
-
-def parse_translator_notes(raw: str) -> dict[int, str]:
-    """``⟦n#tn|text⟧`` anywhere in a reply → {n: text}; the first note of a line wins, empty or
-    runaway ones are dropped. Which ids are kept is the caller's choice (the lines it asked)."""
-    out: dict[int, str] = {}
-    for m in _TN.finditer(raw):
-        text = _note_or_none(m.group(2))
-        if text is not None:
-            out.setdefault(int(m.group(1)), text)
-    return out
-
-
-def translator_note_of(notes: str) -> str | None:
-    """The translator's note kept in a stored ``translation.notes`` string, if any."""
-    found = parse_translator_notes(notes)
-    return next(iter(found.values()), None)
-
-
-def without_translator_note(notes: str) -> str:
-    """A stored notes string with its translator's note taken out (utterance notes kept)."""
-    return " ".join(_TN_BARE.sub("", _TN.sub("", notes)).split())
-
-
-def with_translator_note(notes: str, segment: int, text: str | None) -> str:
-    """Replace (or remove, with ``None``/empty) the translator's note of a stored notes string."""
-    rest = without_translator_note(notes)
-    clean = clean_note_text(text or "")
-    if not clean:
-        return rest
-    return f"{rest} {TranslatorNote(segment, clean).render()}".strip()
-
-
-def leaked_codes(text: str, source_text: str) -> list[str]:
-    """Utterance and translator's note codes inside a line's text, but for the source's own."""
-    source = unescape(source_text)
-    # A book with a translator's note of its own ("⟦TN: …⟧"): the line holds it translated.
-    own_tn = _TN_BARE.search(source) is not None
-    return [
-        c
-        for m in _CODE.finditer(text)
-        if unescape(c := m.group().strip()) not in source and not (own_tn and _TN_BARE.match(c))
-    ]
-
-
-def strip_note_codes(text: str, source_text: str) -> str:
-    """``text`` without its ``leaked_codes``. A ``<tN>`` tag inside a code stays: the line could
-    not be applied without it."""
-    leaked = set(leaked_codes(text, source_text))
-    if not leaked:
-        return text
-
-    def cut(m: re.Match[str]) -> str:
-        if m.group().strip() not in leaked:
-            return m.group()
-        return "".join(t.group() for t in _TAG.finditer(m.group()))
-
-    return _CODE.sub(cut, text).strip()
 
 
 @dataclass(slots=True)
@@ -174,21 +62,10 @@ class ParsedLine:
         return " ".join(parts)
 
 
-def parse_notes(raw: str) -> list[Note]:
-    notes = []
-    for body in _NOTE.findall(raw):
-        m = _NOTE_BODY.match(body.strip())
-        if m:
-            notes.append(
-                Note(int(m.group(1)), int(m.group(2)), m.group(3), m.group(4), m.group(5) or None)
-            )
-    return notes
-
-
 def _open_tags(text: str) -> bool:
     """True while a paired placeholder opened in ``text`` is still unclosed."""
     depth = 0
-    for m in _TAG.finditer(text):
+    for m in TAG_RE.finditer(text):
         if m.group(3):
             continue
         depth += -1 if m.group(1) else 1
@@ -260,13 +137,13 @@ def parse_output(text: str) -> dict[int, ParsedLine]:
             body = line
         notes = parse_notes(body)
         pl = out[current]
-        if pl.tn is None and (bare := _TN_BARE.search(body)) and (tn := _note_or_none(bare[1])):
+        if pl.tn is None and (bare := BARE_TN_RE.search(body)) and (tn := note_or_none(bare[1])):
             pl.tn = TranslatorNote(current, tn)
-        no_notes = _NOTE.sub("", body)
+        no_notes = NOTE_RE.sub("", body)
         if _TN_UNCLOSED.search(no_notes):
             in_unclosed_tn = True
             no_notes = _TN_UNCLOSED.sub("", no_notes)
-        no_notes = _CODE.sub("", no_notes)  # an utterance note the model never closed
+        no_notes = CODE_RE.sub("", no_notes)  # an utterance note the model never closed
         clean = no_notes.replace("⟧", "").strip()
         pl.text = f"{pl.text} {clean}".strip() if pl.text else clean
         pl.notes.extend(notes)
@@ -328,7 +205,7 @@ JA_LENGTH_SCALE = 3.2
 
 
 def _plain_len(text: str) -> int:
-    return len(" ".join(unescape(_TAG.sub("", text)).split()))
+    return len(" ".join(unescape(TAG_RE.sub("", text)).split()))
 
 
 def _source_len(text: str, lang: str) -> float:
@@ -405,7 +282,7 @@ _QUOTE_GLUED = re.compile(r"(?<=[.!?])((?:</t\d+>)*)((?:<t\d+>)*)(?=“)")
 
 
 def unglue_punctuation(translated: str, *, source_text: str = "") -> str:
-    src_plain = " ".join(unescape(_TAG.sub("", source_text)).split()).casefold()
+    src_plain = " ".join(unescape(TAG_RE.sub("", source_text)).split()).casefold()
 
     def fix_colon(m: re.Match[str]) -> str:
         prefix, closing, opening, suffix = m.group(1), m.group(2), m.group(3), m.group(4)
@@ -452,8 +329,8 @@ def refine_problem(
     old_text: str, new_text: str, *, source_text: str | None = None, lang: str = "en"
 ) -> str | None:
     """Refuse refine replies that look like meta-commentary or severe deletion collapse."""
-    old_plain = " ".join(unescape(_TAG.sub("", old_text)).split())
-    new_plain = " ".join(unescape(_TAG.sub("", new_text)).split())
+    old_plain = " ".join(unescape(TAG_RE.sub("", old_text)).split())
+    new_plain = " ".join(unescape(TAG_RE.sub("", new_text)).split())
     if len(old_plain) >= 12 and new_plain.casefold().rstrip(".!") in _REFINE_SENTINEL:
         return "trả về câu meta thay vì bản dịch"
     # Allow shrinking a bloated/repetitive draft back down to normal source length.
@@ -466,15 +343,4 @@ def refine_problem(
         )
     ):
         return "bản sửa bị cắt cụt so với bản nháp"
-    return None
-
-
-def check_line(source_text: str, translated: str) -> str | None:
-    """Problem description for a translated line, or None when it can be applied."""
-    if not translated.strip():
-        return "trống"
-    try:
-        validate(skeleton_from_text(source_text), translated)
-    except PlaceholderError as exc:
-        return "; ".join(exc.problems)
     return None

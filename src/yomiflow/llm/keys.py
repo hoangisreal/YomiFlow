@@ -22,6 +22,7 @@ from pathlib import Path
 
 from yomiflow.errors import coded
 from yomiflow.llm.errors import MissingAPIKeyError
+from yomiflow.paths import config_dir
 from yomiflow.secrets.store import SecretStore, SecretStoreError
 
 logger = logging.getLogger(__name__)
@@ -65,8 +66,6 @@ def _from_store(env_var: str | None) -> tuple[str, str]:
 
 def default_dotenv_paths() -> list[Path]:
     """``./.env`` first (project-local), then the per-user one under the config dir."""
-    from yomiflow.config import config_dir  # local import: config imports llm.profiles
-
     return [Path.cwd() / ".env", config_dir() / ".env"]
 
 

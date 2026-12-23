@@ -21,6 +21,7 @@ from yomiflow.bible.model import (
     render_glossary,
     render_glossary_list,
 )
+from yomiflow.lines import TRANSLATOR_NOTE_MAX_WORDS
 
 # p2-v6 adds the translator's-notes section (ADR-0019); p2-v7 adds style examples from a
 # reference translation (ADR-0017). Neither is sent unless opted in, so a plain series still
@@ -140,7 +141,6 @@ def _ja(lang: str) -> bool:
 
 # Notes per chapter the engine keeps (ADR-0019); the prompt asks for fewer, the code enforces.
 TRANSLATOR_NOTES_PER_CHAPTER = 5
-TRANSLATOR_NOTE_MAX_WORDS = 40
 
 TRANSLATOR_NOTES_RULES = f"""## Chú thích của người dịch (tùy chọn)
 - Được thêm chú thích ngắn cho người đọc ở cuối dòng của đoạn cần chú thích, sau các ghi chú lời

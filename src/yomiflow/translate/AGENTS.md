@@ -32,8 +32,8 @@
   `_translate_scene` → `_call_and_repair` → `_call_once` → `_accept` → `_write` / `_fail`; refine `_review_volume`,
   `_refine_scene`, `_apply_edits`
 - `prompt.py`: `system_prompt`, `chapter_message`, `scene_request`, `repair_request`, `pronoun_fix_request`
-- `parse.py`: `parse_output`, `check_line`, `length_problem`, `refine_problem`, `polish`,
-  `parse_translator_notes`, `parse_reply_text`, `leaked_codes`
+- `parse.py`: `parse_output`, `length_problem`, `refine_problem`, `polish`, `parse_reply_text` (one stored line:
+  `lines.py`)
 - `reviewer.py`: `resolve_open_issues`, `review_volume_consistency`, `audit_volume_quality`
 - `rules.py`: `apply_rules`, `apply_rules_to_volume`, `problem_of` · `regex_safety.py`: `is_unsafe`
 - `suggest.py`: `suggest` (rules and terms from repeated hand edits)

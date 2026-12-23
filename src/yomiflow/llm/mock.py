@@ -53,11 +53,11 @@ class EchoProvider:
 
     name = "echo"
 
-    def complete(self, request: LLMRequest) -> LLMResult:
-        # Imported lazily: the translate package depends on llm, not the other way round.
-        from yomiflow.translate.dryrun import echo_reply
+    def __init__(self, reply: Callable[[LLMRequest], str]) -> None:
+        self._reply = reply
 
-        text = echo_reply(request)
+    def complete(self, request: LLMRequest) -> LLMResult:
+        text = self._reply(request)
         return LLMResult(
             provider=self.name,
             model=request.model,

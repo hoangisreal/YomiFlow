@@ -15,12 +15,9 @@ from dataclasses import dataclass, field
 
 from lxml import etree
 
-from yomiflow.epub.book import NS
+from yomiflow.epub.book import NS, XML_BAD
 
 _WS = re.compile(r"[ \t\n\r\f]+")
-# Characters XML forbids (C0 controls but tab/newline/CR, U+FFFE/U+FFFF). Source XHTML cannot hold
-# them, but a hand edit pasted from a word processor or a model reply can.
-XML_BAD = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f" + chr(0xFFFE) + chr(0xFFFF) + "]")
 _TAG = re.compile(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>")
 EPUB_TYPE = f"{{{NS['epub']}}}type"
 

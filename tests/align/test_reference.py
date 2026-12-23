@@ -44,7 +44,7 @@ from yomiflow.interfaces.web.app import create_app
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 
 # ------------------------------------------------------------------ aligner

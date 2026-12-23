@@ -13,7 +13,7 @@ from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import guess_volume_number, import_epub
+from yomiflow.usecases.library.importing import guess_volume_number, import_epub
 
 
 def _epub(tmp_path: Path, name: str, title: str = "Fixture Book") -> Path:

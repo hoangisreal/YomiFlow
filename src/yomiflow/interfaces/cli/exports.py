@@ -10,7 +10,7 @@ from yomiflow.interfaces.cli.output import _result, _say_warning
 from yomiflow.usecases.config import Settings
 
 if TYPE_CHECKING:
-    from yomiflow.usecases.project import ExportReport
+    from yomiflow.usecases.library.export import ExportReport
 
 
 def _export(args: argparse.Namespace, settings: Settings) -> int:

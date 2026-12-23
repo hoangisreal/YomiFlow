@@ -14,7 +14,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 
 def _volume(tmp_path: Path) -> tuple[Settings, int]:

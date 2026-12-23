@@ -22,7 +22,7 @@ from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 pytestmark = pytest.mark.contract
 

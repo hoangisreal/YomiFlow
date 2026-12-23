@@ -36,7 +36,9 @@ from yomiflow.content.segment.structure import (
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
 from yomiflow.shared import source_lang
-from yomiflow.usecases.project import export_volume, import_epub, reimport_volume
+from yomiflow.usecases.library.export import export_volume
+from yomiflow.usecases.library.importing import import_epub
+from yomiflow.usecases.library.reimport import reimport_volume
 
 _TAG = re.compile(r"</?t\d+/?>")
 

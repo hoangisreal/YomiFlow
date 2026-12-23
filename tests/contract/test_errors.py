@@ -17,7 +17,7 @@ from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
 from yomiflow.shared.errors import code_of, coded
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 pytestmark = pytest.mark.contract
 ROOT = REPO_ROOT

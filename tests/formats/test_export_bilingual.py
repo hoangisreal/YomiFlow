@@ -19,7 +19,8 @@ from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import export_volume, import_epub
+from yomiflow.usecases.library.export import export_volume
+from yomiflow.usecases.library.importing import import_epub
 
 # Invented text only. A paragraph past SEGMENT_MAX_CHARS is cut into sentence runs.
 LONG = " ".join(f"Lantern number {i} swayed above the road." for i in range(80))

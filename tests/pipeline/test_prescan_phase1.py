@@ -634,7 +634,7 @@ def test_a_broken_user_rule_file_stops_phase1_before_any_call(tmp_path: Path) ->
     from yomiflow.shared.paths import config_dir
     from yomiflow.usecases import services
     from yomiflow.usecases.config import Settings
-    from yomiflow.usecases.project import import_epub
+    from yomiflow.usecases.library.importing import import_epub
 
     settings = Settings(data_dir=tmp_path / "d").all_on("echo")
     settings.ensure_dirs()

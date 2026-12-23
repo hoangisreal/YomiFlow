@@ -25,7 +25,7 @@ from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 
 def _probe(reply: str) -> tuple[MockProvider, ProbeResult]:

@@ -43,7 +43,9 @@ from yomiflow.content.segment.structure import (
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
 from yomiflow.interfaces.cli.exports import _warn_export
-from yomiflow.usecases.project import export_volume, import_epub, reimport_volume
+from yomiflow.usecases.library.export import export_volume
+from yomiflow.usecases.library.importing import import_epub
+from yomiflow.usecases.library.reimport import reimport_volume
 
 NSDECL = 'xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"'
 
@@ -1059,13 +1061,13 @@ def test_a_chapter_of_br_lines_exports_every_line_in_place(tmp_path: Path) -> No
 def _import_with_version_9(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bodies: list[str]
 ) -> tuple[sqlite3.Connection, int]:
-    import yomiflow.usecases.project as project
+    from yomiflow.usecases.library import importing
 
     chapters = [Chapter(f"c{i}.xhtml", f"C{i}", b) for i, b in enumerate(bodies)]
     src = build_epub(tmp_path / "old.epub", chapters)
     with monkeypatch.context() as m:
-        m.setattr(project, "segment_book", functools.partial(segment_book, line_cuts=False))
-        m.setattr(project, "PIPELINE_VERSION", 9)
+        m.setattr(importing, "segment_book", functools.partial(segment_book, line_cuts=False))
+        m.setattr(importing, "PIPELINE_VERSION", 9)
         return _import_translated(tmp_path, src)
 
 

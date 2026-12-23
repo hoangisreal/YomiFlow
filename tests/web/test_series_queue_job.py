@@ -16,7 +16,7 @@ from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs import SERIES_QUEUE, JobManager, Outcome, series_queue_fn
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 Setup = tuple[TestClient, Settings, int, list[int]]
 

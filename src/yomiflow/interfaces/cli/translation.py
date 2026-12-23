@@ -179,7 +179,7 @@ def _run(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.infra.store.db import open_db
     from yomiflow.infra.store.errors import AlreadyImportedError
     from yomiflow.usecases import services
-    from yomiflow.usecases.project import import_epub
+    from yomiflow.usecases.library.importing import import_epub
 
     resumed = False
     with open_db(settings.db_path) as conn:

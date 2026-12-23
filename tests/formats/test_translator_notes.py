@@ -36,7 +36,8 @@ from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import export_volume, import_epub, source_file
+from yomiflow.usecases.library.export import export_volume
+from yomiflow.usecases.library.importing import import_epub, source_file
 
 NO_SLEEP = RetryPolicy(sleep=lambda _: None)
 EPUB_TYPE = "{" + NS["epub"] + "}type"

@@ -149,7 +149,7 @@ def test_a_stored_rule_that_no_longer_runs_says_why(
     from yomiflow.interfaces import cli
     from yomiflow.usecases import services
     from yomiflow.usecases.config import Settings
-    from yomiflow.usecases.project import import_epub
+    from yomiflow.usecases.library.importing import import_epub
 
     settings = Settings(data_dir=tmp_path / "d")
     settings.ensure_dirs()
@@ -244,7 +244,7 @@ def test_a_self_matching_rule_never_compounds(tmp_path: Path) -> None:
 
 
 def test_reimport_keeps_raw_text_and_replays_pre_rule_turns(tmp_path: Path) -> None:
-    from yomiflow.usecases.project import reimport_volume
+    from yomiflow.usecases.library.reimport import reimport_volume
 
     db, conn, vol = fixture_volume(tmp_path)
     add_rule(conn, series_id=None, pattern="VI·", replacement="VI·X")
@@ -289,7 +289,7 @@ def test_rules_cli_add_list_apply_and_reject_broken_regex(
     from yomiflow.infra.store.db import open_db
     from yomiflow.interfaces import cli
     from yomiflow.usecases.config import Settings
-    from yomiflow.usecases.project import import_epub
+    from yomiflow.usecases.library.importing import import_epub
 
     settings = Settings(data_dir=tmp_path / "d")
     settings.ensure_dirs()

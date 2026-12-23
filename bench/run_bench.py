@@ -32,7 +32,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 OUT = Path(__file__).parent / "out"
 

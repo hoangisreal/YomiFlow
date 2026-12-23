@@ -10,7 +10,7 @@ from support.epub_builder import Chapter, build_epub
 from yomiflow.infra.store.db import connect
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 DEFAULT_FALLBACK = Settings.model_fields["fallback"].default
 

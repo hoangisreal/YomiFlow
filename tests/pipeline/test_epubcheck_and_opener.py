@@ -1,4 +1,4 @@
-"""External epubcheck wrapper (project._epubcheck) and cross-platform opener branches."""
+"""External epubcheck wrapper (library.epubcheck) and cross-platform opener branches."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ import pytest
 
 from yomiflow.infra.system import opener
 from yomiflow.shared.errors import code_of
-from yomiflow.usecases import project
+from yomiflow.usecases.library.epubcheck import epubcheck_report
 
 
 @pytest.mark.epubcheck
@@ -22,10 +22,12 @@ def test_epubcheck_handles_missing_ok_warnings_scrubbed_env_and_failures(
     book.write_bytes(b"PK")
 
     # Not installed -> None
-    monkeypatch.setattr("yomiflow.usecases.project.shutil.which", lambda _n: None)
-    assert project._epubcheck(book) is None
+    monkeypatch.setattr("yomiflow.usecases.library.epubcheck.shutil.which", lambda _n: None)
+    assert epubcheck_report(book) is None
 
-    monkeypatch.setattr("yomiflow.usecases.project.shutil.which", lambda _n: "/usr/bin/epubcheck")
+    monkeypatch.setattr(
+        "yomiflow.usecases.library.epubcheck.shutil.which", lambda _n: "/usr/bin/epubcheck"
+    )
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test-never-leak-to-epubcheck")
     seen_env: dict[str, str] = {}
 
@@ -35,7 +37,7 @@ def test_epubcheck_handles_missing_ok_warnings_scrubbed_env_and_failures(
         return subprocess.CompletedProcess(argv, 0, "", "")
 
     monkeypatch.setattr(subprocess, "run", ok_run)
-    assert project._epubcheck(book) == "OK"
+    assert epubcheck_report(book) == "OK"
     assert "DEEPSEEK_API_KEY" not in seen_env
 
     # Long stderr/stdout output is truncated to the last 4000 chars.
@@ -45,7 +47,7 @@ def test_epubcheck_handles_missing_ok_warnings_scrubbed_env_and_failures(
         "run",
         lambda argv, **_k: subprocess.CompletedProcess(argv, 1, "", big),
     )
-    res = project._epubcheck(book)
+    res = epubcheck_report(book)
     assert res is not None and len(res) == 4000 and res.endswith("TAIL")
 
     # OSError & TimeoutExpired return readable text without raising.
@@ -53,26 +55,26 @@ def test_epubcheck_handles_missing_ok_warnings_scrubbed_env_and_failures(
         raise OSError("missing java")
 
     monkeypatch.setattr(subprocess, "run", fail_os)
-    err = project._epubcheck(book)
+    err = epubcheck_report(book)
     assert err is not None and "epubcheck did not run" in err and "missing java" in err
 
     def fail_timeout(*_a: object, **_k: object) -> subprocess.CompletedProcess[str]:
         raise subprocess.TimeoutExpired(["epubcheck"], 300)
 
     monkeypatch.setattr(subprocess, "run", fail_timeout)
-    t_err = project._epubcheck(book)
+    t_err = epubcheck_report(book)
     assert t_err is not None and "epubcheck did not run" in t_err
 
     # Custom provider API key env vars passed via extra_env_names are scrubbed.
     monkeypatch.setenv("MY_CUSTOM_VENDOR_SECRET_NAME", "custom-val-123")
     monkeypatch.setattr(subprocess, "run", ok_run)
-    assert project._epubcheck(book, extra_env_names={"MY_CUSTOM_VENDOR_SECRET_NAME"}) == "OK"
+    assert epubcheck_report(book, extra_env_names={"MY_CUSTOM_VENDOR_SECRET_NAME"}) == "OK"
     assert "MY_CUSTOM_VENDOR_SECRET_NAME" not in seen_env
 
     # On Windows, unsafe metacharacters in a .bat/.cmd epubcheck path are refused before run().
-    monkeypatch.setattr("yomiflow.usecases.project.sys.platform", "win32")
+    monkeypatch.setattr("yomiflow.usecases.library.epubcheck.sys.platform", "win32")
     monkeypatch.setattr(
-        "yomiflow.usecases.project.shutil.which", lambda _n: r"C:\tools\epubcheck.bat"
+        "yomiflow.usecases.library.epubcheck.shutil.which", lambda _n: r"C:\tools\epubcheck.bat"
     )
     unsafe_book = tmp_path / "a&b.epub"
     unsafe_book.write_bytes(b"PK")
@@ -84,7 +86,7 @@ def test_epubcheck_handles_missing_ok_warnings_scrubbed_env_and_failures(
         raise AssertionError("should not execute unsafe .bat command")
 
     monkeypatch.setattr(subprocess, "run", fail_if_called)
-    skipped = project._epubcheck(unsafe_book)
+    skipped = epubcheck_report(unsafe_book)
     assert not called and skipped is not None and skipped.startswith("epubcheck skipped:")
 
 

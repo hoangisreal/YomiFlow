@@ -119,7 +119,7 @@ def test_western_and_cyrillic_text_is_never_taken_for_vietnamese(text: str, code
 def test_importing_a_guessed_encoding_says_which(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from yomiflow.usecases.project import import_epub
+    from yomiflow.usecases.library.importing import import_epub
 
     src = tmp_path / "vi.txt"
     src.write_bytes(_cp1258("Chương 1\n\nHôm nay trời đẹp quá!\n"))
@@ -131,7 +131,8 @@ def test_importing_a_guessed_encoding_says_which(
 def test_reimport_refuses_an_encoding_it_cannot_use(tmp_path: Path) -> None:
     # Test report 2026-12-15: "reimport 1 --encoding cp1258" re-read the stored EPUB and
     # silently ignored the flag; only the TXT itself can be decoded again.
-    from yomiflow.usecases.project import import_epub, reimport_volume
+    from yomiflow.usecases.library.importing import import_epub
+    from yomiflow.usecases.library.reimport import reimport_volume
 
     src = tmp_path / "book.txt"
     src.write_text(NOVEL, encoding="utf-8")
@@ -392,7 +393,8 @@ def test_a_sentence_about_a_chapter_far_away_splits_nothing() -> None:
 
 
 def test_reimport_keeps_the_txt_duplicate_guard(tmp_path: Path) -> None:
-    from yomiflow.usecases.project import import_epub, reimport_volume
+    from yomiflow.usecases.library.importing import import_epub
+    from yomiflow.usecases.library.reimport import reimport_volume
 
     src = tmp_path / "book.txt"
     src.write_text(NOVEL, encoding="utf-8")

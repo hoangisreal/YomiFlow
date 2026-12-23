@@ -13,7 +13,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import HandEditError, check_hand_edit
+from yomiflow.usecases.library.hand_edit import HandEditError, check_hand_edit
 
 
 class SegmentEditError(ValueError):

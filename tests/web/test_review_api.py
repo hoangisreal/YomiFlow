@@ -10,7 +10,7 @@ from support.epub_builder import Chapter, build_epub
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 
 def test_review_settings_and_report_api(tmp_path: Path) -> None:

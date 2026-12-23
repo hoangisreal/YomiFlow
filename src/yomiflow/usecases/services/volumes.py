@@ -15,7 +15,8 @@ from yomiflow.shared.errors import coded
 from yomiflow.shared.source_lang import SourceLang
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.estimate import Estimate, estimate_volume
-from yomiflow.usecases.project import ReimportReport, reimport_volume, source_file
+from yomiflow.usecases.library.importing import source_file
+from yomiflow.usecases.library.reimport import ReimportReport, reimport_volume
 from yomiflow.usecases.services.locks import _locked, volume_lock
 from yomiflow.usecases.services.reference import _carry_reference
 
@@ -38,8 +39,8 @@ def import_book(
     source_name: str | None = None,
     source_lang: SourceLang | None = None,
 ) -> Imported:
-    """Add a book (EPUB, TXT, or via Calibre) to the library; see ``project.import_epub``."""
-    from yomiflow.usecases.project import import_epub
+    """Add a book (EPUB, TXT, or via Calibre) to the library; see ``library.importing``."""
+    from yomiflow.usecases.library.importing import import_epub
 
     with open_db(settings.db_path) as conn:
         vid = import_epub(

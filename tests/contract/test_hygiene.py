@@ -46,7 +46,7 @@ def test_notebook_usage_counts_a_name_stored_decomposed(tmp_path: Path) -> None:
     from yomiflow.content.bible.usage import usage
     from yomiflow.infra.store import repo
     from yomiflow.infra.store.db import connect
-    from yomiflow.usecases.project import import_epub
+    from yomiflow.usecases.library.importing import import_epub
 
     settings = Settings(data_dir=tmp_path / "d")
     settings.ensure_dirs()

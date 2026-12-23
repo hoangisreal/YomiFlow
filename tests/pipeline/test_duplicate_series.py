@@ -12,7 +12,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, transaction
 from yomiflow.interfaces import cli
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 NAME = "Café Tales"
 

@@ -70,7 +70,7 @@ from yomiflow.shared.errors import Param, code_of, coded
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.estimate import Estimate
-from yomiflow.usecases.project import source_file
+from yomiflow.usecases.library.importing import source_file
 
 SSE_POLL_S = 0.5
 SSE_HEARTBEAT_S = 15.0

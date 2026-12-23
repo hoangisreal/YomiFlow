@@ -25,7 +25,6 @@ TOO_BIG = frozenset(
         "infra/store/repo.py",
         "interfaces/web/api_v1.py",
         "interfaces/web/jobs.py",
-        "usecases/project.py",
     }
 )
 

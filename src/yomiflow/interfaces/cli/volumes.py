@@ -19,7 +19,7 @@ def _inspect(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.content.epub.fonts import fix_fonts
     from yomiflow.content.formats import ensure_epub
     from yomiflow.content.segment.structure import coverage_gaps, segment_book
-    from yomiflow.usecases.project import book_language
+    from yomiflow.usecases.library.importing import book_language
 
     # Same conversion as import (TXT, DOCX…): inspect must accept what import accepts.
     with tempfile.TemporaryDirectory(prefix="yomiflow-inspect-") as work:
@@ -58,7 +58,7 @@ def _inspect(args: argparse.Namespace, settings: Settings) -> int:
 def _import(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.infra.store import repo
     from yomiflow.infra.store.db import open_db
-    from yomiflow.usecases.project import import_epub
+    from yomiflow.usecases.library.importing import import_epub
 
     with open_db(settings.db_path) as conn:
         vol = import_epub(

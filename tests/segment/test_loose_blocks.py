@@ -11,13 +11,14 @@ from pathlib import Path
 import pytest
 from support.epub_builder import Chapter, build_epub
 
-import yomiflow.usecases.project as project
 from yomiflow.content.epub.book import XHTML, EpubBook, EpubError, text_of
 from yomiflow.content.epub.css import clean_book
 from yomiflow.content.segment.structure import PIPELINE_VERSION, coverage_gaps, segment_book
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
-from yomiflow.usecases.project import export_volume, import_epub
+from yomiflow.usecases.library import importing
+from yomiflow.usecases.library.export import export_volume
+from yomiflow.usecases.library.importing import import_epub
 
 _LETTER = (
     "<h1>T</h1><p>Before.</p>"
@@ -88,8 +89,8 @@ def test_a_volume_from_before_these_blocks_still_exports_whole(
     # rest of the chapter would go back to English.
     src = build_epub(tmp_path / "old.epub", [Chapter("c.xhtml", "C", _LETTER)])
     with monkeypatch.context() as m:
-        m.setattr(project, "segment_book", functools.partial(segment_book, loose_blocks=False))
-        m.setattr(project, "PIPELINE_VERSION", 10)
+        m.setattr(importing, "segment_book", functools.partial(segment_book, loose_blocks=False))
+        m.setattr(importing, "PIPELINE_VERSION", 10)
         conn, vol = _translated(tmp_path, src)
     assert len(repo.list_segments(conn, volume_id=vol)) == 4
     for _ in range(2):  # and again: the volume keeps its version

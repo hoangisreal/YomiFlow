@@ -26,7 +26,7 @@ from yomiflow.interfaces.web.jobs import CompareSpec, UnknownJobError, job_fn
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 # Two priced model ids on the offline echo profile: the mock answers for both, and the price
 # table gives each call a cost so the budget and the per-side costs are real numbers.

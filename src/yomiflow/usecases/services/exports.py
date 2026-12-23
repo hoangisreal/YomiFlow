@@ -22,7 +22,7 @@ from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings, load_app_settings
-from yomiflow.usecases.project import ExportReport, export_volume
+from yomiflow.usecases.library.export import ExportReport, export_volume
 from yomiflow.usecases.services.app_settings import _write_app_settings
 
 

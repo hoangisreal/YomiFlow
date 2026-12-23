@@ -20,7 +20,7 @@ from yomiflow.interfaces.web.app import create_app
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 
 def _series(tmp_path: Path, volumes: int = 2) -> tuple[Settings, list[int]]:

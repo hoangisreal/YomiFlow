@@ -12,7 +12,7 @@ from yomiflow.interfaces import cli
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.estimate import MIN_SPEED_CALLS, P2_OUT, estimate_volume, phase2_cost
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 SUNDAY = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)  # DeepSeek off-peak all day
 MONDAY_PEAK = datetime(2026, 12, 7, 2, 0, tzinfo=UTC)

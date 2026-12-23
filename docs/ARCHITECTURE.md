@@ -44,7 +44,7 @@ EPUB ──import────▶ formats/ (detect, TXT/Calibre → EPUB) → epu
                    scene_turn keeps each turn as sent, for replay
      ──qa────────▶ qa/: per-line and volume-level findings → issue inbox
      ──fix───────▶ fix-pronouns (lines with address findings) · refine · AI review · redo selected lines
-     ──export────▶ project.py: re-segment the original DOM, match (document, index, hash), apply translations, notes,
+     ──export────▶ library/: re-segment the original DOM, match (document, index, hash), apply translations, notes,
                    TOC, fonts, typography, language and identity → VI EPUB, reopened and validated
 ```
 The app's one button (`pipeline.py`) chains read ahead → translate → fix pronouns → refine → check as one job
@@ -78,7 +78,7 @@ Folders of `src/yomiflow/`, top to bottom. A layer uses itself and the ones belo
 desktop/src-tauri (shell) ── starts ──▶ interfaces/sidecar.py
 desktop/app (React) ── HTTP + SSE ──▶ interfaces/web/
 interfaces/   cli/ · web/ · sidecar.py          input and output only, no logic of their own
-usecases/     services/ · pipeline.py · project.py · config.py · estimate.py
+usecases/     services/ · library/ · pipeline.py · config.py · estimate.py
 engines/      translate/ ▶ qa/ · align/ ▶ prescan/ · lines.py
 content/      formats/ ▶ epub/ ◀ segment/ · bible/
 infra/        store/ · llm/ ▶ secrets/ · system/

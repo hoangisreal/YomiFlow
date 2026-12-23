@@ -28,7 +28,7 @@ from yomiflow.content.epub.style import (
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.errors import NotFoundError
 from yomiflow.shared.errors import code_of
-from yomiflow.usecases.project import export_volume
+from yomiflow.usecases.library.export import export_volume
 
 
 def _make_sample_epub(tmp_path: Path) -> Path:

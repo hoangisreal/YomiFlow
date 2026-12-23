@@ -10,7 +10,7 @@ from yomiflow.infra.store.errors import StoreError
 from yomiflow.infra.system import filelock
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 
 def _settings(tmp_path: Path) -> Settings:

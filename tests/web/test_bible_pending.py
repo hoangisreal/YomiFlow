@@ -14,7 +14,8 @@ from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub, reimport_volume
+from yomiflow.usecases.library.importing import import_epub
+from yomiflow.usecases.library.reimport import reimport_volume
 
 Ctx = tuple[TestClient, Settings, int]
 

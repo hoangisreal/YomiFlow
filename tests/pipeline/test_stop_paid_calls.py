@@ -28,7 +28,7 @@ from yomiflow.interfaces import cli
 from yomiflow.interfaces.web import jobs
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 CHAPTERS, SCENES, WORKERS = 6, 5, 4
 

@@ -12,7 +12,7 @@ from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"fixture-cover" * 4
 JPG = b"\xff\xd8\xff\xe0" + b"fixture-jpeg" * 4

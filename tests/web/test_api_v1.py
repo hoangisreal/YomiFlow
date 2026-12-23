@@ -24,7 +24,7 @@ from yomiflow.interfaces.web.jobs import JobEvent, JobWatcher
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 FAST = KdfParams(memory_kib=64, iterations=1, lanes=1)
 KEY = "sk-test-0123456789abcd"

@@ -14,7 +14,7 @@
    one. `migrate` backs the database up first.
 2. `repo.py`: the `…Row` model, its `_…_SELECT` constant, the insert or update.
 3. Survive a reimport? `carry_translation`, `carry_dismissals`, `carry_prescan`, `move_costs`; events are copied
-   only by `_carry_phase1` (`project.py`).
+   only by `_carry_phase1` (`usecases/library/reimport.py`).
 4. Update `tests/store/` (schema version, start versions, downgrade) and, for an API row model, the OpenAPI snapshot.
 
 ## Tables

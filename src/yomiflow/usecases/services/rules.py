@@ -14,7 +14,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.shared.errors import Params, code_of
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import (
+from yomiflow.usecases.library.replace import (
     MAX_REPLACEMENTS,
     Replacement,
     apply_replacements,

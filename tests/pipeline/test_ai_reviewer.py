@@ -22,7 +22,8 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import export_volume, import_epub
+from yomiflow.usecases.library.export import export_volume
+from yomiflow.usecases.library.importing import import_epub
 
 
 def _setup_volume(tmp_path: Path) -> tuple[Settings, int, list[repo.SegmentRow]]:

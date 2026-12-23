@@ -10,7 +10,7 @@ from yomiflow.content.epub.book import EpubError
 from yomiflow.content.formats.errors import FormatError
 from yomiflow.infra.store.db import connect
 from yomiflow.infra.store.errors import VolumeTakenError
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 
 def _books(tmp_path: Path) -> list[str]:

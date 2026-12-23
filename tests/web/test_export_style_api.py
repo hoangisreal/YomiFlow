@@ -10,7 +10,7 @@ from support.epub_builder import VI_CHARS, Chapter, build_epub, build_font
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.library.importing import import_epub
 
 
 def test_fonts_crud_and_export_style_api(tmp_path: Path) -> None:

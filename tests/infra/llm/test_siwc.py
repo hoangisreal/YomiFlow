@@ -6,11 +6,12 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import pytest
 from support.fake_siwc import FakeSiwc
 
+from yomiflow.infra.llm import siwc
 from yomiflow.infra.llm.cli import QuotaExhaustedError
 from yomiflow.infra.llm.errors import ConnectionLostError, FatalProviderError, TransientError
 from yomiflow.infra.llm.profiles import PRESETS
@@ -26,6 +27,7 @@ from yomiflow.infra.llm.siwc import (
     login,
 )
 from yomiflow.infra.llm.types import LLMRequest, Message
+from yomiflow.shared.errors import code_of
 
 
 def browser(url: str) -> None:
@@ -254,3 +256,71 @@ def test_error_mapping_helpers() -> None:
     err = classify_error(400, {"error": {"code": "subscription_sharing_unsupported_capability"}})
     assert isinstance(err, FatalProviderError)
     assert isinstance(classify_error(403, {"detail": "Forbidden"}), FatalProviderError)
+
+
+@pytest.mark.parametrize(
+    ("change", "code"),
+    [
+        ({"access_token": None}, "chatgpt_no_token"),
+        ({"refresh_token": None}, "chatgpt_no_token"),
+        ({"id_token": None}, "chatgpt_no_token"),
+        ({"id_token": "not-a-jwt"}, "chatgpt_bad_id_token"),
+        ({"scope": "openid"}, "chatgpt_no_scope"),
+    ],
+)
+def test_an_incomplete_token_reply_is_not_a_sign_in(
+    fake: FakeSiwc, change: dict[str, str | None], code: str
+) -> None:
+    reply = {**fake._tokens("cid", "n1"), **change}
+    body = {k: v for k, v in reply.items() if v is not None}
+    with pytest.raises(SiwcAuthError) as err:
+        siwc._token_set(_ep(fake), "cid", body, nonce="n1")
+    found = code_of(err.value)
+    assert found is not None and found[0] == code
+
+
+def test_an_id_token_for_someone_else_is_refused(fake: FakeSiwc) -> None:
+    ours = fake._tokens("cid", "n1")
+    assert siwc._token_set(_ep(fake), "cid", ours, nonce="n1").subject == "user-fake"
+    with pytest.raises(SiwcAuthError, match="nonce"):  # a replayed reply
+        siwc._token_set(_ep(fake), "cid", ours, nonce="n2")
+    with pytest.raises(SiwcAuthError, match="không hợp lệ"):  # issued to another app
+        siwc._token_set(_ep(fake), "other", ours, nonce="n1")
+    with FakeSiwc() as stranger:  # same key id, another key
+        stranger.base = fake.base
+        forged = stranger._tokens("cid", "n1")
+    with pytest.raises(SiwcAuthError, match="không hợp lệ"):
+        siwc._token_set(_ep(fake), "cid", forged, nonce="n1")
+
+
+def test_a_sign_in_nobody_finishes_times_out_and_frees_the_port(
+    fake: FakeSiwc, tmp_path: Path
+) -> None:
+    host = load_or_create_host_id(tmp_path / "chatgpt-host.json")
+    ports: list[int] = []
+
+    def closed_tab(url: str) -> None:
+        back = parse_qs(urlparse(url).query)["redirect_uri"][0]
+        ports.append(urlparse(back).port or 0)
+
+    with pytest.raises(SiwcAuthError, match="hết thời gian"):
+        login(_ep(fake), host, client_id=None, open_browser=closed_tab, port=0, timeout=0.01)
+    with socket.socket() as again:
+        again.bind(("127.0.0.1", ports[0]))
+
+
+def test_a_changed_client_id_is_refused(fake: FakeSiwc, tmp_path: Path) -> None:
+    def tampered(url: str) -> None:
+        q = parse_qs(urlparse(url).query)
+        back = urlencode({"state": q["state"][0], "code": "x", "client_id": "someone-else"})
+        browser(f"{q['redirect_uri'][0]}?{back}")
+
+    host = load_or_create_host_id(tmp_path / "chatgpt-host.json")
+    with pytest.raises(SiwcAuthError, match="client_id"):
+        login(_ep(fake), host, client_id="oaiapp_fake123", open_browser=tampered, port=0)
+
+
+def test_discovery_errors_tell_an_outage_from_a_refusal(fake: FakeSiwc) -> None:
+    with pytest.raises(FatalProviderError, match="404"):
+        siwc._get_json(f"{fake.base}/nowhere")
+    assert siwc._get_json(f"{fake.base}/.well-known/jwks.json")["keys"]

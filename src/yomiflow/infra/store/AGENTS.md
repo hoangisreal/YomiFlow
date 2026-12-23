@@ -15,7 +15,7 @@
 2. `repo/rows.py`: the `…Row` model; in the module of its area: the `_…_SELECT` constant, the insert or update.
 3. Survive a reimport? `carry_translation`, `carry_dismissals`, `carry_prescan`, `move_costs`; events are copied
    only by `_carry_phase1` (`usecases/library/reimport.py`).
-4. Update `tests/store/` (schema version, start versions, downgrade) and, for an API row model, the OpenAPI snapshot.
+4. Update `tests/infra/store/` (schema version, start versions, downgrade) and, for an API row model, the OpenAPI snapshot.
 
 ## Tables
 - Book: `series` `volume` `chapter` `scene` `segment` `utterance`
@@ -42,4 +42,4 @@
 - `repo/issues.py`: `replace_qa_issues`, `list_qa_issues`, `resolve_qa_issue`, `carry_dismissals`
 - `repo/jobs.py`: `start_job`, `update_job`, `fail_stale_job`, `request_stop`
 
-Tests: `tests/store/` (`settings.ensure_dirs()` before `connect`). ADRs: 0001, 0007.
+Tests: `tests/infra/store/` (`settings.ensure_dirs()` before `connect`). ADRs: 0001, 0007.

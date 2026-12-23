@@ -43,4 +43,4 @@ Docs leave the layer out: `store/` is `infra/store/`.
 - `infra/system/awake.py`: `keep_awake` · `infra/system/filelock.py`: `held` (file lock)
 - `infra/system/opener.py`: `open_link`, `open_folder`
 
-Tests: `tests/pipeline/`, `tests/formats/`, `tests/contract/`. ADRs: 0001, 0011, 0012, 0018, 0024.
+Tests: `tests/usecases/`, `tests/contract/`. ADRs: 0001, 0011, 0012, 0018, 0024.

@@ -11,7 +11,7 @@
 - Providers, default models or terms: discuss in an issue first. No OpenRouter `:free` models.
 - New preset (OpenAI-compatible): `PRESETS` (`profiles.py`, `family` must differ from the fallback) → `CATALOG`
   (`catalog.py`) → optional logo (`lib/providerLogos.ts` + `THIRD_PARTY_NOTICES.md`) → `PRICES` only when verified
-  (no price = the budget cannot stop it) → `tests/llm/test_provider_catalog.py`.
+  (no price = the budget cannot stop it) → `tests/infra/llm/test_provider_catalog.py`.
 
 ## Files
 - `base.py`: `Provider`, `make_provider`, `model_family` · `types.py`: `LLMRequest`, `LLMResult`, `Usage`
@@ -30,4 +30,4 @@
 - `mock.py`: `MockProvider` (tests), `EchoProvider` (`--dry-run`)
 - `batch.py`: `BatchRunner` (finished Batch API client that nothing calls yet)
 
-Tests: `tests/llm/`; fakes in `tests/support/`. ADRs: 0008, 0009, 0010.
+Tests: `tests/infra/llm/`; fakes in `tests/support/`. ADRs: 0008, 0009, 0010.

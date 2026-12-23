@@ -21,4 +21,4 @@
 - `style_presets.py`: `BUILTIN`, `save_preset`
 - `io.py`: `load_bible`, `save_bible`, `freeze`
 
-Use cases: `services/address.py`, `services/notebook.py`. Tests: `tests/bible/`. ADRs: 0003, 0004, 0014.
+Use cases: `services/address.py`, `services/notebook.py`. Tests: `tests/content/bible/`. ADRs: 0003, 0004, 0014.

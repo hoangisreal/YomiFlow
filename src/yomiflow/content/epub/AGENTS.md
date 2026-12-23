@@ -17,4 +17,4 @@
 - `footnotes.py`: `FootnoteWriter` (translator's notes)
 - `cover.py`: `find_cover`, `read_cover`
 
-Tests: `tests/formats/` (export, fonts, bilingual, notes, `formats/test_epub_style.py`). ADRs: 0001, 0007, 0019, 0022.
+Tests: `tests/content/epub/`. ADRs: 0001, 0007, 0019, 0022.

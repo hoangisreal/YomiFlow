@@ -11,4 +11,4 @@
 - `store.py`: `build_alignment`, `load_alignment`, `MIN_ALIGNED_SHARE` (wrong-book refusal)
 - `learn.py`: `learn_pairs`, `ask_batches`, `merge_learned`, `example_candidates`
 
-Use case: `services/reference.py`. Tests: `tests/align/`.
+Use case: `services/reference.py`. Tests: `tests/engines/align/`.

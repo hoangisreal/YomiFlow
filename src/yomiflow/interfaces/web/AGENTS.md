@@ -13,7 +13,7 @@
   (`opds.py`) is a separate read-only app; never mount the API there.
 - **The API contract is snapshotted.** After any change to a route, body or returned model:
   `uv run python desktop/scripts/openapi.py desktop/app/openapi.json && pnpm --dir desktop/app gen:api`
-- New route: use case → body model and route in `routes/<area>.py` → snapshot → test in `tests/web/` → UI.
+- New route: use case → body model and route in `routes/<area>.py` → snapshot → test in `tests/interfaces/web/` → UI.
 - New job kind: `JobKind` + branch in `job_fn` returning an `Outcome` + `_stages_for`; strings `status.kinds.<kind>`
   and `jobs.outcome.<code>`; `PAID` in `lib/volume.ts` when it costs money.
 
@@ -34,4 +34,4 @@
 - `guards.py`: `install_loopback_guard`, `SECURITY_HEADERS`
 - `opds.py`: `OpdsShare`, `create_opds_app`, `scan_books`, `Lockout`
 
-Tests: `tests/web/` (`TestClient` on `yomiflow.interfaces.web.app.create_app`). ADRs: 0011, 0016, 0021.
+Tests: `tests/interfaces/web/` (`TestClient` on `yomiflow.interfaces.web.app.create_app`). ADRs: 0011, 0016, 0021.

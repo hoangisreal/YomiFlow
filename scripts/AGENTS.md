@@ -22,4 +22,4 @@
 - `bench/blind_pack.py`: `pack`, `tally`, `score` (blind A/B, no new calls)
 - `bench/token_report.py`: `load_report`, `format_markdown` (tokens and cost of finished calls)
 
-Tests: `tests/contract/`. ADRs: 0013, 0015.
+Tests: `tests/tooling/`. ADRs: 0013, 0015.

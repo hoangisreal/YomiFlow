@@ -20,4 +20,4 @@ The notebook model is `bible/`; learning from a reference translation is `align/
 - `cues.py`: honorific cues `_CUES`, `honorific_facts`; mid-story changes `address_shifts`; Japanese cues
   `japanese_address_cues`
 
-Use cases: `services/phase1.py`. Tests: `tests/pipeline/test_prescan_phase1.py`. ADRs: 0003, 0004.
+Use cases: `services/phase1.py`. Tests: `tests/engines/prescan/test_prescan_phase1.py`. ADRs: 0003, 0004.

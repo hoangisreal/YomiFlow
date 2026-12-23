@@ -35,4 +35,4 @@
 | `refine_unresolved` | `unresolved_issues` |
 | `translator_note_dup` | `translator_note_dupes` |
 
-Tests: `tests/qa/`. ADRs: 0007.
+Tests: `tests/engines/qa/`. ADRs: 0007.

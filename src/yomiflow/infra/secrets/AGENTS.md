@@ -9,4 +9,4 @@
 - `vault.py`: `Vault` (password-protected file for machines without a usable keyring)
 - `store.py`: `SecretStore`, `SessionStore`, `SecretStoreError` (the interface)
 
-Use case: `services/secret_store.py`. Tests: `tests/secrets/`; fake keyring in `tests/support/keyring.py`.
+Use case: `services/secret_store.py`. Tests: `tests/infra/secrets/`; fake keyring in `tests/support/keyring.py`.

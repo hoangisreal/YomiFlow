@@ -66,7 +66,7 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - run: uv run pytest -o addopts="--strict-markers" -q -rs -p no:cacheprovider tests/formats/test_formats.py -k real_calibre
+      - run: uv run pytest -o addopts="--strict-markers" -q -rs -p no:cacheprovider tests/content/formats/test_formats.py -k real_calibre
         env:
           QT_QPA_PLATFORM: offscreen
 

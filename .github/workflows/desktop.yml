@@ -65,7 +65,7 @@ jobs:
         run: |
           exe=desktop/sidecar-dist/yomiflow-sidecar/yomiflow-sidecar
           [ "$RUNNER_OS" = Windows ] && exe="$exe.exe"
-          YOMIFLOW_SIDECAR_BIN="$PWD/$exe" uv run pytest -o addopts="" -q tests/web/test_sidecar.py
+          YOMIFLOW_SIDECAR_BIN="$PWD/$exe" uv run pytest -o addopts="" -q tests/interfaces/web/test_sidecar.py
 
       - name: OS keyring probe
         run: |

@@ -110,7 +110,7 @@ def test_wal_waits_for_windows_to_let_go_of_a_killed_process(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The first connection after a crash cuts the -shm file, which Windows refuses while the dead
-    process still has it mapped (tests/web/test_job_owner.py meets the real thing now and then)."""
+    process still has it mapped (``test_job_owner.py`` meets the real thing now and then)."""
     refusals = 2
 
     class _MappedConn:

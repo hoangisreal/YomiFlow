@@ -10,4 +10,4 @@
 - `calibre.py`: `find_ebook_convert`, `convert` (MOBI, AZW3, FB2, DOCX through Calibre)
 - `errors.py`: `FormatError`, `EncodingError`, `UnsupportedFormatError`, `DrmError`
 
-Tests: `tests/formats/`.
+Tests: `tests/content/formats/`.

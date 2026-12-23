@@ -1,6 +1,6 @@
 // A QA finding's message in the app's language. The core stores it in Vietnamese, and a finding
 // the reader dismissed is recognised by that text, so it is reworded here, for display only:
-// `issueText` in locales/vi.ts holds the stored wordings (qa/checks.py; a contract test compares
+// `issueText` in locales/vi.ts holds the stored wordings (the core's qa/; a contract test compares
 // them), the same keys in en.ts what to show.
 import type { TFunction } from 'i18next'
 import { vi } from '../locales/vi'

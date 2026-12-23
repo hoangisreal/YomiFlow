@@ -29,6 +29,7 @@ from yomiflow.content.bible.io import load_bible
 from yomiflow.content.bible.model import Character
 from yomiflow.engines.lines import check_line, parse_notes
 from yomiflow.engines.qa import checks as qa_checks
+from yomiflow.engines.qa import leftovers, line_checks
 from yomiflow.engines.translate import prompt, rules
 from yomiflow.engines.translate.engine import Cancelled
 from yomiflow.engines.translate.parse import (
@@ -263,7 +264,7 @@ def resolve_open_issues(
             if not by_scene:
                 break
             active_rules = rules.compile_rules(repo.list_rules(conn, series_id=vol.series_id))
-            allowed = qa_checks.allowed_words(bible)
+            allowed = leftovers.allowed_words(bible)
             chapter_ords = {c.id: c.ordinal for c in chapters.values()}
             scenes_meta = {sc.id: sc for ch_id in chapters for sc in repo.list_scenes(conn, ch_id)}
 
@@ -459,7 +460,7 @@ def resolve_open_issues(
                     new_text = repo.nfc(polish(seg.source_text, cand_raw))
                     if problem is None:
                         ruled, _used = rules.apply_rules(seg.source_text, new_text, active_rules)
-                        worse = qa_checks.regressions(
+                        worse = line_checks.regressions(
                             seg,
                             old_tr,
                             ruled,

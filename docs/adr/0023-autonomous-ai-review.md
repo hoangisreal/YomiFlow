@@ -33,7 +33,7 @@ export. Research on document-level literary post-editing shows four consistent f
   - Returns structured JSON decisions per line: `fix`, `dismiss`, or `escalate`, each with a short
     Vietnamese reason.
     - `fix` passes every existing guard (`check_line`, `refine_problem`, `length_problem`,
-      `qa_checks.regressions`) and writes through `repo.write_machine_translation`. Rejected lines
+      `regressions` in `qa/`) and writes through `repo.write_machine_translation`. Rejected lines
       are frozen (Lock-on-Clean) so round 2 does not retry them. The `text` of a fix goes through
       the Phase 2 line parser first, so no `⟦…⟧` note code can enter the book; the stored notes
       are kept as they are. `res-v1` asked for the codes inside `text` and v0.1.3 stored them:

@@ -4,7 +4,7 @@ QA and the notebook statistics used to run one regex per term over every line: 3
 12,000 lines took 10-25 s and held the GIL, so every other API call waited too. A
 :class:`TermMatcher` compiles all terms into one trie-shaped pattern and scans each text once,
 with the same meaning as one ``(?<!\w)term(?!\w)`` case-blind search per term
-(``qa.checks.term_pattern``): whole words, overlapping and nested terms all found.
+(``qa.line_checks.term_pattern``): whole words, overlapping and nested terms all found.
 
 Japanese has no spaces between words, so a term written in Japanese script ("水城" in
 "水城リンが") is found anywhere in the text instead (ADR-0018).

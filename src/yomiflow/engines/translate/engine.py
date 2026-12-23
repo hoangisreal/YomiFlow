@@ -45,7 +45,7 @@ from yomiflow.engines.lines import (
     with_translator_note,
     without_translator_note,
 )
-from yomiflow.engines.qa import checks as qa_checks
+from yomiflow.engines.qa import leftovers, line_checks, volume_checks
 from yomiflow.engines.translate import prompt, rules
 from yomiflow.engines.translate.parse import (
     SHORT,
@@ -1044,12 +1044,12 @@ class Translator:
         longer matches, so a defect is fixed or reported, never both.
         """
         # Every line this reply covered is recorded, doubted or not: a later pass that read the
-        # same text and raised nothing retires an earlier doubt (qa_checks.unresolved_issues).
+        # same text and raised nothing retires an earlier doubt (volume_checks.unresolved_issues).
         reviewed: dict[str, str] = {}
         for seg in by_ord.values():
             tr = trs.get(seg.id)
             if tr is not None and not tr.human_locked:
-                reviewed[str(seg.id)] = qa_checks.text_key(tr.text)
+                reviewed[str(seg.id)] = volume_checks.text_key(tr.text)
         doubts = {
             str(by_ord[o].id): reason[:300]
             for o, reason in parse_unresolved(reply).items()
@@ -1061,7 +1061,7 @@ class Translator:
             repo.add_event(
                 conn,
                 volume_id=ctx.volume.id,
-                kind=qa_checks.UNRESOLVED_EVENT,
+                kind=volume_checks.UNRESOLVED_EVENT,
                 payload={"reviewed": reviewed, "doubts": doubts},
             )
 
@@ -1083,7 +1083,7 @@ class Translator:
         utts: dict[int, list[repo.UtteranceRow]] = {}
         for u in repo.list_utterances(conn, [s.id for s in segs]):
             utts.setdefault(u.segment_id, []).append(u)
-        allowed = qa_checks.allowed_words(ctx.bible)
+        allowed = leftovers.allowed_words(ctx.bible)
         changed = False
         for ordinal, line in parsed.items():
             seg = by_ord.get(ordinal)
@@ -1116,7 +1116,7 @@ class Translator:
                 # (benchmark ch.3 #132). The pronoun table wins over the editor; a refused line
                 # keeps the draft.
                 for notes in dict.fromkeys((new_notes, old_tr.notes)):
-                    for msg in qa_checks.regressions(
+                    for msg in line_checks.regressions(
                         seg,
                         old_tr,
                         ruled,

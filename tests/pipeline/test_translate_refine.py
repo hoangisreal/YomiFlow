@@ -17,7 +17,8 @@ import yomiflow.infra.store.db as db_module
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import GlossaryEntry
 from yomiflow.engines.lines import translator_note_of, with_translator_note
-from yomiflow.engines.qa.checks import run_qa, unresolved_issues
+from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.qa.volume_checks import unresolved_issues
 from yomiflow.engines.translate.engine import Cancelled, RefineMode
 from yomiflow.engines.translate.parse import ParsedLine
 from yomiflow.infra.llm.errors import BudgetExceededError

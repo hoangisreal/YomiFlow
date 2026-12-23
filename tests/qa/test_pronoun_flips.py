@@ -1,9 +1,9 @@
-"""Volume-level register drift checks for pairs without a bible edge (qa/checks.py)."""
+"""Volume-level register drift checks for pairs without a bible edge (qa/volume_checks.py)."""
 
 from __future__ import annotations
 
 from yomiflow.content.bible.model import Bible, Character, Edge
-from yomiflow.engines.qa.checks import PRONOUN_FLIP_MAX_PER_PAIR, pronoun_flips
+from yomiflow.engines.qa.volume_checks import PRONOUN_FLIP_MAX_PER_PAIR, pronoun_flips
 from yomiflow.infra.store import repo
 
 

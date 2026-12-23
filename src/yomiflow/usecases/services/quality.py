@@ -8,7 +8,9 @@ from typing import Literal
 from pydantic import BaseModel
 
 from yomiflow.content.bible.io import load_bible, save_bible
-from yomiflow.engines.qa.checks import EN_STOPWORDS, KEEP_CATEGORY, SWITCHABLE_CODES, Issue, run_qa
+from yomiflow.engines.qa.checks import SWITCHABLE_CODES, run_qa
+from yomiflow.engines.qa.leftovers import EN_STOPWORDS, KEEP_CATEGORY
+from yomiflow.engines.qa.line_checks import Issue
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.shared.errors import coded
@@ -163,7 +165,7 @@ def keep_phrase(settings: Settings, volume_id: int, phrase: str) -> KeptPhrase:
     """Teach the notebook a phrase to leave untranslated (a title, a name, a sound effect).
 
     Saved as a confirmed glossary entry with source == target, so translation keeps it too, and the
-    English checks skip it as a whole phrase (qa.checks.keep_phrases). The checks run again, so
+    English checks skip it as a whole phrase (``leftovers.keep_phrases``). The checks run again, so
     every other line flagged only for it clears at once.
     """
     from yomiflow.content.bible.model import GlossaryEntry

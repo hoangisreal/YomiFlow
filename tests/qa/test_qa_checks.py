@@ -9,8 +9,10 @@ from support.yf_helpers import fixture_volume, translator_responder
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Bible, Character, Edge, GlossaryEntry, assign_codes
 from yomiflow.content.segment.structure import split_utterances
-from yomiflow.engines.qa import checks
-from yomiflow.engines.qa.checks import english_leftovers, forbidden_pronouns, regressions, run_qa
+from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.qa.leftovers import english_leftovers
+from yomiflow.engines.qa.line_checks import check_segment, regressions
+from yomiflow.engines.qa.pronouns import forbidden_pronouns
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.store import repo
 
@@ -50,7 +52,7 @@ def _tr(text: str) -> repo.TranslationRow:
 
 def _codes(en: str, vi: str, speech: int = 0) -> set[str]:
     utts = [repo.UtteranceRow(segment_id=1, idx=i, kind="speech", text="") for i in range(speech)]
-    issues = checks._check_segment(_seg(en), _tr(vi), utts, _BIBLE, 1, {}, set())
+    issues = check_segment(_seg(en), _tr(vi), utts, _BIBLE, 1, {}, set())
     return {i.code for i in issues}
 
 

@@ -1,6 +1,6 @@
 """Every finding QA can write has a form in the app, or the English UI shows Vietnamese.
 
-Messages are stored in Vietnamese and dismissals are matched by them (qa/checks.py), so the app
+Messages are stored in Vietnamese and dismissals are matched by them (``qa/``), so the app
 rewords them for display: ``issueText`` in ``locales/vi.ts`` holds the stored wordings, the same
 keys in ``en.ts`` what to show. A message changed on one side only fails here.
 """
@@ -12,10 +12,10 @@ import pytest
 from support.paths import REPO_ROOT
 
 from yomiflow.content.segment.placeholder import PlaceholderError, skeleton_from_text, validate
-from yomiflow.engines.qa.checks import Pushback
+from yomiflow.engines.qa.volume_checks import Pushback
 
 pytestmark = pytest.mark.contract
-CHECKS = REPO_ROOT / "src" / "yomiflow" / "engines" / "qa" / "checks.py"
+QA = REPO_ROOT / "src" / "yomiflow" / "engines" / "qa"
 APP = REPO_ROOT / "desktop" / "app" / "src"
 # Values that are text with a form of their own; any other value is a word or a number.
 VALUES = {"p.reason()": Pushback("a→b", 3, ("x",), "y", "z").reason()}
@@ -45,10 +45,10 @@ def _has_form(message: str, forms: list[str]) -> bool:
 
 
 def test_every_qa_message_has_a_form() -> None:
-    tree = ast.parse(CHECKS.read_text("utf-8"))
     messages = [
         _text(n.args[3])
-        for n in ast.walk(tree)
+        for path in QA.glob("*.py")
+        for n in ast.walk(ast.parse(path.read_text("utf-8")))
         if isinstance(n, ast.Call) and ast.unparse(n.func) == "Issue"
     ]
     forms = _forms("locales/vi.ts", "  issueText: {", "  ")

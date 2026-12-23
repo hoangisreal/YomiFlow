@@ -1,4 +1,5 @@
-"""Translated lines. Every write to one is here, behind the ``human_locked`` guard."""
+"""Translated lines. Every write to one in the library is here, behind the ``human_locked``
+guard; only ``runs.reset_chapter_in_copy`` drops locked lines, and only in a scratch copy."""
 
 from __future__ import annotations
 

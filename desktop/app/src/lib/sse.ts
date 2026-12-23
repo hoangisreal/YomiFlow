@@ -1,5 +1,5 @@
 // Server-sent events over fetch: EventSource cannot send the Authorization header and the
-// sidecar token must never go into a URL (ADR-0011, api_v1 /events).
+// sidecar token must never go into a URL (ADR-0011, web/routes/events.py).
 
 export interface SseEvent {
   event: string

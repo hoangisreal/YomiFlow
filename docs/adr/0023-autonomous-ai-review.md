@@ -22,6 +22,8 @@ verify an edit before trusting the evaluator that asked for it, and leave clean 
 - **A score is never made up.** A chapter whose audit fails has none and is counted in `chapters_unscored`. `ready`
   needs 80% of the sampled chapters scored, `minor_review` 50%.
 - Reports are `event` rows, so there is no migration.
+- ADR-0025 runs this review automatically in the automatic mode and adds one bounded redo pass over remaining
+  findings before the audit; the report marks that cycle.
 
 ## Consequences
 - Prompt changes bump `RESOLVE_VERSION`, `CONSISTENCY_VERSION` or `AUDIT_VERSION`.

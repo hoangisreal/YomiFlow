@@ -53,6 +53,10 @@ export function finishedNotice(
   if (job.status !== 'done') return null
   if (needsReview(job) || stoppedOnErrors(job)) return 'attention'
   if (job.outcome === 'segments_skipped' || job.outcome === 'prescan_partial') return 'attention'
+  // An automatic run is the whole run: the done screen already says it finished, but remaining
+  // findings stay worth a look until the reader resolves them.
+  if (job.outcome === 'auto_done_open') return 'attention'
+  if (job.outcome === 'auto_done') return null
   if (!fresh || !LINE_JOBS.has(job.kind)) return null
   return Number(job.outcome_data?.failed ?? 0) > 0 ? 'attention' : 'done'
 }

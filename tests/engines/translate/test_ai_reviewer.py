@@ -6,6 +6,7 @@ import json
 import re
 import zipfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 from support.epub_builder import Chapter, build_epub
@@ -539,3 +540,120 @@ def test_codes_already_stored_in_the_text_are_flagged_and_never_exported(tmp_pat
     assert "Bí mật" not in book
     with open_db(settings.db_path) as conn:
         assert repo.get_translations(conn, [segs[2].id])[segs[2].id].text == leaked
+
+
+def test_auto_review_redo_pass_targets_remaining_issues_and_marks_the_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow.engines.translate.state import RunStats
+    from yomiflow.usecases.services import review as review_mod
+
+    settings, vol, segs = _setup_volume(tmp_path)
+    with open_db(settings.db_path) as conn, transaction(conn):
+        repo.replace_qa_issues(
+            conn,
+            volume_id=vol,
+            issues=[
+                (segs[0].id, "warning", "override", "bỏ qua khi tự sửa"),
+                (segs[1].id, "warning", "english", "còn tiếng Anh"),
+                (segs[2].id, "warning", "pronoun", "xưng hô sai"),
+                (segs[3].id, "warning", "pronoun", "dòng khóa tay"),
+            ],
+        )
+    rounds: list[int] = []
+    redo_ids: set[int] = set()
+    audit_kwargs: dict[str, Any] = {}
+
+    def fake_resolve(
+        _db: object, _runner: object, _model: str, volume_id: int, **kw: Any
+    ) -> tuple[list[reviewer.ResolvedAction], int, int]:
+        rounds.append(int(kw["max_rounds"]))
+        if len(rounds) == 1:
+            with open_db(settings.db_path) as conn:
+                for issue in repo.list_qa_issues(conn, volume_id=volume_id):
+                    if issue.segment_id == segs[1].id:
+                        repo.resolve_qa_issue(conn, issue.id)
+        return [], 0, 1
+
+    def fake_redo(_settings: object, _volume: int, ids: list[int], **_kw: Any) -> RunStats:
+        redo_ids.update(ids)
+        return RunStats(segments_sent=1, segments_written=1, skipped_locked=1)
+
+    def fake_audit(
+        _db: object, _runner: object, model: str, volume_id: int, **kw: Any
+    ) -> reviewer.AuditReport:
+        audit_kwargs.update(kw)
+        return reviewer.AuditReport(
+            volume_id=volume_id,
+            model=model,
+            ran_at="2026-12-23T00:00:00+00:00",
+            overall_score=90,
+            terminology_score=90,
+            consistency_score=90,
+            style_score=90,
+            verdict="ready",
+            rounds_run=int(kw["rounds_run"]),
+            auto_cycle=bool(kw["auto_cycle"]),
+            redo_rounds=int(kw["redo_rounds"]),
+            redo_written=int(kw["redo_written"]),
+            open_issues=0,
+        )
+
+    runner = LLMRunner(MockProvider(responder=lambda _r: "{}"), budget=Budget(10.0))
+    monkeypatch.setattr(review_mod, "make_runner", lambda *_a, **_k: runner)
+    monkeypatch.setattr(review_mod, "redo_segments", fake_redo)
+    monkeypatch.setattr(reviewer, "resolve_open_issues", fake_resolve)
+    monkeypatch.setattr(reviewer, "review_volume_consistency", lambda *_a, **_k: [])
+    monkeypatch.setattr(reviewer, "audit_volume_quality", fake_audit)
+    report = review_mod.auto_review(
+        settings,
+        vol,
+        run_editor=False,
+        resolve_issues=True,
+        check_consistency=True,
+        score_audit=True,
+        max_rounds=2,
+        redo_rounds=1,
+        auto_cycle=True,
+    )
+    assert rounds == [2, 1]
+    assert redo_ids == {segs[2].id, segs[3].id}  # skip code and the resolved line stay out
+    assert audit_kwargs["auto_cycle"] is True
+    assert audit_kwargs["redo_rounds"] == 1 and audit_kwargs["redo_written"] == 1
+    assert audit_kwargs["rounds_run"] == 2
+    assert report.auto_cycle is True and report.redo_written == 1
+    assert report.redo_rounds == 1
+
+
+def test_auto_cycle_current_needs_an_auto_audit_newer_than_the_text(tmp_path: Path) -> None:
+    from yomiflow.usecases.services import review as review_mod
+
+    settings, vol, _segs = _setup_volume(tmp_path)
+    assert not review_mod.auto_cycle_current(settings, vol)
+
+    def record(**changes: Any) -> None:
+        report = reviewer.AuditReport(
+            volume_id=vol,
+            model="mock-model",
+            ran_at="2999-01-01T00:00:00+00:00",
+            overall_score=90,
+            terminology_score=90,
+            consistency_score=90,
+            style_score=90,
+            verdict="ready",
+            auto_cycle=True,
+        ).model_copy(update=changes)
+        with open_db(settings.db_path) as conn, transaction(conn):
+            repo.add_event(
+                conn,
+                volume_id=vol,
+                kind=reviewer.AUDIT_EVENT,
+                payload=report.model_dump(),
+            )
+
+    record()
+    assert review_mod.auto_cycle_current(settings, vol)
+    record(auto_cycle=False)
+    assert not review_mod.auto_cycle_current(settings, vol)
+    record(ran_at="2000-01-01T00:00:00+00:00")
+    assert not review_mod.auto_cycle_current(settings, vol)

@@ -57,8 +57,7 @@ MAX_REDO_LINES = 2000
 REDO_DEFAULT_REASON = "Người đọc muốn một bản dịch khác cho dòng này."
 
 
-@_locked
-def retranslate_segments(
+def redo_segments(
     settings: Settings,
     volume_id: int,
     segment_ids: list[int],
@@ -68,11 +67,9 @@ def retranslate_segments(
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> RunStats:
-    """Translate chosen lines again inside their replayed scene (job ``segments``, redo-v1).
+    """Lock-free core of :func:`retranslate_segments`, shared with the AI review's redo pass.
 
-    The lines are ``segment_ids`` plus every line with an open QA issue ``issue_code``, worked
-    out here from the volume's own rows: ids of another volume, untranslated lines and hand
-    edits are dropped. Each line is sent with ``note`` or, without one, its open QA findings.
+    The caller must hold the volume lock (``retranslate_segments`` and ``auto_review`` do).
     """
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, volume_id)
@@ -120,6 +117,34 @@ def retranslate_segments(
     with open_db(settings.db_path) as conn:
         run_qa(conn, volume_id, segment_ids=list(problems))
     return stats
+
+
+@_locked
+def retranslate_segments(
+    settings: Settings,
+    volume_id: int,
+    segment_ids: list[int],
+    *,
+    issue_code: str | None = None,
+    note: str = "",
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+) -> RunStats:
+    """Translate chosen lines again inside their replayed scene (job ``segments``, redo-v1).
+
+    The lines are ``segment_ids`` plus every line with an open QA issue ``issue_code``, worked
+    out here from the volume's own rows: ids of another volume, untranslated lines and hand
+    edits are dropped. Each line is sent with ``note`` or, without one, its open QA findings.
+    """
+    return redo_segments(
+        settings,
+        volume_id,
+        segment_ids,
+        issue_code=issue_code,
+        note=note,
+        progress=progress,
+        cancel=cancel,
+    )
 
 
 _skipped_said: set[tuple[str, str]] = set()

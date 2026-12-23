@@ -71,8 +71,10 @@ JobFn = Callable[[Progress, threading.Event], Outcome]
 
 
 # A job kind of its own, outside JobKind: it is started for a series (POST
-# /series/{id}/queue), never through a volume's job route (ADR-0021).
+# /series/{id}/queue), never through a volume's job route (ADR-0021). Automatic mode has its
+# own kind so the job tray and the queue note name it without a new job column (ADR-0025).
 SERIES_QUEUE = "series-queue"
+SERIES_AUTO = "series-auto"
 
 
 MoveTo = Callable[[int], None]
@@ -291,6 +293,8 @@ class JobManager:
         volume_ids: list[int],
         first: int,
         make: Callable[[MoveTo], JobFn],
+        *,
+        kind: str = SERIES_QUEUE,
     ) -> tuple[int, bool]:
         """Start a series queue holding every volume in ``volume_ids``; its row starts on
         ``first``. Returns the running queue of the series if there is one; refuses (coded
@@ -311,7 +315,7 @@ class JobManager:
                     ordinal=vol.ordinal,
                     title=vol.title,
                 )
-            job_id, lock, asked_after = self._new_job(first, SERIES_QUEUE)
+            job_id, lock, asked_after = self._new_job(first, kind)
             cancel = threading.Event()
             self._cancel[job_id] = cancel
             self._series[series_id] = job_id

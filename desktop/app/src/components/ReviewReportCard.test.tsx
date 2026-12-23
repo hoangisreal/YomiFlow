@@ -48,6 +48,9 @@ async function show(report: Partial<AuditReport>) {
     editor_edits: 0,
     escalated: 0,
     open_issues: 0,
+    auto_cycle: false,
+    redo_rounds: 0,
+    redo_written: 0,
     ...report,
   }
   await i18n.changeLanguage('en')
@@ -87,5 +90,16 @@ describe('ReviewReportCard', () => {
     await show({ ...scores(92), chapters: [chapter(1, 92)] })
     expect(await screen.findByText('92/100')).toBeInTheDocument()
     expect(screen.queryByText(/did not score/)).not.toBeInTheDocument()
+  })
+
+  it('says how many lines the automatic cycle retranslated', async () => {
+    await show({ ...scores(90), auto_cycle: true, redo_rounds: 1, redo_written: 12 })
+    expect(await screen.findByText('The automatic cycle retranslated 12 lines')).toBeInTheDocument()
+  })
+
+  it('says nothing about retranslated lines when the run redid none', async () => {
+    await show({ ...scores(90) })
+    expect(await screen.findByText('90/100')).toBeInTheDocument()
+    expect(screen.queryByText(/automatic cycle retranslated/)).not.toBeInTheDocument()
   })
 })

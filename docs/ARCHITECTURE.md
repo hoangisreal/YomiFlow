@@ -49,9 +49,12 @@ EPUB ──import────▶ formats/ (detect, TXT/Calibre → EPUB) → epu
                    TOC, fonts, typography, language and identity → VI EPUB, reopened and validated
 ```
 The app's one button (`pipeline.py`) chains read ahead → translate → fix pronouns → refine → check as one job
-(ADR-0013). A series queue runs Phase 1 and Phase 2 volume by volume and stops at a notebook to review (ADR-0021). A
-`compare` job translates the sample chapter with two models in a scratch copy of the database and names them only
-after the reader picks (ADR-0020). A reference translation the user owns can teach the bible (ADR-0017).
+(ADR-0013). Two modes share those steps: the pipeline stops for notebook review and follows the AI-review setting;
+the automatic mode (`run_auto`, ADR-0025) approves the notebook, runs AI review and one bounded redo pass, and
+leaves the remaining findings to the reader. A series queue runs Phase 1 and Phase 2 volume by volume and stops at a
+notebook to review (ADR-0021); its automatic mode runs the full automatic pipeline per volume. A `compare` job
+translates the sample chapter with two models in a scratch copy of the database and names them only after the reader
+picks (ADR-0020). A reference translation the user owns can teach the bible (ADR-0017).
 
 ## 4. Processes
 The CLI runs everything in-process. The desktop app is a Tauri shell that starts the Python sidecar and

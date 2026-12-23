@@ -49,8 +49,16 @@ describe('job progress', () => {
     expect(progressText('4/5 Biên tập lại: bắt đầu', i18n.t)).toBe('Working on “Edit wording”…')
     expect(progressText('2/3 Dịch: bắt đầu', i18n.t)).toBe('Working on “Translate”…')
     expect(progressText('5/5 Soát lỗi: tổng duyệt AI', i18n.t)).toBe('AI review in progress…')
+    expect(progressText('5/5 Soát lỗi: tự xử lý cảnh báo QA', i18n.t)).toBe('Resolving QA warnings automatically…')
+    expect(progressText('5/5 Soát lỗi: dịch lại dòng còn lỗi QA', i18n.t)).toBe('Retranslating lines that still fail QA…')
+    expect(progressText('5/5 Soát lỗi: rà nhất quán toàn tập', i18n.t)).toBe(
+      'Checking consistency across the volume…',
+    )
+    expect(progressText('5/5 Soát lỗi: chấm điểm chất lượng', i18n.t)).toBe('Scoring quality…')
     await i18n.changeLanguage('vi')
     expect(progressText('3/5 Soát xưng hô: bắt đầu', i18n.t)).toBe('Đang làm bước “Soát xưng hô”…')
+    expect(progressText('5/5 Soát lỗi: tự xử lý cảnh báo QA', i18n.t)).toBe('Đang tự xử lý cảnh báo QA…')
+    expect(progressText('5/5 Soát lỗi: dịch lại dòng còn lỗi QA', i18n.t)).toBe('Đang dịch lại các dòng còn lỗi QA…')
   })
 
   it('shows any other text as sent', () => {

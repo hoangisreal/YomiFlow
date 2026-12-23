@@ -95,6 +95,16 @@ export const vi = {
       'Dịch cả bộ “{{series}}”: {{count}} tập chưa xong, ước tính {{range}} cho đọc trước và dịch (~{{time}}). Các tập chạy lần lượt; hàng đợi dừng ở tập đầu tiên có sổ tay chưa duyệt để bạn xem nhân vật và xưng hô. Mỗi tập vẫn tự dừng nếu vượt trần chi phí của tập. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     queueAskUnpriced:
       'Dịch cả bộ “{{series}}” ({{count}} tập chưa xong): không tính được giá cho {{models}}, nên app không tự dừng được khi tiền vượt trần chi phí. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
+    queueMode: 'Chế độ dịch cả bộ',
+    queueModes: { pipeline: 'Pipeline', auto: 'Tự động' },
+    queueModeHints: {
+      pipeline: 'Dừng ở tập đầu tiên có sổ tay chưa duyệt để bạn xem nhân vật và xưng hô.',
+      auto: 'Chạy toàn bộ pipeline tự động cho từng tập, gồm cả tập đã dịch nhưng chưa tổng duyệt AI.',
+    },
+    queueAskAuto:
+      'Dịch tự động cả bộ “{{series}}”: {{count}} tập, ước tính {{range}} (~{{time}}). Chế độ tự động tự duyệt sổ tay từng tập, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, gồm cả tập đã dịch nhưng chưa tổng duyệt AI, và để các chỗ còn lại cho bạn xem. Mỗi tập vẫn tự dừng nếu vượt trần chi phí của tập. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
+    queueAskAutoUnpriced:
+      'Dịch tự động cả bộ “{{series}}” ({{count}} tập): không tính được giá cho {{models}}, nên app không tự dừng được khi tiền vượt trần chi phí. Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn và để các chỗ còn lại cho bạn xem. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     queueCap: 'Ngân sách cả bộ (tùy chọn)',
     queueCapHint: 'Tính cả {{spent}} bộ này đã tiêu. Để trống: chỉ dùng trần của từng tập.',
     queueNothing: 'Mọi tập của bộ này đã dịch xong.',
@@ -127,6 +137,8 @@ export const vi = {
       'bible-retranslate': 'dịch lại theo sổ tay',
       'reference-learn': 'học từ bản dịch',
       'series-queue': 'dịch cả bộ',
+      auto: 'tự động',
+      'series-auto': 'dịch tự động cả bộ',
     } satisfies Record<JobRowKind, string>,
   },
   volume: {
@@ -157,6 +169,8 @@ export const vi = {
       'bible-retranslate': 'Dịch lại các cảnh liên quan',
       'reference-learn': 'Học từ bản dịch có sẵn',
       'series-queue': 'Dịch cả bộ',
+      auto: 'Dịch tự động',
+      'series-auto': 'Dịch tự động cả bộ',
     } satisfies Record<JobRowKind, string>,
     estimate: {
       title: 'Ước tính phần còn lại',
@@ -253,6 +267,10 @@ export const vi = {
       retryLost: 'Không kết nối được tới model, đang thử lại (lần {{attempt}}/{{total}})…',
       retryBusy: 'Model bận hoặc trả lời chậm, đang thử lại (lần {{attempt}}/{{total}})…',
       learn: 'Đang học từ bản dịch {{done}}/{{total}}',
+      resolveIssues: 'Đang tự xử lý cảnh báo QA…',
+      redoQa: 'Đang dịch lại các dòng còn lỗi QA…',
+      consistency: 'Đang rà nhất quán toàn tập…',
+      scoring: 'Đang chấm điểm chất lượng…',
     },
     outcome: {
       prescan: 'Sổ tay: {{characters}} nhân vật, {{edges}} cặp xưng hô',
@@ -295,6 +313,11 @@ export const vi = {
       queue_failed: 'Dừng ở tập {{ordinal}} “{{title}}”: {{detail}}',
       queue_failed_lines: 'Dừng ở tập {{ordinal}} “{{title}}”: {{failed}} đoạn lỗi; bấm Dịch cả bộ để thử lại',
       queue_budget: 'Dừng ở tập {{ordinal}} “{{title}}” vì chạm trần chi phí: {{detail}}',
+      auto_done:
+        'Tự động xong: dịch {{written}} đoạn, AI sửa {{fixed}}, bỏ qua {{dismissed}}, dịch lại {{redo_written}}, không còn chỗ nào cần xem',
+      auto_done_open:
+        'Tự động xong: dịch {{written}} đoạn, AI sửa {{fixed}}, bỏ qua {{dismissed}}, dịch lại {{redo_written}}, còn {{open}} chỗ cần xem',
+      queue_auto_done: 'Tự động xong cả bộ: {{translated}} tập, còn {{open}} chỗ cần xem',
     },
   },
   flow: {
@@ -312,6 +335,19 @@ export const vi = {
       'Dịch cả tập: không tính được giá cho {{models}}, nên app không tự dừng được khi tiền vượt trần chi phí. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     askUnpricedAgain:
       'Hỏi lại một lần: app không đếm được tiền {{models}} tiêu. Nên đặt giới hạn chi tiêu ngay trên trang của nhà cung cấp AI. Vẫn dịch?',
+    modeLabel: 'Chế độ dịch',
+    modes: { pipeline: 'Pipeline', auto: 'Tự động' },
+    modeHints: {
+      pipeline: 'Dừng sau bước đọc trước để bạn soát sổ tay; tổng duyệt AI để bật trong Cài đặt.',
+      auto: 'Tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, hỏi chi phí một lần, các chỗ còn lại để bạn xem.',
+    },
+    startAuto: 'Dịch tự động',
+    howAuto:
+      'YomiFlow tự duyệt sổ tay, dịch cả tập, chạy tổng duyệt AI và dịch lại các dòng còn lỗi QA, rồi dừng. Không tự động xuất EPUB.',
+    askAuto:
+      'Dịch tự động cả tập: ước tính {{range}} (~{{time}}), tự dừng nếu vượt {{cap}}. Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, và để các chỗ còn lại cho bạn xem. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
+    askAutoUnpriced:
+      'Dịch tự động cả tập: ước tính {{range}} (~{{time}}), nhưng không tính được giá cho {{models}}, nên app không tự dừng được khi tiền vượt trần chi phí. Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn và để các chỗ còn lại cho bạn xem. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     noCap: 'không đặt trần',
     unpriced: 'chưa rõ giá',
     local: '0 đ · chạy trên máy này',
@@ -1319,6 +1355,7 @@ export const vi = {
     resolveInboxButton: 'Để AI tự xử lý cảnh báo',
     resolveInboxAsk: 'Chạy vòng lặp AI tự sửa / xác nhận báo nhầm cho các cảnh báo QA đang mở (tối đa 2 lượt, không ghi đè dòng đã sửa tay)?',
     summaryCounts: 'Đã sửa {{fixed}} · bỏ qua báo nhầm {{dismissed}} · cần xem {{escalated}} · đang mở {{open}}',
+    redoCount: 'Vòng tự động đã dịch lại {{count}} dòng',
     consistencyTitle: 'Nhận xét nhất quán toàn tập',
     chaptersToggle: 'Xem điểm chi tiết từng chương ({{count}})',
     notScored: 'Chưa chấm điểm',

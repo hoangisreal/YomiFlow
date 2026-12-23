@@ -224,6 +224,11 @@
    },
    "AuditReport": {
     "properties": {
+     "auto_cycle": {
+      "default": false,
+      "title": "Auto Cycle",
+      "type": "boolean"
+     },
      "auto_dismissed": {
       "default": 0,
       "title": "Auto Dismissed",
@@ -306,6 +311,16 @@
      "ran_at": {
       "title": "Ran At",
       "type": "string"
+     },
+     "redo_rounds": {
+      "default": 0,
+      "title": "Redo Rounds",
+      "type": "integer"
+     },
+     "redo_written": {
+      "default": 0,
+      "title": "Redo Written",
+      "type": "integer"
      },
      "rejected": {
       "default": 0,
@@ -2562,6 +2577,7 @@
        "resolve-issues",
        "segments",
        "pipeline",
+       "auto",
        "sample",
        "reference-learn",
        "compare"
@@ -2961,6 +2977,15 @@
       ],
       "title": "Low Usd"
      },
+     "mode": {
+      "default": "pipeline",
+      "enum": [
+       "pipeline",
+       "auto"
+      ],
+      "title": "Mode",
+      "type": "string"
+     },
      "model": {
       "title": "Model",
       "type": "string"
@@ -3306,13 +3331,22 @@
        }
       ],
       "title": "Budget Usd"
+     },
+     "mode": {
+      "default": "pipeline",
+      "enum": [
+       "pipeline",
+       "auto"
+      ],
+      "title": "Mode",
+      "type": "string"
      }
     },
     "title": "QueueBody",
     "type": "object"
    },
    "QueuePlan": {
-    "description": "What the shelf asks before \"Translate whole series\" (reading ahead + translating every\nvolume not done yet; the queue does no pronoun fix or refine).",
+    "description": "What the shelf asks before \"Translate whole series\".\n\nPipeline mode reads ahead and translates every volume not done yet (no pronoun fix or\nrefine); automatic mode prices the full automatic pipeline (ADR-0025).",
     "properties": {
      "high_minutes": {
       "title": "High Minutes",
@@ -3348,6 +3382,15 @@
        }
       ],
       "title": "Low Usd"
+     },
+     "mode": {
+      "default": "pipeline",
+      "enum": [
+       "pipeline",
+       "auto"
+      ],
+      "title": "Mode",
+      "type": "string"
      },
      "not_ready": {
       "items": {
@@ -6862,7 +6905,7 @@
   },
   "/api/v1/series/{series_id}/queue": {
    "post": {
-    "description": "Translate the series volume by volume (job kind ``series-queue``), stopping at the\nfirst notebook not yet approved. 409 when a volume of the series runs a job or a model\nis not connected; while it runs, volume jobs of the series get 409 too.",
+    "description": "Translate the series volume by volume (job kind ``series-queue``), stopping at the\nfirst notebook not yet approved; ``mode=\"auto\"`` runs the full automatic pipeline per\nvolume (job kind ``series-auto``, ADR-0025). 409 when a volume of the series runs a job\nor a model is not connected; while it runs, volume jobs of the series get 409 too.",
     "operationId": "series_queue_api_v1_series__series_id__queue_post",
     "parameters": [
      {
@@ -6915,7 +6958,7 @@
   },
   "/api/v1/series/{series_id}/queue/plan": {
    "get": {
-    "description": "What \"translate whole series\" has left: volumes, cost range, readiness.",
+    "description": "What \"translate whole series\" has left: volumes, cost range, readiness, per mode.",
     "operationId": "series_queue_plan_api_v1_series__series_id__queue_plan_get",
     "parameters": [
      {
@@ -6925,6 +6968,20 @@
       "schema": {
        "title": "Series Id",
        "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "mode",
+      "required": false,
+      "schema": {
+       "default": "pipeline",
+       "enum": [
+        "pipeline",
+        "auto"
+       ],
+       "title": "Mode",
+       "type": "string"
       }
      }
     ],
@@ -8908,7 +8965,7 @@
   },
   "/api/v1/volumes/{vid}/plan": {
    "get": {
-    "description": "What the one-button run will cost (a range), take and stop at; ask once from it,\nthen start job kind ``pipeline``. ``ready`` false: send the reader to Settings first.",
+    "description": "What the one-button run will cost (a range), take and stop at; ask once from it,\nthen start job kind ``pipeline`` (or ``auto`` in automatic mode, ADR-0025). ``ready``\nfalse: send the reader to Settings first.",
     "operationId": "volume_plan_api_v1_volumes__vid__plan_get",
     "parameters": [
      {
@@ -8918,6 +8975,20 @@
       "schema": {
        "title": "Vid",
        "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "mode",
+      "required": false,
+      "schema": {
+       "default": "pipeline",
+       "enum": [
+        "pipeline",
+        "auto"
+       ],
+       "title": "Mode",
+       "type": "string"
       }
      }
     ],

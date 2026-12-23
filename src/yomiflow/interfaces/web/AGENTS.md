@@ -28,6 +28,7 @@
 - `uploads.py`: `UploadLimit`, `UPLOAD_PATHS`, `save_upload`
 - `jobs/manager.py`: `JobManager` (one job per volume; `start_series`), `JobLock`, `Outcome`
 - `jobs/kinds.py`: `JobKind`, `job_fn` (what each kind does), `start_checked` · `jobs/series.py`: `series_queue_fn`
+  (pipeline and automatic modes), `start_series_queue`
 - `jobs/watch.py`: `JobWatcher` (rows → SSE events)
 - `auth.py`: `TokenAuth`, `api_lifespan` (also used by the sidecar)
 - `app.py`: `create_app` for `yomiflow serve` (the desktop's process is `sidecar.py`)

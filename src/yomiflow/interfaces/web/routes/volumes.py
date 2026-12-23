@@ -89,10 +89,11 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
         return store_call(lambda: services.estimate(settings, vid))
 
     @r.get("/volumes/{vid}/plan")
-    def volume_plan(vid: int) -> pipeline.PipelinePlan:
+    def volume_plan(vid: int, mode: pipeline.RunMode = "pipeline") -> pipeline.PipelinePlan:
         """What the one-button run will cost (a range), take and stop at; ask once from it,
-        then start job kind ``pipeline``. ``ready`` false: send the reader to Settings first."""
-        return store_call(lambda: pipeline.plan(settings, vid))
+        then start job kind ``pipeline`` (or ``auto`` in automatic mode, ADR-0025). ``ready``
+        false: send the reader to Settings first."""
+        return store_call(lambda: pipeline.plan(settings, vid, mode=mode))
 
     @r.get("/volumes/{vid}/step-costs")
     def volume_step_costs(vid: int) -> list[pipeline.StepCost]:

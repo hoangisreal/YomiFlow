@@ -78,6 +78,10 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
               </span>
             </div>
 
+            {report.redo_written > 0 && (
+              <p className="text-xs text-ink-muted">{t('review.redoCount', { count: report.redo_written })}</p>
+            )}
+
             {(report.chapters_unscored ?? 0) > 0 && (
               <p className="text-xs text-ink-muted">
                 {t('review.unscoredNote', {

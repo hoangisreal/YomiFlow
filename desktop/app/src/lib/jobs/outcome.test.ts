@@ -19,6 +19,25 @@ describe('job outcome', () => {
     expect(jobMessage(done, i18n.t)).toBe('Dịch 3 đoạn, lấy từ cache 1, lỗi 0')
   })
 
+  it('says how an automatic run ended, with its counts', async () => {
+    const data = { written: 40, fixed: 3, dismissed: 1, escalated: 0, open: 0, redo_written: 2 }
+    await i18n.changeLanguage('en')
+    expect(jobMessage(job('auto_done', data), i18n.t)).toBe(
+      'Automatic run done: translated 40 segments, AI fixed 3, dismissed 1, retranslated 2, nothing left to inspect',
+    )
+    expect(jobMessage(job('auto_done_open', { ...data, open: 4 }), i18n.t)).toContain('remaining findings: 4')
+    expect(jobMessage(job('queue_auto_done', { translated: 2, open: 5 }), i18n.t)).toBe(
+      'Series automatic run done: 2 volumes, remaining findings: 5',
+    )
+    await i18n.changeLanguage('vi')
+    expect(jobMessage(job('auto_done_open', { ...data, open: 4 }), i18n.t)).toBe(
+      'Tự động xong: dịch 40 đoạn, AI sửa 3, bỏ qua 1, dịch lại 2, còn 4 chỗ cần xem',
+    )
+    expect(jobMessage(job('queue_auto_done', { translated: 2, open: 5 }), i18n.t)).toBe(
+      'Tự động xong cả bộ: 2 tập, còn 5 chỗ cần xem',
+    )
+  })
+
   it('names the trial chapter', async () => {
     await i18n.changeLanguage('en')
     const trial = job('sample', { chapter: 'Chapter One', written: 12, failed: 0 })
@@ -73,6 +92,10 @@ describe('finishedNotice', () => {
     ['a new partial success stands out', job({ outcome_data: { failed: 2 } }), true, 'attention'],
     ['an old success is quiet', job({ outcome_data: { failed: 2 } }), false, null],
     ['the whole run says "Translated" already', job({ kind: 'pipeline', outcome: 'pipeline_done' }), true, null],
+    ['an automatic run is finished', job({ kind: 'auto', outcome: 'auto_done' }), true, null],
+    ['an automatic run with findings stands out', job({ kind: 'auto', outcome: 'auto_done_open' }), true, 'attention'],
+    ['its open findings stay worth a look later', job({ kind: 'auto', outcome: 'auto_done_open' }), false, 'attention'],
+    ['failed lines in automatic mode still stop the run', job({ kind: 'auto', outcome: 'pipeline_failed' }), true, 'attention'],
     ['a running job has its own panel', job({ status: 'running', outcome: null }), true, null],
   ])('%s', (_name, row, fresh, want) => {
     expect(finishedNotice(row, fresh)).toBe(want)

@@ -7,6 +7,11 @@ costs nothing (Phase 1 checkpoints, the translation cache, refine's per-scene ta
 messages read
 ``"<n>/<total> <step>: <detail>"`` so the page can show the step list without a new column.
 
+Two modes (ADR-0025): :func:`run` stops for the reader's notebook review and leaves the AI
+review to the reader's settings; :func:`run_auto` never stops, approves the notebook itself,
+and ends with a bounded AI review/redo cycle over the QA findings that remain. Both share the
+steps, checkpoints and progress protocol.
+
 Known limits: each step takes the volume lock on its own (a CLI run can slip in between and
 the next step then fails, at no cost); repair/fallback calls made inside a later step are
 counted under "translate" in :func:`step_costs`.
@@ -16,16 +21,19 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import Literal
 
 from pydantic import BaseModel
 
+from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
+from yomiflow.engines.translate.reviewer import AuditReport
 from yomiflow.engines.translate.state import Cancelled
+from yomiflow.infra.llm.errors import LLMError
 from yomiflow.infra.llm.profiles import PLAN_KINDS, vendor_of
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
-from yomiflow.infra.store.errors import StoreError
+from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings
@@ -37,6 +45,7 @@ class PipelineError(StoreError):
 
 
 Step = Literal["prescan", "translate", "pronoun-fix", "refine", "qa"]
+RunMode = Literal["pipeline", "auto"]
 STEPS: tuple[Step, ...] = ("prescan", "translate", "pronoun-fix", "refine", "qa")
 SAMPLE_STEPS: tuple[Step, ...] = ("prescan", "translate", "qa")  # a trial chapter (run())
 LABELS: dict[Step, str] = {
@@ -54,6 +63,14 @@ _WEIGHT: dict[Step, float] = {
     "refine": 0.17,
     "qa": 0.03,
 }
+# Automatic mode: the check step also carries the AI review and the bounded redo pass.
+AUTO_WEIGHT: dict[Step, float] = {
+    "prescan": 0.1,
+    "translate": 0.45,
+    "pronoun-fix": 0.07,
+    "refine": 0.15,
+    "qa": 0.23,
+}
 # fix-pronouns + refine session cost ≈ 0.65 times the translation itself (BENCHMARK: $0.033 vs
 # $0.051 on benchmark ch.1, $0.023 vs $0.036 on ch.3); the range covers book-to-book spread.
 # Of the 0.65: refine reads and rewrites more than the pronoun fix (BENCHMARK $0.036 vs $0.023).
@@ -61,6 +78,11 @@ FIX_RATIO = 0.25
 REFINE_RATIO = 0.40
 EDITOR_REFINE_RATIO = 1.0  # ADR-0006: editor mode costs substantially more than session
 AUTO_REVIEW_RATIO = 0.35  # Auto-Resolve + consistency + MAS-LitEval audit (ADR-0023)
+# Automatic mode's bounded redo pass prices as a share of a full translation: a guide, not a
+# quote (ADR-0025), to be calibrated from recorded calls like the other ratios.
+AUTO_REDO_RATIO = 0.2
+AUTO_REVIEW_MAX_ROUNDS = 2  # Auto-Resolve rounds before the redo pass
+AUTO_REDO_ROUNDS = 1  # redo passes over lines whose QA findings remain
 FIX_REFINE_RATIO = FIX_RATIO + REFINE_RATIO
 RANGE = (0.85, 1.3)
 
@@ -71,6 +93,7 @@ class PipelinePlan(BaseModel):
     """What the volume page shows before the one cost question."""
 
     volume_id: int
+    mode: RunMode = "pipeline"
     model: str  # translate model, provider:model
     low_usd: float | None  # None: a model without a known price (subscription or unpriced)
     high_usd: float | None
@@ -107,6 +130,23 @@ class PipelineResult(BaseModel):
     failed: int
 
 
+class AutoResult(BaseModel):
+    """What :func:`run_auto` did; the review counters come from its one audit report."""
+
+    steps_done: list[Step]
+    written: int
+    failed: int
+    fixed: int = 0
+    dismissed: int = 0
+    escalated: int = 0
+    rejected: int = 0
+    redo_written: int = 0
+    redo_rounds: int = 0
+    open_issues: int = 0
+    score: int | None = None
+    verdict: str | None = None
+
+
 def _needs_prescan(settings: Settings, volume_id: int) -> bool:
     """No Phase 1 yet, or chapters whose map failed: a rerun retries only those."""
     with open_db(settings.db_path) as conn:
@@ -125,7 +165,7 @@ def paid_stages(settings: Settings, volume_id: int) -> tuple[services.PaidStage,
     return _stages(_needs_prescan(settings, volume_id))
 
 
-def plan(settings: Settings, volume_id: int) -> PipelinePlan:
+def plan(settings: Settings, volume_id: int, *, mode: RunMode = "pipeline") -> PipelinePlan:
     est = services.estimate(settings, volume_id)
     with open_db(settings.db_path) as conn:
         spent = repo.volume_cost(conn, volume_id).cost_usd
@@ -167,12 +207,20 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
         if review_whole is None
         else review_whole * EDITOR_REFINE_RATIO
     )
+    need_review = settings.auto_review or settings.refine_mode == "editor" or mode == "auto"
     auto_review_cost = (
         0.0
-        if not settings.auto_review
+        if not need_review
         else None
         if review_whole is None
         else review_whole * AUTO_REVIEW_RATIO
+    )
+    redo_cost = (
+        0.0
+        if mode != "auto"
+        else None
+        if whole is None
+        else whole * AUTO_REDO_RATIO * AUTO_REDO_ROUNDS
     )
     total = (
         None
@@ -182,8 +230,9 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
             or whole is None
             or refine_cost is None
             or auto_review_cost is None
+            or redo_cost is None
         )
-        else p1 + est.phase2_usd + whole * FIX_RATIO + refine_cost + auto_review_cost
+        else p1 + est.phase2_usd + whole * FIX_RATIO + refine_cost + auto_review_cost + redo_cost
     )
     # Fix + refine take ~0.3 of a full translation's time (BENCHMARK: ~1 vs ~5.5 min/chapter).
     whole_minutes = (
@@ -194,11 +243,15 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
     minutes = (
         (est.phase1_minutes if needs_prescan else 0.0) + est.phase2_minutes + whole_minutes * 0.3
     )
+    if mode == "auto":
+        # The AI review and the bounded redo pass add wall time; same guide ratios as the cost.
+        minutes += whole_minutes * (AUTO_REVIEW_RATIO + AUTO_REDO_RATIO * AUTO_REDO_ROUNDS)
     readiness = services.stage_readiness(settings, _stages(needs_prescan))
     sample_ready = all(r.status == "ready" for r in readiness)
-    if settings.auto_review or settings.refine_mode == "editor":
+    if need_review:
         readiness.extend(services.review_readiness(settings))
     not_ready = [r for r in readiness if r.status != "ready"]
+    review_unpriced = mode == "auto" and review_whole is None and not review_local
     try:
         share = services.sample_chapter(settings, volume_id).share
     except ValueError:  # no text at all
@@ -206,6 +259,7 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
     trial = None if p1 is None or whole is None else p1 + whole * share
     return PipelinePlan(
         volume_id=volume_id,
+        mode=mode,
         model=str(settings.translate),
         low_usd=None if total is None else round(total * RANGE[0], 2),
         high_usd=None if total is None else round(total * RANGE[1], 2),
@@ -214,13 +268,13 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
         cap_usd=settings.budget_usd,
         spent_usd=round(spent, 4),
         needs_prescan=needs_prescan,
-        unpriced=est.unpriced,
+        unpriced=sorted({*est.unpriced, *([str(review_choice)] if review_unpriced else [])}),
         local=on_machine
         and (
             not needs_prescan
             or all(is_local(settings, c) for c in (settings.prescan_map, settings.prescan_reduce))
         )
-        and (not (settings.auto_review or settings.refine_mode == "editor") or review_local),
+        and (not need_review or review_local),
         ready=not not_ready,
         not_ready=not_ready,
         sample_ready=sample_ready,
@@ -242,10 +296,14 @@ def plan(settings: Settings, volume_id: int) -> PipelinePlan:
 
 
 class QueuePlan(BaseModel):
-    """What the shelf asks before "Translate whole series" (reading ahead + translating every
-    volume not done yet; the queue does no pronoun fix or refine)."""
+    """What the shelf asks before "Translate whole series".
+
+    Pipeline mode reads ahead and translates every volume not done yet (no pronoun fix or
+    refine); automatic mode prices the full automatic pipeline (ADR-0025).
+    """
 
     series_id: int
+    mode: RunMode = "pipeline"
     series_name: str
     volumes: list[int]  # volumes still to do, in queue order (empty: all translated)
     low_usd: float | None  # None: a model without a known price
@@ -266,22 +324,46 @@ def queue_stages(settings: Settings, volumes: list[int]) -> tuple[services.PaidS
     return _stages(any(_needs_prescan(settings, v) for v in volumes))
 
 
-def queue_plan(settings: Settings, series_id: int) -> QueuePlan:
+def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline") -> QueuePlan:
     """Sum of the per-volume estimates of what the queue has left (404: unknown series)."""
-    todo = services.queue_volumes(settings, series_id)
+    todo = services.queue_volumes(settings, series_id, mode=mode)
     with open_db(settings.db_path) as conn:
         series = repo.get_series(conn, series_id)
         spent = repo.series_cost(conn, series_id)
+    stages = queue_stages(settings, [v.id for v in todo])
+    readiness = services.stage_readiness(settings, stages)
+    if mode == "auto" and todo:
+        readiness.extend(services.review_readiness(settings))
+    not_ready = [r for r in readiness if r.status != "ready"]
+    choices = [settings.translate, settings.prescan_map, settings.prescan_reduce]
+    if mode == "auto":
+        plans = [plan(settings, v.id, mode="auto") for v in todo]
+        priced = all(p.low_usd is not None and p.high_usd is not None for p in plans)
+        low = sum(p.low_usd or 0.0 for p in plans) if priced else None
+        high = sum(p.high_usd or 0.0 for p in plans) if priced else None
+        return QueuePlan(
+            series_id=series.id,
+            mode=mode,
+            series_name=series.name,
+            volumes=[v.id for v in todo],
+            low_usd=None if low is None else round(low, 2),
+            high_usd=None if high is None else round(high, 2),
+            low_minutes=round(sum(p.low_minutes for p in plans), 1),
+            high_minutes=round(sum(p.high_minutes for p in plans), 1),
+            spent_usd=round(spent, 4),
+            unpriced=sorted({m for p in plans for m in p.unpriced}),
+            ready=not not_ready,
+            not_ready=not_ready,
+            local=all(p.local for p in plans),
+        )
     ests = [services.estimate(settings, v.id) for v in todo]
     costs = [(e.phase1_usd, e.phase2_usd) for e in ests]
     priced = all(a is not None and b is not None for a, b in costs)
     total = sum((a or 0.0) + (b or 0.0) for a, b in costs) if priced else None
     minutes = sum(e.phase1_minutes + e.phase2_minutes for e in ests)
-    stages = queue_stages(settings, [v.id for v in todo])
-    not_ready = [r for r in services.stage_readiness(settings, stages) if r.status != "ready"]
-    choices = [settings.translate, settings.prescan_map, settings.prescan_reduce]
     return QueuePlan(
         series_id=series.id,
+        mode=mode,
         series_name=series.name,
         volumes=[v.id for v in todo],
         low_usd=None if total is None else round(total * RANGE[0], 2),
@@ -435,6 +517,164 @@ def run(
         base += _WEIGHT[step] / scale
         done.append(step)
     return PipelineResult(steps_done=done, stopped_for_review=False, written=written, failed=failed)
+
+
+def run_auto(
+    settings: Settings,
+    volume_id: int,
+    *,
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+) -> AutoResult:
+    """One button, no stops: the same steps, the notebook approved, AI review with a redo pass.
+
+    The review cycle is skipped when its audit is already current (``auto_cycle_current``), so a
+    rerun after a stop does not pay for the audit again. Failed lines still stop after translate,
+    and a partial notebook stops before translate, as in pipeline mode (ADR-0025).
+    """
+    total = len(STEPS)
+    done: list[Step] = []
+    base = 0.0
+    written = failed = 0
+    scale = sum(AUTO_WEIGHT[s] for s in STEPS)
+    review: AuditReport | None = None
+    qa_open: int | None = None
+
+    def stepper(i: int, step: Step) -> Progress:
+        def say(frac: float, detail: str) -> None:
+            if progress is not None:
+                share = AUTO_WEIGHT[step] / scale
+                progress(min(1.0, base + share * frac), f"{i}/{total} {LABELS[step]}: {detail}")
+
+        return say
+
+    for i, step in enumerate(STEPS, start=1):
+        if cancel is not None and cancel.is_set():
+            raise Cancelled
+        say = stepper(i, step)
+        say(0.0, "bắt đầu")
+        if step == "prescan":
+            if _needs_prescan(settings, volume_id):
+                services.prescan(settings, volume_id, progress=say, cancel=cancel)
+                if failed_maps := services.prescan_map_failures(settings, volume_id):
+                    # Translating with a partial notebook is never worth the retry (invariant).
+                    raise coded(
+                        PipelineError(
+                            f"đọc trước lỗi ở chương {failed_maps}; bấm dịch lại để thử lại"
+                        ),
+                        "prescan_failed",
+                        chapters=str(failed_maps),
+                    )
+            # Automatic mode approves the notebook itself; flagged pairs stay flagged (ADR-0025).
+            services.approve_bible(settings, volume_id, confirm_edges=False)
+        elif step == "translate":
+            st = services.translate(settings, volume_id, progress=say, cancel=cancel)
+            written += st.segments_written
+            failed += st.segments_failed
+            if failed:
+                done.append(step)
+                return AutoResult(steps_done=done, written=written, failed=failed)
+        elif step == "pronoun-fix":
+            state = _pronoun_state(settings, volume_id)
+            if state and state != _last_pronoun_state(settings, volume_id):
+                services.fix_pronouns(settings, volume_id, progress=say, cancel=cancel)
+                _record_pronoun_state(settings, volume_id)
+        elif step == "refine":
+            services.refine(
+                settings,
+                volume_id,
+                mode=settings.refine_mode,
+                progress=say,
+                cancel=cancel,
+            )
+        else:
+            qa_open = len(services.qa(settings, volume_id))
+            if not services.auto_cycle_current(settings, volume_id):
+                say(0.05, "tổng duyệt AI")
+                review = services.auto_review(
+                    settings,
+                    volume_id,
+                    run_editor=False,
+                    resolve_issues=True,
+                    check_consistency=True,
+                    score_audit=True,
+                    max_rounds=AUTO_REVIEW_MAX_ROUNDS,
+                    redo_rounds=AUTO_REDO_ROUNDS,
+                    auto_cycle=True,
+                    progress=say,
+                    cancel=cancel,
+                )
+        say(1.0, "xong")
+        base += AUTO_WEIGHT[step] / scale
+        done.append(step)
+    skipped_cycle = review is None
+    if review is None:
+        review = services.last_review_report(settings, volume_id).report
+    # A skipped cycle reports the audit's counts, but the open count follows the QA it just ran
+    # (a QA rule may have changed since that audit without rewriting any line).
+    open_issues = (
+        qa_open
+        if skipped_cycle and qa_open is not None
+        else review.open_issues
+        if review is not None
+        else 0
+    )
+    return AutoResult(
+        steps_done=done,
+        written=written,
+        failed=failed,
+        fixed=review.auto_fixed if review is not None else 0,
+        dismissed=review.auto_dismissed if review is not None else 0,
+        escalated=review.escalated if review is not None else 0,
+        rejected=review.rejected if review is not None else 0,
+        redo_written=review.redo_written if review is not None else 0,
+        redo_rounds=review.redo_rounds if review is not None else 0,
+        open_issues=open_issues,
+        score=review.overall_score if review is not None else None,
+        verdict=str(review.verdict) if review is not None else None,
+    )
+
+
+def run_auto_queue(
+    settings: Settings,
+    series_id: int,
+    *,
+    only: Collection[int] | None = None,
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+    series_budget_usd: float | None = None,
+    on_step: Callable[[int, services.QueueStep], None] | None = None,
+) -> services.QueueResult:
+    """The automatic mode of "translate whole series" (ADR-0025): the full run per volume.
+
+    The series budget caps every volume and every run, as in the pipeline queue. A volume that
+    stopped on failed lines or an error stops the queue and is reported with its cause.
+    """
+    todo = services.queue_volumes(settings, series_id, mode="auto")
+    if only is not None:
+        todo = [v for v in todo if v.id in only]
+    result = services.QueueResult()
+    for vol in todo:
+        try:
+            run = services.within_series_budget(settings, series_id, vol.id, series_budget_usd)
+            if on_step is not None:
+                on_step(vol.id, "auto")
+            done = run_auto(run, vol.id, progress=progress, cancel=cancel)
+        except (LLMError, StoreError, PrescanCancelled, Cancelled) as exc:
+            error = str(exc)
+            if isinstance(exc, NotFoundError):
+                error = f"không tìm thấy {error}"
+            result.failed, result.error = vol.id, error
+            result.cause = exc
+            return result
+        if done.failed:
+            result.failed = vol.id
+            result.segments_failed = done.failed
+            result.error = f"{done.failed} đoạn bị lỗi; chạy lại hàng đợi để thử lại"
+            return result
+        result.translated.append(vol.id)
+        result.open_issues += done.open_issues
+    return result
 
 
 _FIXED_EVENT = "pipeline.pronoun_fixed"

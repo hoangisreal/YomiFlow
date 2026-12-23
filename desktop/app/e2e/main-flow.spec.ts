@@ -433,3 +433,59 @@ test('the notebook edits a Vietnamese name and a term in place', async ({ page, 
   await expect(page.getByText('Thiên đăng', { exact: true })).toBeVisible()
   await expect(page.getByText('confirmed').first()).toBeVisible()
 })
+
+test('automatic mode translates a volume in one click and leaves a review report', async ({ page }, testInfo) => {
+  await page.goto('/')
+  await expect(page.getByRole('main').getByRole('link', { name: /Little Fixture Novel/ })).toBeVisible()
+  // A fresh book of its own, independent of what the earlier tests did to the fixture volume.
+  const suffix = testInfo.retry ? ` ${testInfo.retry + 1}` : ''
+  const fileInput = page.locator('input[type="file"][aria-label*="Book file"]')
+  await fileInput.setInputFiles({
+    name: `Automatic Fixture${suffix}.txt`,
+    mimeType: 'text/plain',
+    buffer: Buffer.from(
+      `Chapter 1: Morning${suffix}\n\n"Good morning," said Hana by the sunlit window.\n\nThe kettle hummed softly.\n`,
+      'utf-8',
+    ),
+  })
+  const sheet = page.getByRole('dialog', { name: 'Add book' })
+  await expect(sheet).toBeVisible()
+  await sheet.getByLabel('Series (empty: from the book title)').fill(`Automatic Series${suffix}`)
+  await sheet.getByLabel('Volume number (optional)').fill('1')
+  await sheet.getByRole('button', { name: 'Add book', exact: true }).click()
+  await expect(sheet).toBeHidden()
+  await page.getByRole('main').getByRole('link', { name: new RegExp(`Automatic Fixture`) }).click()
+  await expect(page.getByRole('heading', { name: /Automatic Fixture/ })).toBeVisible()
+
+  // The switch starts on Pipeline; Automatic hides the trial, the notebook checkbox, the compare
+  // link and More actions, and shows its own explanation.
+  const modes = page.getByRole('group', { name: 'Run mode' })
+  await expect(modes.getByRole('button', { name: 'Pipeline' })).toHaveAttribute('aria-pressed', 'true')
+  await modes.getByRole('button', { name: 'Automatic' }).click()
+  await expect(modes.getByRole('button', { name: 'Automatic' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByText(/Approves the notebook itself, runs AI review with a bounded redo pass/)).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /Review characters before translating/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Try the first chapter' })).toHaveCount(0)
+  await expect(page.getByText('More actions', { exact: true })).toHaveCount(0)
+
+  const run = page.getByRole('button', { name: /^Translate automatically/ })
+  await expect(run).toBeEnabled()
+  await run.click()
+  const ask = page.getByRole('dialog')
+  await expect(ask).toContainText('Translate the whole volume automatically')
+  await expect(ask).toContainText('AI review')
+  await ask.getByRole('button', { name: 'Confirm' }).click()
+  // The echo review model has no known price, so the run asks a second time and says why.
+  await expect(ask).toContainText('Asking once more')
+  await ask.getByRole('button', { name: 'Confirm' }).click()
+  await expect(ask).toBeHidden()
+
+  // Echo translates nothing real but still runs the review and redo pass: the done screen and
+  // the review card both appear, and the report says how many lines the cycle retranslated.
+  await expect(page.getByText(/Dry run finished \(not translated\)|^Translated$/).first()).toBeVisible({
+    timeout: 60_000,
+  })
+  await expect(page.getByRole('link', { name: 'Open the whole translation to read and edit' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Autonomous AI Review' })).toBeVisible()
+  await expect(page.getByText(/The automatic cycle retranslated \d+ lines?/)).toBeVisible()
+})

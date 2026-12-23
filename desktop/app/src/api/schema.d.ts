@@ -578,8 +578,9 @@ export interface paths {
         /**
          * Series Queue
          * @description Translate the series volume by volume (job kind ``series-queue``), stopping at the
-         *     first notebook not yet approved. 409 when a volume of the series runs a job or a model
-         *     is not connected; while it runs, volume jobs of the series get 409 too.
+         *     first notebook not yet approved; ``mode="auto"`` runs the full automatic pipeline per
+         *     volume (job kind ``series-auto``, ADR-0025). 409 when a volume of the series runs a job
+         *     or a model is not connected; while it runs, volume jobs of the series get 409 too.
          */
         post: operations["series_queue_api_v1_series__series_id__queue_post"];
         delete?: never;
@@ -597,7 +598,7 @@ export interface paths {
         };
         /**
          * Series Queue Plan
-         * @description What "translate whole series" has left: volumes, cost range, readiness.
+         * @description What "translate whole series" has left: volumes, cost range, readiness, per mode.
          */
         get: operations["series_queue_plan_api_v1_series__series_id__queue_plan_get"];
         put?: never;
@@ -1296,7 +1297,8 @@ export interface paths {
         /**
          * Volume Plan
          * @description What the one-button run will cost (a range), take and stop at; ask once from it,
-         *     then start job kind ``pipeline``. ``ready`` false: send the reader to Settings first.
+         *     then start job kind ``pipeline`` (or ``auto`` in automatic mode, ADR-0025). ``ready``
+         *     false: send the reader to Settings first.
          */
         get: operations["volume_plan_api_v1_volumes__vid__plan_get"];
         put?: never;
@@ -1853,6 +1855,11 @@ export interface components {
         /** AuditReport */
         AuditReport: {
             /**
+             * Auto Cycle
+             * @default false
+             */
+            auto_cycle: boolean;
+            /**
              * Auto Dismissed
              * @default 0
              */
@@ -1899,6 +1906,16 @@ export interface components {
             overall_score: number | null;
             /** Ran At */
             ran_at: string;
+            /**
+             * Redo Rounds
+             * @default 0
+             */
+            redo_rounds: number;
+            /**
+             * Redo Written
+             * @default 0
+             */
+            redo_written: number;
             /**
              * Rejected
              * @default 0
@@ -2816,7 +2833,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "auto-review" | "resolve-issues" | "segments" | "pipeline" | "sample" | "reference-learn" | "compare";
+            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "auto-review" | "resolve-issues" | "segments" | "pipeline" | "auto" | "sample" | "reference-learn" | "compare";
             /**
              * Note
              * @default
@@ -2961,6 +2978,12 @@ export interface components {
             low_minutes: number;
             /** Low Usd */
             low_usd: number | null;
+            /**
+             * Mode
+             * @default pipeline
+             * @enum {string}
+             */
+            mode: "pipeline" | "auto";
             /** Model */
             model: string;
             /** Needs Prescan */
@@ -3098,11 +3121,19 @@ export interface components {
         QueueBody: {
             /** Budget Usd */
             budget_usd?: number | null;
+            /**
+             * Mode
+             * @default pipeline
+             * @enum {string}
+             */
+            mode: "pipeline" | "auto";
         };
         /**
          * QueuePlan
-         * @description What the shelf asks before "Translate whole series" (reading ahead + translating every
-         *     volume not done yet; the queue does no pronoun fix or refine).
+         * @description What the shelf asks before "Translate whole series".
+         *
+         *     Pipeline mode reads ahead and translates every volume not done yet (no pronoun fix or
+         *     refine); automatic mode prices the full automatic pipeline (ADR-0025).
          */
         QueuePlan: {
             /** High Minutes */
@@ -3118,6 +3149,12 @@ export interface components {
             low_minutes: number;
             /** Low Usd */
             low_usd: number | null;
+            /**
+             * Mode
+             * @default pipeline
+             * @enum {string}
+             */
+            mode: "pipeline" | "auto";
             /** Not Ready */
             not_ready: components["schemas"]["StageReadiness"][];
             /** Ready */
@@ -5057,7 +5094,9 @@ export interface operations {
     };
     series_queue_plan_api_v1_series__series_id__queue_plan_get: {
         parameters: {
-            query?: never;
+            query?: {
+                mode?: "pipeline" | "auto";
+            };
             header?: never;
             path: {
                 series_id: number;
@@ -6453,7 +6492,9 @@ export interface operations {
     };
     volume_plan_api_v1_volumes__vid__plan_get: {
         parameters: {
-            query?: never;
+            query?: {
+                mode?: "pipeline" | "auto";
+            };
             header?: never;
             path: {
                 vid: number;

@@ -397,3 +397,168 @@ def test_a_sample_job_reports_its_chapter(tmp_path: Path) -> None:
     assert row["status"] == "done" and row["outcome"] == "sample"
     assert row["outcome_data"]["chapter"] == "Chapter One" and row["outcome_data"]["failed"] == 0
     assert row["outcome_data"]["written"] > 0
+
+
+def test_auto_run_approves_the_notebook_and_never_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vid = _volume(tmp_path)
+    monkeypatch.setattr(services, "flagged_pairs", lambda _s, _v: 2)
+    result = pipeline.run_auto(settings, vid)
+    assert result.steps_done == list(pipeline.STEPS) and result.failed == 0
+    with open_db(settings.db_path) as conn:
+        assert repo.bible_approved(conn, vid)
+
+
+def test_auto_run_reviews_even_when_the_setting_is_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow.engines.translate.reviewer import AuditReport
+
+    settings, vid = _volume(tmp_path)
+    settings = settings.model_copy(update={"auto_review": False})
+    seen: dict[str, object] = {}
+
+    def fake_review(*_a: object, **kw: object) -> AuditReport:
+        seen.update(kw)
+        return AuditReport(
+            volume_id=vid,
+            model="mock-model",
+            ran_at="2026-12-23T00:00:00+00:00",
+            overall_score=91,
+            terminology_score=90,
+            consistency_score=90,
+            style_score=92,
+            verdict="ready",
+            auto_cycle=True,
+            auto_fixed=2,
+            auto_dismissed=1,
+            escalated=1,
+            rejected=0,
+            redo_rounds=1,
+            redo_written=3,
+            open_issues=1,
+            open_errors=0,
+        )
+
+    monkeypatch.setattr(services, "auto_cycle_current", lambda *_a, **_k: False)
+    monkeypatch.setattr(services, "auto_review", fake_review)
+    result = pipeline.run_auto(settings, vid)
+    assert seen["run_editor"] is False
+    assert seen["max_rounds"] == pipeline.AUTO_REVIEW_MAX_ROUNDS
+    assert seen["redo_rounds"] == pipeline.AUTO_REDO_ROUNDS
+    assert seen["auto_cycle"] is True
+    assert (
+        result.fixed,
+        result.dismissed,
+        result.escalated,
+        result.redo_written,
+        result.open_issues,
+        result.score,
+        result.verdict,
+    ) == (2, 1, 1, 3, 1, 91, "ready")
+
+
+def test_auto_run_skips_a_current_audit_and_keeps_its_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = 0
+    original = services.auto_review
+
+    def spy(*args: object, **kwargs: object) -> object:
+        nonlocal calls
+        calls += 1
+        return original(*args, **kwargs)  # type: ignore[arg-type]
+
+    settings, vid = _volume(tmp_path)
+    monkeypatch.setattr(services, "auto_review", spy)
+    first = pipeline.run_auto(settings, vid)
+    assert calls == 1
+    second = pipeline.run_auto(settings, vid)
+    assert calls == 1
+    assert second.steps_done == list(pipeline.STEPS)
+    assert (second.open_issues, second.score) == (first.open_issues, first.score)
+    assert (second.redo_written, second.redo_rounds) == (
+        first.redo_written,
+        first.redo_rounds,
+    )
+
+
+def test_auto_run_stops_after_failed_lines_before_editing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow.engines.translate.state import RunStats
+    from yomiflow.interfaces.web.jobs.kinds import job_fn
+
+    settings, vid = _volume(tmp_path)
+    touched: list[str] = []
+    monkeypatch.setattr(
+        services, "translate", lambda *_a, **_k: RunStats(segments_written=3, segments_failed=2)
+    )
+    monkeypatch.setattr(services, "refine", lambda *_a, **_k: touched.append("refine"))
+    result = pipeline.run_auto(settings, vid)
+    assert result.steps_done == ["prescan", "translate"]
+    assert result.failed == 2 and touched == []
+    out = job_fn(settings, vid, "auto")(lambda _f, _m: None, threading.Event())
+    assert out.code == "pipeline_failed" and out.data == {"failed": 2}
+
+
+def test_auto_plan_prices_review_and_redo_and_needs_the_review_model(
+    tmp_path: Path,
+) -> None:
+    from yomiflow.interfaces.web.jobs.kinds import start_checked
+    from yomiflow.interfaces.web.jobs.manager import JobManager
+    from yomiflow.usecases.config import ModelChoice
+    from yomiflow.usecases.services import ModelNotReadyError
+
+    settings, vid = _volume(tmp_path)
+    settings = settings.model_copy(
+        update={"review": ModelChoice(provider="deepseek", model="deepseek-v4-pro")}
+    )
+    base = pipeline.plan(settings, vid)
+    auto = pipeline.plan(settings, vid, mode="auto")
+    assert base.mode == "pipeline" and auto.mode == "auto"
+    assert not auto.ready and len(auto.not_ready) == len(base.not_ready) + 1
+    manager = JobManager(settings.db_path)
+    try:
+        with pytest.raises(ModelNotReadyError):
+            start_checked(manager, settings, vid, "auto")
+    finally:
+        manager.close()
+
+    priced = Settings(data_dir=tmp_path / "p")  # default models have known prices
+    priced.ensure_dirs()
+    epub = build_epub(
+        tmp_path / "p.epub",
+        [Chapter(f"c{n}.xhtml", f"C{n}", SCENE_BREAK_BODY * 40) for n in range(1, 6)],
+    )
+    with open_db(priced.db_path) as conn:
+        pvid = import_epub(conn, epub, books_dir=priced.books_dir, series="S")
+    pipe_p = pipeline.plan(priced, pvid)
+    auto_p = pipeline.plan(priced, pvid, mode="auto")
+    assert pipe_p.low_usd is not None and auto_p.low_usd is not None
+    assert pipe_p.high_usd is not None and auto_p.high_usd is not None
+    assert auto_p.low_usd > pipe_p.low_usd and auto_p.high_usd > pipe_p.high_usd
+    assert auto_p.low_minutes > pipe_p.low_minutes
+
+
+def test_api_auto_plan_and_job(tmp_path: Path) -> None:
+    import time
+
+    from fastapi.testclient import TestClient
+
+    from yomiflow.interfaces.web.app import create_app
+
+    settings, vid = _volume(tmp_path)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    plan = client.get(f"/api/v1/volumes/{vid}/plan", params={"mode": "auto"}).json()
+    assert plan["mode"] == "auto" and plan["volume_id"] == vid
+    assert client.get(f"/api/v1/volumes/{vid}/plan", params={"mode": "bogus"}).status_code == 422
+    job = client.post(f"/api/v1/volumes/{vid}/jobs", json={"kind": "auto"}).json()["job_id"]
+    for _ in range(600):
+        row = client.get(f"/api/v1/jobs/{job}").json()
+        if row["status"] not in ("queued", "running"):
+            break
+        time.sleep(0.02)
+    assert row["status"] == "done" and row["outcome"] in ("auto_done", "auto_done_open")
+    assert "written" in row["outcome_data"] and "open" in row["outcome_data"]

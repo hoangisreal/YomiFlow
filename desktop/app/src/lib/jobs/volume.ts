@@ -7,11 +7,13 @@ import { useConfirm } from '../ui/confirm'
 import { usd } from '../text/format'
 
 export type JobKind = Schemas['JobBody']['kind']
-/** Every kind a job row can carry: the volume kinds plus the series queue (lib/seriesQueue). */
-export type JobRowKind = JobKind | 'series-queue'
+/** Every kind a job row can carry: the volume kinds plus the series queues (lib/seriesQueue). */
+export type JobRowKind = JobKind | 'series-queue' | 'series-auto'
+/** The two ways the one-button run treats the notebook and the AI review (ADR-0025). */
+export type RunMode = 'pipeline' | 'auto'
 
 // Kinds that call an AI model: always confirmed first ("say what it costs", ADR-0013).
-const PAID = new Set<JobKind>(['prescan', 'translate', 'refine', 'pronoun-fix', 'auto-review', 'resolve-issues', 'scene', 'bible-retranslate', 'segments', 'pipeline', 'sample', 'reference-learn'])
+const PAID = new Set<JobKind>(['prescan', 'translate', 'refine', 'pronoun-fix', 'auto-review', 'resolve-issues', 'scene', 'bible-retranslate', 'segments', 'pipeline', 'auto', 'sample', 'reference-learn'])
 
 export function useVid(): number {
   const { vid } = useParams({ strict: false }) as { vid?: string }
@@ -58,12 +60,20 @@ export function useStartJob(vid: number) {
   })
 }
 
+/** Which plan prices the page: a running job decides its mode (also after a reload), else the chosen one. */
+export function planMode(runningKind: string | undefined, chosen: RunMode): RunMode {
+  if (!runningKind) return chosen
+  return runningKind === 'auto' || runningKind === 'series-auto' ? 'auto' : 'pipeline'
+}
+
 /** What the one-button run (and each paid step) will cost, take and stop at. */
-export function usePlan(vid: number) {
+export function usePlan(vid: number, mode: RunMode = 'pipeline') {
   return useQuery({
-    queryKey: ['volume', vid, 'plan'],
+    queryKey: ['volume', vid, 'plan', mode],
     queryFn: async () =>
-      unwrap(await (await api()).GET('/api/v1/volumes/{vid}/plan', { params: { path: { vid } } })),
+      unwrap(
+        await (await api()).GET('/api/v1/volumes/{vid}/plan', { params: { path: { vid }, query: { mode } } }),
+      ),
   })
 }
 

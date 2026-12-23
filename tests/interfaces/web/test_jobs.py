@@ -133,6 +133,55 @@ def test_job_fn_maps_every_kind_to_its_structured_outcome(
     assert out.code == "compare" and out.data == {"chapter": "Chapter One", "run": 42}
     assert "echo:a" not in out.message and "echo:b" not in out.message
 
+    # automatic mode outcomes: done clean, done with findings left, failed lines (ADR-0025)
+    monkeypatch.setattr(
+        pipeline,
+        "run_auto",
+        lambda *_a, **_k: SimpleNamespace(
+            written=7,
+            failed=0,
+            fixed=2,
+            dismissed=1,
+            escalated=0,
+            redo_written=3,
+            open_issues=0,
+            score=88,
+        ),
+    )
+    out = job_fn(settings, 1, "auto")(noop, cancel)
+    assert out.code == "auto_done" and out.data == {
+        "written": 7,
+        "fixed": 2,
+        "dismissed": 1,
+        "escalated": 0,
+        "open": 0,
+        "redo_written": 3,
+        "score": 88,
+    }
+    monkeypatch.setattr(
+        pipeline,
+        "run_auto",
+        lambda *_a, **_k: SimpleNamespace(
+            written=7,
+            failed=0,
+            fixed=2,
+            dismissed=1,
+            escalated=2,
+            redo_written=3,
+            open_issues=2,
+            score=None,
+        ),
+    )
+    out = job_fn(settings, 1, "auto")(noop, cancel)
+    assert out.code == "auto_done_open" and out.data["open"] == 2 and "score" not in out.data
+    monkeypatch.setattr(
+        pipeline,
+        "run_auto",
+        lambda *_a, **_k: SimpleNamespace(written=3, failed=2),
+    )
+    out = job_fn(settings, 1, "auto")(noop, cancel)
+    assert out.code == "pipeline_failed" and out.data == {"failed": 2}
+
     # pipeline outcomes: review_pairs, review, failed, done, and sample
     monkeypatch.setattr(
         pipeline,

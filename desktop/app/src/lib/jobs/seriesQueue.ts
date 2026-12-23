@@ -1,23 +1,31 @@
-// "Dịch cả bộ" from the shelf (ADR-0021): one series job runs the volumes in order and stops at
-// the first notebook not yet approved. Its row points at the volume it is on, so the shelf finds
-// it among the jobs of its volumes.
+// "Dịch cả bộ" from the shelf (ADR-0021): one series job runs the volumes in order (pipeline
+// stops at the first notebook not yet approved; automatic mode runs the full automatic pipeline
+// per volume, ADR-0025). Its row points at the volume it is on, so the shelf finds it among the
+// jobs of its volumes.
 import type { TFunction } from 'i18next'
 import type { Schemas } from '../../api/client'
 import { duration, usd } from '../text/format'
 import { ACTIVE, type JobEvent, type JobRow } from './jobs'
 
 export const SERIES_QUEUE = 'series-queue'
+export const SERIES_AUTO = 'series-auto'
+const QUEUE_KINDS = new Set([SERIES_QUEUE, SERIES_AUTO])
+const QUEUE_FINISHED = new Set(['queue_done', 'queue_auto_done'])
 
 type QueuePlan = Schemas['QueuePlan']
 
 /** The questions asked before the queue starts, in order (any "no" stops). As for one volume,
- * a model without a known price cannot be stopped by a cap: say so and ask twice. */
+ * a model without a known price cannot be stopped by a cap: say so and ask twice. Automatic mode
+ * has its own wording: it also reviews and may retranslate each volume, and includes volumes
+ * translated before without an automatic review. */
 export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string[] {
   const series = p.series_name
   const count = p.volumes.length
+  const auto = p.mode === 'auto'
   if (p.unpriced.length > 0) {
     const models = p.unpriced.join(', ')
-    return [t('library.queueAskUnpriced', { series, count, models }), t('flow.askUnpricedAgain', { models })]
+    const key = auto ? 'library.queueAskAutoUnpriced' : 'library.queueAskUnpriced'
+    return [t(key, { series, count, models }), t('flow.askUnpricedAgain', { models })]
   }
   const priced = p.low_usd !== null && p.high_usd !== null
   const range = p.local
@@ -28,15 +36,15 @@ export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string
         ? `${usd(p.low_usd ?? 0, lang)}–${usd(p.high_usd ?? 0, lang)}`
         : t('flow.unpriced')
   const time = `${duration(p.low_minutes * 60, t)}–${duration(p.high_minutes * 60, t)}`
-  return [t('library.queueAsk', { series, count, range, time })]
+  return [t(auto ? 'library.queueAskAuto' : 'library.queueAsk', { series, count, range, time })]
 }
 
-/** The newest series job of these volumes. */
+/** The newest series job of these volumes (pipeline or automatic). */
 export function latestQueueJob(jobs: Record<number, JobEvent>, volumeIds: number[]): JobRow | undefined {
   const mine = new Set(volumeIds)
   return Object.values(jobs)
     .map((e) => e.job)
-    .filter((j) => j.kind === SERIES_QUEUE && mine.has(j.volume_id))
+    .filter((j) => QUEUE_KINDS.has(j.kind) && mine.has(j.volume_id))
     .sort((a, b) => b.id - a.id)[0]
 }
 
@@ -51,9 +59,12 @@ export interface QueueStop {
  * volume (the reader went on by hand) or a new queue retires it. */
 export function queueStop(jobs: Record<number, JobEvent>, volumeIds: number[]): QueueStop | null {
   const job = latestQueueJob(jobs, volumeIds)
-  if (!job || ACTIVE.has(job.status) || job.outcome === 'queue_done' || job.status === 'cancelled') return null
+  if (!job || ACTIVE.has(job.status) || job.status === 'cancelled') return null
+  if (job.outcome && QUEUE_FINISHED.has(job.outcome)) return null
   const volumeId = Number(job.outcome_data?.volume_id ?? job.volume_id)
   const later = Object.values(jobs).some((e) => e.job.id > job.id && e.job.volume_id === volumeId)
   if (later) return null
-  return { job, volumeId, page: job.outcome === 'queue_review' ? 'bible' : 'volume' }
+  // Automatic mode never stops for the notebook; a stale queue_review code cannot send it there.
+  const page = job.kind !== SERIES_AUTO && job.outcome === 'queue_review' ? 'bible' : 'volume'
+  return { job, volumeId, page }
 }

@@ -5,7 +5,7 @@ Docs leave the layer out: `store/` is `infra/store/`.
 
 ## Layers
 - `interfaces/`: `cli/`, `web/` and `sidecar.py`, front ends over the same use cases
-- `usecases/`: `services/` (one module per area), the one-button pipeline, import and export, settings
+- `usecases/`: `services/` (one module per area), the run modes (pipeline and automatic), import and export, settings
 - `engines/`: `prescan/` (Phase 1), `translate/` (Phase 2, refine, AI review), `qa/`, `align/` (reference translation)
 - `content/`: `epub/`, `segment/`, `formats/`, and `bible/` (the series notebook)
 - `infra/`: `store/` (SQLite), `llm/`, `secrets/`, `system/` (operating system)
@@ -29,7 +29,8 @@ Docs leave the layer out: `store/` is `infra/store/`.
 - `usecases/library/hand_edit.py`: `check_hand_edit`, `preview_apply` · `usecases/library/epubcheck.py`:
   `epubcheck_report`
 - `shared/source_lang.py`: `detect`, `normalize`, `kana_share`, `strip_ruby` (English or Japanese)
-- `usecases/pipeline.py`: `run`, `plan` (cost question), `compare`, `queue_plan`, `paid_stages`, `STEPS`
+- `usecases/pipeline.py`: `run`, `run_auto` (automatic mode, ADR-0025), `plan` (cost question, per mode), `compare`,
+  `queue_plan` (per mode), `run_auto_queue`, `paid_stages`, `STEPS`
   (prescan, translate, pronoun-fix, refine, qa). Not the same as `yomiflow run` (`cli/translation.py`)
 - `usecases/config.py`: `Settings`, `RUN_KEYS`, `merge_app_settings`. A new `[run]` key
   joins `RUN_KEYS` and `Settings`, and `APP_RUN_KEYS` when the app may save it

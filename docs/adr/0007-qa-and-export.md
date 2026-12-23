@@ -3,30 +3,18 @@
 **Status:** accepted
 
 ## Decision
-- **Hand edits (`human_locked`) are never overwritten** — enforced by a guard in the transaction, a SQL condition
-  and a trigger. Automatic cross-volume locking by `source_hash` applies only to sentences ≥ 40 chars.
-- **Negative QA:** only pronouns forbidden by the active edge are flagged (`tôi tao tớ ta mày ngươi cậu bạn tui mình
-  anh em chị cô ông bà`), with third-person/noun filters (`anh ấy`, `cô giáo`, `bà con`, `tự mình`, group `mình`,
-  `bạn` = friend…). Dropped pronouns are fine. QA only warns.
-- Other checks: leftover English, length, placeholders, unbalanced quotes, utterance count; volume-level
-  `glossary_drift` (an approved term matched < 50% over ≥ 3 segments), `bible_suspect` (one edge violated in ≥ 4
-  segments, see ADR-0004) and `pronoun_flip` (a pair with no edge switches pronoun family between turns; max 3 per
-  pair).
-- `echo`: a translation ≥ 80% similar to its source (`difflib`, case-insensitive, source ≥ 20 chars) is an error
-  "the AI did not translate"; not applied to hand edits.
-- "Ignore" is stored by fingerprint (segment, code, message, translation): a changed translation shows the finding
-  again.
-- **Export validation:** the written `.epub` is always reopened to check `mimetype` (stored, first), `container.xml`,
-  the OPF, that every spine document is well-formed XML, and that no `<tN>` leaked — independent of optional
-  `epubcheck`.
-- `stale` segments block export over `/api/v1` (409 with a count) unless `allow_stale`; the CLI exports with a
-  warning. The export report includes `stale`.
-- **Bilingual export** (opt-in, 2026-12-18): still an edit of the original DOM (ADR-0001). Each translated
-  `p`/`div`/`blockquote` body block gets a deep copy of its English self, taken before the translation is
-  applied, inserted right before it with class `yf-src`, `lang="en"` and a small grey style in an added
-  `yomiflow-bilingual.css`. Ids move to the English copy so every link, footnote and TOC anchor points at one
-  element. Headings, captions, list items/table cells, note blocks and paragraphs the TOC points to stay
-  Vietnamese only; `dc:language` stays `vi`. It gets its own uuid5 identifier and is named
-  `… (vi) (song ngữ).epub`, so it sits beside the plain export in a folder or a Calibre library.
-- The Review Desk's three layers (Source / Draft = first valid machine translation / Final = current) are built
-  from `translation_attempt`, no extra table.
+- **Hand edits (`human_locked`) are never overwritten**: a guard in the transaction, a SQL condition and a trigger.
+  Locks spread to other volumes by `source_hash` only for sentences of 40 characters or more.
+- **QA warns and changes nothing.** It is negative: only pronouns the active edge forbids are flagged, with filters
+  for third persons and nouns (`anh ấy`, `cô giáo`, `bà con`); a dropped pronoun is fine.
+- Other line checks: leftover English, length, placeholders, quotes, utterance count, and `echo`, an answer ≥ 80%
+  similar to its source, which is an error. Volume checks: `glossary_drift` (an approved term used in < 50% of ≥ 3
+  segments), `bible_suspect` (ADR-0004) and `pronoun_flip`.
+- "Ignore" is stored by fingerprint (segment, code, message, translation), so a new translation shows it again.
+- **Every export is reopened and checked:** `mimetype`, `container.xml`, OPF, well-formed pages, no `<tN>` left.
+  `epubcheck` is optional.
+- `stale` lines block an export over `/api/v1` (409) unless `allow_stale`; the CLI warns.
+- **Bilingual export** (opt-in) stays an edit of the DOM: each translated body block gets a copy of its original
+  before it (`yf-src`). Ids move to the copy, so every link has one target. Headings, captions, lists and notes stay
+  Vietnamese only. It has its own identifier and file name, to sit beside the plain export.
+- The Review Desk's layers (Source, Draft, Final) come from `translation_attempt`; there is no extra table.

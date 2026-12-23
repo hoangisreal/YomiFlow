@@ -3,8 +3,9 @@
 Each record states one decision that is in force, why it was made, and what follows from it. Code comments and
 rules point here (`ADR-0005`) instead of repeating the reasoning.
 
-To change a decision, edit its record first (add a dated line under **History**), then the code. Add a new record
-for a new area; never renumber.
+To change a decision, edit its record first (and the date in its status), then the code. Add a new record for a new
+area; never renumber. Keep a record under about 350 words: the decision, why, and what follows. Details belong in the
+code, older wording in `git log`.
 
 | # | Decision |
 |---|---|

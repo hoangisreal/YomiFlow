@@ -239,6 +239,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{job_id}/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Log
+         * @description The job's progress history, newest page first, for the run monitor.
+         */
+        get: operations["job_log_api_v1_jobs__job_id__log_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/{job_id}/stop": {
         parameters: {
             query?: never;
@@ -2852,6 +2872,26 @@ export interface components {
              */
             segment_ids: number[];
         };
+        /** JobLogPage */
+        JobLogPage: {
+            /** Entries */
+            entries: components["schemas"]["JobLogRow"][];
+            /** Has More */
+            has_more: boolean;
+        };
+        /** JobLogRow */
+        JobLogRow: {
+            /** At */
+            at: string;
+            /** Id */
+            id: number;
+            /** Job Id */
+            job_id: number;
+            /** Message */
+            message: string;
+            /** Progress */
+            progress: number;
+        };
         /** JobRow */
         JobRow: {
             /** Finished At */
@@ -3008,6 +3048,13 @@ export interface components {
             sample_ready: boolean;
             /** Spent Usd */
             spent_usd: number;
+            /**
+             * Stage Models
+             * @default {}
+             */
+            stage_models: {
+                [key: string]: string;
+            };
             /**
              * Step Usd
              * @default {}
@@ -4467,6 +4514,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_log_api_v1_jobs__job_id__log_get: {
+        parameters: {
+            query?: {
+                before_id?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobLogPage"];
                 };
             };
             /** @description Validation Error */

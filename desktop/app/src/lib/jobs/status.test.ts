@@ -5,6 +5,7 @@ import { matchesLibraryFilter, volumeStatus } from './status'
 const makeJob = (kind = 'translate', progress = 0.42): JobEvent => ({
   job: { id: 1, volume_id: 1, kind, status: 'running', progress, message: '' } as JobEvent['job'],
   volume_cost_usd: 0,
+  volume_cost: { calls: 0, input_tokens: 0, output_tokens: 0, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0 },
 })
 
 describe('library status filters', () => {

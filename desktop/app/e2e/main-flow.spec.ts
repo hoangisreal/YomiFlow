@@ -489,4 +489,11 @@ test('automatic mode translates a volume in one click and leaves a review report
   await expect(page.getByRole('link', { name: 'Open the whole translation to read and edit' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Autonomous AI Review' })).toBeVisible()
   await expect(page.getByText(/The automatic cycle retranslated \d+ lines?/)).toBeVisible()
+
+  // The Monitor screen lists the finished run and opens its persisted progress log.
+  await page.getByRole('link', { name: /^Monitor(?: \(\d+\))?$/ }).click()
+  await expect(page.getByRole('heading', { name: 'Monitor' })).toBeVisible()
+  await page.getByRole('button', { name: new RegExp(title) }).click()
+  const log = page.getByRole('list', { name: 'Progress log' }).last()
+  await expect(log.getByRole('listitem').first()).toBeVisible()
 })

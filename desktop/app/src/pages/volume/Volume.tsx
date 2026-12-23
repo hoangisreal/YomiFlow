@@ -17,7 +17,6 @@ import { useConfirm } from '../../lib/ui/confirm'
 import { useCoverUrl } from '../../lib/ui/cover'
 import { written } from '../../lib/jobs/finished'
 import { useVolumeJob } from '../../lib/jobs/jobs'
-import { jobMessage } from '../../lib/jobs/outcome'
 import { planMode, usePlan, useVid, type RunMode } from '../../lib/jobs/volume'
 import { Contents } from './Contents'
 import { EstimatePanel } from './EstimatePanel'
@@ -26,7 +25,7 @@ import { Finished } from './Finished'
 import { Running } from './Running'
 import { Start } from './Start'
 import { Stepper } from './Stepper'
-import { STAGED, type Summary } from './plan'
+import type { Summary } from './plan'
 
 export function Volume() {
   const { t } = useTranslation()
@@ -87,19 +86,19 @@ export function Volume() {
             </p>
           </div>
           <CoverageNotice documents={s.uncovered} />
-          <Stepper s={s} job={job} plan={plan.data} />
+          {!job && <Stepper s={s} job={job} plan={plan.data} />}
           {job ? (
-            <Running job={job} plan={plan.data} />
+            <Running job={job} />
           ) : finished ? (
             <Finished s={s} />
           ) : (
             <Start s={s} plan={plan} mode={mode} onModeChange={setMode} />
           )}
-          <div>
-            <p className="text-sm text-ink-muted tabular-nums">{t('volume.progress', { done: s.translated, total: s.segments })}</p>
-            {/* A pipeline or trial shows its progress line in Running already. */}
-            {job && !STAGED.has(job.job.kind) && job.job.message && <p className="text-sm text-amber">{jobMessage(job.job, t)}</p>}
-          </div>
+          {!job && (
+            <p className="text-sm text-ink-muted tabular-nums">
+              {t('volume.progress', { done: s.translated, total: s.segments })}
+            </p>
+          )}
           {finished ? (
             <>
               <ReviewReportCard

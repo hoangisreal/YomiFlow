@@ -464,6 +464,7 @@ class JobManager:
                     status=end.status,
                     outcome=out.code,
                     outcome_data=data,
+                    log=True,
                 )
         except Exception as exc:  # whatever it is, the row must not stay 'running'
             logger.exception("chưa ghi được kết quả của việc %d", job_id)
@@ -492,6 +493,7 @@ class JobManager:
     def _work(self, job_id: int, fn: JobFn, cancel: threading.Event, asked_after: int) -> _End:
         """Run ``fn`` and say how it ended."""
         write_lock = threading.Lock()  # progress is reported from several worker threads
+        last_progress: tuple[float, str] | None = None
         try:
             with (
                 open_db(self.db_path) as conn,
@@ -501,8 +503,13 @@ class JobManager:
             ):
 
                 def progress(frac: float, message: str) -> None:
+                    nonlocal last_progress
+                    clean = redact(message)
                     with write_lock:
-                        repo.update_job(conn, job_id, progress=frac, message=message)
+                        if (frac, clean) == last_progress:
+                            return
+                        last_progress = (frac, clean)
+                        repo.update_job(conn, job_id, progress=frac, message=clean, log=True)
 
                 outcome = fn(progress, cancel)
             return _End(outcome.status, outcome)

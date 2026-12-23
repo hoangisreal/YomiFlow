@@ -337,6 +337,25 @@ def test_job_lifecycle(vol_client: VolClient) -> None:
     assert client.post("/api/v1/jobs/9999/stop").status_code == 404
 
 
+def test_job_log_is_paged_and_unknown_job_is_404(vol_client: VolClient) -> None:
+    client, settings, vid = vol_client
+    with open_db(settings.db_path) as conn:
+        job_id = repo.start_job(conn, volume_id=vid, kind="translate")
+        for n in range(3):
+            repo.update_job(conn, job_id, progress=n / 3, message=f"m{n}", log=True)
+    page = client.get(f"/api/v1/jobs/{job_id}/log?limit=2")
+    assert page.status_code == 200
+    body = page.json()
+    assert [e["message"] for e in body["entries"]] == ["m1", "m2"] and body["has_more"] is True
+    older = client.get(
+        f"/api/v1/jobs/{job_id}/log", params={"before_id": body["entries"][0]["id"], "limit": 2}
+    ).json()
+    assert [e["message"] for e in older["entries"]] == ["m0"] and older["has_more"] is False
+    assert client.get("/api/v1/jobs/9999/log").status_code == 404
+    assert client.get(f"/api/v1/jobs/{job_id}/log?limit=0").status_code == 422
+    assert client.get(f"/api/v1/jobs/{job_id}/log?limit=501").status_code == 422
+
+
 def test_job_start_refusals(vol_client: VolClient) -> None:
     client, settings, vid = vol_client
     jobs_url = f"/api/v1/volumes/{vid}/jobs"
@@ -407,6 +426,14 @@ def test_echo_models_are_always_ready(vol_client: VolClient) -> None:
     assert all(r["status"] == "ready" for r in client.get("/api/v1/readiness").json())
 
 
+def test_plan_names_the_model_of_each_stage(vol_client: VolClient) -> None:
+    client, settings, vid = vol_client
+    models = client.get(f"/api/v1/volumes/{vid}/plan").json()["stage_models"]
+    assert models["translate"] == str(settings.translate)
+    assert models["review"] == str(services.review_model(settings))
+    assert models["refine"] == str(settings.translate)  # default session refine
+
+
 def test_events_stream_reports_jobs(vol_client: VolClient) -> None:
     client, settings, vid = vol_client
     with open_db(settings.db_path) as conn:
@@ -416,6 +443,7 @@ def test_events_stream_reports_jobs(vol_client: VolClient) -> None:
     blocks = [b for b in reply.text.split("\n\n") if b.startswith("event: job")]
     payload = json.loads(blocks[0].split("data: ", 1)[1])
     assert payload["job"]["id"] == job_id and payload["volume_cost_usd"] == 0
+    assert payload["volume_cost"]["calls"] == 0 and payload["volume_cost"]["cost_usd"] == 0
 
 
 def test_last_event_is_pushed_through_by_a_ping(

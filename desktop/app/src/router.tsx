@@ -14,6 +14,7 @@ import { Volume } from './pages/volume/Volume'
 // The shelf and a volume's page open first and ship in the main chunk; the other pages load
 // on first visit (from disk in the app, so without a visible wait) to keep that chunk small.
 const Settings = lazyRouteComponent(() => import('./pages/settings/Settings'), 'Settings')
+const Monitor = lazyRouteComponent(() => import('./pages/Monitor'), 'Monitor')
 const Bible = lazyRouteComponent(() => import('./pages/bible/Bible'), 'Bible')
 const Editor = lazyRouteComponent(() => import('./pages/editor/Editor'), 'Editor')
 const Inbox = lazyRouteComponent(() => import('./pages/Inbox'), 'Inbox')
@@ -37,6 +38,7 @@ const numberSearch = (s: Record<string, unknown>): EditorSearch => {
 const routes = [
   createRoute({ getParentRoute: () => root, path: '/', component: Library }),
   createRoute({ getParentRoute: () => root, path: '/settings', component: Settings }),
+  createRoute({ getParentRoute: () => root, path: '/monitor', component: Monitor }),
   createRoute({ getParentRoute: () => root, path: '/v/$vid', component: Volume }),
   createRoute({ getParentRoute: () => root, path: '/v/$vid/bible', component: Bible }),
   createRoute({ getParentRoute: () => root, path: '/v/$vid/editor', component: Editor, validateSearch: numberSearch }),

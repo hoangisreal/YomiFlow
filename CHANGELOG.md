@@ -6,6 +6,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 - A switch in Settings turns the per-volume spending cap off and back on. While it is off, start and series confirmations no longer promise a stop at a cap, and the optional series budget still applies.
+- A realtime run monitor on the volume page and a new Monitor screen: phase rail, current activity, elapsed/ETA, spend against the cap (or that the cap is off), tokens, calls and cache, the current and per-stage models, route switches, retries and every active job or series queue, with a recent-jobs history.
+- Job progress is kept in a persistent log (newest 1,000 lines per job), so the monitor's history is still there after a refresh or reopening the app.
 
 ### Fixed
 - OpenRouter now follows YomiFlow's reasoning level: `off` disables reasoning when the model allows it and uses the lowest supported effort when reasoning is mandatory (e.g. Gemini 3.8 Flash), falling back to `low` when model metadata is not cached. Previously the provider ignored the setting, so models defaulted to medium/high reasoning and the first read-ahead call could sit at 0% until the 600 s timeout. `GET /models` reasoning metadata is cached with prices in `price-cache.json`.

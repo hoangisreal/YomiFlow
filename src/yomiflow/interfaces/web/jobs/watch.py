@@ -16,6 +16,7 @@ class JobEvent(BaseModel):
 
     job: repo.JobRow
     volume_cost_usd: float
+    volume_cost: repo.CostSummary
 
 
 class RouteEvent(BaseModel):
@@ -53,10 +54,15 @@ class JobWatcher:
         # Only running jobs are asked for again; a finished one has had its last event.
         self._after = max([self._after, *(r.id for r in rows)])
         self._seen = {r.id: r for r in rows if r.status == "running"}
-        costs = {
-            v: repo.volume_cost(self._conn, v).cost_usd for v in {r.volume_id for r in changed}
-        }
-        return [JobEvent(job=r, volume_cost_usd=costs[r.volume_id]) for r in changed]
+        costs = {v: repo.volume_cost(self._conn, v) for v in {r.volume_id for r in changed}}
+        return [
+            JobEvent(
+                job=r,
+                volume_cost_usd=costs[r.volume_id].cost_usd,
+                volume_cost=costs[r.volume_id],
+            )
+            for r in changed
+        ]
 
     def poll_routes(self) -> list[RouteEvent]:
         """Model switches applied since the last call (no snapshot: GET .../route has it)."""

@@ -13,6 +13,7 @@ App
 - `components/ui.tsx`: `Button`, `Panel`, `Badge`, `ErrorBox`, `Segmented`, `Page`, `INPUT`, `SELECT`
 - `components/icons.tsx`: hand-drawn icons · `components/ProviderIcon.tsx`: `ProviderIcon`
 - `components/Shell.tsx`: `Shell` (navigation) · `components/JobTray.tsx`: `JobTray` (running jobs)
+- `components/RunMonitor.tsx`: `RunMonitor` (shared live monitor: phase, cost, tokens, models, persisted log)
 - `components/JobsProvider.tsx`: `JobsProvider`, the one SSE stream; screens read it through `lib/jobs/jobs.ts`
 - `components/ConfirmProvider.tsx`: `ConfirmProvider` · `components/PageError.tsx`: `PageError`
 - `components/QuickSearch.tsx`: `QuickSearch` (Ctrl/⌘+K) · `components/SearchSelect.tsx`: `SearchSelect`
@@ -23,7 +24,8 @@ App
 - `components/ReferencePanel.tsx`: `ReferencePanel` · `components/NotConnected.tsx`: `NotConnected`
 
 `lib/`: each file is tested beside it
-- `lib/jobs/jobs.ts`: `useVolumeJob`, `useStopJob` · `lib/jobs/sse.ts`: `SseParser`, `streamEvents`
+- `lib/jobs/jobs.ts`: `JobEvent`, `useVolumeJob`, `useStopJob` · `lib/jobs/sse.ts`: `SseParser`, `streamEvents`
+- `lib/jobs/jobLog.ts`: `useJobLog`, `mergeLog` · `lib/jobs/monitor.ts`: `activity`, `modelInUse`
 - `lib/jobs/volume.ts`: `PAID`, `usePlan` · `lib/jobs/status.ts`: `volumeStatus`
 - `lib/jobs/outcome.ts`: `jobMessage`, `finishedNotice` (a kind that rewrites lines joins `LINE_JOBS`)
 - `lib/jobs/progress.ts`: `progressText`; regexes over the core's Vietnamese progress lines: change both together

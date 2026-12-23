@@ -5,8 +5,8 @@ import time
 
 import pytest
 
-from yomiflow.bible.match import TermMatcher
-from yomiflow.qa.checks import term_pattern
+from yomiflow.content.bible.match import TermMatcher
+from yomiflow.engines.qa.checks import term_pattern
 
 
 def _naive(terms: list[str], text: str) -> set[str]:

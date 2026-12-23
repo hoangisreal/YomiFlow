@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from support.paths import REPO_ROOT
 
-from yomiflow.store.db import open_db
+from yomiflow.infra.store.db import open_db
 
 pytestmark = pytest.mark.contract
 

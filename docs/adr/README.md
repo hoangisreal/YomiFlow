@@ -31,3 +31,4 @@ for a new area; never renumber.
 | [0021](0021-series-queue-job.md) | A series queue job in the app, holding every volume of its series |
 | [0022](0022-epub-custom-styling.md) | EPUB export styling and embedded Vietnamese fonts (TTF/OTF/WOFF2 + subsetting) |
 | [0023](0023-autonomous-ai-review.md) | Autonomous AI review, targeted issue resolution, and quality audit |
+| [0024](0024-layered-package.md) | The package tree is the layer diagram: imports only go down |

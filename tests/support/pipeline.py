@@ -6,13 +6,13 @@ import sqlite3
 from pathlib import Path
 
 from support.yf_helpers import fixture_volume, translator_responder
-from yomiflow.bible.io import load_bible
-from yomiflow.bible.model import Bible
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.prescan.phase1 import run_prescan
-from yomiflow.store import repo
-from yomiflow.translate.engine import Translator
+from yomiflow.content.bible.io import load_bible
+from yomiflow.content.bible.model import Bible
+from yomiflow.engines.prescan.phase1 import run_prescan
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.store import repo
 
 NO_SLEEP = RetryPolicy(sleep=lambda _: None)
 

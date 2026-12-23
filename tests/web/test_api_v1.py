@@ -11,20 +11,20 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import services
-from yomiflow.config import Settings
-from yomiflow.errors import code_of
-from yomiflow.llm import keys
-from yomiflow.project import import_epub
-from yomiflow.secrets import backend
-from yomiflow.secrets.vault import KdfParams
-from yomiflow.sidecar import create_app as create_sidecar
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
-from yomiflow.translate.engine import RouteEntry
-from yomiflow.web import api_v1
-from yomiflow.web.app import create_app
-from yomiflow.web.jobs import JobEvent, JobWatcher
+from yomiflow.engines.translate.engine import RouteEntry
+from yomiflow.infra.llm import keys
+from yomiflow.infra.secrets import backend
+from yomiflow.infra.secrets.vault import KdfParams
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces.sidecar import create_app as create_sidecar
+from yomiflow.interfaces.web import api_v1
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.interfaces.web.jobs import JobEvent, JobWatcher
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 FAST = KdfParams(memory_kib=64, iterations=1, lanes=1)
 KEY = "sk-test-0123456789abcd"
@@ -245,7 +245,7 @@ def test_lock_waits_for_a_running_unlock(client: TestClient) -> None:
 
 
 def test_reserved_store_entries_are_not_writable(tmp_path: Path) -> None:
-    from yomiflow.llm.siwc import TOKEN_SECRET
+    from yomiflow.infra.llm.siwc import TOKEN_SECRET
 
     settings = Settings.from_config(
         {"providers": {"mine": {"base_url": "https://x.example/v1", "api_key_env": TOKEN_SECRET}}}
@@ -485,7 +485,7 @@ def test_events_limit_must_be_positive(vol_client: VolClient) -> None:
 
 
 def test_second_manager_keeps_the_first_ones_jobs(vol_client: VolClient) -> None:
-    from yomiflow.web.jobs import JobManager
+    from yomiflow.interfaces.web.jobs import JobManager
 
     _client, settings, vid = vol_client  # its app (e.g. `yomiflow serve`) owns the data dir
     with open_db(settings.db_path) as conn:
@@ -573,8 +573,8 @@ def test_missing_key_is_a_conflict(vol_client: VolClient, monkeypatch: pytest.Mo
 def test_switch_to_a_stopped_local_server_is_a_coded_conflict(
     vol_client: VolClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.errors import code_of
-    from yomiflow.llm import connections
+    from yomiflow.infra.llm import connections
+    from yomiflow.shared.errors import code_of
 
     monkeypatch.setattr(connections, "listening", lambda _host, _port: False)
     _client, settings, vid = vol_client
@@ -637,7 +637,7 @@ def test_events_stream_carries_route_events(
 ) -> None:
     import threading
 
-    from yomiflow.web import api_v1
+    from yomiflow.interfaces.web import api_v1
 
     client, settings, vid = vol_client
     with open_db(settings.db_path) as conn:

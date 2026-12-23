@@ -24,14 +24,19 @@ from support.epub_builder import (
     build_epub,
 )
 
-from yomiflow import source_lang
-from yomiflow.epub.book import EpubBook
-from yomiflow.epub.css import clean_book, horizontal_css
-from yomiflow.project import export_volume, import_epub, reimport_volume
-from yomiflow.segment.placeholder import build_skeleton, ruby_text
-from yomiflow.segment.structure import Segment, estimate_tokens, segment_book, split_utterances
-from yomiflow.store import repo
-from yomiflow.store.db import connect
+from yomiflow.content.epub.book import EpubBook
+from yomiflow.content.epub.css import clean_book, horizontal_css
+from yomiflow.content.segment.placeholder import build_skeleton, ruby_text
+from yomiflow.content.segment.structure import (
+    Segment,
+    estimate_tokens,
+    segment_book,
+    split_utterances,
+)
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.shared import source_lang
+from yomiflow.usecases.project import export_volume, import_epub, reimport_volume
 
 _TAG = re.compile(r"</?t\d+/?>")
 
@@ -255,7 +260,7 @@ def test_horizontal_css_rewrites_only_layout() -> None:
 def test_cli_detects_and_overrides_the_source_language(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     epub = str(_ja_epub(tmp_path / "ja.epub"))
     data = str(tmp_path / "d")
@@ -358,7 +363,7 @@ def test_resumed_run_refuses_another_source_language(
 ) -> None:
     """Rerunning ``run`` resumes the imported volume: a --source-lang it does not have must not
     be dropped silently (a paid run would translate with the wrong language)."""
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     epub = str(_ja_epub(tmp_path / "ja.epub"))
     data = ["--data-dir", str(tmp_path / "d"), "--dry-run"]

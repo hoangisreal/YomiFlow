@@ -8,15 +8,15 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import services
-from yomiflow.config import Settings
-from yomiflow.llm.errors import BudgetExceededError
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import connect, open_db
-from yomiflow.translate.engine import Cancelled, RunStats
-from yomiflow.web.app import create_app
-from yomiflow.web.jobs import SERIES_QUEUE, JobManager, Outcome, series_queue_fn
+from yomiflow.engines.translate.engine import Cancelled, RunStats
+from yomiflow.infra.llm.errors import BudgetExceededError
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect, open_db
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.interfaces.web.jobs import SERIES_QUEUE, JobManager, Outcome, series_queue_fn
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 Setup = tuple[TestClient, Settings, int, list[int]]
 

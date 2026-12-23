@@ -8,16 +8,16 @@ import pytest
 from keyring.backends import fail
 from support.keyring import BrokenKeyring, DictKeyring
 
-from yomiflow.secrets.backend import (
+from yomiflow.infra.secrets.backend import (
     BackendChoiceNeeded,
     VaultLocked,
     load_state,
     open_saved,
     setup,
 )
-from yomiflow.secrets.keyring_store import KeyringStore
-from yomiflow.secrets.store import SecretStoreError, SessionStore
-from yomiflow.secrets.vault import KdfParams, Vault
+from yomiflow.infra.secrets.keyring_store import KeyringStore
+from yomiflow.infra.secrets.store import SecretStoreError, SessionStore
+from yomiflow.infra.secrets.vault import KdfParams, Vault
 
 FAST = KdfParams(memory_kib=64, iterations=1, lanes=1)
 
@@ -124,14 +124,14 @@ def test_setup_without_a_choice_keeps_the_vault(tmp_path: Path) -> None:
 
 
 def test_vault_errors_are_secret_store_errors() -> None:
-    from yomiflow.secrets.vault import VaultError, WrongPasswordError
+    from yomiflow.infra.secrets.vault import VaultError, WrongPasswordError
 
     assert issubclass(VaultError, SecretStoreError)
     assert issubclass(WrongPasswordError, SecretStoreError)
 
 
 def test_a_failed_prompt_is_remembered() -> None:
-    from yomiflow.secrets.backend import DeferredStore
+    from yomiflow.infra.secrets.backend import DeferredStore
 
     calls: list[int] = []
 
@@ -149,8 +149,8 @@ def test_a_failed_prompt_is_remembered() -> None:
 def test_state_schema_validation_save_errors_and_deferred_delegation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.errors import code_of
-    from yomiflow.secrets import backend
+    from yomiflow.infra.secrets import backend
+    from yomiflow.shared.errors import code_of
 
     def _code(err: BaseException) -> str | None:
         found = code_of(err)

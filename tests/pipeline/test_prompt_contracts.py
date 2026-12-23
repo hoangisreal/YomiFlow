@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from yomiflow.bible.model import Bible, Character, Edge
-from yomiflow.translate import prompt
+from yomiflow.content.bible.model import Bible, Character, Edge
+from yomiflow.engines.translate import prompt
 
 
 def _sample_bible() -> Bible:

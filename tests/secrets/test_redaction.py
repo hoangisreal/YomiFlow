@@ -10,17 +10,17 @@ import pytest
 from pydantic import ValidationError
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.llm import keys
-from yomiflow.llm.errors import LLMError, ProviderError
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.profiles import ProviderProfile
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.llm.types import LLMRequest
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.translate.engine import Translator
-from yomiflow.web.jobs import JobManager, Outcome, Progress
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.infra.llm import keys
+from yomiflow.infra.llm.errors import LLMError, ProviderError
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.profiles import ProviderProfile
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
+from yomiflow.usecases.project import import_epub
 
 SECRET = "sk-test-0123456789abcdef"
 
@@ -75,8 +75,8 @@ def test_a_failed_line_keeps_no_secret_in_its_history(tmp_path: Path) -> None:
 
 def test_a_failed_chapter_map_stores_no_secret(tmp_path: Path) -> None:
     # Review: Phase 1 kept the vendor's error text as is in the prescan.done event.
-    from yomiflow.prescan.phase1 import run_prescan
-    from yomiflow.translate.dryrun import echo_reply
+    from yomiflow.engines.prescan.phase1 import run_prescan
+    from yomiflow.engines.translate.dryrun import echo_reply
 
     epub = build_epub(
         tmp_path / "b.epub",

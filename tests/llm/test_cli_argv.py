@@ -6,8 +6,8 @@ CreateProcess does not search PATHEXT, so `agy` must be resolved to `agy.cmd` fi
 
 import pytest
 
-from yomiflow.llm.cli import resolve_argv
-from yomiflow.llm.errors import FatalProviderError
+from yomiflow.infra.llm.cli import resolve_argv
+from yomiflow.infra.llm.errors import FatalProviderError
 
 
 def which_cmd(name: str, path: str | None = None) -> str | None:

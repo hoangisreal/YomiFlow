@@ -6,16 +6,17 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow import cli, services
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import Anchor, Bible, Character, Edge, edge_key
-from yomiflow.bible.xungho import Relation
-from yomiflow.config import Settings
-from yomiflow.project import import_epub
-from yomiflow.services import BibleConflictError
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.web.app import create_app
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import Anchor, Bible, Character, Edge, edge_key
+from yomiflow.content.bible.xungho import Relation
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
+from yomiflow.usecases.services import BibleConflictError
 
 
 def _volume(tmp_path: Path) -> tuple[Settings, int]:
@@ -245,7 +246,7 @@ def test_an_ambiguous_edge_key_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_broken_user_rule_file_is_a_422_not_a_500(tmp_path: Path) -> None:
-    from yomiflow.paths import config_dir
+    from yomiflow.shared.paths import config_dir
 
     settings, vid = _volume(tmp_path)
     config_dir().mkdir(parents=True, exist_ok=True)
@@ -303,10 +304,10 @@ def test_prescan_records_dialogue_lines_per_pair(tmp_path: Path) -> None:
 
     from support.yf_helpers import fixture_volume, translator_responder
 
-    from yomiflow.llm.mock import MockProvider
-    from yomiflow.llm.runtime import LLMRunner
-    from yomiflow.llm.types import LLMRequest
-    from yomiflow.prescan.phase1 import run_prescan
+    from yomiflow.engines.prescan.phase1 import run_prescan
+    from yomiflow.infra.llm.mock import MockProvider
+    from yomiflow.infra.llm.runtime import LLMRunner
+    from yomiflow.infra.llm.types import LLMRequest
 
     def responder(request: LLMRequest) -> str:
         if request.messages[0].content.startswith("TASK: map"):

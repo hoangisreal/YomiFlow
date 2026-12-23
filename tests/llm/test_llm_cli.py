@@ -15,8 +15,8 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from yomiflow.llm.base import make_provider
-from yomiflow.llm.cli import (
+from yomiflow.infra.llm.base import make_provider
+from yomiflow.infra.llm.cli import (
     ANSWER_FILE,
     CLIProvider,
     Completed,
@@ -25,10 +25,10 @@ from yomiflow.llm.cli import (
     flatten,
     run_subprocess,
 )
-from yomiflow.llm.errors import FatalProviderError, ProviderError, TransientError
-from yomiflow.llm.profiles import PRESETS, ProviderProfile
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.llm.types import LLMRequest, Message
+from yomiflow.infra.llm.errors import FatalProviderError, ProviderError, TransientError
+from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.types import LLMRequest, Message
 
 # A launcher that starts the real worker and waits, as npm's `codex` shim does with the binary.
 _SHIM = """
@@ -152,7 +152,7 @@ def test_flatten_keeps_history_as_context_and_ends_with_current_ask() -> None:
 
 
 def test_child_env_drops_keys_and_endpoint_overrides(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("yomiflow.llm.cli._WINDOWS", False)  # Windows adds SYSTEMROOT/WINDIR
+    monkeypatch.setattr("yomiflow.infra.llm.cli._WINDOWS", False)  # Windows adds SYSTEMROOT/WINDIR
     env = child_env(
         {
             "PATH": "/bin",
@@ -167,14 +167,14 @@ def test_child_env_drops_keys_and_endpoint_overrides(monkeypatch: pytest.MonkeyP
 
 def test_child_env_on_windows_keeps_systemroot(monkeypatch: pytest.MonkeyPatch) -> None:
     """Without SystemRoot a Windows child cannot load Winsock, so asyncio fails to import."""
-    monkeypatch.setattr("yomiflow.llm.cli._WINDOWS", True)
+    monkeypatch.setattr("yomiflow.infra.llm.cli._WINDOWS", True)
     monkeypatch.setenv("SYSTEMROOT", r"C:\Windows")
     monkeypatch.delenv("WINDIR", raising=False)
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-copied")
     env = child_env({"PATH": "/bin"})
     assert env == {"PATH": "/bin", "SYSTEMROOT": r"C:\Windows"}
     assert child_env({"PATH": "/bin", "SystemRoot": "D:\\W"})["SystemRoot"] == "D:\\W"
-    monkeypatch.setattr("yomiflow.llm.cli._WINDOWS", False)
+    monkeypatch.setattr("yomiflow.infra.llm.cli._WINDOWS", False)
     assert child_env({"PATH": "/bin"}) == {"PATH": "/bin"}
 
 

@@ -9,14 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import services
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import Character, GlossaryEntry
-from yomiflow.config import Settings
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import open_db, transaction
-from yomiflow.web.app import create_app
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import Character, GlossaryEntry
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db, transaction
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 Ctx = tuple[TestClient, Settings, int]
 
@@ -404,8 +404,8 @@ def test_save_export_reports_a_disk_error_and_leaves_no_partial_file(
 
 
 def test_address_style_switch_rederives_ruled_pairs(ctx: Ctx) -> None:
-    from yomiflow.bible.model import Edge
-    from yomiflow.bible.xungho import Relation
+    from yomiflow.content.bible.model import Edge
+    from yomiflow.content.bible.xungho import Relation
 
     client, settings, vid = ctx
     with open_db(settings.db_path) as conn:

@@ -7,11 +7,11 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow.config import Settings
-from yomiflow.project import apply_replacements, find_replacements
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.web.app import create_app
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import apply_replacements, find_replacements
 
 BODY = "<p>Alpha speaks.</p><p>Beta <i>stresses</i> it.</p><p>Gamma walks.</p><p>Delta waits.</p>"
 

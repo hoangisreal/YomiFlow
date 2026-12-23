@@ -9,12 +9,12 @@ from pathlib import Path
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import pipeline, services
-from yomiflow.config import Settings
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
-from yomiflow.translate.engine import Cancelled
+from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.usecases import pipeline, services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 
 def _volume(tmp_path: Path) -> tuple[Settings, int]:
@@ -113,7 +113,7 @@ def test_api_plan_job_and_step_costs(tmp_path: Path) -> None:
 
     from fastapi.testclient import TestClient
 
-    from yomiflow.web.app import create_app
+    from yomiflow.interfaces.web.app import create_app
 
     settings, vid = _volume(tmp_path)
     client = TestClient(base_url="http://localhost", app=create_app(settings))
@@ -152,7 +152,7 @@ def test_review_characters_stops_after_reading_ahead_then_resumes(tmp_path: Path
     assert first.stopped_for_review and first.steps_done == ["prescan"]
     with open_db(settings.db_path) as conn:
         assert repo.volume_progress(conn, vid)[1] == 0  # nothing translated, nothing paid
-    from yomiflow import services
+    from yomiflow.usecases import services
 
     services.approve_bible(settings, vid)
     second = pipeline.run(settings, vid, review_characters=True)
@@ -259,9 +259,9 @@ def test_a_trial_reports_only_its_own_chapter(tmp_path: Path) -> None:
 
 
 def test_a_trial_needs_no_review_model(tmp_path: Path) -> None:
-    from yomiflow.config import ModelChoice
-    from yomiflow.services import ModelNotReadyError
-    from yomiflow.web.jobs import JobManager, start_checked
+    from yomiflow.interfaces.web.jobs import JobManager, start_checked
+    from yomiflow.usecases.config import ModelChoice
+    from yomiflow.usecases.services import ModelNotReadyError
 
     settings, vid = _book(tmp_path)
     settings = settings.model_copy(
@@ -305,7 +305,7 @@ def test_ai_review_and_learning_have_their_own_cost_lines(tmp_path: Path) -> Non
 def test_lines_polished_later_are_not_counted_as_translated_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.translate.engine import RunStats
+    from yomiflow.engines.translate.engine import RunStats
 
     settings, vid = _volume(tmp_path)
     services.prescan(settings, vid)
@@ -333,8 +333,8 @@ def test_a_trial_leaves_the_character_review_to_the_reader(tmp_path: Path) -> No
 def test_a_trial_with_failed_lines_reports_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.translate.engine import RunStats
-    from yomiflow.web.jobs import job_fn
+    from yomiflow.engines.translate.engine import RunStats
+    from yomiflow.interfaces.web.jobs import job_fn
 
     settings, vid = _book(tmp_path)
     monkeypatch.setattr(
@@ -383,7 +383,7 @@ def test_a_sample_job_reports_its_chapter(tmp_path: Path) -> None:
 
     from fastapi.testclient import TestClient
 
-    from yomiflow.web.app import create_app
+    from yomiflow.interfaces.web.app import create_app
 
     settings, vid = _book(tmp_path)
     client = TestClient(base_url="http://localhost", app=create_app(settings))

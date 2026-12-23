@@ -8,13 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import services
-from yomiflow.config import Settings
-from yomiflow.project import import_epub, reimport_volume
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
-from yomiflow.translate.engine import Cancelled, RunStats
-from yomiflow.web.app import create_app
+from yomiflow.engines.translate.engine import Cancelled, RunStats
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub, reimport_volume
 
 Ctx = tuple[TestClient, Settings, int]
 

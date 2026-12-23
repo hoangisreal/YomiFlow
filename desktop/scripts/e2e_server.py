@@ -19,10 +19,10 @@ sys.path.insert(0, str(ROOT / "tests"))  # the fixture builder: no copyrighted t
 
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub  # noqa: E402
 
-from yomiflow.config import Settings  # noqa: E402
-from yomiflow.project import import_epub  # noqa: E402
-from yomiflow.sidecar import create_app  # noqa: E402
-from yomiflow.store.db import open_db  # noqa: E402
+from yomiflow.infra.store.db import open_db  # noqa: E402
+from yomiflow.interfaces.sidecar import create_app  # noqa: E402
+from yomiflow.usecases.config import Settings  # noqa: E402
+from yomiflow.usecases.project import import_epub  # noqa: E402
 
 TOKEN = "e2e-" + "t" * 28  # matches VITE_API_TOKEN in playwright.config.ts; test-only
 ORIGIN = "http://localhost:5173"

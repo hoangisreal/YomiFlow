@@ -12,13 +12,13 @@ from support.epub_builder import (
     build_epub,
 )
 
-from yomiflow import cli
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import Character
-from yomiflow.config import Settings
-from yomiflow.epub.book import EpubBook
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import Character
+from yomiflow.content.epub.book import EpubBook
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces import cli
+from yomiflow.usecases.config import Settings
 
 
 def _epub(tmp_path: Path) -> Path:
@@ -110,7 +110,7 @@ def test_export_warns_when_lines_are_still_english(
 def test_export_warns_when_volume_needs_reimport(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from yomiflow.store.db import connect
+    from yomiflow.infra.store.db import connect
 
     data = tmp_path / "d"
     assert cli.main(["--data-dir", str(data), "import", str(_epub(tmp_path)), "--series", "S"]) == 0
@@ -130,8 +130,8 @@ def test_export_warns_when_volume_needs_reimport(
 def test_retranslate_scene_exit_code_reflects_failures(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow import services
-    from yomiflow.translate.engine import RunStats
+    from yomiflow.engines.translate.engine import RunStats
+    from yomiflow.usecases import services
 
     monkeypatch.setattr(
         services, "retranslate_scene", lambda *_a, **_k: RunStats(segments_failed=2)
@@ -430,8 +430,8 @@ def test_retranslate_lines_says_why_nothing_was_redone(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # Test report 2026-12-15: a locked or unknown line printed "retranslated 0 lines" only.
-    from yomiflow.store import repo
-    from yomiflow.store.db import connect
+    from yomiflow.infra.store import repo
+    from yomiflow.infra.store.db import connect
 
     data = ["--data-dir", str(tmp_path / "d")]
     assert cli.main([*data, "import", str(_epub(tmp_path)), "--series", "S"]) == 0
@@ -521,7 +521,7 @@ def test_remove_hides_a_volume_but_keeps_its_data(
     assert "S T1" not in capsys.readouterr().out
     assert cli.main([*data, "--yes", "translate", "1"]) == 1  # an archived volume refuses work
     assert "đã bị gỡ" in capsys.readouterr().err
-    from yomiflow.store.db import connect
+    from yomiflow.infra.store.db import connect
 
     conn = connect(tmp_path / "d" / "yomiflow.db")
     assert conn.execute("SELECT COUNT(*) FROM translation").fetchone()[0] > 0
@@ -530,7 +530,7 @@ def test_remove_hides_a_volume_but_keeps_its_data(
 def test_recorder_connection_is_closed_when_dropped(tmp_path: Path) -> None:
     import gc
 
-    from yomiflow.services.runners import _Recorder
+    from yomiflow.usecases.services.runners import _Recorder
 
     rec = _Recorder(tmp_path / "x.db", None)
     conn = rec._conn

@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 from support.yf_helpers import fixture_volume, translator_responder
 
-from yomiflow.config import ConfigError, ModelChoice, Settings
-from yomiflow.llm.acp import SandboxViolationError
-from yomiflow.llm.cli import QuotaExhaustedError
-from yomiflow.llm.errors import (
+from yomiflow.engines.translate.engine import RouteEntry, Translator
+from yomiflow.infra.llm.acp import SandboxViolationError
+from yomiflow.infra.llm.cli import QuotaExhaustedError
+from yomiflow.infra.llm.errors import (
     AccountError,
     FatalProviderError,
     RateLimitError,
@@ -18,12 +18,12 @@ from yomiflow.llm.errors import (
     TransientError,
     http_error,
 )
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.llm.siwc import SiwcAuthError
-from yomiflow.llm.types import LLMRequest
-from yomiflow.store import repo
-from yomiflow.translate.engine import RouteEntry, Translator
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.siwc import SiwcAuthError
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.usecases.config import ConfigError, ModelChoice, Settings
 
 NO_SLEEP = RetryPolicy(sleep=lambda _: None)
 
@@ -253,7 +253,7 @@ def test_manual_switch_applies_from_the_next_scene(tmp_path: Path) -> None:
 
 
 def test_breaker_still_trips_after_a_switch(tmp_path: Path) -> None:
-    from yomiflow.llm.errors import RequestRejectedError
+    from yomiflow.infra.llm.errors import RequestRejectedError
 
     db, _conn, vol = fixture_volume(tmp_path)
     calls = {"n": 0}
@@ -385,7 +385,7 @@ def test_rescuer_running_dry_in_repair_does_not_switch_the_job(tmp_path: Path) -
 def test_services_build_the_chain_and_skip_models_without_a_key(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow import services
+    from yomiflow.usecases import services
 
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)  # no ./.env

@@ -477,7 +477,7 @@ fn sidecar_command(app: &AppHandle) -> Result<Command, String> {
     #[cfg(debug_assertions)]
     if let Ok(python) = std::env::var("YOMIFLOW_SIDECAR_PYTHON") {
         let mut cmd = Command::new(python);
-        cmd.args(["-m", "yomiflow.sidecar"]);
+        cmd.args(["-m", "yomiflow.interfaces.sidecar"]);
         return Ok(cmd);
     }
     let exe = if cfg!(windows) {

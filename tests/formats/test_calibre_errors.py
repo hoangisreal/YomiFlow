@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow.epub.book import EpubError
-from yomiflow.errors import code_of
-from yomiflow.formats import MAX_TXT_BYTES, calibre, ensure_epub, probe
-from yomiflow.formats.errors import DrmError, FormatError, UnsupportedFormatError
+from yomiflow.content.epub.book import EpubError
+from yomiflow.content.formats import MAX_TXT_BYTES, calibre, ensure_epub, probe
+from yomiflow.content.formats.errors import DrmError, FormatError, UnsupportedFormatError
+from yomiflow.shared.errors import code_of
 
 
 def _code(err: BaseException) -> str | None:
@@ -30,12 +30,14 @@ def test_find_ebook_convert_precedence_and_candidates(
 
     # Non-existent env path falls through to shutil.which, then _CANDIDATES.
     monkeypatch.setenv("YOMIFLOW_EBOOK_CONVERT", str(tmp_path / "missing"))
-    monkeypatch.setattr("yomiflow.formats.calibre.shutil.which", lambda _n: "/opt/ebook-convert")
+    monkeypatch.setattr(
+        "yomiflow.content.formats.calibre.shutil.which", lambda _n: "/opt/ebook-convert"
+    )
     assert calibre.find_ebook_convert() == "/opt/ebook-convert"
 
     cand = tmp_path / "cand-ebook-convert"
     cand.write_text("", encoding="utf-8")
-    monkeypatch.setattr("yomiflow.formats.calibre.shutil.which", lambda _n: None)
+    monkeypatch.setattr("yomiflow.content.formats.calibre.shutil.which", lambda _n: None)
     monkeypatch.setattr(calibre, "_CANDIDATES", (str(tmp_path / "nope"), str(cand)))
     assert calibre.find_ebook_convert() == str(cand)
 
@@ -58,11 +60,11 @@ def test_calibre_convert_error_paths(
 
     # Windows .bat/.cmd refused
     monkeypatch.setattr(calibre, "find_ebook_convert", lambda: r"C:\Calibre\ebook-convert.CMD")
-    monkeypatch.setattr("yomiflow.formats.calibre.sys.platform", "win32")
+    monkeypatch.setattr("yomiflow.content.formats.calibre.sys.platform", "win32")
     with pytest.raises(FormatError) as bat:
         calibre.convert(src, dst)
     assert _code(bat.value) == "calibre_not_executable"
-    monkeypatch.setattr("yomiflow.formats.calibre.sys.platform", "linux")
+    monkeypatch.setattr("yomiflow.content.formats.calibre.sys.platform", "linux")
 
     monkeypatch.setattr(calibre, "find_ebook_convert", lambda: "/usr/bin/ebook-convert")
 
@@ -101,7 +103,7 @@ def test_calibre_convert_error_paths(
         lambda *_a, **_k: subprocess.CompletedProcess([], 3, "", "corrupt mobi header"),
     )
     with (
-        caplog.at_level(logging.WARNING, logger="yomiflow.formats.calibre"),
+        caplog.at_level(logging.WARNING, logger="yomiflow.content.formats.calibre"),
         pytest.raises(FormatError) as failed,
     ):
         calibre.convert(src, dst)
@@ -194,7 +196,7 @@ def test_ensure_epub_refuses_missing_file_and_oversized_txt(
 
     big = tmp_path / "huge.txt"
     big.write_text("Chapter 1\n\n" + "a" * 64, encoding="utf-8")
-    monkeypatch.setattr("yomiflow.formats.MAX_TXT_BYTES", 32)
+    monkeypatch.setattr("yomiflow.content.formats.MAX_TXT_BYTES", 32)
     assert MAX_TXT_BYTES > 0
     with pytest.raises(FormatError) as too_big:
         ensure_epub(big, tmp_path / "work")

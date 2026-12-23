@@ -8,8 +8,8 @@ from support.pipeline import make_translator as _translator
 from support.pipeline import run_mock_prescan as _prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import (
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import (
     Bible,
     Character,
     Edge,
@@ -18,9 +18,9 @@ from yomiflow.bible.model import (
     render_dynamic_context,
     split_noun_bank,
 )
-from yomiflow.llm.mock import MockProvider
-from yomiflow.store import repo
-from yomiflow.translate import prompt
+from yomiflow.engines.translate import prompt
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.store import repo
 
 
 def test_split_noun_bank_ranks_core_and_matches_secondary() -> None:

@@ -15,15 +15,15 @@ import pytest
 from fastapi.testclient import TestClient
 from lxml import etree
 
-from yomiflow import cli
-from yomiflow.bible.match import TermMatcher
-from yomiflow.config import Settings
-from yomiflow.llm.errors import ProviderError
-from yomiflow.llm.openai_compat import OpenAICompatProvider
-from yomiflow.llm.profiles import ProviderProfile
-from yomiflow.segment.placeholder import build_skeleton
-from yomiflow.store.db import connect
-from yomiflow.web.app import create_app
+from yomiflow.content.bible.match import TermMatcher
+from yomiflow.content.segment.placeholder import build_skeleton
+from yomiflow.infra.llm.errors import ProviderError
+from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
+from yomiflow.infra.llm.profiles import ProviderProfile
+from yomiflow.infra.store.db import connect
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases.config import Settings
 
 pytestmark = pytest.mark.contract
 POSIX = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
@@ -41,12 +41,12 @@ def test_notebook_usage_counts_a_name_stored_decomposed(tmp_path: Path) -> None:
     # An NFD name made /bible/usage raise KeyError.
     from support.epub_builder import Chapter, build_epub
 
-    from yomiflow.bible.io import load_bible, save_bible
-    from yomiflow.bible.model import Character
-    from yomiflow.bible.usage import usage
-    from yomiflow.project import import_epub
-    from yomiflow.store import repo
-    from yomiflow.store.db import connect
+    from yomiflow.content.bible.io import load_bible, save_bible
+    from yomiflow.content.bible.model import Character
+    from yomiflow.content.bible.usage import usage
+    from yomiflow.infra.store import repo
+    from yomiflow.infra.store.db import connect
+    from yomiflow.usecases.project import import_epub
 
     settings = Settings(data_dir=tmp_path / "d")
     settings.ensure_dirs()

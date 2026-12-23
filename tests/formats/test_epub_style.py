@@ -12,11 +12,11 @@ from lxml import etree
 from support.epub_builder import VI_CHARS, Chapter, build_epub, build_font
 from support.yf_helpers import fixture_volume
 
-from yomiflow.epub.bilingual import SRC_CLASS
-from yomiflow.epub.book import EpubBook, validate_epub
-from yomiflow.epub.css import StyleResolver, document_stylesheets
-from yomiflow.epub.fonts import missing_vietnamese
-from yomiflow.epub.style import (
+from yomiflow.content.epub.bilingual import SRC_CLASS
+from yomiflow.content.epub.book import EpubBook, validate_epub
+from yomiflow.content.epub.css import StyleResolver, document_stylesheets
+from yomiflow.content.epub.fonts import missing_vietnamese
+from yomiflow.content.epub.style import (
     APPLE_OPTIONS_PATH,
     STYLE_PRESETS,
     ExportStyle,
@@ -25,10 +25,10 @@ from yomiflow.epub.style import (
     list_fonts,
     save_custom_font,
 )
-from yomiflow.errors import code_of
-from yomiflow.project import export_volume
-from yomiflow.store import repo
-from yomiflow.store.errors import NotFoundError
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.errors import NotFoundError
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases.project import export_volume
 
 
 def _make_sample_epub(tmp_path: Path) -> Path:
@@ -195,7 +195,7 @@ def test_font_missing_over_20_vi_glyphs_keeps_exact_count(tmp_path: Path) -> Non
 
 
 def test_escape_css_family_strips_newlines_and_missing_font_warns(tmp_path: Path) -> None:
-    from yomiflow.epub.style import _escape_css_family
+    from yomiflow.content.epub.style import _escape_css_family
 
     escaped = _escape_css_family('Evil\n"Font"\rName\\Test')
     assert "\n" not in escaped and "\r" not in escaped

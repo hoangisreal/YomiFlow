@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow import config
-from yomiflow.config import (
+from yomiflow.usecases import config
+from yomiflow.usecases.config import (
     ConfigError,
     custom_key_env,
     load_app_settings,
@@ -142,7 +142,7 @@ def test_warn_if_writable_by_others_flags_loose_file_and_parent(
     private_file.write_text("", encoding="utf-8")
     private_file.chmod(0o600)
 
-    with caplog.at_level(logging.WARNING, logger="yomiflow.config"):
+    with caplog.at_level(logging.WARNING, logger="yomiflow.usecases.config"):
         config._warn_if_writable_by_others(private_file)
     assert caplog.records == []
 
@@ -153,7 +153,7 @@ def test_warn_if_writable_by_others_flags_loose_file_and_parent(
     loose_file.write_text("", encoding="utf-8")
     loose_file.chmod(0o666)
     try:
-        with caplog.at_level(logging.WARNING, logger="yomiflow.config"):
+        with caplog.at_level(logging.WARNING, logger="yomiflow.usecases.config"):
             config._warn_if_writable_by_others(loose_file)
         msgs = [r.getMessage() for r in caplog.records]
         assert any("chmod 600" in m for m in msgs)

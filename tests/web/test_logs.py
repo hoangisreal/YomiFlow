@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow import cli
-from yomiflow.llm.keys import register_secret
+from yomiflow.infra.llm.keys import register_secret
+from yomiflow.interfaces import cli
 
 
 @pytest.fixture(autouse=True)

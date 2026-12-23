@@ -9,8 +9,8 @@ from typing import Any
 
 import pytest
 
-from yomiflow.store import db, repo
-from yomiflow.store.errors import MigrationError
+from yomiflow.infra.store import db, repo
+from yomiflow.infra.store.errors import MigrationError
 
 
 def _all_migrations() -> list[tuple[int, str, str]]:
@@ -19,7 +19,7 @@ def _all_migrations() -> list[tuple[int, str, str]]:
 
 def _db_at_version(path: Path, version: int) -> None:
     raw = sqlite3.connect(path)
-    folder = resources.files("yomiflow.store") / "migrations"
+    folder = resources.files("yomiflow.infra.store") / "migrations"
     for v, name, _sql in _all_migrations():
         if v <= version:
             raw.executescript((folder / name).read_text(encoding="utf-8"))
@@ -94,7 +94,7 @@ def test_wal_retries_on_transient_lock_and_raises_other_errors(
             if calls < 3:
                 raise sqlite3.OperationalError("database is locked")
 
-    monkeypatch.setattr("yomiflow.store.db.time.sleep", lambda _s: None)
+    monkeypatch.setattr("yomiflow.infra.store.db.time.sleep", lambda _s: None)
     db._wal(_FlakyConn())  # type: ignore[arg-type]
     assert calls == 3
 
@@ -122,7 +122,7 @@ def test_wal_waits_for_windows_to_let_go_of_a_killed_process(
                 err.sqlite_errorcode = sqlite3.SQLITE_IOERR_TRUNCATE
                 raise err
 
-    monkeypatch.setattr("yomiflow.store.db.time.sleep", lambda _s: None)
+    monkeypatch.setattr("yomiflow.infra.store.db.time.sleep", lambda _s: None)
     db._wal(_MappedConn())  # type: ignore[arg-type]
     assert refusals == 0
 
@@ -158,7 +158,7 @@ def test_migration_failures_lock_timeout_gap_check_and_backup_overwrite(
         def __truediv__(self, _other: str) -> _FakeDir:
             return _FakeDir()
 
-    monkeypatch.setattr("yomiflow.store.db.resources.files", lambda _pkg: _FakeRoot())
+    monkeypatch.setattr("yomiflow.infra.store.db.resources.files", lambda _pkg: _FakeRoot())
     with pytest.raises(MigrationError, match="without gaps"):
         db._migrations()
     monkeypatch.undo()
@@ -173,7 +173,7 @@ def test_migration_failures_lock_timeout_gap_check_and_backup_overwrite(
         def timed_out(*_a: Any, **_k: Any) -> Any:
             raise TimeoutError("busy")
 
-        monkeypatch.setattr("yomiflow.store.db.filelock.held", timed_out)
+        monkeypatch.setattr("yomiflow.infra.store.db.filelock.held", timed_out)
         with pytest.raises(MigrationError, match="busy"):
             db.migrate(raw)
         monkeypatch.undo()

@@ -18,12 +18,12 @@ from lxml import etree
 from starlette.testclient import TestClient as StarletteClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, Resource, build_epub
 
-from yomiflow import cli
-from yomiflow.config import ConfigError, Settings
-from yomiflow.epub import cover as epub_cover
-from yomiflow.errors import code_of, coded
-from yomiflow.web import opds
-from yomiflow.web.app import create_app
+from yomiflow.content.epub import cover as epub_cover
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web import opds
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.shared.errors import code_of, coded
+from yomiflow.usecases.config import ConfigError, Settings
 
 PIN = "abcd2345"
 ATOM = "{http://www.w3.org/2005/Atom}"

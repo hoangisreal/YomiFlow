@@ -7,32 +7,33 @@ This file is canonical for every coding agent; each `CLAUDE.md` only imports the
 ## Find the place without reading the repo
 1. Take your folder from the table and read its `AGENTS.md` first: rules plus a map *file → symbols* of every
    source file there. Claude Code loads it when you open a file there; other agents open it themselves.
-2. Open only the region you need: `grep -n "def export_volume" src/yomiflow/project.py`, then read from that line.
-3. Never read whole, always grep then a range: `project.py`, `translate/engine.py`, `translate/prompt.py`,
-   `store/repo.py`, `prescan/phase1.py`, `web/api_v1.py`, `web/jobs.py`, `qa/checks.py`,
-   `epub/book.py` (all in `src/yomiflow/`), `locales/vi.ts`, `locales/en.ts`, `pages/Volume.tsx`,
-   `pages/Editor.tsx` (in `desktop/app/src/`).
+2. Open only the region you need: `grep -n "def export_volume" src/yomiflow/usecases/project.py`, then read from that
+   line.
+3. Never read whole, always grep then a range: `usecases/project.py`, `engines/translate/engine.py`,
+   `engines/translate/prompt.py`, `infra/store/repo.py`, `engines/prescan/phase1.py`, `interfaces/web/api_v1.py`,
+   `interfaces/web/jobs.py`, `engines/qa/checks.py`, `content/epub/book.py` (all in `src/yomiflow/`), `locales/vi.ts`,
+   `locales/en.ts`, `pages/Volume.tsx`, `pages/Editor.tsx` (in `desktop/app/src/`).
 4. Generated, never open or hand-edit: `desktop/app/openapi.json`, `desktop/app/src/api/schema.d.ts` (one type:
    `grep -n -A20 " JobRow: {"`), `uv.lock`, the pnpm and Cargo lockfiles. Skip `desktop/licenses/`.
 
 | Folder with an `AGENTS.md` | What is there | ADRs |
 |---|---|---|
-| `src/yomiflow/` | package map; import/export, pipeline, settings, estimate, sidecar | 0001 0011 |
-| `epub/` `segment/` `formats/` | EPUB in and out, placeholders, input formats | 0001 0002 0007 0018 0019 0022 |
-| `qa/` | checks, false positives | 0007 |
-| `translate/` | prompts, engine, refine, AI review | 0005 0006 0014 0023 |
-| `prescan/` `bible/` `align/` | Phase 1, notebook, address terms, reference | 0003 0004 0017 |
-| `llm/` `secrets/` | providers, keys, prices | 0008 0009 0010 |
-| `services/` `cli/` | use cases, command line | 0012 0013 0020 |
-| `store/` | queries, migrations | 0001 0007 |
-| `web/` | `/api/v1`, jobs, SSE, OPDS | 0011 0016 0021 |
+| `src/yomiflow/` | layers, import and export, pipeline, settings, estimate, sidecar | 0001 0011 0024 |
+| `interfaces/`: `cli/` `web/` | command line · `/api/v1`, jobs, SSE, OPDS | 0011 0012 0016 0021 |
+| `usecases/`: `services/` | use cases | 0013 0020 |
+| `engines/`: `translate/` `qa/` | prompts, engine, refine, AI review · checks, false positives | 0005 0006 0007 0014 0023 |
+| `engines/`: `prescan/` `align/` | Phase 1 · reference translation | 0003 0017 |
+| `content/`: `epub/` `segment/` `formats/` | EPUB in and out, placeholders, input formats | 0001 0002 0018 0019 0022 |
+| `content/`: `bible/` | notebook, address terms | 0003 0004 |
+| `infra/`: `store/` `llm/` `secrets/` | queries, migrations · providers, prices · keys | 0001 0007 0008 0009 0010 |
 | `desktop/app/` `pages/` `components/` `lib/` | React UI (last three in `desktop/app/src/`) | 0013 |
 | `desktop/src-tauri/` | Tauri shell | 0013 |
 | `scripts/` `desktop/scripts/` | version, CI, installers, public tree, benchmarks | 0013 0015 |
 | `tests/` | mirrors `src/yomiflow/` by area | |
 
-Package folders are in `src/yomiflow/`. On demand only: terms and data flow `docs/ARCHITECTURE.md` · why a decision
-was made `docs/adr/` (the one cited as `ADR-NNNN`) · driving the CLI as a tool `docs/agents/SKILL.md`.
+Layer folders are in `src/yomiflow/`; imports go down them only (ADR-0024). On demand only: terms and data flow
+`docs/ARCHITECTURE.md` · why a decision was made `docs/adr/` (the one cited as `ADR-NNNN`) · driving the CLI as a tool
+`docs/agents/SKILL.md`.
 
 ## Commands
 ```bash

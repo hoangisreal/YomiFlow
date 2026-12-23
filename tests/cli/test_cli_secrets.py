@@ -9,11 +9,11 @@ import pytest
 from keyring.backends import fail
 from support.keyring import DictKeyring
 
-from yomiflow import cli
-from yomiflow.llm import keys
-from yomiflow.secrets.backend import DeferredStore
-from yomiflow.secrets.keyring_store import KeyringStore
-from yomiflow.secrets.store import SessionStore
+from yomiflow.infra.llm import keys
+from yomiflow.infra.secrets.backend import DeferredStore
+from yomiflow.infra.secrets.keyring_store import KeyringStore
+from yomiflow.infra.secrets.store import SessionStore
+from yomiflow.interfaces import cli
 
 
 @pytest.fixture(autouse=True)
@@ -128,7 +128,7 @@ def test_piped_vault_set_reads_the_password_first(
 
 
 def test_serve_never_prompts_for_the_vault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from yomiflow import services
+    from yomiflow.usecases import services
 
     seen: list[object] = []
 

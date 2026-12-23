@@ -7,9 +7,10 @@ from typing import Any
 
 import pytest
 
-from yomiflow import cli, services
-from yomiflow.bible.model import Bible
-from yomiflow.translate.engine import RunStats
+from yomiflow.content.bible.model import Bible
+from yomiflow.engines.translate.engine import RunStats
+from yomiflow.interfaces import cli
+from yomiflow.usecases import services
 
 
 def test_cli_wires_token_optimization_flags(

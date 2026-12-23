@@ -16,18 +16,19 @@ from support.epub_builder import Chapter, build_epub
 from support.pipeline import make_translator
 from support.yf_helpers import translator_responder
 
-from yomiflow import cli, services
-from yomiflow.config import Settings
-from yomiflow.llm.errors import TransientError
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.profiles import PRESETS
-from yomiflow.llm.runtime import LLMRunner
-from yomiflow.llm.types import LLMRequest
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.translate.engine import Translator
-from yomiflow.web import jobs
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.infra.llm.errors import TransientError
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.profiles import PRESETS
+from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web import jobs
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 CHAPTERS, SCENES, WORKERS = 6, 5, 4
 

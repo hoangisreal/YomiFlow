@@ -1,7 +1,7 @@
 """A chapter title from the EPUB is one plain line in the prompt (audit: injection from a book)."""
 
-from yomiflow.bible.model import Bible
-from yomiflow.translate.prompt import chapter_message
+from yomiflow.content.bible.model import Bible
+from yomiflow.engines.translate.prompt import chapter_message
 
 
 def _render(title: str) -> str:

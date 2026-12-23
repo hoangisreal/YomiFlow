@@ -10,22 +10,23 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow import cli, services
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import GlossaryEntry
-from yomiflow.config import Settings
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
-from yomiflow.translate.rules import Rule, apply_rules
-from yomiflow.translate.suggest import (
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import GlossaryEntry
+from yomiflow.engines.translate.rules import Rule, apply_rules
+from yomiflow.engines.translate.suggest import (
     EditedLine,
     MachineLine,
     phrase_changes,
     proposed_rule,
     suggest,
 )
-from yomiflow.web.app import create_app
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 
 def _edit(sid: int, machine: str, edited: str, source: str = "", key: str = "") -> EditedLine:

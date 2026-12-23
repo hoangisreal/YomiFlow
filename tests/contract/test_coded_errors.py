@@ -12,17 +12,17 @@ from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 from support.yf_helpers import fixture_volume
 
-from yomiflow import services
-from yomiflow.config import ModelChoice, Settings
-from yomiflow.errors import code_of
-from yomiflow.llm.errors import BudgetExceededError, ProviderError, TransientError
-from yomiflow.llm.pricing import Budget
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.store.errors import StoreError
-from yomiflow.web.app import create_app
-from yomiflow.web.jobs import JobManager, Outcome, Progress
+from yomiflow.infra.llm.errors import BudgetExceededError, ProviderError, TransientError
+from yomiflow.infra.llm.pricing import Budget
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.infra.store.errors import StoreError
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases import services
+from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.project import import_epub
 
 pytestmark = pytest.mark.contract
 

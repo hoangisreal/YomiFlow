@@ -4,10 +4,10 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from yomiflow.config import ConfigError, Settings
-from yomiflow.llm.profiles import PRESETS, ModelCaps, ProviderProfile
-from yomiflow.llm.runtime import LLMRunner
-from yomiflow.llm.types import LLMRequest, LLMResult, Message, Usage
+from yomiflow.infra.llm.profiles import PRESETS, ModelCaps, ProviderProfile
+from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
+from yomiflow.usecases.config import ConfigError, Settings
 
 
 def test_defaults_and_presets() -> None:

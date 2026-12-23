@@ -8,8 +8,8 @@ import pytest
 from pydantic import BaseModel
 from support.pipeline import make_runner
 
-from yomiflow.llm.jsonout import BadJSONError, ask_json, extract_json
-from yomiflow.llm.mock import MockProvider
+from yomiflow.infra.llm.jsonout import BadJSONError, ask_json, extract_json
+from yomiflow.infra.llm.mock import MockProvider
 
 
 class _Item(BaseModel):
@@ -65,7 +65,7 @@ def test_ask_json_repairs_invalid_json_and_validation_errors(
             '{"name": "Rin", "count": 7}',
         ]
     )
-    with caplog.at_level(logging.WARNING, logger="yomiflow.llm.jsonout"):
+    with caplog.at_level(logging.WARNING, logger="yomiflow.infra.llm.jsonout"):
         got = ask_json(
             make_runner(mock),
             model="m",

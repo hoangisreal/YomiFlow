@@ -1,4 +1,4 @@
-from yomiflow.bible.model import (
+from yomiflow.content.bible.model import (
     Anchor,
     Bible,
     Character,
@@ -162,7 +162,7 @@ def test_renamed_duplicate_keeps_its_own_edges() -> None:
 
 
 def test_address_terms_reject_names() -> None:
-    from yomiflow.bible.terms import is_address_term
+    from yomiflow.content.bible.terms import is_address_term
 
     for ok in ("tôi", "cậu", "em", "Chị", "senpai", "anh/em", "cô nương", "hội trưởng"):
         assert is_address_term(ok), ok
@@ -171,7 +171,7 @@ def test_address_terms_reject_names() -> None:
 
 
 def test_render_glossary_includes_note_and_keeps_insertion_order() -> None:
-    from yomiflow.bible.model import render_glossary
+    from yomiflow.content.bible.model import render_glossary
 
     b = Bible(
         series="S",

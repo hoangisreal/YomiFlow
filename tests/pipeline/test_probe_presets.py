@@ -9,8 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import cli
-from yomiflow.bible.style_presets import (
+from yomiflow.content.bible.style_presets import (
     BUILTIN,
     PresetError,
     delete_preset,
@@ -18,14 +17,15 @@ from yomiflow.bible.style_presets import (
     list_presets,
     save_preset,
 )
-from yomiflow.config import Settings
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.project import import_epub
-from yomiflow.store.db import open_db
-from yomiflow.translate import prompt
-from yomiflow.translate.probe import PROBE_SOURCE, ProbeResult, probe, probe_request
-from yomiflow.web.app import create_app
+from yomiflow.engines.translate import prompt
+from yomiflow.engines.translate.probe import PROBE_SOURCE, ProbeResult, probe, probe_request
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 
 def _probe(reply: str) -> tuple[MockProvider, ProbeResult]:
@@ -89,8 +89,8 @@ def test_probe_api_reports_result_and_logs_the_call(tmp_path: Path) -> None:
 def test_probe_reports_a_missing_key_as_the_problem(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow import services
-    from yomiflow.llm.errors import MissingAPIKeyError
+    from yomiflow.infra.llm.errors import MissingAPIKeyError
+    from yomiflow.usecases import services
 
     settings, _vid, _client = _app(tmp_path)
 

@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from yomiflow import awake
+from yomiflow.infra.system import awake
 
 
 class _FakeProc:
@@ -51,9 +51,9 @@ def test_linux_inhibitor_refcounts_nested_blocks_and_kills_on_wait_timeout(
         spawned.append(proc)
         return proc
 
-    monkeypatch.setattr("yomiflow.awake.sys.platform", "linux")
-    monkeypatch.setattr("yomiflow.awake.shutil.which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr("yomiflow.awake.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("yomiflow.infra.system.awake.sys.platform", "linux")
+    monkeypatch.setattr("yomiflow.infra.system.awake.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("yomiflow.infra.system.awake.subprocess.Popen", fake_popen)
 
     with awake.keep_awake("job 1"):
         assert len(spawned) == 1
@@ -71,21 +71,21 @@ def test_macos_inhibitor_uses_caffeinate_and_skips_when_missing(
 ) -> None:
     _reset_awake(monkeypatch)
     spawned: list[_FakeProc] = []
-    monkeypatch.setattr("yomiflow.awake.sys.platform", "darwin")
-    monkeypatch.setattr("yomiflow.awake.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("yomiflow.infra.system.awake.sys.platform", "darwin")
+    monkeypatch.setattr("yomiflow.infra.system.awake.shutil.which", lambda name: f"/usr/bin/{name}")
 
     def spawn_mac(argv: list[str], **_k: Any) -> _FakeProc:
         proc = _FakeProc(argv)
         spawned.append(proc)
         return proc
 
-    monkeypatch.setattr("yomiflow.awake.subprocess.Popen", spawn_mac)
+    monkeypatch.setattr("yomiflow.infra.system.awake.subprocess.Popen", spawn_mac)
     with awake.keep_awake("job"):
         assert spawned[0].argv[:3] == ["/usr/bin/caffeinate", "-i", "-w"]
     assert spawned[0].terminated and not spawned[0].killed
 
     spawned.clear()
-    monkeypatch.setattr("yomiflow.awake.shutil.which", lambda _n: None)
+    monkeypatch.setattr("yomiflow.infra.system.awake.shutil.which", lambda _n: None)
     with awake.keep_awake("job"):
         assert spawned == []
 
@@ -105,7 +105,7 @@ def test_windows_inhibitor_sets_and_clears_execution_state(
             return flags
 
     fake_ctypes = types.SimpleNamespace(windll=types.SimpleNamespace(kernel32=_Kernel32()))
-    monkeypatch.setattr("yomiflow.awake.sys.platform", "win32")
+    monkeypatch.setattr("yomiflow.infra.system.awake.sys.platform", "win32")
     monkeypatch.setitem(__import__("sys").modules, "ctypes", fake_ctypes)
 
     with awake.keep_awake("job"):
@@ -118,21 +118,21 @@ def test_os_errors_on_spawn_or_release_and_inner_exceptions_never_leak_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _reset_awake(monkeypatch)
-    monkeypatch.setattr("yomiflow.awake.sys.platform", "linux")
-    monkeypatch.setattr("yomiflow.awake.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("yomiflow.infra.system.awake.sys.platform", "linux")
+    monkeypatch.setattr("yomiflow.infra.system.awake.shutil.which", lambda name: f"/usr/bin/{name}")
 
     # Spawn OSError is swallowed cleanly.
     def boom(*_a: object, **_k: object) -> Any:
         raise OSError("cannot exec")
 
-    monkeypatch.setattr("yomiflow.awake.subprocess.Popen", boom)
+    monkeypatch.setattr("yomiflow.infra.system.awake.subprocess.Popen", boom)
     with awake.keep_awake("job"):
         assert awake._release is None
     assert awake._holders == 0
 
     # Release OSError is swallowed and inner exception still propagates cleanly.
     proc = _FakeProc(["systemd-inhibit"], fail_term=True)
-    monkeypatch.setattr("yomiflow.awake.subprocess.Popen", lambda *_a, **_k: proc)
+    monkeypatch.setattr("yomiflow.infra.system.awake.subprocess.Popen", lambda *_a, **_k: proc)
     with pytest.raises(RuntimeError, match="inner"), awake.keep_awake("job"):
         raise RuntimeError("inner")
     assert awake._holders == 0 and awake._release is None

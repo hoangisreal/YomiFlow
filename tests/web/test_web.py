@@ -6,8 +6,8 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from yomiflow.config import Settings
-from yomiflow.web.app import create_app
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases.config import Settings
 
 TOKEN = "t" * 40
 
@@ -75,7 +75,7 @@ def test_serve_prints_a_fresh_token_and_stays_on_loopback(
 ) -> None:
     import uvicorn
 
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     seen: dict[str, Any] = {}
     monkeypatch.setattr(uvicorn, "run", lambda app, **kw: seen.update(app=app, **kw))

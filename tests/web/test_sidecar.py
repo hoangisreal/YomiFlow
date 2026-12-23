@@ -13,12 +13,12 @@ import pytest
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.testclient import TestClient
 
-from yomiflow.sidecar import TAURI_ORIGINS, allowed_origins, create_app
+from yomiflow.interfaces.sidecar import TAURI_ORIGINS, allowed_origins, create_app
 
 TOKEN = "t" * 64
 # CI points this at the frozen PyInstaller build to check the shipped binary keeps the contract.
 _FROZEN = os.environ.get("YOMIFLOW_SIDECAR_BIN")
-SIDECAR_CMD = [_FROZEN] if _FROZEN else [sys.executable, "-m", "yomiflow.sidecar"]
+SIDECAR_CMD = [_FROZEN] if _FROZEN else [sys.executable, "-m", "yomiflow.interfaces.sidecar"]
 
 
 def _get(port: int, path: str, token: str | None, origin: str | None = None) -> tuple[int, str]:
@@ -146,7 +146,7 @@ def test_websocket_needs_the_token_too() -> None:
 def test_the_token_does_not_replace_the_host_and_origin_checks(tmp_path: Path) -> None:
     # Test report 2026-12-15: with a valid token the sidecar answered 200 to a foreign Host
     # (DNS rebinding) and to a write from a foreign Origin, unlike README promises.
-    from yomiflow.config import Settings
+    from yomiflow.usecases.config import Settings
 
     app = create_app(TOKEN, settings=Settings(data_dir=tmp_path / "d"))
     auth = {"Authorization": f"Bearer {TOKEN}"}
@@ -173,7 +173,7 @@ def test_rejects_short_token() -> None:
 
 
 def test_lifespan_closes_jobs_lock(tmp_path: Path) -> None:
-    from yomiflow.config import Settings
+    from yomiflow.usecases.config import Settings
 
     app = create_app(TOKEN, settings=Settings(data_dir=tmp_path / "d"))
     with TestClient(app, base_url="http://127.0.0.1:5000") as client:

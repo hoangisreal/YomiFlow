@@ -16,9 +16,9 @@ from typing import Any
 
 import pytest
 
-from yomiflow.errors import code_of
-from yomiflow.llm import keys
-from yomiflow.llm.errors import MissingAPIKeyError
+from yomiflow.infra.llm import keys
+from yomiflow.infra.llm.errors import MissingAPIKeyError
+from yomiflow.shared.errors import code_of
 
 pytestmark = pytest.mark.contract
 
@@ -74,8 +74,8 @@ def _json_rows(out: str) -> list[dict[str, Any]]:
 def test_an_insecure_keyring_is_vietnamese_and_coded(tmp_path: Path) -> None:
     from keyring.backends import fail
 
-    from yomiflow.secrets.backend import BackendChoiceNeeded, setup
-    from yomiflow.secrets.keyring_store import probe
+    from yomiflow.infra.secrets.backend import BackendChoiceNeeded, setup
+    from yomiflow.infra.secrets.keyring_store import probe
 
     result = probe(fail.Keyring())  # type: ignore[no-untyped-call]
     assert not result.ok and result.error == "máy không có kho khóa an toàn của hệ điều hành"
@@ -88,7 +88,7 @@ def test_an_insecure_keyring_is_vietnamese_and_coded(tmp_path: Path) -> None:
 
 
 def test_vault_errors_are_vietnamese_and_coded(tmp_path: Path) -> None:
-    from yomiflow.secrets.vault import KdfParams, Vault, VaultError, WrongPasswordError
+    from yomiflow.infra.secrets.vault import KdfParams, Vault, VaultError, WrongPasswordError
 
     fast = KdfParams(memory_kib=64, iterations=1, lanes=1)
     path = tmp_path / "v.vault"
@@ -111,8 +111,8 @@ def test_keyring_call_failures_are_vietnamese_and_coded(tmp_path: Path) -> None:
     import keyring.backend
     import keyring.errors
 
-    from yomiflow.secrets.keyring_store import KeyringStore
-    from yomiflow.secrets.store import SecretStoreError
+    from yomiflow.infra.secrets.keyring_store import KeyringStore
+    from yomiflow.infra.secrets.store import SecretStoreError
 
     class Locked(keyring.backend.KeyringBackend):
         priority = 1
@@ -137,7 +137,7 @@ def test_keyring_call_failures_are_vietnamese_and_coded(tmp_path: Path) -> None:
 def test_paid_command_confirmation_is_vietnamese_and_keeps_the_json_contract(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)  # no ./.env
@@ -155,7 +155,7 @@ def test_paid_command_confirmation_is_vietnamese_and_keeps_the_json_contract(
 def test_config_errors_use_the_vietnamese_prefix(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     assert cli.main(["--config", str(tmp_path / "typo.toml"), "providers"]) == 2
     err = capsys.readouterr().err
@@ -168,7 +168,7 @@ def test_config_errors_use_the_vietnamese_prefix(
 def test_an_interrupted_command_says_so_in_vietnamese(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     def stop(*_args: object) -> int:
         raise KeyboardInterrupt
@@ -208,7 +208,7 @@ def test_failing_cli_calls_print_no_english_error_words(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
@@ -228,18 +228,18 @@ def test_failing_cli_calls_print_no_english_error_words(
 
 
 def _record(level: int, message: str) -> logging.LogRecord:
-    return logging.LogRecord("yomiflow.llm.x", level, __file__, 1, message, None, None)
+    return logging.LogRecord("yomiflow.infra.llm.x", level, __file__, 1, message, None, None)
 
 
 def test_console_log_lines_are_short_and_vietnamese() -> None:
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     plain = cli.log_setup._ConsoleFormatter(verbose=False)
     assert plain.format(_record(logging.WARNING, "mạng chập chờn")) == "cảnh báo: mạng chập chờn"
     assert plain.format(_record(logging.ERROR, "hỏng")) == "lỗi: hỏng"
     verbose = cli.log_setup._ConsoleFormatter(verbose=True)
     line = verbose.format(_record(logging.INFO, "đang chạy"))
-    assert line == "thông tin yomiflow.llm.x: đang chạy"
+    assert line == "thông tin yomiflow.infra.llm.x: đang chạy"
     try:
         raise ValueError("x")
     except ValueError:
@@ -252,7 +252,7 @@ def test_console_log_lines_are_short_and_vietnamese() -> None:
 def test_the_cli_console_handler_gets_the_vietnamese_format(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     root = logging.getLogger()
     console = logging.StreamHandler(sys.stderr)
@@ -294,7 +294,7 @@ def _drm_epub(tmp_path: Path) -> Path:
 def test_epub_refusals_are_vietnamese_and_coded(tmp_path: Path) -> None:
     import zipfile
 
-    from yomiflow.epub.book import EpubBook, EpubError
+    from yomiflow.content.epub.book import EpubBook, EpubError
 
     with pytest.raises(EpubError) as drm:
         EpubBook.open(_drm_epub(tmp_path))
@@ -319,7 +319,7 @@ def test_epub_refusals_are_vietnamese_and_coded(tmp_path: Path) -> None:
     ],
 )
 def test_config_errors_are_vietnamese(data: dict[str, Any], words: str) -> None:
-    from yomiflow.config import ConfigError, Settings
+    from yomiflow.usecases.config import ConfigError, Settings
 
     with pytest.raises(ConfigError) as err:
         Settings.from_config(data)
@@ -337,8 +337,8 @@ def test_config_errors_are_vietnamese(data: dict[str, Any], words: str) -> None:
     ],
 )
 def test_provider_profile_errors_are_vietnamese(fields: dict[str, Any], words: str) -> None:
-    from yomiflow.llm.errors import ProviderError
-    from yomiflow.llm.profiles import build_profiles
+    from yomiflow.infra.llm.errors import ProviderError
+    from yomiflow.infra.llm.profiles import build_profiles
 
     profile = {"kind": "openai", "api_key_env": "YF_GW_API_KEY", **fields}
     with pytest.raises(ProviderError) as err:
@@ -347,8 +347,8 @@ def test_provider_profile_errors_are_vietnamese(fields: dict[str, Any], words: s
 
 
 def test_plain_http_with_a_key_is_refused_in_vietnamese() -> None:
-    from yomiflow.llm.errors import ProviderError
-    from yomiflow.llm.profiles import build_profiles
+    from yomiflow.infra.llm.errors import ProviderError
+    from yomiflow.infra.llm.profiles import build_profiles
 
     raw = {"kind": "openai", "api_key_env": "YF_GW_API_KEY", "base_url": "http://example.com/v1"}
     profile = build_profiles({"gw": raw})["gw"]
@@ -366,9 +366,9 @@ def test_model_refusals_and_cut_offs_are_vietnamese() -> None:
         make_gemini_response,
     )
 
-    from yomiflow.llm.deepseek import DeepSeekProvider
-    from yomiflow.llm.errors import RefusalError, TruncatedError
-    from yomiflow.llm.gemini import GeminiProvider
+    from yomiflow.infra.llm.deepseek import DeepSeekProvider
+    from yomiflow.infra.llm.errors import RefusalError, TruncatedError
+    from yomiflow.infra.llm.gemini import GeminiProvider
 
     with pytest.raises(RefusalError, match="gemini dừng vì SAFETY"):
         GeminiProvider(client=FakeGenai(make_gemini_response("SAFETY"))).complete(SAMPLE_REQ)
@@ -382,7 +382,7 @@ def test_model_refusals_and_cut_offs_are_vietnamese() -> None:
 
 # --------------------------------------------------------------------------- the rest
 def test_a_lock_that_times_out_says_so_in_vietnamese(tmp_path: Path) -> None:
-    from yomiflow import filelock
+    from yomiflow.infra.system import filelock
 
     path = tmp_path / "x.lock"
     with filelock.held(path, timeout=1), pytest.raises(TimeoutError) as err:  # noqa: SIM117
@@ -392,9 +392,9 @@ def test_a_lock_that_times_out_says_so_in_vietnamese(tmp_path: Path) -> None:
 
 
 def test_queue_on_an_unknown_series_is_vietnamese_and_coded(tmp_path: Path) -> None:
-    from yomiflow import services
-    from yomiflow.config import Settings
-    from yomiflow.store.errors import StoreError
+    from yomiflow.infra.store.errors import StoreError
+    from yomiflow.usecases import services
+    from yomiflow.usecases.config import Settings
 
     settings = Settings(data_dir=tmp_path).all_on("echo")
     settings.ensure_dirs()
@@ -405,8 +405,8 @@ def test_queue_on_an_unknown_series_is_vietnamese_and_coded(tmp_path: Path) -> N
 
 
 def test_a_newer_database_is_refused_in_vietnamese_with_a_code(tmp_path: Path) -> None:
-    from yomiflow.store.db import connect, migrate
-    from yomiflow.store.errors import MigrationError
+    from yomiflow.infra.store.db import connect, migrate
+    from yomiflow.infra.store.errors import MigrationError
 
     conn = connect(tmp_path / "s.db")
     conn.execute("PRAGMA user_version = 9999")
@@ -417,8 +417,8 @@ def test_a_newer_database_is_refused_in_vietnamese_with_a_code(tmp_path: Path) -
 
 
 def test_keep_plain_english_detail_is_vietnamese(tmp_path: Path) -> None:
-    from yomiflow import services
-    from yomiflow.config import Settings
+    from yomiflow.usecases import services
+    from yomiflow.usecases.config import Settings
 
     settings = Settings(data_dir=tmp_path).all_on("echo")
     with pytest.raises(ValueError) as err:
@@ -435,9 +435,9 @@ def test_import_race_is_a_coded_vietnamese_conflict(
     from fastapi.testclient import TestClient
     from support.epub_builder import Chapter, build_epub
 
-    from yomiflow import services
-    from yomiflow.config import Settings
-    from yomiflow.web.app import create_app
+    from yomiflow.interfaces.web.app import create_app
+    from yomiflow.usecases import services
+    from yomiflow.usecases.config import Settings
 
     def lost_race(*args: object, **kwargs: object) -> object:
         raise sqlite3.IntegrityError("UNIQUE constraint failed: volumes.series_id, volumes.ordinal")
@@ -460,7 +460,7 @@ def test_import_race_is_a_coded_vietnamese_conflict(
 def test_a_missing_volume_is_said_in_vietnamese(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     data = ["--data-dir", str(tmp_path / "d")]
     assert cli.main([*data, "export", "99"]) == 1
@@ -488,7 +488,7 @@ def test_a_missing_volume_is_said_in_vietnamese(
 def test_argparse_errors_are_vietnamese(
     argv: list[str], said: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     with pytest.raises(SystemExit) as stop:
         cli.main(argv)

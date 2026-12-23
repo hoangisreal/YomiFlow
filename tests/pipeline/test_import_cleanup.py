@@ -6,11 +6,11 @@ from pathlib import Path
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.epub.book import EpubError
-from yomiflow.formats.errors import FormatError
-from yomiflow.project import import_epub
-from yomiflow.store.db import connect
-from yomiflow.store.errors import VolumeTakenError
+from yomiflow.content.epub.book import EpubError
+from yomiflow.content.formats.errors import FormatError
+from yomiflow.infra.store.db import connect
+from yomiflow.infra.store.errors import VolumeTakenError
+from yomiflow.usecases.project import import_epub
 
 
 def _books(tmp_path: Path) -> list[str]:

@@ -10,13 +10,13 @@ import httpx2  # the transport the openai SDK uses
 import pytest
 
 from yomiflow import __version__
-from yomiflow.config import ConfigError, Settings, load_app_settings, save_app_settings
-from yomiflow.llm.catalog import CATALOG, entry_for
-from yomiflow.llm.connections import connection_for
-from yomiflow.llm.errors import ProviderError
-from yomiflow.llm.openai_compat import OpenAICompatProvider, make_client, session_id
-from yomiflow.llm.profiles import PRESETS, ProviderProfile
-from yomiflow.llm.types import LLMRequest, Message, Role
+from yomiflow.infra.llm.catalog import CATALOG, entry_for
+from yomiflow.infra.llm.connections import connection_for
+from yomiflow.infra.llm.errors import ProviderError
+from yomiflow.infra.llm.openai_compat import OpenAICompatProvider, make_client, session_id
+from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
+from yomiflow.infra.llm.types import LLMRequest, Message, Role
+from yomiflow.usecases.config import ConfigError, Settings, load_app_settings, save_app_settings
 
 _COMPLETION = {
     "id": "c1",
@@ -234,7 +234,7 @@ def test_bad_config_toml_key_env_is_a_config_error_with_app_settings(tmp_path: P
 
 
 def test_keyless_remote_provider_has_no_key_panel() -> None:
-    from yomiflow import services
+    from yomiflow.usecases import services
 
     remote = ProviderProfile(name="gw2", base_url="https://gw.example/v1", requires_key=False)
     settings = Settings(providers={**PRESETS, "gw2": remote})

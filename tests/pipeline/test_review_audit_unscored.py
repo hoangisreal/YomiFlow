@@ -10,18 +10,18 @@ from pathlib import Path
 import pytest
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow import services
-from yomiflow.config import Settings
-from yomiflow.llm.errors import RefusalError
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.pricing import Budget
-from yomiflow.llm.runtime import LLMRunner
-from yomiflow.llm.types import LLMRequest
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import open_db, transaction
-from yomiflow.translate import reviewer
-from yomiflow.web.jobs import job_fn
+from yomiflow.engines.translate import reviewer
+from yomiflow.infra.llm.errors import RefusalError
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.pricing import Budget
+from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db, transaction
+from yomiflow.interfaces.web.jobs import job_fn
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 SCORES = {"terminology_score": 90, "consistency_score": 90, "style_score": 90, "note": "ổn"}
 

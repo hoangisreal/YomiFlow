@@ -23,16 +23,16 @@ import sys
 import time
 from pathlib import Path
 
-from yomiflow import services
-from yomiflow.bible.io import save_bible
-from yomiflow.bible.model import Bible
-from yomiflow.config import ModelChoice, Settings
-from yomiflow.llm.keys import install_log_redaction
-from yomiflow.project import import_epub
-from yomiflow.qa.checks import run_qa
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
-from yomiflow.translate.engine import Translator
+from yomiflow.content.bible.io import save_bible
+from yomiflow.content.bible.model import Bible
+from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.infra.llm.keys import install_log_redaction
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.usecases import services
+from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.project import import_epub
 
 OUT = Path(__file__).parent / "out"
 
@@ -154,7 +154,7 @@ def main() -> int:
     parser.add_argument("epub", type=Path)
     parser.add_argument("--chapters", type=int, nargs="+", default=[1])
     parser.add_argument(
-        "--bible", type=Path, help="hand-written bible JSON (yomiflow.bible.model.Bible)"
+        "--bible", type=Path, help="hand-written bible JSON (yomiflow.content.bible.model.Bible)"
     )
     parser.add_argument("--config", action="append", required=True, help="provider:model")
     parser.add_argument("--seed", type=int, default=7)

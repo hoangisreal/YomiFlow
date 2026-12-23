@@ -17,14 +17,14 @@ import pytest
 from fastapi.testclient import TestClient
 from support.yf_helpers import fixture_volume
 
-from yomiflow.config import Settings
-from yomiflow.store import repo
-from yomiflow.store.db import connect as db_connect
-from yomiflow.store.db import open_db
-from yomiflow.translate.engine import Cancelled
-from yomiflow.web import jobs
-from yomiflow.web.app import create_app
-from yomiflow.web.jobs import JobManager, Outcome, Progress
+from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect as db_connect
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces.web import jobs
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
+from yomiflow.usecases.config import Settings
 
 
 class Library:
@@ -81,8 +81,8 @@ def _until_stopped(_progress: Progress, cancel: threading.Event) -> Outcome:
 CHILD = """
 import sys, threading
 from pathlib import Path
-from yomiflow.translate.engine import Cancelled
-from yomiflow.web.jobs import JobManager
+from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.interfaces.web.jobs import JobManager
 
 def work(progress, cancel):
     progress(0.1, "x")
@@ -260,7 +260,7 @@ def test_a_database_that_cannot_be_opened_frees_the_volume(
 
     # The job thread opens the database by either name.
     monkeypatch.setattr(jobs, "connect", connect)
-    monkeypatch.setattr("yomiflow.store.db.connect", connect)
+    monkeypatch.setattr("yomiflow.infra.store.db.connect", connect)
     monkeypatch.setattr(jobs, "SAVE_RETRY_S", 0.05, raising=False)
     monkeypatch.setattr(threading, "excepthook", lambda _args: None)
     job_id = manager.start(library.vol, "qa", lambda _p, _c: Outcome("qa", "ok"))

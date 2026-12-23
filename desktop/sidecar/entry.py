@@ -2,7 +2,7 @@
 
 import sys
 
-from yomiflow.sidecar import main
+from yomiflow.interfaces.sidecar import main
 
 if __name__ == "__main__":
     sys.exit(main())

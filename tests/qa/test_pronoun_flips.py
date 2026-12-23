@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from yomiflow.bible.model import Bible, Character, Edge
-from yomiflow.qa.checks import PRONOUN_FLIP_MAX_PER_PAIR, pronoun_flips
-from yomiflow.store import repo
+from yomiflow.content.bible.model import Bible, Character, Edge
+from yomiflow.engines.qa.checks import PRONOUN_FLIP_MAX_PER_PAIR, pronoun_flips
+from yomiflow.infra.store import repo
 
 
 def _seg(sid: int, ordinal: int) -> repo.SegmentRow:

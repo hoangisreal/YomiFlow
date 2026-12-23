@@ -11,11 +11,11 @@ import pytest
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from support.keyring import BrokenKeyring, DictKeyring
 
-from yomiflow.errors import code_of
-from yomiflow.secrets import vault
-from yomiflow.secrets.keyring_store import BLOB_PREFIX, SERVICE, KeyringStore
-from yomiflow.secrets.store import SecretStoreError
-from yomiflow.secrets.vault import KdfParams, Vault, VaultError
+from yomiflow.infra.secrets import vault
+from yomiflow.infra.secrets.keyring_store import BLOB_PREFIX, SERVICE, KeyringStore
+from yomiflow.infra.secrets.store import SecretStoreError
+from yomiflow.infra.secrets.vault import KdfParams, Vault, VaultError
+from yomiflow.shared.errors import code_of
 
 FAST = KdfParams(memory_kib=64, iterations=1, lanes=1)
 
@@ -109,7 +109,7 @@ def test_keyring_store_handles_corrupt_markers_blobs_and_write_cleanup(
     def fail_atomic(*_a: object, **_k: object) -> None:
         raise OSError("no space")
 
-    monkeypatch.setattr("yomiflow.secrets.keyring_store._atomic_write", fail_atomic)
+    monkeypatch.setattr("yomiflow.infra.secrets.keyring_store._atomic_write", fail_atomic)
     with pytest.raises(SecretStoreError) as blob_err:
         store.set("BIG2", "y" * 100)
     assert _code(blob_err.value) == "secret_blob_unwritable"

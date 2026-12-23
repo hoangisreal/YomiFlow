@@ -16,7 +16,7 @@ rebuilding the book.
   embedded font files under `Fonts/yf-<slug>-<face>.<ext>`.
 - **EPUB 3.0 Core Media Types for built-in fonts.** Built-in presets ship as full 4-face TTF
   families (Regular, Italic, Bold, BoldItalic) under SIL OFL 1.1 (`Liberation Serif`, `Open Sans`)
-  in `src/yomiflow/epub/bundled_fonts/`, because Kobo and Apple Books do not reliably synthesize
+  in `src/yomiflow/content/epub/bundled_fonts/`, because Kobo and Apple Books do not reliably synthesize
   bold/italic from a single font file and older readers do not support WOFF2.
 - **Custom user fonts live in `<data_dir>/fonts/<font_id>/`.** Users can upload `.ttf`, `.otf`,
   `.woff`, or `.woff2` files. Every upload is parsed with `fontTools` and checked with

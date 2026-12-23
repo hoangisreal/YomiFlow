@@ -7,10 +7,10 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow.config import Settings
-from yomiflow.project import import_epub
-from yomiflow.store.db import open_db
-from yomiflow.web.app import create_app
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 
 def test_review_settings_and_report_api(tmp_path: Path) -> None:
@@ -48,9 +48,9 @@ def test_review_settings_and_report_api(tmp_path: Path) -> None:
 
 
 def test_review_readiness_and_plan_local_check_review_model(tmp_path: Path) -> None:
-    from yomiflow import pipeline
-    from yomiflow.config import ModelChoice
-    from yomiflow.web.jobs import JobManager, start_checked
+    from yomiflow.interfaces.web.jobs import JobManager, start_checked
+    from yomiflow.usecases import pipeline
+    from yomiflow.usecases.config import ModelChoice
 
     settings = Settings(data_dir=tmp_path / "data").all_on("echo")
     settings.ensure_dirs()

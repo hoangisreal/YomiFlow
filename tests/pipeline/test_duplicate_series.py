@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow import cli
-from yomiflow.config import Settings
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import connect, transaction
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect, transaction
+from yomiflow.interfaces import cli
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 NAME = "Café Tales"
 

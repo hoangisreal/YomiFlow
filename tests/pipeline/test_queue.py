@@ -7,19 +7,20 @@ from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.yf_helpers import translator_responder
 
-from yomiflow import cli, services
-from yomiflow.config import Settings
-from yomiflow.errors import code_of
-from yomiflow.llm.errors import ProviderError
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.pricing import Budget
-from yomiflow.llm.runtime import LLMRunner
-from yomiflow.llm.types import LLMRequest
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.translate.engine import RunStats
-from yomiflow.web.app import create_app
+from yomiflow.engines.translate.engine import RunStats
+from yomiflow.infra.llm.errors import ProviderError
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.pricing import Budget
+from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 
 def _series(tmp_path: Path, volumes: int = 2) -> tuple[Settings, list[int]]:
@@ -88,7 +89,7 @@ def test_archived_volumes_and_unknown_series_are_handled(tmp_path: Path) -> None
     repo.archive_volume(conn, v2)
     result = services.run_queue(settings, "Saga", auto_approve=True)
     assert result.translated == [v1]
-    from yomiflow.store.errors import StoreError
+    from yomiflow.infra.store.errors import StoreError
 
     with pytest.raises(StoreError, match="không có bộ truyện"):
         services.run_queue(settings, "Nope")
@@ -149,8 +150,8 @@ def test_cli_queue_and_approve(tmp_path: Path, capsys: pytest.CaptureFixture[str
 
 
 def _with_edges(settings: Settings, vid: int) -> None:
-    from yomiflow.bible.io import load_bible, save_bible
-    from yomiflow.bible.model import Character, Edge
+    from yomiflow.content.bible.io import load_bible, save_bible
+    from yomiflow.content.bible.model import Character, Edge
 
     conn = connect(settings.db_path)
     vol = repo.get_volume(conn, vid)
@@ -163,8 +164,8 @@ def _with_edges(settings: Settings, vid: int) -> None:
 
 
 def test_a_real_review_confirms_edges_and_later_reduces_see_them(tmp_path: Path) -> None:
-    from yomiflow.bible.io import load_bible
-    from yomiflow.bible.model import established_edges
+    from yomiflow.content.bible.io import load_bible
+    from yomiflow.content.bible.model import established_edges
 
     settings, (v1, _v2) = _series(tmp_path)
     services.prescan(settings, v1)
@@ -179,7 +180,7 @@ def test_a_real_review_confirms_edges_and_later_reduces_see_them(tmp_path: Path)
 
 
 def test_unattended_approval_confirms_nothing(tmp_path: Path) -> None:
-    from yomiflow.bible.io import load_bible
+    from yomiflow.content.bible.io import load_bible
 
     settings, (v1,) = _series(tmp_path, volumes=1)
     services.prescan(settings, v1)
@@ -191,7 +192,7 @@ def test_unattended_approval_confirms_nothing(tmp_path: Path) -> None:
 
 
 def test_approve_over_the_api(tmp_path: Path) -> None:
-    from yomiflow.bible.io import load_bible
+    from yomiflow.content.bible.io import load_bible
 
     settings, (v1, _v2) = _series(tmp_path)
     client = TestClient(base_url="http://localhost", app=create_app(settings))

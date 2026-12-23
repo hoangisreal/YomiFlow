@@ -8,9 +8,10 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from yomiflow import opener, services
-from yomiflow.config import Settings
-from yomiflow.web.app import create_app
+from yomiflow.infra.system import opener
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
 
 
 @pytest.fixture
@@ -83,11 +84,11 @@ class _Exit:
 
 
 def test_a_failing_opener_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("yomiflow.opener.sys.platform", "linux")
-    monkeypatch.setattr("yomiflow.opener.subprocess.Popen", _Exit(3))
+    monkeypatch.setattr("yomiflow.infra.system.opener.sys.platform", "linux")
+    monkeypatch.setattr("yomiflow.infra.system.opener.subprocess.Popen", _Exit(3))
     with pytest.raises(OSError, match="thoát với mã 3"):
         opener.open_link("https://example.com")
-    monkeypatch.setattr("yomiflow.opener.subprocess.Popen", _Exit(0))
+    monkeypatch.setattr("yomiflow.infra.system.opener.subprocess.Popen", _Exit(0))
     opener.open_link("https://example.com")
 
 

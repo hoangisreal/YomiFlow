@@ -8,15 +8,20 @@ from pathlib import Path
 import pytest
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow import cli
-from yomiflow.config import Settings
-from yomiflow.epub.book import EpubBook, EpubError
-from yomiflow.formats import calibre, ensure_epub, probe
-from yomiflow.formats.errors import DrmError, EncodingError, FormatError, UnsupportedFormatError
-from yomiflow.formats.txt import decode, heading_number, split_chapters, write_epub
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
-from yomiflow.store.errors import StoreError
+from yomiflow.content.epub.book import EpubBook, EpubError
+from yomiflow.content.formats import calibre, ensure_epub, probe
+from yomiflow.content.formats.errors import (
+    DrmError,
+    EncodingError,
+    FormatError,
+    UnsupportedFormatError,
+)
+from yomiflow.content.formats.txt import decode, heading_number, split_chapters, write_epub
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.infra.store.errors import StoreError
+from yomiflow.interfaces import cli
+from yomiflow.usecases.config import Settings
 
 NOVEL = """My Little Novel
 
@@ -114,7 +119,7 @@ def test_western_and_cyrillic_text_is_never_taken_for_vietnamese(text: str, code
 def test_importing_a_guessed_encoding_says_which(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from yomiflow.project import import_epub
+    from yomiflow.usecases.project import import_epub
 
     src = tmp_path / "vi.txt"
     src.write_bytes(_cp1258("Chương 1\n\nHôm nay trời đẹp quá!\n"))
@@ -126,7 +131,7 @@ def test_importing_a_guessed_encoding_says_which(
 def test_reimport_refuses_an_encoding_it_cannot_use(tmp_path: Path) -> None:
     # Test report 2026-12-15: "reimport 1 --encoding cp1258" re-read the stored EPUB and
     # silently ignored the flag; only the TXT itself can be decoded again.
-    from yomiflow.project import import_epub, reimport_volume
+    from yomiflow.usecases.project import import_epub, reimport_volume
 
     src = tmp_path / "book.txt"
     src.write_text(NOVEL, encoding="utf-8")
@@ -387,7 +392,7 @@ def test_a_sentence_about_a_chapter_far_away_splits_nothing() -> None:
 
 
 def test_reimport_keeps_the_txt_duplicate_guard(tmp_path: Path) -> None:
-    from yomiflow.project import import_epub, reimport_volume
+    from yomiflow.usecases.project import import_epub, reimport_volume
 
     src = tmp_path / "book.txt"
     src.write_text(NOVEL, encoding="utf-8")
@@ -443,8 +448,8 @@ def test_probe_reads_content_not_the_name(tmp_path: Path) -> None:
 def test_api_txt_upload_uses_the_uploaded_name(tmp_path: Path) -> None:
     from fastapi.testclient import TestClient
 
-    from yomiflow.config import Settings
-    from yomiflow.web.app import create_app
+    from yomiflow.interfaces.web.app import create_app
+    from yomiflow.usecases.config import Settings
 
     client = TestClient(create_app(Settings(data_dir=tmp_path / "d")), base_url="http://localhost")
     r = client.post(

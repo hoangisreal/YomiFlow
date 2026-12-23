@@ -19,17 +19,15 @@ from support.epub_builder import (
     build_epub,
 )
 
-from yomiflow.cli.exports import _warn_export
-from yomiflow.epub.book import XHTML, XML_LANG, EpubBook, EpubError, parse_xml, text_of
-from yomiflow.epub.css import clean_book
-from yomiflow.project import export_volume, import_epub, reimport_volume
-from yomiflow.segment.placeholder import (
+from yomiflow.content.epub.book import XHTML, XML_LANG, EpubBook, EpubError, parse_xml, text_of
+from yomiflow.content.epub.css import clean_book
+from yomiflow.content.segment.placeholder import (
     PlaceholderError,
     apply_translation,
     build_skeleton,
     local_name,
 )
-from yomiflow.segment.structure import (
+from yomiflow.content.segment.structure import (
     MERGE_TOKEN_CAP,
     PIPELINE_VERSION,
     SEGMENT_MAX_CHARS,
@@ -42,8 +40,10 @@ from yomiflow.segment.structure import (
     split_parts,
     split_utterances,
 )
-from yomiflow.store import repo
-from yomiflow.store.db import connect
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.interfaces.cli.exports import _warn_export
+from yomiflow.usecases.project import export_volume, import_epub, reimport_volume
 
 NSDECL = 'xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"'
 
@@ -1059,7 +1059,7 @@ def test_a_chapter_of_br_lines_exports_every_line_in_place(tmp_path: Path) -> No
 def _import_with_version_9(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bodies: list[str]
 ) -> tuple[sqlite3.Connection, int]:
-    import yomiflow.project as project
+    import yomiflow.usecases.project as project
 
     chapters = [Chapter(f"c{i}.xhtml", f"C{i}", b) for i, b in enumerate(bodies)]
     src = build_epub(tmp_path / "old.epub", chapters)

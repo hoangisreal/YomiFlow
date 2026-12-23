@@ -9,11 +9,11 @@ import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.paths import REPO_ROOT
 
-from yomiflow import services
-from yomiflow.config import Settings
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import open_db, transaction
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db, transaction
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 pytestmark = pytest.mark.contract
 ROOT = REPO_ROOT

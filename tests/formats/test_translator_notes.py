@@ -12,12 +12,10 @@ from lxml import etree
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.yf_helpers import fixture_volume, translator_responder
 
-from yomiflow import cli, services
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import Bible, Character, GlossaryEntry
-from yomiflow.config import Settings
-from yomiflow.epub.book import NS, XHTML, EpubBook, text_of
-from yomiflow.lines import (
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import Bible, Character, GlossaryEntry
+from yomiflow.content.epub.book import NS, XHTML, EpubBook, text_of
+from yomiflow.engines.lines import (
     TN_MAX_CHARS,
     parse_notes,
     parse_translator_notes,
@@ -25,17 +23,20 @@ from yomiflow.lines import (
     with_translator_note,
     without_translator_note,
 )
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.llm.types import LLMRequest
-from yomiflow.project import export_volume, import_epub, source_file
-from yomiflow.qa.checks import TN_DUP, TN_LONG, run_qa
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
-from yomiflow.translate import prompt
-from yomiflow.translate.engine import Translator, _merge_notes
-from yomiflow.translate.parse import ParsedLine, parse_output
-from yomiflow.web.app import create_app
+from yomiflow.engines.qa.checks import TN_DUP, TN_LONG, run_qa
+from yomiflow.engines.translate import prompt
+from yomiflow.engines.translate.engine import Translator, _merge_notes
+from yomiflow.engines.translate.parse import ParsedLine, parse_output
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import export_volume, import_epub, source_file
 
 NO_SLEEP = RetryPolicy(sleep=lambda _: None)
 EPUB_TYPE = "{" + NS["epub"] + "}type"
@@ -612,7 +613,7 @@ def test_the_cap_holds_on_resume_and_a_second_resume_changes_nothing(tmp_path: P
 
 
 def test_editing_a_note_does_not_make_refine_redo_the_scene(svc: tuple[Settings, int]) -> None:
-    from yomiflow.translate.engine import _draft_hash
+    from yomiflow.engines.translate.engine import _draft_hash
 
     settings, vid = svc
     seg = _segs(settings, vid)[2]
@@ -635,7 +636,7 @@ def test_placeholders_never_reach_a_note(svc: tuple[Settings, int]) -> None:
 
 
 def test_notes_on_a_long_paragraph_split_in_runs_sit_after_their_own_run(tmp_path: Path) -> None:
-    from yomiflow.segment.structure import SEGMENT_MAX_CHARS
+    from yomiflow.content.segment.structure import SEGMENT_MAX_CHARS
 
     sentence = "The road went on and on under the grey sky of the north. "
     first = sentence * (SEGMENT_MAX_CHARS // len(sentence))
@@ -729,7 +730,7 @@ def test_cache_hit_enforces_per_chapter_note_cap(tmp_path: Path) -> None:
 def test_bilingual_export_keeps_translator_notes_on_vietnamese_only(
     svc: tuple[Settings, int], tmp_path: Path
 ) -> None:
-    from yomiflow.epub.bilingual import SRC_CLASS
+    from yomiflow.content.epub.bilingual import SRC_CLASS
 
     settings, vid = svc
     seg = _segs(settings, vid)[1]

@@ -11,11 +11,11 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from support.fake_siwc import FakeSiwc
 
-from yomiflow.llm.cli import QuotaExhaustedError
-from yomiflow.llm.errors import ConnectionLostError, FatalProviderError, TransientError
-from yomiflow.llm.profiles import PRESETS
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.llm.siwc import (
+from yomiflow.infra.llm.cli import QuotaExhaustedError
+from yomiflow.infra.llm.errors import ConnectionLostError, FatalProviderError, TransientError
+from yomiflow.infra.llm.profiles import PRESETS
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.siwc import (
     FIRST_REGISTRATION_CLIENT,
     Endpoints,
     SiwcAuthError,
@@ -25,7 +25,7 @@ from yomiflow.llm.siwc import (
     load_or_create_host_id,
     login,
 )
-from yomiflow.llm.types import LLMRequest, Message
+from yomiflow.infra.llm.types import LLMRequest, Message
 
 
 def browser(url: str) -> None:
@@ -227,7 +227,7 @@ def test_a_server_hiccup_is_retried_and_the_run_goes_on(
 
 
 def test_account_errors_keep_their_type_whatever_the_status() -> None:
-    from yomiflow.llm.siwc import classify_error
+    from yomiflow.infra.llm.siwc import classify_error
 
     quota = {"error": {"code": "subscription_sharing_usage_limit_exceeded"}}
     signed_out = {"error": {"code": "subscription_sharing_invalid_user"}}
@@ -245,7 +245,7 @@ def test_a_busy_callback_port_is_a_sign_in_error(fake: FakeSiwc, tmp_path: Path)
 
 
 def test_error_mapping_helpers() -> None:
-    from yomiflow.llm.siwc import classify_error
+    from yomiflow.infra.llm.siwc import classify_error
 
     assert isinstance(
         classify_error(503, {"error": {"code": "subscription_sharing_usage_unavailable"}}),

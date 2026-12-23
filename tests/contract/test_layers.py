@@ -1,0 +1,110 @@
+"""The package tree is the architecture (ADR-0024): imports go down the layers, never up, two
+packages never import each other, and no module grows too big to read in one go."""
+
+from __future__ import annotations
+
+import ast
+from functools import cache
+
+import pytest
+from support.paths import REPO_ROOT
+
+pytestmark = pytest.mark.contract
+
+PACKAGE = REPO_ROOT / "src" / "yomiflow"
+# Top to bottom: a layer imports itself and the ones after it.
+LAYERS = ("interfaces", "usecases", "engines", "content", "infra", "shared")
+MAX_LINES = 900
+# Being split up; a file leaves this list and never joins it.
+TOO_BIG = frozenset(
+    {
+        "content/epub/book.py",
+        "engines/prescan/phase1.py",
+        "engines/qa/checks.py",
+        "engines/translate/engine.py",
+        "infra/store/repo.py",
+        "interfaces/web/api_v1.py",
+        "interfaces/web/jobs.py",
+        "usecases/project.py",
+    }
+)
+
+
+def _modules() -> dict[str, str]:
+    """Dotted name inside the package → path relative to it."""
+    found = {}
+    for path in PACKAGE.rglob("*.py"):
+        rel = path.relative_to(PACKAGE)
+        found[".".join(rel.with_suffix("").parts).removesuffix(".__init__")] = rel.as_posix()
+    return found
+
+
+def _imports(rel: str, modules: dict[str, str]) -> set[str]:
+    """Modules of ours that ``rel`` imports, inside functions and type checks too."""
+    out: set[str] = set()
+    for node in ast.walk(ast.parse((PACKAGE / rel).read_text(encoding="utf-8"))):
+        names: list[str] = []
+        if isinstance(node, ast.Import):
+            names = [a.name for a in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, f"{rel}:{node.lineno}: relative import"
+            names = [f"{node.module}.{a.name}" for a in node.names]
+            names = [
+                n if n.removeprefix("yomiflow.") in modules else node.module or "" for n in names
+            ]
+        out |= {n.removeprefix("yomiflow.") for n in names if n.startswith("yomiflow.")}
+    return out
+
+
+@cache
+def _edges() -> list[tuple[str, str]]:
+    modules = _modules()
+    return [(name, dep) for name, rel in modules.items() for dep in _imports(rel, modules)]
+
+
+def _package(module: str) -> str:
+    """``infra.store.repo`` → ``infra.store``; a module directly in a layer stands for itself."""
+    return ".".join(module.split(".")[:2])
+
+
+def test_every_module_is_in_a_layer() -> None:
+    top = {p.name for p in PACKAGE.iterdir() if p.suffix == ".py" or (p / "__init__.py").is_file()}
+    assert top == {"__init__.py", *LAYERS}
+
+
+def test_imports_only_go_down() -> None:
+    edges = _edges()
+    assert len(edges) > 500  # the parser still sees the imports
+    up = [
+        f"{a} imports {b}"
+        for a, b in edges
+        if a and LAYERS.index(b.split(".")[0]) < LAYERS.index(a.split(".")[0])
+    ]
+    assert not up, f"imports against the layers (ADR-0024): {up}"
+
+
+def test_packages_do_not_import_each_other_in_a_circle() -> None:
+    deps: dict[str, set[str]] = {}
+    for a, b in _edges():
+        if _package(a) != _package(b):
+            deps.setdefault(_package(a), set()).add(_package(b))
+    done: set[str] = set()
+
+    def visit(name: str, path: tuple[str, ...]) -> None:
+        assert name not in path, f"import circle: {' → '.join((*path, name))}"
+        if name not in done:
+            for dep in sorted(deps.get(name, ())):
+                visit(dep, (*path, name))
+            done.add(name)
+
+    for name in sorted(deps):
+        visit(name, ())
+
+
+def test_modules_stay_readable() -> None:
+    big = {
+        rel
+        for rel in _modules().values()
+        if len((PACKAGE / rel).read_text(encoding="utf-8").splitlines()) > MAX_LINES
+    }
+    assert big == TOO_BIG, "split a module before it passes the limit; drop it from TOO_BIG after"

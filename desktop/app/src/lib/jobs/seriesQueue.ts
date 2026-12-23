@@ -14,10 +14,8 @@ const QUEUE_FINISHED = new Set(['queue_done', 'queue_auto_done'])
 
 type QueuePlan = Schemas['QueuePlan']
 
-/** The questions asked before the queue starts, in order (any "no" stops). As for one volume,
- * a model without a known price cannot be stopped by a cap: say so and ask twice. Automatic mode
- * has its own wording: it also reviews and may retranslate each volume, and includes volumes
- * translated before without an automatic review. */
+/** The question asked before the queue starts (single calm confirmation even when a model has
+ * no upfront price; spending is tracked via usage.cost if returned and capped by the provider). */
 export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string[] {
   const series = p.series_name
   const count = p.volumes.length
@@ -25,7 +23,7 @@ export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string
   if (p.unpriced.length > 0) {
     const models = p.unpriced.join(', ')
     const key = auto ? 'library.queueAskAutoUnpriced' : 'library.queueAskUnpriced'
-    return [t(key, { series, count, models }), t('flow.askUnpricedAgain', { models })]
+    return [t(key, { series, count, models })]
   }
   const priced = p.low_usd !== null && p.high_usd !== null
   const range = p.local

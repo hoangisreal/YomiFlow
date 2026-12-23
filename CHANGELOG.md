@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-12-24
+
+### Fixed
+- OpenAI-compatible gateways that advertise per-model pricing in `GET /models` (e.g. OpenRouter) now populate `price-cache.json` automatically, and `EstimatePanel` refreshes unpriced providers on load without any manual price entry.
+- Exact billed USD returned in `usage.cost` is now recorded in `llm_call.cost_usd` and settled against the budget cap even for brand-new models not yet listed in `PRICES`.
+- Unknown models routed through gateways fall back to the built-in list price floor (stripped `vendor/` suffix, never applying DeepSeek's off-peak discount).
+- Models without an upfront price now ask once calmly, hide the contradictory "Stops past $X" cap line, and show "Cost tracked by provider" while running at $0 recorded spend (`ADR-0008`).
+
 ## [0.3.0] — 2026-12-24
 
 ### Added

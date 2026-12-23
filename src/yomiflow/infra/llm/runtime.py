@@ -24,7 +24,7 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
 )
-from yomiflow.infra.llm.pricing import Budget, cost_usd, estimate_cost, price_for
+from yomiflow.infra.llm.pricing import Budget, ExtraPrices, cost_usd, estimate_cost, price_for
 from yomiflow.infra.llm.profiles import ProviderProfile, vendor_of
 from yomiflow.infra.llm.types import LLMRequest, LLMResult
 
@@ -84,6 +84,7 @@ class LLMRunner:
         retry: RetryPolicy | None = None,
         recorder: Recorder | None = None,
         on_retry: OnRetry | None = None,
+        fetched_prices: ExtraPrices = None,
     ) -> None:
         self.provider = provider
         self.budget = budget or Budget(None)
@@ -98,6 +99,8 @@ class LLMRunner:
         self.offline = False
         # Profiles of OpenAI-compatible providers carry user-declared prices (config.toml).
         self.prices = getattr(provider, "prices", None)
+        # Prices advertised by the provider's GET /models cache (below config.toml overrides).
+        self.fetched_prices = fetched_prices
         # Off-peak discounts only on the vendor's own API (a mock or test provider: not known).
         profile = getattr(provider, "profile", None)
         self.vendor = vendor_of(profile) if isinstance(profile, ProviderProfile) else None
@@ -119,19 +122,23 @@ class LLMRunner:
             or self.provider.name in {"echo", "mock"}
             # Plan quota, not money: the budget has nothing to count.
             or getattr(self.provider, "subscription", False)
-            or price_for(model, extra=self.prices, vendor=self.vendor) is not None
+            or price_for(
+                model,
+                extra=self.prices,
+                vendor=self.vendor,
+                fetched=self.fetched_prices,
+            )
+            is not None
         ):
             return
         self._warned_unpriced.add(model)
         logger.warning(
-            "%s:%s không có giá nên các lần gọi bị tính 0 USD và hạn mức %.2f USD "
-            'không chặn được. Thêm [providers.%s.prices."%s"] vào config.toml và đặt hạn mức '
-            "chi tiêu ở phía nhà cung cấp.",
+            "%s:%s không có giá trước: sẽ dùng usage.cost nếu nhà cung cấp trả về, "
+            "và hạn mức %.2f USD chỉ chặn được khi biết chi phí thực; "
+            "nên giữ giới hạn chi tiêu ở phía nhà cung cấp.",
             self.provider.name,
             model,
             self.budget.limit_usd,
-            self.provider.name,
-            model,
         )
 
     def complete(self, request: LLMRequest, *, purpose: str) -> LLMResult:
@@ -144,17 +151,30 @@ class LLMRunner:
                 request.max_output_tokens or chars // 3,
                 self.prices,
                 self.vendor,
+                fetched=self.fetched_prices,
             )
         )
         request = self._fit_caps(request)
         spent = 0.0
         try:
             result = self._attempts(request, purpose)
-            spent = cost_usd(request.model, result.usage, extra=self.prices, vendor=self.vendor)
+            spent = cost_usd(
+                request.model,
+                result.usage,
+                extra=self.prices,
+                vendor=self.vendor,
+                fetched=self.fetched_prices,
+            )
         except (TruncatedError, RefusalError) as exc:
             # Billed although unusable: count it so the budget sees the real spend.
             if exc.usage is not None:
-                spent = cost_usd(request.model, exc.usage, extra=self.prices, vendor=self.vendor)
+                spent = cost_usd(
+                    request.model,
+                    exc.usage,
+                    extra=self.prices,
+                    vendor=self.vendor,
+                    fetched=self.fetched_prices,
+                )
             raise
         finally:
             self.budget.settle(reserved, spent)
@@ -244,7 +264,13 @@ class LLMRunner:
                     else None
                 )
                 cost = (
-                    cost_usd(request.model, usage, extra=self.prices, vendor=self.vendor)
+                    cost_usd(
+                        request.model,
+                        usage,
+                        extra=self.prices,
+                        vendor=self.vendor,
+                        fetched=self.fetched_prices,
+                    )
                     if usage
                     else 0.0
                 )

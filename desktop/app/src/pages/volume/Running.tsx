@@ -11,6 +11,7 @@ export function Running({ job, plan }: { job: JobEvent; plan: Plan | undefined }
   const { stop, stopping, error } = useStopJob(job.job.id)
   const m = STEP_MESSAGE.exec(job.job.message)
   const cap = plan?.cap_usd
+  const unpricedNoSpend = Boolean(plan && plan.unpriced.length > 0 && job.volume_cost_usd === 0)
   const kind = t(`volume.actions.${job.job.kind}`, { defaultValue: job.job.kind })
   return (
     <section aria-live="polite" className="space-y-2">
@@ -19,8 +20,15 @@ export function Running({ job, plan }: { job: JobEvent; plan: Plan | undefined }
         lines={
           <>
             <p className="tabular-nums">
-              {Math.round(job.job.progress * 100)}% · {t('flow.spent', { usd: money(job.volume_cost_usd, i18n.language) })}
-              {cap ? ` · ${t('flow.capShort', { cap: money(cap, i18n.language) })}` : ''}
+              {Math.round(job.job.progress * 100)}% ·{' '}
+              {unpricedNoSpend ? (
+                t('flow.spentByProvider')
+              ) : (
+                <>
+                  {t('flow.spent', { usd: money(job.volume_cost_usd, i18n.language) })}
+                  {cap ? ` · ${t('flow.capShort', { cap: money(cap, i18n.language) })}` : ''}
+                </>
+              )}
             </p>
             {stopping ? (
               <p className="text-amber">{t('flow.stoppingHint')}</p>

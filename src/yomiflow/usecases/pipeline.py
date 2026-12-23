@@ -30,6 +30,7 @@ from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.engines.translate.reviewer import AuditReport
 from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import LLMError
+from yomiflow.infra.llm.price_cache import cached_prices_for
 from yomiflow.infra.llm.profiles import PLAN_KINDS, vendor_of
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
@@ -183,6 +184,7 @@ def plan(settings: Settings, volume_id: int, *, mode: RunMode = "pipeline") -> P
             est.source_tokens,
             extra=profile.prices if profile is not None else None,
             vendor=vendor_of(profile),
+            fetched=cached_prices_for(settings.price_cache_file, settings.translate.provider),
         )
     )
     review_choice = services.review_model(settings)
@@ -196,6 +198,7 @@ def plan(settings: Settings, volume_id: int, *, mode: RunMode = "pipeline") -> P
             est.source_tokens,
             extra=review_profile.prices if review_profile is not None else None,
             vendor=vendor_of(review_profile),
+            fetched=cached_prices_for(settings.price_cache_file, review_choice.provider),
         )
     )
     refine_cost = (
@@ -751,6 +754,7 @@ def _chapter_cost(settings: Settings, choice: ModelChoice, tokens: float) -> flo
         round(tokens),
         extra=profile.prices if profile is not None else None,
         vendor=vendor_of(profile),
+        fetched=cached_prices_for(settings.price_cache_file, choice.provider),
     )
 
 

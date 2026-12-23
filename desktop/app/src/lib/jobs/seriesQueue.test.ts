@@ -40,14 +40,14 @@ const plan = {
 describe('series queue', () => {
   afterEach(() => void i18n.changeLanguage('vi'))
 
-  it('asks once with the range, twice for an unpriced model', async () => {
+  it('asks once with the range, and once calmly for an unpriced model', async () => {
     await i18n.changeLanguage('en')
     const [ask, ...rest] = queueQuestions(plan, i18n.t, 'en-US')
     expect(rest).toEqual([])
     expect(ask).toContain('“Saga”')
     expect(ask).toContain('2 volumes')
     expect(ask).toContain('$0.85–$1.30')
-    expect(queueQuestions({ ...plan, unpriced: ['x:y'] }, i18n.t, 'en-US')).toHaveLength(2)
+    expect(queueQuestions({ ...plan, unpriced: ['x:y'] }, i18n.t, 'en-US')).toHaveLength(1)
     expect(queueQuestions({ ...plan, local: true }, i18n.t, 'en-US')[0]).toContain(i18n.t('flow.local'))
   })
 
@@ -62,7 +62,7 @@ describe('series queue', () => {
     expect(ask).toContain('$0.85–$1.30')
     expect(ask).toContain('10 min–20 min')
     const unpriced = queueQuestions({ ...auto, unpriced: ['x:y'] }, i18n.t, 'en-US')
-    expect(unpriced).toHaveLength(2)
+    expect(unpriced).toHaveLength(1)
     expect(unpriced[0]).toContain('automatically')
     expect(unpriced[0]).toContain('x:y')
   })

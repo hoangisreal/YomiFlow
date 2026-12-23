@@ -1,7 +1,7 @@
 {
   "name": "yomiflow-app",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "AGPL-3.0-or-later",
   "type": "module",
   "scripts": {

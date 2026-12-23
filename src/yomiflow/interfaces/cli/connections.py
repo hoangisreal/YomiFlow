@@ -29,6 +29,7 @@ def _probe(args: argparse.Namespace, settings: Settings) -> int:
 
 def _providers(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.infra.llm.keys import key_source
+    from yomiflow.infra.llm.price_cache import cached_prices_for
     from yomiflow.infra.llm.pricing import price_for
     from yomiflow.infra.llm.profiles import vendor_of
 
@@ -39,12 +40,19 @@ def _providers(args: argparse.Namespace, settings: Settings) -> int:
             print(f"{stage:<15} (none)")
             continue
         profile = settings.providers[choice.provider]
+        fetched = cached_prices_for(settings.price_cache_file, choice.provider) or None
         priced = (
-            price_for(choice.model, extra=profile.prices, vendor=vendor_of(profile)) is not None
+            price_for(
+                choice.model,
+                extra=profile.prices,
+                vendor=vendor_of(profile),
+                fetched=fetched,
+            )
+            is not None
         )
         note = "  (subscription plan quota)" if profile.kind in PLAN_KINDS else ""
         if not priced and not note:
-            note = "  (no price: budget cannot cap it)"
+            note = "  (no upfront price: billed per usage.cost / provider limit)"
         print(f"{stage:<15} {choice}{note}")
     print()
     for name, p in sorted(settings.providers.items()):

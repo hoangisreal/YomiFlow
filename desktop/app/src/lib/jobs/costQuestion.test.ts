@@ -12,12 +12,12 @@ describe('costQuestions', () => {
     expect(asks[0]).toContain('$5')
   })
 
-  it('never promises a stop for an unpriced model and asks a second time', () => {
+  it('asks once calmly for an unpriced model without promising a local cap stop', () => {
     const asks = costQuestions({ model: 'x:y', unpriced: ['x:y'] }, 'chưa rõ giá', '$5', t)
-    expect(asks).toHaveLength(2)
+    expect(asks).toHaveLength(1)
     expect(asks[0]).toContain('x:y')
-    expect(asks[0]).toContain('không tự dừng được')
-    expect(asks.join(' ')).not.toContain('tự dừng nếu vượt')
+    expect(asks[0]).toContain('nhà cung cấp')
+    expect(asks[0]).not.toContain('tự dừng nếu vượt')
   })
 })
 
@@ -28,11 +28,11 @@ describe('autoQuestions', () => {
     for (const part of ['$1–$2', '3–4 min', '$5', 'tự động', 'AI']) expect(asks[0]).toContain(part)
   })
 
-  it('never promises a stop for an unpriced model and asks a second time', () => {
+  it('asks once calmly for an unpriced model in automatic mode', () => {
     const asks = autoQuestions({ model: 'x:y', unpriced: ['x:y'] }, 'chưa rõ giá', '3–4 min', '$5', t)
-    expect(asks).toHaveLength(2)
+    expect(asks).toHaveLength(1)
     expect(asks[0]).toContain('x:y')
-    expect(asks[0]).toContain('không tự dừng được')
-    expect(asks.join(' ')).not.toContain('tự dừng nếu vượt')
+    expect(asks[0]).toContain('nhà cung cấp')
+    expect(asks[0]).not.toContain('tự dừng nếu vượt')
   })
 })

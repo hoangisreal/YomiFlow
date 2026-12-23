@@ -73,27 +73,46 @@ def has_offpeak(model: str, vendor: str | None) -> bool:
     return model.startswith("deepseek") and vendor in (None, "deepseek")
 
 
+def _to_price(mp: ModelPrice) -> Price:
+    cached = mp.cached_input if mp.cached_input is not None else mp.input
+    return Price(
+        mp.input,
+        cached,
+        mp.output,
+        input_write=mp.cache_write,
+        batch_discount=mp.batch_discount,
+    )
+
+
+def _builtin_table(model: str) -> list[tuple[date, Price]] | None:
+    """Exact match, alias, then stripped ``vendor/`` suffix for gateways serving known models."""
+    table = PRICES.get(ALIASES.get(model, model))
+    if table:
+        return table
+    if "/" in model:
+        bare = model.rsplit("/", 1)[-1]
+        return PRICES.get(ALIASES.get(bare, bare))
+    return None
+
+
 def price_for(
     model: str,
     now: datetime | None = None,
     extra: ExtraPrices = None,
     vendor: str | None = None,
+    *,
+    fetched: ExtraPrices = None,
 ) -> Price | None:
-    """Price from the provider profile (config.toml) first, then the built-in list price. A
-    gateway serving the same model id gets that list price as a floor (so the budget still
+    """Price precedence: user profile (config.toml) → prices fetched from the provider's
+    ``GET /models`` cache → built-in list price (exact, alias, or stripped ``vendor/`` suffix).
+    A gateway serving the same model id gets that list price as a floor (so the budget still
     stops it) but never DeepSeek's off-peak discount."""
     if extra and model in extra:
-        mp = extra[model]
-        cached = mp.cached_input if mp.cached_input is not None else mp.input
-        return Price(
-            mp.input,
-            cached,
-            mp.output,
-            input_write=mp.cache_write,
-            batch_discount=mp.batch_discount,
-        )
+        return _to_price(extra[model])
+    if fetched and model in fetched:
+        return _to_price(fetched[model])
     now = now or datetime.now(UTC)
-    table = PRICES.get(ALIASES.get(model, model))
+    table = _builtin_table(model)
     if not table:
         return None
     current = None
@@ -114,8 +133,12 @@ def cost_usd(
     vendor: str | None = None,
     *,
     batch: bool = False,
+    fetched: ExtraPrices = None,
 ) -> float:
-    price = price_for(model, now, extra, vendor)
+    # Prefer the exact USD billed by the provider when it reports usage.cost (e.g. OpenRouter).
+    if usage.cost_usd is not None:
+        return usage.cost_usd
+    price = price_for(model, now, extra, vendor, fetched=fetched)
     if price is None:
         return 0.0
     hit = usage.cache_hit_tokens
@@ -142,6 +165,8 @@ def estimate_cost(
     output_tokens: int,
     extra: ExtraPrices = None,
     vendor: str | None = None,
+    *,
+    fetched: ExtraPrices = None,
 ) -> float:
     """Worst case (no cache hit) cost of a call, used before sending it."""
     return cost_usd(
@@ -151,6 +176,7 @@ def estimate_cost(
         ),
         extra=extra,
         vendor=vendor,
+        fetched=fetched,
     )
 
 

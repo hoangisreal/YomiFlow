@@ -78,6 +78,7 @@ class ProviderBody(BaseModel):
 class ModelListView(BaseModel):
     models: list[str]
     problem: str  # "" when the list came back; else why (no key, rate limit...)
+    prices_fetched: int = 0  # how many models advertised pricing saved to price-cache.json
 
 
 def _source(label: str) -> SecretSource:
@@ -287,6 +288,7 @@ def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
     from yomiflow.infra.llm.acp import ACPProvider
     from yomiflow.infra.llm.cli import CLIProvider
     from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
+    from yomiflow.infra.llm.price_cache import save_provider_prices
     from yomiflow.infra.llm.siwc import SiwcProvider
 
     profile = settings.providers.get(conn_id)
@@ -299,7 +301,15 @@ def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
     elif profile.kind == "cli":
         lister = lambda: CLIProvider(profile).list_models()  # noqa: E731
     elif profile.kind == "openai":
-        lister = lambda: OpenAICompatProvider(profile).list_models()  # noqa: E731
+        try:
+            provider = OpenAICompatProvider(profile)
+            models = provider.list_models()
+            prices = getattr(provider, "last_model_prices", {})
+            if prices:
+                save_provider_prices(settings.price_cache_file, conn_id, prices)
+            return ModelListView(models=models, problem="", prices_fetched=len(prices))
+        except LLMError as exc:
+            return ModelListView(models=[], problem=str(exc)[:300])
     elif profile.kind == "siwc":
         lister = lambda: SiwcProvider(profile).list_models()  # noqa: E731
     else:

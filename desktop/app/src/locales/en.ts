@@ -93,9 +93,9 @@ export const en: Dict = {
     queueAsk_one:
       'Translate the whole series “{{series}}”: 1 volume left, about {{range}} to read ahead and translate (~{{time}}). The queue stops if its notebook is not approved yet, so you can check its characters and address. The volume still stops at its own cost cap. Charged to your AI provider account. Start?',
     queueAskUnpriced:
-      'Translate the whole series “{{series}}” ({{count}} volumes left): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Charged to your AI provider account. Start?',
+      'Translate the whole series “{{series}}” ({{count}} volumes left): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Start?',
     queueAskUnpriced_one:
-      'Translate the whole series “{{series}}” (1 volume left): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Charged to your AI provider account. Start?',
+      'Translate the whole series “{{series}}” (1 volume left): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Start?',
     queueMode: 'Series translation mode',
     queueModes: { pipeline: 'Pipeline', auto: 'Automatic' },
     queueModeHints: {
@@ -107,9 +107,9 @@ export const en: Dict = {
     queueAskAuto_one:
       'Translate the whole series “{{series}}” automatically: 1 volume, about {{range}} (~{{time}}). Automatic mode approves its notebook itself, runs AI review with a bounded redo pass, includes volumes already translated but not yet AI-reviewed, and leaves remaining findings for you to inspect. The volume still stops at its own cost cap. Charged to your AI provider account. Start?',
     queueAskAutoUnpriced:
-      'Translate the whole series “{{series}}” automatically ({{count}} volumes): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Automatic mode approves each notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
+      'Translate the whole series “{{series}}” automatically ({{count}} volumes): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Automatic mode approves each notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
     queueAskAutoUnpriced_one:
-      'Translate the whole series “{{series}}” automatically (1 volume): {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
+      'Translate the whole series “{{series}}” automatically (1 volume): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
     queueCap: 'Series budget (optional)',
     queueCapHint: 'Counts the {{spent}} this series has already cost. Empty: only each volume’s own cap.',
     queueNothing: 'Every volume of this series is translated.',
@@ -185,7 +185,7 @@ export const en: Dict = {
       phase2: 'Translation: {{usd}}, ~{{time}}',
       unknown: 'price unknown',
       note: 'From measured runs, not a quote. DeepSeek off-peak is 50% cheaper.',
-      unpriced: 'No price for {{models}}: the budget cap cannot stop these models.',
+      unpriced: 'No upfront price for {{models}} — updates live if the API returns per-call cost.',
     },
     paid: 'This calls an AI model and may cost money. Continue?',
     paidAbout: 'This calls an AI model, about {{cost}} (within the volume’s budget). Continue?',
@@ -354,7 +354,7 @@ export const en: Dict = {
       'A trial: read the whole volume ahead for its characters and address (if not done yet), then translate only the first chapter. About {{range}}, charged to your AI provider account. The full run keeps this chapter. Start?',
     ask: 'Translate the whole volume: about {{range}}, stops before spending past {{cap}}. Charged to your AI provider account. Start?',
     askUnpriced:
-      'Translate the whole volume: {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Charged to your AI provider account. Start?',
+      'Translate the whole volume: no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Start?',
     askUnpricedAgain:
       "Asking once more: the app cannot count what {{models}} spends. Set a spending limit on your AI provider's site. Translate anyway?",
     modeLabel: 'Run mode',
@@ -369,7 +369,7 @@ export const en: Dict = {
     askAuto:
       'Translate the whole volume automatically: about {{range}} (~{{time}}), stops before spending past {{cap}}. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
     askAutoUnpriced:
-      'Translate the whole volume automatically: about {{range}} (~{{time}}), but {{models}} has no known price, so the app cannot stop when spending passes the cost cap. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
+      'Translate the whole volume automatically: about {{range}} (~{{time}}). No upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
     noCap: 'no cap set',
     unpriced: 'price unknown',
     local: 'free · runs on this machine',
@@ -377,6 +377,8 @@ export const en: Dict = {
     estimate: 'About {{range}} · {{time}} · {{model}}',
     spentSoFar: 'spent {{usd}} so far',
     cap: 'Stops past {{cap}}',
+    unpricedCap: 'Spending limit managed by your AI provider',
+    spentByProvider: 'Cost tracked by provider',
     noCapNote: 'No spending cap set (Settings → Budget per volume)',
     whoPays: 'charged to your AI account, not through YomiFlow',
     how: 'YomiFlow reads ahead to learn the characters and how they address each other, translates, then checks pronouns and wording itself.',

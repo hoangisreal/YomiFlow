@@ -147,10 +147,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
       if (!p || !words) return null
       const questions =
         p.unpriced.length > 0
-          ? [
-              t('flow.askUnpriced', { models: p.unpriced.join(', ') }),
-              t('flow.askUnpricedAgain', { models: p.unpriced.join(', ') }),
-            ]
+          ? [t('flow.askUnpriced', { models: p.unpriced.join(', ') })]
           : [t('compare.ask', { chapter: p.chapter, range: words.range })]
       for (const question of questions) {
         if (!(await confirm(question))) return null

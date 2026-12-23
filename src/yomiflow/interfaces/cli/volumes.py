@@ -239,8 +239,8 @@ def _estimate(args: argparse.Namespace, settings: Settings) -> int:
         )
     if e.unpriced:
         _say_warning(
-            f"chưa có giá cho {', '.join(e.unpriced)}: mức trần ngân sách không chặn được các "
-            "model này",
+            f"chưa có bảng giá trước cho {', '.join(e.unpriced)}: app sẽ ghi nhận chi phí nếu "
+            "nhà cung cấp trả usage.cost; giới hạn chi tiêu áp dụng ở phía nhà cung cấp AI",
             stream=sys.stdout,
         )
     _result(e)

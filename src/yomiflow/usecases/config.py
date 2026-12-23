@@ -138,6 +138,12 @@ class Settings(BaseModel):
     def app_settings_file(self) -> Path:
         return self.config_file.with_name(APP_SETTINGS_NAME)
 
+    @property
+    def price_cache_file(self) -> Path:
+        from yomiflow.infra.llm.price_cache import PRICE_CACHE_NAME
+
+        return self.config_file.with_name(PRICE_CACHE_NAME)
+
     @classmethod
     def load(cls, path: Path | None = None) -> Settings:
         """Defaults, then config.toml, then the app's own ``app-settings.json`` beside it."""

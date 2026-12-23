@@ -271,6 +271,7 @@ def test_model_list_from_the_endpoint(client: TestClient, monkeypatch: pytest.Mo
     assert client.get("/api/v1/connections/openai/models").json() == {
         "models": ["a", "b"],
         "problem": "",
+        "prices_fetched": 0,
     }
 
 

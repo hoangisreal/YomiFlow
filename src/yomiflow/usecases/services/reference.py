@@ -24,6 +24,7 @@ from yomiflow.engines.align.store import (
     save_alignment,
 )
 from yomiflow.infra.llm.errors import ProviderError
+from yomiflow.infra.llm.price_cache import cached_prices_for
 from yomiflow.infra.llm.pricing import estimate_cost, price_for
 from yomiflow.infra.llm.profiles import vendor_of
 from yomiflow.infra.store import repo
@@ -68,10 +69,14 @@ def _reference_view(
     choice = settings.prescan_map
     profile = settings.providers.get(choice.provider)
     extra, vendor = (profile.prices if profile else None), vendor_of(profile)
+    fetched = cached_prices_for(settings.price_cache_file, choice.provider) or None
     usd = (
         None
-        if price_for(choice.model, extra=extra, vendor=vendor) is None
-        else round(estimate_cost(choice.model, tokens_in, tokens_out, extra, vendor), 4)
+        if price_for(choice.model, extra=extra, vendor=vendor, fetched=fetched) is None
+        else round(
+            estimate_cost(choice.model, tokens_in, tokens_out, extra, vendor, fetched=fetched),
+            4,
+        )
     )
     learned = repo.latest_event(conn, volume_id=vol.id, kind=REFERENCE_EVENT)
     return ReferenceView(

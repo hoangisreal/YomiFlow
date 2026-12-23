@@ -16,6 +16,7 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 from yomiflow.content.segment.structure import estimate_tokens
+from yomiflow.infra.llm.price_cache import cached_prices_for
 from yomiflow.infra.llm.pricing import ExtraPrices, cost_usd, price_for
 from yomiflow.infra.llm.profiles import PLAN_KINDS, vendor_of
 from yomiflow.infra.llm.types import Usage
@@ -59,6 +60,10 @@ def _extra(settings: Settings, choice: ModelChoice) -> ExtraPrices:
     return profile.prices if profile is not None else None
 
 
+def _fetched(settings: Settings, choice: ModelChoice) -> ExtraPrices:
+    return cached_prices_for(settings.price_cache_file, choice.provider) or None
+
+
 def _vendor(settings: Settings, choice: ModelChoice) -> str | None:
     return vendor_of(settings.providers.get(choice.provider))
 
@@ -98,9 +103,11 @@ def _cost(
     now: datetime | None,
     extra: ExtraPrices,
     vendor: str | None = None,
+    *,
+    fetched: ExtraPrices = None,
 ) -> float | None:
     """Cost of that many tokens, or None when the model has no known price."""
-    if price_for(model, now, extra, vendor) is None:
+    if price_for(model, now, extra, vendor, fetched=fetched) is None:
         return None
     usage = Usage(
         input_tokens=int(miss + hit),
@@ -108,7 +115,7 @@ def _cost(
         cache_hit_tokens=int(hit),
         output_tokens=int(out),
     )
-    return cost_usd(model, usage, now, extra, vendor)
+    return cost_usd(model, usage, now, extra, vendor, fetched=fetched)
 
 
 def phase2_cost(
@@ -118,10 +125,11 @@ def phase2_cost(
     now: datetime | None = None,
     extra: ExtraPrices = None,
     vendor: str | None = None,
+    fetched: ExtraPrices = None,
 ) -> float | None:
     """Phase 2 cost of translating ``source_tokens`` with ``model`` (None: no known price)."""
     k = source_tokens / 1000
-    return _cost(model, k * P2_MISS, k * P2_HIT, k * P2_OUT, now, extra, vendor)
+    return _cost(model, k * P2_MISS, k * P2_HIT, k * P2_OUT, now, extra, vendor, fetched=fetched)
 
 
 def phase1_cost(
@@ -141,12 +149,20 @@ def phase1_cost(
             now,
             _extra(settings, m),
             _vendor(settings, m),
+            fetched=_fetched(settings, m),
         )
     )
     reduce_usd = (
         0.0
         if is_local(settings, r)
-        else _cost(r.model, *P1_REDUCE, now, _extra(settings, r), _vendor(settings, r))
+        else _cost(
+            r.model,
+            *P1_REDUCE,
+            now,
+            _extra(settings, r),
+            _vendor(settings, r),
+            fetched=_fetched(settings, r),
+        )
     )
     return None if map_usd is None or reduce_usd is None else map_usd + reduce_usd
 
@@ -175,7 +191,12 @@ def estimate_volume(
         0.0
         if dry or is_local(settings, t)
         else phase2_cost(
-            t.model, todo, now=now, extra=_extra(settings, t), vendor=_vendor(settings, t)
+            t.model,
+            todo,
+            now=now,
+            extra=_extra(settings, t),
+            vendor=_vendor(settings, t),
+            fetched=_fetched(settings, t),
         )
     )
     stages = [*((m, r) if p1_needed else ()), *(() if dry else (t,))]
@@ -185,7 +206,17 @@ def estimate_volume(
             for c in stages
             if not _plan(settings, c)
             and not is_local(settings, c)
-            and _cost(c.model, 1, 1, 1, now, _extra(settings, c), _vendor(settings, c)) is None
+            and _cost(
+                c.model,
+                1,
+                1,
+                1,
+                now,
+                _extra(settings, c),
+                _vendor(settings, c),
+                fetched=_fetched(settings, c),
+            )
+            is None
         }
     )
     profile = settings.providers.get(t.provider)

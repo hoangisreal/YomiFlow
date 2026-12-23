@@ -89,7 +89,7 @@ def test_sign_in_from_the_app_then_translate_and_list_models(
     assert _chatgpt(client)["status"] == "ready"  # the run checks pass now
 
     models = client.get("/api/v1/connections/chatgpt/models").json()
-    assert models == {"models": ["gpt-plan-a", "gpt-plan-b"], "problem": ""}
+    assert models == {"models": ["gpt-plan-a", "gpt-plan-b"], "problem": "", "prices_fetched": 0}
     result = make_provider("chatgpt").complete(REQ)
     assert result.text and result.provider == "chatgpt"
     sent = [r for r in fake.state.requests if r[1] == "/v1/responses"][-1][2]

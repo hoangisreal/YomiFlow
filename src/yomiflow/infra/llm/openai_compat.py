@@ -16,6 +16,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import math
 import threading
 import time
 from collections.abc import Iterator, Sequence
@@ -66,6 +67,55 @@ def _retry_after(exc: openai.APIStatusError) -> float | None:
 
 def _int(obj: Any, name: str) -> int:
     return int(getattr(obj, name, 0) or 0)
+
+
+def _non_negative_float(value: Any) -> float | None:
+    """Parse a finite float >= 0; reject bool, None, garbage strings and sentinels like '-1'."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        parsed = float(value)
+    except TypeError, ValueError:
+        return None
+    if not math.isfinite(parsed) or parsed < 0:
+        return None
+    return parsed
+
+
+def _extra_field(obj: Any, name: str) -> Any:
+    if isinstance(obj, dict):
+        return obj.get(name)
+    value = getattr(obj, name, None)
+    if value is not None:
+        return value
+    extra = getattr(obj, "model_extra", None)
+    return extra.get(name) if isinstance(extra, dict) else None
+
+
+def _usage_cost(u: Any) -> float | None:
+    """Exact USD reported by the provider in ``usage.cost`` (e.g. OpenRouter), if valid."""
+    if u is None:
+        return None
+    return _non_negative_float(_extra_field(u, "cost"))
+
+
+def _model_price_from_item(item: Any) -> ModelPrice | None:
+    """Convert OpenRouter-style ``pricing`` (USD per token) to :class:`ModelPrice` (USD / 1M)."""
+    pricing = _extra_field(item, "pricing")
+    if pricing is None:
+        return None
+    prompt = _non_negative_float(_extra_field(pricing, "prompt"))
+    completion = _non_negative_float(_extra_field(pricing, "completion"))
+    if prompt is None or completion is None:
+        return None
+    cached = _non_negative_float(_extra_field(pricing, "input_cache_read"))
+    write = _non_negative_float(_extra_field(pricing, "input_cache_write"))
+    return ModelPrice(
+        input=round(prompt * 1_000_000, 10),
+        output=round(completion * 1_000_000, 10),
+        cached_input=round(cached * 1_000_000, 10) if cached is not None else None,
+        cache_write=round(write * 1_000_000, 10) if write is not None else None,
+    )
 
 
 def _cache_tokens(u: Any) -> tuple[int, int, int]:
@@ -179,6 +229,7 @@ class OpenAICompatProvider:
     def __init__(self, profile: ProviderProfile, *, client: Any | None = None) -> None:
         self.profile = profile
         self.name = profile.name
+        self.last_model_prices: dict[str, ModelPrice] = {}
         limit = profile.parallel_limit()
         self._gate: threading.BoundedSemaphore | None = None
         if limit is not None:
@@ -195,8 +246,8 @@ class OpenAICompatProvider:
             client = make_client(profile, key)
         self._client = client
 
-    def list_models(self) -> list[str]:
-        """Model ids the endpoint offers (``GET /models``), for the model picker.
+    def list_models_with_prices(self) -> tuple[list[str], dict[str, ModelPrice]]:
+        """Model ids and any per-model pricing returned by ``GET /models`` (e.g. OpenRouter).
 
         A short timeout: the user is waiting on a button, not a chapter. Anything that is not a
         model list (a mistyped base_url answering 200 with an HTML page) is a ProviderError.
@@ -204,14 +255,25 @@ class OpenAICompatProvider:
         with _mapped_errors(self.name):
             try:
                 page = self._client.with_options(timeout=LIST_MODELS_TIMEOUT_S).models.list()
-                ids = {m.id for m in page}
+                items = list(page)
+                ids = {m.id for m in items}
             except openai.APIStatusError, openai.APIConnectionError:
                 raise  # mapped above: rate limit, auth, timeout...
             except (openai.APIError, AttributeError, TypeError, ValueError) as exc:
                 raise _not_a_model_list(self.name, type(exc).__name__) from None
         if not all(isinstance(i, str) for i in ids):
             raise _not_a_model_list(self.name)
-        return sorted(ids)
+        prices: dict[str, ModelPrice] = {}
+        for item in items:
+            if (mp := _model_price_from_item(item)) is not None:
+                prices[item.id] = mp
+        self.last_model_prices = prices
+        return sorted(ids), prices
+
+    def list_models(self) -> list[str]:
+        """Model ids the endpoint offers (``GET /models``), for the model picker."""
+        ids, _prices = self.list_models_with_prices()
+        return ids
 
     @property
     def prices(self) -> dict[str, ModelPrice]:
@@ -284,6 +346,7 @@ class OpenAICompatProvider:
             cache_write_tokens=write,
             output_tokens=u.completion_tokens if u else 0,
             reasoning_tokens=_int(details, "reasoning_tokens"),
+            cost_usd=_usage_cost(u),
         )
         if refused:
             raise RefusalError(f"{who}: bộ lọc nội dung đã chặn câu trả lời", usage)

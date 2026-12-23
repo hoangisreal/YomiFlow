@@ -2905,6 +2905,11 @@ export interface components {
         ModelListView: {
             /** Models */
             models: string[];
+            /**
+             * Prices Fetched
+             * @default 0
+             */
+            prices_fetched: number;
             /** Problem */
             problem: string;
         };

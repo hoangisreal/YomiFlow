@@ -32,6 +32,8 @@ class Usage(BaseModel):
     cache_write_tokens: int = 0
     output_tokens: int = 0
     reasoning_tokens: int = 0
+    # Actual USD billed by the provider when returned in the API response (e.g. OpenRouter).
+    cost_usd: float | None = None
 
 
 class LLMResult(BaseModel):

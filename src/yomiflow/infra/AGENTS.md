@@ -24,6 +24,7 @@ The database has its own guide, `store/`.
 - `llm/cli.py`: `CLIProvider` (`codex exec`) · `llm/acp.py`: `ACPProvider`, `outside_paths` (agy and other agents)
 - `llm/siwc.py`: `SiwcProvider`, `SiwcSession`, `sign_in`
 - `llm/pricing.py`: `price_for`, `cost_usd`, `Budget`, `is_deepseek_offpeak`
+- `llm/price_cache.py`: `PRICE_CACHE_NAME`, `load_price_cache`, `cached_prices_for`, `save_provider_prices`
 - `llm/keys.py`: `resolve_key`, `redact`, `install_log_redaction`, `scrubbed_env`
 - `llm/catalog.py`: `CatalogEntry`, `entry_for` (Settings page)
 - `llm/connections.py`: `list_connections`, `local_server_down` (status without network)

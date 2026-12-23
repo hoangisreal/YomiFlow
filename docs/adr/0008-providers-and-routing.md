@@ -7,7 +7,11 @@
   refusals, thinking off. `offpeak_only` waits for DeepSeek's discount hours.
 - Every OpenAI-compatible API is a `ProviderProfile` (`[providers.<name>]`). Presets live in `llm/catalog.py` with key
   link, models and a note on terms. Anthropic has a native adapter, because its compatible endpoint has no prompt
-  cache. A model without a price warns: the budget cannot stop it. No OpenRouter `:free` models.
+  cache. Pricing resolves automatically in order: `config.toml` overrides → prices advertised by the provider's
+  `GET /models` cached in `price-cache.json` → built-in `PRICES` floor (exact, alias, or stripped `vendor/` suffix,
+  never DeepSeek off-peak on a gateway). When a response reports `usage.cost` (e.g. OpenRouter), that exact USD is
+  recorded and counted by `Budget`. A model still without an upfront price is never blocked and confirms once,
+  deferring spending limits to the provider account. No OpenRouter `:free` models.
 - **Providers added in the app** live in `app-settings.json`. Fields that run commands or name a key variable are
   refused, and their key is `YOMIFLOW_CUSTOM_<NAME>_API_KEY`, so none can read another provider's key. They cannot
   shadow a preset or `config.toml`. Changing the host deletes the key.

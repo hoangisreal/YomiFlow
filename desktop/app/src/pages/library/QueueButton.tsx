@@ -61,7 +61,10 @@ export function QueueButton({ seriesId, volumes }: { seriesId: number; volumes: 
           i === questions.length - 1
             ? {
                 label: t('library.queueCap'),
-                hint: t('library.queueCapHint', { spent: usd(plan.spent_usd, i18n.language) }),
+                hint: t(
+                  plan.cap_usd === null ? 'library.queueCapHintNoCap' : 'library.queueCapHint',
+                  { spent: usd(plan.spent_usd, i18n.language) },
+                ),
                 onValue: (v: number | null) => {
                   budget = v
                 },

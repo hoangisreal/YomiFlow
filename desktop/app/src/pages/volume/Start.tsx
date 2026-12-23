@@ -104,13 +104,13 @@ export function Start({
                       kind: 'auto',
                       ask: p
                         ? autoQuestions(p, range, time, cap, t)
-                        : t('flow.askAuto', { range, time, cap: cap ?? t('flow.noCap') }),
+                        : t('flow.askAutoNoCap', { range, time }),
                       budget: p?.cap_usd,
                     })
                   : start.mutate({
                       kind: 'pipeline',
                       review_characters: review,
-                      ask: p ? costQuestions(p, range, cap, t) : t('flow.ask', { range, cap: cap ?? t('flow.noCap') }),
+                      ask: p ? costQuestions(p, range, cap, t) : t('flow.askNoCap', { range }),
                       budget: p?.cap_usd,
                     })
               }

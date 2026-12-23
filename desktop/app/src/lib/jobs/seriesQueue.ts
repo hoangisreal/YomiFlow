@@ -34,7 +34,15 @@ export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string
         ? `${usd(p.low_usd ?? 0, lang)}–${usd(p.high_usd ?? 0, lang)}`
         : t('flow.unpriced')
   const time = `${duration(p.low_minutes * 60, t)}–${duration(p.high_minutes * 60, t)}`
-  return [t(auto ? 'library.queueAskAuto' : 'library.queueAsk', { series, count, range, time })]
+  const key =
+    p.cap_usd === null
+      ? auto
+        ? 'library.queueAskAutoNoCap'
+        : 'library.queueAskNoCap'
+      : auto
+        ? 'library.queueAskAuto'
+        : 'library.queueAsk'
+  return [t(key, { series, count, range, time })]
 }
 
 /** The newest series job of these volumes (pipeline or automatic). */

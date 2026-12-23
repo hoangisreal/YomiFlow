@@ -34,10 +34,10 @@ class StageModels(BaseModel):
 
 
 class BudgetView(BaseModel):
-    """The spending cap per volume in USD, set from the app (Settings or the start question)."""
+    """The spending cap per volume in USD; ``None`` turns the cap off."""
 
     model_config = ConfigDict(extra="forbid")
-    budget_usd: float = Field(gt=0, le=100_000, allow_inf_nan=False)
+    budget_usd: Annotated[float, Field(gt=0, le=100_000, allow_inf_nan=False)] | None
 
 
 class SettingsBusyError(Exception):
@@ -114,15 +114,16 @@ class BudgetNow(BaseModel):
 
 
 def budget_view(settings: Settings) -> BudgetNow | None:
-    """None when config.toml switched the cap off (``budget_usd`` unset): nothing to show."""
+    """None when the cap is off (app settings or config.toml): nothing to show."""
     return None if settings.budget_usd is None else BudgetNow(budget_usd=settings.budget_usd)
 
 
 def set_budget(
     settings: Settings, body: BudgetView, *, guard: AbstractContextManager[object]
 ) -> BudgetView:
-    """Save the cap in app-settings.json. Allowed while jobs run: a running step keeps the
-    budget it built, and a pipeline's later steps (each builds its own) use the new cap."""
+    """Save the cap in app-settings.json; ``None`` turns it off. Allowed while jobs run: a
+    running step keeps the budget it built, and a pipeline's later steps (each builds its own)
+    use the new cap."""
     with guard:
         app = load_app_settings(settings.app_settings_file)
         run = app.get("run")

@@ -123,6 +123,26 @@ test('settings tabs, theme, language, budget and data folders work end to end', 
   await page.getByRole('tab', { name: 'Budget & Sharing' }).click()
   await expect(page.getByLabel('Spending cap per volume (USD)')).toHaveValue(nextBudget)
 
+  // Turning the cap off persists, hides its amount and is undone by turning it back on.
+  const capToggle = page.getByRole('checkbox', { name: 'Enable spending cap' })
+  await expect(capToggle).toBeChecked()
+  await capToggle.uncheck()
+  await expect(capToggle).not.toBeChecked()
+  await expect(page.getByLabel('Spending cap per volume (USD)')).toHaveCount(0)
+  await expect(page.getByText('The spending cap is off; runs will not stop at a budget limit.')).toBeVisible()
+  await expect(capToggle).toBeEnabled()
+  await page.reload()
+  await page.getByRole('tab', { name: 'Budget & Sharing' }).click()
+  await expect(capToggle).not.toBeChecked()
+  await expect(page.getByLabel('Spending cap per volume (USD)')).toHaveCount(0)
+  await capToggle.check()
+  await expect(capToggle).toBeEnabled()
+  const restored = page.getByLabel('Spending cap per volume (USD)')
+  await expect(restored).toBeVisible()
+  await restored.fill(nextBudget)
+  await saveBudget.click()
+  await expect(saveBudget).toBeDisabled()
+
   // Data folders card renders both local paths from the sidecar.
   await page.getByRole('tab', { name: 'Data & Updates' }).click()
   await expect(page.getByText('Books, database, logs and exports')).toBeVisible()

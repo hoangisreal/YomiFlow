@@ -8,14 +8,14 @@ import {
 } from '@tanstack/react-router'
 import { PageError } from './components/PageError'
 import { Shell } from './components/Shell'
-import { Library } from './pages/Library'
-import { Volume } from './pages/Volume'
+import { Library } from './pages/library/Library'
+import { Volume } from './pages/volume/Volume'
 
 // The shelf and a volume's page open first and ship in the main chunk; the other pages load
 // on first visit (from disk in the app, so without a visible wait) to keep that chunk small.
-const Settings = lazyRouteComponent(() => import('./pages/Settings'), 'Settings')
-const Bible = lazyRouteComponent(() => import('./pages/Bible'), 'Bible')
-const Editor = lazyRouteComponent(() => import('./pages/Editor'), 'Editor')
+const Settings = lazyRouteComponent(() => import('./pages/settings/Settings'), 'Settings')
+const Bible = lazyRouteComponent(() => import('./pages/bible/Bible'), 'Bible')
+const Editor = lazyRouteComponent(() => import('./pages/editor/Editor'), 'Editor')
 const Inbox = lazyRouteComponent(() => import('./pages/Inbox'), 'Inbox')
 const Tools = lazyRouteComponent(() => import('./pages/Tools'), 'Tools')
 const Compare = lazyRouteComponent(() => import('./pages/Compare'), 'Compare')

@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.3.1] — 2026-12-24
+
 ### Added
 - A switch in Settings turns the per-volume spending cap off and back on. While it is off, start and series confirmations no longer promise a stop at a cap, and the optional series budget still applies.
 - A realtime run monitor on the volume page and a new Monitor screen: phase rail, current activity, elapsed/ETA, spend against the cap (or that the cap is off), tokens, calls and cache, the current and per-stage models, route switches, retries and every active job or series queue, with a recent-jobs history.
@@ -11,10 +13,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 - OpenRouter now follows YomiFlow's reasoning level: `off` disables reasoning when the model allows it and uses the lowest supported effort when reasoning is mandatory (e.g. Gemini 3.8 Flash), falling back to `low` when model metadata is not cached. Previously the provider ignored the setting, so models defaulted to medium/high reasoning and the first read-ahead call could sit at 0% until the 600 s timeout. `GET /models` reasoning metadata is cached with prices in `price-cache.json`.
-
-## [0.3.1] — 2026-12-24
-
-### Fixed
 - OpenAI-compatible gateways that advertise per-model pricing in `GET /models` (e.g. OpenRouter) now populate `price-cache.json` automatically, and `EstimatePanel` refreshes unpriced providers on load without any manual price entry.
 - Exact billed USD returned in `usage.cost` is now recorded in `llm_call.cost_usd` and settled against the budget cap even for brand-new models not yet listed in `PRICES`.
 - Unknown models routed through gateways fall back to the built-in list price floor (stripped `vendor/` suffix, never applying DeepSeek's off-peak discount).

@@ -1,6 +1,6 @@
 // A running job's progress line, in the app's language. The sidecar reports a short Vietnamese or
 // English text (it is also what the CLI prints); these are its fixed forms, from
-// prescan/phase1.py, translate/engine.py, pipeline.py and services.RetryNotice. Anything else
+// prescan/phase1.py, translate/run_base.py, pipeline.py and services.RetryNotice. Anything else
 // is shown as sent.
 import type { TFunction } from 'i18next'
 

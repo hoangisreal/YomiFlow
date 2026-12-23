@@ -208,3 +208,38 @@ def test_volume_list_without_cover(tmp_path: Path) -> None:
     client, vid = _client(tmp_path, [])
     row = next(v for v in client.get("/api/v1/volumes").json() if v["id"] == vid)
     assert row["has_cover"] is False
+
+
+def test_a_marker_that_leads_nowhere_falls_through_to_the_named_image(tmp_path: Path) -> None:
+    # The guide names a page that is missing, then one that is not XML; neither may end the search.
+    guide = (
+        '<guide><reference type="cover" href="gone.xhtml"/>'
+        '<reference type="cover" href="broken.xhtml"/></guide>'
+    )
+    book = _epub(
+        tmp_path,
+        metadata='<meta name="cover" content="nope"/>',
+        manifest=PAGE_ITEM + '<item id="x" href="i/Cover-Art.png" media-type="image/png"/>',
+        guide=guide,
+        files={"Text/p1.xhtml": TEXT_PAGE, "broken.xhtml": b"\x00\x01", "i/Cover-Art.png": PNG},
+    )
+    assert _cover(book) == "OEBPS/i/Cover-Art.png"
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        {},  # a zip that is not a book
+        {"META-INF/container.xml": "not xml"},
+        {"META-INF/container.xml": CONTAINER},  # points to a package that is not there
+        {"META-INF/container.xml": CONTAINER.replace("full-path", "path")},
+        {"META-INF/container.xml": CONTAINER, "OEBPS/content.opf": "not xml"},
+    ],
+    ids=["empty", "container", "no-package", "no-path", "package"],
+)
+def test_a_damaged_package_has_no_cover(tmp_path: Path, entries: dict[str, str]) -> None:
+    path = tmp_path / "b.epub"
+    with zipfile.ZipFile(path, "w") as zf:
+        for name, data in entries.items():
+            zf.writestr(name, data)
+    assert _cover(path) is None

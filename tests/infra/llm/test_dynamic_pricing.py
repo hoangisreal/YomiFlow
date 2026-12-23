@@ -13,11 +13,12 @@ from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
 from yomiflow.infra.llm.price_cache import (
     PRICE_CACHE_NAME,
     cached_prices_for,
+    cached_reasoning_for,
     load_price_cache,
     save_provider_prices,
 )
 from yomiflow.infra.llm.pricing import Budget, cost_usd, estimate_cost, price_for
-from yomiflow.infra.llm.profiles import PRESETS, ModelPrice
+from yomiflow.infra.llm.profiles import PRESETS, ModelPrice, ModelReasoning
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 from yomiflow.usecases import services
@@ -181,9 +182,11 @@ def test_list_provider_models_caches_prices(
     class FakeOpenAI:
         def __init__(self, _profile: object) -> None:
             self.last_model_prices: dict[str, ModelPrice] = {}
+            self.last_model_reasoning: dict[str, ModelReasoning] = {}
 
         def list_models(self) -> list[str]:
             self.last_model_prices = {"xiaomi/mimo-v2.6-pro": ModelPrice(input=0.5, output=2.0)}
+            self.last_model_reasoning = {"xiaomi/mimo-v2.6-pro": ModelReasoning(mandatory=False)}
             return ["xiaomi/mimo-v2.6-pro"]
 
     monkeypatch.setattr(
@@ -196,6 +199,9 @@ def test_list_provider_models_caches_prices(
     assert view.problem == ""
     assert cached_prices_for(settings.price_cache_file, "openrouter") == {
         "xiaomi/mimo-v2.6-pro": ModelPrice(input=0.5, output=2.0)
+    }
+    assert cached_reasoning_for(settings.price_cache_file, "openrouter") == {
+        "xiaomi/mimo-v2.6-pro": ModelReasoning(mandatory=False)
     }
 
     # Estimate uses the cached price automatically

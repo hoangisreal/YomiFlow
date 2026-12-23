@@ -614,7 +614,7 @@ export const vi = {
   thinking: {
     summary: 'Nâng cao: mức suy luận (effort)',
     label: 'Mức suy luận',
-    hint: 'Mặc định Tắt/Thấp là nhanh và ổn định nhất cho dịch thường (tăng mức cao có thể nghĩ quá nhiều, tốn và chậm hơn mà không dịch hay hơn). Mức Thấp có thể giúp khâu đọc trước và biên tập. Với agy, mức Tắt sẽ dùng mức thấp nhất (low) thay vì mặc định high của agent.',
+    hint: 'Mặc định Tắt/Thấp là nhanh và ổn định nhất cho dịch thường (tăng mức cao có thể nghĩ quá nhiều, tốn và chậm hơn mà không dịch hay hơn). Mức Thấp có thể giúp khâu đọc trước và biên tập. Với agy, mức Tắt sẽ dùng mức thấp nhất (low) thay vì mặc định high của agent. Với OpenRouter, mức Tắt tắt hẳn suy luận khi model cho phép; model bắt buộc suy luận (như Gemini 3.8 Flash) dùng mức thấp nhất model nhận; chưa có thông tin model thì dùng low.',
     save: 'Lưu mức suy luận',
     options: {
       off: 'Tắt (mặc định, khuyến nghị cho Dịch)',

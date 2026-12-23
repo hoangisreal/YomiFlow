@@ -12,6 +12,10 @@
   never DeepSeek off-peak on a gateway). When a response reports `usage.cost` (e.g. OpenRouter), that exact USD is
   recorded and counted by `Budget`. A model still without an upfront price is never blocked and confirms once,
   deferring spending limits to the provider account. No OpenRouter `:free` models.
+- **Gateway reasoning:** the OpenRouter preset sends its unified `reasoning` parameter from YomiFlow's thinking level.
+  `off` sends `enabled: false` when `GET /models` marks reasoning optional, the lowest advertised effort when reasoning
+  is mandatory (e.g. Gemini 3.8 Flash rejects disabling), and `low` when that metadata is not cached; `low`/`high` send
+  the same effort. Reasoning metadata is cached with prices and never blocks a run.
 - **Providers added in the app** live in `app-settings.json`. Fields that run commands or name a key variable are
   refused, and their key is `YOMIFLOW_CUSTOM_<NAME>_API_KEY`, so none can read another provider's key. They cannot
   shadow a preset or `config.toml`. Changing the host deletes the key.

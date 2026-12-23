@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed
+- OpenRouter now follows YomiFlow's reasoning level: `off` disables reasoning when the model allows it and uses the lowest supported effort when reasoning is mandatory (e.g. Gemini 3.8 Flash), falling back to `low` when model metadata is not cached. Previously the provider ignored the setting, so models defaulted to medium/high reasoning and the first read-ahead call could sit at 0% until the 600 s timeout. `GET /models` reasoning metadata is cached with prices in `price-cache.json`.
+
 ## [0.3.1] — 2026-12-24
 
 ### Fixed

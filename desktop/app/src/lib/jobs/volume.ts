@@ -30,7 +30,7 @@ export function useStartJob(vid: number) {
   }
   return useMutation({
     // ``ask``: the cost question, worded with the plan's range and cap (default: generic); a list
-    // is asked in order and any "no" stops (an unpriced model is asked about twice).
+    // is asked in order and any "no" stops.
     // ``budget``: the volume cap in USD, editable in the last question (saved before the start).
     mutationFn: async ({
       ask,

@@ -19,7 +19,7 @@ import logging
 import math
 import threading
 import time
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -39,7 +39,7 @@ from yomiflow.infra.llm.errors import (
     http_error,
 )
 from yomiflow.infra.llm.keys import resolve_key
-from yomiflow.infra.llm.profiles import ModelPrice, ProviderProfile
+from yomiflow.infra.llm.profiles import ModelPrice, ModelReasoning, ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 from yomiflow.shared.errors import coded
 
@@ -116,6 +116,23 @@ def _model_price_from_item(item: Any) -> ModelPrice | None:
         cached_input=round(cached * 1_000_000, 10) if cached is not None else None,
         cache_write=round(write * 1_000_000, 10) if write is not None else None,
     )
+
+
+def _model_reasoning_from_item(item: Any) -> ModelReasoning | None:
+    """Read a model's ``reasoning`` metadata (OpenRouter) when the gateway advertises it."""
+    raw = _extra_field(item, "reasoning")
+    if not isinstance(raw, dict) and not hasattr(raw, "__dict__"):
+        return None
+    mandatory = _extra_field(raw, "mandatory")
+    if not isinstance(mandatory, bool):
+        return None  # incomplete metadata must fall back to the safe effort, not "disabled"
+    efforts = _extra_field(raw, "supported_efforts")
+    supported = (
+        tuple(e for e in efforts if isinstance(e, str))
+        if isinstance(efforts, (list, tuple))
+        else ()
+    )
+    return ModelReasoning(mandatory=mandatory, supported_efforts=supported)
 
 
 def _cache_tokens(u: Any) -> tuple[int, int, int]:
@@ -226,10 +243,19 @@ class OpenAICompatProvider:
     _gates: ClassVar[dict[str, threading.BoundedSemaphore]] = {}
     _gates_lock: ClassVar[threading.Lock] = threading.Lock()
 
-    def __init__(self, profile: ProviderProfile, *, client: Any | None = None) -> None:
+    def __init__(
+        self,
+        profile: ProviderProfile,
+        *,
+        client: Any | None = None,
+        model_reasoning: Mapping[str, ModelReasoning] | None = None,
+    ) -> None:
         self.profile = profile
         self.name = profile.name
         self.last_model_prices: dict[str, ModelPrice] = {}
+        self.last_model_reasoning: dict[str, ModelReasoning] = {}
+        # Reasoning metadata from an earlier GET /models cache (model id -> capabilities).
+        self.model_reasoning = dict(model_reasoning or {})
         limit = profile.parallel_limit()
         self._gate: threading.BoundedSemaphore | None = None
         if limit is not None:
@@ -264,10 +290,14 @@ class OpenAICompatProvider:
         if not all(isinstance(i, str) for i in ids):
             raise _not_a_model_list(self.name)
         prices: dict[str, ModelPrice] = {}
+        reasoning: dict[str, ModelReasoning] = {}
         for item in items:
             if (mp := _model_price_from_item(item)) is not None:
                 prices[item.id] = mp
+            if (mr := _model_reasoning_from_item(item)) is not None:
+                reasoning[item.id] = mr
         self.last_model_prices = prices
+        self.last_model_reasoning = reasoning
         return sorted(ids), prices
 
     def list_models(self) -> list[str]:
@@ -292,6 +322,21 @@ class OpenAICompatProvider:
             return out
         if style == "effort" and request.thinking != "off":
             return {"reasoning_effort": request.thinking}
+        if style == "openrouter":
+            info = self.model_reasoning.get(request.model)
+            if request.thinking == "off":
+                if info is not None and not info.mandatory:
+                    # This model lets us really switch reasoning off.
+                    reasoning: dict[str, str | bool] = {"enabled": False}
+                else:
+                    # Mandatory reasoning (e.g. Gemini 3.8 Flash) rejects "enabled: false";
+                    # the lowest supported effort is the closest safe choice. Unknown
+                    # metadata also falls back to low rather than risking a 400.
+                    effort = info.lowest_effort() if info is not None else "low"
+                    reasoning = {"effort": effort}
+            else:
+                reasoning = {"effort": request.thinking}
+            return {"extra_body": {"reasoning": reasoning}}
         return {}
 
     def complete(self, request: LLMRequest) -> LLMResult:

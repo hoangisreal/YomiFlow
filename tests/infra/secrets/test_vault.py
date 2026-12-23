@@ -45,12 +45,19 @@ def test_wrong_password(tmp_path: Path) -> None:
         Vault.unlock(path, "wrong")
 
 
-def test_tampered_header_is_rejected(tmp_path: Path) -> None:
-    # The header is AAD: weakening the stored KDF params must break decryption, not be obeyed.
+@pytest.mark.parametrize(
+    ("byte", "flip"),
+    [
+        # The header is AAD: weakening the stored KDF params must break decryption, not be obeyed.
+        pytest.param(11, 0x02, id="header: iterations 1 -> 3"),
+        pytest.param(-1, 0x01, id="ciphertext"),
+    ],
+)
+def test_a_tampered_file_is_rejected(tmp_path: Path, byte: int, flip: int) -> None:
     path = tmp_path / "secrets.vault"
     Vault.create(path, "pw", FAST).set("k", "v")
     raw = bytearray(path.read_bytes())
-    raw[11] ^= 0x02  # iterations 1 -> 3 (header bytes 8..11, big-endian)
+    raw[byte] ^= flip
     path.write_bytes(bytes(raw))
     with pytest.raises(VaultError):
         Vault.unlock(path, "pw")
@@ -64,16 +71,6 @@ def test_absurd_kdf_params_are_refused_before_deriving(tmp_path: Path) -> None:
     raw[8] = 0xFF  # iterations ~4 billion
     path.write_bytes(bytes(raw))
     with pytest.raises(VaultError, match="KDF"):
-        Vault.unlock(path, "pw")
-
-
-def test_tampered_ciphertext_is_rejected(tmp_path: Path) -> None:
-    path = tmp_path / "secrets.vault"
-    Vault.create(path, "pw", FAST).set("k", "v")
-    raw = bytearray(path.read_bytes())
-    raw[-1] ^= 0x01
-    path.write_bytes(bytes(raw))
-    with pytest.raises(VaultError):
         Vault.unlock(path, "pw")
 
 

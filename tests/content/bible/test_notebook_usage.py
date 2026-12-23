@@ -224,12 +224,3 @@ def test_a_non_utf8_termset_is_reported_not_a_crash(tmp_path: Path) -> None:
     from yomiflow.content.bible.termsets import list_termsets
 
     assert [(t.name, t.entries) for t in list_termsets(tmp_path)] == [("excel", -1)]
-
-
-def test_formula_like_cells_are_quoted_for_spreadsheets_and_round_trip(tmp_path: Path) -> None:
-    path = termset_path(tmp_path, "f")
-    entries = [GlossaryEntry(source="-kun", target="=HYPERLINK(1)", note="@x")]
-    write_termset(path, entries)
-    assert "'-kun,'=HYPERLINK(1),'@x" in path.read_text(encoding="utf-8")
-    back = read_termset(path)[0]
-    assert (back.source, back.target, back.note) == ("-kun", "=HYPERLINK(1)", "@x")

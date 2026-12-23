@@ -90,24 +90,16 @@ def test_every_default_rule_is_valid_and_labelled() -> None:
     assert set(xungho.AGE_LABELS) == set(xungho.AGES)
 
 
-def test_lovers_who_do_not_bicker_say_anh_em() -> None:
-    rules = load_rules()
-    rel = Relation(bond="lovers", age="same", tone="warm")
-    assert resolve(rel, a_gender=M, b_gender=F, rules=rules).pair() == ("anh", "em")  # type: ignore[union-attr]
-    assert resolve(rel, a_gender=F, b_gender=M, rules=rules).pair() == ("em", "anh")  # type: ignore[union-attr]
-
-
-def test_rough_friends_say_tao_may_and_cold_ones_toi_cau() -> None:
-    rules = load_rules()
-    rough = Relation(bond="friend", age="same", tone="rough")
-    cold = Relation(bond="classmate", age="same", tone="cold")
-    assert resolve(rough, a_gender=M, b_gender=M, rules=rules).pair() == ("tao", "mày")  # type: ignore[union-attr]
-    assert resolve(cold, a_gender=M, b_gender=F, rules=rules).pair() == ("tôi", "cậu")  # type: ignore[union-attr]
-
-
 @pytest.mark.parametrize(
     ("rel", "a", "b", "pair"),
     [
+        (Relation(bond="lovers", age="same", tone="warm"), M, F, ("anh", "em")),
+        (Relation(bond="lovers", age="same", tone="warm"), F, M, ("em", "anh")),
+        (Relation(bond="friend", age="same", tone="rough"), M, M, ("tao", "mày")),
+        (Relation(bond="classmate", age="same", tone="cold"), M, F, ("tôi", "cậu")),
+        # Strangers keep a polite distance unless friendly (a kid to a kind older girl).
+        (Relation(bond="stranger", age="younger", tone="warm"), M, F, ("em", "chị")),
+        (Relation(bond="stranger", age="same", tone="cold"), M, F, ("tôi", "cậu")),
         # Benchmark (Pride and Prejudice): a cold older stranger got the intimate anh/em.
         (Relation(bond="stranger", age="older", tone="cold"), M, F, ("tôi", "cô")),
         (Relation(bond="stranger", age="younger", tone="polite"), F, M, ("tôi", "anh")),
@@ -115,18 +107,11 @@ def test_rough_friends_say_tao_may_and_cold_ones_toi_cau() -> None:
         (Relation(bond="stranger", age="older", tone="polite"), F, M, ("tôi", "cậu")),
     ],
 )
-def test_strangers_keep_a_polite_distance_unless_friendly(
+def test_bond_age_and_tone_pick_the_pair(
     rel: Relation, a: str, b: str, pair: tuple[str, str]
 ) -> None:
-    assert resolve(rel, a_gender=a, b_gender=b, rules=load_rules()).pair() == pair  # type: ignore[union-attr]
-
-
-def test_friendly_strangers_and_same_age_ones_keep_their_rules() -> None:
-    rules = load_rules()
-    warm = Relation(bond="stranger", age="younger", tone="warm")  # a kid to a kind older girl
-    assert resolve(warm, a_gender=M, b_gender=F, rules=rules).pair() == ("em", "chị")  # type: ignore[union-attr]
-    cold_peer = Relation(bond="stranger", age="same", tone="cold")
-    assert resolve(cold_peer, a_gender=M, b_gender=F, rules=rules).pair() == ("tôi", "cậu")  # type: ignore[union-attr]
+    got = resolve(rel, a_gender=a, b_gender=b, rules=load_rules())
+    assert got is not None and got.pair() == pair
 
 
 # Master/servant pairs, from a survey of Vietnamese translations (66 of 202 series): the servant

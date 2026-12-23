@@ -1,0 +1,38 @@
+# `store/` — SQLite state (`<data>/yomiflow.db`)
+
+## Rules
+- stdlib `sqlite3`; every value is a `?`/`:name` parameter, never f-string SQL.
+- Writes happen inside `transaction` (`BEGIN IMMEDIATE`). Machine text has one write path,
+  `write_machine_translation`; the hand-edit lock is guarded there, in its SQL condition and by a trigger.
+- `translation_attempt` is append-only; archive a volume instead of deleting.
+- `repo.py` returns pydantic models, never `sqlite3.Row`; errors are the classes in `errors.py`.
+- Each thread opens its own connection (`open_db`). A full disk is one coded error: `is_disk_full`, `disk_full_named`.
+- Before a new table or column, check whether an `event` row does (volume settings, reports, checkpoints do).
+
+## Add a column
+1. New `migrations/NNNN_<slug>.sql`, next number, no `BEGIN`/`COMMIT`/`PRAGMA user_version`; never edit a committed
+   one. `migrate` backs the database up first.
+2. `repo.py`: the `…Row` model, its `_…_SELECT` constant, the insert or update.
+3. Survive a reimport? `carry_translation`, `carry_dismissals`, `carry_prescan`, `move_costs`; events are copied
+   only by `_carry_phase1` (`project.py`).
+4. Update `tests/store/` (schema version, start versions, downgrade) and, for an API row model, the OpenAPI snapshot.
+
+## Tables
+- Book: `series` `volume` `chapter` `scene` `segment` `utterance`
+- Text: `translation` (current; `origin`, `human_locked`, `flag`, `notes`, `raw_text`) · `translation_attempt`
+  (history) · `human_override` (hand edits by `source_hash`, series-wide) · `translation_cache` · `scene_turn`
+- Notebook: `bible` `bible_snapshot` (JSON) · `prescan_result` (cast/map checkpoints)
+- Quality: `qa_issue` · `qa_rule_off` · `replace_rule`
+- Runs: `job` · `llm_call` (tokens, USD, latency by `purpose`) · `event` (kinds such as `prescan.done`,
+  `bible.approved`, `bible.redo`, `refine.scene`, `job.stop`, `export`) · `batch_job` (unused)
+
+## Files
+- `db.py`: `connect`, `open_db`, `transaction`, `migrate`, `backup_db`
+- `errors.py`: `StoreError`, `NotFoundError`, `HumanLockedError`, `DiskFullError`, `is_disk_full`, `disk_full_named`
+- `repo.py`, in file order: `create_volume`, `require_active`, `archive_volume`, `list_segments`,
+  `list_utterances`, `get_translations`, `write_machine_translation`, `set_human_translation`,
+  `unlock_translation`, `flag_stale`, `apply_overrides`, `discard_dry_run`, `cache_key`, `record_llm_call`,
+  `call_groups`, `add_event`, `latest_event`, `load_bible_json`, `bible_approved`, `put_scene_turn`,
+  `replace_qa_issues`, `list_qa_issues`, `resolve_qa_issue`, `start_job`, `update_job`, `insert_rule`
+
+Tests: `tests/store/` (`settings.ensure_dirs()` before `connect`). ADRs: 0001, 0007.

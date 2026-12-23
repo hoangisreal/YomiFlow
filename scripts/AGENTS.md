@@ -1,0 +1,25 @@
+# `scripts/`, `.github/`, `bench/` — version, CI, public tree, benchmarks
+
+## Rules
+- The version lives in eight files. Change it only with `uv run python scripts/set_version.py X.Y.Z`, then
+  regenerate the OpenAPI snapshot, which embeds it. A tag also needs a dated `CHANGELOG.md` heading. Tagging and
+  publishing are the maintainer's. Which number comes next: "Version numbers" in `CONTRIBUTING.md`.
+- CI on pull requests and `main` (`.github/workflows/tests.yml`): pytest on Linux, Windows, macOS (always pass
+  `encoding="utf-8"`), ruff, mypy, frontend with `gen:api` diff and Playwright, cargo fmt/clippy/test, audits.
+- `.github/workflows/desktop.yml` builds installers on a `v*` tag; the two `*-shots.yml` run by hand.
+- Install Ubuntu packages only through `.github/workflows/ci_apt_install.sh`, never `apt-get` directly.
+- Third-party actions are pinned to commit SHAs.
+- A new bundled dependency needs a licence text (`desktop/licenses/`).
+- A new top-level or `docs/` file joins `ALLOW` in `public_snapshot.py`.
+- Benchmarks cost money: only when a human asks, on a copy. Output stays in `bench/out/`; only aggregate tables go
+  to `docs/BENCHMARK.md`.
+
+## Files
+- `set_version.py`: `set_version`, `versions`, `changelog_problem`
+- `public_snapshot.py`: `ALLOW`, `scan` (secrets, private words, links to docs that do not ship), `select`
+- `pre-push`: hook that runs the public-tree scan
+- `bench/run_bench.py`: `run_config`, `write_report` (same chapters, several models)
+- `bench/blind_pack.py`: `pack`, `tally`, `score` (blind A/B, no new calls)
+- `bench/token_report.py`: `load_report`, `format_markdown` (tokens and cost of finished calls)
+
+Tests: `tests/contract/`. ADRs: 0013, 0015.

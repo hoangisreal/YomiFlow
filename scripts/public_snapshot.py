@@ -53,10 +53,14 @@ ALLOW = (
     "bench/README.md",
     "bench/run_bench.py",
     "bench/blind_pack.py",
-    # Contributor/agent context (ADR-0015): the agent guide, rules, architecture and the ADRs.
+    # Contributor/agent context (ADR-0015): the agent guides, architecture and the ADRs. The guides
+    # under src/, tests/ and desktop/app*/ come with those prefixes.
     "AGENTS.md",
     "CLAUDE.md",
-    ".claude/rules/",
+    "scripts/AGENTS.md",
+    "scripts/CLAUDE.md",
+    "desktop/scripts/AGENTS.md",
+    "desktop/scripts/CLAUDE.md",
     "docs/ARCHITECTURE.md",
     "docs/adr/",
     "docs/BENCHMARK.md",
@@ -82,7 +86,6 @@ ALLOW = (
 # on overlap the longer (more specific) of the matching ALLOW and DENY entries decides.
 DENY = (
     ".claude/",
-    ".claude/rules/local-",
     "docs/handoffs/",
     "docs/TASKS.md",
     "research/",
@@ -122,8 +125,8 @@ def _longest(path: str, entries: tuple[str, ...], *, prefix_only_dirs: bool) -> 
 def allowed(path: str) -> bool:
     if path.startswith(OVERLAY):
         return False  # laid over the root separately
-    # Most specific wins, so `.claude/rules/` can ship while the rest of `.claude/` cannot, and
-    # `.claude/rules/local-*` (longer than the allow entry) stays private. Ties go to DENY.
+    # Most specific wins, so a private path can sit inside a public folder and the other way round.
+    # Ties go to DENY.
     allow = _longest(path, ALLOW, prefix_only_dirs=True)
     return allow > _longest(path, DENY, prefix_only_dirs=False)
 

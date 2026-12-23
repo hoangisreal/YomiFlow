@@ -2,13 +2,12 @@
 
 A local tool that translates English (or Japanese) light-novel EPUBs into Vietnamese EPUB 3 with an LLM: it keeps
 the original book shell and keeps Vietnamese forms of address (`tôi/cậu`, `anh/em`…) consistent across a series.
-This file is canonical for every coding agent; `CLAUDE.md` only imports it.
+This file is canonical for every coding agent; each `CLAUDE.md` only imports the `AGENTS.md` beside it.
 
 ## Find the place without reading the repo
-1. Take your area from the table and read its rule file: about a screen of rules plus a map *file → symbols*.
-   Claude Code loads it by itself once you open a matching file; other agents open it themselves.
+1. Take your folder from the table and read its `AGENTS.md` first: rules plus a map *file → symbols* of every
+   source file there. Claude Code loads it when you open a file there; other agents open it themselves.
 2. Open only the region you need: `grep -n "def export_volume" src/yomiflow/project.py`, then read from that line.
-   Outline of a Python module: `grep -nE '^(    )?(async )?(def|class) |^[A-Z_]+ *=' FILE`.
 3. Never read whole, always grep then a range: `project.py`, `translate/engine.py`, `translate/prompt.py`,
    `store/repo.py`, `prescan/phase1.py`, `web/api_v1.py`, `web/jobs.py`, `qa/checks.py`,
    `epub/book.py` (all in `src/yomiflow/`), `locales/vi.ts`, `locales/en.ts`, `pages/Volume.tsx`,
@@ -16,22 +15,24 @@ This file is canonical for every coding agent; `CLAUDE.md` only imports it.
 4. Generated, never open or hand-edit: `desktop/app/openapi.json`, `desktop/app/src/api/schema.d.ts` (one type:
    `grep -n -A20 " JobRow: {"`), `uv.lock`, the pnpm and Cargo lockfiles. Skip `desktop/licenses/`.
 
-| Touching | Rule file in `.claude/rules/` | ADRs |
+| Folder with an `AGENTS.md` | What is there | ADRs |
 |---|---|---|
-| `epub/` `segment/` `formats/` `project.py` `source_lang.py`: import, export | `epub-segment.md` | 0001 0002 0007 0018 0019 0022 |
-| `qa/`: findings, false positives | `qa.md` | 0007 |
-| `translate/`: prompts, engine, refine, AI review | `translate.md` | 0005 0006 0014 0023 |
-| `prescan/` `bible/` `align/`: Phase 1, notebook, address terms | `notebook.md` | 0003 0004 0017 |
-| `llm/` `secrets/`: providers, keys, prices | `llm-providers.md` | 0008 0009 0010 |
-| `services/` `pipeline.py` `cli/` `config.py` `estimate.py` | `services-paid.md` | 0012 0013 0020 |
-| `store/`: queries, migrations | `store-sqlite.md` | 0001 0007 |
-| `web/` `sidecar.py`: `/api/v1`, jobs, SSE, OPDS | `web-api.md` | 0011 0016 0021 |
-| `desktop/app/` `desktop/src-tauri/`: React UI, shell | `desktop-ui.md` | 0013 |
-| Version, CI, installers, `scripts/`, `desktop/scripts/`, `bench/` | `release-ci.md` | 0013 0015 |
-| `tests/` (mirrors `src/yomiflow/` by area) | `testing.md` | |
+| `src/yomiflow/` | package map; import/export, pipeline, settings, estimate, sidecar | 0001 0011 |
+| `epub/` `segment/` `formats/` | EPUB in and out, placeholders, input formats | 0001 0002 0007 0018 0019 0022 |
+| `qa/` | checks, false positives | 0007 |
+| `translate/` | prompts, engine, refine, AI review | 0005 0006 0014 0023 |
+| `prescan/` `bible/` `align/` | Phase 1, notebook, address terms, reference | 0003 0004 0017 |
+| `llm/` `secrets/` | providers, keys, prices | 0008 0009 0010 |
+| `services/` `cli/` | use cases, command line | 0012 0013 0020 |
+| `store/` | queries, migrations | 0001 0007 |
+| `web/` | `/api/v1`, jobs, SSE, OPDS | 0011 0016 0021 |
+| `desktop/app/` `pages/` `components/` `lib/` | React UI (last three in `desktop/app/src/`) | 0013 |
+| `desktop/src-tauri/` | Tauri shell | 0013 |
+| `scripts/` `desktop/scripts/` | version, CI, installers, public tree, benchmarks | 0013 0015 |
+| `tests/` | mirrors `src/yomiflow/` by area | |
 
-On demand only: terms and data flow `docs/ARCHITECTURE.md` · why a decision was made `docs/adr/` (one record, the
-one cited as `ADR-NNNN`) · driving the CLI as a tool (`--json`, exit codes) `docs/agents/SKILL.md`.
+Package folders are in `src/yomiflow/`. On demand only: terms and data flow `docs/ARCHITECTURE.md` · why a decision
+was made `docs/adr/` (the one cited as `ADR-NNNN`) · driving the CLI as a tool `docs/agents/SKILL.md`.
 
 ## Commands
 ```bash
@@ -56,7 +57,7 @@ pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir de
   launching the vendor's own binary, never by reading or reusing its tokens.
 - API keys only through `llm/keys.py`: never in config, argv, logs, error messages or commits.
 - Changed segmentation output bumps `PIPELINE_VERSION`; a changed prompt bumps its version constant.
-- The app version lives in eight files: change it only with `scripts/set_version.py` (`release-ci.md`).
+- The app version lives in eight files: change it only with `scripts/set_version.py`.
 
 ## Conventions
 - Python 3.14, mypy strict, pydantic at module/LLM boundaries; `logging`, not `print`, in library code; typed
@@ -68,4 +69,5 @@ pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir de
 - Code copied from MIT/Apache projects: credit it at the top of the file and in `THIRD_PARTY_NOTICES.md`; GPL or
   unlicensed projects: learn ideas only.
 - Bugs: a test that fails first, then the fix. Small single-purpose diffs; commit messages say *why*.
-- Symbols, files, tables or commands renamed: `tests/contract/test_agent_docs.py` names the doc line to update.
+- A new or renamed source file, symbol, table or command: update the folder's `AGENTS.md`
+  (`tests/contract/test_agent_docs.py` names the line).

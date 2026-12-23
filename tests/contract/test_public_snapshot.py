@@ -52,8 +52,8 @@ def test_allow_list_overlay_and_committed_only(tmp_path: Path) -> None:
             "src/yomiflow/a.py": "x = 1\n",
             "AGENTS.md": "agent guide\n",
             "CLAUDE.md": "pointer to AGENTS.md\n",
-            # The specific allow entry beats the generic `.claude/` deny; the rest stays private.
-            ".claude/rules/testing.md": "rule\n",
+            "scripts/AGENTS.md": "folder guide\n",
+            # Nothing under `.claude/` ships.
             ".claude/rules/local-owner.md": "maintainer only\n",
             ".claude/skills/paid/SKILL.md": "private workflow\n",
             ".claude/settings.json": "{}\n",
@@ -71,12 +71,12 @@ def test_allow_list_overlay_and_committed_only(tmp_path: Path) -> None:
     assert snap.main([str(dest), "--repo", str(repo), "--no-deny-words"]) == 0
     got = sorted(p.relative_to(dest).as_posix() for p in dest.rglob("*") if p.is_file())
     assert got == [
-        ".claude/rules/testing.md",
         ".github/pull_request_template.md",
         "AGENTS.md",
         "CLAUDE.md",
         "CONTRIBUTING.md",
         "README.md",
+        "scripts/AGENTS.md",
         "src/yomiflow/a.py",
     ]
 
@@ -192,9 +192,10 @@ def test_this_repo_snapshot_is_clean() -> None:
     snap = _module()
     tree = snap.select(snap.committed_files(ROOT))
     # Contributor/agent context ships (ADR-0015); maintainer notes do not.
-    assert {"LICENSE", "AGENTS.md", "CLAUDE.md", ".claude/rules/testing.md"} <= tree.keys()
+    assert {"LICENSE", "AGENTS.md", "CLAUDE.md", "src/yomiflow/AGENTS.md"} <= tree.keys()
+    assert {"scripts/AGENTS.md", "desktop/scripts/CLAUDE.md"} <= tree.keys()
     assert {"docs/ARCHITECTURE.md", "docs/adr/README.md"} <= tree.keys()
-    assert not any(p.startswith((".claude/rules/local-", ".claude/skills/")) for p in tree)
+    assert not any(p.startswith(".claude/") for p in tree)
     assert not any(p.startswith(("docs/handoffs/", "research/", "bench/corpus/")) for p in tree)
     # The internal decision log and plans stay private; the ADRs replace them.
     assert not any(p.startswith(("docs/DECISIONS", "docs/PLAN", "docs/design/")) for p in tree)

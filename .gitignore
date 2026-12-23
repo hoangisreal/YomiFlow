@@ -31,8 +31,11 @@ bench/out/
 .vscode
 .DS_Store
 
-# Local Claude Code config. Path-scoped rules are shared with contributors (see AGENTS.md);
-# settings, hooks, skills, worktrees and maintainer-only rules (local-*.md) stay local.
+# Local agent config (settings, hooks, skills, private rules). What agents share is in the AGENTS.md files.
 .claude/*
-!.claude/rules/
-.claude/rules/local-*.md
+.codex/
+
+# Maintainer notes are kept outside this repository; never publish a stray copy.
+docs/TASKS*
+docs/DECISIONS*
+docs/handoffs/

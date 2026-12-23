@@ -1,8 +1,8 @@
 # YomiFlow architecture
 
-Product, vocabulary, data flow and how quality is measured. Where code lives is in the rule file of each area
-(table in `AGENTS.md`); database tables are in `.claude/rules/store-sqlite.md`; why each choice was made is in
-[`docs/adr/`](adr/README.md).
+Product, vocabulary, data flow, the code map and how quality is measured. The files of each folder are in its
+`AGENTS.md` (table in the root one); database tables are in `src/yomiflow/store/AGENTS.md`; why each choice was
+made is in [`docs/adr/`](adr/README.md).
 
 ## 1. Product
 - **Reader:** someone who reads light novels and wants a Vietnamese translation that reads like a published book, not
@@ -71,3 +71,16 @@ per volume keeps two jobs off the same book, and one per running job shows wheth
   between two independent judges, never the author of the change, keeping the answer key apart
   (`bench/blind_pack.py` builds the pack from two finished translations without new model calls).
 - `bench/run_bench.py` compares model configurations on one chapter.
+
+## 7. Code map
+```
+desktop/src-tauri (shell) ── starts ──▶ sidecar.py
+desktop/app (React) ── HTTP + SSE ──▶ web/ ─┐
+                                    cli/ ───┴▶ services/ · pipeline.py · project.py
+                                                 │
+              engines:   translate/ ◀▶ qa/ · prescan/ · align/
+              books:     formats/ ▶ epub/ ◀▶ segment/
+              shared:    bible/ · llm/ ▶ secrets/ · config.py
+              bottom:    store/ · errors.py · source_lang.py
+```
+Calls go downwards (one exception: the echo provider in `llm/mock.py` borrows `translate/dryrun.py`). A front end (`cli/`, `web/`) never holds logic of its own; `store/` imports no engine.

@@ -314,6 +314,7 @@ class QueuePlan(BaseModel):
     low_minutes: float
     high_minutes: float
     spent_usd: float  # what the whole series has cost so far (a series budget counts it)
+    cap_usd: float | None  # the per-volume cap in force; None: the cap is off
     unpriced: list[str]
     ready: bool
     not_ready: list[services.StageReadiness]
@@ -354,6 +355,7 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
             low_minutes=round(sum(p.low_minutes for p in plans), 1),
             high_minutes=round(sum(p.high_minutes for p in plans), 1),
             spent_usd=round(spent, 4),
+            cap_usd=settings.budget_usd,
             unpriced=sorted({m for p in plans for m in p.unpriced}),
             ready=not not_ready,
             not_ready=not_ready,
@@ -374,6 +376,7 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
         low_minutes=round(minutes * RANGE[0], 1),
         high_minutes=round(minutes * RANGE[1], 1),
         spent_usd=round(spent, 4),
+        cap_usd=settings.budget_usd,
         unpriced=sorted({m for e in ests for m in e.unpriced}),
         ready=not not_ready,
         not_ready=not_ready,

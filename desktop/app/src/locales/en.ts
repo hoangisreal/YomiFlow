@@ -92,6 +92,10 @@ export const en: Dict = {
       'Translate the whole series “{{series}}”: {{count}} volumes left, about {{range}} to read ahead and translate (~{{time}}). Volumes run in order; the queue stops at the first volume whose notebook is not approved yet, so you can check its characters and address. Each volume still stops at its own cost cap. Charged to your AI provider account. Start?',
     queueAsk_one:
       'Translate the whole series “{{series}}”: 1 volume left, about {{range}} to read ahead and translate (~{{time}}). The queue stops if its notebook is not approved yet, so you can check its characters and address. The volume still stops at its own cost cap. Charged to your AI provider account. Start?',
+    queueAskNoCap:
+      'Translate the whole series “{{series}}”: {{count}} volumes left, about {{range}} to read ahead and translate (~{{time}}). Volumes run in order; the queue stops at the first volume whose notebook is not approved yet, so you can check its characters and address. No per-volume spending cap is set. Charged to your AI provider account. Start?',
+    queueAskNoCap_one:
+      'Translate the whole series “{{series}}”: 1 volume left, about {{range}} to read ahead and translate (~{{time}}). The queue stops if its notebook is not approved yet, so you can check its characters and address. No per-volume spending cap is set. Charged to your AI provider account. Start?',
     queueAskUnpriced:
       'Translate the whole series “{{series}}” ({{count}} volumes left): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Start?',
     queueAskUnpriced_one:
@@ -106,12 +110,18 @@ export const en: Dict = {
       'Translate the whole series “{{series}}” automatically: {{count}} volumes, about {{range}} (~{{time}}). Automatic mode approves each volume’s notebook itself, runs AI review with a bounded redo pass, includes volumes already translated but not yet AI-reviewed, and leaves remaining findings for you to inspect. Each volume still stops at its own cost cap. Charged to your AI provider account. Start?',
     queueAskAuto_one:
       'Translate the whole series “{{series}}” automatically: 1 volume, about {{range}} (~{{time}}). Automatic mode approves its notebook itself, runs AI review with a bounded redo pass, includes volumes already translated but not yet AI-reviewed, and leaves remaining findings for you to inspect. The volume still stops at its own cost cap. Charged to your AI provider account. Start?',
+    queueAskAutoNoCap:
+      'Translate the whole series “{{series}}” automatically: {{count}} volumes, about {{range}} (~{{time}}). Automatic mode approves each volume’s notebook itself, runs AI review with a bounded redo pass, includes volumes already translated but not yet AI-reviewed, and leaves remaining findings for you to inspect. No per-volume spending cap is set. Charged to your AI provider account. Start?',
+    queueAskAutoNoCap_one:
+      'Translate the whole series “{{series}}” automatically: 1 volume, about {{range}} (~{{time}}). Automatic mode approves its notebook itself, runs AI review with a bounded redo pass, includes volumes already translated but not yet AI-reviewed, and leaves remaining findings for you to inspect. No per-volume spending cap is set. Charged to your AI provider account. Start?',
     queueAskAutoUnpriced:
       'Translate the whole series “{{series}}” automatically ({{count}} volumes): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Automatic mode approves each notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
     queueAskAutoUnpriced_one:
       'Translate the whole series “{{series}}” automatically (1 volume): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
     queueCap: 'Series budget (optional)',
     queueCapHint: 'Counts the {{spent}} this series has already cost. Empty: only each volume’s own cap.',
+    queueCapHintNoCap:
+      'Counts the {{spent}} this series has already cost. Empty: no series limit (and no per-volume cap is set either).',
     queueNothing: 'Every volume of this series is translated.',
     queueRunning: 'Translating the series: volume {{ordinal}} · {{pct}}%',
     openNotebook: 'Open the notebook of volume {{ordinal}}',
@@ -353,6 +363,8 @@ export const en: Dict = {
     tryAsk:
       'A trial: read the whole volume ahead for its characters and address (if not done yet), then translate only the first chapter. About {{range}}, charged to your AI provider account. The full run keeps this chapter. Start?',
     ask: 'Translate the whole volume: about {{range}}, stops before spending past {{cap}}. Charged to your AI provider account. Start?',
+    askNoCap:
+      'Translate the whole volume: about {{range}}, no spending cap set. Charged to your AI provider account. Start?',
     askUnpriced:
       'Translate the whole volume: no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Start?',
     askUnpricedAgain:
@@ -368,6 +380,8 @@ export const en: Dict = {
       'YomiFlow approves the notebook itself, translates the whole volume, runs AI review and retranslates lines that still fail QA, then stops. Nothing is exported automatically.',
     askAuto:
       'Translate the whole volume automatically: about {{range}} (~{{time}}), stops before spending past {{cap}}. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
+    askAutoNoCap:
+      'Translate the whole volume automatically: about {{range}} (~{{time}}), no spending cap set. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
     askAutoUnpriced:
       'Translate the whole volume automatically: about {{range}} (~{{time}}). No upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
     noCap: 'no cap set',
@@ -499,8 +513,9 @@ export const en: Dict = {
   },
   budget: {
     title: 'Budget per volume',
+    enable: 'Enable spending cap',
     hint: 'A run stops before an AI call would push the volume’s total cost past this amount (earlier runs included).',
-    off: 'config.toml switched the spending cap off; set an amount here to turn it back on.',
+    off: 'The spending cap is off; runs will not stop at a budget limit.',
     field: 'Spending cap per volume (USD)',
     everyVolume: 'A new amount applies to every volume from now on, as in Settings; each volume has a cap of its own at that amount.',
     save: 'Save budget',

@@ -24,7 +24,7 @@ const volumes = [card(1, 1), card(2, 2)]
 const plan = {
   series_id: 1, series_name: 'Saga', volumes: [1, 2],
   low_usd: 0.85, high_usd: 1.3, low_minutes: 10, high_minutes: 20,
-  spent_usd: 0, unpriced: [], ready: true, not_ready: [], local: false, mode: 'pipeline' as const,
+  spent_usd: 0, cap_usd: 5, unpriced: [], ready: true, not_ready: [], local: false, mode: 'pipeline' as const,
 }
 
 beforeAll(() => {

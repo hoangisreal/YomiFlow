@@ -93,6 +93,8 @@ export const vi = {
     queue: 'Dịch cả bộ',
     queueAsk:
       'Dịch cả bộ “{{series}}”: {{count}} tập chưa xong, ước tính {{range}} cho đọc trước và dịch (~{{time}}). Các tập chạy lần lượt; hàng đợi dừng ở tập đầu tiên có sổ tay chưa duyệt để bạn xem nhân vật và xưng hô. Mỗi tập vẫn tự dừng nếu vượt trần chi phí của tập. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
+    queueAskNoCap:
+      'Dịch cả bộ “{{series}}”: {{count}} tập chưa xong, ước tính {{range}} cho đọc trước và dịch (~{{time}}). Các tập chạy lần lượt; hàng đợi dừng ở tập đầu tiên có sổ tay chưa duyệt để bạn xem nhân vật và xưng hô. Chưa đặt trần chi phí cho từng tập. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     queueAskUnpriced:
       'Dịch cả bộ “{{series}}” ({{count}} tập chưa xong): chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Bắt đầu?',
     queueMode: 'Chế độ dịch cả bộ',
@@ -103,10 +105,14 @@ export const vi = {
     },
     queueAskAuto:
       'Dịch tự động cả bộ “{{series}}”: {{count}} tập, ước tính {{range}} (~{{time}}). Chế độ tự động tự duyệt sổ tay từng tập, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, gồm cả tập đã dịch nhưng chưa tổng duyệt AI, và để các chỗ còn lại cho bạn xem. Mỗi tập vẫn tự dừng nếu vượt trần chi phí của tập. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
+    queueAskAutoNoCap:
+      'Dịch tự động cả bộ “{{series}}”: {{count}} tập, ước tính {{range}} (~{{time}}). Chế độ tự động tự duyệt sổ tay từng tập, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, gồm cả tập đã dịch nhưng chưa tổng duyệt AI, và để các chỗ còn lại cho bạn xem. Chưa đặt trần chi phí cho từng tập. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     queueAskAutoUnpriced:
       'Dịch tự động cả bộ “{{series}}” ({{count}} tập): chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn và để các chỗ còn lại cho bạn xem. Bắt đầu?',
     queueCap: 'Ngân sách cả bộ (tùy chọn)',
     queueCapHint: 'Tính cả {{spent}} bộ này đã tiêu. Để trống: chỉ dùng trần của từng tập.',
+    queueCapHintNoCap:
+      'Tính cả {{spent}} bộ này đã tiêu. Để trống: không giới hạn (và chưa đặt trần cho từng tập).',
     queueNothing: 'Mọi tập của bộ này đã dịch xong.',
     queueRunning: 'Đang dịch cả bộ: tập {{ordinal}} · {{pct}}%',
     openNotebook: 'Mở sổ tay tập {{ordinal}}',
@@ -331,6 +337,8 @@ export const vi = {
     tryAsk:
       'Dịch thử: đọc trước cả tập để biết nhân vật và xưng hô (nếu chưa đọc), rồi chỉ dịch chương đầu. Ước tính {{range}}, trừ vào tài khoản nhà cung cấp AI của bạn. Khi dịch cả tập, chương này được giữ lại. Bắt đầu?',
     ask: 'Dịch cả tập: ước tính {{range}}, tự dừng nếu vượt {{cap}}. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
+    askNoCap:
+      'Dịch cả tập: ước tính {{range}}, không đặt trần chi tiêu. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     askUnpriced:
       'Dịch cả tập: chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Bắt đầu?',
     askUnpricedAgain:
@@ -346,6 +354,8 @@ export const vi = {
       'YomiFlow tự duyệt sổ tay, dịch cả tập, chạy tổng duyệt AI và dịch lại các dòng còn lỗi QA, rồi dừng. Không tự động xuất EPUB.',
     askAuto:
       'Dịch tự động cả tập: ước tính {{range}} (~{{time}}), tự dừng nếu vượt {{cap}}. Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, và để các chỗ còn lại cho bạn xem. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
+    askAutoNoCap:
+      'Dịch tự động cả tập: ước tính {{range}} (~{{time}}), không đặt trần chi tiêu. Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, và để các chỗ còn lại cho bạn xem. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     askAutoUnpriced:
       'Dịch tự động cả tập: ước tính {{range}} (~{{time}}). Chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn và để các chỗ còn lại cho bạn xem. Bắt đầu?',
     noCap: 'không đặt trần',
@@ -470,8 +480,9 @@ export const vi = {
   },
   budget: {
     title: 'Ngân sách mỗi tập',
+    enable: 'Bật trần chi tiêu',
     hint: 'Lượt chạy dừng trước khi một lần gọi AI làm tổng chi phí của tập vượt mức này (tính cả các lần chạy trước).',
-    off: 'config.toml đang tắt trần chi tiêu; đặt một mức ở đây để bật lại.',
+    off: 'Trần chi tiêu đang tắt; các lượt chạy sẽ không tự dừng theo ngân sách.',
     field: 'Trần chi tiêu mỗi tập (USD)',
     everyVolume: 'Đổi số này thì mức mới áp dụng cho mọi tập từ giờ, giống như đổi ở Cài đặt; mỗi tập có trần riêng bằng mức đó.',
     save: 'Lưu ngân sách',

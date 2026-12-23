@@ -643,13 +643,20 @@
    },
    "BudgetView": {
     "additionalProperties": false,
-    "description": "The spending cap per volume in USD, set from the app (Settings or the start question).",
+    "description": "The spending cap per volume in USD; ``None`` turns the cap off.",
     "properties": {
      "budget_usd": {
-      "exclusiveMinimum": 0.0,
-      "maximum": 100000.0,
-      "title": "Budget Usd",
-      "type": "number"
+      "anyOf": [
+       {
+        "exclusiveMinimum": 0.0,
+        "maximum": 100000.0,
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Budget Usd"
      }
     },
     "required": [
@@ -3353,6 +3360,17 @@
    "QueuePlan": {
     "description": "What the shelf asks before \"Translate whole series\".\n\nPipeline mode reads ahead and translates every volume not done yet (no pronoun fix or\nrefine); automatic mode prices the full automatic pipeline (ADR-0025).",
     "properties": {
+     "cap_usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cap Usd"
+     },
      "high_minutes": {
       "title": "High Minutes",
       "type": "number"
@@ -3444,6 +3462,7 @@
      "low_minutes",
      "high_minutes",
      "spent_usd",
+     "cap_usd",
      "unpriced",
      "ready",
      "not_ready"

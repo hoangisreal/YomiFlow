@@ -8,7 +8,9 @@ type PlanPrice = { model: string; unpriced: string[] }
  * account limit (and updates live when the API reports usage.cost).
  */
 export function costQuestions(p: PlanPrice, range: string, cap: string | null, t: TFunction): string[] {
-  if (p.unpriced.length === 0) return [t('flow.ask', { range, cap: cap ?? t('flow.noCap') })]
+  if (p.unpriced.length === 0) {
+    return cap === null ? [t('flow.askNoCap', { range })] : [t('flow.ask', { range, cap })]
+  }
   return [t('flow.askUnpriced', { models: p.unpriced.join(', ') })]
 }
 
@@ -24,7 +26,9 @@ export function autoQuestions(
   t: TFunction,
 ): string[] {
   if (p.unpriced.length === 0) {
-    return [t('flow.askAuto', { range, time, cap: cap ?? t('flow.noCap') })]
+    return cap === null
+      ? [t('flow.askAutoNoCap', { range, time })]
+      : [t('flow.askAuto', { range, time, cap })]
   }
   return [t('flow.askAutoUnpriced', { models: p.unpriced.join(', '), range, time })]
 }

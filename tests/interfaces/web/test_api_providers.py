@@ -138,15 +138,22 @@ def test_budget_round_trip(client: TestClient, settings: Settings) -> None:
     assert reply.status_code == 200, reply.text
     assert reply.json() == {"budget_usd": 2.5} and settings.budget_usd == 2.5
     assert Settings.load().budget_usd == 2.5  # survives a restart
-    for bad in (0, -1, 100_001, None):
+    for bad in (0, -1, 100_001):
         assert client.put("/api/v1/settings/budget", json={"budget_usd": bad}).status_code == 422
     # The models picked in the app stay as they were.
     assert json.loads(app_settings_path().read_text())["run"] == {"budget_usd": 2.5}
-    # Another volume translating does not block it (review 2026-12-16).
+    # Turning the cap off and on is allowed while another volume runs (review 2026-12-16).
     jobs: JobManager = client.app.state.jobs  # type: ignore[attr-defined]
     jobs._running[1] = 99
     try:
+        off = client.put("/api/v1/settings/budget", json={"budget_usd": None})
+        assert off.status_code == 200, off.text
+        assert off.json() == {"budget_usd": None}
+        assert settings.budget_usd is None and Settings.load().budget_usd is None
+        assert client.get("/api/v1/settings/budget").json() is None
+        assert json.loads(app_settings_path().read_text())["run"] == {"budget_usd": None}
         assert client.put("/api/v1/settings/budget", json={"budget_usd": 3}).status_code == 200
+        assert settings.budget_usd == 3 and Settings.load().budget_usd == 3
     finally:
         jobs._running.clear()
     # A cap config.toml allows but the app would not set still shows.

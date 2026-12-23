@@ -13,38 +13,70 @@ export function BudgetCard() {
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/settings/budget')),
   })
   const [typed, setTyped] = useState<string | null>(null)
+  const [last, setLast] = useState<number | null>(null)
+  const [wantEnabled, setWantEnabled] = useState<boolean | null>(null)
   const save = useMutation({
-    mutationFn: async (usd: number) =>
+    mutationFn: async (usd: number | null) =>
       unwrap(await (await api()).PUT('/api/v1/settings/budget', { body: { budget_usd: usd } })),
     onSuccess: (data) => {
       qc.setQueryData(['budget'], data)
       setTyped(null)
+      setWantEnabled(null)
+      if (data.budget_usd !== null) setLast(data.budget_usd)
       void qc.invalidateQueries({ queryKey: ['volume'] }) // plans quote the cap
+      void qc.invalidateQueries({ queryKey: ['series'] }) // queue questions and their hint
     },
+    onError: () => setWantEnabled(null),
   })
   if (budget.isPending) return <Loading />
   if (budget.isError) return <ErrorBox error={budget.error} onRetry={() => void budget.refetch()} />
   const current = budget.data?.budget_usd ?? null
-  const text = typed ?? (current === null ? '' : String(current))
+  const enabled = wantEnabled ?? current !== null
+  const text = typed ?? (enabled && current !== null ? String(current) : '')
   const usd = parseBudget(text)
+  const toggle = (on: boolean) => {
+    setWantEnabled(on)
+    if (on) {
+      save.mutate(usd ?? last ?? 5)
+      return
+    }
+    if (current !== null && current > 0) setLast(current)
+    save.mutate(null)
+  }
   return (
     <Card title={t('budget.title')}>
       <div className="space-y-3 text-sm">
-        <p className="text-ink-muted">{current === null ? t('budget.off') : t('budget.hint')}</p>
-        <div className="flex flex-wrap items-center gap-2">
+        <label className="flex cursor-pointer items-start gap-3">
           <input
-            inputMode="decimal"
-            aria-label={t('budget.field')}
-            value={text}
-            onChange={(e) => setTyped(e.target.value)}
-            className={`${BOX} w-32`}
+            type="checkbox"
+            className="mt-1 size-4 accent-moss"
+            checked={enabled}
+            disabled={save.isPending}
+            onChange={(e) => toggle(e.target.checked)}
           />
-          <span className="text-ink-muted">USD</span>
-          <Button onClick={() => usd !== null && save.mutate(usd)} disabled={usd === null || usd === current || save.isPending}>
-            {t('budget.save')}
-          </Button>
-        </div>
-        {typed !== null && usd === null && <p className="text-rust">{t('budget.invalid')}</p>}
+          <span className="font-medium">{t('budget.enable')}</span>
+        </label>
+        {!enabled ? (
+          <p className="text-ink-muted">{t('budget.off')}</p>
+        ) : (
+          <>
+            <p className="text-ink-muted">{t('budget.hint')}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                inputMode="decimal"
+                aria-label={t('budget.field')}
+                value={text}
+                onChange={(e) => setTyped(e.target.value)}
+                className={`${BOX} w-32`}
+              />
+              <span className="text-ink-muted">USD</span>
+              <Button onClick={() => usd !== null && save.mutate(usd)} disabled={usd === null || usd === current || save.isPending}>
+                {t('budget.save')}
+              </Button>
+            </div>
+            {typed !== null && usd === null && <p className="text-rust">{t('budget.invalid')}</p>}
+          </>
+        )}
         {save.isError && <ErrorBox error={save.error} />}
       </div>
     </Card>

@@ -30,6 +30,7 @@ const plan = {
   low_minutes: 10,
   high_minutes: 20,
   spent_usd: 0,
+  cap_usd: 5,
   unpriced: [],
   ready: true,
   not_ready: [],
@@ -65,6 +66,17 @@ describe('series queue', () => {
     expect(unpriced).toHaveLength(1)
     expect(unpriced[0]).toContain('automatically')
     expect(unpriced[0]).toContain('x:y')
+  })
+
+  it('does not promise a per-volume cap stop when the cap is off', async () => {
+    await i18n.changeLanguage('en')
+    const off = { ...plan, cap_usd: null }
+    const [ask] = queueQuestions(off, i18n.t, 'en-US')
+    expect(ask).toContain('No per-volume spending cap is set')
+    expect(ask).not.toContain('stops at its own cost cap')
+    const [auto] = queueQuestions({ ...plan, mode: 'auto' as const, cap_usd: null }, i18n.t, 'en-US')
+    expect(auto).toContain('No per-volume spending cap is set')
+    expect(auto).not.toContain('stops at its own cost cap')
   })
 
   it('finds the newest queue job of the shelf, in either mode', () => {

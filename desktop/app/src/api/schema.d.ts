@@ -2050,11 +2050,11 @@ export interface components {
         };
         /**
          * BudgetView
-         * @description The spending cap per volume in USD, set from the app (Settings or the start question).
+         * @description The spending cap per volume in USD; ``None`` turns the cap off.
          */
         BudgetView: {
             /** Budget Usd */
-            budget_usd: number;
+            budget_usd: number | null;
         };
         /**
          * ChapterAuditScore
@@ -3141,6 +3141,8 @@ export interface components {
          *     refine); automatic mode prices the full automatic pipeline (ADR-0025).
          */
         QueuePlan: {
+            /** Cap Usd */
+            cap_usd: number | null;
             /** High Minutes */
             high_minutes: number;
             /** High Usd */

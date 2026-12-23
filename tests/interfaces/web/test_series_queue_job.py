@@ -60,10 +60,12 @@ def _manager(client: TestClient) -> JobManager:
 
 
 def test_plan_counts_what_is_left_and_unknown_series_is_404(saga: Setup) -> None:
-    client, _settings, sid, ids = saga
+    client, settings, sid, ids = saga
     plan = client.get(f"/api/v1/series/{sid}/queue/plan").json()
     assert plan["volumes"] == ids and plan["series_name"] == "Saga"
-    assert plan["ready"] is True and plan["spent_usd"] == 0
+    assert plan["ready"] is True and plan["spent_usd"] == 0 and plan["cap_usd"] == 5.0
+    settings.budget_usd = None
+    assert client.get(f"/api/v1/series/{sid}/queue/plan").json()["cap_usd"] is None
     assert client.get(f"/api/v1/series/{sid + 99}/queue/plan").status_code == 404
     assert client.post(f"/api/v1/series/{sid + 99}/queue", json={}).status_code == 404
     assert client.post(f"/api/v1/series/{sid}/queue", json={"budget_usd": 0}).status_code == 422

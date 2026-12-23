@@ -19,6 +19,13 @@ describe('costQuestions', () => {
     expect(asks[0]).toContain('nhà cung cấp')
     expect(asks[0]).not.toContain('tự dừng nếu vượt')
   })
+
+  it('does not promise a stop when the spending cap is off', () => {
+    const asks = costQuestions({ model: 'x:y', unpriced: [] }, '$1–$2', null, t)
+    expect(asks).toHaveLength(1)
+    expect(asks[0]).toContain('không đặt trần chi tiêu')
+    expect(asks[0]).not.toContain('tự dừng nếu vượt')
+  })
 })
 
 describe('autoQuestions', () => {
@@ -33,6 +40,13 @@ describe('autoQuestions', () => {
     expect(asks).toHaveLength(1)
     expect(asks[0]).toContain('x:y')
     expect(asks[0]).toContain('nhà cung cấp')
+    expect(asks[0]).not.toContain('tự dừng nếu vượt')
+  })
+
+  it('does not promise a stop in automatic mode when the cap is off', () => {
+    const asks = autoQuestions({ model: 'x:y', unpriced: [] }, '$1–$2', '3–4 min', null, t)
+    expect(asks).toHaveLength(1)
+    expect(asks[0]).toContain('không đặt trần chi tiêu')
     expect(asks[0]).not.toContain('tự dừng nếu vượt')
   })
 })

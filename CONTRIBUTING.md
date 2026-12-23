@@ -3,12 +3,22 @@
 Thanks for helping! Bug reports, translation-quality reports (without copyrighted text), fixes and docs are all
 welcome. By contributing you agree your work is licensed under AGPL-3.0-or-later.
 
+## Start here
+| To learn | Read |
+|---|---|
+| what the product does, its vocabulary and data flow | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| the rules no change may break, and the conventions | [`AGENTS.md`](AGENTS.md), written for people as much as for coding agents |
+| which file holds what | the `AGENTS.md` of the folder you work in |
+| why something is the way it is | [`docs/adr/`](docs/adr/README.md): code cites a record as `ADR-0005` |
+
 ## Setup
 - Python ≥ 3.14 with [uv](https://docs.astral.sh/uv/): `uv sync`
 - Node 24 (as CI) with pnpm (version pinned in `desktop/package.json`):
   `pnpm --dir desktop install && pnpm --dir desktop/app install`
-- Rust stable + the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for the desktop shell.
-- Agent and contributor guide (layout, invariants, conventions): `AGENTS.md`.
+- Rust stable + the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/), for the desktop shell only.
+
+`uv run yomiflow --dry-run run book.epub --series "Test"` then takes a book through the whole pipeline with a fake
+model: no key, no cost.
 
 ## Run the desktop app from source
 The shell starts the Python backend as a sidecar. In debug builds it can run it straight from your uv venv:
@@ -21,6 +31,24 @@ YOMIFLOW_SIDECAR_PYTHON="$PWD/.venv/bin/python" pnpm --dir desktop tauri dev   #
 On Windows use `.venv\Scripts\python.exe`. To test the frozen sidecar like a release does, build it once with
 `uv run --group build python desktop/sidecar/build.py` and drop `YOMIFLOW_SIDECAR_PYTHON`.
 
+## Where to make a change
+Paths without a top folder are in `src/yomiflow/`.
+
+| To change | Open | Also |
+|---|---|---|
+| which pronouns a pair of characters gets | `content/bible/xungho.toml` | ADR-0004 |
+| what the model is told | `engines/translate/prompt.py`, `engines/prescan/prompts.py` | bump the version constant; issue first |
+| a check of the translation | `engines/qa/` | its name in `desktop/app/src/locales/` |
+| how a book is read or cut into segments | `content/epub/`, `content/segment/` | bump `PIPELINE_VERSION` |
+| the exported book | `usecases/library/export.py`, `content/epub/style.py` | |
+| an AI provider | `infra/llm/profiles.py`, `infra/llm/catalog.py` | issue first; steps in `infra/AGENTS.md` |
+| a command | `interfaces/cli/parser.py` and the module of its area | `docs/agents/SKILL.md` |
+| the local API | `interfaces/web/routes/` over `usecases/services/` | API snapshot, see Checks |
+| the database | a new file in `infra/store/migrations/`, queries in `infra/store/repo/` | never edit an old migration |
+| a setting | `usecases/config.py` | `config.example.toml` |
+| a screen or its wording | `desktop/app/src/pages/`, `desktop/app/src/locales/` | both languages |
+| the window, updates, notifications | `desktop/src-tauri/src/` | |
+
 ## Checks (run before a pull request)
 ```bash
 uv run pytest -q                      # never touches the network: LLMs are mocked
@@ -31,20 +59,13 @@ pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir de
 The API contract is snapshotted: after changing `/api/v1`, run
 `uv run python desktop/scripts/openapi.py desktop/app/openapi.json` and `pnpm --dir desktop/app gen:api`.
 
-## Rules that keep the product safe
-- Hand-edited translations (`human_locked`) must never be overwritten; every write goes through `infra/store/repo/`.
-- The model never sees raw XHTML: text goes through placeholders and a validator before touching the DOM.
-- **Never commit copyrighted book text**, not even in tests: fixtures are generated in code
-  (`tests/support/epub_builder.py`).
-- API keys only through `llm/keys.py`; never in config, arguments, logs or commits.
-- Changing segmentation output bumps `PIPELINE_VERSION`; changing a prompt bumps its version constant.
-- For anything architectural (pipeline, prompts, providers, storage), open an issue to discuss it
-  before sending code.
-
 ## Pull requests
-Small, focused changes with a test that fails before the fix. Explain *why* in the description.
-A change a user can notice adds a line to `CHANGELOG.md` under `[Unreleased]`, in the section that fits: Added,
-Changed, Deprecated, Removed, Fixed or Security.
+- Small, focused changes with a test that fails before the fix. Explain *why* in the description.
+- **Never commit copyrighted book text**, not even in tests: books are generated in code
+  (`tests/support/epub_builder.py`).
+- Open an issue before a new dependency or a change to the pipeline, prompts, providers or storage.
+- A change a user can notice adds a line to `CHANGELOG.md` under `[Unreleased]`, in the section that fits: Added,
+  Changed, Deprecated, Removed, Fixed or Security.
 
 ## Version numbers
 [Semantic Versioning](https://semver.org), read off the `[Unreleased]` section: the biggest change in it decides.

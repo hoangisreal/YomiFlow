@@ -193,8 +193,8 @@ def test_this_repo_snapshot_is_clean() -> None:
     tree = snap.select(snap.committed_files(ROOT))
     # Contributor/agent context ships (ADR-0015); maintainer notes do not.
     assert {"LICENSE", "AGENTS.md", "CLAUDE.md", "src/yomiflow/AGENTS.md"} <= tree.keys()
-    assert {"scripts/AGENTS.md", "desktop/scripts/CLAUDE.md"} <= tree.keys()
-    assert {"docs/ARCHITECTURE.md", "docs/adr/README.md"} <= tree.keys()
+    assert {"scripts/AGENTS.md", "desktop/CLAUDE.md"} <= tree.keys()
+    assert {"docs/ARCHITECTURE.md", "docs/CLI.md", "docs/adr/README.md"} <= tree.keys()
     assert not any(p.startswith(".claude/") for p in tree)
     assert not any(p.startswith(("docs/handoffs/", "research/", "bench/corpus/")) for p in tree)
     # The internal decision log and plans stay private; the ADRs replace them.

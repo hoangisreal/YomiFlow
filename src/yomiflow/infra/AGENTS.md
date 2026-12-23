@@ -1,0 +1,38 @@
+# `infra/` — `llm/` (providers, prices, budget), `secrets/` (keys), `system/`
+
+The database has its own guide, `store/`.
+
+## Rules
+- API keys only via `resolve_key` (env → `api_key_cmd` → secret store → `.env`): never printed, logged, put in an
+  exception, or accepted from config values or CLI arguments. Child processes get `scrubbed_env` / `child_env`.
+- Subscriptions only by launching the vendor's own, unmodified binary, or Sign in with ChatGPT (experimental). Never
+  read their credentials; a tool call outside the job folder raises `SandboxViolationError` and stops the run.
+- Callers branch on the error type (`llm/errors.py`), never on text: `AccountError` switches the route,
+  `RequestRejectedError`/`RefusalError` go to a fallback of another family, `TransientError` is retried,
+  `FatalProviderError` stops the run, `CallsStoppedError` means nothing was sent.
+- New preset (OpenAI-compatible; discuss it in an issue first): `PRESETS` (`llm/profiles.py`, `family` must differ from
+  the fallback) → `CATALOG` (`llm/catalog.py`) → optional logo (`lib/ui/providerLogos.ts` +
+  `THIRD_PARTY_NOTICES.md`) → `PRICES` only when verified → `tests/infra/llm/test_provider_catalog.py`.
+
+## Files
+- `llm/base.py`: `Provider`, `make_provider`, `model_family` · `llm/types.py`: `LLMRequest`, `LLMResult`, `Usage`
+- `llm/profiles.py`: `ProviderProfile`, `ModelCaps`, `PRESETS`, `build_profiles`, `is_loopback`
+- `llm/runtime.py`: `LLMRunner` (budget, `_fit_caps`, retries, usage; `stop_calls`), `RetryPolicy`
+- `llm/openai_compat.py`: `OpenAICompatProvider`, `_mapped_errors`, `_cache_tokens`
+- `llm/deepseek.py`: `DeepSeekProvider` · `llm/gemini.py`: `GeminiProvider`
+- `llm/anthropic.py`: `AnthropicNativeProvider` (only `kind = "anthropic"` in `config.toml`)
+- `llm/cli.py`: `CLIProvider` (`codex exec`) · `llm/acp.py`: `ACPProvider`, `outside_paths` (agy and other agents)
+- `llm/siwc.py`: `SiwcProvider`, `SiwcSession`, `sign_in`
+- `llm/pricing.py`: `price_for`, `cost_usd`, `Budget`, `is_deepseek_offpeak`
+- `llm/keys.py`: `resolve_key`, `redact`, `install_log_redaction`, `scrubbed_env`
+- `llm/catalog.py`: `CatalogEntry`, `entry_for` (Settings page)
+- `llm/connections.py`: `list_connections`, `local_server_down` (status without network)
+- `llm/jsonout.py`: `ask_json` (pydantic check, one retry) · `llm/errors.py`: `LLMError` and its subclasses
+- `llm/mock.py`: `MockProvider` (tests), `EchoProvider` (`--dry-run`)
+- `llm/batch.py`: `BatchRunner` (finished Batch API client that nothing calls yet)
+- `secrets/backend.py`: `setup`, `open_saved`, `DeferredStore`, `load_state` (the active store, chosen once)
+- `secrets/keyring_store.py`: `KeyringStore`, `probe` · `secrets/vault.py`: `Vault` (password-protected file)
+- `secrets/store.py`: `SecretStore`, `SessionStore`, `SecretStoreError` (the interface)
+- `system/awake.py`: `keep_awake` · `system/filelock.py`: `held` · `system/opener.py`: `open_link`, `open_folder`
+
+Tests: `tests/infra/`; fakes in `tests/support/`. ADRs: 0008, 0009, 0010.

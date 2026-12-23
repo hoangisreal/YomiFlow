@@ -29,4 +29,4 @@
 - `secret_store.py`: `unlock_vault`, `setup_secret_backend`
 - `app_settings.py`: `set_stage_models`, `set_budget` · `readiness.py`: `stage_readiness`, `require_ready`
 
-Tests: `tests/pipeline/`, `tests/contract/test_coded_errors.py`. ADRs: 0012, 0013, 0020, 0021.
+Tests: `tests/usecases/`, `tests/interfaces/`, `tests/contract/test_coded_errors.py`. ADRs: 0012, 0013, 0020, 0021.

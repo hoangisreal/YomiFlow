@@ -24,7 +24,7 @@
 | resolve / consistency / audit system prompt | `RESOLVE_VERSION` / `CONSISTENCY_VERSION` / `AUDIT_VERSION` |
 | a `*_JA` text only | its entry in `JA_VERSIONS` |
 
-`tests/pipeline/test_japanese_pipeline.py` pins the hash of the main English prompts.
+`tests/engines/prescan/test_japanese_pipeline.py` pins the hash of the main English prompts.
 
 ## Files
 `Translator` is one class in five files; every part extends `RunBase`. A chapter runs `_run_chapters` → `_run_part` →
@@ -44,4 +44,4 @@
 - `suggest.py`: `suggest` (rules and terms from repeated hand edits)
 - `probe.py`: `probe` (one paid test line) · `dryrun.py`: `echo_reply` (offline provider answers)
 
-Tests: `tests/pipeline/`. ADRs: 0005, 0006, 0014, 0023.
+Tests: `tests/engines/translate/`. ADRs: 0005, 0006, 0014, 0023.

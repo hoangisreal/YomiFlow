@@ -214,5 +214,5 @@ def test_public_tests_find_what_they_load() -> None:
         )
     }
     assert "scripts/public_snapshot.py" in loaded
-    assert snap.allowed("tests/contract/test_public_snapshot.py")
+    assert snap.allowed("tests/tooling/test_public_snapshot.py")
     assert sorted(p for p in loaded if not snap.allowed(p)) == []

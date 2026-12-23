@@ -36,7 +36,7 @@ Layer folders are in `src/yomiflow/`; imports go down them only (ADR-0024). On d
 ## Commands
 ```bash
 uv sync
-uv run pytest -q tests/qa                          # one area; no path = everything. Never touches the network
+uv run pytest -q tests/engines/qa                          # one area; no path = everything. Never touches the network
 uv run ruff format . && uv run ruff check --fix .  # lines ≤ 100
 uv run mypy                                        # strict, src + tests
 uv run yomiflow --help                             # --dry-run = offline echo model, --json for agents

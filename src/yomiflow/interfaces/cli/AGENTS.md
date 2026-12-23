@@ -19,4 +19,4 @@
 - `review.py`: QA, refine, AI review, replacement rules · `exports.py`: export and its warnings
 - `connections.py`: providers, probe, chatgpt, secrets · `servers.py`: local API and OPDS
 
-Tests: `tests/cli/`. ADRs: 0012.
+Tests: `tests/interfaces/cli/`. ADRs: 0012.

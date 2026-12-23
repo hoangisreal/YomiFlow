@@ -17,7 +17,8 @@ from urllib.parse import quote
 
 from lxml import etree
 
-from yomiflow.content.epub.book import NS, XHTML, XML_LANG, EpubBook
+from yomiflow.content.epub.book import EpubBook
+from yomiflow.content.epub.markup import NS, XHTML, XML_LANG
 
 SRC_CLASS = "yf-src"
 SRC_GAP = "0.6em"  # above each pair; `style.py` keeps it when a paragraph gap is chosen

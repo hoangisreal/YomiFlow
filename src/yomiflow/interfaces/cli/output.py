@@ -9,7 +9,7 @@ import sys
 import threading
 from typing import Any, TextIO
 
-from yomiflow.content.epub.book import EpubError
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.formats.errors import FormatError
 from yomiflow.infra.llm.keys import redact
 from yomiflow.infra.secrets.store import SecretStoreError

@@ -10,7 +10,7 @@ import sys
 from collections.abc import Sequence
 from pathlib import Path
 
-from yomiflow.content.epub.book import EpubError
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.formats.errors import FormatError
 from yomiflow.infra.llm.errors import LLMError
 from yomiflow.infra.llm.keys import install_log_redaction

@@ -14,7 +14,8 @@ from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Bible, Character, GlossaryEntry
-from yomiflow.content.epub.book import NS, XHTML, EpubBook, text_of
+from yomiflow.content.epub.book import EpubBook
+from yomiflow.content.epub.markup import NS, XHTML, text_of
 from yomiflow.engines.lines import (
     TN_MAX_CHARS,
     parse_notes,

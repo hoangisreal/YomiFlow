@@ -6,7 +6,7 @@ from fastapi import APIRouter, File, Form, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
-from yomiflow.content.epub.book import EpubError
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.epub.style import MAX_FONT_BYTES, ExportStyle, FontFamilyInfo
 from yomiflow.engines.translate.reviewer import ReviewReportView
 from yomiflow.interfaces.web.errors import call, http_error, store_call

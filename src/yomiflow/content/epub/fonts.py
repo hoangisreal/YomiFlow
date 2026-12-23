@@ -18,7 +18,8 @@ import tinycss2
 from fontTools.ttLib import TTFont, TTLibError
 from lxml import etree
 
-from yomiflow.content.epub.book import XHTML, EpubBook, resolve_href, text_of
+from yomiflow.content.epub.book import EpubBook, resolve_href
+from yomiflow.content.epub.markup import XHTML, text_of
 
 logger = logging.getLogger(__name__)
 

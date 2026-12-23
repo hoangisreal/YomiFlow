@@ -16,7 +16,8 @@ from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Character, Edge, ScenePov
-from yomiflow.content.epub.book import EpubBook, text_of
+from yomiflow.content.epub.book import EpubBook
+from yomiflow.content.epub.markup import text_of
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.engines.translate.dryrun import echo_reply
 from yomiflow.engines.translate.engine import Translator

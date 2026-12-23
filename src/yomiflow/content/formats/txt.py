@@ -22,7 +22,7 @@ from pathlib import Path
 
 from charset_normalizer import from_bytes
 
-from yomiflow.content.epub.book import XML_BAD
+from yomiflow.content.epub.markup import XML_BAD
 from yomiflow.content.formats.errors import EncodingError, FormatError
 from yomiflow.shared.errors import coded
 

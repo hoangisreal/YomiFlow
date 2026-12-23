@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.content.epub.book import EpubError
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.formats.errors import FormatError
 from yomiflow.infra.store.db import connect
 from yomiflow.infra.store.errors import VolumeTakenError

@@ -6,7 +6,8 @@ from pathlib import Path
 import pytest
 from support.epub_builder import VI_CHARS, Chapter, Resource, build_epub, build_font
 
-from yomiflow.content.epub.book import EpubBook, EpubError
+from yomiflow.content.epub.book import EpubBook
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.epub.fonts import fix_fonts, missing_vietnamese
 
 CSS = """@font-face { font-family: "FixtureSerif"; src: url(../Fonts/body.ttf); }

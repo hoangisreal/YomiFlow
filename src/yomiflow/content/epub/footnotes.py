@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 
 from lxml import etree
 
-from yomiflow.content.epub.book import NS, XHTML, XML_BAD, EpubBook
+from yomiflow.content.epub.book import EpubBook
+from yomiflow.content.epub.markup import NS, XHTML, XML_BAD
 
 EPUB_TYPE = "{" + NS["epub"] + "}type"
 CSS_NAME = "yomiflow-notes.css"

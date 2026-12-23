@@ -21,8 +21,7 @@ Six layers, each a folder of `src/yomiflow/`. A module imports its own layer and
 
 - Two packages never import each other, not even in the same layer or inside a function.
 - What a lower layer needs from a higher one is passed in: `make_provider` is given the echo reply function.
-- A module has at most 900 lines. The eight that were longer are listed in the test until they are split; the list only
-  gets shorter.
+- A module has at most 900 lines.
 
 `tests/contract/test_layers.py` checks all of it.
 

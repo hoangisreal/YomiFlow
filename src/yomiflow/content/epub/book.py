@@ -8,57 +8,29 @@ compression so fonts, images and untouched XHTML round-trip byte for byte.
 from __future__ import annotations
 
 import hashlib
-import html.entities
 import logging
 import os
 import posixpath
 import re
 import secrets
 import zipfile
-import zlib
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import quote, unquote
 
 from lxml import etree
 
+from yomiflow.content.epub.archive import ZIP_ERRORS, check_zip, container_path, read_entry
+from yomiflow.content.epub.errors import EpubError
+from yomiflow.content.epub.markup import NS, XHTML, XML_LANG, parse_xml, text_of
 from yomiflow.shared.errors import coded
 
 logger = logging.getLogger(__name__)
 
-NS = {
-    "opf": "http://www.idpf.org/2007/opf",
-    "dc": "http://purl.org/dc/elements/1.1/",
-    "container": "urn:oasis:names:tc:opendocument:xmlns:container",
-    "xhtml": "http://www.w3.org/1999/xhtml",
-    "epub": "http://www.idpf.org/2007/ops",
-    "ncx": "http://www.daisy.org/z3986/2005/ncx/",
-}
-XHTML = "{" + NS["xhtml"] + "}"
-XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+
 NCX_TYPE = "application/x-dtbncx+xml"
 XHTML_TYPES = frozenset({"application/xhtml+xml", "text/html"})
-# Characters XML forbids (C0 controls but tab/newline/CR, U+FFFE/U+FFFF). Source XHTML cannot hold
-# them, but a hand edit pasted from a word processor or a model reply can.
-XML_BAD = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f" + chr(0xFFFE) + chr(0xFFFF) + "]")
 
-# Untrusted zips are checked from their central directory before anything is read, and each
-# entry is then read in small chunks that stop at its declared size: zf.read() would inflate up
-# to 2 GiB before truncating to a (possibly lying) declared size.
-MAX_ENTRIES = 10_000
-MAX_UNCOMPRESSED = 1 << 30  # 1 GiB; light novels with art are well under 200 MB
-MAX_RATIO = 100  # text compresses ~5-10x; zip bombs reach 1000x
-_RATIO_MIN_SIZE = 1 << 20
-# What a hostile or damaged zip may raise besides BadZipFile: encrypted entries (RuntimeError),
-# unknown compression (NotImplementedError), corrupt streams (zlib.error, EOFError), bad headers.
-ZIP_ERRORS = (
-    zipfile.BadZipFile,
-    RuntimeError,
-    NotImplementedError,
-    zlib.error,
-    EOFError,
-    ValueError,
-)
 
 ENCRYPTION = "META-INF/encryption.xml"
 _ENC = "{http://www.w3.org/2001/04/xmlenc#}"
@@ -66,282 +38,6 @@ _ENC = "{http://www.w3.org/2001/04/xmlenc#}"
 IDPF_OBFUSCATION = "http://www.idpf.org/2008/embedding"
 ADOBE_OBFUSCATION = "http://ns.adobe.com/pdf/enc#RC"
 _OBFUSCATION = frozenset({IDPF_OBFUSCATION, ADOBE_OBFUSCATION})
-
-_ENTITY_RE = re.compile(rb"&([A-Za-z][A-Za-z0-9]*);")
-_XML_ENTITIES = frozenset({b"amp", b"lt", b"gt", b"quot", b"apos"})
-
-
-class EpubError(Exception):
-    """The file is not a readable EPUB (bad zip, missing container/OPF, broken XML)."""
-
-
-_OCF_METHODS = frozenset({zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED})
-_CHUNK = 1 << 16
-
-
-def _read_entry(zf: zipfile.ZipFile, info: zipfile.ZipInfo) -> bytes:
-    """Read one entry in bounded chunks.
-
-    A positive read size makes zipfile inflate at most one chunk at a time and stop at the
-    declared size; an entry that really holds more then fails its CRC instead of filling RAM.
-    """
-    out = bytearray()
-    with zf.open(info) as fh:
-        while chunk := fh.read(_CHUNK):
-            out += chunk
-    return bytes(out)
-
-
-def _container_path(uri: str) -> str:
-    """CipherReference URIs are relative to the container root; tolerate a leading slash."""
-    return posixpath.normpath(unquote(uri).lstrip("/"))
-
-
-def _check_zip(source: Path, infos: list[zipfile.ZipInfo]) -> None:
-    odd = [i.filename for i in infos if i.compress_type not in _OCF_METHODS]
-    if odd:  # OCF allows only stored and deflate; others also bypass bounded reads
-        raise _too_big(f"{source}: kiểu nén zip không được hỗ trợ ở {odd[0]}", source)
-    if len(infos) > MAX_ENTRIES:
-        raise _too_big(f"{source}: {len(infos)} mục trong zip (giới hạn {MAX_ENTRIES})", source)
-    total = sum(i.file_size for i in infos)
-    if total > MAX_UNCOMPRESSED:
-        raise _too_big(f"{source}: {total} byte khi giải nén (giới hạn {MAX_UNCOMPRESSED})", source)
-    for i in infos:
-        if i.file_size > _RATIO_MIN_SIZE and i.file_size > MAX_RATIO * max(i.compress_size, 1):
-            raise _too_big(
-                f"{source}: {i.filename} có tỉ lệ nén trên {MAX_RATIO}:1 (zip bomb?)", source
-            )
-
-
-def _too_big(message: str, source: Path) -> EpubError:
-    """A zip this reader refuses to unpack (method, entry count, size, ratio)."""
-    return coded(EpubError(message), "epub_unsafe_zip", name=source.name)
-
-
-def _parser(*, recover: bool = False) -> etree.XMLParser:
-    # Never fetch DTDs or expand external entities: EPUBs are untrusted input.
-    return etree.XMLParser(
-        resolve_entities=False,
-        no_network=True,
-        load_dtd=False,
-        remove_blank_text=False,
-        recover=recover,
-    )
-
-
-def _numeric_entities(data: bytes) -> bytes:
-    """Replace HTML named entities (``&nbsp;``) with numeric references XML can parse."""
-
-    def repl(m: re.Match[bytes]) -> bytes:
-        name = m.group(1)
-        if name in _XML_ENTITIES:
-            return m.group(0)
-        codepoint = html.entities.name2codepoint.get(name.decode("ascii"))
-        if codepoint is None:
-            return m.group(0)
-        return b"&#%d;" % codepoint
-
-    return _ENTITY_RE.sub(repl, data)
-
-
-_MARKUP = re.compile(
-    r"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|<!.*?>"
-    r"|<(/?)([A-Za-z_][\w:.-]*)((?:[^>\"']|\"[^\"]*\"|'[^']*')*?)(/?)>",
-    re.DOTALL,
-)
-_TAG_TEXT = re.compile(r"<[^>]*>")
-# HTML void elements never have content. Authoring tools write them unclosed (``<br>``); left on
-# the balancing stack they would swallow every following sibling until the parent closes.
-_VOID = frozenset(
-    {
-        "area",
-        "base",
-        "br",
-        "col",
-        "embed",
-        "hr",
-        "img",
-        "input",
-        "link",
-        "meta",
-        "param",
-        "source",
-        "track",
-        "wbr",
-    }
-)
-
-
-# HTML: a block start closes an open <p> (a paragraph never contains another block); without
-# this an unclosed <p> nested every following paragraph inside it (test report 2026-12-15).
-_CLOSES_P = frozenset(
-    {"p", "div", "ul", "ol", "dl", "table", "blockquote", "pre", "section", "article", "aside"}
-    | {"header", "footer", "figure", "h1", "h2", "h3", "h4", "h5", "h6"}
-)
-# Containers a <p> cannot be closed through: "<li><p>A<li>" must not close the outer <p>.
-_P_SCOPE = frozenset({"div", "li", "td", "th", "dd", "dt", "blockquote", "section", "body"})
-# "&" not starting an entity or character reference: escaped instead of dropped by recover mode.
-_BARE_AMP = re.compile(r"&(?!#\d+;|#[xX][0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)")
-
-
-def _local(tag: str) -> str:
-    return tag.rpartition(":")[2].lower()
-
-
-def balance_tags(markup: str, *, html: bool = True) -> tuple[str, int]:
-    """Drop end tags that close nothing and close elements left open; returns (markup, fixes).
-
-    With ``html`` set, HTML void elements are always self-closed and their end tags dropped.
-
-    Malformed EPUB chapters (Google Docs exports, hand edits) mostly have stray ``</span>`` or
-    unclosed ``<br>``/``<p>``. libxml2's recover mode stops at the first stray end tag and
-    silently drops the rest of the chapter, so we repair these two cases ourselves.
-    """
-    out: list[str] = []
-    stack: list[str] = []
-    fixes = 0
-    pos = 0
-    for m in _MARKUP.finditer(markup):
-        out.append(markup[pos : m.start()])
-        pos = m.end()
-        closing, tag, attrs, selfclose = m.group(1), m.group(2), m.group(3), m.group(4)
-        if tag is None or selfclose:
-            out.append(m.group(0))
-        elif html and tag.rpartition(":")[2].lower() in _VOID:
-            if closing:
-                fixes += 1  # </br>: the open tag was already closed in place
-            else:
-                out.append(f"<{tag}{attrs}/>")
-                fixes += 1
-        elif not closing:
-            if html and _local(tag) in _CLOSES_P:
-                open_p = next(
-                    (i for i in range(len(stack) - 1, -1, -1) if _local(stack[i]) == "p"), None
-                )
-                if open_p is not None and not any(
-                    _local(t) in _P_SCOPE for t in stack[open_p + 1 :]
-                ):
-                    while len(stack) > open_p:
-                        out.append(f"</{stack.pop()}>")
-                        fixes += 1
-            stack.append(tag)
-            out.append(m.group(0))
-        elif tag not in stack:
-            fixes += 1  # stray end tag: nothing to close
-        else:
-            while stack[-1] != tag:
-                out.append(f"</{stack.pop()}>")
-                fixes += 1
-            stack.pop()
-            out.append(m.group(0))
-    out.append(markup[pos:])
-    while stack:
-        out.append(f"</{stack.pop()}>")
-        fixes += 1
-    return "".join(out), fixes
-
-
-def _body_chars(data: bytes) -> int:
-    """Non-space characters of the text in ``data`` (tags stripped), for a text-loss check."""
-    text = data.decode("utf-8", errors="replace")
-    start = text.find("<body")
-    text = html.unescape(_TAG_TEXT.sub("", text[start:] if start >= 0 else text))
-    return sum(1 for c in text if not c.isspace())
-
-
-def _dom_chars(root: etree._Element) -> int:
-    body = root.find("{*}body")  # a page without xmlns counts the same way
-    node = body if body is not None else root
-    return sum(not c.isspace() for c in text_of(node))
-
-
-def _first_tag(markup: str) -> re.Match[str] | None:
-    """The root element's start tag (comments, doctype and declarations skipped)."""
-    return next((m for m in _MARKUP.finditer(markup) if m.group(2)), None)
-
-
-def _namespaced(tree: etree._ElementTree) -> etree._ElementTree:
-    """An ``<html>`` page written without ``xmlns``, moved into the XHTML namespace.
-
-    Home-made books leave it out and lenient readers show the page anyway; here every lookup is
-    by namespace, so the whole chapter was skipped and stayed in English (review 2026-12-22).
-    """
-    root = tree.getroot()
-    if root.tag != "html":
-        return tree
-    markup = etree.tostring(tree, encoding="unicode")
-    first = _first_tag(markup)
-    if first is None:
-        return tree
-    declared = f' xmlns="{NS["xhtml"]}"'
-    if "epub" not in root.nsmap and " epub:" in markup:
-        declared += f' xmlns:epub="{NS["epub"]}"'
-    at = first.end(2)
-    # The markup was just written by lxml, so recover mode has only an undeclared prefix to
-    # forgive, never text to lose.
-    fixed = etree.fromstring(
-        (markup[:at] + declared + markup[at:]).encode("utf-8"), _parser(recover=True)
-    )
-    return etree.ElementTree(fixed) if fixed is not None else tree
-
-
-def parse_xml(data: bytes, *, name: str = "<xml>") -> etree._ElementTree:
-    return _namespaced(_parse_xml(data, name=name))
-
-
-def _parse_xml(data: bytes, *, name: str) -> etree._ElementTree:
-    data = _numeric_entities(data)
-    try:
-        return etree.ElementTree(etree.fromstring(data, _parser()))
-    except etree.XMLSyntaxError as exc:
-        first_error = exc
-    try:
-        markup = data.decode("utf-8")
-        markup, amps = _BARE_AMP.subn("&amp;", markup)
-        # Void semantics are HTML-only: an OPF <meta> carries text.
-        first = _first_tag(markup)
-        is_html = NS["xhtml"] in markup or (first is not None and first.group(2) == "html")
-        repaired, fixes = balance_tags(markup, html=is_html)
-        fixes += amps
-        tree = etree.ElementTree(etree.fromstring(repaired.encode("utf-8"), _parser()))
-    except UnicodeDecodeError, etree.XMLSyntaxError:
-        pass
-    else:
-        logger.warning("%s không đúng chuẩn XML (%s); đã sửa %d thẻ lệch", name, first_error, fixes)
-        return tree
-    logger.warning("%s không đúng chuẩn XML (%s); đọc ở chế độ khôi phục", name, first_error)
-    try:
-        root = etree.fromstring(data, _parser(recover=True))
-    except etree.XMLSyntaxError:  # even recover mode gives up on an empty document
-        root = None
-    if root is None:
-        raise coded(
-            EpubError(f"không đọc được {name}: {first_error}"),
-            "epub_unparsable",
-            name=name,
-            reason=str(first_error),
-        ) from first_error
-    expected, got = _body_chars(data), _dom_chars(root)
-    # Recover mode can drop everything after the error; translating the rest silently would
-    # publish a book with missing pages.
-    if expected - got > max(20, expected // 200):
-        raise coded(
-            EpubError(
-                f"{name}: XHTML bị lỗi ({first_error}); khôi phục sẽ làm mất "
-                f"{expected - got} trên {expected} ký tự. Hãy sửa tệp (ví dụ bằng Sigil) "
-                "rồi thử lại."
-            ),
-            "epub_malformed",
-            name=name,
-            lost=expected - got,
-            total=expected,
-        )
-    return etree.ElementTree(root)
-
-
-def text_of(el: etree._Element) -> str:
-    """Concatenated text of ``el`` and its descendants (without ``el.tail``)."""
-    return "".join(str(t) for t in el.itertext())
 
 
 def resolve_href(base_path: str, href: str) -> str:
@@ -413,8 +109,8 @@ class EpubBook:
         try:
             with zipfile.ZipFile(file) as zf:
                 infos = zf.infolist()
-                _check_zip(source, infos)
-                entries = {i.filename: _Entry(i, _read_entry(zf, i)) for i in infos}
+                check_zip(source, infos)
+                entries = {i.filename: _Entry(i, read_entry(zf, i)) for i in infos}
                 order = [i.filename for i in infos]
         except (*ZIP_ERRORS, OSError) as exc:
             raise coded(
@@ -544,7 +240,7 @@ class EpubBook:
             method = data.find(f"{_ENC}EncryptionMethod")
             ref = data.find(f".//{_ENC}CipherReference")
             algorithm = method.get("Algorithm", "") if method is not None else ""
-            uri = _container_path(ref.get("URI", "") if ref is not None else "")
+            uri = container_path(ref.get("URI", "") if ref is not None else "")
             if algorithm in _OBFUSCATION:
                 self.obfuscated[uri] = algorithm
             else:
@@ -738,7 +434,7 @@ class EpubBook:
         root = parse_xml(self._entries[ENCRYPTION].data, name=ENCRYPTION).getroot()
         for data in list(root.iter(f"{_ENC}EncryptedData")):
             ref = data.find(f".//{_ENC}CipherReference")
-            uri = _container_path(ref.get("URI", "") if ref is not None else "")
+            uri = container_path(ref.get("URI", "") if ref is not None else "")
             parent = data.getparent()
             if uri == path and parent is not None:
                 parent.remove(data)
@@ -959,57 +655,3 @@ class EpubBook:
             Path(tmp).unlink(missing_ok=True)
             raise
         return out_path
-
-
-_LEAKED_TAG = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
-
-
-def validate_epub(path: str | os.PathLike[str]) -> list[str]:
-    """Post-build structural validation of a written EPUB archive (Trucheman pattern).
-
-    Runs without external tools: checks OCF ``mimetype`` placement/compression, path safety,
-    container/OPF parsing, strict XML well-formedness of every spine document, and that no
-    YomiFlow placeholder tag (``<tN>``) leaked into visible text.
-    """
-    target = Path(path)
-    issues: list[str] = []
-    try:
-        with zipfile.ZipFile(target) as zf:
-            infos = zf.infolist()
-            if not infos:
-                return ["archive is empty"]
-            first = infos[0]
-            if first.filename != "mimetype":
-                issues.append(f"first zip entry is {first.filename!r}, expected 'mimetype'")
-            elif first.compress_type != zipfile.ZIP_STORED:
-                issues.append("mimetype entry must be stored uncompressed")
-            elif first.file_size != len(b"application/epub+zip") or (
-                _read_entry(zf, first) != b"application/epub+zip"
-            ):
-                issues.append("mimetype entry content is not 'application/epub+zip'")
-            for info in infos:
-                parts = info.filename.split("/")
-                if info.filename.startswith("/") or ".." in parts:
-                    issues.append(f"unsafe zip entry path: {info.filename!r}")
-    except (zipfile.BadZipFile, OSError) as exc:
-        return [f"cannot open zip: {exc}"]
-
-    try:
-        book = EpubBook.open(target)
-    except EpubError as exc:
-        issues.append(f"invalid EPUB container/OPF: {exc}")
-        return issues
-
-    spine = book.spine_documents()
-    if not spine:
-        issues.append("OPF spine has no readable XHTML documents")
-    for item in spine:
-        try:
-            # Strict parse without recovery: ``parse_xml`` silently repairs broken XHTML.
-            root = etree.fromstring(_numeric_entities(book.read_bytes(item.path)), _parser())
-        except (EpubError, etree.XMLSyntaxError) as exc:
-            issues.append(f"broken XML in {item.path}: {exc}")
-            continue
-        if m := _LEAKED_TAG.search(text_of(root)):
-            issues.append(f"leaked placeholder {m.group(0)!r} in {item.path}")
-    return issues

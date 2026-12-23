@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from yomiflow.content.epub.book import XML_BAD
+from yomiflow.content.epub.markup import XML_BAD
 from yomiflow.content.segment.placeholder import (
     PlaceholderError,
     skeleton_from_text,

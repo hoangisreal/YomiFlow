@@ -15,14 +15,10 @@ from pathlib import Path
 
 from lxml import etree
 
-from yomiflow.content.epub.book import (
-    _OCF_METHODS,
-    NS,
-    EpubError,
-    _read_entry,
-    parse_xml,
-    resolve_href,
-)
+from yomiflow.content.epub.archive import _OCF_METHODS, read_entry
+from yomiflow.content.epub.book import resolve_href
+from yomiflow.content.epub.errors import EpubError
+from yomiflow.content.epub.markup import NS, parse_xml
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +49,7 @@ def _read(zf: zipfile.ZipFile, name: str, limit: int) -> bytes | None:
     # also slip past the bounded chunked read.
     if info.file_size > limit or info.compress_type not in _OCF_METHODS:
         return None
-    return _read_entry(zf, info)
+    return read_entry(zf, info)
 
 
 def _raster(zf: zipfile.ZipFile, name: str) -> str | None:

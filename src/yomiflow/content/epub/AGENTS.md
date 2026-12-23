@@ -7,7 +7,9 @@
 
 ## Files
 - `book.py`: `EpubBook` (open, `document`, `unreadable`, `entry_name`, `toc`, `add_item`, `set_language`,
-  `set_identifier`, `save`), `parse_xml`, `balance_tags` (broken markup), `validate_epub` (post-write check)
+  `set_identifier`, `save`)
+- `markup.py`: `parse_xml`, `balance_tags` (broken markup), `text_of` · `archive.py`: `check_zip`, `ZIP_ERRORS`
+- `validate.py`: `validate_epub` (post-write check) · `errors.py`: `EpubError`
 - `css.py`: `StyleResolver`, `clean_book` (span soup), `make_horizontal` (Japanese vertical books)
 - `fonts.py`: `fix_fonts`, `missing_vietnamese` (embedded fonts that cannot render Vietnamese)
 - `style.py`: `ExportStyle`, `apply_export_style`, `_mark_page`, `save_custom_font`, `_subset_font`

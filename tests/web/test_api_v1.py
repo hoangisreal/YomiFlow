@@ -11,7 +11,7 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.engines.translate.engine import RouteEntry
+from yomiflow.engines.translate.state import RouteEntry
 from yomiflow.infra.llm import keys
 from yomiflow.infra.secrets import backend
 from yomiflow.infra.secrets.vault import KdfParams

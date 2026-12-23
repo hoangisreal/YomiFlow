@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 
 from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
-from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     LLMError,

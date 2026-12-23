@@ -27,7 +27,8 @@ from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.line_checks import TN_LONG
 from yomiflow.engines.qa.volume_checks import TN_DUP
 from yomiflow.engines.translate import prompt
-from yomiflow.engines.translate.engine import Translator, _merge_notes
+from yomiflow.engines.translate.answers import merge_notes
+from yomiflow.engines.translate.engine import Translator
 from yomiflow.engines.translate.parse import ParsedLine, parse_output
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
@@ -167,9 +168,9 @@ def test_stored_notes_helpers_round_trip() -> None:
 def test_a_fix_keeps_the_stored_note_and_never_adds_one() -> None:
     old = "⟦4#1|a>b⟧ ⟦4#tn|Giữ lại⟧"
     fixed = parse_output("[4] Đã sửa. ⟦4#1|a>c⟧ ⟦4#tn|Ghi chú mới của bản sửa⟧")[4]
-    assert _merge_notes(old, fixed) == "⟦4#1|a>c⟧ ⟦4#tn|Giữ lại⟧"
-    assert _merge_notes("⟦4#1|a>b⟧", fixed) == "⟦4#1|a>c⟧"
-    assert _merge_notes("", ParsedLine("x")) == ""
+    assert merge_notes(old, fixed) == "⟦4#1|a>c⟧ ⟦4#tn|Giữ lại⟧"
+    assert merge_notes("⟦4#1|a>b⟧", fixed) == "⟦4#1|a>c⟧"
+    assert merge_notes("", ParsedLine("x")) == ""
 
 
 # ---------------------------------------------------------------- engine
@@ -616,15 +617,15 @@ def test_the_cap_holds_on_resume_and_a_second_resume_changes_nothing(tmp_path: P
 
 
 def test_editing_a_note_does_not_make_refine_redo_the_scene(svc: tuple[Settings, int]) -> None:
-    from yomiflow.engines.translate.engine import _draft_hash
+    from yomiflow.engines.translate.answers import draft_hash
 
     settings, vid = svc
     seg = _segs(settings, vid)[2]
     with open_db(settings.db_path) as conn:
-        before = _draft_hash(conn, seg.scene_id)
+        before = draft_hash(conn, seg.scene_id)
     services.set_translator_note(settings, seg.id, "Ghi chú.")
     with open_db(settings.db_path) as conn:
-        assert _draft_hash(conn, seg.scene_id) == before
+        assert draft_hash(conn, seg.scene_id) == before
 
 
 def test_placeholders_never_reach_a_note(svc: tuple[Settings, int]) -> None:

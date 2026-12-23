@@ -11,7 +11,8 @@ from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.engines.translate import prompt
-from yomiflow.engines.translate.engine import RunStats, Translator
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.state import RunStats
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.infra.llm.types import LLMRequest

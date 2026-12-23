@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 from support.yf_helpers import fixture_volume, translator_responder
 
-from yomiflow.engines.translate.engine import Cancelled, Translator
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import is_deepseek_offpeak, seconds_until_offpeak
 from yomiflow.infra.llm.runtime import LLMRunner

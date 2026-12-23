@@ -31,7 +31,6 @@ from yomiflow.engines.lines import check_line, parse_notes
 from yomiflow.engines.qa import checks as qa_checks
 from yomiflow.engines.qa import leftovers, line_checks
 from yomiflow.engines.translate import prompt, rules
-from yomiflow.engines.translate.engine import Cancelled
 from yomiflow.engines.translate.parse import (
     SHORT,
     _plain_len,
@@ -40,6 +39,7 @@ from yomiflow.engines.translate.parse import (
     polish,
     refine_problem,
 )
+from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,

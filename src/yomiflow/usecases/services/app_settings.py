@@ -8,7 +8,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from yomiflow.engines.translate.engine import RefineMode
+from yomiflow.engines.translate.state import RefineMode
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import (

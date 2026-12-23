@@ -7,7 +7,8 @@ import logging
 import threading
 
 from yomiflow.engines.qa.checks import run_qa
-from yomiflow.engines.translate.engine import RouteEntry, RunStats, Translator
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.state import RouteEntry, RunStats
 from yomiflow.infra.llm.base import model_family
 from yomiflow.infra.llm.errors import LocalServerDownError, MissingAPIKeyError, ProviderError
 from yomiflow.infra.store import repo

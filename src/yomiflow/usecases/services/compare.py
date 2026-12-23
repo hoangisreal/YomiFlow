@@ -16,7 +16,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel
 
-from yomiflow.engines.translate.engine import Cancelled, Translator
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.base import model_family
 from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.store import repo

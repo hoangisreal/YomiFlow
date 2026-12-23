@@ -19,7 +19,6 @@ MAX_LINES = 900
 TOO_BIG = frozenset(
     {
         "content/epub/book.py",
-        "engines/translate/engine.py",
     }
 )
 

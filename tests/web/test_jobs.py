@@ -11,7 +11,7 @@ import pytest
 from support.yf_helpers import fixture_volume
 
 from yomiflow.content.bible.model import Bible, Character, Edge
-from yomiflow.engines.translate.engine import RunStats
+from yomiflow.engines.translate.state import RunStats
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces.web.jobs.kinds import CompareSpec, LineSelection, UnknownJobError, job_fn

@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.engines.translate.engine import Cancelled, RunStats
+from yomiflow.engines.translate.state import Cancelled, RunStats
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app

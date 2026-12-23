@@ -35,7 +35,7 @@ bytes (provider prefix caches, `translation_cache` keys), not in the scene check
   the others, replayed scene turns show it. `repo.set_translation_notes` changes only the notes, so a note edited
   or deleted by hand (`PUT`/`DELETE /segments/{sid}/note`, the editor) does not lock the line, and it is left out
   of the refine/review checkpoint hash, so editing it does not pay for a second refine. Notes come from the
-  translation pass only: pronoun fix, redo, self-review and refine keep the stored note as it is (`_merge_notes`).
+  translation pass only: pronoun fix, redo, self-review and refine keep the stored note as it is (`merge_notes`).
 - **Hand edits.** Machine writes never touch a `human_locked` row (ADR-0007), so a note on a hand-edited line is
   kept through any later run. A note on an unlocked line is machine output like its text: retranslating that scene
   may replace or drop it.

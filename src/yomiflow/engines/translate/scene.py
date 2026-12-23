@@ -1,0 +1,576 @@
+"""Translate one scene: call, repair, split into batches, fall back, write."""
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import sqlite3
+
+from yomiflow.content.bible.model import (
+    render_dynamic_context,
+    render_edges,
+)
+from yomiflow.engines.lines import (
+    translator_note_of,
+    without_translator_note,
+)
+from yomiflow.engines.translate import prompt
+from yomiflow.engines.translate.answers import (
+    answer_lines,
+    scene_answer,
+)
+from yomiflow.engines.translate.budget import (
+    MIN_BATCH_BUDGET,
+    OUTPUT_BUDGET,
+    REASONING_RESERVE,
+    estimate_output_tokens,
+)
+from yomiflow.engines.translate.parse import (
+    ParsedLine,
+    parse_output,
+)
+from yomiflow.engines.translate.run_base import RunBase
+from yomiflow.engines.translate.state import (
+    ABORT_ERRORS,
+    NETWORK_DOWN_SCENES,
+    PRIMARY_BREAKER,
+    Cancelled,
+    Ctx,
+    RouteEntry,
+)
+from yomiflow.infra.llm.errors import (
+    AccountError,
+    ConnectionLostError,
+    FatalProviderError,
+    LLMError,
+    NetworkDownError,
+    ProviderError,
+    RateLimitError,
+    RefusalError,
+    RequestRejectedError,
+    TransientError,
+    TruncatedError,
+)
+from yomiflow.infra.llm.types import Message
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import transaction
+from yomiflow.shared.errors import coded
+
+logger = logging.getLogger(__name__)
+
+
+class SceneTranslator(RunBase):
+    """Translates the scenes of a chapter session one by one."""
+
+    PREVIOUS_TAIL = 20
+
+    def _previous_tail(
+        self, conn: sqlite3.Connection, prev_part: list[repo.SceneRow]
+    ) -> list[tuple[int, str, str]]:
+        """Last translated lines of the previous part, to carry its voice into a new session.
+
+        Read from the previous part's stored turns, not the current translations: a later fix
+        of those lines must not change this session's prefix, or a replay misses the provider
+        cache for the whole part (ADR-0005). Hand-edited (locked) lines are the
+        exception: the user's choice must carry over, and costs one miss when made. A scene
+        without a turn falls back to its translations."""
+        turns = repo.get_scene_turns(conn, [sc.id for sc in prev_part])
+        done: list[tuple[int, str, str]] = []
+        for sc in prev_part:
+            segs = repo.list_segments(conn, scene_id=sc.id)
+            trs = repo.get_translations(conn, [s.id for s in segs])
+            turn = turns.get(sc.id)
+            sent = answer_lines(turn.response) if turn is not None else {}
+            for s in segs:
+                t = trs.get(s.id)
+                if t is not None and (t.human_locked or turn is None):
+                    done.append((s.ordinal, s.source_text, t.base_text))
+                elif s.ordinal in sent:
+                    done.append((s.ordinal, s.source_text, sent[s.ordinal]))
+        return done[-self.PREVIOUS_TAIL :]
+
+    def _pairs_for(
+        self,
+        ctx: Ctx,
+        chapter: repo.ChapterRow,
+        segs: list[repo.SegmentRow],
+        narrator_id: str | None,
+    ) -> str:
+        """Pronoun pairs among the characters named in one scene (plus the narrator)."""
+        if not segs:
+            return ""
+        present = ctx.bible.present_characters(" ".join(s.plain_text for s in segs))
+        if narrator_id:
+            present.add(narrator_id)
+        if len(present) < 2:
+            return ""
+        vol, ch = ctx.volume.ordinal, chapter.ordinal
+        edges = ctx.bible.edges_for(
+            present, (vol, ch, segs[0].ordinal), (vol, ch, segs[-1].ordinal)
+        )
+        return render_edges(ctx.bible, edges) if edges else ""
+
+    def _translate_scene(
+        self,
+        conn: sqlite3.Connection,
+        ctx: Ctx,
+        scene: repo.SceneRow,
+        segs: list[repo.SegmentRow],
+        need: list[repo.SegmentRow],
+        translations: dict[int, repo.TranslationRow],
+        utt_by_seg: dict[int, list[repo.UtteranceRow]],
+        history: list[Message],
+        context_hash: str,
+        forced: bool,
+        *,
+        written: bool = False,
+    ) -> tuple[str, str]:
+        """``written``: every line of ``need`` is already in the DB (an account error hit
+        after the last write); only the scene turn is stored, nothing is asked again."""
+        locked_count = sum(
+            1 for s in segs if s.id in translations and translations[s.id].human_locked
+        )
+        utt_ids = [
+            f"{s.ordinal}#{u.idx}" + ("(nghĩ)" if u.kind == "thought" else "")
+            for s in need
+            for u in utt_by_seg.get(s.id, [])
+        ]
+        dyn = getattr(self._tls, "scene_dynamic", {}).get(scene.id, "")
+        request = prompt.scene_request(
+            scene.ordinal,
+            [s.ordinal for s in need],
+            utt_ids,
+            getattr(self._tls, "scene_pairs", {}).get(scene.id, ""),
+            dynamic_context=dyn,
+        )
+        final: dict[int, ParsedLine] = {}
+        effective_hash = (
+            hashlib.sha256((context_hash + "\x1e" + dyn).encode()).hexdigest()[:24]
+            if dyn
+            else context_hash
+        )
+        keys = {
+            s.id: repo.cache_key(
+                source_text=s.source_text,
+                prompt_version=prompt.version_for(
+                    prompt.prompt_version(ctx.bible, compact_tags=self.compact_tags), ctx.lang
+                ),
+                model=self.model,
+                context_hash=effective_hash,
+            )
+            for s in need
+        }
+
+        # Cache: only when every needed segment hits, so the session history stays coherent.
+        if ctx.use_cache and not forced and need and not written:
+            hits = {s.id: repo.cache_get(conn, keys[s.id]) for s in need}
+            if all(h is not None for h in hits.values()):
+                room = self._note_room(conn, ctx, need[0].chapter_id, {s.id for s in need})
+                for s in need:
+                    h = hits[s.id]
+                    assert h is not None
+                    note_text = h.notes
+                    if translator_note_of(note_text) is not None:
+                        if room > 0:
+                            room -= 1
+                        else:
+                            logger.info(
+                                "đoạn %d: bỏ chú thích từ bộ đệm (quá số chú thích của chương)",
+                                s.ordinal,
+                            )
+                            note_text = without_translator_note(note_text)
+                    self._write(conn, s, h.text, "cache", note_text, keys[s.id], None)
+                    final[s.ordinal] = ParsedLine(h.text)
+                with self._lock:
+                    self._stats.segments_cached += len(need)
+                need = []
+
+        if need and not written:
+            final.update(
+                self._call_and_repair(conn, ctx, scene, need, request, history, keys, utt_ids)
+            )
+
+        # Untranslated lines are left out: never show the model English as its own answer.
+        response = scene_answer(conn, segs)
+        with transaction(conn):
+            repo.put_scene_turn(
+                conn,
+                scene_id=scene.id,
+                request=request,
+                response=response,
+                snapshot_hash=ctx.digest,
+                model=self.model,
+            )
+        with self._lock:
+            self._stats.scenes += 1
+            self._stats.segments_locked += locked_count
+        return request, response
+
+    def _call_and_repair(
+        self,
+        conn: sqlite3.Connection,
+        ctx: Ctx,
+        scene: repo.SceneRow,
+        need: list[repo.SegmentRow],
+        request: str,
+        history: list[Message],
+        keys: dict[int, str],
+        utt_ids: list[str],
+        depth: int = 0,
+    ) -> dict[int, ParsedLine]:
+        """Translate ``need`` in batches that fit the output limit; a cut-off reply is halved.
+
+        Batches go out one after another in the same session (each sees the previous answers)
+        because the benchmark measured ~2.4 output tokens per source token: a whole 11k-token
+        scene would always hit max_tokens and be paid for twice. Halving stays as a safety
+        net for a model that loops until max_tokens anyway.
+        """
+        batches = self._batches(need, utt_ids, ctx.lang)
+        if len(batches) > 1:
+            return self._sequential(conn, ctx, scene, batches, history, keys, utt_ids, depth)
+        try:
+            return self._call_once(conn, ctx, scene, need, request, history, keys)
+        except TruncatedError as exc:
+            logger.warning(
+                "cảnh %d: câu trả lời bị cắt ở giới hạn đầu ra (%d đoạn); kết thúc bằng %r",
+                scene.id,
+                len(need),
+                exc.partial_text[-200:],
+            )
+            if len(need) < 2 or depth >= 2:
+                self._fail(conn, need, keys, "bản dịch bị cắt ở giới hạn token")
+                return {}
+        mid = len(need) // 2
+        halves = [need[:mid], need[mid:]]
+        return self._sequential(conn, ctx, scene, halves, history, keys, utt_ids, depth + 1)
+
+    def _batches(
+        self, need: list[repo.SegmentRow], utt_ids: list[str], lang: str = "en"
+    ) -> list[list[repo.SegmentRow]]:
+        notes: dict[int, int] = {}
+        for u in utt_ids:
+            n = int(u.split("#", 1)[0])
+            notes[n] = notes.get(n, 0) + 1
+        # Reasoning tokens count against max_tokens: a measured run with thinking=low spent 10k of
+        # 16k on reasoning and the answer was cut off (paid twice).
+        reserve = REASONING_RESERVE.get(self.thinking, 0)
+        budget = OUTPUT_BUDGET * self.max_output_tokens
+        if reserve:
+            budget = max(MIN_BATCH_BUDGET, budget - reserve)
+        batches: list[list[repo.SegmentRow]] = [[]]
+        used = 0.0
+        for s in need:
+            est = estimate_output_tokens(s.source_text, notes.get(s.ordinal, 0), lang)
+            if batches[-1] and used + est > budget:
+                batches.append([])
+                used = 0.0
+            batches[-1].append(s)
+            used += est
+        return batches
+
+    def _sequential(
+        self,
+        conn: sqlite3.Connection,
+        ctx: Ctx,
+        scene: repo.SceneRow,
+        groups: list[list[repo.SegmentRow]],
+        history: list[Message],
+        keys: dict[int, str],
+        utt_ids: list[str],
+        depth: int,
+    ) -> dict[int, ParsedLine]:
+        out: dict[int, ParsedLine] = {}
+        turns = list(history)
+        for group in groups:
+            ords = {s.ordinal for s in group}
+            sub_utts = [u for u in utt_ids if int(u.split("#", 1)[0]) in ords]
+            meta = getattr(self._tls, "scene_meta", {}).get(scene.id)
+            if meta is not None:
+                sub_pairs = self._pairs_for(ctx, meta[0], group, meta[1])
+            else:
+                sub_pairs = getattr(self._tls, "scene_pairs", {}).get(scene.id, "")
+            sub_dyn = (
+                render_dynamic_context(ctx.noun_bank, " ".join(s.plain_text for s in group))
+                if ctx.noun_bank is not None
+                else ""
+            )
+            sub_req = prompt.scene_request(
+                scene.ordinal,
+                [s.ordinal for s in group],
+                sub_utts,
+                sub_pairs,
+                dynamic_context=sub_dyn,
+            )
+            got = self._call_and_repair(
+                conn, ctx, scene, group, sub_req, turns, keys, sub_utts, depth
+            )
+            out.update(got)
+            if got:
+                answer = "\n".join(
+                    f"[{n}] {line.text}" + (f" {line.notes_text()}" if line.notes_text() else "")
+                    for n, line in sorted(got.items())
+                )
+                turns = [
+                    *turns,
+                    Message(role="user", content=sub_req),
+                    Message(role="assistant", content=answer),
+                ]
+        return out
+
+    def _call_once(
+        self,
+        conn: sqlite3.Connection,
+        ctx: Ctx,
+        scene: repo.SceneRow,
+        need: list[repo.SegmentRow],
+        request: str,
+        history: list[Message],
+        keys: dict[int, str],
+    ) -> dict[int, ParsedLine]:
+        by_ord = {s.ordinal: s for s in need}
+        messages = [*history, Message(role="user", content=request)]
+        index, route = self._pinned()
+        entry = route[index]
+        runner, model = entry.runner, entry.model
+        # Past the route's first entry is a switch the user did not make by hand: flag it.
+        origin = "llm" if index == 0 else "fallback"
+        # Keyed by model too: after a switch, the next model may well accept this session.
+        prefix = hashlib.sha256(
+            "\x1e".join([model, *(m.content for m in history[:2])]).encode()
+        ).hexdigest()
+        with self._lock:
+            skip_primary = prefix in self._rejected_prefixes
+        rescuer, rescuer_in_route = False, False  # set when a candidate answers a refused scene
+        outage = False  # the primary is down/throttled, not refusing this scene
+        lost = False  # ...and could not even be reached: the network may be gone
+        reason = "đã bị từ chối trước đó trong phiên này"
+        reply: str | None = None
+        if not skip_primary:
+            try:
+                reply = self._complete(runner, model, messages, "translate.scene")
+                with self._lock:
+                    # A scene still pinned to a model the job left must not vouch for the
+                    # new one (that would silence its breaker).
+                    if self._is_active(index, route):
+                        self._primary_ok = True
+            except FatalProviderError:
+                raise
+            except RefusalError:
+                reason = "bị từ chối"
+            except (TransientError, RateLimitError) as exc:
+                # The runner already spent its retries: the provider is down or throttling.
+                # A later route model may still answer; otherwise only this scene fails
+                # (recorded, so resume retries it) instead of the error dropping the rest of the
+                # chapter. Not the breaker: an outage says nothing about the key or model.
+                logger.warning("cảnh %d: %s", scene.id, exc)
+                reason = f"thất bại sau nhiều lần thử ({exc})"
+                outage = True
+                lost = isinstance(exc, ConnectionLostError)
+            except RequestRejectedError as exc:
+                # 400/422: bad request or DeepSeek's input content filter; both repeat for every
+                # later scene of this session, so remember the prefix.
+                reason = str(exc)
+                with self._lock:
+                    self._rejected_prefixes.add(prefix)
+                self._check_breaker(prefix, exc, index, route)
+            except ProviderError as exc:
+                logger.warning("cảnh %d: %s", scene.id, exc)
+                self._check_breaker(prefix, exc, index, route)
+                self._fail(conn, need, keys, str(exc))
+                return {}
+        if reply is None:
+            # Later route models of another family (the same vendor's filter would refuse
+            # again; an unknown family counts as different), then the refusal-only fallback.
+            with self._lock:  # entries the job already left behind are known dead
+                start = max(index, self._active) if route is self._route else index
+            candidates = [
+                (e.runner, e.model, True)
+                for e in route[start + 1 :]
+                if not (entry.family and e.family == entry.family)
+            ]
+            # The legacy `fallback` key means refusals only (ADR-0008): an outage would
+            # otherwise bill that vendor for every scene of it. Only the chain the user listed
+            # may take over.
+            if self.fallback is not None and not outage:
+                candidates.append((*self.fallback, False))
+            if not candidates:
+                if not outage:
+                    logger.warning("cảnh %d: %s và chưa cấu hình model dự phòng", scene.id, reason)
+                elif self.fallback is not None:
+                    logger.warning(
+                        "cảnh %d: %s; model dự phòng chỉ nhận cảnh bị từ chối, không nhận lúc mất "
+                        "kết nối, và tuyến không còn model nào khác; chạy tiếp sẽ thử lại cảnh này",
+                        scene.id,
+                        reason,
+                    )
+                else:
+                    logger.warning(
+                        "cảnh %d: %s; tuyến không còn model nào khác; chạy tiếp sẽ thử lại "
+                        "cảnh này",
+                        scene.id,
+                        reason,
+                    )
+                self._fail(conn, need, keys, reason)
+                self._count_lost(lost)
+                return {}
+            origin = "fallback"
+            rescuer = True
+            with self._lock:
+                self._fallback_ids.add(scene.id)  # batches and halves of one scene count once
+                self._stats.fallback_scenes = len(self._fallback_ids)
+            for runner, model, in_route in candidates:
+                rescuer_in_route = in_route
+                logger.warning("cảnh %d: %s; chuyển sang %s", scene.id, reason, model)
+                try:
+                    reply = self._complete(runner, model, messages, "translate.fallback")
+                    break
+                except AccountError as exc:
+                    if in_route:
+                        # The active model is healthy; a later route model without credit
+                        # only loses this refused scene its chance there.
+                        reason = f"model dự phòng {model}: {exc}"
+                        continue
+                    # The legacy fallback stops the run as before, but must not read as the
+                    # active model's account failing (that would switch the route).
+                    raise FatalProviderError(str(exc), exc.status) from exc
+                except FatalProviderError:
+                    raise
+                except (RefusalError, ProviderError, TransientError, RateLimitError) as exc:
+                    reason = f"model dự phòng: {exc}"
+                    lost = lost and isinstance(exc, ConnectionLostError)
+            if reply is None:
+                self._fail(conn, need, keys, reason)
+                self._count_lost(lost)
+                return {}
+        self._count_lost(False)
+
+        accepted: dict[int, ParsedLine] = {}
+        short: dict[int, ParsedLine] = {}
+        parsed = parse_output(reply)
+        problems = self._accept(parsed, by_ord, accepted, short, by_ord, lang=ctx.lang)
+        rounds = 0
+        fatal: LLMError | Cancelled | None = None
+        # Each round continues the conversation, so the model sees its latest attempt.
+        repair_msgs = [*messages, Message(role="assistant", content=reply)]
+        while problems and rounds < self.repair_rounds:
+            rounds += 1
+            repair_msgs.append(Message(role="user", content=prompt.repair_request(problems)))
+            try:
+                fixed = self._complete(runner, model, repair_msgs, "translate.repair")
+            except AccountError as exc:
+                if not rescuer:
+                    fatal = exc  # the active model's account: write what was accepted, switch
+                elif not rescuer_in_route:
+                    # The legacy fallback ran dry: stop as before, never switch the route.
+                    fatal = FatalProviderError(str(exc), exc.status)
+                # A route model rescuing a refused scene: keep what it gave, fail the rest.
+                break
+            except ABORT_ERRORS as exc:
+                self._abort.set()
+                fatal = exc  # write what was already accepted (and paid for) first
+                break
+            except Cancelled as exc:  # Ctrl-C: the same
+                fatal = exc
+                break
+            except LLMError as exc:
+                logger.warning("sửa lỗi cảnh %d thất bại: %s", scene.id, exc)
+                break
+            repair_msgs.append(Message(role="assistant", content=fixed))
+            problems = self._accept(
+                parse_output(fixed),
+                {n: by_ord[n] for n in problems},
+                accepted,
+                short,
+                by_ord,
+                lang=ctx.lang,
+            )
+        # A line still short after repair is probably just terse: better Vietnamese than English
+        # (QA still flags the length). Merged lines are not kept: the next one would print twice.
+        soft = [n for n in problems if n in short]
+        for n in soft:
+            accepted[n] = short[n]
+            del problems[n]
+
+        self._limit_translator_notes(conn, ctx, by_ord, accepted)
+        flag = "fallback" if origin == "fallback" else None
+        for ordinal, line in accepted.items():
+            seg = by_ord[ordinal]
+            # A soft-accepted line may really be cut off: never serve it from cache later.
+            key = "" if ordinal in soft else keys[seg.id]
+            self._write(conn, seg, line.text, origin, line.notes_text(), key, flag, model)
+        failed = [by_ord[n] for n in problems]
+        if failed:
+            self._fail(conn, failed, keys, "; ".join(f"[{n}] {m}" for n, m in problems.items()))
+        if fatal is not None:
+            raise fatal
+        return accepted
+
+    def _note_room(
+        self, conn: sqlite3.Connection, ctx: Ctx, chapter_id: int, rewritten: set[int]
+    ) -> int:
+        if not ctx.bible.translator_notes:
+            return 0
+        others = [s.id for s in repo.list_segments(conn, chapter_id=chapter_id)]
+        # Only lines written now are excluded: a line that failed keeps its stored note (and
+        # stale text), so that note still takes a place under the cap.
+        stored = repo.get_translations(conn, [i for i in others if i not in rewritten])
+        used = sum(1 for t in stored.values() if translator_note_of(t.notes) is not None)
+        return max(0, prompt.TRANSLATOR_NOTES_PER_CHAPTER - used)
+
+    def _limit_translator_notes(
+        self,
+        conn: sqlite3.Connection,
+        ctx: Ctx,
+        by_ord: dict[int, repo.SegmentRow],
+        accepted: dict[int, ParsedLine],
+    ) -> None:
+        """Keep the notes the series asked for, at most TRANSLATOR_NOTES_PER_CHAPTER a chapter.
+
+        With notes off nothing is kept, so the stored text is what it was before the option
+        (ADR-0019). Over the cap the earliest lines keep theirs: a term is best explained where
+        the reader first meets it. Lines being rewritten now do not count their old notes.
+        """
+        with_note = sorted(o for o, line in accepted.items() if line.tn is not None)
+        if not with_note:
+            return
+        if not ctx.bible.translator_notes:
+            for o in with_note:
+                accepted[o].tn = None
+            return
+        room = self._note_room(
+            conn, ctx, by_ord[with_note[0]].chapter_id, {by_ord[o].id for o in accepted}
+        )
+        for o in with_note[room:]:
+            logger.info("đoạn %d: bỏ chú thích người dịch (quá số chú thích của chương)", o)
+            accepted[o].tn = None
+
+    def _count_lost(self, lost: bool) -> None:
+        """Count scenes in a row that reached no model; past the limit, pause the run."""
+        with self._lock:
+            self._lost_scenes = self._lost_scenes + 1 if lost else 0
+            down = self._lost_scenes >= NETWORK_DOWN_SCENES
+        if down:
+            self._abort.set()
+            raise coded(
+                NetworkDownError(
+                    f"mất mạng: {NETWORK_DOWN_SCENES} cảnh liền nhau không gửi được tới model; "
+                    "đã tạm dừng và giữ phần đã dịch, có mạng lại thì chạy tiếp để dịch nốt"
+                ),
+                "network_down",
+                scenes=NETWORK_DOWN_SCENES,
+            )
+
+    def _check_breaker(
+        self, prefix: str, exc: ProviderError, index: int, route: list[RouteEntry]
+    ) -> None:
+        with self._lock:
+            if not self._is_active(index, route):
+                return  # a stale scene's failure says nothing about the model now in use
+            self._primary_failed.add(prefix)
+            tripped = not self._primary_ok and len(self._primary_failed) >= PRIMARY_BREAKER
+        if tripped:
+            raise FatalProviderError(
+                f"{self.model} từ chối mọi yêu cầu ({exc}); hãy kiểm tra khóa, tên model và "
+                "tham số trước khi trả tiền cho model dự phòng dịch cả cuốn sách",
+                exc.status,
+            )

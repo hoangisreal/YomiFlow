@@ -9,7 +9,7 @@
 - A changed prompt bumps its version constant; `translation_cache` keys and refine checkpoints contain it. Strategy
   changes start as an issue and are judged blind (`docs/ARCHITECTURE.md`, §6).
 - Stop (`cancel`) finishes the scene at work; Ctrl-C (`_halt_calls`) sends no further request. Run threads through
-  `_run_pool`, never treat `Cancelled` or `CallsStoppedError` as a failed call, stop all chapters on `_SAVE_ERRORS`.
+  `_run_pool`, never treat `Cancelled` or `CallsStoppedError` as a failed call, stop all chapters on `SAVE_ERRORS`.
 - `retranslate_for_bible` flags lines `stale` first and records its scenes (event `bible.redo`).
 - AI review never makes up a score: a failed audit leaves null scores, counted in `chapters_unscored`.
 
@@ -27,10 +27,15 @@
 `tests/pipeline/test_japanese_pipeline.py` pins the hash of the main English prompts.
 
 ## Files
-- `engine.py`: `Translator` (`translate_volume`, `retranslate_scene`, `fix_pronouns`, `fix_lines`, `refine_volume`,
-  `retranslate_for_bible`, `switch_route`); path `_run_chapters` → `_run_part` → `_run_scenes` →
-  `_translate_scene` → `_call_and_repair` → `_call_once` → `_accept` → `_write` / `_fail`; refine `_review_volume`,
-  `_refine_scene`, `_apply_edits`
+`Translator` is one class in five files; every part extends `RunBase`. A chapter runs `_run_chapters` → `_run_part` →
+`_run_scenes` → `_translate_scene` → `_call_and_repair` → `_call_once` → `_accept` → `_write` / `_fail`
+- `engine.py`: `Translator`: entry points `translate_volume`, `retranslate_scene`, `fix_pronouns`, `fix_lines`,
+  `refine_volume`, `retranslate_for_bible`; `_run_chapters`, `_run_part`, `_run_scenes`
+- `run_base.py`: `RunBase`: model route (`switch_route`), `_run_pool`, `_halt_calls`, `_accept`, `_write`, `_fail`
+- `scene.py`: `SceneTranslator`: `_translate_scene`, `_call_and_repair`, `_call_once`, `_batches`
+- `refine.py`: `SceneEditor`: `_refine_scene`, `_review_scene`, `_apply_edits` · `fix.py`: `LineFixer`
+- `state.py`: `RunStats`, `RouteEntry`, `Ctx`, `Cancelled` · `budget.py`: `estimate_output_tokens`, `group_parts`
+- `answers.py`: `scene_answer`, `refined_drafts`, `merge_notes`
 - `prompt.py`: `system_prompt`, `chapter_message`, `scene_request`, `repair_request`, `pronoun_fix_request`
 - `parse.py`: `parse_output`, `length_problem`, `refine_problem`, `polish`, `parse_reply_text` (one stored line:
   `lines.py`)

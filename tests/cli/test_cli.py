@@ -130,7 +130,7 @@ def test_export_warns_when_volume_needs_reimport(
 def test_retranslate_scene_exit_code_reflects_failures(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.engines.translate.engine import RunStats
+    from yomiflow.engines.translate.state import RunStats
     from yomiflow.usecases import services
 
     monkeypatch.setattr(

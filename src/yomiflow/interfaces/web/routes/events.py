@@ -9,7 +9,8 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from yomiflow.interfaces.web.jobs import JobManager, JobWatcher
+from yomiflow.interfaces.web.jobs.manager import JobManager
+from yomiflow.interfaces.web.jobs.watch import JobWatcher
 from yomiflow.usecases.config import Settings
 
 SSE_POLL_S = 0.5

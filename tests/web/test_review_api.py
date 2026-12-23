@@ -48,7 +48,8 @@ def test_review_settings_and_report_api(tmp_path: Path) -> None:
 
 
 def test_review_readiness_and_plan_local_check_review_model(tmp_path: Path) -> None:
-    from yomiflow.interfaces.web.jobs import JobManager, start_checked
+    from yomiflow.interfaces.web.jobs.kinds import start_checked
+    from yomiflow.interfaces.web.jobs.manager import JobManager
     from yomiflow.usecases import pipeline
     from yomiflow.usecases.config import ModelChoice
 

@@ -23,7 +23,7 @@ from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
 from yomiflow.infra.system import awake
-from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
+from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome, Progress
 from yomiflow.shared.errors import code_of
 
 
@@ -155,7 +155,7 @@ def test_jobs_keep_the_machine_awake(tmp_path: Path, monkeypatch: pytest.MonkeyP
         def __exit__(self, *_exc: object) -> None:
             seen.append("off")
 
-    from yomiflow.interfaces.web import jobs
+    from yomiflow.interfaces.web.jobs import manager as jobs
 
     monkeypatch.setattr(jobs, "keep_awake", _Spy)
     job_id = JobManager(db).start(vol, "qa", lambda _p, _c: Outcome("qa", "ok"))

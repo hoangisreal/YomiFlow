@@ -14,7 +14,7 @@ from yomiflow.infra.llm.cli import CLIProvider
 from yomiflow.infra.llm.errors import ProviderError, RateLimitError
 from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.interfaces.web.jobs import JobManager
+from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings, app_settings_path, custom_key_env
 

@@ -8,7 +8,7 @@ from pydantic import BaseModel, StringConstraints
 from yomiflow.content.bible.model import GlossaryEntry
 from yomiflow.infra.store import repo
 from yomiflow.interfaces.web.errors import edit_call, job_running, route_call, store_call
-from yomiflow.interfaces.web.jobs import JobManager
+from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 

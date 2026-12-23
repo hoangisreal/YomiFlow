@@ -18,7 +18,7 @@ from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
-from yomiflow.interfaces.web.jobs import job_fn
+from yomiflow.interfaces.web.jobs.kinds import job_fn
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub

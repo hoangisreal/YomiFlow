@@ -19,7 +19,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.sidecar import create_app as create_sidecar
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.interfaces.web.jobs import JobEvent, JobWatcher
+from yomiflow.interfaces.web.jobs.watch import JobEvent, JobWatcher
 from yomiflow.interfaces.web.routes import events
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import services
@@ -485,7 +485,7 @@ def test_events_limit_must_be_positive(vol_client: VolClient) -> None:
 
 
 def test_second_manager_keeps_the_first_ones_jobs(vol_client: VolClient) -> None:
-    from yomiflow.interfaces.web.jobs import JobManager
+    from yomiflow.interfaces.web.jobs.manager import JobManager
 
     _client, settings, vid = vol_client  # its app (e.g. `yomiflow serve`) owns the data dir
     with open_db(settings.db_path) as conn:

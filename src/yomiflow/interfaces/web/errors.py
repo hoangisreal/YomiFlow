@@ -12,7 +12,7 @@ from yomiflow.infra.secrets.backend import BackendChoiceNeeded, VaultLocked
 from yomiflow.infra.secrets.store import SecretStoreError
 from yomiflow.infra.secrets.vault import WrongPasswordError
 from yomiflow.infra.store.errors import NotFoundError, StoreError
-from yomiflow.interfaces.web.jobs import UnknownJobError
+from yomiflow.interfaces.web.jobs.kinds import UnknownJobError
 from yomiflow.shared.errors import Param, code_of, coded
 from yomiflow.usecases import services
 

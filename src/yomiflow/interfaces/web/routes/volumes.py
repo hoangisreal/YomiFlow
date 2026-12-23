@@ -12,7 +12,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces.web.errors import http_error, job_running, store_call
-from yomiflow.interfaces.web.jobs import JobManager
+from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.interfaces.web.uploads import save_upload
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings

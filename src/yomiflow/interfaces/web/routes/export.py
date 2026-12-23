@@ -10,7 +10,7 @@ from yomiflow.content.epub.book import EpubError
 from yomiflow.content.epub.style import MAX_FONT_BYTES, ExportStyle, FontFamilyInfo
 from yomiflow.engines.translate.reviewer import ReviewReportView
 from yomiflow.interfaces.web.errors import call, http_error, store_call
-from yomiflow.interfaces.web.jobs import JobManager
+from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.interfaces.web.uploads import save_upload
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings

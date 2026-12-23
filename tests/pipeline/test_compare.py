@@ -22,7 +22,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.interfaces.web.jobs import CompareSpec, UnknownJobError, job_fn
+from yomiflow.interfaces.web.jobs.kinds import CompareSpec, UnknownJobError, job_fn
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings

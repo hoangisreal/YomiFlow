@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 from yomiflow import __version__
 from yomiflow.infra.system import opener
 from yomiflow.interfaces.web.errors import call, http_error, opened
-from yomiflow.interfaces.web.jobs import JobManager
+from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.interfaces.web.opds import OpdsShare, SharingError, SharingView
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import services

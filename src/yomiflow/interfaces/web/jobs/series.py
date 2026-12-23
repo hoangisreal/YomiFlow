@@ -1,0 +1,137 @@
+"""The job that translates a whole series, volume after volume (ADR-0021)."""
+
+from __future__ import annotations
+
+import threading
+
+from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
+from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.infra.llm.errors import (
+    BudgetExceededError,
+    LLMError,
+    NetworkDownError,
+    llm_error_code,
+)
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.infra.store.errors import StoreError
+from yomiflow.interfaces.web.jobs.manager import (
+    JobFn,
+    JobManager,
+    MoveTo,
+    Outcome,
+    Progress,
+    error_data,
+)
+from yomiflow.shared.errors import coded
+from yomiflow.usecases import pipeline, services
+from yomiflow.usecases.config import Settings
+
+# Share of one volume's slot on the series progress bar taken by reading ahead.
+_PRESCAN_SHARE = 0.2
+
+
+def series_queue_fn(
+    settings: Settings,
+    series_id: int,
+    todo: list[repo.VolumeRow],
+    budget_usd: float | None,
+    move: MoveTo,
+) -> JobFn:
+    """The app's "translate whole series": :func:`services.run_series_queue` without
+    auto-approve (the stop for notebook review is the point), its row following the volume it
+    is on, its progress spread over the volumes it had left when it started."""
+    slot = {v.id: i for i, v in enumerate(todo)}
+    width = 1.0 / max(1, len(todo))
+
+    def run(progress: Progress, cancel: threading.Event) -> Outcome:
+        span = [0.0, width]  # [start, width] of the step that runs now
+
+        def on_step(vid: int, step: services.QueueStep) -> None:
+            move(vid)
+            start = slot.get(vid, 0) * width
+            if step == "prescan":
+                span[:] = [start, width * _PRESCAN_SHARE]
+            else:
+                span[:] = [start + width * _PRESCAN_SHARE, width * (1 - _PRESCAN_SHARE)]
+            progress(span[0], "bắt đầu")
+
+        def step_progress(frac: float, message: str) -> None:
+            progress(span[0] + span[1] * min(max(frac, 0.0), 1.0), message)
+
+        res = services.run_series_queue(
+            settings,
+            series_id,
+            progress=step_progress,
+            cancel=cancel,
+            series_budget_usd=budget_usd,
+            on_step=on_step,
+            # Only what the manager holds: a volume imported since the start is held by no one.
+            only=set(slot),
+        )
+        done = len(res.translated)
+        at = res.waiting_for if res.waiting_for is not None else res.failed
+        if at is None:
+            return Outcome("queue_done", f"xong cả bộ: dịch {done} tập", {"translated": done})
+        move(at)
+        with open_db(settings.db_path) as conn:
+            vol = repo.get_volume(conn, at)
+        where: dict[str, int | str] = {
+            "volume_id": vol.id,
+            "ordinal": vol.ordinal,
+            "title": vol.title,
+            "translated": done,
+        }
+        name = f"tập {vol.ordinal} “{vol.title}”"
+        if res.waiting_for is not None:
+            return Outcome(
+                "queue_review",
+                f"chờ duyệt sổ tay của {name}: duyệt xong bấm dịch cả bộ lại",
+                where,
+            )
+        cause = res.cause
+        if isinstance(cause, Cancelled | PrescanCancelled | NetworkDownError):
+            raise cause  # stopped or paused like any job: the manager says so
+        if cause is None:  # lines failed: a rerun retries only those
+            data = {**where, "failed": res.segments_failed, "detail": res.error}
+            return Outcome(
+                "queue_failed_lines",
+                f"dừng ở {name}: {res.error}",
+                data,
+                status="failed",
+            )
+        data = {**error_data(cause, res.error), **where}
+        if isinstance(cause, BudgetExceededError):
+            return Outcome("queue_budget", f"dừng ở {name}: {res.error}", data, status="failed")
+        if isinstance(cause, LLMError) and "error_code" not in data:
+            data.update(error_code=llm_error_code(cause), reason=res.error)
+        return Outcome("queue_failed", f"dừng ở {name}: {res.error}", data, status="failed")
+
+    return run
+
+
+def start_series_queue(
+    manager: JobManager, settings: Settings, series_id: int, budget_usd: float | None
+) -> tuple[int, bool]:
+    """Start (or return the running) queue of a series → ``(job id, created)``.
+
+    NotFoundError for an unknown series; StoreError (409) when the series has no volume left
+    or one of its volumes already runs a job; ModelNotReadyError when a model it needs has no
+    key yet."""
+    with open_db(settings.db_path) as conn:
+        repo.get_series(conn, series_id)
+        volumes = sorted(repo.list_volumes(conn, series_id=series_id), key=lambda v: v.ordinal)
+    if not volumes:
+        raise coded(StoreError("bộ truyện này không còn tập nào"), "series_empty")
+    running = manager.running_series(series_id)
+    if running is not None:
+        return running, False
+    todo = services.queue_volumes(settings, series_id)
+    services.require_ready(settings, pipeline.queue_stages(settings, [v.id for v in todo]))
+    first = (todo or volumes)[0].id
+    return manager.start_series(
+        series_id,
+        [v.id for v in volumes],
+        first,
+        lambda move: series_queue_fn(settings, series_id, todo, budget_usd, move),
+    )

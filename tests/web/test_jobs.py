@@ -14,14 +14,8 @@ from yomiflow.content.bible.model import Bible, Character, Edge
 from yomiflow.engines.translate.engine import RunStats
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.errors import StoreError
-from yomiflow.interfaces.web.jobs import (
-    CompareSpec,
-    JobManager,
-    LineSelection,
-    Outcome,
-    UnknownJobError,
-    job_fn,
-)
+from yomiflow.interfaces.web.jobs.kinds import CompareSpec, LineSelection, UnknownJobError, job_fn
+from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings

@@ -26,8 +26,9 @@
   budgets, sharing)
 - `errors.py`: `http_error`, `store_call`, `edit_call`, `call`, `on_validation_error` (typed error → status + code)
 - `uploads.py`: `UploadLimit`, `UPLOAD_PATHS`, `save_upload`
-- `jobs.py`: `JobManager` (one job per volume; `start_series`), `job_fn`, `start_checked`, `series_queue_fn`,
-  `JobWatcher` (rows → SSE events)
+- `jobs/manager.py`: `JobManager` (one job per volume; `start_series`), `JobLock`, `Outcome`
+- `jobs/kinds.py`: `JobKind`, `job_fn` (what each kind does), `start_checked` · `jobs/series.py`: `series_queue_fn`
+- `jobs/watch.py`: `JobWatcher` (rows → SSE events)
 - `auth.py`: `TokenAuth`, `api_lifespan` (also used by the sidecar)
 - `app.py`: `create_app` for `yomiflow serve` (the desktop's process is `sidecar.py`)
 - `guards.py`: `install_loopback_guard`, `SECURITY_HEADERS`

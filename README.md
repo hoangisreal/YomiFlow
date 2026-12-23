@@ -245,72 +245,9 @@ uv run yomiflow secrets setup                      # chọn nơi giữ khóa
 uv run yomiflow run sach.epub --series "Tên bộ"    # nhập → Pha 1 → dịch → xuất; chạy lại để tiếp tục
 ```
 
-Trong terminal, mọi lệnh có phí hỏi xác nhận một lần trước khi gọi model, kèm ước tính (nếu có) và mức trần chi tiêu.
-`--yes` hoặc `--budget 5` bỏ qua câu hỏi; script không có terminal phải thêm một trong hai. `--dry-run` chạy thử không
-tốn tiền, `--json` cho script và agent.
-
-<details>
-<summary>Từng bước của quy trình</summary>
-<br>
-
-```bash
-uv run yomiflow inspect book.epub                      # xem chương/cảnh/đoạn, không ghi gì
-uv run yomiflow import book.epub --series "My Series"  # nhập vào thư viện
-uv run yomiflow prescan 1                              # Pha 1: dựng sổ tay
-uv run yomiflow approve 1                              # đánh dấu sổ tay đã duyệt
-uv run yomiflow estimate 1                             # ước tính chi phí và thời gian
-uv run yomiflow translate 1 [--chapters 1 2 3]         # Pha 2 (chạy lại = tiếp tục)
-uv run yomiflow qa 1                                   # soát lỗi, in hộp thư
-uv run yomiflow refine 1 [--mode session|editor]       # biên tập chỉ trả phần sửa, có điểm lưu
-uv run yomiflow fix-pronouns 1                         # dịch lại các đoạn có cảnh báo xưng hô
-uv run yomiflow export 1 -o out.epub                   # xuất EPUB 3 tiếng Việt
-uv run yomiflow export 1 --bilingual                  # song ngữ: đoạn tiếng Anh ngay trên bản dịch
-```
-</details>
-
-<details>
-<summary>Cả bộ truyện, sổ tay và sao lưu</summary>
-<br>
-
-```bash
-uv run yomiflow estimate --series "My Series"          # ước tính từng tập và tổng
-uv run yomiflow queue "My Series" --series-budget 3    # dịch lần lượt, trần chi tiêu cả bộ (USD)
-uv run yomiflow reimport 1 [fixed.epub]                # nhập lại EPUB, giữ bản dịch và bản sửa tay
-uv run yomiflow bible 1 -o bible.json                  # xuất sổ tay ra JSON
-uv run yomiflow bible-import 1 bible.json              # nhập lại; từ chối nếu sổ tay đã đổi sau lúc xuất
-uv run yomiflow backup                                 # sao lưu cơ sở dữ liệu
-```
-
-Tùy chọn chung, đặt trước tên lệnh: `--model provider:model`, `--all-models provider:model`, `--budget 5`,
-`--concurrency 4`, `--thinking off|low|high`, `--data-dir <thư mục>`, `--dry-run`.
-</details>
-
-<details>
-<summary>Cấu hình bằng <code>config.toml</code></summary>
-<br>
-
-Đặt `config.toml` trong thư mục cấu hình: Linux `~/.config/yomiflow/`, Windows `%LOCALAPPDATA%\YomiFlow\`, macOS
-`~/Library/Application Support/YomiFlow/`. Mẫu đầy đủ, có chú thích: [`config.example.toml`](config.example.toml).
-
-```toml
-[models]
-prescan_map = "deepseek:deepseek-flash"
-prescan_reduce = "deepseek:deepseek-v4-pro"
-translate = "agy:gemini-4-neon-medium"   # hoặc "codex-cli:default", "ollama:<model>"
-fallback = "none"
-
-[run]
-budget_usd = 5.0   # trần chi phí mỗi tập
-```
-
-Khóa API không bao giờ nằm trong tệp này (app từ chối). Thứ tự lấy khóa: biến môi trường → `api_key_cmd`
-(`secret-tool`, `pass`, `op read`…) → kho bí mật của app → `.env`.
-</details>
-
-`yomiflow serve` mở HTTP API `/api/v1` cục bộ có token, cho script hoặc phát triển giao diện trong trình duyệt.
-`yomiflow share` (hoặc Cài đặt → "Gửi sách sang máy đọc") cho KOReader / Moon+ Reader tải sách đã xuất qua Wi-Fi
-nhà bằng OPDS, có mã PIN, chỉ đọc, tắt khi đóng.
-Hướng dẫn cho agent lập trình: [`AGENTS.md`](AGENTS.md) và [`docs/agents/SKILL.md`](docs/agents/SKILL.md).
+Lệnh có phí luôn hỏi trước khi tiêu tiền; `--dry-run` chạy thử miễn phí. Từng lệnh, cả bộ truyện, sao lưu và
+`config.toml`: [`docs/CLI.md`](docs/CLI.md) (tiếng Anh). Cho script và agent điều khiển YomiFlow:
+[`docs/agents/SKILL.md`](docs/agents/SKILL.md).
 
 ## Bảo mật và quyền riêng tư
 

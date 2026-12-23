@@ -1,7 +1,6 @@
 # `desktop/app/` — the React UI
 
-Talks only to the local API (`web/`). Folders with their own `AGENTS.md`: `src/pages/`, `src/components/`,
-`src/lib/`. The Tauri shell is `desktop/src-tauri/`.
+Talks only to the local API (`web/`). File maps: `src/AGENTS.md` (shared code) and `src/pages/AGENTS.md` (screens).
 
 ## Rules
 - The shipped CSP is `style-src 'self'`: no inline `style={{…}}`, no injected `<style>`. Tailwind classes and the
@@ -13,12 +12,6 @@ Talks only to the local API (`web/`). Folders with their own `AGENTS.md`: `src/p
   `JobsProvider` can refresh them.
 - The token lives in memory only, never in storage or a URL.
 - Accessible names used by `e2e/` change together with those tests.
-
-## Files (`src/`)
-- `router.tsx`: `router` (all routes) · `main.tsx`: boot · `i18n.ts`: `setLang`, `LANGS`
-- `api/client.ts`: `api`, `unwrap`, `unwrapVoid`, `upload`, `ApiError`, `Schemas` (`api/schema.d.ts` is generated)
-- `locales/vi.ts` (the shape every language matches), `locales/en.ts`
-- `index.css`, `fonts.css`: design tokens and bundled fonts · `test/setup.ts`: Vitest setup
 
 ## Run and check
 - `pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir desktop/app test`, then `build`.

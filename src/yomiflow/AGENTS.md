@@ -34,13 +34,9 @@ Docs leave the layer out: `store/` is `infra/store/`.
 - `usecases/config.py`: `Settings`, `RUN_KEYS`, `merge_app_settings`. A new `[run]` key
   joins `RUN_KEYS` and `Settings`, and `APP_RUN_KEYS` when the app may save it
 - `shared/paths.py`: `config_dir`, `default_data_dir`
-- `engines/lines.py`: `check_line`, `leaked_codes`, `strip_note_codes`, `parse_notes`, `parse_translator_notes`,
-  `translator_note_of` (one stored line, shared by `translate/` and `qa/`)
 - `usecases/estimate.py`: `estimate_volume`, `phase1_cost`, `phase2_cost` (calibrated from recorded calls;
   tests allow ±30%)
 - `interfaces/sidecar.py`: `main` (token on stdin, `READY <port>`), `create_app`: the desktop app's process
 - `shared/errors.py`: `coded`, `code_of` (stable codes the app translates)
-- `infra/system/awake.py`: `keep_awake` · `infra/system/filelock.py`: `held` (file lock)
-- `infra/system/opener.py`: `open_link`, `open_folder`
 
 Tests: `tests/usecases/`, `tests/contract/`. ADRs: 0001, 0011, 0012, 0018, 0024.

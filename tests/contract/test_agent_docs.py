@@ -26,15 +26,17 @@ SKILL = "docs/agents/SKILL.md"
 ARCHITECTURE = "docs/ARCHITECTURE.md"
 STORE_DOC = "src/yomiflow/infra/store/AGENTS.md"
 
-# Where folders with their own `AGENTS.md` may be.
+# Where folders with their own `AGENTS.md` may be (`desktop/` itself holds huge untracked trees).
 _DOC_TREES = (
     "src/yomiflow",
-    "desktop/app",
-    "desktop/src-tauri",
+    "desktop/app/src",
+    "desktop/src-tauri/src",
     "desktop/scripts",
+    "desktop/sidecar",
     "scripts",
     "tests",
 )
+_DOC_FOLDERS = ("desktop", "desktop/app", "desktop/src-tauri")
 # Every source file under these is named by the nearest `AGENTS.md`.
 _MAPPED_TREES = (
     "src/yomiflow",
@@ -46,7 +48,7 @@ _MAPPED_TREES = (
     "bench",
 )
 # Folders too small for a doc of their own, mapped by a neighbour's.
-_MAPPED_BY = {"bench": "scripts", "desktop/sidecar": "desktop/scripts"}
+_MAPPED_BY = {"bench": "scripts"}
 # Built or downloaded trees that may hold other people's `AGENTS.md`.
 _SKIP_DIRS = frozenset({"node_modules", "target", "dist", "sidecar-dist", "gen", "__pycache__"})
 
@@ -96,16 +98,19 @@ def _read(rel: str) -> str:
 
 
 def _area_docs() -> list[str]:
-    return sorted(
+    found = [
         path.relative_to(REPO_ROOT).as_posix()
         for tree in _DOC_TREES
         for path in (REPO_ROOT / tree).rglob(AGENTS)
         if not _SKIP_DIRS & set(path.relative_to(REPO_ROOT).parts)
-    )
+    ]
+    found += [f"{d}/{AGENTS}" for d in _DOC_FOLDERS if (REPO_ROOT / d / AGENTS).is_file()]
+    return sorted(found)
 
 
 def _docs() -> list[str]:
-    return [AGENTS, "CLAUDE.md", ARCHITECTURE, SKILL, *_area_docs()]
+    human = ["CONTRIBUTING.md", "docs/CLI.md", ARCHITECTURE]
+    return [AGENTS, "CLAUDE.md", SKILL, *human, *_area_docs()]
 
 
 def _tokens(text: str) -> list[str]:

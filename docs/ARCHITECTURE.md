@@ -1,8 +1,9 @@
 # YomiFlow architecture
 
-Product, vocabulary, data flow, the code map and how quality is measured. The files of each folder are in its
-`AGENTS.md` (table in the root one); database tables are in `src/yomiflow/infra/store/AGENTS.md`; why each choice was
-made is in [`docs/adr/`](adr/README.md).
+Product, vocabulary, data flow, the code map and how quality is measured. "To change X, open Y" is in
+[`CONTRIBUTING.md`](../CONTRIBUTING.md); the files of each folder are in its `AGENTS.md` (table in the root one);
+database tables are in `src/yomiflow/infra/store/AGENTS.md`; why each choice was made is in
+[`docs/adr/`](adr/README.md).
 
 ## 1. Product
 - **Reader:** someone who reads light novels and wants a Vietnamese translation that reads like a published book, not

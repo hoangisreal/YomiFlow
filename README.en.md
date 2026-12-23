@@ -255,71 +255,9 @@ uv run yomiflow secrets setup                      # choose where keys are kept
 uv run yomiflow run book.epub --series "My Series" # import → Phase 1 → translate → export; rerun to resume
 ```
 
-In a terminal, every paid command asks for confirmation once before it calls a model, showing an estimate (when there
-is one) and the spending cap. `--yes` or `--budget 5` skips the question; a script without a terminal must pass one of
-them. `--dry-run` runs without spending money, `--json` is for scripts and agents.
-
-<details>
-<summary>The pipeline step by step</summary>
-<br>
-
-```bash
-uv run yomiflow inspect book.epub                      # show chapters/scenes/segments, writes nothing
-uv run yomiflow import book.epub --series "My Series"  # add to the library
-uv run yomiflow prescan 1                              # Phase 1: build the notebook
-uv run yomiflow approve 1                              # mark the notebook as reviewed
-uv run yomiflow estimate 1                             # estimate cost and time
-uv run yomiflow translate 1 [--chapters 1 2 3]         # Phase 2 (rerun = resume)
-uv run yomiflow qa 1                                   # run QA, print the inbox
-uv run yomiflow refine 1 [--mode session|editor]       # editor pass that returns only changes, checkpointed
-uv run yomiflow fix-pronouns 1                         # re-translate segments with address warnings
-uv run yomiflow export 1 -o out.epub                   # export Vietnamese EPUB 3
-uv run yomiflow export 1 --bilingual                  # bilingual: English paragraph above each translation
-```
-</details>
-
-<details>
-<summary>Whole series, notebook and backups</summary>
-<br>
-
-```bash
-uv run yomiflow estimate --series "My Series"          # per-volume and total estimate
-uv run yomiflow queue "My Series" --series-budget 3    # translate in order, series-wide cap (USD)
-uv run yomiflow reimport 1 [fixed.epub]                # re-import the EPUB, keep translations and hand edits
-uv run yomiflow bible 1 -o bible.json                  # export the notebook to JSON
-uv run yomiflow bible-import 1 bible.json              # import it back; refused if the notebook changed since export
-uv run yomiflow backup                                 # back up the database
-```
-
-Global options, placed before the command name: `--model provider:model`, `--all-models provider:model`,
-`--budget 5`, `--concurrency 4`, `--thinking off|low|high`, `--data-dir <dir>`, `--dry-run`.
-</details>
-
-<details>
-<summary>Configuration with <code>config.toml</code></summary>
-<br>
-
-Put `config.toml` in the config directory: Linux `~/.config/yomiflow/`, Windows `%LOCALAPPDATA%\YomiFlow\`, macOS
-`~/Library/Application Support/YomiFlow/`. Full annotated sample: [`config.example.toml`](config.example.toml).
-
-```toml
-[models]
-prescan_map = "deepseek:deepseek-flash"
-prescan_reduce = "deepseek:deepseek-v4-pro"
-translate = "agy:gemini-4-neon-medium"   # or "codex-cli:default", "ollama:<model>"
-fallback = "none"
-
-[run]
-budget_usd = 5.0   # cost cap per volume
-```
-
-API keys never go in this file (the app refuses them). Key lookup order: environment variable → `api_key_cmd`
-(`secret-tool`, `pass`, `op read`…) → the app's secret store → `.env`.
-</details>
-
-`yomiflow serve` opens a local, token-protected HTTP API at `/api/v1`, for scripts or for developing the UI in a
-browser. `yomiflow share` (or Settings → "Send books to your reader") lets KOReader / Moon+ Reader download your
-exported books over home Wi-Fi via OPDS, read-only, behind a PIN, until you stop it. Guidance for coding agents: [`AGENTS.md`](AGENTS.md) and [`docs/agents/SKILL.md`](docs/agents/SKILL.md).
+Paid commands always ask before they spend; `--dry-run` is a free rehearsal. Every step, whole series, backups and
+`config.toml`: [`docs/CLI.md`](docs/CLI.md). For scripts and agents that drive YomiFlow:
+[`docs/agents/SKILL.md`](docs/agents/SKILL.md).
 
 ## Security and privacy
 

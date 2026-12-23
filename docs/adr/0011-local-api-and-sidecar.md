@@ -33,7 +33,7 @@ drifted from `/api/v1` guards and was one more attack surface.
 - A finished job carries a stable `outcome` code plus `outcome_data` numbers (e.g. `pipeline_review`,
   `{"pairs": 2}`; stale rows get `interrupted`). Clients branch and translate on these; `message` stays the
   Vietnamese text for the CLI, for running-job progress and for codes a client does not know yet.
-- User-facing errors carry a stable code too (`yomiflow.errors.coded`, added 2026-12-15): an API error body is
+- User-facing errors carry a stable code too (`yomiflow.shared.errors.coded`, added 2026-12-15): an API error body is
   `{"detail", "code", "params"}` and a failed job adds `error_code` plus the same params to `outcome_data`. The
   app says `errors.<code>` in its own language and falls back to the Vietnamese `detail` for unknown codes, so
   the CLI keeps its Vietnamese messages and older apps keep working. A model error without a code gets one by

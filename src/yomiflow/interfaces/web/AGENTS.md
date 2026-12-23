@@ -27,4 +27,4 @@
 - `guards.py`: `install_loopback_guard`, `SECURITY_HEADERS`
 - `opds.py`: `OpdsShare`, `create_opds_app`, `scan_books`, `Lockout`
 
-Tests: `tests/web/` (`TestClient` on `yomiflow.web.app.create_app`). ADRs: 0011, 0016, 0021.
+Tests: `tests/web/` (`TestClient` on `yomiflow.interfaces.web.app.create_app`). ADRs: 0011, 0016, 0021.

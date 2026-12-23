@@ -16,7 +16,7 @@ const TAG_PROBLEMS = {
   crossed: '{{tag}} closes the wrong placeholder',
   unclosed: 'unclosed {{tags}}',
   missing: 'missing {{tags}}',
-  empty: 'trống', // translate/parse.py check_line
+  empty: 'trống', // engines/lines.py check_line
 }
 
 /** "a {{x}} b" as a pattern that reads x back out of a message. */

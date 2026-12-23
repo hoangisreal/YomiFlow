@@ -305,8 +305,9 @@ def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
             provider = OpenAICompatProvider(profile)
             models = provider.list_models()
             prices = getattr(provider, "last_model_prices", {})
-            if prices:
-                save_provider_prices(settings.price_cache_file, conn_id, prices)
+            reasoning = getattr(provider, "last_model_reasoning", {})
+            if prices or reasoning:
+                save_provider_prices(settings.price_cache_file, conn_id, prices, reasoning)
             return ModelListView(models=models, problem="", prices_fetched=len(prices))
         except LLMError as exc:
             return ModelListView(models=[], problem=str(exc)[:300])

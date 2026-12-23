@@ -438,10 +438,12 @@ test('automatic mode translates a volume in one click and leaves a review report
   await page.goto('/')
   await expect(page.getByRole('main').getByRole('link', { name: /Little Fixture Novel/ })).toBeVisible()
   // A fresh book of its own, independent of what the earlier tests did to the fixture volume.
-  const suffix = testInfo.retry ? ` ${testInfo.retry + 1}` : ''
+  // The timestamp also keeps a retry from colliding with the volume the first attempt added.
+  const suffix = ` ${Date.now()}-${testInfo.retry}`
+  const title = `Automatic Fixture${suffix}`
   const fileInput = page.locator('input[type="file"][aria-label*="Book file"]')
   await fileInput.setInputFiles({
-    name: `Automatic Fixture${suffix}.txt`,
+    name: `${title}.txt`,
     mimeType: 'text/plain',
     buffer: Buffer.from(
       `Chapter 1: Morning${suffix}\n\n"Good morning," said Hana by the sunlit window.\n\nThe kettle hummed softly.\n`,
@@ -454,8 +456,8 @@ test('automatic mode translates a volume in one click and leaves a review report
   await sheet.getByLabel('Volume number (optional)').fill('1')
   await sheet.getByRole('button', { name: 'Add book', exact: true }).click()
   await expect(sheet).toBeHidden()
-  await page.getByRole('main').getByRole('link', { name: new RegExp(`Automatic Fixture`) }).click()
-  await expect(page.getByRole('heading', { name: /Automatic Fixture/ })).toBeVisible()
+  await page.getByRole('main').getByRole('link', { name: new RegExp(title) }).click()
+  await expect(page.getByRole('heading', { name: new RegExp(title) })).toBeVisible()
 
   // The switch starts on Pipeline; Automatic hides the trial, the notebook checkbox, the compare
   // link and More actions, and shows its own explanation.
@@ -474,9 +476,8 @@ test('automatic mode translates a volume in one click and leaves a review report
   const ask = page.getByRole('dialog')
   await expect(ask).toContainText('Translate the whole volume automatically')
   await expect(ask).toContainText('AI review')
-  await ask.getByRole('button', { name: 'Confirm' }).click()
-  // The echo review model has no known price, so the run asks a second time and says why.
-  await expect(ask).toContainText('Asking once more')
+  // The echo review model has no known price: say so once, then one Confirm starts the run.
+  await expect(ask).toContainText('No upfront price')
   await ask.getByRole('button', { name: 'Confirm' }).click()
   await expect(ask).toBeHidden()
 

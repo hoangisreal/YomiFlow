@@ -13,7 +13,7 @@ from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.engines.translate import dryrun
 from yomiflow.infra.llm.base import make_provider
 from yomiflow.infra.llm.errors import LocalServerDownError
-from yomiflow.infra.llm.price_cache import cached_prices_for
+from yomiflow.infra.llm.price_cache import cached_prices_for, cached_reasoning_for
 from yomiflow.infra.llm.pricing import Budget, has_offpeak, seconds_until_offpeak
 from yomiflow.infra.llm.profiles import vendor_of
 from yomiflow.infra.llm.runtime import LLMRunner, OnRetry, Retrying
@@ -152,7 +152,12 @@ def make_runner(
             models=str(choice),
         )
     return LLMRunner(
-        make_provider(choice.provider, settings.providers, echo=dryrun.echo_reply),
+        make_provider(
+            choice.provider,
+            settings.providers,
+            echo=dryrun.echo_reply,
+            model_reasoning=cached_reasoning_for(settings.price_cache_file, choice.provider),
+        ),
         budget=budget,
         recorder=_Recorder(settings.db_path, volume_id, purpose_prefix),
         on_retry=on_retry,

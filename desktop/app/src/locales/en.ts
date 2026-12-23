@@ -645,7 +645,7 @@ export const en: Dict = {
   thinking: {
     summary: 'Advanced: reasoning effort',
     label: 'Reasoning effort',
-    hint: 'Off/Low is fastest and most reliable for plain translation (higher levels often overthink, cost more and run slower without better prose). Low can help read-ahead and editorial passes. With agy, Off picks its lowest available level (low) instead of agy’s default high.',
+    hint: 'Off/Low is fastest and most reliable for plain translation (higher levels often overthink, cost more and run slower without better prose). Low can help read-ahead and editorial passes. With agy, Off picks its lowest available level (low) instead of agy’s default high. With OpenRouter, Off really disables reasoning when the model allows it; models that require reasoning (such as Gemini 3.8 Flash) get their lowest accepted level, and unknown model metadata falls back to low.',
     save: 'Save effort',
     options: {
       off: 'Off (default, recommended for Translate)',

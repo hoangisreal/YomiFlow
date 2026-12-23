@@ -16,7 +16,7 @@ The database has its own guide, `store/`.
 
 ## Files
 - `llm/base.py`: `Provider`, `make_provider`, `model_family` · `llm/types.py`: `LLMRequest`, `LLMResult`, `Usage`
-- `llm/profiles.py`: `ProviderProfile`, `ModelCaps`, `PRESETS`, `build_profiles`, `is_loopback`
+- `llm/profiles.py`: `ProviderProfile`, `ModelCaps`, `ModelReasoning`, `PRESETS`, `build_profiles`, `is_loopback`
 - `llm/runtime.py`: `LLMRunner` (budget, `_fit_caps`, retries, usage; `stop_calls`), `RetryPolicy`
 - `llm/openai_compat.py`: `OpenAICompatProvider`, `_mapped_errors`, `_cache_tokens`
 - `llm/deepseek.py`: `DeepSeekProvider` · `llm/gemini.py`: `GeminiProvider`
@@ -24,7 +24,7 @@ The database has its own guide, `store/`.
 - `llm/cli.py`: `CLIProvider` (`codex exec`) · `llm/acp.py`: `ACPProvider`, `outside_paths` (agy and other agents)
 - `llm/siwc.py`: `SiwcProvider`, `SiwcSession`, `sign_in`
 - `llm/pricing.py`: `price_for`, `cost_usd`, `Budget`, `is_deepseek_offpeak`
-- `llm/price_cache.py`: `PRICE_CACHE_NAME`, `load_price_cache`, `cached_prices_for`, `save_provider_prices`
+- `llm/price_cache.py`: `PRICE_CACHE_NAME`, `load_price_cache`, `cached_prices_for`, `load_reasoning_cache`, `cached_reasoning_for`, `save_provider_prices`
 - `llm/keys.py`: `resolve_key`, `redact`, `install_log_redaction`, `scrubbed_env`
 - `llm/catalog.py`: `CatalogEntry`, `entry_for` (Settings page)
 - `llm/connections.py`: `list_connections`, `local_server_down` (status without network)

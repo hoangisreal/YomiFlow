@@ -24,8 +24,9 @@ PLAN_KINDS = frozenset({"cli", "acp", "siwc"})
 # Vendor CLIs signed in to a subscription plan (llm/cli.py).
 # claude/agy were removed 2026-12-09 (ADR-0009); agy runs over ACP (kind="acp").
 CliTool = Literal["codex"]
-# How a vendor switches reasoning: DeepSeek's extra_body flag, OpenAI's reasoning_effort, or none.
-ThinkingStyle = Literal["deepseek", "effort", "none"]
+# How a vendor switches reasoning: DeepSeek's extra_body flag, OpenAI's reasoning_effort,
+# OpenRouter's unified reasoning parameter, or none.
+ThinkingStyle = Literal["deepseek", "effort", "openrouter", "none"]
 
 LOOPBACK_NAMES = frozenset({"localhost", "localhost.localdomain"})
 
@@ -39,6 +40,27 @@ class ModelPrice(BaseModel):
     cached_input: float | None = Field(default=None, ge=0)
     cache_write: float | None = Field(default=None, ge=0)
     batch_discount: float | None = Field(default=None, ge=0, le=1)
+
+
+# Effort levels from least to most reasoning; "none" is handled separately (it disables).
+_EFFORT_ORDER = ("minimal", "low", "medium", "high", "xhigh", "max")
+
+
+class ModelReasoning(BaseModel):
+    """Reasoning control advertised by a gateway's ``GET /models`` (OpenRouter).
+
+    Some models reject disabling reasoning completely; for those, the lowest advertised effort
+    is the closest safe "off". Missing metadata means the caller must fall back conservatively.
+    """
+
+    model_config = ConfigDict(extra="ignore", frozen=True)
+    mandatory: bool
+    supported_efforts: tuple[str, ...] = ()
+
+    def lowest_effort(self) -> str:
+        """Lowest non-disabling effort this model advertises, or ``low`` when none are known."""
+        allowed = [effort for effort in _EFFORT_ORDER if effort in self.supported_efforts]
+        return allowed[0] if allowed else "low"
 
 
 class ModelCaps(BaseModel):
@@ -276,7 +298,12 @@ PRESETS: dict[str, ProviderProfile] = {
             cache_key_param=True,
         ),
         # OpenRouter routes many families; the model id ("vendor/model") names the real one.
-        _p("openrouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
+        _p(
+            "openrouter",
+            "https://openrouter.ai/api/v1",
+            "OPENROUTER_API_KEY",
+            thinking="openrouter",
+        ),
         _p("groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY"),
         _p("together", "https://api.together.ai/v1", "TOGETHER_API_KEY"),
         _p("mistral", "https://api.mistral.ai/v1", "MISTRAL_API_KEY"),

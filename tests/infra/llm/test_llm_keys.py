@@ -381,7 +381,7 @@ def test_generic_adapter_reads_standard_cache_fields_and_sends_no_vendor_extras(
             }
         )
     )
-    result = OpenAICompatProvider(PRESETS["openrouter"], client=fake).complete(REQ)
+    result = OpenAICompatProvider(PRESETS["together"], client=fake).complete(REQ)
     assert (result.usage.cache_hit_tokens, result.usage.cache_miss_tokens) == (60, 40)
     assert "extra_body" not in fake.kwargs
     assert fake.kwargs["response_format"] == {"type": "json_object"}

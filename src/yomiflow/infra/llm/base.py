@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Protocol
 
 from yomiflow.infra.llm.keys import resolve_key
-from yomiflow.infra.llm.profiles import ProviderProfile, get_profile
+from yomiflow.infra.llm.profiles import ModelReasoning, ProviderProfile, get_profile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult
 
 
@@ -55,10 +55,12 @@ def make_provider(
     profiles: dict[str, ProviderProfile] | None = None,
     *,
     echo: Callable[[LLMRequest], str] | None = None,
+    model_reasoning: Mapping[str, ModelReasoning] | None = None,
 ) -> Provider:
     """Build a provider by profile name; SDK imports happen here so importing llm stays cheap.
 
-    ``echo`` writes the replies of the offline provider: only the engines know their formats."""
+    ``echo`` writes the replies of the offline provider: only the engines know their formats.
+    ``model_reasoning`` is the cached ``GET /models`` reasoning metadata for gateway models."""
     profile = get_profile(name, profiles)
     if profile.kind == "echo":
         if echo is None:
@@ -88,4 +90,4 @@ def make_provider(
         return SiwcProvider(profile)
     from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
 
-    return OpenAICompatProvider(profile)
+    return OpenAICompatProvider(profile, model_reasoning=model_reasoning)

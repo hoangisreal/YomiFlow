@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from yomiflow.infra.store.repo.rows import CallGroup, CallRow, CostSummary, SpeedSample
+from yomiflow.infra.store.repo.rows import CostSummary, SpeedSample
 
 
 def model_speed(
@@ -73,27 +73,6 @@ def record_llm_call(
             error,
         ),
     )
-
-
-def call_groups(conn: sqlite3.Connection, volume_id: int) -> list[CallGroup]:
-    """LLM calls of a volume grouped by purpose and model, costliest first."""
-    rows = conn.execute(
-        "SELECT purpose, model, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens, "
-        "SUM(output_tokens) AS output_tokens, SUM(cost_usd) AS cost_usd, "
-        "SUM(error IS NOT NULL) AS errors FROM llm_call WHERE volume_id = ? "
-        "GROUP BY purpose, model ORDER BY cost_usd DESC, purpose",
-        (volume_id,),
-    ).fetchall()
-    return [CallGroup(**dict(r)) for r in rows]
-
-
-def failed_calls(conn: sqlite3.Connection, volume_id: int, limit: int = 50) -> list[CallRow]:
-    rows = conn.execute(
-        "SELECT id, created_at, purpose, model, cost_usd, latency_ms, error FROM llm_call "
-        "WHERE volume_id = ? AND error IS NOT NULL ORDER BY id DESC LIMIT ?",
-        (volume_id, limit),
-    ).fetchall()
-    return [CallRow(**dict(r)) for r in rows]
 
 
 def volume_cost(conn: sqlite3.Connection, volume_id: int | None = None) -> CostSummary:

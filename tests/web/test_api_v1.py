@@ -18,9 +18,9 @@ from yomiflow.infra.secrets.vault import KdfParams
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.sidecar import create_app as create_sidecar
-from yomiflow.interfaces.web import api_v1
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs import JobEvent, JobWatcher
+from yomiflow.interfaces.web.routes import events
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
@@ -434,8 +434,8 @@ def test_last_event_is_pushed_through_by_a_ping(
                     repo.start_job(conn, volume_id=vid, kind="qa")
             return super().poll()
 
-    monkeypatch.setattr(api_v1, "JobWatcher", Watcher)
-    monkeypatch.setattr(api_v1, "SSE_POLL_S", 0.01)
+    monkeypatch.setattr(events, "JobWatcher", Watcher)
+    monkeypatch.setattr(events, "SSE_POLL_S", 0.01)
     blocks = client.get("/api/v1/events?limit=2").text.split("\n\n")
     kinds = [b.split("\n")[0] for b in blocks if b and not b.startswith("retry")]
     assert kinds == ["event: job", ": ping", "event: job"]  # one ping, not one per poll
@@ -637,8 +637,6 @@ def test_events_stream_carries_route_events(
 ) -> None:
     import threading
 
-    from yomiflow.interfaces.web import api_v1
-
     client, settings, vid = vol_client
     with open_db(settings.db_path) as conn:
         repo.start_job(conn, volume_id=vid, kind="translate")  # one job event first
@@ -651,7 +649,7 @@ def test_events_stream_carries_route_events(
 
     # The watcher only reports events newer than its starting point: write the route event
     # once it exists (a fixed sleep lost that race on a loaded machine and the stream hung).
-    monkeypatch.setattr(api_v1, "JobWatcher", SignallingWatcher)
+    monkeypatch.setattr(events, "JobWatcher", SignallingWatcher)
 
     def write_route_event() -> None:
         assert watching.wait(10)

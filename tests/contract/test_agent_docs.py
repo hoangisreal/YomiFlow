@@ -268,7 +268,7 @@ def test_agents_md_warns_about_every_huge_file() -> None:
         for path in (REPO_ROOT / root).rglob("*")
         if path.suffix in {".py", ".ts", ".tsx"} and path.stat().st_size > 40_000
     ]
-    assert len(huge) > 10
+    assert "locales/vi.ts" in huge  # the scan works
     assert not [f for f in huge if f"{f}`" not in text]
 
 

@@ -2,8 +2,8 @@
 
 ## Rules
 - Thin routes: logic in `services/` or `pipeline.py`. No server-rendered pages. Long work is a job, not a request.
-- Look entities up with `repo.get_*` (`NotFoundError` → 404). Wrap calls in `_store_call` / `_edit_call` / `_call`.
-  Every new route gets a test with a missing id.
+- Look entities up with `repo.get_*` (`NotFoundError` → 404). Wrap calls in `store_call` / `edit_call` / `call`
+  (`errors.py`). Every new route gets a test with a missing id.
 - Bulk actions recompute their targets server-side from the filter; no filter → an explicit `all` flag or 400.
 - Files inside an EPUB: `getinfo` and a size cap; test `../`, absolute paths and missing entries.
 - A job's row is `running` exactly while its process holds its lock (`JobLock`): start one only through
@@ -13,13 +13,19 @@
   (`opds.py`) is a separate read-only app; never mount the API there.
 - **The API contract is snapshotted.** After any change to a route, body or returned model:
   `uv run python desktop/scripts/openapi.py desktop/app/openapi.json && pnpm --dir desktop/app gen:api`
-- New route: use case → body model and route in `router` → snapshot → test in `tests/web/` → UI.
+- New route: use case → body model and route in `routes/<area>.py` → snapshot → test in `tests/web/` → UI.
 - New job kind: `JobKind` + branch in `job_fn` returning an `Outcome` + `_stages_for`; strings `status.kinds.<kind>`
   and `jobs.outcome.<code>`; `PAID` in `lib/volume.ts` when it costs money.
 
 ## Files
-- `api_v1.py`: `router` (every route; find one with `grep -n '@r\.'`), `UploadLimit`, `UPLOAD_PATHS`, `_http`,
-  `_http_error`, `_validation_error`, `install`
+- `api_v1.py`: `router` (puts the areas together), `install`
+- `routes/` has one module per area, each with `add_routes`; find a route with `grep -rn '@r\.' routes/`:
+  `routes/volumes.py` (shelf, import, covers, costs), `routes/jobs.py` (runs, queue, compare, route),
+  `routes/notebook.py`, `routes/segments.py` (lines, find and replace), `routes/checks.py` (issues, QA rules,
+  replacement rules), `routes/export.py`, `routes/events.py` (SSE), `routes/app_settings.py` (connections, keys,
+  budgets, sharing)
+- `errors.py`: `http_error`, `store_call`, `edit_call`, `call`, `on_validation_error` (typed error → status + code)
+- `uploads.py`: `UploadLimit`, `UPLOAD_PATHS`, `save_upload`
 - `jobs.py`: `JobManager` (one job per volume; `start_series`), `job_fn`, `start_checked`, `series_queue_fn`,
   `JobWatcher` (rows → SSE events)
 - `auth.py`: `TokenAuth`, `api_lifespan` (also used by the sidecar)

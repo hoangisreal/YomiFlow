@@ -1,0 +1,154 @@
+"""Runs of a volume or a series: start, stop, compare models, model per volume."""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Query
+from pydantic import BaseModel, Field
+
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces.web.errors import edit_call, route_call, store_call
+from yomiflow.interfaces.web.jobs import (
+    CompareSpec,
+    JobKind,
+    JobManager,
+    LineSelection,
+    start_checked,
+    start_series_queue,
+)
+from yomiflow.usecases import pipeline, services
+from yomiflow.usecases.config import Settings
+
+
+class JobBody(BaseModel):
+    kind: JobKind
+    scene_id: int | None = None  # kind == "scene"
+    characters: list[str] = []  # kind == "bible-retranslate": character ids whose entry changed
+    # kind == "segments": the lines to translate again — picked ids and/or every line with an
+    # open QA issue of this code; ``note`` tells the model why (default: the QA findings).
+    segment_ids: Annotated[list[int], Field(max_length=services.MAX_REDO_LINES)] = []
+    issue: str | None = None
+    note: Annotated[str, Field(max_length=500)] = ""
+    # kind == "pipeline": stop after reading ahead so the reader checks the characters first
+    review_characters: bool = False
+
+
+class QueueBody(BaseModel):
+    # What the whole series may have cost, every run included (None: only the volume cap).
+    # There is no auto-approve here: the stop for notebook review is the point (ADR-0021).
+    budget_usd: Annotated[float | None, Field(gt=0, le=100_000)] = None
+
+
+class JobStarted(BaseModel):
+    job_id: int
+    already_running: bool  # one job per volume: the running one is returned instead
+
+
+class RouteBody(BaseModel):
+    models: list[str]  # "provider:model", first = primary, then the fallback chain in order
+
+
+class CompareBody(BaseModel):
+    route_a: Annotated[str, Field(max_length=300)]  # "provider:model"
+    route_b: Annotated[str, Field(max_length=300)]
+    # This comparison's own cap in USD, on top of the volume's (the confirm dialog's figure).
+    budget_usd: Annotated[float, Field(ge=0, le=100_000, allow_inf_nan=False)] | None = None
+
+
+class PickBody(BaseModel):
+    # The comparison shown on the page (a newer one may have started since); bounded so an id
+    # SQLite cannot hold is a 422, not a 500.
+    run_id: Annotated[int, Field(ge=1, le=2**63 - 1)]
+    choice: services.CompareChoice
+
+
+def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
+    @r.post("/volumes/{vid}/jobs")
+    def job_start(vid: int, body: JobBody) -> JobStarted:
+        """409 for an archived volume or when a model the job needs is not connected yet."""
+        job_id, created = store_call(
+            lambda: start_checked(
+                manager,
+                settings,
+                vid,
+                body.kind,
+                scene_id=body.scene_id,
+                chars=",".join(body.characters),
+                lines=LineSelection(tuple(body.segment_ids), body.issue, body.note),
+                review_characters=body.review_characters,
+            )
+        )
+        return JobStarted(job_id=job_id, already_running=not created)
+
+    @r.get("/volumes/{vid}/compare/plan")
+    def compare_plan(
+        vid: int,
+        route_a: Annotated[str, Query(max_length=300)],
+        route_b: Annotated[str, Query(max_length=300)],
+    ) -> pipeline.ComparePlan:
+        """What comparing two models on the sample chapter costs (ADR-0020); 422 for a bad,
+        free or repeated model."""
+        return edit_call(lambda: pipeline.compare_plan(settings, vid, route_a, route_b))
+
+    @r.post("/volumes/{vid}/compare")
+    def compare_start(vid: int, body: CompareBody) -> JobStarted:
+        """Start a ``compare`` job: the sample chapter by both models, stored apart from the
+        volume's translations. 422 for a bad/free/identical pair, 409 when a model is not
+        connected or the volume is archived."""
+        spec = CompareSpec(body.route_a, body.route_b, body.budget_usd)
+        job_id, created = edit_call(
+            lambda: start_checked(manager, settings, vid, "compare", compare=spec)
+        )
+        return JobStarted(job_id=job_id, already_running=not created)
+
+    @r.get("/volumes/{vid}/compare")
+    def compare_get(vid: int) -> services.CompareState:
+        """The latest comparison, sides labelled A/B only until a pick; plus the series' last
+        verdict (which model the reader preferred)."""
+        return store_call(lambda: services.compare_state(settings, vid))
+
+    @r.post("/volumes/{vid}/compare/pick")
+    def compare_pick(vid: int, body: PickBody) -> services.CompareVerdict:
+        """Record the pick (an event), then reveal each side's model and cost. The first pick
+        of a run stands; 404 for a run of another volume."""
+        return store_call(lambda: services.pick_compare(settings, vid, body.run_id, body.choice))
+
+    @r.get("/series/{series_id}/queue/plan")
+    def series_queue_plan(series_id: int) -> pipeline.QueuePlan:
+        """What "translate whole series" has left: volumes, cost range, readiness."""
+        return store_call(lambda: pipeline.queue_plan(settings, series_id))
+
+    @r.post("/series/{series_id}/queue")
+    def series_queue(series_id: int, body: QueueBody) -> JobStarted:
+        """Translate the series volume by volume (job kind ``series-queue``), stopping at the
+        first notebook not yet approved. 409 when a volume of the series runs a job or a model
+        is not connected; while it runs, volume jobs of the series get 409 too."""
+        job_id, created = store_call(
+            lambda: start_series_queue(manager, settings, series_id, body.budget_usd)
+        )
+        return JobStarted(job_id=job_id, already_running=not created)
+
+    @r.get("/jobs/{job_id}")
+    def job(job_id: int) -> repo.JobRow:
+        def read() -> repo.JobRow:
+            with open_db(settings.db_path) as conn:
+                return repo.get_job(conn, job_id)
+
+        return store_call(read)
+
+    @r.post("/jobs/{job_id}/stop")
+    def job_stop(job_id: int) -> repo.JobRow:
+        """Asks the job to stop at its next checkpoint; the row turns ``cancelled`` later. A job
+        that another window runs is asked too; 409 when it cannot be (``job_other_window``) or
+        when the job has ended but its result cannot be written yet (``job_not_saved``)."""
+        return store_call(lambda: manager.stop(job_id))
+
+    @r.get("/volumes/{vid}/route")
+    def route(vid: int) -> services.RouteView:
+        return route_call(lambda: services.route_view(settings, vid))
+
+    @r.put("/volumes/{vid}/route")
+    def route_put(vid: int, body: RouteBody) -> services.RouteView:
+        """Switch the running job's models from its next scene on (ADR-0008); 409 when no
+        translate-like job of this volume runs in this process."""
+        return route_call(lambda: services.switch_route(settings, vid, body.models))

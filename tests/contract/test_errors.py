@@ -94,7 +94,7 @@ def test_a_failed_job_stores_the_error_code(vol: tuple[TestClient, Settings, int
 
 
 def _codes_in_source() -> dict[str, str]:
-    """Every literal code passed to ``coded(err, "code")`` or ``_http(..., "code")``."""
+    """Every literal code passed to ``coded(err, "code")`` or ``http_error(..., "code")``."""
     found: dict[str, str] = {}
     for path in (ROOT / "src" / "yomiflow").rglob("*.py"):
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
@@ -109,7 +109,7 @@ def _codes_in_source() -> dict[str, str]:
             arg: ast.expr | None = None
             if node.func.id == "coded" and len(node.args) >= 2:
                 arg = node.args[1]
-            elif node.func.id == "_http" and len(node.args) >= 4:
+            elif node.func.id == "http_error" and len(node.args) >= 4:
                 arg = node.args[3]
             if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                 found[arg.value] = f"{path.relative_to(ROOT)}:{node.lineno}"
@@ -124,7 +124,7 @@ def _error_keys(block: str) -> set[str]:
 
 def test_every_error_code_is_translated_in_both_languages() -> None:
     codes = _codes_in_source()
-    assert len(codes) > 50  # the scan still sees the call sites
+    assert len(codes) > 50 and "job_running" in codes  # the scan still sees both helpers
     for lang in ("vi", "en"):
         keys = _error_keys((LOCALES / f"{lang}.ts").read_text(encoding="utf-8"))
         missing = {code: where for code, where in codes.items() if code not in keys}

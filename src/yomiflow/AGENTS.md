@@ -28,10 +28,12 @@ engines (`translate/`, `prescan/`, `qa/`, `align/`) → `store/`, `llm/`, `epub/
 - `source_lang.py`: `detect`, `normalize`, `kana_share`, `strip_ruby` (English or Japanese)
 - `pipeline.py`: `run`, `plan` (cost question), `compare`, `queue_plan`, `paid_stages`, `STEPS`
   (prescan, translate, pronoun-fix, refine, qa). Not the same as `yomiflow run` (`cli/translation.py`)
-- `config.py`: `Settings`, `RUN_KEYS`, `default_data_dir`, `config_dir`, `merge_app_settings`. A new `[run]` key
+- `config.py`: `Settings`, `RUN_KEYS`, `merge_app_settings`. A new `[run]` key
   joins `RUN_KEYS` and `Settings`, and `APP_RUN_KEYS` when the app may save it
+- `paths.py`: `config_dir`, `default_data_dir` · `lines.py`: `check_line`, `leaked_codes`, `strip_note_codes`,
+  `parse_notes`, `parse_translator_notes`, `translator_note_of` (one stored line, shared by `translate/` and `qa/`)
 - `estimate.py`: `estimate_volume`, `phase1_cost`, `phase2_cost` (calibrated from recorded calls; tests allow ±30%)
-- `sidecar.py`: `main` (token on stdin, `READY <port>`), `create_app`, `TokenAuth`: the desktop app's process
+- `sidecar.py`: `main` (token on stdin, `READY <port>`), `create_app`: the desktop app's process
 - `errors.py`: `coded`, `code_of` (stable codes the app translates)
 - `awake.py`: `keep_awake` · `filelock.py`: `held` (file lock) · `opener.py`: `open_link`, `open_folder`
 

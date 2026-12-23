@@ -9,27 +9,22 @@ Contract with the shell (ADR-0011):
 - When stdin reaches EOF the shell is gone (closed or crashed), so we exit: no orphan server.
 """
 
-import hmac
 import logging
 import os
 import re
 import socket
 import sys
 import threading
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import FastAPI, Response
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from starlette.datastructures import Headers
-from starlette.types import ASGIApp, Receive, Scope, Send
-from starlette.websockets import WebSocketClose
 
 from yomiflow import __version__, services
 from yomiflow.config import ConfigError, Settings
 from yomiflow.llm.keys import install_log_redaction
 from yomiflow.web import api_v1
+from yomiflow.web.auth import TokenAuth, api_lifespan
 from yomiflow.web.guards import install_loopback_guard
 from yomiflow.web.jobs import JobManager
 
@@ -47,27 +42,6 @@ LOOPBACK_ORIGIN = re.compile(r"http://(localhost|127\.0\.0\.1):\d{1,5}")
 EXIT_GRACE_S = 5.0
 
 
-class TokenAuth:
-    """Plain ASGI so websocket scopes are checked too (BaseHTTPMiddleware skips them)."""
-
-    def __init__(self, app: ASGIApp, token: str) -> None:
-        self.app = app
-        self._expected = f"Bearer {token}".encode()
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "lifespan":
-            await self.app(scope, receive, send)
-            return
-        got = Headers(scope=scope).get("authorization", "").encode()
-        if hmac.compare_digest(got, self._expected):
-            await self.app(scope, receive, send)
-        elif scope["type"] == "websocket":
-            await WebSocketClose(code=1008)(scope, receive, send)
-        else:
-            deny = Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
-            await deny(scope, receive, send)
-
-
 def allowed_origins(dev_origin: str | None) -> list[str]:
     """WebView origins for CORS, plus the dev server's when it is a loopback http origin."""
     if dev_origin and LOOPBACK_ORIGIN.fullmatch(dev_origin):
@@ -75,18 +49,6 @@ def allowed_origins(dev_origin: str | None) -> list[str]:
     if dev_origin:
         logger.warning("bỏ qua %s=%r: không phải origin http loopback", DEV_ORIGIN_ENV, dev_origin)
     return list(TAURI_ORIGINS)
-
-
-@asynccontextmanager
-async def api_lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Stop OPDS and release jobs.lock on clean shutdown for both sidecar and `serve`."""
-    try:
-        yield
-    finally:
-        if hasattr(app.state, "opds_share"):
-            app.state.opds_share.stop()
-        if hasattr(app.state, "jobs"):
-            app.state.jobs.close()
 
 
 def create_app(

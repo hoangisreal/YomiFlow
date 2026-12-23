@@ -18,8 +18,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from yomiflow import __version__
 from yomiflow.config import Settings
-from yomiflow.sidecar import TokenAuth, api_lifespan
 from yomiflow.web import api_v1
+from yomiflow.web.auth import TokenAuth, api_lifespan
 from yomiflow.web.guards import install_loopback_guard
 from yomiflow.web.jobs import JobManager
 

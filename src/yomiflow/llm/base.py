@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Protocol
 
 from yomiflow.llm.keys import resolve_key
@@ -49,13 +50,22 @@ def model_family(provider: str, model: str, profiles: dict[str, ProviderProfile]
         return provider
 
 
-def make_provider(name: str, profiles: dict[str, ProviderProfile] | None = None) -> Provider:
-    """Build a provider by profile name; SDK imports happen here so importing llm stays cheap."""
+def make_provider(
+    name: str,
+    profiles: dict[str, ProviderProfile] | None = None,
+    *,
+    echo: Callable[[LLMRequest], str] | None = None,
+) -> Provider:
+    """Build a provider by profile name; SDK imports happen here so importing llm stays cheap.
+
+    ``echo`` writes the replies of the offline provider: only the engines know their formats."""
     profile = get_profile(name, profiles)
     if profile.kind == "echo":
+        if echo is None:
+            raise ValueError("the echo provider needs a reply function")
         from yomiflow.llm.mock import EchoProvider
 
-        return EchoProvider()
+        return EchoProvider(echo)
     if profile.kind == "gemini":
         from yomiflow.llm.gemini import GeminiProvider
 

@@ -27,8 +27,9 @@ from yomiflow.bible.xungho import (
     Rule,
     load_rules,
 )
-from yomiflow.config import Settings, config_dir
+from yomiflow.config import Settings
 from yomiflow.errors import coded
+from yomiflow.paths import config_dir
 from yomiflow.qa.checks import refine_pushback
 from yomiflow.services.notebook import BibleConflictError, _note_changes
 from yomiflow.store import repo

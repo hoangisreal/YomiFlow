@@ -245,7 +245,7 @@ def test_an_ambiguous_edge_key_is_refused(tmp_path: Path) -> None:
 
 
 def test_a_broken_user_rule_file_is_a_422_not_a_500(tmp_path: Path) -> None:
-    from yomiflow.config import config_dir
+    from yomiflow.paths import config_dir
 
     settings, vid = _volume(tmp_path)
     config_dir().mkdir(parents=True, exist_ok=True)

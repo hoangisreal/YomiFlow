@@ -631,7 +631,8 @@ def test_a_broken_user_rule_file_stops_phase1_before_any_call(tmp_path: Path) ->
 
     from yomiflow import services
     from yomiflow.bible.xungho import RulesError
-    from yomiflow.config import Settings, config_dir
+    from yomiflow.config import Settings
+    from yomiflow.paths import config_dir
     from yomiflow.project import import_epub
     from yomiflow.store.db import connect
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from yomiflow.bible.model import Bible, GlossaryEntry, render_glossary
+from yomiflow.lines import strip_note_codes
 from yomiflow.qa.checks import term_pattern
 from yomiflow.translate import prompt
 from yomiflow.translate.parse import (
@@ -17,7 +18,6 @@ from yomiflow.translate.parse import (
     parse_unresolved,
     polish,
     refine_problem,
-    strip_note_codes,
 )
 
 

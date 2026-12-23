@@ -16,13 +16,14 @@ import yomiflow.store.db as db_module
 import yomiflow.translate.engine as engine_module
 from yomiflow.bible.io import load_bible, save_bible
 from yomiflow.bible.model import GlossaryEntry
+from yomiflow.lines import translator_note_of, with_translator_note
 from yomiflow.llm.errors import BudgetExceededError
 from yomiflow.llm.mock import MockProvider
 from yomiflow.llm.types import LLMRequest, Message
 from yomiflow.qa.checks import run_qa, unresolved_issues
 from yomiflow.store import repo
 from yomiflow.translate.engine import Cancelled, RefineMode
-from yomiflow.translate.parse import ParsedLine, translator_note_of, with_translator_note
+from yomiflow.translate.parse import ParsedLine
 
 
 def test_pronoun_fix_sends_one_targeted_request_per_scene(tmp_path: Path) -> None:

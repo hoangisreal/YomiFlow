@@ -37,6 +37,7 @@ from yomiflow.epub.footnotes import FootnoteWriter
 from yomiflow.epub.style import ExportStyle, StyleReport, apply_export_style
 from yomiflow.errors import coded
 from yomiflow.formats.errors import FormatError
+from yomiflow.lines import check_line, strip_note_codes, translator_note_of
 from yomiflow.llm.cli import resolve_argv
 from yomiflow.llm.errors import FatalProviderError
 from yomiflow.llm.keys import scrubbed_env
@@ -67,7 +68,7 @@ from yomiflow.store import repo
 from yomiflow.store.db import transaction
 from yomiflow.store.errors import AlreadyImportedError, VolumeTakenError
 from yomiflow.translate import prompt
-from yomiflow.translate.parse import check_line, polish, strip_note_codes, translator_note_of
+from yomiflow.translate.parse import polish
 
 logger = logging.getLogger(__name__)
 

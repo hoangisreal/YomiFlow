@@ -16,10 +16,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from yomiflow.errors import coded
+from yomiflow.lines import check_line
 from yomiflow.segment.placeholder import from_searchable, to_searchable
 from yomiflow.store import repo
 from yomiflow.store.errors import HumanLockedError
-from yomiflow.translate.parse import check_line
 from yomiflow.translate.regex_safety import is_unsafe
 
 logger = logging.getLogger(__name__)

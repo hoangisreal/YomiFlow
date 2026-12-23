@@ -37,6 +37,15 @@ from yomiflow.bible.model import (
     split_noun_bank,
 )
 from yomiflow.errors import coded
+from yomiflow.lines import (
+    TranslatorNote,
+    check_line,
+    parse_notes,
+    parse_translator_notes,
+    translator_note_of,
+    with_translator_note,
+    without_translator_note,
+)
 from yomiflow.llm.errors import (
     AccountError,
     BudgetExceededError,
@@ -64,18 +73,11 @@ from yomiflow.translate import prompt, rules
 from yomiflow.translate.parse import (
     SHORT,
     ParsedLine,
-    TranslatorNote,
-    check_line,
     length_problem,
-    parse_notes,
     parse_output,
-    parse_translator_notes,
     parse_unresolved,
     polish,
     refine_problem,
-    translator_note_of,
-    with_translator_note,
-    without_translator_note,
 )
 
 logger = logging.getLogger(__name__)

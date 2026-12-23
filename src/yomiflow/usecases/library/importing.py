@@ -18,8 +18,9 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from yomiflow.content.epub.book import XHTML, EpubBook
+from yomiflow.content.epub.book import EpubBook
 from yomiflow.content.epub.css import clean_book
+from yomiflow.content.epub.markup import XHTML
 from yomiflow.content.formats.errors import FormatError
 from yomiflow.content.segment.structure import (
     PIPELINE_VERSION,

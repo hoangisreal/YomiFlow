@@ -14,7 +14,9 @@ from support.epub_builder import (
     build_epub,
 )
 
-from yomiflow.content.epub.book import XML_LANG, EpubBook, EpubError, parse_xml, text_of
+from yomiflow.content.epub.book import EpubBook
+from yomiflow.content.epub.errors import EpubError
+from yomiflow.content.epub.markup import XML_LANG, parse_xml, text_of
 
 
 def _book(tmp_path: Path) -> Path:
@@ -194,7 +196,7 @@ def test_zip_limits_are_checked_before_reading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Every entry used to be read into memory, so a zip bomb could exhaust RAM.
-    import yomiflow.content.epub.book as book_mod
+    from yomiflow.content.epub import archive
 
     src = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", "<p>x</p>")])
     bomb = tmp_path / "bomb.epub"
@@ -204,11 +206,11 @@ def test_zip_limits_are_checked_before_reading(
         zout.writestr("OEBPS/zeros.bin", b"\0" * (4 << 20), zipfile.ZIP_DEFLATED)
     with pytest.raises(EpubError, match="tỉ lệ nén"):
         EpubBook.open(bomb)
-    monkeypatch.setattr(book_mod, "MAX_ENTRIES", 3)
+    monkeypatch.setattr(archive, "MAX_ENTRIES", 3)
     with pytest.raises(EpubError, match="mục trong zip"):
         EpubBook.open(src)
-    monkeypatch.setattr(book_mod, "MAX_ENTRIES", 10_000)
-    monkeypatch.setattr(book_mod, "MAX_UNCOMPRESSED", 100)
+    monkeypatch.setattr(archive, "MAX_ENTRIES", 10_000)
+    monkeypatch.setattr(archive, "MAX_UNCOMPRESSED", 100)
     with pytest.raises(EpubError, match="khi giải nén"):
         EpubBook.open(src)
 
@@ -251,7 +253,7 @@ def test_compression_methods_outside_ocf_are_refused(tmp_path: Path) -> None:
 
 
 def test_validate_epub_checks_structure_and_leaked_placeholders(tmp_path: Path) -> None:
-    from yomiflow.content.epub.book import validate_epub
+    from yomiflow.content.epub.validate import validate_epub
 
     good = _book(tmp_path)
     assert validate_epub(good) == []

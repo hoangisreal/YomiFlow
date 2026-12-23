@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow.content.epub.book import EpubError
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.formats import MAX_TXT_BYTES, calibre, ensure_epub, probe
 from yomiflow.content.formats.errors import DrmError, FormatError, UnsupportedFormatError
 from yomiflow.shared.errors import code_of

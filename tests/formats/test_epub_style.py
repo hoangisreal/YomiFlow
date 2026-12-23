@@ -13,7 +13,7 @@ from support.epub_builder import VI_CHARS, Chapter, build_epub, build_font
 from support.yf_helpers import fixture_volume
 
 from yomiflow.content.epub.bilingual import SRC_CLASS
-from yomiflow.content.epub.book import EpubBook, validate_epub
+from yomiflow.content.epub.book import EpubBook
 from yomiflow.content.epub.css import StyleResolver, document_stylesheets
 from yomiflow.content.epub.fonts import missing_vietnamese
 from yomiflow.content.epub.style import (
@@ -25,6 +25,7 @@ from yomiflow.content.epub.style import (
     list_fonts,
     save_custom_font,
 )
+from yomiflow.content.epub.validate import validate_epub
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.errors import NotFoundError
 from yomiflow.shared.errors import code_of

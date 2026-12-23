@@ -19,8 +19,10 @@ from support.epub_builder import (
     build_epub,
 )
 
-from yomiflow.content.epub.book import XHTML, XML_LANG, EpubBook, EpubError, parse_xml, text_of
+from yomiflow.content.epub.book import EpubBook
 from yomiflow.content.epub.css import clean_book
+from yomiflow.content.epub.errors import EpubError
+from yomiflow.content.epub.markup import XHTML, XML_LANG, parse_xml, text_of
 from yomiflow.content.segment.placeholder import (
     PlaceholderError,
     apply_translation,

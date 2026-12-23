@@ -294,7 +294,8 @@ def _drm_epub(tmp_path: Path) -> Path:
 def test_epub_refusals_are_vietnamese_and_coded(tmp_path: Path) -> None:
     import zipfile
 
-    from yomiflow.content.epub.book import EpubBook, EpubError
+    from yomiflow.content.epub.book import EpubBook
+    from yomiflow.content.epub.errors import EpubError
 
     with pytest.raises(EpubError) as drm:
         EpubBook.open(_drm_epub(tmp_path))

@@ -17,7 +17,8 @@ import cssselect2
 import tinycss2
 from lxml import etree
 
-from yomiflow.content.epub.book import XHTML, EpubBook, resolve_href
+from yomiflow.content.epub.book import EpubBook, resolve_href
+from yomiflow.content.epub.markup import XHTML
 
 logger = logging.getLogger(__name__)
 

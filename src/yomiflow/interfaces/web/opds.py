@@ -53,8 +53,10 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
-from yomiflow.content.epub.book import NS, ZIP_ERRORS, EpubError, parse_xml
+from yomiflow.content.epub.archive import ZIP_ERRORS
 from yomiflow.content.epub.cover import MAX_COVER, _read, cover_type, find_cover
+from yomiflow.content.epub.errors import EpubError
+from yomiflow.content.epub.markup import NS, parse_xml
 from yomiflow.shared.errors import coded
 
 logger = logging.getLogger(__name__)
@@ -107,7 +109,7 @@ _MAX_OPF = 2 << 20
 # A title or author longer than this is cut: a crafted OPF could otherwise put megabytes into
 # every feed (and into the metadata cache) per book.
 MAX_TEXT = 500
-# What reading someone else's zip can raise besides OSError and epub.book.ZIP_ERRORS. Any file
+# What reading someone else's zip can raise besides OSError and ZIP_ERRORS. Any file
 # dropped into out/ must cost only its own entry, never the whole catalog.
 _BROKEN_ZIP = (OSError, EpubError, *ZIP_ERRORS)
 

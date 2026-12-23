@@ -13,8 +13,9 @@ from dataclasses import dataclass, field
 
 from lxml import etree
 
-from yomiflow.content.epub.book import XHTML, EpubBook, ManifestItem, text_of
+from yomiflow.content.epub.book import EpubBook, ManifestItem
 from yomiflow.content.epub.css import Style, StyleResolver, document_stylesheets
+from yomiflow.content.epub.markup import XHTML, text_of
 from yomiflow.content.segment.placeholder import EPUB_TYPE, Skeleton, build_skeleton, local_name
 from yomiflow.shared.source_lang import JA_SCRIPT, SourceLang, strip_ruby
 

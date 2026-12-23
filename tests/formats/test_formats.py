@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow.content.epub.book import EpubBook, EpubError
+from yomiflow.content.epub.book import EpubBook
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.formats import calibre, ensure_epub, probe
 from yomiflow.content.formats.errors import (
     DrmError,

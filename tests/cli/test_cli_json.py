@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.content.epub.book import EpubError
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.infra.llm.cli import QuotaExhaustedError
 from yomiflow.infra.llm.errors import (
     AccountError,

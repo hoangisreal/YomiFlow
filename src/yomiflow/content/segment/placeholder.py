@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 from lxml import etree
 
-from yomiflow.content.epub.book import NS, XML_BAD
+from yomiflow.content.epub.markup import NS, XML_BAD
 
 _WS = re.compile(r"[ \t\n\r\f]+")
 _TAG = re.compile(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>")

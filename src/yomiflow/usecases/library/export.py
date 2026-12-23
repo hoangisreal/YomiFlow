@@ -21,11 +21,12 @@ from pydantic import BaseModel, Field
 
 from yomiflow.content.bible.io import load_bible
 from yomiflow.content.epub.bilingual import add_source_copies, drop_untranslated_runs, pair_block
-from yomiflow.content.epub.book import EpubBook, validate_epub
+from yomiflow.content.epub.book import EpubBook
 from yomiflow.content.epub.css import clean_book, make_horizontal
 from yomiflow.content.epub.fonts import FontReport, fix_fonts
 from yomiflow.content.epub.footnotes import FootnoteWriter
 from yomiflow.content.epub.style import ExportStyle, StyleReport, apply_export_style
+from yomiflow.content.epub.validate import validate_epub
 from yomiflow.content.segment.placeholder import (
     PlaceholderError,
     apply_translation,

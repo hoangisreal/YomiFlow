@@ -15,12 +15,6 @@ PACKAGE = REPO_ROOT / "src" / "yomiflow"
 # Top to bottom: a layer imports itself and the ones after it.
 LAYERS = ("interfaces", "usecases", "engines", "content", "infra", "shared")
 MAX_LINES = 900
-# Being split up; a file leaves this list and never joins it.
-TOO_BIG = frozenset(
-    {
-        "content/epub/book.py",
-    }
-)
 
 
 def _modules() -> dict[str, str]:
@@ -101,9 +95,9 @@ def test_packages_do_not_import_each_other_in_a_circle() -> None:
 
 
 def test_modules_stay_readable() -> None:
-    big = {
+    big = [
         rel
         for rel in _modules().values()
         if len((PACKAGE / rel).read_text(encoding="utf-8").splitlines()) > MAX_LINES
-    }
-    assert big == TOO_BIG, "split a module before it passes the limit; drop it from TOO_BIG after"
+    ]
+    assert not big, f"split these modules, they pass {MAX_LINES} lines: {big}"

@@ -30,9 +30,11 @@ from pydantic import BaseModel, Field, field_validator
 
 from yomiflow.content.epub.bilingual import CSS_PATH as BILINGUAL_CSS_PATH
 from yomiflow.content.epub.bilingual import SRC_CLASS, SRC_GAP
-from yomiflow.content.epub.book import XHTML, EpubBook, EpubError, text_of
+from yomiflow.content.epub.book import EpubBook
 from yomiflow.content.epub.css import StyleResolver, document_stylesheets
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.epub.fonts import VI_CHARS, missing_vietnamese
+from yomiflow.content.epub.markup import XHTML, text_of
 from yomiflow.infra.store.errors import NotFoundError
 from yomiflow.shared.errors import coded
 

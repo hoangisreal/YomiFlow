@@ -7,7 +7,8 @@ from dataclasses import dataclass
 
 from lxml import etree
 
-from yomiflow.content.epub.book import NS, XHTML, EpubBook, resolve_href, text_of
+from yomiflow.content.epub.book import EpubBook, resolve_href
+from yomiflow.content.epub.markup import NS, XHTML, text_of
 from yomiflow.content.segment.placeholder import (
     Skeleton,
     local_name,

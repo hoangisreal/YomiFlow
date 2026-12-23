@@ -1,4 +1,4 @@
-"""Structural EPUB validation (epub/book.py:validate_epub) across valid and damaged archives."""
+"""Structural EPUB validation (``validate_epub``) across valid and damaged archives."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow.content.epub.book import validate_epub
+from yomiflow.content.epub.validate import validate_epub
 
 
 def test_validate_epub_passes_a_clean_book(tmp_path: Path) -> None:

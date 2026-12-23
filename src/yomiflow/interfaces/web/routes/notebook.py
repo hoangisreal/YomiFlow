@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field
 
 from yomiflow.content.bible.model import Bible
 from yomiflow.content.bible.xungho import AddressStyle, Relation
-from yomiflow.content.epub.book import EpubError
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.formats.errors import FormatError
 from yomiflow.engines.align.reader import MAX_REFERENCE_BYTES
 from yomiflow.infra.store import repo

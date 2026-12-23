@@ -14,7 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-from yomiflow.content.epub.book import ZIP_ERRORS, EpubError
+from yomiflow.content.epub.archive import ZIP_ERRORS
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.formats import calibre, txt
 from yomiflow.content.formats.errors import (
     DrmError,

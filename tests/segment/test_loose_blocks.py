@@ -11,8 +11,10 @@ from pathlib import Path
 import pytest
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow.content.epub.book import XHTML, EpubBook, EpubError, text_of
+from yomiflow.content.epub.book import EpubBook
 from yomiflow.content.epub.css import clean_book
+from yomiflow.content.epub.errors import EpubError
+from yomiflow.content.epub.markup import XHTML, text_of
 from yomiflow.content.segment.structure import PIPELINE_VERSION, coverage_gaps, segment_book
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect

@@ -5,8 +5,8 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, Response, UploadFile
 
-from yomiflow.content.epub.book import EpubError
 from yomiflow.content.epub.cover import COVER_TYPES, read_cover
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.formats.errors import FormatError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db

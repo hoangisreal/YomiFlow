@@ -136,26 +136,6 @@ class JobRow(Row):
     outcome_data: dict[str, int | str] = Field(default_factory=dict)
 
 
-class CallGroup(Row):
-    purpose: str
-    model: str
-    calls: int
-    input_tokens: int
-    output_tokens: int
-    cost_usd: float
-    errors: int
-
-
-class CallRow(Row):
-    id: int
-    created_at: str
-    purpose: str
-    model: str
-    cost_usd: float
-    latency_ms: int
-    error: str | None
-
-
 class CostSummary(Row):
     calls: int
     input_tokens: int

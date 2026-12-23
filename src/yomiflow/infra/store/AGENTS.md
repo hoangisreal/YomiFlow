@@ -36,7 +36,7 @@
 - `repo/translations.py`: `write_machine_translation`, `set_human_translation`, `unlock_translation`, `flag_stale`,
   `carry_translation`, `apply_overrides`, `discard_dry_run`
 - `repo/runs.py`: `cache_key`, `put_scene_turn`, `put_prescan`, `carry_prescan`
-- `repo/calls.py`: `record_llm_call`, `call_groups`, `volume_cost`, `move_costs`
+- `repo/calls.py`: `record_llm_call`, `volume_cost`, `cost_by_purpose`, `move_costs`
 - `repo/events.py`: `add_event`, `latest_event` · `repo/rules.py`: `insert_rule`
 - `repo/bible.py`: `load_bible_json`, `bible_approved`, `note_bible_change`, `pending_bible_changes`
 - `repo/issues.py`: `replace_qa_issues`, `list_qa_issues`, `resolve_qa_issue`, `carry_dismissals`

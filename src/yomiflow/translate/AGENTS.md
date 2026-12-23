@@ -1,0 +1,42 @@
+# `translate/` — Phase 2: prompts, engine, refine, AI review
+
+## Rules
+- The model sees placeholder text only, and every answer passes `parse_output` + `check_line` before it is written;
+  a one-line JSON reply goes through `parse_reply_text`, which cuts `⟦…⟧` codes.
+- The bible is read-only here (`freeze` snapshots it per run).
+- The prompt prefix stays byte-stable (provider cache, ADR-0005): a stored `scene_turn` is replayed exactly as sent.
+- Machine text is written by `Translator._write` (polish → NFC → replacement rules → `write_machine_translation`).
+- A changed prompt bumps its version constant; `translation_cache` keys and refine checkpoints contain it. Strategy
+  changes start as an issue and are judged blind (`docs/ARCHITECTURE.md`, §6).
+- Stop (`cancel`) finishes the scene at work; Ctrl-C (`_halt_calls`) sends no further request. Run threads through
+  `_run_pool`, never treat `Cancelled` or `CallsStoppedError` as a failed call, stop all chapters on `_SAVE_ERRORS`.
+- `retranslate_for_bible` flags lines `stale` first and records its scenes (event `bible.redo`).
+- AI review never makes up a score: a failed audit leaves null scores, counted in `chapters_unscored`.
+
+## Prompt versions (`prompt.py`: `prompt_version` picks one per series)
+| Text changed | Bump |
+|---|---|
+| `STYLE_GUIDE`, `FORMAT_RULES`, chapter or scene request | `PLAIN_PROMPT_VERSION` and the three below |
+| `TRANSLATOR_NOTES_RULES` / style examples / both | `NOTES_PROMPT_VERSION` / `EXAMPLES_PROMPT_VERSION` / `PROMPT_VERSION` |
+| `COMPACT_FORMAT_RULES` | `COMPACT_SUFFIX` (ends `COMPACT_TAGS_PROMPT_VERSION`) |
+| `REFINE_GUIDE` / `self_review_request` | `REFINE_PROMPT_VERSION` / `REVIEW_VERSION` |
+| `redo_request` / `pronoun_fix_system_prompt` | `REDO_VERSION` / `PRONOUN_FIX_STANDALONE_VERSION` |
+| resolve / consistency / audit system prompt | `RESOLVE_VERSION` / `CONSISTENCY_VERSION` / `AUDIT_VERSION` |
+| a `*_JA` text only | its entry in `JA_VERSIONS` |
+
+`tests/pipeline/test_japanese_pipeline.py` pins the hash of the main English prompts.
+
+## Files
+- `engine.py`: `Translator` (`translate_volume`, `retranslate_scene`, `fix_pronouns`, `fix_lines`, `refine_volume`,
+  `retranslate_for_bible`, `switch_route`); path `_run_chapters` → `_run_part` → `_run_scenes` →
+  `_translate_scene` → `_call_and_repair` → `_call_once` → `_accept` → `_write` / `_fail`; refine `_review_volume`,
+  `_refine_scene`, `_apply_edits`
+- `prompt.py`: `system_prompt`, `chapter_message`, `scene_request`, `repair_request`, `pronoun_fix_request`
+- `parse.py`: `parse_output`, `check_line`, `length_problem`, `refine_problem`, `polish`,
+  `parse_translator_notes`, `parse_reply_text`, `leaked_codes`
+- `reviewer.py`: `resolve_open_issues`, `review_volume_consistency`, `audit_volume_quality`
+- `rules.py`: `apply_rules`, `apply_rules_to_volume`, `problem_of` · `regex_safety.py`: `is_unsafe`
+- `suggest.py`: `suggest` (rules and terms from repeated hand edits)
+- `probe.py`: `probe` (one paid test line) · `dryrun.py`: `echo_reply` (offline provider answers)
+
+Tests: `tests/pipeline/`. ADRs: 0005, 0006, 0014, 0023.

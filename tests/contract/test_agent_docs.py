@@ -1,9 +1,11 @@
-"""Keep the agent docs true and small.
+"""Keep the agent docs true, complete and small.
 
-`AGENTS.md` (always loaded) routes to one `.claude/rules/*.md` per area (rules plus a map *file →
-symbols*), so an agent opens the region it needs instead of a whole module. That only saves
-anything while the maps are right: every path, symbol, table, command and prompt version named
-there is checked against the code, and size budgets keep the files from growing back."""
+The root `AGENTS.md` (always loaded) routes to one `AGENTS.md` per source folder: rules plus a map
+*file → symbols* naming every source file there, so an agent can find its way through the whole
+codebase and open only the region it needs. Each has a one-line `CLAUDE.md` beside it, which is how
+Claude Code loads it. That only helps while the maps are right and complete: every path, symbol,
+table, command and prompt version named there is checked against the code, and size budgets keep
+the files from growing back."""
 
 from __future__ import annotations
 
@@ -22,16 +24,43 @@ pytestmark = pytest.mark.contract
 AGENTS = "AGENTS.md"
 SKILL = "docs/agents/SKILL.md"
 ARCHITECTURE = "docs/ARCHITECTURE.md"
-STORE_RULE = ".claude/rules/store-sqlite.md"
+STORE_DOC = "src/yomiflow/store/AGENTS.md"
 
-# Docs name files relative to one of these, whichever reads best in the area.
-_ROOTS = ("", "src/yomiflow/", "desktop/app/src/", "tests/", ".claude/rules/")
+# Where folders with their own `AGENTS.md` may be.
+_DOC_TREES = (
+    "src/yomiflow",
+    "desktop/app",
+    "desktop/src-tauri",
+    "desktop/scripts",
+    "scripts",
+    "tests",
+)
+# Every source file under these is named by the nearest `AGENTS.md`.
+_MAPPED_TREES = (
+    "src/yomiflow",
+    "desktop/app/src",
+    "desktop/src-tauri/src",
+    "desktop/scripts",
+    "desktop/sidecar",
+    "scripts",
+    "bench",
+)
+# Folders too small for a doc of their own, mapped by a neighbour's.
+_MAPPED_BY = {"bench": "scripts", "desktop/sidecar": "desktop/scripts"}
+# Built or downloaded trees that may hold other people's `AGENTS.md`.
+_SKIP_DIRS = frozenset({"node_modules", "target", "dist", "sidecar-dist", "gen", "__pycache__"})
+
+# Docs name files relative to their own folder or one of these, whichever reads best.
+_ROOTS = ("", "src/yomiflow/", "desktop/app/src/", "tests/")
 _CODE_DIRS = (
     "src",
     "desktop/app/src",
+    "desktop/app/e2e",
     "desktop/src-tauri/src",
+    "desktop/sidecar",
     "scripts",
     "desktop/scripts",
+    "bench",
     "tests",
 )
 _CODE_SUFFIXES = frozenset({".py", ".ts", ".tsx", ".rs", ".sql", ".css"})
@@ -47,8 +76,6 @@ _NOT_IN_REPO = frozenset(
         *(f"{d}/" for d in ("style_presets", "termsets")),
     }
 )
-# Small leaf helpers: reading the file is cheaper than a rule about it.
-_NO_RULE = frozenset({"__init__.py", "awake.py", "errors.py", "filelock.py", "opener.py"})
 
 _FENCE = re.compile(r"^```.*?^```$", re.MULTILINE | re.DOTALL)
 _BACKTICK = re.compile(r"`([^`\n]+)`")
@@ -60,24 +87,27 @@ def _read(rel: str) -> str:
     return (REPO_ROOT / rel).read_text(encoding="utf-8")
 
 
-def _rule_files() -> list[str]:
+def _area_docs() -> list[str]:
     return sorted(
-        p.relative_to(REPO_ROOT).as_posix()
-        for p in (REPO_ROOT / ".claude/rules").glob("*.md")
-        if not p.name.startswith("local-")
+        path.relative_to(REPO_ROOT).as_posix()
+        for tree in _DOC_TREES
+        for path in (REPO_ROOT / tree).rglob(AGENTS)
+        if not _SKIP_DIRS & set(path.relative_to(REPO_ROOT).parts)
     )
 
 
 def _docs() -> list[str]:
-    return [AGENTS, "CLAUDE.md", ARCHITECTURE, SKILL, *_rule_files()]
+    return [AGENTS, "CLAUDE.md", ARCHITECTURE, SKILL, *_area_docs()]
 
 
 def _tokens(text: str) -> list[str]:
     return _BACKTICK.findall(_FENCE.sub("", text))
 
 
-def _resolve(token: str) -> Path | None:
-    for root in _ROOTS:
+def _resolve(token: str, doc: str) -> Path | None:
+    """The file or folder ``token`` names when ``doc`` says it."""
+    here = Path(doc).parent.as_posix()
+    for root in (f"{here}/", *_ROOTS):
         path = REPO_ROOT / root / token
         if path.exists():
             return path
@@ -86,18 +116,13 @@ def _resolve(token: str) -> Path | None:
 
 def _names_a_path(token: str) -> bool:
     if not re.fullmatch(r"[A-Za-z0-9_./-]+", token) or token.startswith(("/", ".", "-")):
-        return token.startswith((".claude/", ".github/")) and "*" not in token
+        return token.startswith(".github/") and "*" not in token
     if token in _NOT_IN_REPO:
         return False
     if _FILE_SUFFIX.search(token) or token.endswith("/"):
         return True
     # `src/yomiflow/epub` is a path, `anh/em` is a pair of pronouns.
     return "/" in token and (REPO_ROOT / token.split("/", 1)[0]).is_dir()
-
-
-def _globs(rel: str) -> list[str]:
-    front = _read(rel).split("---\n", 2)[1]
-    return [g.strip("\"'") for g in re.findall(r"^  - (.+)$", front, re.MULTILINE)]
 
 
 @cache
@@ -126,28 +151,28 @@ def test_backticked_repo_paths_exist() -> None:
         f"{rel}: `{token}`"
         for rel in _docs()
         for token in _tokens(_read(rel))
-        if _names_a_path(token) and _resolve(token) is None
+        if _names_a_path(token) and _resolve(token, rel) is None
     ]
     assert not missing, f"stale paths in agent docs: {missing}"
 
 
 def test_map_items_name_symbols_their_file_defines() -> None:
-    """``- `store/db.py`: `connect`, …``: each name is defined in the file it is listed under."""
+    """``- `db.py`: `connect`, …``: each name is defined in the file it is listed under."""
     wrong: list[str] = []
     checked = 0
-    for rel in _rule_files():
+    for rel in _area_docs():
         for item in _MAP_ITEM.findall(_read(rel)):
             current: Path | None = None
             for token in _BACKTICK.findall(item):
                 if _names_a_path(token):
-                    found = _resolve(token)
+                    found = _resolve(token, rel)
                     current = found if found is not None and found.is_file() else None
                 elif current is not None and _IDENTIFIER.fullmatch(token):
                     checked += 1
                     if not _defines(current, token):
                         wrong.append(f"{rel}: `{token}` is not defined in {current.name}")
-    assert checked > 200  # the item pattern still sees the maps
     assert not wrong, f"stale symbols in agent docs: {wrong}"
+    assert checked > 200  # the item pattern still sees the maps
 
 
 def test_code_names_in_prose_exist() -> None:
@@ -164,28 +189,66 @@ def test_code_names_in_prose_exist() -> None:
     assert not unknown, f"names in agent docs that the code does not have: {unknown}"
 
 
-def test_rule_frontmatter_globs_match_files() -> None:
-    dead: list[str] = []
-    for rel in _rule_files():
-        assert _read(rel).startswith("---\npaths:\n"), f"{rel}: missing paths: frontmatter"
-        globs = _globs(rel)
-        assert globs, f"{rel}: empty paths: frontmatter"
-        dead += [f"{rel}: {g}" for g in globs if not any(REPO_ROOT.glob(g))]
-    assert not dead, f"dead .claude/rules globs: {dead}"
+def _source_files() -> list[str]:
+    found = []
+    for tree in _MAPPED_TREES:
+        for path in (REPO_ROOT / tree).rglob("*"):
+            rel = path.relative_to(REPO_ROOT)
+            if (
+                path.suffix in {".py", ".ts", ".tsx", ".rs"}
+                and not _SKIP_DIRS & set(rel.parts)
+                and path.name != "__init__.py"
+                and ".test." not in path.name
+                and not path.name.endswith(".d.ts")
+            ):
+                found.append(rel.as_posix())
+    return found
 
 
-def test_every_module_has_a_rule_and_agents_md_routes_to_every_rule() -> None:
-    # Codex, Cursor and others read AGENTS.md only: a rule it does not name is invisible to them.
-    routed = set(re.findall(r"`([\w-]+\.md)` \|", _read(AGENTS)))
-    assert routed == {Path(r).name for r in _rule_files()}
-    globs = [g for rel in _rule_files() for g in _globs(rel)]
-    modules = [
-        path.relative_to(REPO_ROOT)
-        for path in (REPO_ROOT / "src/yomiflow").rglob("*.py")
-        if path.name not in _NO_RULE
+def _doc_for(source: str) -> str | None:
+    """The nearest `AGENTS.md` above ``source``, or the neighbour that maps its folder."""
+    for folder in Path(source).parents:
+        name = _MAPPED_BY.get(folder.as_posix(), folder.as_posix())
+        if name != "." and (REPO_ROOT / name / AGENTS).is_file():
+            return f"{name}/{AGENTS}"
+    return None
+
+
+def test_every_source_file_is_mapped() -> None:
+    sources = _source_files()
+    assert len(sources) > 150
+    named = {
+        doc: {p for t in _tokens(_read(doc)) if (p := _resolve(t, doc)) is not None}
+        for doc in _area_docs()
+    }
+    unmapped = []
+    for source in sources:
+        doc = _doc_for(source)
+        if doc is None or REPO_ROOT / source not in named[doc]:
+            unmapped.append(f"{source} (in {doc})")
+    assert not unmapped, f"source files no AGENTS.md names: {unmapped}"
+
+
+def test_root_agents_md_routes_to_every_area() -> None:
+    # Codex and others load only the docs from the root down to where they start: a folder the
+    # root table does not name has a doc they never open.
+    routed = {
+        found
+        for token in _tokens(_read(AGENTS))
+        if token.endswith("/") and (found := _resolve(token, AGENTS)) is not None
+    }
+    lost = [doc for doc in _area_docs() if (REPO_ROOT / doc).parent not in routed]
+    assert not lost, f"area docs the root AGENTS.md does not route to: {lost}"
+
+
+def test_every_area_doc_is_loaded_by_claude_code() -> None:
+    wrong = [
+        doc
+        for doc in _area_docs()
+        if not (shim := (REPO_ROOT / doc).with_name("CLAUDE.md")).is_file()
+        or shim.read_text(encoding="utf-8") != "@AGENTS.md\n"
     ]
-    bare = [m.as_posix() for m in modules if not any(m.full_match(g) for g in globs)]
-    assert not bare, f"modules no .claude/rules file covers: {bare}"
+    assert not wrong, f"AGENTS.md without a CLAUDE.md that imports it: {wrong}"
 
 
 def test_agents_md_warns_about_every_huge_file() -> None:
@@ -203,7 +266,7 @@ def test_agents_md_warns_about_every_huge_file() -> None:
 
 def test_every_prompt_version_constant_is_documented() -> None:
     """A changed prompt must bump its constant: an agent has to be able to find which one."""
-    rules = "\n".join(_read(rel) for rel in _rule_files())
+    areas = "\n".join(_read(rel) for rel in _area_docs())
     constant = re.compile(r'^(\w*VERSION\w*) = f?"(?:[\w-]+-v\d|\{)', re.MULTILINE)
     names = {
         name
@@ -212,16 +275,16 @@ def test_every_prompt_version_constant_is_documented() -> None:
         for name in constant.findall(path.read_text(encoding="utf-8"))
     }
     assert len(names) > 10
-    assert not sorted(n for n in names if f"`{n}`" not in rules)
+    assert not sorted(n for n in names if f"`{n}`" not in areas)
 
 
-def test_store_rule_lists_exactly_the_tables() -> None:
+def test_store_doc_lists_exactly_the_tables() -> None:
     sql = "\n".join(
         p.read_text(encoding="utf-8")
         for p in (REPO_ROOT / "src/yomiflow/store/migrations").glob("*.sql")
     )
     tables = {t for t in re.findall(r"^CREATE TABLE (\w+)", sql, re.M) if not t.endswith("_new")}
-    listed = _read(STORE_RULE).split("\nTables\n", 1)[1].split("\n\n", 1)[0]
+    listed = _read(STORE_DOC).split("\n## Tables\n", 1)[1].split("\n\n", 1)[0]
     assert not sorted(t for t in tables if f"`{t}`" not in listed)
 
 
@@ -239,7 +302,7 @@ def test_agent_doc_size_budgets() -> None:
     # Raise a limit only after moving out what an agent does not need every time.
     assert _read("CLAUDE.md").startswith("@AGENTS.md\n")  # Claude Code imports it, in one load
     limits = {AGENTS: (80, 6_000), "CLAUDE.md": (15, 800), ARCHITECTURE: (100, 7_500)}
-    limits |= dict.fromkeys(_rule_files(), (60, 4_000))
+    limits |= dict.fromkeys(_area_docs(), (60, 4_000))
     for rel, (max_lines, max_chars) in limits.items():
         text = _read(rel)
         lines = len(text.splitlines())

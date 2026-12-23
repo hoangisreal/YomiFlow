@@ -1,0 +1,32 @@
+# `services/` — use cases shared by the CLI and the API
+
+## Rules
+- CLI and API call the same functions here; logic goes here, not into a handler or a route.
+- A use case that calls a model runs under `@_locked` (or `volume_lock`), takes its budget from `volume_budget`
+  (counts what was spent, refuses archived volumes) and its runners from `make_runner` (writes `llm_call`).
+  `probe_model` is the exception: no volume, its own small cap.
+- After writing translations run `run_qa`, with `segment_ids` when few lines changed.
+- Refuse `:free` models (`_free_refused`). A fallback of the same family as the main model is dropped.
+- Stop is a `threading.Event` named `cancel`. Off-peak waiting: `offpeak_gate`, or the engine's `offpeak_only`.
+- Call through the package (`services.translate(…)`): no module has a use case's name. A test that fakes a function
+  another use case calls patches the module that calls it.
+- Neither the app's button nor the queue translates with a notebook that misses chapters.
+
+## Files
+- `__init__.py`: re-exports every use case
+- `locks.py`: `volume_lock` · `runners.py`: `volume_budget`, `make_runner`, `offpeak_gate`, `RetryNotice`
+- `volumes.py`: `import_book`, `reimport`, `library`, `volume_summary`, `estimate`, `remove_volume`
+- `phase1.py`: `prescan`, `approve_bible` · `queues.py`: `run_series_queue`, `run_queue`
+- `translation.py`: `translator`, `translate`, `fix_pronouns`, `retranslate_segments`, `retranslate_for_bible`
+- `routes.py`: `route_view`, `switch_route` (model of a running job)
+- `review.py`: `refine`, `auto_review`, `resolve_issues` · `compare.py`: `compare_models`
+- `exports.py`: `export`, `save_export_copy`, `font_upload` (file name, style defaults, stale check)
+- `notebook.py`: `replace_bible`, `bible_view`, `import_termset` · `address.py`: `address_review`
+- `segments.py`: `edit_segment`, `unlock_segment` · `translator_notes.py`: `set_translator_notes`
+- `quality.py`: `qa`, `issue_page`, `keep_phrase` · `rules.py`: `find_replace`, `add_rule`
+- `suggestions.py`: `rule_suggestions` · `reference.py`: `add_reference`, `learn_from_reference`
+- `connections.py`: `list_connection_views`, `upsert_custom_provider` · `chatgpt.py`: `start_chatgpt_sign_in`
+- `secret_store.py`: `unlock_vault`, `setup_secret_backend`
+- `app_settings.py`: `set_stage_models`, `set_budget` · `readiness.py`: `stage_readiness`, `require_ready`
+
+Tests: `tests/pipeline/`, `tests/contract/test_coded_errors.py`. ADRs: 0012, 0013, 0020, 0021.

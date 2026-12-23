@@ -4,7 +4,7 @@
 
 ## Context
 The core had grown to 14 packages and 11 loose modules side by side in `src/yomiflow/`. Which one may use which
-was written in a document only, and five pairs had come to import each other. Seven modules were 1,000 to 2,400
+was written in a document only, and five pairs had come to import each other. Eight modules were 1,000 to 2,400
 lines long, so finding where a change belongs meant searching inside files.
 
 ## Decision
@@ -21,7 +21,8 @@ Six layers, each a folder of `src/yomiflow/`. A module imports its own layer and
 
 - Two packages never import each other, not even in the same layer or inside a function.
 - What a lower layer needs from a higher one is passed in: `make_provider` is given the echo reply function.
-- A module has at most 900 lines.
+- A module has at most 900 lines. The eight that were longer are listed in the test until they are split; the list only
+  gets shorter.
 
 `tests/contract/test_layers.py` checks all of it.
 

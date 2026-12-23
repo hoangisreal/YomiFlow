@@ -25,7 +25,7 @@ from yomiflow.content.bible.model import (
     merge_bibles,
 )
 from yomiflow.content.formats.errors import FormatError
-from yomiflow.engines.align import learn
+from yomiflow.engines.align import aligner, learn
 from yomiflow.engines.align.aligner import align_chapters, align_paragraphs
 from yomiflow.engines.align.reader import read_reference
 from yomiflow.engines.align.store import load_alignment, reference_path
@@ -536,20 +536,27 @@ def test_cli_only_learning_is_paid() -> None:
 
 
 # ---------------------------------------------------------------- review fixes
-def test_a_wide_count_difference_stays_fast_and_small() -> None:
+@pytest.mark.parametrize("n", [500, 2000, 3000, 8000])
+def test_a_wide_count_difference_keeps_the_work_bounded(n: int) -> None:
     # A translator who splits 600 of 2000 paragraphs: the band used to grow with the count
-    # difference, making the work O(n * m) (minutes and gigabytes).
-    en = [f"Paragraph {i} goes on for a while, like a real one does." for i in range(2000)]
+    # difference, making the work O(n * m) (minutes and gigabytes). Counted, not timed: a slow
+    # or busy machine must not fail it.
+    first, last = aligner._corridor(n, n * 13 // 10)
+    cells = sum(b - a + 1 for a, b in zip(first, last, strict=True))
+    assert cells <= max(aligner._MAX_CELLS, (n + 1) * (2 * aligner._BAND_MAX + 1))
+
+
+def test_the_narrow_band_still_pairs_every_paragraph(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(aligner, "_MAX_CELLS", 10_000)  # what a very long chapter falls back to
+    en = [f"Paragraph {i} goes on for a while, like a real one does." for i in range(300)]
     vi: list[str] = []
-    for i in range(2000):
+    for i in range(300):
         if i % 10 < 3:
             vi += [f"Đoạn {i} phần một.", f"Đoạn {i} phần hai kéo dài thêm."]
         else:
             vi.append(f"Đoạn {i} kéo dài một lúc, như một đoạn thật.")
-    started = time.monotonic()
     beads = align_paragraphs(en, vi)
-    assert time.monotonic() - started < 20
-    assert sorted(i for b in beads for i in b.en) == list(range(2000))
+    assert sorted(i for b in beads for i in b.en) == list(range(300))
     assert sorted(j for b in beads for j in b.vi) == list(range(len(vi)))
 
 

@@ -35,23 +35,28 @@ def _modules() -> dict[str, str]:
     found = {}
     for path in PACKAGE.rglob("*.py"):
         rel = path.relative_to(PACKAGE)
-        found[".".join(rel.with_suffix("").parts).removesuffix(".__init__")] = rel.as_posix()
+        name = ".".join(rel.with_suffix("").parts)
+        found[name.removesuffix("__init__").removesuffix(".")] = rel.as_posix()
     return found
 
 
 def _imports(rel: str, modules: dict[str, str]) -> set[str]:
-    """Modules of ours that ``rel`` imports, inside functions and type checks too."""
+    """Modules of ours that ``rel`` imports: inside functions, for types, and by name in a string
+    (``import_module``, ``resources.files``)."""
     out: set[str] = set()
     for node in ast.walk(ast.parse((PACKAGE / rel).read_text(encoding="utf-8"))):
         names: list[str] = []
         if isinstance(node, ast.Import):
             names = [a.name for a in node.names]
+            assert "yomiflow" not in names, f"{rel}:{node.lineno}: import the module you need"
         elif isinstance(node, ast.ImportFrom):
             assert node.level == 0, f"{rel}:{node.lineno}: relative import"
             names = [f"{node.module}.{a.name}" for a in node.names]
             names = [
                 n if n.removeprefix("yomiflow.") in modules else node.module or "" for n in names
             ]
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            names = [node.value] if node.value.removeprefix("yomiflow.") in modules else []
         out |= {n.removeprefix("yomiflow.") for n in names if n.startswith("yomiflow.")}
     return out
 
@@ -68,17 +73,18 @@ def _package(module: str) -> str:
 
 
 def test_every_module_is_in_a_layer() -> None:
-    top = {p.name for p in PACKAGE.iterdir() if p.suffix == ".py" or (p / "__init__.py").is_file()}
-    assert top == {"__init__.py", *LAYERS}
+    # By file, not by `__init__.py`: a folder without one is importable too.
+    assert {rel.split("/")[0] for rel in _modules().values()} == {"__init__.py", *LAYERS}
 
 
 def test_imports_only_go_down() -> None:
     edges = _edges()
     assert len(edges) > 500  # the parser still sees the imports
+    assert not [b for a, b in edges if a == ""]  # `yomiflow/__init__.py` stays import-free
     up = [
         f"{a} imports {b}"
         for a, b in edges
-        if a and LAYERS.index(b.split(".")[0]) < LAYERS.index(a.split(".")[0])
+        if LAYERS.index(b.split(".")[0]) < LAYERS.index(a.split(".")[0])
     ]
     assert not up, f"imports against the layers (ADR-0024): {up}"
 

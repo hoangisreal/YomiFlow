@@ -126,6 +126,7 @@ describe('QueueNote', () => {
       started_at: '2026-12-22T04:00:00.000Z', finished_at: null, outcome: null, outcome_data: {}, ...over,
     },
     volume_cost_usd: 0,
+    volume_cost: { calls: 0, input_tokens: 0, output_tokens: 0, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0 },
   })
   const withJobs = (jobs: Record<number, JobEvent>) => (
     <JobsContext.Provider value={{ jobs, routes: {}, ended: {} }}>

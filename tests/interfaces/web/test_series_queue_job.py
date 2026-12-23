@@ -211,6 +211,21 @@ def test_cli_queue_is_unchanged_by_the_series_job(saga: Setup) -> None:
     assert "segments_failed" not in result.model_dump()  # --json shape as before
 
 
+def test_pipeline_queue_progress_names_its_step(saga: Setup) -> None:
+    _client, settings, sid, (v1, v2) = saga
+    for vid in (v1, v2):
+        services.prescan(settings, vid)
+        services.approve_bible(settings, vid)
+    with open_db(settings.db_path) as conn:
+        held = [repo.get_volume(conn, v1)]
+    seen: list[str] = []
+    run = series_queue_fn(settings, sid, held, None, lambda _vid: None)
+    out = run(lambda _frac, message: seen.append(message), threading.Event())
+    assert out.code == "queue_done"
+    assert seen and all(m.startswith(("1/5 ", "2/5 ")) for m in seen)
+    assert any(m.startswith("2/5 ") for m in seen)
+
+
 def test_queue_translates_only_the_volumes_it_holds(saga: Setup) -> None:
     # A volume imported into the series after the queue started is not held by it, so a volume
     # job may run there: the queue must leave it alone (ADR-0021).

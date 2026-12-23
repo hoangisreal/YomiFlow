@@ -55,8 +55,8 @@ def _machine(conn: sqlite3.Connection, seg: int, text: str, key: str | None = No
 
 
 def test_migrate_is_idempotent(conn: sqlite3.Connection) -> None:
-    assert migrate(conn) == 9
-    assert migrate(conn) == 9
+    assert migrate(conn) == 10
+    assert migrate(conn) == 10
 
 
 def test_a_database_from_a_newer_yomiflow_is_refused(tmp_path: Path) -> None:
@@ -107,7 +107,7 @@ def test_processes_opening_an_old_database_together_migrate_it_once(tmp_path: Pa
     assert errors == []
     assert len(list(tmp_path.glob("state.db.pre-migration-*.bak"))) == 1
     with closing(connect(db)) as c:
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert c.execute("PRAGMA user_version").fetchone()[0] == 10
 
 
 def test_volume_pipeline_version_defaults_to_unknown(conn: sqlite3.Connection) -> None:
@@ -215,6 +215,8 @@ def test_cost_qa_and_jobs(conn: sqlite3.Connection) -> None:
     assert repo.fail_stale_job(conn, job) and not repo.fail_stale_job(conn, job)
     stale = repo.get_job(conn, job)
     assert (stale.status, stale.outcome, stale.outcome_data) == ("failed", "interrupted", {})
+    entries, _ = repo.list_job_log(conn, job)
+    assert entries[-1].message == "interrupted"  # a dead job closes its history too
 
 
 def test_a_series_name_typed_or_pasted_from_macos_is_one_series(conn: sqlite3.Connection) -> None:
@@ -254,6 +256,21 @@ def test_job_outcome_round_trips(conn: sqlite3.Connection) -> None:
     for bad in ("not json", "[]", "null"):  # one bad row would break the whole job stream
         with pytest.raises(sqlite3.IntegrityError):
             conn.execute("UPDATE job SET outcome_data = ? WHERE id = ?", (bad, job))
+
+
+def test_job_log_keeps_a_paged_bounded_history(conn: sqlite3.Connection) -> None:
+    vol, _ = _volume(conn)
+    job = repo.start_job(conn, volume_id=vol, kind="translate")
+    for n in range(1, 1006):
+        repo.update_job(conn, job, progress=n / 1005, message=f"m{n}", log=True)
+    count = conn.execute("SELECT COUNT(*) FROM job_log WHERE job_id = ?", (job,)).fetchone()[0]
+    assert count == 1000  # the five oldest lines were pruned
+    entries, has_more = repo.list_job_log(conn, job, limit=500)
+    assert [e.message for e in entries] == [f"m{n}" for n in range(506, 1006)]
+    assert has_more is True
+    older, more = repo.list_job_log(conn, job, before_id=entries[0].id, limit=500)
+    assert [e.message for e in older] == [f"m{n}" for n in range(6, 506)]
+    assert more is False
 
 
 def test_short_lines_are_not_reused_across_volumes(conn: sqlite3.Connection) -> None:
@@ -332,7 +349,7 @@ def test_v2_database_upgrades_and_old_dismissals_get_a_fingerprint(tmp_path: Pat
     c = connect(tmp_path / "old.db")
     vol, (a, _b) = _volume(c)
     _machine(c, a, "Chào.")
-    assert migrate(c) == 9
+    assert migrate(c) == 10
     found = [(a, "warning", "pronoun", "cậu → tôi")]
     # a row stored before 0003 has no fingerprint; dismissing it fills one in
     c.execute(

@@ -47,6 +47,7 @@ const line = (id: number) => ({
 
 const freshDb = () => ({
   jobs: [] as JobRow[],
+  logs: {} as Record<number, Schemas['JobLogRow'][]>,
   translated: LINES,
   pending: [] as string[],
   rules: [] as Schemas['RuleView'][],
@@ -95,6 +96,10 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   }
   if (method === 'POST' && path === '/volumes/1/jobs') return { job_id: 1, already_running: false }
   if (method === 'POST' && /^\/jobs\/\d+\/stop$/.test(path)) return db.jobs[0]
+  const logJob = /^\/jobs\/(\d+)\/log$/.exec(path)
+  if (method === 'GET' && logJob) {
+    return { entries: db.logs[Number(logJob[1])] ?? [], has_more: false }
+  }
   const get: Record<string, () => unknown> = {
     '/volumes/1': () => ({
       volume, chapters: [{ id: 1, volume_id: 1, ordinal: 1, doc_path: 'a.xhtml', title: 'One', token_estimate: 9 }],
@@ -151,7 +156,16 @@ async function open(to: string, search: Record<string, number> = {}) {
 /** The sidecar's event for a job, after its row is what the volume summary returns. */
 async function jobEvent(job: JobRow) {
   db.jobs = [job, ...db.jobs.filter((j) => j.id !== job.id)]
-  await act(async () => sse.onEvent!({ event: 'job', data: JSON.stringify({ job, volume_cost_usd: 1 }) }))
+  await act(async () =>
+    sse.onEvent!({
+      event: 'job',
+      data: JSON.stringify({
+        job,
+        volume_cost_usd: 1,
+        volume_cost: { calls: 1, input_tokens: 10, output_tokens: 5, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 1 },
+      }),
+    }),
+  )
   await settle()
 }
 
@@ -269,6 +283,78 @@ it('a stop shows on every screen until the job has really ended', async () => {
   await jobEvent({ ...job, status: 'cancelled', outcome: 'cancelled' })
   expect(screen.queryByText(i18n.t('flow.stoppingHint'))).toBeNull()
   expect(screen.queryByRole('button', { name: i18n.t('jobs.stopping') })).toBeNull()
+})
+
+describe('the run monitor', () => {
+  const running = () =>
+    jobRow({
+      kind: 'pipeline',
+      status: 'running',
+      outcome: null,
+      progress: 0.42,
+      message: '2/5 Dịch: cảnh 3/9',
+      started_at: '2026-12-22T04:05:00.000Z',
+      finished_at: null,
+    })
+  const log = (id: number, jobId: number, message: string) => ({
+    id,
+    job_id: jobId,
+    at: '2026-12-22T04:05:10.000Z',
+    progress: 0.3,
+    message,
+  })
+
+  it('shows the persisted log and live details on the volume page', async () => {
+    const job = running()
+    db.logs[job.id] = [log(1, job.id, '1/5 Đọc trước: map 2/4'), log(2, job.id, '2/5 Dịch: cảnh 3/9')]
+    await open('/v/1')
+    await jobEvent(job)
+    expect(
+      await screen.findByRole('heading', {
+        name: new RegExp(i18n.t('flow.running', { kind: i18n.t('volume.actions.pipeline') })),
+      }),
+    ).toBeVisible()
+    expect(await screen.findByText('Reading chapter 2 of 4')).toBeVisible()
+    expect(fetched.some((url) => url.startsWith(`/jobs/${job.id}/log`))).toBe(true)
+  })
+
+  it('lists the running job on Monitor and opens a finished job log', async () => {
+    await open('/monitor')
+    expect(screen.getByRole('heading', { name: i18n.t('monitor.title') })).toBeVisible()
+    expect(screen.getByText(i18n.t('monitor.none'))).toBeVisible()
+    const job = running()
+    db.logs[job.id] = [log(1, job.id, '1/5 Đọc trước: map 2/4'), log(2, job.id, '2/5 Dịch: cảnh 3/9')]
+    await jobEvent(job)
+    expect(
+      await screen.findByRole('link', { name: `${i18n.t('nav.monitor')} (1)` }),
+    ).toBeVisible()
+    expect(
+      await screen.findByRole('heading', {
+        name: new RegExp(i18n.t('flow.running', { kind: i18n.t('volume.actions.pipeline') })),
+      }),
+    ).toBeVisible()
+    const done = jobRow({
+      ...job,
+      status: 'done',
+      progress: 1,
+      outcome: 'translate',
+      outcome_data: { written: 1, cached: 0, failed: 0 },
+      message: 'xong',
+      finished_at: '2026-12-22T04:06:00.000Z',
+    })
+    db.logs[job.id] = [
+      log(1, job.id, '1/5 Đọc trước: map 2/4'),
+      log(2, job.id, '2/5 Dịch: cảnh 3/9'),
+      { ...log(3, job.id, 'xong'), progress: 1 },
+    ]
+    await jobEvent(done)
+    const recent = (await screen.findByRole('heading', { name: i18n.t('monitor.recent') })).parentElement!
+    fireEvent.click(within(recent).getByRole('button', { name: /Translate this volume/ }))
+    await settle()
+    expect(await screen.findByRole('heading', { name: i18n.t('monitor.log') })).toBeVisible()
+    expect(await screen.findByText('Reading chapter 2 of 4')).toBeVisible()
+    expect(fetched.some((url) => url.startsWith(`/jobs/${job.id}/log`))).toBe(true)
+  })
 })
 
 describe('the offer to retranslate after a notebook change', () => {

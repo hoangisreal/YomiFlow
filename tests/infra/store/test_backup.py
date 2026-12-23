@@ -34,7 +34,7 @@ def test_backup_is_a_consistent_copy_that_opens_and_restores(tmp_path: Path) -> 
 
 
 def _v3_database(tmp_path: Path) -> Path:
-    """A database that predates migrations 0004 to 0009."""
+    """A database that predates migrations 0004 to 0010."""
     db, conn, _vol = fixture_volume(tmp_path)
     conn.close()
     raw = sqlite3.connect(db)
@@ -42,6 +42,7 @@ def _v3_database(tmp_path: Path) -> Path:
     raw.execute("DROP TABLE replace_rule")
     raw.execute("DROP TABLE qa_rule_off")
     raw.execute("DROP TABLE batch_job")
+    raw.execute("DROP TABLE job_log")
     raw.execute("ALTER TABLE translation DROP COLUMN raw_text")
     raw.execute("ALTER TABLE job DROP COLUMN outcome")
     raw.execute("ALTER TABLE job DROP COLUMN outcome_data")

@@ -117,6 +117,9 @@ class PipelinePlan(BaseModel):
     # What each paid button costs on its own (middle of the range; None: no known price), so the
     # buttons can say it: prescan, translate, pronoun-fix, refine.
     step_usd: dict[str, float | None] = {}
+    # The model each stage would call, by stage key: translate, prescan_map, prescan_reduce,
+    # review, refine. The monitor names the current stage's model.
+    stage_models: dict[str, str] = {}
 
 
 class StepCost(BaseModel):
@@ -294,6 +297,15 @@ def plan(settings: Settings, volume_id: int, *, mode: RunMode = "pipeline") -> P
             "resolve-issues": None
             if review_whole is None
             else _usd(review_whole * AUTO_REVIEW_RATIO),
+        },
+        stage_models={
+            "translate": str(settings.translate),
+            "prescan_map": str(settings.prescan_map),
+            "prescan_reduce": str(settings.prescan_reduce),
+            "review": str(review_choice),
+            "refine": str(
+                settings.translate if settings.refine_mode == "session" else review_choice
+            ),
         },
     )
 

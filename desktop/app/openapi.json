@@ -2630,6 +2630,60 @@
     "title": "JobBody",
     "type": "object"
    },
+   "JobLogPage": {
+    "properties": {
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/JobLogRow"
+      },
+      "title": "Entries",
+      "type": "array"
+     },
+     "has_more": {
+      "title": "Has More",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "entries",
+     "has_more"
+    ],
+    "title": "JobLogPage",
+    "type": "object"
+   },
+   "JobLogRow": {
+    "properties": {
+     "at": {
+      "title": "At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "job_id": {
+      "title": "Job Id",
+      "type": "integer"
+     },
+     "message": {
+      "title": "Message",
+      "type": "string"
+     },
+     "progress": {
+      "title": "Progress",
+      "type": "number"
+     }
+    },
+    "required": [
+     "id",
+     "job_id",
+     "at",
+     "progress",
+     "message"
+    ],
+    "title": "JobLogRow",
+    "type": "object"
+   },
    "JobRow": {
     "properties": {
      "finished_at": {
@@ -3047,6 +3101,14 @@
      "spent_usd": {
       "title": "Spent Usd",
       "type": "number"
+     },
+     "stage_models": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "default": {},
+      "title": "Stage Models",
+      "type": "object"
      },
      "step_usd": {
       "additionalProperties": {
@@ -6138,6 +6200,78 @@
      }
     },
     "summary": "Job",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/jobs/{job_id}/log": {
+   "get": {
+    "description": "The job's progress history, newest page first, for the run monitor.",
+    "operationId": "job_log_api_v1_jobs__job_id__log_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "before_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 200,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobLogPage"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Job Log",
     "tags": [
      "v1"
     ]

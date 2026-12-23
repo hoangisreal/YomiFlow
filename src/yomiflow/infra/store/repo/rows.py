@@ -136,6 +136,14 @@ class JobRow(Row):
     outcome_data: dict[str, int | str] = Field(default_factory=dict)
 
 
+class JobLogRow(Row):
+    id: int
+    job_id: int
+    at: str
+    progress: float
+    message: str
+
+
 class CostSummary(Row):
     calls: int
     input_tokens: int

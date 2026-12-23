@@ -9,21 +9,40 @@ from collections.abc import Mapping, Sequence
 from yomiflow.infra.store.db import transaction
 from yomiflow.infra.store.errors import NotFoundError
 from yomiflow.infra.store.repo.events import add_event, events_after
-from yomiflow.infra.store.repo.rows import BatchJobRow, JobRow, one_row, rowid
+from yomiflow.infra.store.repo.rows import BatchJobRow, JobLogRow, JobRow, one_row, rowid
 
 # ------------------------------------------------------------------ jobs
 _JOB_SELECT = (
     "SELECT id, volume_id, kind, status, progress, message, started_at, finished_at, outcome, "
     "outcome_data FROM job "
 )
+_JOB_LOG_SELECT = "SELECT id, job_id, at, progress, message FROM job_log "
+JOB_LOG_KEEP = 1_000  # newest lines kept per job; old history is bounded
 
 
 def _job(row: sqlite3.Row) -> JobRow:
     return JobRow(**{**dict(row), "outcome_data": json.loads(row["outcome_data"])})
 
 
+def _job_log(row: sqlite3.Row) -> JobLogRow:
+    return JobLogRow(**dict(row))
+
+
 def start_job(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> int:
     return rowid(conn.execute("INSERT INTO job (volume_id, kind) VALUES (?, ?)", (volume_id, kind)))
+
+
+def _append_job_log(conn: sqlite3.Connection, job_id: int, progress: float, message: str) -> None:
+    """Append one progress line, keeping only the newest bounded history for this job."""
+    conn.execute(
+        "INSERT INTO job_log (job_id, progress, message) VALUES (?, ?, ?)",
+        (job_id, progress, message),
+    )
+    conn.execute(
+        "DELETE FROM job_log WHERE job_id = ? AND id <= ("
+        "SELECT id FROM job_log WHERE job_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?)",
+        (job_id, job_id, JOB_LOG_KEEP),
+    )
 
 
 def update_job(
@@ -35,6 +54,7 @@ def update_job(
     status: str | None = None,
     outcome: str | None = None,
     outcome_data: Mapping[str, int | str] | None = None,
+    log: bool = False,
 ) -> None:
     # One transaction: the SSE watcher must never see a finished outcome on a 'running' row.
     with transaction(conn):
@@ -53,6 +73,29 @@ def update_job(
                 "ELSE strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END WHERE id = ?",
                 (status, status, job_id),
             )
+        if log:
+            row = conn.execute(
+                "SELECT progress, message FROM job WHERE id = ?", (job_id,)
+            ).fetchone()
+            if row is not None:
+                _append_job_log(conn, job_id, float(row["progress"]), str(row["message"]))
+
+
+def list_job_log(
+    conn: sqlite3.Connection,
+    job_id: int,
+    *,
+    before_id: int | None = None,
+    limit: int = 200,
+) -> tuple[list[JobLogRow], bool]:
+    """Newest ``limit`` lines of a job (oldest first) and whether older lines exist."""
+    where = "WHERE job_id = ?" if before_id is None else "WHERE job_id = ? AND id < ?"
+    params: tuple[int, ...] = (job_id,) if before_id is None else (job_id, before_id)
+    rows = conn.execute(
+        _JOB_LOG_SELECT + where + " ORDER BY id DESC LIMIT ?", (*params, limit + 1)
+    ).fetchall()
+    has_more = len(rows) > limit
+    return [_job_log(r) for r in reversed(rows[:limit])], has_more
 
 
 def get_job(conn: sqlite3.Connection, job_id: int) -> JobRow:
@@ -92,13 +135,21 @@ def running_jobs(conn: sqlite3.Connection) -> list[int]:
 
 def fail_stale_job(conn: sqlite3.Connection, job_id: int) -> bool:
     """Close a job left 'running' by a process that is gone; False when it had ended anyway."""
-    done = conn.execute(
-        "UPDATE job SET status = 'failed', message = 'interrupted', outcome = 'interrupted', "
-        "outcome_data = '{}', finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
-        "WHERE id = ? AND status = 'running'",
-        (job_id,),
-    )
-    return done.rowcount > 0
+    with transaction(conn):
+        done = conn.execute(
+            "UPDATE job SET status = 'failed', message = 'interrupted', outcome = 'interrupted', "
+            "outcome_data = '{}', finished_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+            "WHERE id = ? AND status = 'running'",
+            (job_id,),
+        )
+        closed = done.rowcount > 0
+        if closed:
+            row = conn.execute(
+                "SELECT progress, message FROM job WHERE id = ?", (job_id,)
+            ).fetchone()
+            if row is not None:
+                _append_job_log(conn, job_id, float(row["progress"]), str(row["message"]))
+    return closed
 
 
 # Another window's ask to stop a job; the process that runs the job reads it.

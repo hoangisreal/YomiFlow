@@ -20,7 +20,7 @@
 ## Files
 - `api_v1.py`: `router` (puts the areas together), `install`
 - `routes/` has one module per area, each with `add_routes`; find a route with `grep -rn '@r\.' routes/`:
-  `routes/volumes.py` (shelf, import, covers, costs), `routes/jobs.py` (runs, queue, compare, route),
+  `routes/volumes.py` (shelf, import, covers, costs), `routes/jobs.py` (runs, log, queue, compare, route),
   `routes/notebook.py`, `routes/segments.py` (lines, find and replace), `routes/checks.py` (issues, QA rules,
   replacement rules), `routes/export.py`, `routes/events.py` (SSE), `routes/app_settings.py` (connections, keys,
   budgets, sharing)
@@ -29,7 +29,7 @@
 - `jobs/manager.py`: `JobManager` (one job per volume; `start_series`), `JobLock`, `Outcome`
 - `jobs/kinds.py`: `JobKind`, `job_fn` (what each kind does), `start_checked` · `jobs/series.py`: `series_queue_fn`
   (pipeline and automatic modes), `start_series_queue`
-- `jobs/watch.py`: `JobWatcher` (rows → SSE events)
+- `jobs/watch.py`: `JobWatcher`, `JobEvent` (rows + cost → SSE events)
 - `auth.py`: `TokenAuth`, `api_lifespan` (also used by the sidecar)
 - `app.py`: `create_app` for `yomiflow serve` (the desktop's process is `sidecar.py`)
 - `guards.py`: `install_loopback_guard`, `SECURITY_HEADERS`

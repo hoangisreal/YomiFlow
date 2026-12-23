@@ -9,12 +9,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../api/client'
 import { inDesktop } from '../lib/desktop/desktop'
+import { ACTIVE as LIVE, useJobs } from '../lib/jobs/jobs'
 import { guardFileDrops } from '../lib/ui/dropGuard'
 import { touchRecent, useRecent } from '../lib/ui/recent'
 import { isFoldShortcut, isSearchShortcut, leftPage, useSidebar } from '../lib/ui/sidebar'
 import { badgeVersion, maybeAutoCheckUpdate, useUpdateState } from '../lib/desktop/update'
 import { BookCover } from './BookCover'
-import { BookIcon, BookOpenIcon, BooksIcon, InboxIcon, PencilIcon, SearchIcon, SidebarIcon, SlidersIcon, UsersIcon } from './icons'
+import { BookIcon, BookOpenIcon, BooksIcon, InboxIcon, PencilIcon, PulseIcon, SearchIcon, SidebarIcon, SlidersIcon, UsersIcon } from './icons'
 import { JobTray } from './JobTray'
 import { QuickSearch } from './QuickSearch'
 
@@ -30,6 +31,8 @@ export function Shell() {
   const { t } = useTranslation()
   const path = useRouterState({ select: (s) => s.location.pathname })
   const { folded, toggle } = useSidebar(path)
+  const { jobs } = useJobs()
+  const running = Object.values(jobs).filter((e) => LIVE.has(e.job.status)).length
   const updateState = useUpdateState()
   const updateVer = inDesktop() ? badgeVersion(updateState) : null
   // Labels fade as the rail narrows (the width clips them); screen readers still read them.
@@ -108,6 +111,24 @@ export function Shell() {
           <Link to="/" className={NAV} activeProps={ACTIVE} activeOptions={{ exact: true }} title={tip(t('nav.library'))}>
             <BooksIcon className={ICON} />
             <span className={label}>{t('nav.library')}</span>
+          </Link>
+          <Link
+            to="/monitor"
+            className={NAV}
+            activeProps={ACTIVE}
+            title={tip(t('nav.monitor'))}
+            aria-label={running > 0 ? `${t('nav.monitor')} (${running})` : undefined}
+          >
+            <PulseIcon className={ICON} />
+            <span className={`flex-1 ${label}`}>{t('nav.monitor')}</span>
+            {running > 0 && (
+              <span
+                aria-hidden
+                className={`rounded-full bg-amber-soft px-1.5 text-[11px] font-semibold text-amber ${label}`}
+              >
+                {running}
+              </span>
+            )}
           </Link>
           <Link
             to="/settings"

@@ -36,6 +36,7 @@ Settings
 - `settings/useConnections.ts`: `useConnections`, `useModelList`, `useKeyChanged`
 
 Screens in one file
+- `Monitor.tsx`: `Monitor` (all active jobs, series queues and recent finished logs)
 - `Inbox.tsx`: `Inbox` (open issues by kind) · `Tools.tsx`: `Tools`, `FindReplace`, `Rules`, `Suggestions`
 - `Compare.tsx`: `Compare` (blind A/B of two models, ADR-0020)
 

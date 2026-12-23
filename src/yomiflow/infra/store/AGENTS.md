@@ -23,8 +23,9 @@
   (history) · `human_override` (hand edits by `source_hash`, series-wide) · `translation_cache` · `scene_turn`
 - Notebook: `bible` `bible_snapshot` (JSON) · `prescan_result` (cast/map checkpoints)
 - Quality: `qa_issue` · `qa_rule_off` · `replace_rule`
-- Runs: `job` · `llm_call` (tokens, USD, latency by `purpose`) · `event` (kinds such as `prescan.done`,
-  `bible.approved`, `bible.redo`, `refine.scene`, `job.stop`, `export`) · `batch_job` (unused)
+- Runs: `job` · `job_log` (bounded progress history) · `llm_call` (tokens, USD, latency by `purpose`) ·
+  `event` (kinds such as `prescan.done`, `bible.approved`, `bible.redo`, `refine.scene`, `job.stop`, `export`) ·
+  `batch_job` (unused)
 
 ## Files
 - `db.py`: `connect`, `open_db`, `transaction`, `migrate`, `backup_db`
@@ -40,6 +41,6 @@
 - `repo/events.py`: `add_event`, `latest_event` · `repo/rules.py`: `insert_rule`
 - `repo/bible.py`: `load_bible_json`, `bible_approved`, `note_bible_change`, `pending_bible_changes`
 - `repo/issues.py`: `replace_qa_issues`, `list_qa_issues`, `resolve_qa_issue`, `carry_dismissals`
-- `repo/jobs.py`: `start_job`, `update_job`, `fail_stale_job`, `request_stop`
+- `repo/jobs.py`: `start_job`, `update_job`, `fail_stale_job`, `request_stop`, `list_job_log`
 
 Tests: `tests/infra/store/` (`settings.ensure_dirs()` before `connect`). ADRs: 0001, 0007.

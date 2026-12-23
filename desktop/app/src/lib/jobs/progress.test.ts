@@ -61,6 +61,19 @@ describe('job progress', () => {
     expect(progressText('5/5 Soát lỗi: dịch lại dòng còn lỗi QA', i18n.t)).toBe('Đang dịch lại các dòng còn lỗi QA…')
   })
 
+  it('names the nested AI review sub-progress', async () => {
+    await i18n.changeLanguage('en')
+    expect(progressText('5/5 Soát lỗi: biên tập độc lập', i18n.t)).toBe('Independent re-edit in progress…')
+    expect(progressText('5/5 Soát lỗi: biên tập: cảnh 2/5', i18n.t)).toBe('Re-edit: Scene 2 of 5')
+    expect(progressText('5/5 Soát lỗi: tự sửa: lượt 1/2: cảnh 2/5', i18n.t)).toBe(
+      'Auto-fix: Round 1/2: scene 2 of 5',
+    )
+    expect(progressText('5/5 Soát lỗi: tự sửa: chấm chương 1/4', i18n.t)).toBe(
+      'Auto-fix: Scoring chapter 1 of 4',
+    )
+    expect(progressText('5/5 Soát lỗi: chấm chương 1/4', i18n.t)).toBe('Scoring chapter 1 of 4')
+  })
+
   it('shows any other text as sent', () => {
     expect(progressText('4/5 Kiểm tra: something new', i18n.t)).toBe('something new')
     expect(progressText('đang làm', i18n.t)).toBe('đang làm')

@@ -34,6 +34,14 @@ const FORMS: [RegExp, string, (m: RegExpExecArray) => Record<string, number>][] 
   [/^dịch lại dòng còn lỗi QA$/, 'redoQa', () => ({})],
   [/^rà nhất quán toàn tập$/, 'consistency', () => ({})],
   [/^chấm điểm chất lượng$/, 'scoring', () => ({})],
+  // Nested progress of the automatic review's editor refine and Auto-Resolve pass.
+  [/^biên tập độc lập$/, 'editorRefineStart', () => ({})],
+  [
+    /^lượt (\d+)\/(\d+): cảnh (\d+)\/(\d+)$/,
+    'resolveScene',
+    (m) => ({ round: Number(m[1]), rounds: Number(m[2]), done: Number(m[3]), total: Number(m[4]) }),
+  ],
+  [/^chấm chương (\d+)\/(\d+)$/, 'scoringChapter', (m) => ({ done: Number(m[1]), total: Number(m[2]) })],
 ]
 
 // pipeline.LABELS → flow.steps. A step that has said nothing yet ("5/5 Soát lỗi: bắt đầu") is
@@ -52,6 +60,11 @@ export function progressText(message: string, t: TFunction): string {
   if (started) return t('jobs.progress.step', { step: t(`flow.steps.${started}`) })
   const step = STEP_MESSAGE.exec(message)
   const detail = step ? step[3] : message
+  const nested = /^(tự sửa|biên tập): (.*)$/.exec(detail)
+  if (nested) {
+    const key = nested[1] === 'tự sửa' ? 'resolveFix' : 'editorRefine'
+    return t(`jobs.progress.${key}`, { detail: progressText(nested[2], t) })
+  }
   for (const [re, key, values] of FORMS) {
     const m = re.exec(detail)
     if (m) return t(`jobs.progress.${key}`, values(m))

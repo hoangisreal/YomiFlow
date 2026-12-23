@@ -18,6 +18,7 @@ const row = (id: number, volume_id: number, kind: string, status: string, outcom
     outcome_data: data,
   } as JobRow,
   volume_cost_usd: 0,
+  volume_cost: { calls: 0, input_tokens: 0, output_tokens: 0, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0 },
 })
 const byId = (...events: JobEvent[]) => Object.fromEntries(events.map((e) => [e.job.id, e]))
 

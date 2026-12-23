@@ -45,7 +45,7 @@ describe('JobTray', () => {
     render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <I18nextProvider i18n={i18n}>
-          <JobsContext.Provider value={{ jobs: { 5: { job, volume_cost_usd: 0 } }, routes: {}, ended: {} }}>
+          <JobsContext.Provider value={{ jobs: { 5: { job, volume_cost_usd: 0, volume_cost: { calls: 0, input_tokens: 0, output_tokens: 0, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0 } } }, routes: {}, ended: {} }}>
             <JobTray />
           </JobsContext.Provider>
         </I18nextProvider>

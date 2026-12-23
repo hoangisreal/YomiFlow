@@ -42,6 +42,11 @@ class JobStarted(BaseModel):
     already_running: bool  # one job per volume: the running one is returned instead
 
 
+class JobLogPage(BaseModel):
+    entries: list[repo.JobLogRow]  # oldest first
+    has_more: bool  # older lines exist before the first entry
+
+
 class RouteBody(BaseModel):
     models: list[str]  # "provider:model", first = primary, then the fallback chain in order
 
@@ -134,6 +139,24 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
         def read() -> repo.JobRow:
             with open_db(settings.db_path) as conn:
                 return repo.get_job(conn, job_id)
+
+        return store_call(read)
+
+    @r.get("/jobs/{job_id}/log")
+    def job_log(
+        job_id: int,
+        before_id: Annotated[int | None, Query(ge=1)] = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 200,
+    ) -> JobLogPage:
+        """The job's progress history, newest page first, for the run monitor."""
+
+        def read() -> JobLogPage:
+            with open_db(settings.db_path) as conn:
+                repo.get_job(conn, job_id)
+                entries, has_more = repo.list_job_log(
+                    conn, job_id, before_id=before_id, limit=limit
+                )
+            return JobLogPage(entries=entries, has_more=has_more)
 
         return store_call(read)
 

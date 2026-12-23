@@ -34,3 +34,4 @@ code, older wording in `git log`.
 | [0023](0023-autonomous-ai-review.md) | Autonomous AI review, targeted issue resolution, and quality audit |
 | [0024](0024-layered-package.md) | The package tree is the layer diagram: imports only go down |
 | [0025](0025-two-run-modes.md) | Two run modes: the readable pipeline and the automatic one-click run |
+| [0026](0026-run-monitor-and-job-log.md) | Persisted job log and one shared run monitor |

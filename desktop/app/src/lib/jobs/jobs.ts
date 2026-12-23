@@ -9,6 +9,8 @@ export type JobRow = Schemas['JobRow']
 export interface JobEvent {
   job: JobRow
   volume_cost_usd: number
+  /** The same cost as a full summary: calls and tokens for the run monitor. */
+  volume_cost: Schemas['CostSummary']
 }
 
 export interface RouteEvent {

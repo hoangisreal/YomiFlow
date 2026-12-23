@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -238,6 +239,30 @@ def test_job_fn_maps_every_kind_to_its_structured_outcome(
     monkeypatch.setattr(services, "qa", lambda *_a, **_k: [1, 2, 3])
     out = job_fn(settings, 1, "qa")(noop, cancel)
     assert out.code == "qa" and out.data == {"issues": 3}
+
+
+def test_job_progress_is_logged_once_and_the_outcome_is_the_last_line(tmp_path: Path) -> None:
+    db_path, conn, vol = fixture_volume(tmp_path)
+    manager = JobManager(db_path)
+
+    def work(progress: Any, _cancel: threading.Event) -> Outcome:
+        progress(0.25, "cảnh 1")
+        progress(0.25, "cảnh 1")  # identical update: not stored twice
+        progress(0.5, "cảnh 2")
+        return Outcome("qa", "ok")
+
+    try:
+        job_id = manager.start(vol, "qa", work)
+        for _ in range(200):
+            if manager.running(vol) is None:
+                break
+            time.sleep(0.01)
+        assert manager.running(vol) is None
+        entries, has_more = repo.list_job_log(conn, job_id, limit=10)
+        assert [e.message for e in entries] == ["cảnh 1", "cảnh 2", "ok"]
+        assert entries[-1].progress == 1.0 and has_more is False
+    finally:
+        manager.close()
 
 
 def test_job_manager_concurrency_guards_settings_lock_and_series_conflicts(tmp_path: Path) -> None:

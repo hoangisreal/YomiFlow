@@ -51,6 +51,7 @@ def series_queue_fn(
 
     def run(progress: Progress, cancel: threading.Event) -> Outcome:
         span = [0.0, width]  # [start, width] of the step that runs now
+        step_label = [""]  # pipeline series wrap raw engine lines as "1/5 Đọc trước: …"
 
         def on_step(vid: int, step: services.QueueStep) -> None:
             move(vid)
@@ -61,10 +62,20 @@ def series_queue_fn(
                 span[:] = [start, width * _PRESCAN_SHARE]
             else:
                 span[:] = [start + width * _PRESCAN_SHARE, width * (1 - _PRESCAN_SHARE)]
-            progress(span[0], "bắt đầu")
+            if mode == "auto":
+                step_label[0] = ""
+                progress(span[0], "bắt đầu")
+            else:
+                step_label[0] = (
+                    f"1/5 {pipeline.LABELS['prescan']}"
+                    if step == "prescan"
+                    else f"2/5 {pipeline.LABELS['translate']}"
+                )
+                progress(span[0], f"{step_label[0]}: bắt đầu")
 
         def step_progress(frac: float, message: str) -> None:
-            progress(span[0] + span[1] * min(max(frac, 0.0), 1.0), message)
+            framed = f"{step_label[0]}: {message}" if step_label[0] else message
+            progress(span[0] + span[1] * min(max(frac, 0.0), 1.0), framed)
 
         # Only what the manager holds: a volume imported since the start is held by no one.
         held = set(slot)

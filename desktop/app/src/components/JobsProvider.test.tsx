@@ -78,6 +78,7 @@ describe('JobsProvider', () => {
           updated_at: '2026-12-21T00:00:00Z',
         },
         volume_cost_usd: 0.12,
+        volume_cost: { calls: 2, input_tokens: 100, output_tokens: 50, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0.12 },
       }),
     })
 

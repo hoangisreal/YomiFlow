@@ -11,7 +11,7 @@ import re
 from typing import Literal
 
 SourceLang = Literal["en", "ja"]
-# Store key: one ``event`` row per volume (no migration; ``repo._VOLUME_SELECT`` reads it).
+# Store key: one ``event`` row per volume (no migration; ``repo.volumes`` reads it).
 EVENT_KIND = "source.lang"
 
 # Kana and kanji: what a Japanese line is written in. The katakana middle dot (U+30FB) is left

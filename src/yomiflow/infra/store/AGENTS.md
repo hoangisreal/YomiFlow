@@ -5,14 +5,14 @@
 - Writes happen inside `transaction` (`BEGIN IMMEDIATE`). Machine text has one write path,
   `write_machine_translation`; the hand-edit lock is guarded there, in its SQL condition and by a trigger.
 - `translation_attempt` is append-only; archive a volume instead of deleting.
-- `repo.py` returns pydantic models, never `sqlite3.Row`; errors are the classes in `errors.py`.
+- `repo/` returns pydantic models, never `sqlite3.Row`; errors are the classes in `errors.py`.
 - Each thread opens its own connection (`open_db`). A full disk is one coded error: `is_disk_full`, `disk_full_named`.
 - Before a new table or column, check whether an `event` row does (volume settings, reports, checkpoints do).
 
 ## Add a column
 1. New `migrations/NNNN_<slug>.sql`, next number, no `BEGIN`/`COMMIT`/`PRAGMA user_version`; never edit a committed
    one. `migrate` backs the database up first.
-2. `repo.py`: the `…Row` model, its `_…_SELECT` constant, the insert or update.
+2. `repo/rows.py`: the `…Row` model; in the module of its area: the `_…_SELECT` constant, the insert or update.
 3. Survive a reimport? `carry_translation`, `carry_dismissals`, `carry_prescan`, `move_costs`; events are copied
    only by `_carry_phase1` (`usecases/library/reimport.py`).
 4. Update `tests/store/` (schema version, start versions, downgrade) and, for an API row model, the OpenAPI snapshot.
@@ -29,10 +29,17 @@
 ## Files
 - `db.py`: `connect`, `open_db`, `transaction`, `migrate`, `backup_db`
 - `errors.py`: `StoreError`, `NotFoundError`, `HumanLockedError`, `DiskFullError`, `is_disk_full`, `disk_full_named`
-- `repo.py`, in file order: `create_volume`, `require_active`, `archive_volume`, `list_segments`,
-  `list_utterances`, `get_translations`, `write_machine_translation`, `set_human_translation`,
-  `unlock_translation`, `flag_stale`, `apply_overrides`, `discard_dry_run`, `cache_key`, `record_llm_call`,
-  `call_groups`, `add_event`, `latest_event`, `load_bible_json`, `bible_approved`, `put_scene_turn`,
-  `replace_qa_issues`, `list_qa_issues`, `resolve_qa_issue`, `start_job`, `update_job`, `insert_rule`
+`repo/`: callers write `repo.get_volume(…)`; a new public name joins `repo/__init__.py`
+- `repo/rows.py`: every `…Row` model, `one_row`, `id_marks`, `nfc`
+- `repo/volumes.py`: `create_volume`, `require_active`, `archive_volume`, `get_or_create_series`
+- `repo/segments.py`: `list_segments`, `list_utterances`, `list_scenes`, `list_active_chapters`
+- `repo/translations.py`: `write_machine_translation`, `set_human_translation`, `unlock_translation`, `flag_stale`,
+  `carry_translation`, `apply_overrides`, `discard_dry_run`
+- `repo/runs.py`: `cache_key`, `put_scene_turn`, `put_prescan`, `carry_prescan`
+- `repo/calls.py`: `record_llm_call`, `call_groups`, `volume_cost`, `move_costs`
+- `repo/events.py`: `add_event`, `latest_event` · `repo/rules.py`: `insert_rule`
+- `repo/bible.py`: `load_bible_json`, `bible_approved`, `note_bible_change`, `pending_bible_changes`
+- `repo/issues.py`: `replace_qa_issues`, `list_qa_issues`, `resolve_qa_issue`, `carry_dismissals`
+- `repo/jobs.py`: `start_job`, `update_job`, `fail_stale_job`, `request_stop`
 
 Tests: `tests/store/` (`settings.ensure_dirs()` before `connect`). ADRs: 0001, 0007.

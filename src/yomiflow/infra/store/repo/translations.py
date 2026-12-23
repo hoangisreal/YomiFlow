@@ -1,0 +1,480 @@
+"""Translated lines. Every write to one is here, behind the ``human_locked`` guard."""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Sequence
+
+from yomiflow.infra.store.db import transaction
+from yomiflow.infra.store.errors import HumanLockedError, NotFoundError, StoreError
+from yomiflow.infra.store.repo.rows import (
+    AttemptRow,
+    ChapterProgress,
+    HandEditRow,
+    MachineLineRow,
+    TranslationRow,
+    id_marks,
+    nfc,
+    one_row,
+)
+from yomiflow.infra.store.repo.runs import cache_put
+from yomiflow.infra.store.repo.segments import get_segment
+
+MACHINE_ORIGINS = frozenset({"llm", "fallback", "cache"})
+# Short lines ("Yes.", "…!") recur with different speakers; only longer hand edits are reused
+# across the series, so one fix never locks the wrong register everywhere.
+OVERRIDE_MIN_CHARS = 40
+
+
+def carry_translation(
+    conn: sqlite3.Connection, *, segment_id: int, tr: TranslationRow, notes: str
+) -> None:
+    """Copy a translation onto a freshly created segment (reimport), lock state included.
+
+    Only for new segments that have no translation yet, inside the caller's transaction; the
+    attempt log records where the text came from.
+    """
+    record_attempt(
+        conn,
+        segment_id=segment_id,
+        text=tr.text,
+        origin=tr.origin,
+        model=tr.model,
+        cache_key=None,
+        valid=True,
+        error="carried over by reimport",
+    )
+    conn.execute(
+        "INSERT INTO translation (segment_id, text, origin, model, cache_key, notes, flag, "
+        "human_locked, locked_at, raw_text) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)",
+        (
+            segment_id,
+            tr.text,
+            tr.origin,
+            tr.model,
+            notes,
+            tr.flag,
+            int(tr.human_locked),
+            tr.locked_at,
+            tr.raw_text,
+        ),
+    )
+
+
+# ------------------------------------------------------------------ translations + lock guard
+_TRANSLATION_SELECT = (
+    "SELECT segment_id, text, origin, model, cache_key, notes, flag, human_locked, locked_at, "
+    "updated_at, raw_text FROM translation "
+)
+
+
+def get_translations(
+    conn: sqlite3.Connection, segment_ids: Sequence[int]
+) -> dict[int, TranslationRow]:
+    rows = conn.execute(
+        _TRANSLATION_SELECT + "WHERE segment_id IN (SELECT value FROM json_each(?))",
+        (id_marks(segment_ids),),
+    ).fetchall()
+    return {int(r["segment_id"]): TranslationRow(**dict(r)) for r in rows}
+
+
+def locked_segment_ids(conn: sqlite3.Connection, *, volume_id: int) -> set[int]:
+    rows = conn.execute(
+        "SELECT t.segment_id FROM translation t JOIN segment s ON s.id = t.segment_id "
+        "WHERE s.volume_id = ? AND t.human_locked = 1",
+        (volume_id,),
+    ).fetchall()
+    return {int(r["segment_id"]) for r in rows}
+
+
+def record_attempt(
+    conn: sqlite3.Connection,
+    *,
+    segment_id: int,
+    text: str,
+    origin: str,
+    model: str | None,
+    cache_key: str | None,
+    valid: bool,
+    error: str | None = None,
+) -> None:
+    conn.execute(
+        "INSERT INTO translation_attempt "
+        "(segment_id, text, origin, model, cache_key, valid, error) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (segment_id, text, origin, model, cache_key, int(valid), error),
+    )
+
+
+def write_machine_translation(
+    conn: sqlite3.Connection,
+    *,
+    segment_id: int,
+    text: str,
+    origin: str,
+    model: str | None,
+    cache_key: str | None,
+    notes: str = "",
+    flag: str | None = None,
+    raw_text: str | None = None,
+) -> bool:
+    """The single write path for machine text. Raises :class:`HumanLockedError` on a locked row.
+
+    Returns False, writing nothing (not even an attempt), when a --dry-run's echo would replace
+    a real translation: the echo is the English source, never a better text.
+
+    ``raw_text`` is the model's text before replacement rules (None = ``text`` is raw). It is
+    what the cache keeps, so a cache hit or a later rule run starts from it, never from text the
+    rules already rewrote.
+    """
+    if origin not in MACHINE_ORIGINS:
+        raise StoreError(f"machine write with non-machine origin {origin!r}")
+    text = nfc(text)
+    raw = text if raw_text is None else nfc(raw_text)
+    stored_raw = None if raw == text else raw
+    with transaction(conn):
+        row = conn.execute(
+            "SELECT human_locked, model FROM translation WHERE segment_id = ?", (segment_id,)
+        ).fetchone()
+        if row is not None and row["human_locked"]:
+            raise HumanLockedError(segment_id)
+        if model == DRY_RUN_MODEL and row is not None and row["model"] != DRY_RUN_MODEL:
+            return False
+        record_attempt(
+            conn,
+            segment_id=segment_id,
+            text=text,
+            origin=origin,
+            model=model,
+            cache_key=cache_key,
+            valid=True,
+        )
+        # The WHERE on the upsert is the second guard layer, in case the check above is bypassed.
+        conn.execute(
+            "INSERT INTO translation "
+            "(segment_id, text, origin, model, cache_key, notes, flag, raw_text) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT (segment_id) DO UPDATE SET text = excluded.text, "
+            "origin = excluded.origin, model = excluded.model, cache_key = excluded.cache_key, "
+            "notes = excluded.notes, flag = excluded.flag, raw_text = excluded.raw_text, "
+            "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+            "WHERE translation.human_locked = 0",
+            (segment_id, text, origin, model, cache_key, notes, flag, stored_raw),
+        )
+        # Only primary-model output is cached: the key names the primary model, and fallback
+        # text served from cache would lose its "fallback" flag. The raw text is cached, not the
+        # rule output: rules may change, and a hit runs the current ones once.
+        if cache_key and origin == "llm":
+            cache_put(conn, key=cache_key, text=raw, notes=notes, model=model)
+    return True
+
+
+# The machine text a hand edit replaced is the newest valid machine attempt of the line (a hand
+# edit clears ``raw_text``, and the attempt log is append-only). A line a reimport carried over
+# has no attempt of its own: fall back to the newest attempt for the same source in the series.
+# The literals mirror MACHINE_ORIGINS; the dry-run echo is the English source, never a baseline.
+_HAND_EDITS = (
+    "SELECT s.id AS segment_id, s.volume_id, s.source_hash, s.plain_text, t.text, COALESCE("
+    "(SELECT a.text FROM translation_attempt a WHERE a.segment_id = s.id AND a.valid = 1 "
+    " AND a.origin IN ('llm', 'fallback', 'cache') AND COALESCE(a.model, '') <> :echo "
+    " ORDER BY a.id DESC LIMIT 1), "
+    "(SELECT a.text FROM translation_attempt a JOIN segment s2 ON s2.id = a.segment_id "
+    " JOIN volume v2 ON v2.id = s2.volume_id "
+    " WHERE s2.source_hash = s.source_hash AND v2.series_id = v.series_id AND a.valid = 1 "
+    " AND a.origin IN ('llm', 'fallback', 'cache') AND COALESCE(a.model, '') <> :echo "
+    " ORDER BY a.id DESC LIMIT 1)) AS machine_text "
+    "FROM translation t JOIN segment s ON s.id = t.segment_id JOIN volume v ON v.id = s.volume_id "
+    "WHERE v.series_id = :series AND v.archived_at IS NULL AND t.origin IN ('human', 'override') "
+    "ORDER BY v.ordinal, s.chapter_id, s.ordinal"
+)
+
+
+def hand_edits(conn: sqlite3.Connection, series_id: int) -> list[HandEditRow]:
+    """Hand-edited lines of a series' active volumes with the machine text each replaced."""
+    rows = conn.execute(_HAND_EDITS, {"series": series_id, "echo": DRY_RUN_MODEL}).fetchall()
+    return [HandEditRow(**dict(r)) for r in rows]
+
+
+def machine_lines(conn: sqlite3.Connection, series_id: int) -> list[MachineLineRow]:
+    """Unlocked machine text of a series' active volumes: what a new replacement rule rewrites."""
+    rows = conn.execute(
+        "SELECT s.id AS segment_id, s.plain_text, t.text FROM translation t "
+        "JOIN segment s ON s.id = t.segment_id JOIN volume v ON v.id = s.volume_id "
+        "WHERE v.series_id = ? AND v.archived_at IS NULL AND t.human_locked = 0 "
+        "AND t.origin IN ('llm', 'fallback', 'cache') AND COALESCE(t.model, '') <> ? "
+        "ORDER BY v.ordinal, s.chapter_id, s.ordinal",
+        (series_id, DRY_RUN_MODEL),
+    ).fetchall()
+    return [MachineLineRow(**dict(r)) for r in rows]
+
+
+def flag_stale(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> None:
+    """Mark machine text that a re-translation is to replace or failed to (out of date)."""
+    conn.execute(
+        "UPDATE translation SET flag = 'stale' WHERE human_locked = 0 "
+        "AND segment_id IN (SELECT value FROM json_each(?))",
+        (id_marks(segment_ids),),
+    )
+
+
+def count_stale(conn: sqlite3.Connection, volume_id: int) -> int:
+    """Segments of a volume still carrying text a re-translation was to replace."""
+    row = conn.execute(
+        "SELECT COUNT(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
+        "WHERE s.volume_id = ? AND t.flag = 'stale'",
+        (volume_id,),
+    ).fetchone()
+    return int(row[0])
+
+
+def set_human_translation(conn: sqlite3.Connection, *, segment_id: int, text: str) -> None:
+    """Hand edit: lock the segment and remember the text for the same source across volumes."""
+    text = nfc(text)
+    with transaction(conn):
+        seg = get_segment(conn, segment_id)
+        series_id = int(
+            one_row(
+                conn.execute(
+                    "SELECT series_id FROM volume WHERE id = ?", (seg.volume_id,)
+                ).fetchone(),
+                "tập",
+            )["series_id"]
+        )
+        record_attempt(
+            conn,
+            segment_id=segment_id,
+            text=text,
+            origin="human",
+            model=None,
+            cache_key=None,
+            valid=True,
+        )
+        conn.execute(
+            "INSERT INTO translation (segment_id, text, origin, human_locked, locked_at) "
+            "VALUES (?, ?, 'human', 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) "
+            "ON CONFLICT (segment_id) DO UPDATE SET text = excluded.text, origin = 'human', "
+            "human_locked = 1, locked_at = excluded.locked_at, model = NULL, cache_key = NULL, "
+            "flag = NULL, raw_text = NULL, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
+            (segment_id, text),
+        )
+        if len(seg.plain_text) >= OVERRIDE_MIN_CHARS:
+            conn.execute(
+                "INSERT INTO human_override (series_id, source_hash, text) VALUES (?, ?, ?) "
+                "ON CONFLICT (series_id, source_hash) DO UPDATE SET text = excluded.text",
+                (series_id, seg.source_hash, text),
+            )
+
+
+def replace_unlocked_text(conn: sqlite3.Connection, *, segment_id: int, text: str) -> None:
+    """A find/replace on a line that is not locked: the text changes, the line stays as it was
+    (origin, model, unlocked, so a later run may translate it again). The new text is also the
+    new base for replacement rules, so applying them does not undo the replace."""
+    text = nfc(text)
+    with transaction(conn):
+        row = one_row(
+            conn.execute(
+                "SELECT human_locked, origin, model FROM translation WHERE segment_id = ?",
+                (segment_id,),
+            ).fetchone(),
+            f"bản dịch của đoạn {segment_id}",
+        )
+        if row["human_locked"]:
+            raise HumanLockedError(segment_id)
+        record_attempt(
+            conn,
+            segment_id=segment_id,
+            text=text,
+            origin=str(row["origin"]),
+            model=row["model"],
+            cache_key=None,
+            valid=True,
+            error="find/replace",
+        )
+        conn.execute(
+            "UPDATE translation SET text = ?, raw_text = NULL, "
+            "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+            "WHERE segment_id = ? AND human_locked = 0",
+            (text, segment_id),
+        )
+
+
+def unlock_translation(conn: sqlite3.Connection, *, segment_id: int) -> None:
+    """Explicit user action: the text stays, but machine passes may replace it again."""
+    with transaction(conn):
+        seg = get_segment(conn, segment_id)
+        conn.execute(
+            "UPDATE translation SET human_locked = 0, locked_at = NULL WHERE segment_id = ?",
+            (segment_id,),
+        )
+        conn.execute(
+            "DELETE FROM human_override WHERE source_hash = ? AND series_id = "
+            "(SELECT series_id FROM volume WHERE id = ?)",
+            (seg.source_hash, seg.volume_id),
+        )
+
+
+def set_translation_notes(conn: sqlite3.Connection, *, segment_id: int, notes: str) -> None:
+    """Replace a line's notes only (a translator's note written or removed by hand, ADR-0019).
+
+    Text, origin and lock stay as they are: a note is not a hand edit of the line, so it does not
+    lock it, and on a locked line the lock triggers allow it because the origin stays human.
+    """
+    with transaction(conn):
+        cur = conn.execute(
+            "UPDATE translation SET notes = ?, "
+            "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE segment_id = ?",
+            (notes, segment_id),
+        )
+        if cur.rowcount == 0:
+            raise NotFoundError(f"bản dịch của đoạn {segment_id}")
+
+
+def apply_overrides(conn: sqlite3.Connection, *, volume_id: int) -> int:
+    """Lock segments whose source text the user already fixed elsewhere in the series."""
+    with transaction(conn):
+        rows = conn.execute(
+            "SELECT s.id AS segment_id, o.text FROM segment s "
+            "JOIN volume v ON v.id = s.volume_id "
+            "JOIN human_override o ON o.series_id = v.series_id AND o.source_hash = s.source_hash "
+            "LEFT JOIN translation t ON t.segment_id = s.id "
+            "WHERE s.volume_id = ? AND COALESCE(t.human_locked, 0) = 0",
+            (volume_id,),
+        ).fetchall()
+        for r in rows:
+            conn.execute(
+                "INSERT INTO translation (segment_id, text, origin, human_locked, locked_at) "
+                "VALUES (?, ?, 'override', 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) "
+                "ON CONFLICT (segment_id) DO UPDATE SET text = excluded.text, origin = 'override', "
+                "model = NULL, human_locked = 1, locked_at = excluded.locked_at, raw_text = NULL "
+                "WHERE translation.human_locked = 0",
+                (r["segment_id"], r["text"]),
+            )
+    return len(rows)
+
+
+def clear_machine_translations(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> int:
+    """Forget machine output (e.g. before a re-translation); locked rows are never touched."""
+    with transaction(conn):
+        cur = conn.execute(
+            "DELETE FROM translation WHERE human_locked = 0 "
+            "AND segment_id IN (SELECT value FROM json_each(?))",
+            (id_marks(segment_ids),),
+        )
+    return cur.rowcount
+
+
+# What the offline `echo` provider records as the model: its output is the English source.
+DRY_RUN_MODEL = "echo"
+
+
+def is_dry_run(tr: TranslationRow) -> bool:
+    """Echoed source from a --dry-run, not a translation (hand-edited rows never are)."""
+    return tr.model == DRY_RUN_MODEL and not tr.human_locked
+
+
+def has_dry_run(conn: sqlite3.Connection, volume_id: int) -> bool:
+    row = conn.execute(
+        "SELECT 1 FROM translation t JOIN segment s ON s.id = t.segment_id "
+        "WHERE s.volume_id = ? AND t.model = ? AND t.human_locked = 0 LIMIT 1",
+        (volume_id, DRY_RUN_MODEL),
+    ).fetchone()
+    return row is not None
+
+
+def has_machine_text(conn: sqlite3.Connection, volume_id: int) -> bool:
+    """Whether a real model's text (not a --dry-run's echo, not a hand edit) is in the volume."""
+    row = conn.execute(
+        "SELECT 1 FROM translation t JOIN segment s ON s.id = t.segment_id "
+        "WHERE s.volume_id = ? AND t.model IS NOT ? AND t.human_locked = 0 LIMIT 1",
+        (volume_id, DRY_RUN_MODEL),
+    ).fetchone()
+    return row is not None
+
+
+def count_dry_run(conn: sqlite3.Connection, volume_id: int) -> int:
+    """Lines holding a --dry-run's echo (not counted as translated by `volume_progress`)."""
+    row = conn.execute(
+        "SELECT COUNT(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
+        "WHERE s.volume_id = ? AND t.model = ? AND t.human_locked = 0",
+        (volume_id, DRY_RUN_MODEL),
+    ).fetchone()
+    return int(row[0])
+
+
+def discard_dry_run(conn: sqlite3.Connection, *, volume_id: int) -> int:
+    """Forget what a --dry-run wrote in a volume, so a real job translates it instead of
+    resuming over (or replaying, or refining) echoed English; locked rows are never touched."""
+    with transaction(conn):
+        conn.execute(
+            "DELETE FROM scene_turn WHERE model = ? AND scene_id IN (SELECT sc.id FROM scene sc "
+            "JOIN chapter ch ON ch.id = sc.chapter_id WHERE ch.volume_id = ?)",
+            (DRY_RUN_MODEL, volume_id),
+        )
+        cur = conn.execute(
+            "DELETE FROM translation WHERE human_locked = 0 AND model = ? AND segment_id IN "
+            "(SELECT id FROM segment WHERE volume_id = ?)",
+            (DRY_RUN_MODEL, volume_id),
+        )
+        if cur.rowcount:
+            # Lines are untranslated again: a volume left "translated" would be skipped by the
+            # queue after a job that does not finish the volume (retranslate, fix, refine).
+            conn.execute(
+                "UPDATE volume SET status = 'translating' WHERE id = ? AND status = 'translated'",
+                (volume_id,),
+            )
+    return cur.rowcount
+
+
+def chapter_progress(conn: sqlite3.Connection, volume_id: int) -> list[ChapterProgress]:
+    """Lines, translated lines, and open QA issues per chapter, counted in SQL."""
+    rows = conn.execute(
+        "SELECT s.chapter_id AS chapter_id, COUNT(*) AS segments, "
+        "COALESCE(SUM(t.segment_id IS NOT NULL AND (t.human_locked = 1 OR t.model IS NOT ?)), 0) "
+        "AS translated, COALESCE(SUM(COALESCE(q.cnt, 0)), 0) AS open_issues "
+        "FROM segment s LEFT JOIN translation t ON t.segment_id = s.id "
+        "LEFT JOIN (SELECT segment_id, COUNT(*) AS cnt FROM qa_issue "
+        "WHERE volume_id = ? AND resolved = 0 AND severity != 'dev' AND segment_id IS NOT NULL "
+        "GROUP BY segment_id) q ON q.segment_id = s.id "
+        "WHERE s.volume_id = ? GROUP BY s.chapter_id ORDER BY s.chapter_id",
+        (DRY_RUN_MODEL, volume_id, volume_id),
+    ).fetchall()
+    return [ChapterProgress(**dict(r)) for r in rows]
+
+
+def volume_progress(conn: sqlite3.Connection, volume_id: int) -> tuple[int, int, int]:
+    """(segments, translated, open non-dev QA issues) by counting in SQL, without loading rows.
+
+    A --dry-run's echo is the English source, so it does not count as translated."""
+    total = conn.execute(
+        "SELECT COUNT(*) FROM segment WHERE volume_id = ?", (volume_id,)
+    ).fetchone()
+    done = conn.execute(
+        "SELECT COUNT(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
+        "WHERE s.volume_id = ? AND (t.human_locked = 1 OR t.model IS NOT ?)",
+        (volume_id, DRY_RUN_MODEL),
+    ).fetchone()
+    issues = conn.execute(
+        "SELECT COUNT(*) FROM qa_issue WHERE volume_id = ? AND resolved = 0 AND severity != 'dev'",
+        (volume_id,),
+    ).fetchone()
+    return int(total[0]), int(done[0]), int(issues[0])
+
+
+def list_attempts(conn: sqlite3.Connection, segment_id: int) -> list[AttemptRow]:
+    """Valid texts ever written for a segment, newest first (the append-only history)."""
+    rows = conn.execute(
+        "SELECT id, segment_id, text, origin, model, created_at FROM translation_attempt "
+        "WHERE segment_id = ? AND valid = 1 ORDER BY id DESC",
+        (segment_id,),
+    ).fetchall()
+    return [AttemptRow(**dict(r)) for r in rows]
+
+
+def get_attempt(conn: sqlite3.Connection, segment_id: int, attempt_id: int) -> AttemptRow:
+    """One valid attempt of that segment; anything else is NotFoundError."""
+    row = conn.execute(
+        "SELECT id, segment_id, text, origin, model, created_at FROM translation_attempt "
+        "WHERE id = ? AND segment_id = ? AND valid = 1",
+        (attempt_id, segment_id),
+    ).fetchone()
+    return AttemptRow(**dict(one_row(row, f"lần dịch {attempt_id}")))

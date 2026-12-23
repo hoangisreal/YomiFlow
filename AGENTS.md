@@ -10,7 +10,7 @@ This file is canonical for every coding agent; each `CLAUDE.md` only imports the
 2. Open only the region you need: `grep -n "def export_volume" src/yomiflow/usecases/library/export.py`, then
    read from that line.
 3. Never read whole, always grep then a range: `engines/translate/engine.py`,
-   `engines/translate/prompt.py`, `infra/store/repo.py`, `engines/prescan/phase1.py`, `interfaces/web/api_v1.py`,
+   `engines/translate/prompt.py`, `engines/prescan/phase1.py`, `interfaces/web/api_v1.py`,
    `interfaces/web/jobs.py`, `engines/qa/checks.py`, `content/epub/book.py` (all in `src/yomiflow/`), `locales/vi.ts`,
    `locales/en.ts`, `pages/Volume.tsx`, `pages/Editor.tsx` (in `desktop/app/src/`).
 4. Generated, never open or hand-edit: `desktop/app/openapi.json`, `desktop/app/src/api/schema.d.ts` (one type:

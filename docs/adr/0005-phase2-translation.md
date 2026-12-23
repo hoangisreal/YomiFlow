@@ -3,37 +3,26 @@
 **Status:** accepted
 
 ## Context
-Cost is dominated by input tokens, and the cheapest providers only cache an exact byte prefix already sent. The
-translator also needs the address table and the previous context in view, or it drifts.
+Input tokens dominate the cost, and cheap providers cache only an exact byte prefix they have already seen. Without
+the address table and recent context in view the translator drifts.
 
 ## Decision
-- **Three-tier prompt with a byte-stable prefix:** (1) system — anti-"machine-convert" style guide, output format,
-  characters, terms; (2) per chapter part — the active address table, narrator, the source text (scenes separated
-  by `— Cảnh mới —`) and the last 20 EN/VI lines of the previous part (that tail is in `context_hash`); (3) per
-  scene — the segment list, speech notes and the address pairs of the characters in the scene (the tier-2 table
-  is 30–40k tokens away and gets forgotten). Sessions are sequential within a part, parallel across chapters; a part
-  is ≤ 11k tokens.
-- **Answer format:** `[n] translation ⟦n#k|sp>to⟧` (`|p=…` only for a deliberate deviation from the table). The
-  parser joins an unnumbered line to `[n]` only when it can prove it belongs there.
-- **Batching by output budget:** output ≈ 2.4 × source tokens, so a batch is ≤ 80% of `max_output_tokens`; a cut
-  batch is halved. VI/EN length < 0.45 (source ≥ 80 chars) or a suspected merged segment triggers a repair turn.
-- **Errors per scene:** 400/422 (including content filters) → a fallback of another family for that scene, then mark
-  the scene failed and continue. 401/402/403/404 or exhausted quota stop the run; ≥ 3 failed primary sessions with
-  no success stop the run. Transient errors are retried and then fail only that scene.
-- **Ctrl-C** sends no further request, retries and repair turns included; replies already on their way are saved. Stop
-  in the app is softer: a scene that started is finished.
-- **A failed database write** (e.g. a full disk) in one chapter stops the others: their replies could not be saved.
-- **`scene_turn` stores the exact bytes sent** and is never overwritten by fix/review/refine. History always replays
-  the original turns; only the scene being fixed is shown in its current form; the previous-part tail reads the
-  original turns except hand-locked lines, which always propagate. Measured on one volume: `pronoun_fix` cache hit
-  81.9% → 99.0%.
-- Retranslating after a bible change never deletes first: the affected lines (hand-locked ones aside) are flagged
-  `stale` before the first call and keep the old text until replaced. The run records its scenes (event `bible.redo`),
-  so after a stop the same request with the same notebook redoes only the scenes still to do.
-- Thinking is off by default (`low` burned ~10k reasoning tokens per scene).
-- **Redo selected lines** (`redo-v1`, job `segments`): replay the scene's session (cache hit), add one turn "Retranslate
-  segments [n]…" with a reason per line (user note, else open QA findings). Only the asked lines are written; locked
-  lines and unfinished scenes are skipped.
+- **Three tiers with a byte-stable prefix:** (1) system: style guide, format, characters, terms; (2) per part
+  (≤ 11k tokens): address table, narrator, source text, the last 20 lines of the previous part; (3) per scene: the
+  segments, speech notes, and the address pairs of those present, because tier 2 is 30–40k tokens away by then.
+  Parts of a chapter run in order, chapters in parallel.
+- **Answers** are `[n] translation ⟦n#k|sp>to⟧`. A line without a number joins `[n]` only when it provably belongs.
+- **Batches by output:** about 2.4 × the source tokens, kept under 80% of `max_output_tokens`; a cut batch is halved.
+  A VI/EN length under 0.45 or a suspected merge asks for a repair.
+- **Errors:** a refusal (400/422) goes to a fallback of another family for that scene. 401–404, no quota, or three
+  failed sessions without a success stop the run. A failed database write stops every chapter.
+- **`scene_turn` keeps the exact bytes sent** and is never overwritten; every later pass replays it. That raised the
+  cache hit of `pronoun_fix` from 81.9% to 99.0%.
+- **Stop** in the app finishes the scene at work; Ctrl-C sends nothing more, but saves replies on their way.
+- **Retranslating after a bible change** never deletes: lines turn `stale` and keep their text until replaced. The
+  scenes are recorded (`bible.redo`), so a rerun does only the rest.
+- **Redo of selected lines** replays the session and adds one turn with a reason per line; locked lines are skipped.
+- Thinking is off: `low` burned about 10k reasoning tokens per scene.
 
 ## Consequences
-Prompt changes bump `p2-v*` (and the cache key). Editing an earlier part costs one cache miss for later parts.
+A prompt change bumps `p2-v*` and the cache key. Editing an earlier part costs later parts one cache miss.

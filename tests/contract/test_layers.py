@@ -22,7 +22,6 @@ TOO_BIG = frozenset(
         "engines/prescan/phase1.py",
         "engines/qa/checks.py",
         "engines/translate/engine.py",
-        "infra/store/repo.py",
         "interfaces/web/api_v1.py",
         "interfaces/web/jobs.py",
     }

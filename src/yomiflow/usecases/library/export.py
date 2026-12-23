@@ -1,4 +1,8 @@
-"""Write the Vietnamese EPUB: apply the stored translation to the original book."""
+"""Write the Vietnamese EPUB: apply the stored translation to the original book.
+
+``_source_segments`` repeats what ``importing.py`` did (cleanup, then segmentation), so every
+block is found again by (document, index) and checked by source hash before it is patched.
+"""
 
 from __future__ import annotations
 

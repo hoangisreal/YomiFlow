@@ -93,7 +93,7 @@ pythonpath = ["tests"]
 addopts = "-q --strict-markers"
 markers = [
     "calibre: invokes a real Calibre ebook-convert binary",
-    "epubcheck: invokes real epubcheck or tests the _epubcheck runner directly",
+    "epubcheck: invokes real epubcheck or tests the epubcheck_report runner directly",
     "slow: takes a second or more (subprocess/soak/large-scale tests)",
     "contract: cross-layer contract, packaging, OpenAPI, i18n, and hygiene gates",
 ]

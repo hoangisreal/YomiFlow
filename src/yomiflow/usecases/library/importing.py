@@ -1,4 +1,8 @@
-"""Add a book to the library: convert, clean, segment and store it."""
+"""Add a book to the library: convert, clean, segment and store it.
+
+``export.py`` runs the same preparation (cleanup, then segmentation) to find every block again by
+(document, index) and hash: a step added here must be added there.
+"""
 
 from __future__ import annotations
 

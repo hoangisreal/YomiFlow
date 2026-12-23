@@ -20,8 +20,8 @@ import random
 import sys
 from pathlib import Path
 
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
 
 OUT = Path(__file__).parent / "out" / "blind"
 

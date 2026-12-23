@@ -15,9 +15,9 @@ from support.epub_builder import (
     Chapter,
     build_epub,
 )
-from yomiflow.llm.types import LLMRequest
-from yomiflow.project import import_epub
-from yomiflow.store.db import connect
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store.db import connect
+from yomiflow.usecases.project import import_epub
 
 _SOURCE = re.compile(r"^\[(\d+)\] (.*)$", re.MULTILINE)
 _IDS = re.compile(r"\[(\d+)\]")

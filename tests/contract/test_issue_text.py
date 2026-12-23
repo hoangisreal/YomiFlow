@@ -11,11 +11,11 @@ import re
 import pytest
 from support.paths import REPO_ROOT
 
-from yomiflow.qa.checks import Pushback
-from yomiflow.segment.placeholder import PlaceholderError, skeleton_from_text, validate
+from yomiflow.content.segment.placeholder import PlaceholderError, skeleton_from_text, validate
+from yomiflow.engines.qa.checks import Pushback
 
 pytestmark = pytest.mark.contract
-CHECKS = REPO_ROOT / "src" / "yomiflow" / "qa" / "checks.py"
+CHECKS = REPO_ROOT / "src" / "yomiflow" / "engines" / "qa" / "checks.py"
 APP = REPO_ROOT / "desktop" / "app" / "src"
 # Values that are text with a form of their own; any other value is a word or a number.
 VALUES = {"p.reason()": Pushback("a→b", 3, ("x",), "y", "z").reason()}

@@ -12,10 +12,11 @@ from support.epub_builder import (
     build_epub,
 )
 
-from yomiflow import cli, services
-from yomiflow.config import Settings
-from yomiflow.store import repo
-from yomiflow.store.db import connect
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.interfaces import cli
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
 
 
 def _imported(tmp_path: Path) -> list[str]:
@@ -88,7 +89,7 @@ def test_a_dry_run_says_it_translated_nothing(
 ) -> None:
     # Release audit: `--dry-run run` wrote an English EPUB tagged dc:language vi and printed
     # "translated N segments" with no warning.
-    from yomiflow.epub.book import EpubBook
+    from yomiflow.content.epub.book import EpubBook
 
     epub = build_epub(
         tmp_path / "b.epub",
@@ -108,8 +109,8 @@ def test_a_dry_run_says_it_translated_nothing(
 def test_a_dry_prescan_leaves_a_real_notebook_alone(tmp_path: Path) -> None:
     # Release audit: --dry-run prescan after a real one dropped the pending address pairs and
     # withdrew "approved"; the next real run then had to read ahead (and pay) again.
-    from yomiflow.bible.io import load_bible, save_bible
-    from yomiflow.bible.model import Character, Edge
+    from yomiflow.content.bible.io import load_bible, save_bible
+    from yomiflow.content.bible.model import Character, Edge
 
     data = _imported(tmp_path)
     assert cli.main([*data, "--dry-run", "prescan", "1"]) == 0

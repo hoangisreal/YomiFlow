@@ -11,13 +11,13 @@ from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.paths import REPO_ROOT
 
-from yomiflow.config import Settings
-from yomiflow.errors import code_of, coded
-from yomiflow.formats.errors import FormatError
-from yomiflow.project import import_epub
-from yomiflow.store.db import open_db
-from yomiflow.web.app import create_app
-from yomiflow.web.jobs import JobManager, Outcome, Progress
+from yomiflow.content.formats.errors import FormatError
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
+from yomiflow.shared.errors import code_of, coded
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 pytestmark = pytest.mark.contract
 ROOT = REPO_ROOT

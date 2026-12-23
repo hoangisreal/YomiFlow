@@ -14,19 +14,19 @@ from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.yf_helpers import translator_responder
 
-from yomiflow import pipeline, services
-from yomiflow.config import Settings
-from yomiflow.errors import code_of
-from yomiflow.llm.errors import BudgetExceededError
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.types import LLMRequest
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
-from yomiflow.store.errors import NotFoundError, StoreError
-from yomiflow.translate.engine import Cancelled
-from yomiflow.web.app import create_app
-from yomiflow.web.jobs import CompareSpec, UnknownJobError, job_fn
+from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.infra.llm.errors import BudgetExceededError
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.infra.store.errors import NotFoundError, StoreError
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.interfaces.web.jobs import CompareSpec, UnknownJobError, job_fn
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases import pipeline, services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 # Two priced model ids on the offline echo profile: the mock answers for both, and the price
 # table gives each call a cost so the budget and the per-side costs are real numbers.
@@ -370,7 +370,7 @@ def test_the_job_outcome_names_the_chapter_and_run_but_no_model(tmp_path: Path) 
 def test_the_server_draws_which_model_is_a(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, coin: int, a_model: str
 ) -> None:
-    monkeypatch.setattr("yomiflow.services.compare.secrets.randbelow", lambda _n: coin)
+    monkeypatch.setattr("yomiflow.usecases.services.compare.secrets.randbelow", lambda _n: coin)
     settings, vid = _book(tmp_path)
     run = pipeline.compare(settings, vid, FAST, PRO)
     assert run.models == sorted([FAST, PRO])  # the page's data is the same either way
@@ -403,7 +403,7 @@ def test_a_copy_left_by_a_killed_comparison_is_swept_on_the_next_one(tmp_path: P
 def test_same_model_id_on_two_providers_does_not_hit_cache(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.llm.profiles import ProviderProfile
+    from yomiflow.infra.llm.profiles import ProviderProfile
 
     settings, vid = _book(tmp_path)
     providers = {
@@ -428,7 +428,7 @@ def test_same_model_id_on_two_providers_does_not_hit_cache(
 
 
 def test_compare_plan_excludes_translate_from_unpriced_and_bounds_budget(tmp_path: Path) -> None:
-    from yomiflow.config import ModelChoice
+    from yomiflow.usecases.config import ModelChoice
 
     settings, vid = _book(tmp_path)
     # Volume translate model is unpriced, but compare never runs it.

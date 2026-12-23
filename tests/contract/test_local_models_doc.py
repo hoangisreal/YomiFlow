@@ -6,7 +6,7 @@ import tomllib
 import pytest
 from support.paths import REPO_ROOT
 
-from yomiflow.config import STAGES, Settings
+from yomiflow.usecases.config import STAGES, Settings
 
 pytestmark = pytest.mark.contract
 _TOML = re.compile(r"^```toml\n(.*?)^```", re.MULTILINE | re.DOTALL)

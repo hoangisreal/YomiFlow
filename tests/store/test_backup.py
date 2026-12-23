@@ -12,9 +12,9 @@ import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.yf_helpers import fixture_volume
 
-from yomiflow import cli
-from yomiflow.store import repo
-from yomiflow.store.db import backup_db, connect
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import backup_db, connect
+from yomiflow.interfaces import cli
 
 
 def test_backup_is_a_consistent_copy_that_opens_and_restores(tmp_path: Path) -> None:

@@ -11,7 +11,6 @@
 - `conftest.py` holds only the hermetic guards (temp dirs, secret store reset, no sleep inhibitor, epubcheck stub).
 - Call the CLI through `cli.main([...])` and read `capsys`, not a subprocess.
 - Write files under `tmp_path`, never into `fixtures/`. Books are built in code with invented text and names.
-- A new subpackage joins `SUBPACKAGES` in `test_smoke.py`.
 
 ## Shared code
 - `support/epub_builder.py`: `build_epub`, `Chapter`, `build_font`, `CALIBRE_SOUP_BODY`, `FOOTNOTE_BODY`,

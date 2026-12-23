@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow.config import Settings
-from yomiflow.llm import keys
-from yomiflow.llm.connections import BADGE, Connection, list_connections
-from yomiflow.llm.siwc import TokenSet, save_tokens
-from yomiflow.secrets.store import SecretStoreError, SessionStore
+from yomiflow.infra.llm import keys
+from yomiflow.infra.llm.connections import BADGE, Connection, list_connections
+from yomiflow.infra.llm.siwc import TokenSet, save_tokens
+from yomiflow.infra.secrets.store import SecretStoreError, SessionStore
+from yomiflow.usecases.config import Settings
 
 
 @pytest.fixture(autouse=True)
@@ -42,7 +42,7 @@ def test_kinds_and_safety_follow_the_plan_table() -> None:
 
 
 def test_status_is_computed_locally(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    from yomiflow.llm import connections
+    from yomiflow.infra.llm import connections
 
     # Test report 2026-12-15: Ollama/LM Studio were "ready" with nothing on their port.
     monkeypatch.setattr(connections, "listening", lambda _host, _port: False)
@@ -68,7 +68,7 @@ def test_status_is_computed_locally(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 def test_listening_tells_an_open_port_from_a_closed_one() -> None:
     import socket
 
-    from yomiflow.llm.connections import listening
+    from yomiflow.infra.llm.connections import listening
 
     with socket.socket() as server:
         server.bind(("127.0.0.1", 0))
@@ -112,7 +112,7 @@ def test_chatgpt_is_signed_out_then_ready_but_labelled_unverified() -> None:
 
 
 def test_providers_command_shows_badges(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    from yomiflow import cli
+    from yomiflow.interfaces import cli
 
     assert cli.main(["--data-dir", str(tmp_path / "d"), "providers"]) == 0
     out = capsys.readouterr().out

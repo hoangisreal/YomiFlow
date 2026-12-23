@@ -8,15 +8,15 @@ import httpx2  # the transport the openai SDK uses
 import pytest
 from fastapi.testclient import TestClient
 
-from yomiflow.config import Settings
-from yomiflow.errors import code_of
-from yomiflow.llm import openai_compat
-from yomiflow.llm.errors import FatalProviderError, ProviderError, TransientError
-from yomiflow.llm.openai_compat import OpenAICompatProvider, make_client
-from yomiflow.llm.profiles import PRESETS, ProviderProfile
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.llm.types import LLMRequest, LLMResult, Message
-from yomiflow.web.app import create_app
+from yomiflow.infra.llm import openai_compat
+from yomiflow.infra.llm.errors import FatalProviderError, ProviderError, TransientError
+from yomiflow.infra.llm.openai_compat import OpenAICompatProvider, make_client
+from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases.config import Settings
 
 PROFILE = ProviderProfile(name="gw", base_url="https://gw.example")
 REQ = LLMRequest(model="m", messages=(Message(role="user", content="Hello"),))

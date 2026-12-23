@@ -8,23 +8,24 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import cli, services
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import Bible, Character, GlossaryEntry
-from yomiflow.bible.termsets import (
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import Bible, Character, GlossaryEntry
+from yomiflow.content.bible.termsets import (
     TermsetError,
     merge_terms,
     read_termset,
     termset_path,
     write_termset,
 )
-from yomiflow.bible.usage import nested_names
-from yomiflow.config import Settings
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
-from yomiflow.store.errors import NotFoundError
-from yomiflow.web.app import create_app
+from yomiflow.content.bible.usage import nested_names
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.infra.store.errors import NotFoundError
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 
 def _setup(tmp_path: Path) -> tuple[Settings, int]:
@@ -72,8 +73,8 @@ def test_usage_counts_lines_per_entry_and_missing_targets(tmp_path: Path) -> Non
 
 def test_names_count_on_word_boundaries_only() -> None:
     bible = Bible(series="S", characters=[Character(id="kei", name="Kei")])
-    from yomiflow.bible.usage import usage
-    from yomiflow.store.repo import SegmentRow
+    from yomiflow.content.bible.usage import usage
+    from yomiflow.infra.store.repo import SegmentRow
 
     def seg(i: int, text: str) -> SegmentRow:
         return SegmentRow(
@@ -220,7 +221,7 @@ def test_a_non_utf8_termset_is_reported_not_a_crash(tmp_path: Path) -> None:
     path.write_bytes("source,target\nCafé,quán\n".encode("cp1252"))
     with pytest.raises(TermsetError, match="UTF-8"):
         read_termset(path)
-    from yomiflow.bible.termsets import list_termsets
+    from yomiflow.content.bible.termsets import list_termsets
 
     assert [(t.name, t.entries) for t in list_termsets(tmp_path)] == [("excel", -1)]
 

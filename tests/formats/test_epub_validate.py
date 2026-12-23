@@ -7,7 +7,7 @@ from pathlib import Path
 
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow.epub.book import validate_epub
+from yomiflow.content.epub.book import validate_epub
 
 
 def test_validate_epub_passes_a_clean_book(tmp_path: Path) -> None:

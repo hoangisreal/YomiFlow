@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow.bible import termsets
-from yomiflow.bible.model import Bible, GlossaryEntry
-from yomiflow.errors import code_of
+from yomiflow.content.bible import termsets
+from yomiflow.content.bible.model import Bible, GlossaryEntry
+from yomiflow.shared.errors import code_of
 
 
 def _code(err: BaseException) -> str | None:

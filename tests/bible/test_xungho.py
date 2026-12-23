@@ -4,10 +4,10 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow.bible import xungho
-from yomiflow.bible.model import Bible, Edge
-from yomiflow.bible.terms import is_address_term
-from yomiflow.bible.xungho import Relation, RulesError, load_rules, resolve
+from yomiflow.content.bible import xungho
+from yomiflow.content.bible.model import Bible, Edge
+from yomiflow.content.bible.terms import is_address_term
+from yomiflow.content.bible.xungho import Relation, RulesError, load_rules, resolve
 
 M, F = "male", "female"
 
@@ -211,7 +211,7 @@ def test_a_missing_user_file_is_fine(tmp_path: Path) -> None:
 def test_a_rerun_with_the_same_words_brings_facts_to_unreviewed_edges_only(
     status: str, takes_new: bool
 ) -> None:
-    from yomiflow.bible.model import Character, merge_bibles
+    from yomiflow.content.bible.model import Character, merge_bibles
 
     cast = [Character(id="a", name="A"), Character(id="b", name="B")]
     mine = Relation(bond="friend", age="same", tone="rough")
@@ -305,7 +305,7 @@ def test_a_users_rule_without_register_stays_modern(tmp_path: Path) -> None:
 
 
 def _couple() -> Bible:
-    from yomiflow.bible.model import Character
+    from yomiflow.content.bible.model import Character
 
     return Bible(
         series="S",
@@ -331,7 +331,7 @@ def _couple() -> Bible:
 
 
 def test_switching_register_falls_back_to_the_suggestion_and_back_again() -> None:
-    from yomiflow.bible.model import apply_style
+    from yomiflow.content.bible.model import apply_style
 
     rules = load_rules()
     bible = _couple()
@@ -348,7 +348,7 @@ def test_switching_register_falls_back_to_the_suggestion_and_back_again() -> Non
 
 def test_a_model_decided_pair_gets_the_new_styles_rule_and_comes_back() -> None:
     # Review finding: work/same has no modern rule but a classic one; the switch must apply it.
-    from yomiflow.bible.model import Character, apply_style
+    from yomiflow.content.bible.model import Character, apply_style
 
     rules = load_rules()
     bible = Bible(
@@ -381,7 +381,7 @@ def test_a_model_decided_pair_gets_the_new_styles_rule_and_comes_back() -> None:
 
 
 def test_an_old_ruled_pair_without_suggestion_goes_to_review_in_classic() -> None:
-    from yomiflow.bible.model import apply_style
+    from yomiflow.content.bible.model import apply_style
 
     bible = _couple()
     bible.edges[0].suggested = None  # saved before ``suggested`` existed
@@ -404,8 +404,8 @@ def test_overriding_a_family_rule_keeps_it_in_classic(tmp_path: Path) -> None:
 
 
 def test_setting_a_relation_keeps_the_models_pair() -> None:
-    from yomiflow.bible.model import take_rule
-    from yomiflow.bible.xungho import Resolved
+    from yomiflow.content.bible.model import take_rule
+    from yomiflow.content.bible.xungho import Resolved
 
     edge = Edge(src="a", dst="b", self_term="tôi", other_term="em", terms_from="llm")
     take_rule(edge, Resolved("tớ", "cậu", "classmates"))
@@ -415,7 +415,7 @@ def test_setting_a_relation_keeps_the_models_pair() -> None:
 
 
 def test_merge_carries_the_models_pair_with_fresh_facts() -> None:
-    from yomiflow.bible.model import merge_bibles
+    from yomiflow.content.bible.model import merge_bibles
 
     old = Bible(series="S", edges=[Edge(src="a", dst="b", self_term="tớ", other_term="cậu")])
     new = Bible(

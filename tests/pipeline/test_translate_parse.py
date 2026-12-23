@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from yomiflow.bible.model import Bible, GlossaryEntry, render_glossary
-from yomiflow.lines import strip_note_codes
-from yomiflow.qa.checks import term_pattern
-from yomiflow.translate import prompt
-from yomiflow.translate.parse import (
+from yomiflow.content.bible.model import Bible, GlossaryEntry, render_glossary
+from yomiflow.engines.lines import strip_note_codes
+from yomiflow.engines.qa.checks import term_pattern
+from yomiflow.engines.translate import prompt
+from yomiflow.engines.translate.parse import (
     MERGED,
     SHORT,
     length_problem,

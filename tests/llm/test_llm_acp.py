@@ -14,12 +14,12 @@ from typing import Any
 import pytest
 from support.paths import REPO_ROOT
 
-from yomiflow.llm.acp import ACPProvider, SandboxViolationError, outside_paths
-from yomiflow.llm.base import make_provider
-from yomiflow.llm.cli import QuotaExhaustedError
-from yomiflow.llm.errors import FatalProviderError, RefusalError, TransientError
-from yomiflow.llm.profiles import PRESETS, ModelCaps, ProviderProfile
-from yomiflow.llm.types import LLMRequest, Message
+from yomiflow.infra.llm.acp import ACPProvider, SandboxViolationError, outside_paths
+from yomiflow.infra.llm.base import make_provider
+from yomiflow.infra.llm.cli import QuotaExhaustedError
+from yomiflow.infra.llm.errors import FatalProviderError, RefusalError, TransientError
+from yomiflow.infra.llm.profiles import PRESETS, ModelCaps, ProviderProfile
+from yomiflow.infra.llm.types import LLMRequest, Message
 
 FAKE = str(REPO_ROOT / "tests/support/fake_acp_agent.py")
 REQ = LLMRequest(
@@ -227,7 +227,7 @@ def _start(**fields: Any) -> dict[str, Any]:
 def test_tool_calls_that_cannot_be_proven_inside_are_violations(
     tmp_path: Path, update: dict[str, Any]
 ) -> None:
-    from yomiflow.llm.acp import _Client
+    from yomiflow.infra.llm.acp import _Client
 
     client = _Client(tmp_path)
     _notify(client, update)
@@ -235,7 +235,7 @@ def test_tool_calls_that_cannot_be_proven_inside_are_violations(
 
 
 def test_tool_calls_inside_the_job_folder_pass(tmp_path: Path) -> None:
-    from yomiflow.llm.acp import _Client
+    from yomiflow.infra.llm.acp import _Client
 
     client = _Client(tmp_path)
     inside = str(tmp_path / "notes.md")
@@ -252,7 +252,7 @@ def test_tool_calls_inside_the_job_folder_pass(tmp_path: Path) -> None:
 def test_permission_is_granted_only_for_checked_paths_inside(tmp_path: Path) -> None:
     from acp.schema import PermissionOption, ToolCallUpdate
 
-    from yomiflow.llm.acp import _Client
+    from yomiflow.infra.llm.acp import _Client
 
     opts = [PermissionOption(option_id="yes", name="Allow", kind="allow_once")]
 

@@ -8,11 +8,11 @@ from pathlib import Path
 import pytest
 from support.yf_helpers import fixture_volume, translator_responder
 
-from yomiflow.config import Settings
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.pricing import is_deepseek_offpeak, seconds_until_offpeak
-from yomiflow.llm.runtime import LLMRunner
-from yomiflow.translate.engine import Cancelled, Translator
+from yomiflow.engines.translate.engine import Cancelled, Translator
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.pricing import is_deepseek_offpeak, seconds_until_offpeak
+from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.usecases.config import Settings
 
 MON_PEAK = datetime(2026, 12, 7, 2, 30, tzinfo=UTC)  # Monday 02:30 UTC: peak until 04:00
 SUN = datetime(2026, 12, 6, 2, 30, tzinfo=UTC)
@@ -107,7 +107,7 @@ def test_run_section_accepts_offpeak_only(tmp_path: Path) -> None:
 
 
 def test_phase1_asks_the_gate_before_every_paid_call(tmp_path: Path) -> None:
-    from yomiflow.prescan.phase1 import run_prescan
+    from yomiflow.engines.prescan.phase1 import run_prescan
 
     db, _conn, vol = fixture_volume(tmp_path)
     mock = MockProvider(responder=translator_responder)
@@ -128,8 +128,8 @@ def test_phase1_asks_the_gate_before_every_paid_call(tmp_path: Path) -> None:
 def test_service_gate_waits_only_for_deepseek_and_stops_on_cancel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from yomiflow import services
-    from yomiflow.prescan.phase1 import Cancelled as PrescanCancelled
+    from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
+    from yomiflow.usecases import services
 
     assert services.offpeak_gate(Settings(), threading.Event()) is None  # off by default
     settings = Settings(offpeak_only=True)

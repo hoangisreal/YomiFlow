@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 from support.keyring import BrokenKeyring, DictKeyring
 
-from yomiflow.secrets.keyring_store import BLOB_PREFIX, SERVICE, KeyringStore
-from yomiflow.secrets.store import SecretStore, SecretStoreError, SessionStore
-from yomiflow.secrets.vault import KdfParams, Vault
+from yomiflow.infra.secrets.keyring_store import BLOB_PREFIX, SERVICE, KeyringStore
+from yomiflow.infra.secrets.store import SecretStore, SecretStoreError, SessionStore
+from yomiflow.infra.secrets.vault import KdfParams, Vault
 
 FAST = KdfParams(memory_kib=8 * 1024, iterations=1, lanes=1)
 

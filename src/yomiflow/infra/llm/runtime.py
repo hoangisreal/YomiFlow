@@ -1,0 +1,281 @@
+"""Retry with backoff + metering around a provider.
+
+This is the only place that retries: SDK clients are built with their own retries off.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import random
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from yomiflow.infra.llm.base import Provider
+from yomiflow.infra.llm.errors import (
+    CallsStoppedError,
+    ConnectionLostError,
+    LLMError,
+    NetworkDownError,
+    ProviderError,
+    RateLimitError,
+    RefusalError,
+    TransientError,
+    TruncatedError,
+)
+from yomiflow.infra.llm.pricing import Budget, cost_usd, estimate_cost, price_for
+from yomiflow.infra.llm.profiles import ProviderProfile, vendor_of
+from yomiflow.infra.llm.types import LLMRequest, LLMResult
+
+logger = logging.getLogger(__name__)
+
+# (purpose, result or None, cost, error type name or None)
+Recorder = Callable[[str, str, str, LLMResult | None, float, str | None], None]
+
+
+@dataclass(frozen=True)
+class Retrying:
+    """A call failed and will be tried again: what a progress line can tell the user."""
+
+    attempt: int  # the attempt that failed, from 1
+    attempts: int  # attempts this call gets in all
+    wait_s: float
+    lost: bool  # the server could not be reached at all (vs. busy, throttling or slow)
+
+
+# Called before each wait, and with None once a retried call got through.
+OnRetry = Callable[[Retrying | None], None]
+
+
+@dataclass
+class RetryPolicy:
+    attempts: int = 6
+    base_delay: float = 2.0
+    max_delay: float = 90.0
+    # A runner that never reached its server (no network when the run starts) gives up after a
+    # few seconds instead of the whole backoff, which sat silent for ~40 s (trial report
+    # 2026-12-18). Once one call got through, a lost connection is a blip in a long run and
+    # gets the full backoff; a slow or busy server always does.
+    unreached_attempts: int = 3
+    unreached_delay: float = 1.0
+    sleep: Callable[[float], None] | None = None  # None: a wait that stop_calls() ends
+    rng: random.Random = field(default_factory=random.Random)
+
+    def delay(self, attempt: int, retry_after: float | None) -> float:
+        if retry_after is not None:
+            return min(retry_after, self.max_delay)
+        # Full jitter keeps parallel chapter workers from retrying in lockstep.
+        return self.rng.uniform(0, min(self.max_delay, self.base_delay * 2**attempt))
+
+    def unreached_wait(self, attempt: int) -> float:
+        # Short and growing (≈1 s, 2 s); half jitter so parallel workers still spread out.
+        return self.unreached_delay * (attempt + 1) * self.rng.uniform(0.5, 1.0)
+
+
+class LLMRunner:
+    """A provider + model choice with retries, a budget and a usage recorder."""
+
+    def __init__(
+        self,
+        provider: Provider,
+        *,
+        budget: Budget | None = None,
+        retry: RetryPolicy | None = None,
+        recorder: Recorder | None = None,
+        on_retry: OnRetry | None = None,
+    ) -> None:
+        self.provider = provider
+        self.budget = budget or Budget(None)
+        self.retry = retry or RetryPolicy()
+        self.recorder = recorder
+        self.on_retry = on_retry
+        # Set by the first answer from the server (any answer, even an error status): from then
+        # on a lost connection is retried with the full backoff. Parallel workers share it.
+        self.reached = False
+        # Set when a call gave up without ever reaching the server: the next calls (other
+        # scenes or chapters) try once instead of waiting through the same retries again.
+        self.offline = False
+        # Profiles of OpenAI-compatible providers carry user-declared prices (config.toml).
+        self.prices = getattr(provider, "prices", None)
+        # Off-peak discounts only on the vendor's own API (a mock or test provider: not known).
+        profile = getattr(provider, "profile", None)
+        self.vendor = vendor_of(profile) if isinstance(profile, ProviderProfile) else None
+        self._warned_unpriced: set[str] = set()
+        self._stopped = threading.Event()
+        # Workers beyond what the provider runs at once queue here, where stop_calls() reaches
+        # them, not inside the adapter, which would still send each of them after a Ctrl-C.
+        limit = profile.parallel_limit() if isinstance(profile, ProviderProfile) else None
+        self._slots = threading.BoundedSemaphore(limit) if limit else None
+
+    def stop_calls(self) -> None:
+        """Send nothing more from this runner, retries included; calls in flight finish."""
+        self._stopped.set()
+
+    def _check_priced(self, model: str) -> None:
+        if (
+            model in self._warned_unpriced
+            or self.budget.limit_usd is None
+            or self.provider.name in {"echo", "mock"}
+            # Plan quota, not money: the budget has nothing to count.
+            or getattr(self.provider, "subscription", False)
+            or price_for(model, extra=self.prices, vendor=self.vendor) is not None
+        ):
+            return
+        self._warned_unpriced.add(model)
+        logger.warning(
+            "%s:%s không có giá nên các lần gọi bị tính 0 USD và hạn mức %.2f USD "
+            'không chặn được. Thêm [providers.%s.prices."%s"] vào config.toml và đặt hạn mức '
+            "chi tiêu ở phía nhà cung cấp.",
+            self.provider.name,
+            model,
+            self.budget.limit_usd,
+            self.provider.name,
+            model,
+        )
+
+    def complete(self, request: LLMRequest, *, purpose: str) -> LLMResult:
+        self._check_priced(request.model)
+        chars = sum(len(m.content) for m in request.messages)
+        reserved = self.budget.reserve(
+            estimate_cost(
+                request.model,
+                chars // 3,
+                request.max_output_tokens or chars // 3,
+                self.prices,
+                self.vendor,
+            )
+        )
+        request = self._fit_caps(request)
+        spent = 0.0
+        try:
+            result = self._attempts(request, purpose)
+            spent = cost_usd(request.model, result.usage, extra=self.prices, vendor=self.vendor)
+        except (TruncatedError, RefusalError) as exc:
+            # Billed although unusable: count it so the budget sees the real spend.
+            if exc.usage is not None:
+                spent = cost_usd(request.model, exc.usage, extra=self.prices, vendor=self.vendor)
+            raise
+        finally:
+            self.budget.settle(reserved, spent)
+        self._record(purpose, request.model, result, spent, None)
+        return result
+
+    def _fit_caps(self, request: LLMRequest) -> LLMRequest:
+        """Drop parameters the model rejects (SIWC refuses temperature/max_output_tokens)."""
+        profile = getattr(self.provider, "profile", None)
+        if not isinstance(profile, ProviderProfile):
+            return request
+        caps = profile.caps_for(request.model)
+        drop: dict[str, None] = {}
+        if not caps.temperature and request.temperature is not None:
+            drop["temperature"] = None
+        if not caps.max_output_tokens and request.max_output_tokens is not None:
+            drop["max_output_tokens"] = None
+        return request.model_copy(update=drop) if drop else request
+
+    def _attempts(self, request: LLMRequest, purpose: str) -> LLMResult:
+        last: LLMError | None = None
+        attempt = 0
+        retried = False
+        while True:
+            try:
+                with self._slots or contextlib.nullcontext():
+                    if self._stopped.is_set():
+                        raise CallsStoppedError("đã dừng, không gọi model nữa")
+                    result = self.provider.complete(request)
+            except CallsStoppedError:
+                raise  # nothing was sent: no call to record
+            except (RateLimitError, TransientError) as exc:
+                last = exc
+                lost = isinstance(exc, ConnectionLostError)
+                if not lost:
+                    self.reached = True  # throttled, busy or slow: the server is there
+                unreached = lost and not self.reached
+                if unreached:
+                    # Never more than the policy allows: attempts=1 turns retries off.
+                    limit = (
+                        1
+                        if self.offline
+                        else min(self.retry.unreached_attempts, self.retry.attempts)
+                    )
+                else:
+                    limit = self.retry.attempts
+                if attempt + 1 >= limit:
+                    if unreached:
+                        self.offline = True
+                    if retried:
+                        self._notify(None)  # no "trying again" line left over a call that gave up
+                    break  # out of attempts: report now instead of waiting for nothing
+                wait = (
+                    self.retry.unreached_wait(attempt)
+                    if unreached
+                    else self.retry.delay(
+                        attempt, exc.retry_after if isinstance(exc, RateLimitError) else None
+                    )
+                )
+                logger.warning(
+                    "%s %s: %s, thử lại lần %d/%d sau %.1f giây",
+                    self.provider.name,
+                    purpose,
+                    "không kết nối được" if lost else "máy chủ bận hoặc trả lời chậm",
+                    attempt + 2,
+                    limit,
+                    wait,
+                )
+                self._notify(Retrying(attempt + 1, limit, wait, lost))
+                retried = True
+                if self.retry.sleep is None:
+                    self._stopped.wait(wait)
+                else:
+                    self.retry.sleep(wait)
+                attempt += 1
+                continue
+            except (TruncatedError, RefusalError) as exc:
+                self.reached = True
+                if retried:
+                    self._notify(None)
+                usage = exc.usage
+                partial = (
+                    LLMResult(
+                        provider=self.provider.name, model=request.model, text="", usage=usage
+                    )
+                    if usage is not None
+                    else None
+                )
+                cost = (
+                    cost_usd(request.model, usage, extra=self.prices, vendor=self.vendor)
+                    if usage
+                    else 0.0
+                )
+                self._record(purpose, request.model, partial, cost, type(exc).__name__)
+                raise
+            except LLMError as exc:
+                if isinstance(exc, ProviderError) and not isinstance(exc, NetworkDownError):
+                    self.reached = True  # the server answered, if only with an error status
+                if retried:
+                    self._notify(None)
+                self._record(purpose, request.model, None, 0.0, type(exc).__name__)
+                raise
+            self.reached = True
+            self.offline = False
+            if retried:
+                self._notify(None)
+            return result
+        assert last is not None
+        self._record(purpose, request.model, None, 0.0, type(last).__name__)
+        raise last
+
+    def _notify(self, retrying: Retrying | None) -> None:
+        if self.on_retry is None:
+            return
+        try:
+            self.on_retry(retrying)
+        except Exception:  # a progress line must never turn a retry into a failure
+            logger.exception("không cập nhật được dòng tiến độ khi thử lại")
+
+    def _record(
+        self, purpose: str, model: str, result: LLMResult | None, cost: float, error: str | None
+    ) -> None:
+        if self.recorder is not None:
+            self.recorder(purpose, self.provider.name, model, result, cost, error)

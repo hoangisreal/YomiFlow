@@ -11,9 +11,9 @@ from typing import Any
 import openai
 import pytest
 
-from yomiflow.llm.openai_compat import CONNECT_TIMEOUT_S, OpenAICompatProvider, make_client
-from yomiflow.llm.profiles import ProviderProfile
-from yomiflow.llm.types import LLMRequest, Message
+from yomiflow.infra.llm.openai_compat import CONNECT_TIMEOUT_S, OpenAICompatProvider, make_client
+from yomiflow.infra.llm.profiles import ProviderProfile
+from yomiflow.infra.llm.types import LLMRequest, Message
 
 
 def _local(name: str, **fields: Any) -> ProviderProfile:

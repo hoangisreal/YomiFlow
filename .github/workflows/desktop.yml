@@ -72,9 +72,9 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             # Headless runner: start a session bus + unlocked gnome-keyring like a desktop login.
             dbus-run-session -- bash -c 'echo -n ci | gnome-keyring-daemon --unlock \
-              --components=secrets >/dev/null && uv run python -m yomiflow.secrets.keyring_store'
+              --components=secrets >/dev/null && uv run python -m yomiflow.infra.secrets.keyring_store'
           else
-            uv run python -m yomiflow.secrets.keyring_store
+            uv run python -m yomiflow.infra.secrets.keyring_store
           fi
 
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

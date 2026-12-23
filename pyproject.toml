@@ -47,7 +47,7 @@ Issues = "https://github.com/hoangisreal/YomiFlow/issues"
 Changelog = "https://github.com/hoangisreal/YomiFlow/blob/main/CHANGELOG.md"
 
 [project.scripts]
-yomiflow = "yomiflow.cli:main"
+yomiflow = "yomiflow.interfaces.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.13,<0.14.0"]
@@ -105,9 +105,9 @@ ignore_missing_imports = true
 
 [tool.ruff.lint.per-file-ignores]
 # Prompt texts are Vietnamese prose: long lines and typographic punctuation are intended.
-"src/yomiflow/translate/prompt.py" = ["E501", "RUF001"]
-"src/yomiflow/prescan/phase1.py" = ["E501", "RUF001"]
+"src/yomiflow/engines/translate/prompt.py" = ["E501", "RUF001"]
+"src/yomiflow/engines/prescan/phase1.py" = ["E501", "RUF001"]
 # Full-width digits/asterisks and dashes are real heading and scene-break marks in LN TXT files.
-"src/yomiflow/formats/txt.py" = ["RUF001"]
+"src/yomiflow/content/formats/txt.py" = ["RUF001"]
 # Expected prescan hints quote phase1's "俺×3" counts.
 "tests/pipeline/test_japanese_pipeline.py" = ["RUF001"]

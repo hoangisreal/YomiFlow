@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 
-from yomiflow.llm.anthropic import AnthropicNativeProvider, build_payload
-from yomiflow.llm.base import make_provider
-from yomiflow.llm.errors import (
+from yomiflow.infra.llm.anthropic import AnthropicNativeProvider, build_payload
+from yomiflow.infra.llm.base import make_provider
+from yomiflow.infra.llm.errors import (
     AccountError,
     ConnectionLostError,
     RateLimitError,
@@ -18,8 +18,8 @@ from yomiflow.llm.errors import (
     TransientError,
     TruncatedError,
 )
-from yomiflow.llm.profiles import ProviderProfile
-from yomiflow.llm.types import LLMRequest, Message
+from yomiflow.infra.llm.profiles import ProviderProfile
+from yomiflow.infra.llm.types import LLMRequest, Message
 
 _PROFILE = ProviderProfile(
     name="claude-native",
@@ -158,8 +158,8 @@ def test_anthropic_transport_redirects_and_decode_errors(
     import http.client
     import json
 
-    from yomiflow.llm.anthropic import _NoRedirectHandler
-    from yomiflow.llm.errors import ProviderError
+    from yomiflow.infra.llm.anthropic import _NoRedirectHandler
+    from yomiflow.infra.llm.errors import ProviderError
 
     insecure = _PROFILE.model_copy(update={"base_url": "http://example.com/v1"})
     with pytest.raises(ProviderError, match="http thường"):

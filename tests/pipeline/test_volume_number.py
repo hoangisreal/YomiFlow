@@ -6,14 +6,14 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import cli
-from yomiflow.config import Settings
-from yomiflow.errors import code_of
-from yomiflow.project import guess_volume_number, import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.store.errors import StoreError
-from yomiflow.web.app import create_app
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.infra.store.errors import StoreError
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import guess_volume_number, import_epub
 
 
 def _epub(tmp_path: Path, name: str, title: str = "Fixture Book") -> Path:

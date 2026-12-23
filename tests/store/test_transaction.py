@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow.store.db import connect, transaction
+from yomiflow.infra.store.db import connect, transaction
 
 
 def test_transaction_reports_the_real_error_when_sqlite_already_rolled_back(

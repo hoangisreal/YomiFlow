@@ -8,7 +8,7 @@ from pathlib import Path
 import platformdirs
 import pytest
 
-from yomiflow import paths
+from yomiflow.shared import paths
 
 
 @pytest.fixture
@@ -45,6 +45,6 @@ def test_an_existing_legacy_folder_is_kept_with_a_hint(
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(paths, "_legacy_hinted", False)
     (home / ".config" / "yomiflow" / "secrets").mkdir(parents=True)
-    with caplog.at_level(logging.INFO, logger="yomiflow.paths"):
+    with caplog.at_level(logging.INFO, logger="yomiflow.shared.paths"):
         assert paths.config_dir() == home / ".config" / "yomiflow"
     assert "AppData" in caplog.text

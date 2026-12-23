@@ -8,7 +8,7 @@ from collections import Counter
 
 import pytest
 
-from yomiflow.align.aligner import (
+from yomiflow.engines.align.aligner import (
     _chapter_cost,
     align_chapters,
     align_paragraphs,

@@ -10,12 +10,13 @@ from pathlib import Path
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import cli, services
-from yomiflow.config import ModelChoice, Settings
-from yomiflow.errors import code_of
-from yomiflow.llm import connections
-from yomiflow.project import import_epub
-from yomiflow.store.db import open_db
+from yomiflow.infra.llm import connections
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces import cli
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases import services
+from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.project import import_epub
 
 
 @pytest.fixture

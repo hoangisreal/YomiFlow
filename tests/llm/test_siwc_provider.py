@@ -12,15 +12,16 @@ import pytest
 from fastapi.testclient import TestClient
 from support.fake_siwc import FakeSiwc
 
-from yomiflow import cli, services
-from yomiflow.config import Settings
-from yomiflow.errors import code_of
-from yomiflow.llm import siwc
-from yomiflow.llm.base import make_provider
-from yomiflow.llm.profiles import PRESETS
-from yomiflow.llm.siwc import Endpoints, SiwcAuthError, SiwcProvider
-from yomiflow.llm.types import LLMRequest, Message
-from yomiflow.web.app import create_app
+from yomiflow.infra.llm import siwc
+from yomiflow.infra.llm.base import make_provider
+from yomiflow.infra.llm.profiles import PRESETS
+from yomiflow.infra.llm.siwc import Endpoints, SiwcAuthError, SiwcProvider
+from yomiflow.infra.llm.types import LLMRequest, Message
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
 
 REQ = LLMRequest(
     model="gpt-plan-a",
@@ -115,8 +116,8 @@ def test_translating_before_signing_in_names_the_fix(fake: FakeSiwc, client: Tes
 def test_cli_login_status_logout(
     fake: FakeSiwc, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.llm import keys
-    from yomiflow.secrets.store import SessionStore
+    from yomiflow.infra.llm import keys
+    from yomiflow.infra.secrets.store import SessionStore
 
     monkeypatch.setattr(services, "init_secret_store", lambda ask_password=None: None)
     monkeypatch.setattr(keys, "_store", SessionStore())

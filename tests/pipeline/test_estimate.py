@@ -6,12 +6,13 @@ from pathlib import Path
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import cli, services
-from yomiflow.config import Settings
-from yomiflow.estimate import MIN_SPEED_CALLS, P2_OUT, estimate_volume, phase2_cost
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import connect
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.interfaces import cli
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.estimate import MIN_SPEED_CALLS, P2_OUT, estimate_volume, phase2_cost
+from yomiflow.usecases.project import import_epub
 
 SUNDAY = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)  # DeepSeek off-peak all day
 MONDAY_PEAK = datetime(2026, 12, 7, 2, 0, tzinfo=UTC)
@@ -182,7 +183,7 @@ def test_series_estimate_adds_up_its_volumes(
 def test_phase1_estimate_is_within_30_percent_of_the_measured_run() -> None:
     # Benchmark book (70,593 source tokens), deepseek-flash map + deepseek-v4-pro reduce, off-peak:
     # a full Phase 1 run cost about 0.069 USD (cast 0.002, map 0.045, reduce 0.022).
-    from yomiflow.estimate import phase1_cost
+    from yomiflow.usecases.estimate import phase1_cost
 
     est = phase1_cost(Settings(), 70_593, now=SUNDAY)
     assert est is not None and est == pytest.approx(0.069, rel=0.30)

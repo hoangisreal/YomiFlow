@@ -7,13 +7,13 @@ import pytest
 from support.epub_builder import Chapter, build_epub
 from support.yf_helpers import translator_responder
 
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.project import export_volume, file_sha256, import_epub, reimport_volume
-from yomiflow.segment.structure import PIPELINE_VERSION
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.translate.engine import Translator
+from yomiflow.content.segment.structure import PIPELINE_VERSION
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.usecases.project import export_volume, file_sha256, import_epub, reimport_volume
 
 P = [f"Paragraph number {i} walks along the river with a steady pace." for i in range(6)]
 
@@ -107,7 +107,7 @@ def test_translated_scenes_are_not_paid_for_again(tmp_path: Path) -> None:
 
 def test_reimport_after_a_span_rule_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Why reimport exists: change a cleanup rule, reimport; unchanged segments keep text and locks.
-    import yomiflow.epub.css as css_mod
+    import yomiflow.content.epub.css as css_mod
 
     css = "p { margin: 0 }\n@media screen { .m { font-style: italic } }"
     paras = [*P[:5], f'Here is an <span class="m">important</span> word in {P[5]}']
@@ -270,7 +270,7 @@ def test_locked_text_with_stale_tags_is_kept_and_listed(tmp_path: Path) -> None:
 
 
 def test_archived_volume_refuses_work_and_points_to_its_replacement(tmp_path: Path) -> None:
-    from yomiflow.store.errors import StoreError
+    from yomiflow.infra.store.errors import StoreError
 
     conn = connect(tmp_path / "s.db")
     old = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
@@ -285,7 +285,7 @@ def test_archived_volume_refuses_work_and_points_to_its_replacement(tmp_path: Pa
 
 
 def test_qa_dismissals_follow_carried_text(tmp_path: Path) -> None:
-    from yomiflow.qa.checks import run_qa
+    from yomiflow.engines.qa.checks import run_qa
 
     conn = connect(tmp_path / "s.db")
     old = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")

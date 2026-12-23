@@ -8,15 +8,15 @@ import pytest
 from support.llm_fakes import SAMPLE_REQ, FakeGenai, FakeOpenAI, make_completion
 from support.llm_fakes import make_gemini_response as gemini_response
 
-from yomiflow.llm.anthropic import AnthropicNativeProvider
-from yomiflow.llm.deepseek import DeepSeekProvider
-from yomiflow.llm.errors import ConnectionLostError, RefusalError, TransientError
-from yomiflow.llm.gemini import GeminiProvider
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.pricing import Budget
-from yomiflow.llm.profiles import ProviderProfile
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.llm.types import LLMRequest, LLMResult, Message, Usage
+from yomiflow.infra.llm.anthropic import AnthropicNativeProvider
+from yomiflow.infra.llm.deepseek import DeepSeekProvider
+from yomiflow.infra.llm.errors import ConnectionLostError, RefusalError, TransientError
+from yomiflow.infra.llm.gemini import GeminiProvider
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.pricing import Budget
+from yomiflow.infra.llm.profiles import ProviderProfile
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 
 _ANTHROPIC = ProviderProfile(
     name="claude-native", kind="anthropic", base_url="https://api.anthropic.com/v1"

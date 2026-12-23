@@ -14,13 +14,8 @@ import pytest
 from fastapi.testclient import TestClient
 from support.ref_builder import make_chapters, write_en, write_vi
 
-from yomiflow import cli, filelock, services
-from yomiflow.align import learn
-from yomiflow.align.aligner import align_chapters, align_paragraphs
-from yomiflow.align.reader import read_reference
-from yomiflow.align.store import load_alignment, reference_path
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import (
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import (
     REFERENCE,
     Bible,
     Character,
@@ -29,20 +24,27 @@ from yomiflow.bible.model import (
     StyleExample,
     merge_bibles,
 )
-from yomiflow.config import ModelChoice, Settings
-from yomiflow.errors import code_of
-from yomiflow.formats.errors import FormatError
-from yomiflow.llm.errors import BudgetExceededError
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.pricing import Budget
-from yomiflow.llm.runtime import LLMRunner
-from yomiflow.llm.types import LLMRequest
-from yomiflow.project import import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
-from yomiflow.store.errors import StoreError
-from yomiflow.translate.prompt import STYLE_EXAMPLES_HEADING, system_prompt
-from yomiflow.web.app import create_app
+from yomiflow.content.formats.errors import FormatError
+from yomiflow.engines.align import learn
+from yomiflow.engines.align.aligner import align_chapters, align_paragraphs
+from yomiflow.engines.align.reader import read_reference
+from yomiflow.engines.align.store import load_alignment, reference_path
+from yomiflow.engines.translate.prompt import STYLE_EXAMPLES_HEADING, system_prompt
+from yomiflow.infra.llm.errors import BudgetExceededError
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.pricing import Budget
+from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+from yomiflow.infra.store.errors import StoreError
+from yomiflow.infra.system import filelock
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases import services
+from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.project import import_epub
 
 
 # ------------------------------------------------------------------ aligner
@@ -166,7 +168,7 @@ def test_upload_checks_format_language_and_size(
     with pytest.raises(FormatError) as err:
         read_reference(english)
     assert code_of(err.value) == ("reference_not_vietnamese", {})
-    monkeypatch.setattr("yomiflow.align.reader.MAX_REFERENCE_BYTES", 100)
+    monkeypatch.setattr("yomiflow.engines.align.reader.MAX_REFERENCE_BYTES", 100)
     with pytest.raises(FormatError) as err:
         read_reference(_vi_file(tmp_path))
     assert code_of(err.value) is not None and code_of(err.value)[0] == "reference_too_large"  # type: ignore[index]
@@ -670,9 +672,9 @@ def test_call_name_change_on_matching_edge_counts_as_updated() -> None:
 def test_ask_batches_stops_queued_batches_on_fatal_error() -> None:
     import threading
 
-    from yomiflow.llm.errors import FatalProviderError
-    from yomiflow.llm.mock import MockProvider
-    from yomiflow.llm.runtime import LLMRunner, RetryPolicy
+    from yomiflow.infra.llm.errors import FatalProviderError
+    from yomiflow.infra.llm.mock import MockProvider
+    from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 
     seen: list[int] = []
 
@@ -697,7 +699,7 @@ def test_ask_batches_stops_queued_batches_on_fatal_error() -> None:
 
 
 def test_reference_upload_rejects_over_256mb_with_413(tmp_path: Path) -> None:
-    from yomiflow.align.reader import MAX_REFERENCE_BYTES
+    from yomiflow.engines.align.reader import MAX_REFERENCE_BYTES
 
     settings, vid = _volume(tmp_path)
     client = TestClient(base_url="http://localhost", app=create_app(settings))
@@ -710,8 +712,8 @@ def test_reference_upload_rejects_over_256mb_with_413(tmp_path: Path) -> None:
 
 
 def test_learn_refuses_free_model_and_prompt_versions_stay_distinct(tmp_path: Path) -> None:
-    from yomiflow.llm.errors import ProviderError
-    from yomiflow.translate import prompt
+    from yomiflow.engines.translate import prompt
+    from yomiflow.infra.llm.errors import ProviderError
 
     settings, vid = _volume(tmp_path)
     settings = settings.model_copy(

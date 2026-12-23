@@ -19,22 +19,22 @@ import openai
 import pytest
 from support.yf_helpers import fixture_volume
 
-from yomiflow.llm.errors import (
+from yomiflow.engines.prescan.phase1 import run_prescan
+from yomiflow.infra.llm.errors import (
     ConnectionLostError,
     RequestRejectedError,
     TransientError,
     llm_error_code,
 )
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.openai_compat import OpenAICompatProvider, _mapped_errors
-from yomiflow.llm.profiles import ProviderProfile
-from yomiflow.llm.runtime import LLMRunner, Retrying, RetryPolicy
-from yomiflow.llm.types import LLMRequest, Message
-from yomiflow.prescan.phase1 import run_prescan
-from yomiflow.services import RetryNotice
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.web.jobs import JobManager, Outcome, Progress
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.openai_compat import OpenAICompatProvider, _mapped_errors
+from yomiflow.infra.llm.profiles import ProviderProfile
+from yomiflow.infra.llm.runtime import LLMRunner, Retrying, RetryPolicy
+from yomiflow.infra.llm.types import LLMRequest, Message
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
+from yomiflow.usecases.services import RetryNotice
 
 
 def _ask() -> LLMRequest:
@@ -455,7 +455,7 @@ def test_gemini_caps_the_connect_phase(monkeypatch: pytest.MonkeyPatch) -> None:
     from google import genai
     from google.genai import types
 
-    from yomiflow.llm import gemini
+    from yomiflow.infra.llm import gemini
 
     monkeypatch.setattr(gemini, "CONNECT_TIMEOUT_S", 1.0)
     # A loopback listener whose backlog is full drops new SYNs: a connect that never answers,
@@ -494,7 +494,7 @@ def test_gemini_caps_the_connect_phase(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_gemini_connect_hook_only_shortens_the_connect_phase() -> None:
-    from yomiflow.llm import gemini
+    from yomiflow.infra.llm import gemini
 
     class _Req:
         def __init__(self, timeout: Any) -> None:

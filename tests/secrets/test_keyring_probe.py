@@ -3,7 +3,7 @@
 import pytest
 from support.keyring import BrokenKeyring, DictKeyring
 
-from yomiflow.secrets.keyring_store import PROBE_NAME, probe
+from yomiflow.infra.secrets.keyring_store import PROBE_NAME, probe
 
 
 def test_probe_ok_reports_largest_size_and_cleans_up() -> None:

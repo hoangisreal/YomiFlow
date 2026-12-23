@@ -7,19 +7,19 @@ from typing import Any
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import cli
-from yomiflow.cli import ExitCode, exit_code_for
-from yomiflow.config import ConfigError
-from yomiflow.epub.book import EpubError
-from yomiflow.llm.cli import QuotaExhaustedError
-from yomiflow.llm.errors import (
+from yomiflow.content.epub.book import EpubError
+from yomiflow.infra.llm.cli import QuotaExhaustedError
+from yomiflow.infra.llm.errors import (
     AccountError,
     BudgetExceededError,
     MissingAPIKeyError,
     TransientError,
 )
-from yomiflow.secrets.backend import VaultLocked
-from yomiflow.store.errors import NotFoundError
+from yomiflow.infra.secrets.backend import VaultLocked
+from yomiflow.infra.store.errors import NotFoundError
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.cli import ExitCode, exit_code_for
+from yomiflow.usecases.config import ConfigError
 
 
 def _lines(out: str) -> list[dict[str, Any]]:
@@ -141,7 +141,7 @@ def test_handler_failures_carry_an_error(
 def test_queue_keeps_the_budget_exit_code(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from yomiflow import services
+    from yomiflow.usecases import services
 
     def over_budget(*_a: object, **_k: object) -> services.QueueResult:
         exc = BudgetExceededError("budget 1.00 USD would be exceeded")
@@ -173,7 +173,7 @@ def test_json_lines_stay_whole_across_threads(capsys: pytest.CaptureFixture[str]
 
 
 def test_gate_only_counts_the_models_a_command_uses() -> None:
-    from yomiflow.config import ModelChoice, Settings
+    from yomiflow.usecases.config import ModelChoice, Settings
 
     s = Settings().all_on("ollama")  # free local model everywhere...
     s = s.model_copy(update={"prescan_map": ModelChoice.parse("deepseek:deepseek-flash")})
@@ -204,9 +204,9 @@ def test_paid_command_off_a_terminal_needs_a_confirmation(
 def test_json_mode_never_prompts_for_the_vault(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from yomiflow.secrets import backend
-    from yomiflow.secrets.vault import KdfParams
-    from yomiflow.services import secrets_dir
+    from yomiflow.infra.secrets import backend
+    from yomiflow.infra.secrets.vault import KdfParams
+    from yomiflow.usecases.services import secrets_dir
 
     backend.setup(
         secrets_dir(), "vault", password="pw", kdf=KdfParams(memory_kib=64, iterations=1, lanes=1)

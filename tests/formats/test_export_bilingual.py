@@ -11,14 +11,15 @@ from fastapi.testclient import TestClient
 from lxml import etree
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow import cli, services
-from yomiflow.config import Settings
-from yomiflow.epub.bilingual import CSS_PATH, SRC_CLASS, pair_block
-from yomiflow.epub.book import XHTML, XML_LANG, EpubBook, text_of, validate_epub
-from yomiflow.project import export_volume, import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import connect, open_db
-from yomiflow.web.app import create_app
+from yomiflow.content.epub.bilingual import CSS_PATH, SRC_CLASS, pair_block
+from yomiflow.content.epub.book import XHTML, XML_LANG, EpubBook, text_of, validate_epub
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect, open_db
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import export_volume, import_epub
 
 # Invented text only. A paragraph past SEGMENT_MAX_CHARS is cut into sentence runs.
 LONG = " ".join(f"Lantern number {i} swayed above the road." for i in range(80))

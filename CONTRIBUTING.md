@@ -32,7 +32,7 @@ The API contract is snapshotted: after changing `/api/v1`, run
 `uv run python desktop/scripts/openapi.py desktop/app/openapi.json` and `pnpm --dir desktop/app gen:api`.
 
 ## Rules that keep the product safe
-- Hand-edited translations (`human_locked`) must never be overwritten; every write goes through `store/repo.py`.
+- Hand-edited translations (`human_locked`) must never be overwritten; every write goes through `infra/store/repo.py`.
 - The model never sees raw XHTML: text goes through placeholders and a validator before touching the DOM.
 - **Never commit copyrighted book text**, not even in tests: fixtures are generated in code
   (`tests/support/epub_builder.py`).

@@ -27,10 +27,10 @@ sys.path.insert(0, str(ROOT / "tests"))  # the fixture builder
 
 from support.epub_builder import Chapter, build_epub  # noqa: E402
 
-import yomiflow.translate.dryrun as dryrun  # noqa: E402
-from yomiflow.cli import main as cli  # noqa: E402
-from yomiflow.config import Settings  # noqa: E402
-from yomiflow.sidecar import create_app  # noqa: E402
+import yomiflow.engines.translate.dryrun as dryrun  # noqa: E402
+from yomiflow.interfaces.cli import main as cli  # noqa: E402
+from yomiflow.interfaces.sidecar import create_app  # noqa: E402
+from yomiflow.usecases.config import Settings  # noqa: E402
 
 TOKEN = "e2e-" + "t" * 28  # matches VITE_API_TOKEN in playwright.config.ts; test-only
 ORIGIN = "http://localhost:5173"

@@ -12,18 +12,18 @@ from support.pipeline import make_translator as _translator
 from support.pipeline import run_mock_prescan as _prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
-import yomiflow.store.db as db_module
-import yomiflow.translate.engine as engine_module
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import GlossaryEntry
-from yomiflow.lines import translator_note_of, with_translator_note
-from yomiflow.llm.errors import BudgetExceededError
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.types import LLMRequest, Message
-from yomiflow.qa.checks import run_qa, unresolved_issues
-from yomiflow.store import repo
-from yomiflow.translate.engine import Cancelled, RefineMode
-from yomiflow.translate.parse import ParsedLine
+import yomiflow.engines.translate.engine as engine_module
+import yomiflow.infra.store.db as db_module
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import GlossaryEntry
+from yomiflow.engines.lines import translator_note_of, with_translator_note
+from yomiflow.engines.qa.checks import run_qa, unresolved_issues
+from yomiflow.engines.translate.engine import Cancelled, RefineMode
+from yomiflow.engines.translate.parse import ParsedLine
+from yomiflow.infra.llm.errors import BudgetExceededError
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.types import LLMRequest, Message
+from yomiflow.infra.store import repo
 
 
 def test_pronoun_fix_sends_one_targeted_request_per_scene(tmp_path: Path) -> None:
@@ -618,7 +618,7 @@ def test_refine_policy_skips_clean_scenes_in_editor_and_session_modes(tmp_path: 
 
     # Add a third character to scene 0 via utterance notes -> policy="flagged" keeps it.
     bible = load_bible(conn, 1)
-    from yomiflow.bible.model import Character
+    from yomiflow.content.bible.model import Character
 
     bible.characters.append(Character(id="mika", code="mk", name="Mika", gender="female"))
     save_bible(conn, 1, bible)
@@ -659,7 +659,7 @@ def test_sequential_sub_batches_narrow_pronoun_pairs(
     _prescan(db, vol, mock)
     bible = load_bible(conn, 1)
     # Add a third character who only appears in the first line of the scene.
-    from yomiflow.bible.model import Anchor, Character, Edge
+    from yomiflow.content.bible.model import Anchor, Character, Edge
 
     bible.characters.append(Character(id="mika", code="mk", name="Mika", gender="female"))
     bible.edges.append(
@@ -705,7 +705,7 @@ def test_sequential_sub_batches_narrow_pronoun_pairs(
 
 
 def test_compact_tags_prompt_and_gemini4_scene_packing(tmp_path: Path) -> None:
-    from yomiflow.translate import prompt
+    from yomiflow.engines.translate import prompt
 
     _db, conn, _vol = fixture_volume(tmp_path)
     bible = load_bible(conn, 1)

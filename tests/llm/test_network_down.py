@@ -14,17 +14,17 @@ import openai
 import pytest
 from support.yf_helpers import fixture_volume, translator_responder
 
-from yomiflow import awake
-from yomiflow.errors import code_of
-from yomiflow.llm.errors import ConnectionLostError, NetworkDownError, TransientError
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.openai_compat import _mapped_errors
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.llm.types import LLMRequest
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.translate.engine import NETWORK_DOWN_SCENES, Translator
-from yomiflow.web.jobs import JobManager, Outcome, Progress
+from yomiflow.engines.translate.engine import NETWORK_DOWN_SCENES, Translator
+from yomiflow.infra.llm.errors import ConnectionLostError, NetworkDownError, TransientError
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.openai_compat import _mapped_errors
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.infra.system import awake
+from yomiflow.interfaces.web.jobs import JobManager, Outcome, Progress
+from yomiflow.shared.errors import code_of
 
 
 def _request() -> Any:
@@ -126,9 +126,9 @@ class _FakeInhibitor:
 
 def test_keep_awake_holds_one_inhibitor_while_any_job_runs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(awake, "ENABLED", True)
-    monkeypatch.setattr("yomiflow.awake.sys.platform", "linux")
-    monkeypatch.setattr("yomiflow.awake.shutil.which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr("yomiflow.awake.subprocess.Popen", _FakeInhibitor)
+    monkeypatch.setattr("yomiflow.infra.system.awake.sys.platform", "linux")
+    monkeypatch.setattr("yomiflow.infra.system.awake.shutil.which", lambda name: f"/usr/bin/{name}")
+    monkeypatch.setattr("yomiflow.infra.system.awake.subprocess.Popen", _FakeInhibitor)
     with awake.keep_awake("job 1"):
         with awake.keep_awake("job 2"):
             assert (_FakeInhibitor.started, _FakeInhibitor.stopped) == (1, 0)
@@ -136,7 +136,7 @@ def test_keep_awake_holds_one_inhibitor_while_any_job_runs(monkeypatch: pytest.M
         assert _FakeInhibitor.stopped == 0  # job 1 still runs
     assert (_FakeInhibitor.started, _FakeInhibitor.stopped) == (1, 1)
     # No inhibitor program on this machine: the job runs anyway.
-    monkeypatch.setattr("yomiflow.awake.shutil.which", lambda _name: None)
+    monkeypatch.setattr("yomiflow.infra.system.awake.shutil.which", lambda _name: None)
     with awake.keep_awake("job 3"):
         pass
 
@@ -155,7 +155,7 @@ def test_jobs_keep_the_machine_awake(tmp_path: Path, monkeypatch: pytest.MonkeyP
         def __exit__(self, *_exc: object) -> None:
             seen.append("off")
 
-    from yomiflow.web import jobs
+    from yomiflow.interfaces.web import jobs
 
     monkeypatch.setattr(jobs, "keep_awake", _Spy)
     job_id = JobManager(db).start(vol, "qa", lambda _p, _c: Outcome("qa", "ok"))

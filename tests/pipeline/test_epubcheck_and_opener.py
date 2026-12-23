@@ -9,8 +9,9 @@ from typing import Any
 
 import pytest
 
-from yomiflow import opener, project
-from yomiflow.errors import code_of
+from yomiflow.infra.system import opener
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases import project
 
 
 @pytest.mark.epubcheck
@@ -21,10 +22,10 @@ def test_epubcheck_handles_missing_ok_warnings_scrubbed_env_and_failures(
     book.write_bytes(b"PK")
 
     # Not installed -> None
-    monkeypatch.setattr("yomiflow.project.shutil.which", lambda _n: None)
+    monkeypatch.setattr("yomiflow.usecases.project.shutil.which", lambda _n: None)
     assert project._epubcheck(book) is None
 
-    monkeypatch.setattr("yomiflow.project.shutil.which", lambda _n: "/usr/bin/epubcheck")
+    monkeypatch.setattr("yomiflow.usecases.project.shutil.which", lambda _n: "/usr/bin/epubcheck")
     monkeypatch.setenv("DEEPSEEK_API_KEY", "sk-test-never-leak-to-epubcheck")
     seen_env: dict[str, str] = {}
 
@@ -69,8 +70,10 @@ def test_epubcheck_handles_missing_ok_warnings_scrubbed_env_and_failures(
     assert "MY_CUSTOM_VENDOR_SECRET_NAME" not in seen_env
 
     # On Windows, unsafe metacharacters in a .bat/.cmd epubcheck path are refused before run().
-    monkeypatch.setattr("yomiflow.project.sys.platform", "win32")
-    monkeypatch.setattr("yomiflow.project.shutil.which", lambda _n: r"C:\tools\epubcheck.bat")
+    monkeypatch.setattr("yomiflow.usecases.project.sys.platform", "win32")
+    monkeypatch.setattr(
+        "yomiflow.usecases.project.shutil.which", lambda _n: r"C:\tools\epubcheck.bat"
+    )
     unsafe_book = tmp_path / "a&b.epub"
     unsafe_book.write_bytes(b"PK")
     called = False
@@ -122,8 +125,8 @@ def test_opener_platform_branches_and_url_validation(
         seen_argv.append(argv)
         return _SlowOpener()
 
-    monkeypatch.setattr("yomiflow.opener.sys.platform", "darwin")
-    monkeypatch.setattr("yomiflow.opener.subprocess.Popen", fake_popen)
+    monkeypatch.setattr("yomiflow.infra.system.opener.sys.platform", "darwin")
+    monkeypatch.setattr("yomiflow.infra.system.opener.subprocess.Popen", fake_popen)
     opener.open_link("https://example.com/docs")
     assert seen_argv == [["open", "https://example.com/docs"]]
 
@@ -132,13 +135,15 @@ def test_opener_platform_branches_and_url_validation(
         def wait(self, timeout: float | None = None) -> int:
             return 3
 
-    monkeypatch.setattr("yomiflow.opener.subprocess.Popen", lambda *_a, **_k: _FailOpener())
+    monkeypatch.setattr(
+        "yomiflow.infra.system.opener.subprocess.Popen", lambda *_a, **_k: _FailOpener()
+    )
     with pytest.raises(OSError, match="thoát với mã 3"):
         opener.open_folder(tmp_path)
 
     # Windows uses os.startfile.
     started: list[str] = []
-    monkeypatch.setattr("yomiflow.opener.sys.platform", "win32")
+    monkeypatch.setattr("yomiflow.infra.system.opener.sys.platform", "win32")
     monkeypatch.setattr(os, "startfile", started.append, raising=False)
     opener.open_folder(tmp_path)
     assert started == [str(tmp_path)]

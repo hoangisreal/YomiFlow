@@ -10,8 +10,8 @@ from support.epub_builder import (
     build_epub,
 )
 
-from yomiflow.epub.book import XHTML, EpubBook, text_of
-from yomiflow.epub.css import StyleResolver, clean_book, document_stylesheets
+from yomiflow.content.epub.book import XHTML, EpubBook, text_of
+from yomiflow.content.epub.css import StyleResolver, clean_book, document_stylesheets
 
 DOC = "OEBPS/Text/ch01.xhtml"
 

@@ -14,24 +14,24 @@ import pytest
 from support.epub_builder import JA_BODY, JA_VERTICAL_CSS, Chapter, build_epub
 from support.yf_helpers import translator_responder
 
-from yomiflow.bible.model import Bible
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.runtime import LLMRunner
-from yomiflow.llm.types import LLMRequest
-from yomiflow.prescan import phase1
-from yomiflow.prescan.phase1 import (
+from yomiflow.content.bible.model import Bible
+from yomiflow.engines.prescan import phase1
+from yomiflow.engines.prescan.phase1 import (
     ChapterFacts,
     Interaction,
     _cue_for,
     japanese_address_cues,
     run_prescan,
 )
-from yomiflow.project import import_epub
-from yomiflow.qa.checks import is_japanese_echo, japanese_leftovers, run_qa
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.translate import prompt
-from yomiflow.translate.parse import SHORT, length_problem
+from yomiflow.engines.qa.checks import is_japanese_echo, japanese_leftovers, run_qa
+from yomiflow.engines.translate import prompt
+from yomiflow.engines.translate.parse import SHORT, length_problem
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.usecases.project import import_epub
 
 _LINE = re.compile(r"^\[(\d+)\] (.*)$", re.MULTILINE)
 
@@ -197,7 +197,7 @@ def test_verify_chapter_facts_strips_ruby_and_jp_brackets_for_japanese() -> None
 
 
 def test_normalize_quotes_converts_straight_quotes_for_japanese_source() -> None:
-    from yomiflow.translate.parse import normalize_quotes
+    from yomiflow.engines.translate.parse import normalize_quotes
 
     assert normalize_quotes("「おはよう」", '"Chào buổi sáng."') == "“Chào buổi sáng.”"
     assert normalize_quotes("『魔法の書』", '"Cuốn Sách Ma Thuật"') == "“Cuốn Sách Ma Thuật”"
@@ -256,8 +256,8 @@ def test_length_check_scales_japanese_characters() -> None:
 
 # ------------------------------------------------------------------- name matching
 def test_names_and_terms_in_japanese_script_match_inside_words() -> None:
-    from yomiflow.bible.match import TermMatcher
-    from yomiflow.bible.model import Character
+    from yomiflow.content.bible.match import TermMatcher
+    from yomiflow.content.bible.model import Character
 
     bible = Bible(
         series="S",

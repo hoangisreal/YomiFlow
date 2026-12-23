@@ -14,10 +14,13 @@ from support.pipeline import make_translator as _translator
 from support.pipeline import run_mock_prescan as _prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import Character, Edge, ScenePov
-from yomiflow.epub.book import EpubBook, text_of
-from yomiflow.llm.errors import (
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import Character, Edge, ScenePov
+from yomiflow.content.epub.book import EpubBook, text_of
+from yomiflow.engines.prescan.phase1 import run_prescan
+from yomiflow.engines.translate.dryrun import echo_reply
+from yomiflow.engines.translate.engine import Cancelled, Translator
+from yomiflow.infra.llm.errors import (
     FatalProviderError,
     LLMError,
     ProviderError,
@@ -27,15 +30,12 @@ from yomiflow.llm.errors import (
     TransientError,
     TruncatedError,
 )
-from yomiflow.llm.mock import EchoProvider, MockProvider
-from yomiflow.llm.runtime import LLMRunner
-from yomiflow.llm.types import LLMRequest
-from yomiflow.prescan.phase1 import run_prescan
-from yomiflow.project import export_volume, import_epub
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.translate.dryrun import echo_reply
-from yomiflow.translate.engine import Cancelled, Translator
+from yomiflow.infra.llm.mock import EchoProvider, MockProvider
+from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.usecases.project import export_volume, import_epub
 
 
 def test_import_structure(tmp_path: Path) -> None:
@@ -225,8 +225,8 @@ def test_paid_jobs_after_a_dry_run_never_replay_its_echo(tmp_path: Path) -> None
 
 def test_a_dry_run_prescan_does_not_count_for_a_paid_run(tmp_path: Path) -> None:
     # Review of the dry-run fix: an echo prescan.done made a paid run skip Phase 1.
-    from yomiflow import pipeline
-    from yomiflow.config import Settings
+    from yomiflow.usecases import pipeline
+    from yomiflow.usecases.config import Settings
 
     settings = Settings(data_dir=tmp_path / "d")
     settings.ensure_dirs()
@@ -746,7 +746,7 @@ def test_fallback_scenes_counts_scenes_not_batches(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("kind", ["budget", "missing_key"])
 def test_budget_and_missing_key_abort_pool_and_repair(tmp_path: Path, kind: str) -> None:
-    from yomiflow.llm.errors import BudgetExceededError, MissingAPIKeyError
+    from yomiflow.infra.llm.errors import BudgetExceededError, MissingAPIKeyError
 
     err: Exception = (
         BudgetExceededError("over budget") if kind == "budget" else MissingAPIKeyError("no key")

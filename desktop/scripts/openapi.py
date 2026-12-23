@@ -11,8 +11,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-from yomiflow.config import Settings
-from yomiflow.sidecar import create_app
+from yomiflow.interfaces.sidecar import create_app
+from yomiflow.usecases.config import Settings
 
 
 def schema() -> str:

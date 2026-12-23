@@ -6,10 +6,10 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.config import Settings
-from yomiflow.store import repo
-from yomiflow.store.db import connect
-from yomiflow.web.app import create_app
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases.config import Settings
 
 
 def _client(tmp_path: Path) -> tuple[TestClient, Settings, int]:

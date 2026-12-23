@@ -11,13 +11,13 @@ from pathlib import Path
 import pytest
 from support.epub_builder import Chapter, build_epub
 
-import yomiflow.project as project
-from yomiflow.epub.book import XHTML, EpubBook, EpubError, text_of
-from yomiflow.epub.css import clean_book
-from yomiflow.project import export_volume, import_epub
-from yomiflow.segment.structure import PIPELINE_VERSION, coverage_gaps, segment_book
-from yomiflow.store import repo
-from yomiflow.store.db import connect
+import yomiflow.usecases.project as project
+from yomiflow.content.epub.book import XHTML, EpubBook, EpubError, text_of
+from yomiflow.content.epub.css import clean_book
+from yomiflow.content.segment.structure import PIPELINE_VERSION, coverage_gaps, segment_book
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect
+from yomiflow.usecases.project import export_volume, import_epub
 
 _LETTER = (
     "<h1>T</h1><p>Before.</p>"

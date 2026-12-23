@@ -7,12 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, Resource, build_epub
 
-from yomiflow import services
-from yomiflow.config import Settings
-from yomiflow.epub.cover import find_cover, read_cover
-from yomiflow.project import import_epub
-from yomiflow.store.db import open_db
-from yomiflow.web.app import create_app
+from yomiflow.content.epub.cover import find_cover, read_cover
+from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"fixture-cover" * 4
 JPG = b"\xff\xd8\xff\xe0" + b"fixture-jpeg" * 4

@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow import services
-from yomiflow.config import ModelChoice, Settings
-from yomiflow.project import import_epub
-from yomiflow.store.db import connect
+from yomiflow.infra.store.db import connect
+from yomiflow.usecases import services
+from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.project import import_epub
 
 DEFAULT_FALLBACK = Settings.model_fields["fallback"].default
 
@@ -38,7 +38,7 @@ def test_the_default_fallback_without_a_key_is_not_a_warning(
 ) -> None:
     assert DEFAULT_FALLBACK is not None and DEFAULT_FALLBACK.provider == "gemini"
     settings, vol = _settings(tmp_path, DEFAULT_FALLBACK)
-    with caplog.at_level(logging.INFO, logger="yomiflow.services"):
+    with caplog.at_level(logging.INFO, logger="yomiflow.usecases.services"):
         services.translator(settings, vol)
     said = [r for r in caplog.records if "bỏ qua model dự phòng" in r.getMessage()]
     assert said and all(r.levelno == logging.INFO for r in said)
@@ -48,7 +48,7 @@ def test_a_chosen_fallback_without_a_key_warns_once(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     settings, vol = _settings(tmp_path, ModelChoice.parse("openrouter:some/model"))
-    with caplog.at_level(logging.INFO, logger="yomiflow.services"):
+    with caplog.at_level(logging.INFO, logger="yomiflow.usecases.services"):
         services.translator(settings, vol)
         services.translator(settings, vol)
     warned = [

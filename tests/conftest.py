@@ -17,8 +17,9 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow import awake, project
-from yomiflow.llm import keys
+from yomiflow.infra.llm import keys
+from yomiflow.infra.system import awake
+from yomiflow.usecases import project
 
 
 @pytest.fixture(autouse=True)

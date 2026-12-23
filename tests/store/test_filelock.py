@@ -9,11 +9,11 @@ import sys
 import time
 from pathlib import Path
 
-from yomiflow import filelock
+from yomiflow.infra.system import filelock
 
 HOLDER = """
 import sys, time
-from yomiflow import filelock
+from yomiflow.infra.system import filelock
 fh = filelock.open_lock_file(sys.argv[1])
 assert filelock.try_lock(fh)
 print("HELD", flush=True)

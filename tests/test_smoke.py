@@ -1,27 +1,13 @@
 import importlib
 import importlib.metadata
+import pkgutil
 
 import pytest
 
 import yomiflow
-from yomiflow import cli
+from yomiflow.interfaces import cli
 
-SUBPACKAGES = [
-    "align",
-    "epub",
-    "segment",
-    "store",
-    "llm",
-    "bible",
-    "cli",
-    "prescan",
-    "translate",
-    "qa",
-    "web",
-    "secrets",
-    "services",
-    "formats",
-]
+MODULES = [m.name for m in pkgutil.walk_packages(yomiflow.__path__, "yomiflow.")]
 
 
 def test_version_is_set() -> None:
@@ -30,9 +16,10 @@ def test_version_is_set() -> None:
     assert yomiflow.__version__ == importlib.metadata.version("yomiflow")
 
 
-@pytest.mark.parametrize("name", SUBPACKAGES)
-def test_subpackages_import(name: str) -> None:
-    importlib.import_module(f"yomiflow.{name}")
+def test_every_module_imports() -> None:
+    assert len(MODULES) > 100
+    for name in MODULES:
+        importlib.import_module(name)
 
 
 def test_cli_without_args_prints_help(capsys: pytest.CaptureFixture[str]) -> None:

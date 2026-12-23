@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 from support.yf_helpers import fixture_volume
 
-from yomiflow.bible.io import save_bible
-from yomiflow.bible.model import Bible, Character, Edge, assign_codes
-from yomiflow.qa.checks import forbidden_pronouns, is_echo, run_qa, without_kept
-from yomiflow.store import repo
+from yomiflow.content.bible.io import save_bible
+from yomiflow.content.bible.model import Bible, Character, Edge, assign_codes
+from yomiflow.engines.qa.checks import forbidden_pronouns, is_echo, run_qa, without_kept
+from yomiflow.infra.store import repo
 
 
 @pytest.mark.parametrize(

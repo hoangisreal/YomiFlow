@@ -10,12 +10,8 @@ from pathlib import Path
 import pytest
 from support.yf_helpers import fixture_volume, translator_responder
 
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.llm.types import LLMRequest
-from yomiflow.store import repo
-from yomiflow.translate.engine import Translator
-from yomiflow.translate.rules import (
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.rules import (
     MAX_PATTERN_LEN,
     MAX_REPLACEMENT_LEN,
     Rule,
@@ -26,6 +22,10 @@ from yomiflow.translate.rules import (
     compile_rules,
     validate,
 )
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
 
 
 def _rule(pattern: str, replacement: str, rid: int = 0, **kw: object) -> Rule:
@@ -145,10 +145,11 @@ def test_a_stored_rule_that_no_longer_runs_says_why(
 ) -> None:
     from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-    from yomiflow import cli, services
-    from yomiflow.config import Settings
-    from yomiflow.project import import_epub
-    from yomiflow.store.db import open_db
+    from yomiflow.infra.store.db import open_db
+    from yomiflow.interfaces import cli
+    from yomiflow.usecases import services
+    from yomiflow.usecases.config import Settings
+    from yomiflow.usecases.project import import_epub
 
     settings = Settings(data_dir=tmp_path / "d")
     settings.ensure_dirs()
@@ -243,7 +244,7 @@ def test_a_self_matching_rule_never_compounds(tmp_path: Path) -> None:
 
 
 def test_reimport_keeps_raw_text_and_replays_pre_rule_turns(tmp_path: Path) -> None:
-    from yomiflow.project import reimport_volume
+    from yomiflow.usecases.project import reimport_volume
 
     db, conn, vol = fixture_volume(tmp_path)
     add_rule(conn, series_id=None, pattern="VI·", replacement="VI·X")
@@ -285,10 +286,10 @@ def test_rules_cli_add_list_apply_and_reject_broken_regex(
 ) -> None:
     from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-    from yomiflow import cli
-    from yomiflow.config import Settings
-    from yomiflow.project import import_epub
-    from yomiflow.store.db import open_db
+    from yomiflow.infra.store.db import open_db
+    from yomiflow.interfaces import cli
+    from yomiflow.usecases.config import Settings
+    from yomiflow.usecases.project import import_epub
 
     settings = Settings(data_dir=tmp_path / "d")
     settings.ensure_dirs()

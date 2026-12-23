@@ -8,15 +8,15 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from yomiflow import services
-from yomiflow.config import Settings, app_settings_path, custom_key_env
-from yomiflow.llm import keys
-from yomiflow.llm.acp import ACPProvider
-from yomiflow.llm.cli import CLIProvider
-from yomiflow.llm.errors import ProviderError, RateLimitError
-from yomiflow.llm.openai_compat import OpenAICompatProvider
-from yomiflow.web.app import create_app
-from yomiflow.web.jobs import JobManager
+from yomiflow.infra.llm import keys
+from yomiflow.infra.llm.acp import ACPProvider
+from yomiflow.infra.llm.cli import CLIProvider
+from yomiflow.infra.llm.errors import ProviderError, RateLimitError
+from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.interfaces.web.jobs import JobManager
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings, app_settings_path, custom_key_env
 
 KEY = "sk-test-0123456789abcd"
 GW = {"base_url": "https://gw.example/v1"}

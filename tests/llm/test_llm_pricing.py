@@ -7,9 +7,8 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from yomiflow.errors import code_of
-from yomiflow.llm.errors import BudgetExceededError
-from yomiflow.llm.pricing import (
+from yomiflow.infra.llm.errors import BudgetExceededError
+from yomiflow.infra.llm.pricing import (
     Budget,
     Price,
     cost_usd,
@@ -19,8 +18,9 @@ from yomiflow.llm.pricing import (
     price_for,
     seconds_until_offpeak,
 )
-from yomiflow.llm.profiles import ModelPrice
-from yomiflow.llm.types import Usage
+from yomiflow.infra.llm.profiles import ModelPrice
+from yomiflow.infra.llm.types import Usage
+from yomiflow.shared.errors import code_of
 
 
 @pytest.mark.parametrize(

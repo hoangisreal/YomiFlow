@@ -6,13 +6,13 @@ import pytest
 from support.pipeline import run_mock_prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import Bible, Character, Edge, GlossaryEntry, assign_codes
-from yomiflow.llm.mock import MockProvider
-from yomiflow.qa import checks
-from yomiflow.qa.checks import english_leftovers, forbidden_pronouns, regressions, run_qa
-from yomiflow.segment.structure import split_utterances
-from yomiflow.store import repo
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import Bible, Character, Edge, GlossaryEntry, assign_codes
+from yomiflow.content.segment.structure import split_utterances
+from yomiflow.engines.qa import checks
+from yomiflow.engines.qa.checks import english_leftovers, forbidden_pronouns, regressions, run_qa
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.store import repo
 
 _BIBLE = Bible(series="S")
 

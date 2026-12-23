@@ -10,19 +10,19 @@ from pathlib import Path
 import pytest
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow import services
-from yomiflow.bible.io import load_bible, save_bible
-from yomiflow.bible.model import Character, Edge
-from yomiflow.config import Settings
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.pricing import Budget
-from yomiflow.llm.runtime import LLMRunner
-from yomiflow.llm.types import LLMRequest
-from yomiflow.project import export_volume, import_epub
-from yomiflow.qa import checks as qa_checks
-from yomiflow.store import repo
-from yomiflow.store.db import open_db, transaction
-from yomiflow.translate import reviewer
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import Character, Edge
+from yomiflow.engines.qa import checks as qa_checks
+from yomiflow.engines.translate import reviewer
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.pricing import Budget
+from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db, transaction
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import export_volume, import_epub
 
 
 def _setup_volume(tmp_path: Path) -> tuple[Settings, int, list[repo.SegmentRow]]:
@@ -291,7 +291,7 @@ def test_resolve_preserves_concurrent_notes_and_human_lock_on_dismiss(tmp_path: 
 
 
 def test_consistency_fallback_and_deterministic_audit(tmp_path: Path) -> None:
-    from yomiflow.llm.errors import ProviderError
+    from yomiflow.infra.llm.errors import ProviderError
 
     settings, vol, segs = _setup_volume(tmp_path)
     with open_db(settings.db_path) as conn, transaction(conn):
@@ -322,8 +322,8 @@ def test_consistency_fallback_and_deterministic_audit(tmp_path: Path) -> None:
 
 
 def test_all_on_clears_review_and_cli_spends_uses_override(tmp_path: Path) -> None:
-    from yomiflow import cli
-    from yomiflow.config import ModelChoice
+    from yomiflow.interfaces import cli
+    from yomiflow.usecases.config import ModelChoice
 
     settings = Settings(data_dir=tmp_path / "data").model_copy(
         update={

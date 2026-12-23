@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow.secrets import vault as vault_mod
-from yomiflow.secrets.vault import (
+from yomiflow.infra.secrets import vault as vault_mod
+from yomiflow.infra.secrets.vault import (
     DEFAULT_PARAMS,
     KdfParams,
     Vault,

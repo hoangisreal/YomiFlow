@@ -12,24 +12,24 @@ from typing import Any
 import pytest
 from openai.types.chat import ChatCompletion
 
-from yomiflow import cli
-from yomiflow.config import ConfigError, ModelChoice, Settings
-from yomiflow.llm import keys
-from yomiflow.llm.base import make_provider, model_family
-from yomiflow.llm.errors import (
+from yomiflow.infra.llm import keys
+from yomiflow.infra.llm.base import make_provider, model_family
+from yomiflow.infra.llm.errors import (
     AccountError,
     BudgetExceededError,
     MissingAPIKeyError,
     ProviderError,
     RateLimitError,
 )
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.openai_compat import OpenAICompatProvider
-from yomiflow.llm.pricing import Budget, price_for
-from yomiflow.llm.profiles import PRESETS, build_profiles
-from yomiflow.llm.runtime import LLMRunner
-from yomiflow.llm.types import LLMRequest, Message
-from yomiflow.secrets.store import SecretStoreError, SessionStore
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
+from yomiflow.infra.llm.pricing import Budget, price_for
+from yomiflow.infra.llm.profiles import PRESETS, build_profiles
+from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.types import LLMRequest, Message
+from yomiflow.infra.secrets.store import SecretStoreError, SessionStore
+from yomiflow.interfaces import cli
+from yomiflow.usecases.config import ConfigError, ModelChoice, Settings
 
 SECRET = "sk-test-0123456789abcdef"
 REQ = LLMRequest(model="m1", messages=(Message(role="user", content="Hi"),), json_mode=True)
@@ -483,7 +483,7 @@ def test_config_models_runs_and_errors(tmp_path: Path) -> None:
 
 
 def test_free_tier_is_refused_for_phase2(tmp_path: Path) -> None:
-    from yomiflow import services
+    from yomiflow.usecases import services
 
     settings = Settings(
         data_dir=tmp_path / "d",
@@ -548,8 +548,8 @@ def test_cli_missing_key_is_a_clean_error(
 
 
 def test_truncated_calls_are_billed_and_recorded() -> None:
-    from yomiflow.llm.errors import TruncatedError
-    from yomiflow.llm.types import Usage
+    from yomiflow.infra.llm.errors import TruncatedError
+    from yomiflow.infra.llm.types import Usage
 
     usage = Usage(input_tokens=1000, cache_miss_tokens=1000, output_tokens=16000)
     rows: list[tuple[str, float, str | None]] = []
@@ -592,9 +592,9 @@ def test_run_section_tunes_thinking_temperature_caps_and_output(tmp_path: Path) 
 def test_translator_sends_the_configured_run_parameters(tmp_path: Path) -> None:
     from support.yf_helpers import fixture_volume, translator_responder
 
-    from yomiflow.llm.mock import MockProvider
-    from yomiflow.llm.runtime import LLMRunner
-    from yomiflow.translate.engine import Translator
+    from yomiflow.engines.translate.engine import Translator
+    from yomiflow.infra.llm.mock import MockProvider
+    from yomiflow.infra.llm.runtime import LLMRunner
 
     db, _conn, vol = fixture_volume(tmp_path)
     mock = MockProvider(responder=translator_responder)

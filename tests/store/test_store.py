@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow.store import repo
-from yomiflow.store.db import connect, migrate
-from yomiflow.store.errors import HumanLockedError, MigrationError
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import connect, migrate
+from yomiflow.infra.store.errors import HumanLockedError, MigrationError
 
 
 @pytest.fixture
@@ -76,7 +76,7 @@ def _v2_database(path: Path) -> None:
     from importlib import resources
 
     raw = sqlite3.connect(path)
-    folder = resources.files("yomiflow.store") / "migrations"
+    folder = resources.files("yomiflow.infra.store") / "migrations"
     for name in ("0001_init.sql", "0002_pipeline_version.sql"):
         raw.executescript((folder / name).read_text(encoding="utf-8"))
     raw.execute("PRAGMA user_version = 2")
@@ -323,7 +323,7 @@ def test_v2_database_upgrades_and_old_dismissals_get_a_fingerprint(tmp_path: Pat
     from importlib import resources
 
     raw = sqlite3.connect(tmp_path / "old.db")
-    folder = resources.files("yomiflow.store") / "migrations"
+    folder = resources.files("yomiflow.infra.store") / "migrations"
     for name in ("0001_init.sql", "0002_pipeline_version.sql"):
         raw.executescript((folder / name).read_text(encoding="utf-8"))
     raw.execute("PRAGMA user_version = 2")

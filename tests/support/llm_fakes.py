@@ -7,7 +7,7 @@ from typing import Any
 from google.genai import types as gtypes
 from openai.types.chat import ChatCompletion
 
-from yomiflow.llm.types import LLMRequest, Message
+from yomiflow.infra.llm.types import LLMRequest, Message
 
 SAMPLE_REQ = LLMRequest(
     model="deepseek-flash",

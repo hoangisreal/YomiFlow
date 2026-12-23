@@ -10,14 +10,11 @@ from typing import Any
 import pytest
 from support.yf_helpers import fixture_volume
 
-from yomiflow import pipeline, services
-from yomiflow.bible.model import Bible, Character, Edge
-from yomiflow.config import Settings
-from yomiflow.errors import code_of
-from yomiflow.store import repo
-from yomiflow.store.errors import StoreError
-from yomiflow.translate.engine import RunStats
-from yomiflow.web.jobs import (
+from yomiflow.content.bible.model import Bible, Character, Edge
+from yomiflow.engines.translate.engine import RunStats
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.errors import StoreError
+from yomiflow.interfaces.web.jobs import (
     CompareSpec,
     JobManager,
     LineSelection,
@@ -25,6 +22,9 @@ from yomiflow.web.jobs import (
     UnknownJobError,
     job_fn,
 )
+from yomiflow.shared.errors import code_of
+from yomiflow.usecases import pipeline, services
+from yomiflow.usecases.config import Settings
 
 
 def _code(err: BaseException) -> str | None:

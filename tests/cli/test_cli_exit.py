@@ -7,9 +7,9 @@ from typing import Any
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import cli
-from yomiflow.cli import ExitCode
-from yomiflow.translate.engine import RunStats
+from yomiflow.engines.translate.engine import RunStats
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.cli import ExitCode
 
 
 def _epub(tmp_path: Path) -> Path:
@@ -50,7 +50,7 @@ def test_run_resumes_the_volume_it_already_imported(
 def test_run_stops_before_translating_when_a_phase1_map_failed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow import services
+    from yomiflow.usecases import services
 
     translated: list[int] = []
 
@@ -70,7 +70,7 @@ def test_run_stops_before_translating_when_a_phase1_map_failed(
 def test_run_exits_1_when_segments_failed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow import services
+    from yomiflow.usecases import services
 
     monkeypatch.setattr(services, "translate", lambda *_a, **_k: RunStats(segments_failed=3))
     assert cli.main(_run_argv(tmp_path)) == ExitCode.ERROR
@@ -95,7 +95,7 @@ def test_stats_commands_exit_1_when_segments_failed(
     service: str,
     extra: list[str],
 ) -> None:
-    from yomiflow import services
+    from yomiflow.usecases import services
 
     data = ["--data-dir", str(tmp_path / "d"), "--json", "--yes"]
     assert cli.main([*data, "import", str(_epub(tmp_path)), "--series", "S"]) == 0
@@ -174,7 +174,7 @@ def test_global_numbers_out_of_range_are_usage_errors(tmp_path: Path, flag: list
 def test_config_budget_must_be_a_finite_number() -> None:
     from pydantic import ValidationError
 
-    from yomiflow.config import Settings
+    from yomiflow.usecases.config import Settings
 
     for bad in (float("nan"), float("inf")):
         with pytest.raises(ValidationError):

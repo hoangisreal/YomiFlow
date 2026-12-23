@@ -9,9 +9,8 @@ import pytest
 from support.fake_siwc import FakeSiwc
 from support.keyring import DictKeyring
 
-from yomiflow.errors import code_of
-from yomiflow.llm import keys
-from yomiflow.llm.siwc import (
+from yomiflow.infra.llm import keys
+from yomiflow.infra.llm.siwc import (
     TOKEN_SECRET,
     UNVERIFIED_LABEL,
     Endpoints,
@@ -23,8 +22,9 @@ from yomiflow.llm.siwc import (
     save_tokens,
     sign_in,
 )
-from yomiflow.secrets.keyring_store import BLOB_PREFIX, SERVICE, KeyringStore
-from yomiflow.secrets.store import SecretStoreError, SessionStore
+from yomiflow.infra.secrets.keyring_store import BLOB_PREFIX, SERVICE, KeyringStore
+from yomiflow.infra.secrets.store import SecretStoreError, SessionStore
+from yomiflow.shared.errors import code_of
 
 
 def _browser(url: str) -> None:

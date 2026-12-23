@@ -7,9 +7,9 @@ from pathlib import Path
 
 from support.yf_helpers import fixture_volume
 
-from yomiflow.config import ModelChoice, Settings
-from yomiflow.estimate import estimate_volume, phase1_cost, phase2_cost
-from yomiflow.store import repo
+from yomiflow.infra.store import repo
+from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.estimate import estimate_volume, phase1_cost, phase2_cost
 
 
 def test_filter_qa_issues_narrows_by_severity_code_and_chapter(tmp_path: Path) -> None:

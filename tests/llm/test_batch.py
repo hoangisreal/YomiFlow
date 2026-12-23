@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from yomiflow.llm.batch import (
+from yomiflow.infra.llm.batch import (
     BatchRequest,
     BatchResult,
     BatchRunner,
@@ -17,10 +17,10 @@ from yomiflow.llm.batch import (
     GeminiBatchAdapter,
     OpenAIBatchAdapter,
 )
-from yomiflow.llm.profiles import ModelPrice
-from yomiflow.llm.types import LLMRequest, LLMResult, Message, Usage
-from yomiflow.store import repo
-from yomiflow.store.db import open_db
+from yomiflow.infra.llm.profiles import ModelPrice
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
 
 
 class _FakeOpenAIBatchClient:
@@ -194,7 +194,7 @@ def test_gemini_batch_adapter_roundtrip() -> None:
 def test_batch_error_file_expired_state_and_no_double_bill(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.llm import keys
+    from yomiflow.infra.llm import keys
 
     secret = "fake-key-for-redaction-test"
     monkeypatch.setattr(keys, "_known", {secret})

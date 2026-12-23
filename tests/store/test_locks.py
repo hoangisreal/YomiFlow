@@ -5,11 +5,12 @@ from pathlib import Path
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow import filelock, services
-from yomiflow.config import Settings
-from yomiflow.project import import_epub
-from yomiflow.store.db import connect
-from yomiflow.store.errors import StoreError
+from yomiflow.infra.store.db import connect
+from yomiflow.infra.store.errors import StoreError
+from yomiflow.infra.system import filelock
+from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
+from yomiflow.usecases.project import import_epub
 
 
 def _settings(tmp_path: Path) -> Settings:

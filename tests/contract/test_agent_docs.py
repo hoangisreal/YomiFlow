@@ -16,15 +16,15 @@ from pathlib import Path
 import pytest
 from support.paths import REPO_ROOT
 
-from yomiflow.cli import PAID_COMMANDS, ExitCode
-from yomiflow.cli.app import _COMMANDS
+from yomiflow.interfaces.cli import PAID_COMMANDS, ExitCode
+from yomiflow.interfaces.cli.app import _COMMANDS
 
 pytestmark = pytest.mark.contract
 
 AGENTS = "AGENTS.md"
 SKILL = "docs/agents/SKILL.md"
 ARCHITECTURE = "docs/ARCHITECTURE.md"
-STORE_DOC = "src/yomiflow/store/AGENTS.md"
+STORE_DOC = "src/yomiflow/infra/store/AGENTS.md"
 
 # Where folders with their own `AGENTS.md` may be.
 _DOC_TREES = (
@@ -50,8 +50,16 @@ _MAPPED_BY = {"bench": "scripts", "desktop/sidecar": "desktop/scripts"}
 # Built or downloaded trees that may hold other people's `AGENTS.md`.
 _SKIP_DIRS = frozenset({"node_modules", "target", "dist", "sidecar-dist", "gen", "__pycache__"})
 
+# ADR-0024: a doc may leave the layer out (`store/` is `src/yomiflow/infra/store/`).
+LAYERS = ("interfaces", "usecases", "engines", "content", "infra", "infra/system", "shared")
 # Docs name files relative to their own folder or one of these, whichever reads best.
-_ROOTS = ("", "src/yomiflow/", "desktop/app/src/", "tests/")
+_ROOTS = (
+    "",
+    "src/yomiflow/",
+    *(f"src/yomiflow/{layer}/" for layer in LAYERS),
+    "desktop/app/src/",
+    "tests/",
+)
 _CODE_DIRS = (
     "src",
     "desktop/app/src",
@@ -121,7 +129,7 @@ def _names_a_path(token: str) -> bool:
         return False
     if _FILE_SUFFIX.search(token) or token.endswith("/"):
         return True
-    # `src/yomiflow/epub` is a path, `anh/em` is a pair of pronouns.
+    # `src/yomiflow/shared` is a path, `anh/em` is a pair of pronouns.
     return "/" in token and (REPO_ROOT / token.split("/", 1)[0]).is_dir()
 
 
@@ -271,7 +279,7 @@ def test_every_prompt_version_constant_is_documented() -> None:
     names = {
         name
         for area in ("prescan", "translate", "align")
-        for path in (REPO_ROOT / "src/yomiflow" / area).glob("*.py")
+        for path in (REPO_ROOT / "src/yomiflow/engines" / area).glob("*.py")
         for name in constant.findall(path.read_text(encoding="utf-8"))
     }
     assert len(names) > 10
@@ -281,9 +289,10 @@ def test_every_prompt_version_constant_is_documented() -> None:
 def test_store_doc_lists_exactly_the_tables() -> None:
     sql = "\n".join(
         p.read_text(encoding="utf-8")
-        for p in (REPO_ROOT / "src/yomiflow/store/migrations").glob("*.sql")
+        for p in (REPO_ROOT / "src/yomiflow/infra/store/migrations").glob("*.sql")
     )
     tables = {t for t in re.findall(r"^CREATE TABLE (\w+)", sql, re.M) if not t.endswith("_new")}
+    assert len(tables) > 15
     listed = _read(STORE_DOC).split("\n## Tables\n", 1)[1].split("\n\n", 1)[0]
     assert not sorted(t for t in tables if f"`{t}`" not in listed)
 

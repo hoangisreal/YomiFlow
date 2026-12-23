@@ -21,9 +21,9 @@ from support.llm_fakes import (
     make_gemini_response as _gresp,
 )
 
-from yomiflow.llm.base import read_api_key
-from yomiflow.llm.deepseek import DeepSeekProvider
-from yomiflow.llm.errors import (
+from yomiflow.infra.llm.base import read_api_key
+from yomiflow.infra.llm.deepseek import DeepSeekProvider
+from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     MissingAPIKeyError,
     ProviderError,
@@ -31,11 +31,11 @@ from yomiflow.llm.errors import (
     RefusalError,
     TransientError,
 )
-from yomiflow.llm.gemini import GeminiProvider
-from yomiflow.llm.mock import MockProvider
-from yomiflow.llm.pricing import Budget, cost_usd, is_deepseek_offpeak, price_for
-from yomiflow.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.llm.types import LLMRequest, LLMResult, Message, Usage
+from yomiflow.infra.llm.gemini import GeminiProvider
+from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.pricing import Budget, cost_usd, is_deepseek_offpeak, price_for
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 
 
 def test_missing_key_names_var_not_value(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -115,7 +115,7 @@ def test_gemini_refusal_and_errors() -> None:
 def test_gemini_tells_a_connection_that_never_opened_from_a_slow_answer() -> None:
     import httpx2
 
-    from yomiflow.llm.errors import ConnectionLostError
+    from yomiflow.infra.llm.errors import ConnectionLostError
 
     with pytest.raises(ConnectionLostError) as lost:
         GeminiProvider(client=_FakeGenai(httpx2.ConnectTimeout("x"))).complete(REQ)
@@ -225,7 +225,7 @@ def test_gemini_network_errors_are_transient(module: str) -> None:
 def test_gemini_client_has_a_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     from google import genai as google_genai
 
-    import yomiflow.llm.gemini as gem
+    import yomiflow.infra.llm.gemini as gem
 
     made: dict[str, Any] = {}
     monkeypatch.setattr(gem, "resolve_key", lambda *_a, **_k: "test-key")
@@ -262,7 +262,7 @@ def test_http_errors_say_what_went_wrong_without_the_body(
 
 
 def test_gemini_client_errors_are_classified_like_openai() -> None:
-    from yomiflow.llm.errors import FatalProviderError, RequestRejectedError
+    from yomiflow.infra.llm.errors import FatalProviderError, RequestRejectedError
 
     with pytest.raises(FatalProviderError):
         GeminiProvider(client=_FakeGenai(genai_errors.ClientError(403, {}))).complete(REQ)

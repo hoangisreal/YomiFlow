@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow import services
-from yomiflow.config import ModelChoice, Settings
-from yomiflow.llm.pricing import cost_usd, price_for
-from yomiflow.llm.profiles import PRESETS, ModelPrice, ProviderProfile, vendor_of
-from yomiflow.llm.types import Usage
-from yomiflow.prescan.phase1 import Cancelled
+from yomiflow.engines.prescan.phase1 import Cancelled
+from yomiflow.infra.llm.pricing import cost_usd, price_for
+from yomiflow.infra.llm.profiles import PRESETS, ModelPrice, ProviderProfile, vendor_of
+from yomiflow.infra.llm.types import Usage
+from yomiflow.usecases import services
+from yomiflow.usecases.config import ModelChoice, Settings
 
 OFFPEAK = datetime(2026, 12, 12, 12, tzinfo=UTC)  # a Saturday
 PEAK = datetime(2026, 12, 15, 2, tzinfo=UTC)  # Tuesday 02:00 UTC

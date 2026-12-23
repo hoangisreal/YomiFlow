@@ -1,0 +1,178 @@
+// Volume page over the one-button pipeline (ADR-0013): the cover
+// on the left; on the right the title, a five-step stepper, the one next step, cost and export,
+// and the contents. The next-step panel changes with the book's state: before (one button,
+// one cost question), running (honest progress, spent vs cap) and done (what it cost,
+// the file, the few lines worth a look). Rarer per-step actions sit behind "More actions".
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useNavigate } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
+import { api, unwrap } from '../../api/client'
+import { BookCover } from '../../components/BookCover'
+import { CoverageNotice } from '../../components/CoverageNotice'
+import { ArrowLeftIcon } from '../../components/icons'
+import { ReviewReportCard } from '../../components/ReviewReportCard'
+import { Button, ErrorBox, Loading, Overline, Page, Panel } from '../../components/ui'
+import { useConfirm } from '../../lib/confirm'
+import { useCoverUrl } from '../../lib/cover'
+import { written } from '../../lib/finished'
+import { useVolumeJob } from '../../lib/jobs'
+import { jobMessage } from '../../lib/outcome'
+import { usePlan, useVid } from '../../lib/volume'
+import { Contents } from './Contents'
+import { EstimatePanel } from './EstimatePanel'
+import { ExportActions } from './ExportActions'
+import { Finished } from './Finished'
+import { Running } from './Running'
+import { Start } from './Start'
+import { Stepper } from './Stepper'
+import { STAGED, type Summary } from './plan'
+
+export function Volume() {
+  const { t } = useTranslation()
+  const vid = useVid()
+  const job = useVolumeJob(vid)
+  const summary = useQuery({
+    queryKey: ['volume', vid, 'summary'],
+    queryFn: async () =>
+      unwrap(await (await api()).GET('/api/v1/volumes/{vid}', { params: { path: { vid } } })),
+  })
+  const plan = usePlan(vid)
+  const bible = useQuery({
+    queryKey: ['volume', vid, 'bible'],
+    queryFn: async () =>
+      unwrap(await (await api()).GET('/api/v1/volumes/{vid}/bible', { params: { path: { vid } } })),
+  })
+  if (summary.isPending) return <Page><Loading /></Page>
+  if (summary.isError) {
+    return (
+      <Page>
+        <ErrorBox error={summary.error} onRetry={() => void summary.refetch()} />
+      </Page>
+    )
+  }
+  const s = summary.data
+  const v = s.volume
+  const finished = s.segments > 0 && written(s) >= s.segments
+  const characters = bible.data?.bible.characters?.length
+
+  return (
+    <Page>
+      <Link
+        to="/"
+        className="-ml-3 inline-flex h-11 items-center gap-2 rounded-full px-3 text-sm text-ink-muted hover:bg-paper-sunk hover:text-ink"
+      >
+        <ArrowLeftIcon />
+        {t('library.title')}
+      </Link>
+      {/* Grid keeps cover + overview side by side even inside a ~944px window (sidebar 220px leaves
+          ~684px content width, where the older flex-wrap basis wrapped underneath the cover). */}
+      <div className="mt-4 grid gap-8 max-md:justify-items-center md:grid-cols-[164px_minmax(0,1fr)] lg:grid-cols-[232px_minmax(0,1fr)] lg:gap-12">
+        <CoverColumn s={s} busy={Boolean(job)} />
+        <div className="flex min-w-0 animate-rise flex-col gap-5 stagger-1 max-md:w-full">
+          <div>
+            <Overline>
+              {v.series_name} · {t('cover.volume', { n: v.ordinal })}
+            </Overline>
+            <h1 className="mt-1 text-title">{v.title}</h1>
+            <p className="mt-2 text-sm text-ink-muted">
+              {t('volume.meta', {
+                source: t(`volume.sourceLang.${v.source_lang === 'ja' ? 'ja' : 'en'}`),
+                chapters: s.chapters.length,
+                segments: s.segments,
+              })}
+              {characters !== undefined && ` · ${t('volume.characters', { count: characters })}`}
+            </p>
+          </div>
+          <CoverageNotice documents={s.uncovered} />
+          <Stepper s={s} job={job} plan={plan.data} />
+          {job ? <Running job={job} plan={plan.data} /> : finished ? <Finished s={s} /> : <Start s={s} plan={plan} />}
+          <div>
+            <p className="text-sm text-ink-muted tabular-nums">{t('volume.progress', { done: s.translated, total: s.segments })}</p>
+            {/* A pipeline or trial shows its progress line in Running already. */}
+            {job && !STAGED.has(job.job.kind) && job.job.message && <p className="text-sm text-amber">{jobMessage(job.job, t)}</p>}
+          </div>
+          {finished ? (
+            <>
+              <ReviewReportCard
+                vid={v.id}
+                busy={Boolean(job)}
+                estimateUsd={plan.data?.step_usd?.['auto-review']}
+              />
+              <Panel title={t('volume.export')}>
+                <ExportActions key={v.id} s={s} primary />
+              </Panel>
+            </>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2">
+              <EstimatePanel plan={plan} />
+              <Panel title={t('volume.export')}>
+                <ExportActions key={v.id} s={s} />
+              </Panel>
+            </div>
+          )}
+          <Contents s={s} />
+          <SubLinks vid={v.id} issues={s.open_issues} />
+        </div>
+      </div>
+    </Page>
+  )
+}
+
+/** Left column: the hero cover (it grows out of the shelf, §7), its source, and removal. */
+function CoverColumn({ s, busy }: { s: Summary; busy: boolean }) {
+  const { t } = useTranslation()
+  const confirm = useConfirm()
+  const qc = useQueryClient()
+  const navigate = useNavigate()
+  const v = s.volume
+  const cover = useCoverUrl(v.id)
+  const remove = useMutation({
+    mutationFn: async () =>
+      unwrap(await (await api()).DELETE('/api/v1/volumes/{vid}', { params: { path: { vid: v.id } } })),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['volumes'] })
+      void navigate({ to: '/' })
+    },
+  })
+  return (
+    <div className="flex w-[164px] shrink-0 flex-col gap-3 max-md:items-center lg:w-[232px]">
+      <BookCover volumeId={v.id} seriesName={v.series_name} ordinal={v.ordinal} size="hero" className="vt-cover" />
+      {cover.data && <p className="text-xs text-ink-muted">{t('cover.fromEpub')}</p>}
+      <div>
+        <Button
+          variant="quietDanger"
+          size="sm"
+          className="-ml-3.5"
+          disabled={busy || remove.isPending}
+          onClick={() => void confirm(t('library.removeConfirm')).then((ok) => ok && remove.mutate())}
+        >
+          {t('library.remove')}
+        </Button>
+      </div>
+      {remove.isError && <ErrorBox error={remove.error} />}
+    </div>
+  )
+}
+
+/** §5.2.6: the volume's other screens as quiet text tabs. */
+function SubLinks({ vid, issues }: { vid: number; issues: number }) {
+  const { t } = useTranslation()
+  const tab = 'inline-flex h-11 items-center text-sm font-medium text-moss underline-offset-4 hover:underline'
+  const params = { vid: String(vid) }
+  return (
+    <nav aria-label={t('volume.pages')} className="flex flex-wrap gap-x-6 border-t border-line pt-2">
+      <Link className={tab} to="/v/$vid/bible" params={params}>
+        {t('volume.bible')}
+      </Link>
+      <Link className={tab} to="/v/$vid/editor" params={params}>
+        {t('volume.editor')}
+      </Link>
+      <Link className={tab} to="/v/$vid/inbox" params={params}>
+        {t('volume.inboxCount', { count: issues })}
+      </Link>
+      <Link className={tab} to="/v/$vid/tools" params={params}>
+        {t('tools.title')}
+      </Link>
+    </nav>
+  )
+}

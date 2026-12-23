@@ -1,18 +1,42 @@
-# `pages/` — one file per screen (rules: `desktop/app/AGENTS.md`)
+# `pages/` — one screen each; the big ones have a folder (rules: `desktop/app/AGENTS.md`)
 
 ## Files
-- `Library.tsx`: bookshelf, import: `Library`, `Shelf`, `QueueButton`, `ImportSheet`
-- `Volume.tsx`: `Volume` picks the panel by state (`Start`, `Running`, `Finished`); `LastJob`, `Stepper`,
-  `IssueRow`, `EstimatePanel`, `ExportActions`, `Contents`
-- `Editor.tsx`: `Editor`, `Reader` (read mode), `SegmentRow` (side by side), `TranslatorNote`, `Layers` (versions)
-- `Bible.tsx`: series notebook and address review: `Bible`, `CharacterCard`, `AddressLine`, `StyleNotes`, `Termsets`
-- `Inbox.tsx`: `Inbox` (open issues by kind)
-- `Tools.tsx`: `Tools`, `FindReplace`, `Rules`, `Suggestions`
-- `Compare.tsx`: `Compare` (blind A/B of two models, ADR-0020)
-- `Settings.tsx`: `Settings`, `Updates`, `BudgetCard`, `SecretStore`, `ReviewDefaults`
+Bookshelf and import
+- `library/Library.tsx`: `Library` · `library/Shelf.tsx`: `Shelf`, `ShelfBook` · `library/ImportSheet.tsx`:
+  `ImportSheet` · `library/QueueButton.tsx`: `QueueButton`, `QueueNote`
+
+Volume: `Volume` picks the panel by state (`Start`, `Running`, `Finished`)
+- `volume/Volume.tsx`: `Volume`, `CoverColumn` · `volume/plan.ts`: `STEP_KEYS`, `planWords`, `money`
+- `volume/Stepper.tsx`: `Stepper` · `volume/NextStepPanel.tsx`: `NextStepPanel`, `MoreActions`
+- `volume/Start.tsx`: `Start` · `volume/Running.tsx`: `Running` · `volume/Finished.tsx`: `Finished`
+- `volume/LastRun.tsx`: `LastRun`, `LastJob` · `volume/StepActions.tsx`: `StepActions`
+- `volume/IssueRow.tsx`: `IssueRow` · `volume/EstimatePanel.tsx`: `EstimatePanel` · `volume/Contents.tsx`: `Contents`
+- `volume/ExportActions.tsx`: `ExportActions`, `ExportReportView`
+
+Editor
+- `editor/Editor.tsx`: `Editor` · `editor/Reader.tsx`: `Reader` (read mode), `Paragraph`
+- `editor/SegmentRow.tsx`: `SegmentRow` (side by side) · `editor/TranslatorNote.tsx`: `TranslatorNote`
+- `editor/Layers.tsx`: `Layers` (versions) · `editor/drafts.ts`: `useDrafts`, `afterSave` (unsaved edits)
+- `editor/EditorBar.tsx`: `EditorBar`, `ModeSwitch` · `editor/ChapterPager.tsx`: `ChapterPager`
+- `editor/nextIssue.ts`: `findNextIssueChapter` · `editor/TypoPanel.tsx`: `TypoPanel` · `editor/typo.ts`: `loadTypo`
+- `editor/style.ts`: `LAZY_ROW`, `EDIT_BOX`
+
+Series notebook and address review
+- `bible/Bible.tsx`: `Bible` · `bible/CharacterCard.tsx`: `CharacterCard` · `bible/AddressLine.tsx`: `AddressLine`
+- `bible/InlineEdit.tsx`: `InlineEdit`, `FromReference` · `bible/StyleNotes.tsx`: `StyleNotes`
+- `bible/Termsets.tsx`: `Termsets`
+
+Settings
+- `settings/Settings.tsx`: `Settings` (tabs), `Folders` · `settings/Updates.tsx`: `Updates`
+- `settings/BudgetCard.tsx`: `BudgetCard` · `settings/SecretStore.tsx`: `SecretStore`
+- `settings/ReviewDefaults.tsx`: `ReviewDefaults` · `settings/Probe.tsx`: `Probe`
 - `settings/Connections.tsx`: `Connections`, `ConnectionRow`, `ProviderForm`, `ChatGptSignIn`
 - `settings/StageModels.tsx`: `StageModels`, `ModelPicker` (model per pipeline step)
 - `settings/Share.tsx`: `Share` (OPDS on the home network, off by default)
 - `settings/useConnections.ts`: `useConnections`, `useModelList`, `useKeyChanged`
+
+Screens in one file
+- `Inbox.tsx`: `Inbox` (open issues by kind) · `Tools.tsx`: `Tools`, `FindReplace`, `Rules`, `Suggestions`
+- `Compare.tsx`: `Compare` (blind A/B of two models, ADR-0020)
 
 `pages.test.tsx` renders whole pages over a faked sidecar: its fixtures need every new required API field.

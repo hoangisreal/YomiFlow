@@ -15,14 +15,10 @@ from support.epub_builder import JA_BODY, JA_VERTICAL_CSS, Chapter, build_epub
 from support.yf_helpers import translator_responder
 
 from yomiflow.content.bible.model import Bible
-from yomiflow.engines.prescan import phase1
-from yomiflow.engines.prescan.phase1 import (
-    ChapterFacts,
-    Interaction,
-    _cue_for,
-    japanese_address_cues,
-    run_prescan,
-)
+from yomiflow.engines.prescan import chapter_map, cues, prompts
+from yomiflow.engines.prescan.cues import _cue_for, japanese_address_cues
+from yomiflow.engines.prescan.phase1 import run_prescan
+from yomiflow.engines.prescan.schema import ChapterFacts, Interaction
 from yomiflow.engines.qa.checks import is_japanese_echo, japanese_leftovers, run_qa
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.parse import SHORT, length_problem
@@ -56,9 +52,9 @@ def _ja_volume(tmp_path: Path) -> tuple[Path, int]:
     [
         (prompt.STYLE_GUIDE, "cc4edd065446e275"),
         (prompt.REFINE_GUIDE, "d08527970992ec0a"),
-        (phase1.CAST_SYSTEM, "7bc401d37758428d"),
-        (phase1.MAP_SYSTEM, "7e97de6c9362a93b"),
-        (phase1.REDUCE_SYSTEM, "d8ce71b15b2cf33e"),
+        (prompts.CAST_SYSTEM, "7bc401d37758428d"),
+        (prompts.MAP_SYSTEM, "7e97de6c9362a93b"),
+        (prompts.REDUCE_SYSTEM, "d8ce71b15b2cf33e"),
     ],
 )
 def test_english_prompts_are_byte_identical_to_before(text: str, digest: str) -> None:
@@ -74,10 +70,10 @@ def test_japanese_prompts_name_the_source_and_carry_their_own_versions() -> None
     assert prompt.STYLE_GUIDE_JA in ja and "Hepburn" in ja
     assert prompt.version_for(prompt.PROMPT_VERSION, "en") == prompt.PROMPT_VERSION
     assert prompt.version_for(prompt.PROMPT_VERSION, "ja") == f"{prompt.PROMPT_VERSION}-ja-v1"
-    assert phase1.REDUCE_SYSTEM_JA.startswith("TASK: reduce")
-    assert phase1.JA_CUES_GUIDE in phase1.REDUCE_SYSTEM_JA
-    assert phase1.CAST_SYSTEM_JA.startswith("TASK: cast")
-    assert phase1.MAP_SYSTEM_JA.startswith("TASK: map")
+    assert prompts.REDUCE_SYSTEM_JA.startswith("TASK: reduce")
+    assert prompts.JA_CUES_GUIDE in prompts.REDUCE_SYSTEM_JA
+    assert prompts.CAST_SYSTEM_JA.startswith("TASK: cast")
+    assert prompts.MAP_SYSTEM_JA.startswith("TASK: map")
 
 
 # ------------------------------------------------------------------- prescan hints
@@ -96,7 +92,7 @@ def test_japanese_versions_follow_the_shared_english_text() -> None:
     ):
         ja = prompt.version_for(version, "ja")
         assert ja.startswith(version + "-") and "ja" in ja
-    assert phase1.REDUCE_VERSION_JA.startswith(phase1.REDUCE_VERSION + "-")
+    assert prompts.REDUCE_VERSION_JA.startswith(prompts.REDUCE_VERSION + "-")
 
 
 def test_address_cues_count_pronouns_and_honorifics_in_dialogue() -> None:
@@ -130,7 +126,7 @@ def test_a_bare_title_is_counted_once_not_as_a_name() -> None:
     [("佐藤先輩", 0), ("先輩", 0), ("お兄ちゃん", 1), ("お嬢様", 2), ("田中先生", 3)],
 )
 def test_japanese_call_names_are_honorific_cues(call: str, cue: int) -> None:
-    assert _cue_for(call) is phase1._CUES[cue]
+    assert _cue_for(call) is cues._CUES[cue]
 
 
 @pytest.mark.parametrize("call", ["水城さん", "リンちゃん", "Rin"])
@@ -162,17 +158,17 @@ def test_prescan_of_a_japanese_volume_uses_the_japanese_prompts(tmp_path: Path) 
     runner = LLMRunner(MockProvider(responder=responder))
     run_prescan(db, vol, map_runner=runner, map_model="m", reduce_runner=runner, reduce_model="r")
 
-    assert phase1.CAST_SYSTEM_JA in systems and phase1.MAP_SYSTEM_JA in systems
-    assert phase1.REDUCE_SYSTEM_JA in systems
-    assert not {phase1.CAST_SYSTEM, phase1.MAP_SYSTEM, phase1.REDUCE_SYSTEM} & set(systems)
+    assert prompts.CAST_SYSTEM_JA in systems and prompts.MAP_SYSTEM_JA in systems
+    assert prompts.REDUCE_SYSTEM_JA in systems
+    assert not {prompts.CAST_SYSTEM, prompts.MAP_SYSTEM, prompts.REDUCE_SYSTEM} & set(systems)
     assert "# Japanese address cues" in reduce_user[0]
     assert "- Rin → Tomo: gọi トモ先輩×1" in reduce_user[0]
     conn = connect(db)
     done = repo.latest_event(conn, volume_id=vol, kind="prescan.done")
     conn.close()
     assert done is not None
-    assert done["prompt_version"] == phase1.PROMPT_VERSION_JA
-    assert done["reduce_version"] == phase1.REDUCE_VERSION_JA
+    assert done["prompt_version"] == prompts.PROMPT_VERSION_JA
+    assert done["reduce_version"] == prompts.REDUCE_VERSION_JA
 
 
 # ------------------------------------------------------------------------------ QA
@@ -191,9 +187,9 @@ def test_verify_chapter_facts_strips_ruby_and_jp_brackets_for_japanese() -> None
     facts = ChapterFacts(
         interactions=[Interaction(speaker="Tomo", addressee="Rin", segment=1, quote=quote)]
     )
-    assert phase1.verify_chapter_facts(facts, text, ja=True).interactions == facts.interactions
+    assert chapter_map.verify_chapter_facts(facts, text, ja=True).interactions == facts.interactions
     # Without ja=True, the furigana notation breaks exact matching of the 20-char quote.
-    assert phase1.verify_chapter_facts(facts, text, ja=False).interactions == []
+    assert chapter_map.verify_chapter_facts(facts, text, ja=False).interactions == []
 
 
 def test_normalize_quotes_converts_straight_quotes_for_japanese_source() -> None:

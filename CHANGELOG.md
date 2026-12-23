@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-12-24
+
 ### Added
 - A second, automatic run mode in the app: it approves the notebook, runs the AI review and one bounded retranslation pass over the QA findings that remain, and can finish a whole series the same way; the existing pipeline mode stays the default and keeps its stops (`ADR-0025`).
 

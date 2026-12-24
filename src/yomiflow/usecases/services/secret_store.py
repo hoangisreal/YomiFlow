@@ -39,7 +39,10 @@ def use_secret_store(store: SecretStore | None) -> None:
     if store is None or store.backend == "session" or not marker.exists():
         return
     try:
-        for name in OLD_SIGN_IN_SECRETS:
+        left = [name for name in OLD_SIGN_IN_SECRETS if store.get(name)]
+        if not left:  # they are in the store that was chosen before: look again when it is back
+            return
+        for name in left:
             store.delete(name)
         marker.unlink()
     except (SecretStoreError, OSError) as err:

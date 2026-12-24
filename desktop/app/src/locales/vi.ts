@@ -1328,7 +1328,6 @@ export const vi = {
       '{{conn}}: địa chỉ này không trả lời như một API tương thích OpenAI; hãy kiểm tra Base URL (thường kết thúc bằng /v1)',
     llm_failed: 'Lỗi model: {{reason}}',
     connection_no_key: 'Kết nối {{conn}} không dùng API key',
-    secret_reserved: '{{name}} là mục dành riêng, không dùng làm tên biến key',
     ai_not_connected: 'Chưa kết nối AI cho {{models}}. Mở Cài đặt → Kết nối AI để thêm',
     ai_missing_key: 'Chưa có khóa API cho {{models}}. Mở Cài đặt → Kết nối AI để thêm',
     ai_not_running: '{{app}} chưa chạy: mở {{app}} rồi bấm Kiểm tra lại',

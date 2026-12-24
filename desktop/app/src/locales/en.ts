@@ -1381,7 +1381,6 @@ export const en: Dict = {
       '{{conn}}: this address does not answer like an OpenAI-compatible API; check the Base URL (it often ends in /v1)',
     llm_failed: 'Model error: {{reason}}',
     connection_no_key: 'Connection {{conn}} does not use an API key',
-    secret_reserved: '{{name}} is reserved and cannot be used as a key name',
     ai_not_connected: 'No AI connection for {{models}}. Open Settings → AI connections to add one',
     ai_missing_key: 'No API key for {{models}}. Open Settings → AI connections to add one',
     ai_not_running: '{{app}} is not running: start {{app}}, then press Check again',

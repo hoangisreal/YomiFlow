@@ -97,6 +97,17 @@ def test_saved_tokens_are_deleted_once_and_nothing_else() -> None:
     assert store.get("DEEPSEEK_API_KEY") == "value-123456"
 
 
+def test_tokens_in_another_store_are_found_when_it_is_back() -> None:
+    marker = services.secret_store.secrets_dir() / services.secret_store.OLD_SIGN_IN_FILE
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text("{}", encoding="utf-8")
+    services.use_secret_store(_Keyring())  # the user moved to a new, empty store
+    assert marker.exists()
+    before = _signed_in()
+    services.use_secret_store(before)
+    assert not marker.exists() and before.get("SIWC_TOKENS") is None
+
+
 def test_a_store_without_a_sign_in_is_not_asked() -> None:
     store = _signed_in()
     services.use_secret_store(store)

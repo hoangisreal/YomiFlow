@@ -259,7 +259,7 @@ class LLMRunner:
         return result
 
     def _fit_caps(self, request: LLMRequest) -> LLMRequest:
-        """Drop parameters the model rejects (SIWC refuses temperature/max_output_tokens)."""
+        """Drop parameters the model rejects (some refuse temperature/max_output_tokens)."""
         profile = getattr(self.provider, "profile", None)
         if not isinstance(profile, ProviderProfile):
             return request

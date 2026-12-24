@@ -15,6 +15,7 @@ from yomiflow.content.segment.placeholder import (
     unescape,
     validate,
 )
+from yomiflow.content.segment.structure import SPEECH_QUOTES
 
 TAG_RE = re.compile(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>")
 NOTE_RE = re.compile(r"⟦\s*([^⟧]*?)\s*⟧")
@@ -152,6 +153,86 @@ def parse_notes(raw: str) -> list[Note]:
                 Note(int(m.group(1)), int(m.group(2)), m.group(3), m.group(4), m.group(5) or None)
             )
     return notes
+
+
+LOST_SPEECH = "thiếu một lời thoại của đoạn gốc"
+LOST_NARRATION = "thiếu câu kể nằm ngoài lời thoại của đoạn gốc"
+REMARK = "có lời nhận xét của AI thay vì bản dịch"
+# "“…,” I said" may be left out: Vietnamese dialogue often does without it.
+_SPEECH_VERB = (
+    r"(?:said|says|asked|asks|told|replied|answered|added|muttered|mumbled|whispered|shouted|"
+    r"yelled|called|continued|went on|murmured|exclaimed|responded|repeated|corrected|explained|"
+    r"agreed|insisted|admitted|began|finished)"
+)
+_SPEECH_TAG = re.compile(
+    rf"\b[\w’'-]{{1,40}}\s+{_SPEECH_VERB}\b(?:\s+(?:me|him|her|them|us)\b)?|\b{_SPEECH_VERB}\s+[\w’'-]{{1,40}}",
+    re.IGNORECASE,
+)
+_REMARK_TEXT = re.compile(
+    r"(?:không|chưa)\s+(?:có|thấy|xuất hiện)\s+(?:ở\s+|trong\s+)*"
+    r"(?:nguyên văn|(?:bản|đoạn|câu) gốc)"
+    r"|\b(?:đoạn|câu|dòng) này (?:không cần dịch|không dịch được|không có nội dung|bị thiếu)"
+    r"|ghi chú của (?:người dịch|AI)\b|\bas an AI\b",
+    re.IGNORECASE,
+)
+# A source that is itself about a text may say all of that in the story.
+_ABOUT_TEXTS = re.compile(
+    r"\b(?:originals?|translat\w+|sources?|manuscripts?|scripts?|novels?|books?|stor(?:y|ies)|"
+    r"texts?|records?|recordings?|lines?|sentences?|passages?|AI)\b|原文|原作|原本|翻訳|訳|台本|脚本",
+    re.IGNORECASE,
+)
+_DASHES = "—–-"  # noqa: RUF001 - an en dash too
+
+
+def speech_tags(narration: str) -> int:
+    """How many times an English text says who speaks ("she said")."""
+    return len(_SPEECH_TAG.findall(narration))
+
+
+def _letters(text: str) -> int:
+    return sum(ch.isalpha() for ch in text)
+
+
+def _is_said(quote: str) -> bool:
+    """Speech, not a name or a quoted term in the narration ("the “Ice Queen” of class two"):
+    English closes speech with its punctuation inside the quotes."""
+    inside = quote.strip('“”"').rstrip("’' ")
+    return _letters(inside) > 0 and inside[-1:] in f".,!?…{_DASHES}"
+
+
+def lost_text(source_text: str, translated: str, *, lang: str = "en") -> str | None:
+    """Speech or narration the source has and the line does not, or a remark of the model's own.
+
+    Counting alone is not enough: a translation may join two quotes around "he said", or turn
+    speech into narration. A part counts as lost only when its text is missing too: in 12,000
+    lines of five models, lines that dropped a quote kept at most 58% of the letters spoken, and
+    lines that joined two kept 69% or more. Japanese has no such measurement yet, so only
+    remarks are looked for there.
+    """
+    source = " ".join(unescape(TAG_RE.sub("", source_text)).split())
+    out = " ".join(unescape(TAG_RE.sub("", translated)).split())
+    dashed = out[:1] in _DASHES and out != ""
+    told_text = "" if dashed else SPEECH_QUOTES.sub(" ", out)
+    if _REMARK_TEXT.search(told_text) and not _ABOUT_TEXTS.search(source):
+        return REMARK
+    said = [q for q in SPEECH_QUOTES.findall(source) if _is_said(q)]
+    if lang == "ja" or not said:
+        return None
+    whole, there = _letters(source), _letters(out)
+    # A line that opens with a dash is speech, tag and all.
+    kept = [out] if dashed else [q for q in SPEECH_QUOTES.findall(out) if _letters(q)]
+    if there >= (0.86 if kept else 0.7) * whole:
+        return None
+    said_len, kept_len = sum(map(_letters, said)), sum(map(_letters, kept))
+    if len(kept) < len(said) and kept_len < 0.62 * said_len and said_len - kept_len >= 15:
+        return LOST_SPEECH
+    if dashed or not kept:
+        return None
+    narration = _letters(_SPEECH_TAG.sub(" ", SPEECH_QUOTES.sub(" ", source)))
+    told = _letters(told_text)
+    if (told == 0 and narration >= 10) or (narration >= 25 and told < 0.3 * narration):
+        return LOST_NARRATION
+    return None
 
 
 def mend_line(source_text: str, translated: str) -> str | None:

@@ -16,7 +16,10 @@ from yomiflow.content.bible.model import (
     split_noun_bank,
 )
 from yomiflow.engines.lines import (
+    LOST_NARRATION,
+    LOST_SPEECH,
     check_line,
+    lost_text,
     mend_line,
     translator_note_of,
     with_translator_note,
@@ -389,12 +392,14 @@ class RunBase:
                 lost = None
                 if nxt is not None and nxt.ordinal in wanted and nxt.ordinal not in parsed:
                     lost = nxt.source_text
-                issue = length_problem(seg.source_text, line.text, missing_next=lost, lang=lang)
+                issue = length_problem(
+                    seg.source_text, line.text, missing_next=lost, lang=lang
+                ) or lost_text(seg.source_text, line.text, lang=lang)
             if issue is None:
                 accepted[ordinal] = line
             else:
                 problems[ordinal] = issue
-                if issue == SHORT:
+                if issue in (SHORT, LOST_SPEECH, LOST_NARRATION):
                     short[ordinal] = line
         return problems
 

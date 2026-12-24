@@ -18,7 +18,7 @@
 - `checks.py`: `run_qa` (loads the volume, runs everything, drops switched-off codes, stores findings),
   `SWITCHABLE_CODES`
 - `line_checks.py`: `check_segment` (per line: untranslated, placeholder, leaked_note, override, stale, fallback,
-  translator_note_long, echo, english, length, repeat, quotes, utterances, deviation, pronoun, glossary),
+  translator_note_long, echo, english, length, repeat, quotes, utterances, lost_text, deviation, pronoun, glossary),
   `_japanese_left` (replaces echo/english/length for `ja`), `regressions`
 - `pronouns.py`: `forbidden_pronouns` · `leftovers.py`: `english_leftovers`, `is_echo`, `keep_phrases`
 - `volume_checks.py`: `volume_issues`, `pronoun_flips`, `unresolved_issues`, `refine_pushback`
@@ -29,6 +29,8 @@
 | `english` / `echo` | `english_leftovers`, `is_echo`, `allowed_words`, `EN_STOPWORDS`, `EN_VI_AMBIGUOUS`; kept phrases: `keep_phrases` |
 | `length` | `LENGTH_MIN`, `LENGTH_MAX`, `JA_LENGTH_MIN`, `JA_LENGTH_MAX` |
 | `leaked_note` | `leaked_codes` in `lines.py`: a `⟦…⟧` code inside the text; also on locked lines |
+| `lost_text` | `lost_text` in `lines.py`, also asked again while translating; hides `utterances` and `length` of its line |
+| `deviation` | a `p=` mark the line really uses; a mark the line does not follow is a `pronoun` finding |
 | `glossary` / `glossary_drift` | `active_glossary` / `volume_issues` |
 | `pronoun_flip` | `pronoun_flips`, `ADDRESS_REGISTER` |
 | `bible_suspect` | `volume_issues` and `refine_pushback` |

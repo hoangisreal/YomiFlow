@@ -20,6 +20,10 @@ const TAG_PROBLEMS = {
   // Why a line has no translation at all (translate/run_base.py, scene.py).
   absent: 'thiếu đoạn này',
   cut: 'bản dịch bị cắt ở giới hạn token',
+  // engines/lines.py lost_text
+  lostSpeech: 'thiếu một lời thoại của đoạn gốc',
+  lostNarration: 'thiếu câu kể nằm ngoài lời thoại của đoạn gốc',
+  remark: 'có lời nhận xét của AI thay vì bản dịch',
 }
 
 /** "a {{x}} b" as a pattern that reads x back out of a message. */

@@ -22,6 +22,8 @@ the address table and recent context in view the translator drifts.
   characters and terms of those lines, from each model left: the route's, then the review model. A repair inside the
   session resends 27–41k tokens for about 100, and the bad attempt stays in view. A spare model that is misspelled or
   gone is skipped. Later passes work on the lines beside one that stays missing.
+- **Forgotten speaker notes are asked alone**, once, when most of a scene lacks them: without them no address check can
+  look at the scene, and the codes cost a few hundred output tokens.
 - **`scene_turn` keeps the exact bytes sent** and is never overwritten; every later pass replays it. That raised the
   cache hit of `pronoun_fix` from 81.9% to 99.0%.
 - **Stop** in the app finishes the scene at work; Ctrl-C sends nothing more, but saves replies on their way.

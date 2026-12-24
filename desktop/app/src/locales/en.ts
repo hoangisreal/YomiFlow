@@ -1013,6 +1013,7 @@ export const en: Dict = {
       'Send {{count}} line flagged “{{kind}}” to the AI again (paid, within the volume budget cap). A hand-edited line stays as it is. Continue?',
     codes: {
       echo: 'Not really translated',
+      lost_text: 'Part of the text is missing',
       placeholder: 'Broken formatting',
       untranslated: 'Not translated',
       stale: 'Old translation kept',
@@ -1029,6 +1030,7 @@ export const en: Dict = {
     untranslated: 'Not translated yet (the export keeps the original).',
     untranslatedWhy: 'Not translated yet (the export keeps the original). Last try: {{problem}}',
     placeholder: 'Broken formatting tags: {{problem}}',
+    lostText: 'Text missing from the translation: {{problem}}',
     leakedNote: 'A note code got into the translation (left out of the export): {{code}}',
     override: 'Locked to match your hand edit of the same line elsewhere.',
     stale: 'Not retranslated yet; the old translation (from before the notebook change) is kept.',
@@ -1063,6 +1065,9 @@ export const en: Dict = {
     empty: 'empty',
     absent: 'the model skipped this line',
     cut: 'the answer was cut for being too long',
+    lostSpeech: 'a spoken line of the original is gone',
+    lostNarration: 'the narration around the speech is gone',
+    remark: 'it holds a remark by the AI instead of a translation',
   },
   bible: {
     relationPart: { bond: 'Relationship', age: 'Standing', tone: 'Tone' },

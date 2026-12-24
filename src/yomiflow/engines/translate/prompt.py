@@ -448,6 +448,16 @@ def repair_request(problems: dict[int, str]) -> str:
     return "\n".join(lines)
 
 
+def notes_request(missing: Sequence[str]) -> str:
+    """The speaker notes alone, for lines just translated without them."""
+    return (
+        "Bản dịch trên thiếu ghi chú người nói. Chỉ trả ghi chú, không viết lại bản dịch, cho: "
+        + " ".join(missing)
+        + "\nMỗi ghi chú một dòng, đúng dạng `⟦n#k|người nói>người nghe⟧`, dùng mã nhân vật, "
+        "`*group`, `self` hoặc `?` như đã nêu."
+    )
+
+
 def rescue_request(
     *,
     title: str,

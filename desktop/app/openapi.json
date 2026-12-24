@@ -1004,48 +1004,43 @@
       ],
       "title": "Budget Usd"
      },
-     "route_a": {
-      "maxLength": 300,
-      "title": "Route A",
-      "type": "string"
-     },
-     "route_b": {
-      "maxLength": 300,
-      "title": "Route B",
-      "type": "string"
+     "routes": {
+      "items": {
+       "maxLength": 300,
+       "type": "string"
+      },
+      "maxItems": 20,
+      "title": "Routes",
+      "type": "array"
      }
     },
     "required": [
-     "route_a",
-     "route_b"
+     "routes"
     ],
     "title": "CompareBody",
     "type": "object"
    },
+   "CompareDropout": {
+    "description": "A model that could not finish the chapter: named at once, it is not one of the sides.",
+    "properties": {
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "reason": {
+      "title": "Reason",
+      "type": "string"
+     }
+    },
+    "required": [
+     "model",
+     "reason"
+    ],
+    "title": "CompareDropout",
+    "type": "object"
+   },
    "CompareLine": {
     "properties": {
-     "a": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "A"
-     },
-     "b": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "B"
-     },
      "segment_id": {
       "title": "Segment Id",
       "type": "integer"
@@ -1053,19 +1048,32 @@
      "source": {
       "title": "Source",
       "type": "string"
+     },
+     "texts": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Texts",
+      "type": "array"
      }
     },
     "required": [
      "segment_id",
      "source",
-     "a",
-     "b"
+     "texts"
     ],
     "title": "CompareLine",
     "type": "object"
    },
    "ComparePlan": {
-    "description": "The cost question of a two-model comparison (ADR-0020): reading ahead when the notebook\nis new, then the sample chapter once per model, about twice one trial chapter.",
+    "description": "The cost question of a comparison (ADR-0020): reading ahead when the notebook is new, then\nthe sample chapter once per model.",
     "properties": {
      "cap_usd": {
       "anyOf": [
@@ -1180,7 +1188,7 @@
     "type": "object"
    },
    "CompareRun": {
-    "description": "One finished comparison. Until ``verdict`` is set nothing here says which model is A:\n``models`` is sorted by name and the per-side cost (a hint at the model) is held back.",
+    "description": "One finished comparison. Until ``verdict`` is set nothing here says which model is which:\n``models`` is sorted by name and the per-side cost (a hint at the model) is held back.",
     "properties": {
      "chapter": {
       "title": "Chapter",
@@ -1197,6 +1205,28 @@
      "created_at": {
       "title": "Created At",
       "type": "string"
+     },
+     "dropouts": {
+      "items": {
+       "$ref": "#/components/schemas/CompareDropout"
+      },
+      "title": "Dropouts",
+      "type": "array"
+     },
+     "labels": {
+      "items": {
+       "enum": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F"
+       ],
+       "type": "string"
+      },
+      "title": "Labels",
+      "type": "array"
      },
      "lines": {
       "items": {
@@ -1237,7 +1267,9 @@
      "chapter_id",
      "chapter",
      "created_at",
+     "labels",
      "models",
+     "dropouts",
      "cost_usd",
      "lines",
      "verdict"
@@ -1255,12 +1287,41 @@
       "title": "Failed",
       "type": "integer"
      },
+     "label": {
+      "enum": [
+       "A",
+       "B",
+       "C",
+       "D",
+       "E",
+       "F"
+      ],
+      "title": "Label",
+      "type": "string"
+     },
      "model": {
       "title": "Model",
       "type": "string"
+     },
+     "picks": {
+      "default": 0,
+      "title": "Picks",
+      "type": "integer"
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seconds"
      }
     },
     "required": [
+     "label",
      "model",
      "cost_usd",
      "failed"
@@ -1301,12 +1362,6 @@
    "CompareVerdict": {
     "description": "The reader's pick and, now that it is made, which model wrote each side.",
     "properties": {
-     "A": {
-      "$ref": "#/components/schemas/CompareSide"
-     },
-     "B": {
-      "$ref": "#/components/schemas/CompareSide"
-     },
      "chapter": {
       "title": "Chapter",
       "type": "string"
@@ -1315,6 +1370,10 @@
       "enum": [
        "A",
        "B",
+       "C",
+       "D",
+       "E",
+       "F",
        "same"
       ],
       "title": "Choice",
@@ -1327,6 +1386,13 @@
      "run_id": {
       "title": "Run Id",
       "type": "integer"
+     },
+     "sides": {
+      "items": {
+       "$ref": "#/components/schemas/CompareSide"
+      },
+      "title": "Sides",
+      "type": "array"
      },
      "volume_id": {
       "title": "Volume Id",
@@ -1350,8 +1416,7 @@
      "chapter",
      "choice",
      "winner",
-     "A",
-     "B",
+     "sides",
      "picked_at"
     ],
     "title": "CompareVerdict",
@@ -2990,10 +3055,31 @@
       "enum": [
        "A",
        "B",
+       "C",
+       "D",
+       "E",
+       "F",
        "same"
       ],
       "title": "Choice",
       "type": "string"
+     },
+     "line_picks": {
+      "additionalProperties": {
+       "enum": [
+        "A",
+        "B",
+        "C",
+        "D",
+        "E",
+        "F"
+       ],
+       "type": "string"
+      },
+      "default": {},
+      "maxProperties": 5000,
+      "title": "Line Picks",
+      "type": "object"
      },
      "run_id": {
       "maximum": 9.223372036854776e+18,
@@ -8389,7 +8475,7 @@
   },
   "/api/v1/volumes/{vid}/compare": {
    "get": {
-    "description": "The latest comparison, sides labelled A/B only until a pick; plus the series' last\nverdict (which model the reader preferred).",
+    "description": "The latest comparison, sides labelled A, B, C… only until a pick; plus the series' last\nverdict (which model the reader preferred).",
     "operationId": "compare_get_api_v1_volumes__vid__compare_get",
     "parameters": [
      {
@@ -8430,7 +8516,7 @@
     ]
    },
    "post": {
-    "description": "Start a ``compare`` job: the sample chapter by both models, stored apart from the\nvolume's translations. 422 for a bad/free/identical pair, 409 when a model is not\nconnected or the volume is archived.",
+    "description": "Start a ``compare`` job: the sample chapter by each model, stored apart from the\nvolume's translations. 422 for a bad/free/repeated model, 409 when a model is not\nconnected or the volume is archived.",
     "operationId": "compare_start_api_v1_volumes__vid__compare_post",
     "parameters": [
      {
@@ -8483,7 +8569,7 @@
   },
   "/api/v1/volumes/{vid}/compare/pick": {
    "post": {
-    "description": "Record the pick (an event), then reveal each side's model and cost. The first pick\nof a run stands; 404 for a run of another volume.",
+    "description": "Record the pick (an event), then reveal each side's model and cost. The first pick\nof a run stands; 404 for a run of another volume, 422 for a side it does not have.",
     "operationId": "compare_pick_api_v1_volumes__vid__compare_pick_post",
     "parameters": [
      {
@@ -8536,7 +8622,7 @@
   },
   "/api/v1/volumes/{vid}/compare/plan": {
    "get": {
-    "description": "What comparing two models on the sample chapter costs (ADR-0020); 422 for a bad,\nfree or repeated model.",
+    "description": "What comparing two to six models on the sample chapter costs (ADR-0020); 422 for a\nbad, free or repeated model.",
     "operationId": "compare_plan_api_v1_volumes__vid__compare_plan_get",
     "parameters": [
      {
@@ -8550,22 +8636,16 @@
      },
      {
       "in": "query",
-      "name": "route_a",
+      "name": "routes",
       "required": true,
       "schema": {
-       "maxLength": 300,
-       "title": "Route A",
-       "type": "string"
-      }
-     },
-     {
-      "in": "query",
-      "name": "route_b",
-      "required": true,
-      "schema": {
-       "maxLength": 300,
-       "title": "Route B",
-       "type": "string"
+       "items": {
+        "maxLength": 300,
+        "type": "string"
+       },
+       "maxItems": 20,
+       "title": "Routes",
+       "type": "array"
       }
      }
     ],

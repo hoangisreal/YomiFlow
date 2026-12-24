@@ -6,9 +6,18 @@ export function complete(spec: string): boolean {
   return at > 0 && spec.slice(at + 1).trim() !== ''
 }
 
-/** Two complete specs that name different models (the server refuses the same one twice). */
-export function pairReady(a: string, b: string): boolean {
-  return complete(a) && complete(b) && a.trim() !== b.trim()
+/** The most models one comparison takes (services.COMPARE_LABELS). */
+export const MAX_MODELS = 6
+
+/** A model named more than once, or null (the server refuses the same one twice). */
+export function repeated(specs: readonly string[]): string | null {
+  const names = specs.map((s) => s.trim()).filter((s) => s !== '')
+  return names.find((s, i) => names.indexOf(s) !== i) ?? null
+}
+
+/** Two to six complete specs that all name different models. */
+export function listReady(specs: readonly string[]): boolean {
+  return specs.length >= 2 && specs.length <= MAX_MODELS && specs.every(complete) && repeated(specs) === null
 }
 
 export interface ConnOption {
@@ -39,12 +48,14 @@ export function suggestSecondModel(
   return second ? `${providerA}:${second.trim()}` : ''
 }
 
-export type CompareStep = 'prescan' | 1 | 2
+export type CompareStep = 'prescan' | { turn: number; of: number }
 
-/** Which step a running comparison is on, from its "2/3 Lượt 1: …" progress message. The two
- *  translations run in a random order, so the step never says which side (A or B) it is. */
+/** Which step a running comparison is on, from its "2/3 Lượt 1: …" progress message. The
+ *  translations run in a random order, so the step never says which side it is. */
 export function compareStep(message: string): CompareStep | null {
-  const m = /^(\d)\/3 /.exec(message)
+  const m = /^(\d)\/(\d) /.exec(message)
   if (!m) return null
-  return (['prescan', 1, 2] as const)[Number(m[1]) - 1] ?? null
+  const [step, steps] = [Number(m[1]), Number(m[2])]
+  if (step < 1 || step > steps) return null
+  return step === 1 ? 'prescan' : { turn: step - 1, of: steps - 1 }
 }

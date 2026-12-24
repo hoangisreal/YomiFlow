@@ -27,7 +27,7 @@ JobKind = Literal[
     "auto",  # the pipeline with the notebook approved and the AI review/redo cycle (ADR-0025)
     "sample",  # a trial: read ahead, translate the first real chapter, check it
     "reference-learn",  # names, terms and address words from the user's translation (ADR-0017)
-    "compare",  # the sample chapter by two models, judged blind (ADR-0020)
+    "compare",  # the sample chapter by two to six models, judged blind (ADR-0020)
 ]
 JOB_KINDS: frozenset[str] = frozenset(get_args(JobKind))
 
@@ -50,10 +50,9 @@ class LineSelection:
 
 @dataclass(frozen=True)
 class CompareSpec:
-    """The two models (``provider:model``) a ``compare`` job translates the sample with."""
+    """The models (``provider:model``) a ``compare`` job translates the sample with."""
 
-    route_a: str
-    route_b: str
+    routes: tuple[str, ...]
     budget_usd: float | None = None  # this run's cap on top of the volume's own
 
 
@@ -215,8 +214,7 @@ def job_fn(
             run = comparing.compare(
                 settings,
                 vid,
-                compare.route_a,
-                compare.route_b,
+                compare.routes,
                 budget_usd=compare.budget_usd,
                 progress=progress,
                 cancel=cancel,
@@ -224,8 +222,9 @@ def job_fn(
             # No model names here: the job row is on screen before the reader picks.
             return Outcome(
                 "compare",
-                f"so sánh hai model trên “{run.chapter}”: chọn bản hay hơn để biết model nào",
-                {"chapter": run.chapter, "run": run.run_id},
+                f"so sánh {len(run.labels)} model trên “{run.chapter}”: chọn bản hay nhất để biết "
+                "model nào",
+                {"chapter": run.chapter, "run": run.run_id, "models": len(run.labels)},
             )
         if kind == "auto":
             auto = pipeline.run_auto(settings, vid, progress=progress, cancel=cancel)
@@ -357,7 +356,7 @@ def start_checked(
     )
     if compare is not None:
         # Identical, free or malformed models are refused even while another job runs.
-        choices = services.compare_routes(compare.route_a, compare.route_b)
+        choices = services.compare_routes(compare.routes)
     if manager.running(vid) is None:
         # A missing key would only fail inside the job, after the cost question; say it now.
         # A running job is returned as is below, whatever its models.
@@ -387,7 +386,7 @@ def _stages_for(settings: Settings, vid: int, kind: str) -> tuple[services.PaidS
     if kind == "reference-learn":
         return ("prescan_map",)
     if kind == "compare":
-        return comparing.compare_stages(settings, vid)  # plus its own two models
+        return comparing.compare_stages(settings, vid)  # plus its own models
     if kind in ("auto-review", "resolve-issues"):
         return ()  # checked via services.require_review_ready above
     return ("translate",)  # every redo, pronoun fix and refine (session) use it

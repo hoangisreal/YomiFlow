@@ -47,7 +47,9 @@ from acp.schema import (
 from yomiflow import __version__
 from yomiflow.infra.llm.cli import _classify, child_env, flatten, resolve_argv
 from yomiflow.infra.llm.errors import (
+    AccountError,
     FatalProviderError,
+    NoModelCallError,
     RefusalError,
     TransientError,
     TruncatedError,
@@ -76,6 +78,9 @@ _URI = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)
 _WIN_DRIVE = re.compile(r"^[a-z]:[\\/]", re.I)
 # "gemini-4-neon-medium" = model "gemini-4-neon" + thought_level "medium".
 _LEVEL_SUFFIX = re.compile(r"^(.+)-(low|medium|high|xhigh)$")
+# An answer to one of our prompts, whatever words it contains: a numbered line, a doubt
+# (`? [n] reason`), JSON, or the editor's bare "OK" (nothing to change).
+_ANSWER = re.compile(r"^\W*\[\d+\]|^\s*(?:[{\[]|```)|\A\W*OK\W*\Z", re.M | re.I)
 CANCEL_WAIT_S = 2.0
 # Listing models starts the agent and opens a session, without a prompt.
 MODEL_LIST_TIMEOUT_S = 60.0
@@ -314,6 +319,31 @@ class ACPProvider:
                 profile.name, threading.BoundedSemaphore(profile.parallel_limit() or 1)
             )
         self._gate = gate
+        # Whether this agent has reported token usage: only then does a turn without any prove
+        # that no model was asked.
+        self.metered = False
+
+    def _check_asked(self, text: str, usage: Usage) -> None:
+        """Raise when the agent ended its turn normally with a notice instead of an answer.
+
+        agy does this when the plan's quota is used up: a message, zero tokens, no error. Such
+        text must not count as a translation with every line missing."""
+        if usage.input_tokens or usage.output_tokens:
+            self.metered = True
+            return
+        if _ANSWER.search(text):
+            return
+        cause = _classify(self.name, text)
+        if isinstance(cause, AccountError):
+            raise cause
+        if self.metered:
+            notice = " ".join(text.split())[:300]
+            raise coded(
+                NoModelCallError(f"{self.name} không gọi model, chỉ báo: {notice}", notice),
+                "agent_no_model_call",
+                name=self.name,
+                notice=notice,
+            )
 
     def complete(self, request: LLMRequest) -> LLMResult:
         system, task = flatten(request.messages, json_mode=request.json_mode)
@@ -332,6 +362,7 @@ class ACPProvider:
             raise coded(
                 TransientError(f"{self.name}: trả lời rỗng"), "llm_empty_reply", name=self.name
             )
+        self._check_asked(text, usage)
         return LLMResult(
             provider=self.name,
             model=request.model,

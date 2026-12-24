@@ -1255,6 +1255,9 @@ export const en: Dict = {
     agent_cannot_run: 'Could not run {{cmd}} ({{reason}})',
     agent_refused: '{{name}} refused the request',
     agent_cancelled: '{{name}}: the session was cancelled',
+    agent_no_model_call: '{{name}} did not call the model, it only said: “{{notice}}”. Open {{name}} to check your account and quota',
+    llm_no_translation:
+      '{{model}} answered {{scenes}} scenes in a row without translating a line. It said: “{{reply}}”. What is translated is kept; check the account or pick another model, then continue',
     agent_unknown_model: '{{name}} has no model {{model}}; available: {{choices}}',
     agent_bad_option: '{{name}}: {{option}} “{{value}}” is not valid; available: {{choices}}',
     cli_unsafe_cmd:

@@ -19,7 +19,8 @@ from yomiflow.infra.llm.base import make_provider
 from yomiflow.infra.llm.cli import QuotaExhaustedError
 from yomiflow.infra.llm.errors import FatalProviderError, RefusalError, TransientError
 from yomiflow.infra.llm.profiles import PRESETS, ModelCaps, ProviderProfile
-from yomiflow.infra.llm.types import LLMRequest, Message
+from yomiflow.infra.llm.types import LLMRequest, Message, Usage
+from yomiflow.shared.errors import code_of
 
 FAKE = str(REPO_ROOT / "tests/support/fake_acp_agent.py")
 REQ = LLMRequest(
@@ -284,3 +285,39 @@ def test_outside_paths_reads_locations_and_raw_input(tmp_path: Path) -> None:
 def test_lists_the_models_the_agent_offers_without_a_prompt() -> None:
     # A new session advertises them; nothing is prompted, so no quota is spent.
     assert _provider("echo").list_models() == ["gemini-4-neon", "gemini-4-carbon"]
+
+
+def test_a_quota_notice_sent_as_the_answer_is_an_account_error() -> None:
+    """agy can end a turn normally with "quota exhausted" as its message: that is no reply."""
+    with pytest.raises(QuotaExhaustedError, match="exhausted your quota"):
+        _provider("notice-quota").complete(REQ)
+
+
+def test_words_without_a_model_call_are_retried_once_the_agent_has_shown_usage() -> None:
+    provider = _provider("notice")
+    # An agent that never reports usage says nothing about whether the model was asked.
+    assert provider.complete(REQ).text == "Something went sideways."
+    provider.metered = True
+    with pytest.raises(TransientError, match="Something went sideways") as err:
+        provider.complete(REQ)
+    assert (code_of(err.value) or ("", {}))[0] == "agent_no_model_call"
+
+
+def test_an_answer_without_usage_is_kept_even_when_it_names_a_quota() -> None:
+    provider = _provider("unmetered-answer")
+    provider.metered = True
+    assert provider.complete(REQ).text == "[1] Hết quota rồi, try again in 3h!"
+
+
+@pytest.mark.parametrize("text", ["OK", "**OK.**", "? [3] không rõ ai nói", '{"present": []}'])
+def test_every_kind_of_answer_we_ask_for_counts_without_usage(text: str) -> None:
+    provider = _provider("ok")
+    provider.metered = True
+    provider._check_asked(text, Usage())  # does not raise
+
+
+def test_usage_marks_the_agent_as_metered() -> None:
+    provider = _provider("ok")
+    assert not provider.metered
+    provider.complete(REQ)
+    assert provider.metered

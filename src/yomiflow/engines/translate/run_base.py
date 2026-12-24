@@ -121,6 +121,8 @@ class RunBase:
         self._primary_failed: set[str] = set()
         self._primary_ok = False
         self._lost_scenes = 0  # scenes in a row that could not reach any model
+        # Scenes since the active model's last usable answer that got no requested line from it.
+        self._silent_scenes: set[int] = set()
         self._fallback_ids: set[int] = set()
         self._stats = RunStats()
         self._done_scenes = 0
@@ -165,6 +167,7 @@ class RunBase:
         breaker must still catch a misconfigured model reached by a switch."""
         self._primary_ok = False
         self._primary_failed.clear()
+        self._silent_scenes.clear()
 
     @property
     def pending_switch(self) -> bool:

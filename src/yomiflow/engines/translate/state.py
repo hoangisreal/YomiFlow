@@ -112,3 +112,9 @@ PRIMARY_BREAKER = 3
 # Scenes in a row that could not reach the model at all (after retries) before the run pauses
 # with "mất mạng" instead of failing every remaining scene.
 NETWORK_DOWN_SCENES = 3
+# Scenes in a row answered without a single requested line before the job leaves that model: a
+# subscription agent can keep sending a notice as its "answer" (138 calls in one real run), and
+# each such scene fails all its lines.
+SILENT_SCENES = 3
+# How much of such an answer the error quotes: enough to recognise a vendor's notice.
+SILENT_QUOTE = 160

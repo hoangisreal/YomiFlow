@@ -29,6 +29,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The Anthropic provider uses Anthropic's own API, which has a prompt cache, and sends each Claude model only the settings it accepts.
 
 ### Fixed
+- Two middle-aged or old characters of equal standing no longer talk like classmates (tớ/cậu) in new notebooks: whoever the narration calls ông or bà is addressed that way.
 - Codex with thinking off now runs at its lowest level. Before, it silently used the model's default, medium.
 - Reading ahead no longer splits a chapter when the model used up its limit on reasoning: it asks once more with a higher limit and keeps that limit for the rest of the book.
 - A provider added in Settings while the list of providers was still loading now shows up without reloading the page.

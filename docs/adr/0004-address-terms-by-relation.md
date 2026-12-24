@@ -13,6 +13,8 @@ honorific choices. Users want to pick a relation with a Vietnamese label, not wr
 - `modern` style (default) follows light-novel convention: same grade `tớ/cậu`, teasing friends `tôi` + `ông`/`bà`,
   `anh/em` only with evidence of romance, seniority or kinship, cold master to servant `ta/ngươi`. `classic` is for
   literary fiction. Changing style recomputes only edges decided by a rule.
+- **Elders:** a character the narration calls ông, bà, lão or cụ (`ref_in_narration`) gets `tôi/ông`, `tôi/bà` from
+  peers and polite strangers, never `tớ/cậu` or `anh/em`. Close pairs far apart in age keep the model's words.
 - **Honorific cues beat the model** where the book itself is evidence: "senpai", `onii-`/`onee-`, `sensei` make A the
   junior; "my lord", `ojou-sama` make `master_servant` when the model saw no closer bond. Bare `-sama` is no cue. An
   override leaves a `doubt` on the edge.

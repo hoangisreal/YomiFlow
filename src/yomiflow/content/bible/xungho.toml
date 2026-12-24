@@ -2,6 +2,7 @@
 #
 # Mỗi [[rule]] đổi quan hệ của A với B thành cặp từ: terms = [A tự xưng, A gọi B].
 # Điều kiện: bond (quan hệ), age (vai vế của A so với B: tuổi, khóa, hoặc địa vị), tone (sắc thái), a_gender / b_gender.
+# a_elder / b_elder (true/false): lời kể gọi người đó là ông, bà, lão, cụ.
 # Bỏ trống một điều kiện = mọi giá trị. Quy tắc khớp ĐẦU TIÊN thắng, nên trường hợp riêng đứng trước.
 # Không quy tắc nào khớp → giữ cặp từ model gợi ý và đưa cặp đó lên đầu danh sách duyệt.
 #
@@ -85,6 +86,51 @@ bond = ["parent_child"]
 age = ["younger"]
 b_gender = ["female"]
 terms = ["con", "mẹ"]
+
+# ---------------------------------------------------------------- người đứng tuổi
+# b_elder / a_elder = lời kể gọi người đó là ông, bà, lão, cụ. Người đứng tuổi ngang vai không xưng tớ/cậu; người trẻ
+# không gọi họ là anh, chị. Người trẻ thân với họ (cháu/ông, con/bác…) tùy truyện: không có quy tắc, model gợi ý.
+[[rule]]
+id = "elder_peer_m"
+label = "Ngang vai, nói với người đàn ông đứng tuổi"
+style = ["modern", "classic"]
+bond = ["stranger", "classmate", "friend", "childhood_friend", "rival"]
+age = ["same", "unknown"]
+tone = ["unknown", "polite", "warm", "teasing", "cold"]
+b_gender = ["male"]
+b_elder = true
+terms = ["tôi", "ông"]
+
+[[rule]]
+id = "elder_peer_f"
+label = "Ngang vai, nói với người phụ nữ đứng tuổi"
+style = ["modern", "classic"]
+bond = ["stranger", "classmate", "friend", "childhood_friend", "rival"]
+age = ["same", "unknown"]
+tone = ["unknown", "polite", "warm", "teasing", "cold"]
+b_gender = ["female"]
+b_elder = true
+terms = ["tôi", "bà"]
+
+[[rule]]
+id = "stranger_to_elder_m"
+label = "Nói lịch sự với người đàn ông đứng tuổi mới gặp"
+bond = ["stranger"]
+age = ["younger"]
+tone = ["unknown", "polite", "cold"]
+b_gender = ["male"]
+b_elder = true
+terms = ["tôi", "ông"]
+
+[[rule]]
+id = "stranger_to_elder_f"
+label = "Nói lịch sự với người phụ nữ đứng tuổi mới gặp"
+bond = ["stranger"]
+age = ["younger"]
+tone = ["unknown", "polite", "cold"]
+b_gender = ["female"]
+b_elder = true
+terms = ["tôi", "bà"]
 
 # ---------------------------------------------------------------- cổ điển: ngoài gia đình
 # Văn học dịch: người ngang hàng giữ "tôi" + anh/cô. Cặp lệch tuổi (ông, bà, ngài…) và vợ chồng / người yêu không
@@ -241,6 +287,7 @@ label = "Tiền bối / người lớn hơn (nam) nói với người nhỏ hơn
 bond = ["senior_junior", "friend", "childhood_friend", "stranger"]
 age = ["older"]
 a_gender = ["male"]
+a_elder = false
 terms = ["anh", "em"]
 
 [[rule]]
@@ -249,6 +296,7 @@ label = "Tiền bối / người lớn hơn (nữ) nói với người nhỏ hơ
 bond = ["senior_junior", "friend", "childhood_friend", "stranger"]
 age = ["older"]
 a_gender = ["female"]
+a_elder = false
 terms = ["chị", "em"]
 
 [[rule]]
@@ -257,6 +305,7 @@ label = "Hậu bối / người nhỏ hơn nói với người lớn hơn (nam)"
 bond = ["senior_junior", "friend", "childhood_friend", "stranger"]
 age = ["younger"]
 b_gender = ["male"]
+b_elder = false
 terms = ["em", "anh"]
 
 [[rule]]
@@ -265,6 +314,7 @@ label = "Hậu bối / người nhỏ hơn nói với người lớn hơn (nữ)
 bond = ["senior_junior", "friend", "childhood_friend", "stranger"]
 age = ["younger"]
 b_gender = ["female"]
+b_elder = false
 terms = ["em", "chị"]
 
 # ---------------------------------------------------------------- cùng tuổi

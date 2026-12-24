@@ -24,7 +24,7 @@ from yomiflow.content.bible.xungho import (
     load_rules,
 )
 from yomiflow.engines.prescan.cues import address_shifts
-from yomiflow.engines.prescan.edges import by_rule, edge_facts, edge_ok, gender_by_name
+from yomiflow.engines.prescan.edges import by_rule, edge_facts, edge_ok, elder_names, gender_by_name
 from yomiflow.engines.prescan.schema import CastList, ChapterFacts, Reduced
 
 logger = logging.getLogger(__name__)
@@ -150,6 +150,7 @@ def reduced_to_bible(
     rules = load_rules() if rules is None else rules
     reduced = edge_facts(reduced)
     genders = gender_by_name(reduced)
+    elders = elder_names(reduced)
     bible = Bible(series=series, address_style=style)
     for rc in reduced.characters:
         bible.characters.append(
@@ -181,7 +182,7 @@ def reduced_to_bible(
         call_name = re_.call_name.strip()
         terms_from = "llm"
         suggested: tuple[str, str] | None = None
-        if (ruled := by_rule(re_, genders, rules, style)) is not None:
+        if (ruled := by_rule(re_, genders, rules, style, elders)) is not None:
             # A name the model put where a pronoun belongs is still how A calls B.
             if not call_name and re_.other_term and not is_address_term(re_.other_term):
                 call_name = re_.other_term.strip()

@@ -36,6 +36,7 @@ Segments
 - `segment/structure.py`: `segment_book` → `segment_document` (blocks, `_is_break` scene breaks, `_split_long`,
   `_cut_at_line_breaks`, `_giant_holders`), `split_utterances`, `_chapter_title`, `split_parts`, `coverage_gaps`
   (text no segment covers; total 0 = file missing), `vietnamese_marks`, `source_hash`, `estimate_tokens`
-- `segment/placeholder.py`: `build_skeleton` (DOM → `<tN>` text), `validate`, `apply_translation`, `ruby_text`
+- `segment/placeholder.py`: `build_skeleton` (DOM → `<tN>` text), `validate`, `mend`,
+  `apply_translation`, `ruby_text`
 
 Tests: `tests/content/`, `tests/usecases/test_reimport.py`. ADRs: 0001, 0002, 0007, 0018, 0019, 0022.

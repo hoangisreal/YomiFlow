@@ -240,7 +240,7 @@ def test_a_failed_fix_keeps_the_old_text_and_only_fatal_errors_stop_the_run(
         mock = MockProvider(responder=respond)
         return _translator(db, mock).fix_pronouns(vol, {rin.id: ["x"]}, standalone=standalone)
 
-    rejected = fix(f"[{rin.ordinal}] <t9>hỏng")
+    rejected = fix(f"[{rin.ordinal}]")
     assert rejected.segments_failed == 1 and rejected.segments_written == 0
     attempt = conn.execute(
         "SELECT error FROM translation_attempt WHERE segment_id = ? AND valid = 0", (rin.id,)

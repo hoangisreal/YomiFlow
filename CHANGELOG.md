@@ -4,7 +4,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- Automatic translation now ends with the EPUB: one click takes a book from the shelf to the finished file.
+
 ### Changed
+- A few lines that fail no longer stop a run. Up to 5 lines, or 2% of a long book, stay in the original, the run goes on to the end, and each of them is listed with the reason and a button to try them again. Before, one such line kept a whole volume from being edited, checked and queued.
+- A line that keeps failing is asked again on its own, with only its neighbours, then by the next models of the route and the review model. Lines whose formatting tags have only one possible place are put right without asking a model at all.
 - A failed run now says which step and which model failed, the HTTP status, what to do about it and what the provider itself said, with keys masked. Before, an exhausted OpenRouter key limit read only "HTTP 403: no permission".
 - Every job writes its start and its end to the log file. An unexpected error shows a short reference to look up there, instead of "cannot reach the core".
 - Every model call is stored with its attempts and error, and with its chapter and scene when it belongs to one. Replies the app could not use are kept in the local database (newest 200 per volume), never in the log file, because they contain the book's text.

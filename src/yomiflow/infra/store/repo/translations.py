@@ -471,6 +471,17 @@ def list_attempts(conn: sqlite3.Connection, segment_id: int) -> list[AttemptRow]
     return [AttemptRow(**dict(r)) for r in rows]
 
 
+def last_failures(conn: sqlite3.Connection, volume_id: int) -> dict[int, str]:
+    """Why the newest try failed, per segment of the volume that has no translation at all."""
+    rows = conn.execute(
+        "SELECT a.segment_id, a.error, MAX(a.id) FROM translation_attempt a "
+        "JOIN segment s ON s.id = a.segment_id LEFT JOIN translation t ON t.segment_id = s.id "
+        "WHERE s.volume_id = ? AND t.segment_id IS NULL AND a.valid = 0 GROUP BY a.segment_id",
+        (volume_id,),
+    ).fetchall()
+    return {int(r["segment_id"]): str(r["error"]) for r in rows if r["error"]}
+
+
 def get_attempt(conn: sqlite3.Connection, segment_id: int, attempt_id: int) -> AttemptRow:
     """One valid attempt of that segment; anything else is NotFoundError."""
     row = conn.execute(

@@ -15,7 +15,7 @@ from yomiflow.infra.store.db import connect, open_db
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.manager import SERIES_AUTO, SERIES_QUEUE, JobManager, Outcome
 from yomiflow.interfaces.web.jobs.series import series_queue_fn
-from yomiflow.usecases import services
+from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
 
@@ -154,11 +154,11 @@ def test_failed_lines_and_budget_name_the_volume(
     client, settings, sid, (v1, _v2) = saga
     services.prescan(settings, v1)
     services.approve_bible(settings, v1)
-    monkeypatch.setattr(services.queues, "translate", lambda *_a, **_k: RunStats(segments_failed=3))
+    monkeypatch.setattr(services.queues, "translate", lambda *_a, **_k: RunStats(segments_failed=9))
     row = _wait(client, client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"])
     assert (row["status"], row["outcome"]) == ("failed", "queue_failed_lines")
     data = row["outcome_data"]
-    assert isinstance(data, dict) and (data["failed"], data["ordinal"]) == (3, 1)
+    assert isinstance(data, dict) and (data["failed"], data["ordinal"]) == (9, 1)
 
     def broke(*_a: object, **_k: object) -> RunStats:
         raise BudgetExceededError("hết tiền")
@@ -166,6 +166,20 @@ def test_failed_lines_and_budget_name_the_volume(
     monkeypatch.setattr(services.queues, "translate", broke)
     row = _wait(client, client.post(f"/api/v1/series/{sid}/queue", json={}).json()["job_id"])
     assert (row["status"], row["outcome"], row["volume_id"]) == ("failed", "queue_budget", v1)
+
+
+@pytest.mark.parametrize("mode", ["pipeline", "auto"])
+def test_a_few_failed_lines_are_counted_at_the_end(
+    saga: Setup, monkeypatch: pytest.MonkeyPatch, mode: pipeline.RunMode
+) -> None:
+    _client, settings, sid, _vols = saga
+    result = services.QueueResult(translated=[1, 2], missing=3, open_issues=4)
+    monkeypatch.setattr(services, "run_series_queue", lambda *_a, **_k: result)
+    monkeypatch.setattr(pipeline, "run_auto_queue", lambda *_a, **_k: result)
+    run = series_queue_fn(settings, sid, [], None, lambda _vid: None, mode)
+    out = run(lambda _f, _m: None, threading.Event())
+    code = "queue_auto_done_missing" if mode == "auto" else "queue_done_missing"
+    assert (out.code, out.data["failed"], out.data["translated"]) == (code, 3, 2)
 
 
 def test_series_budget_is_passed_to_the_queue(saga: Setup, monkeypatch: pytest.MonkeyPatch) -> None:

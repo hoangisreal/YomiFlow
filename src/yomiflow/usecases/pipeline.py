@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import threading
 from collections.abc import Callable, Collection
+from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel
@@ -31,13 +32,13 @@ from yomiflow.engines.translate.reviewer import AuditReport
 from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import LLMError
 from yomiflow.infra.llm.price_cache import cached_prices_for
-from yomiflow.infra.llm.profiles import PLAN_KINDS, vendor_of
+from yomiflow.infra.llm.profiles import vendor_of
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases import services
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import Settings
 from yomiflow.usecases.estimate import SECONDS_PER_KTOK, is_local, phase2_cost
 
 
@@ -45,9 +46,10 @@ class PipelineError(StoreError):
     """The run stopped on purpose (a partial bible); the message says what to do."""
 
 
-Step = Literal["prescan", "translate", "pronoun-fix", "refine", "qa"]
+Step = Literal["prescan", "translate", "pronoun-fix", "refine", "qa", "export"]
 RunMode = Literal["pipeline", "auto"]
 STEPS: tuple[Step, ...] = ("prescan", "translate", "pronoun-fix", "refine", "qa")
+AUTO_STEPS: tuple[Step, ...] = (*STEPS, "export")  # automatic mode ends with the book itself
 SAMPLE_STEPS: tuple[Step, ...] = ("prescan", "translate", "qa")  # a trial chapter (run())
 LABELS: dict[Step, str] = {
     "prescan": "Đọc trước",
@@ -55,6 +57,7 @@ LABELS: dict[Step, str] = {
     "pronoun-fix": "Soát xưng hô",
     "refine": "Biên tập lại",
     "qa": "Soát lỗi",
+    "export": "Xuất EPUB",
 }
 # Share of the progress bar per step, from measured run times (docs/BENCHMARK.md).
 _WEIGHT: dict[Step, float] = {
@@ -70,7 +73,8 @@ AUTO_WEIGHT: dict[Step, float] = {
     "translate": 0.45,
     "pronoun-fix": 0.07,
     "refine": 0.15,
-    "qa": 0.23,
+    "qa": 0.22,
+    "export": 0.01,
 }
 # fix-pronouns + refine session cost ≈ 0.65 times the translation itself (BENCHMARK: $0.033 vs
 # $0.051 on benchmark ch.1, $0.023 vs $0.036 on ch.3); the range covers book-to-book spread.
@@ -131,7 +135,8 @@ class PipelineResult(BaseModel):
     steps_done: list[Step]
     stopped_for_review: bool  # stopped after reading ahead so the reader checks characters
     written: int  # lines translated; the later steps rewrite some of them again
-    failed: int
+    failed: int  # lines no model could translate; the export keeps the original there
+    stopped_on_errors: bool = False  # too many of them: the later steps did not run
 
 
 class AutoResult(BaseModel):
@@ -139,7 +144,9 @@ class AutoResult(BaseModel):
 
     steps_done: list[Step]
     written: int
-    failed: int
+    failed: int  # as in PipelineResult
+    stopped_on_errors: bool = False
+    file: str = ""  # name of the exported EPUB
     fixed: int = 0
     dismissed: int = 0
     escalated: int = 0
@@ -498,12 +505,21 @@ def run(
             )
             written += st.segments_written
             failed += st.segments_failed
-            if failed:
-                # Fixing and editing a half-translated volume pays early for scenes that will
-                # be translated again; stop here like the queue does.
-                done.append(step)
+            if chapter_ids and failed:
+                done.append(step)  # a trial shows what this model does: nothing more to run
                 return PipelineResult(
                     steps_done=done, stopped_for_review=False, written=written, failed=failed
+                )
+            if services.too_many_failed(settings, volume_id, failed):
+                # Fixing and editing a half-translated volume pays early for scenes that will
+                # be translated again; stop here like the queue does. A few lines do not stop it.
+                done.append(step)
+                return PipelineResult(
+                    steps_done=done,
+                    stopped_for_review=False,
+                    written=written,
+                    failed=failed,
+                    stopped_on_errors=True,
                 )
         elif step == "pronoun-fix":
             state = _pronoun_state(settings, volume_id)
@@ -550,14 +566,16 @@ def run_auto(
     """One button, no stops: the same steps, the notebook approved, AI review with a redo pass.
 
     The review cycle is skipped when its audit is already current (``auto_cycle_current``), so a
-    rerun after a stop does not pay for the audit again. Failed lines still stop after translate,
-    and a partial notebook stops before translate, as in pipeline mode (ADR-0025).
+    rerun after a stop does not pay for the audit again. Too many failed lines stop after
+    translate, and a partial notebook stops before it, as in pipeline mode; a few lines stay in the
+    original and are listed. The run ends with the EPUB in the library's folder (ADR-0025).
     """
-    total = len(STEPS)
+    total = len(AUTO_STEPS)
     done: list[Step] = []
     base = 0.0
     written = failed = 0
-    scale = sum(AUTO_WEIGHT[s] for s in STEPS)
+    file = ""
+    scale = sum(AUTO_WEIGHT[s] for s in AUTO_STEPS)
     review: AuditReport | None = None
     qa_open: int | None = None
 
@@ -569,7 +587,7 @@ def run_auto(
 
         return say
 
-    for i, step in enumerate(STEPS, start=1):
+    for i, step in enumerate(AUTO_STEPS, start=1):
         if cancel is not None and cancel.is_set():
             raise Cancelled
         say = stepper(i, step)
@@ -592,9 +610,11 @@ def run_auto(
             st = services.translate(settings, volume_id, progress=say, cancel=cancel)
             written += st.segments_written
             failed += st.segments_failed
-            if failed:
+            if services.too_many_failed(settings, volume_id, failed):
                 done.append(step)
-                return AutoResult(steps_done=done, written=written, failed=failed)
+                return AutoResult(
+                    steps_done=done, written=written, failed=failed, stopped_on_errors=True
+                )
         elif step == "pronoun-fix":
             state = _pronoun_state(settings, volume_id)
             if state and state != _last_pronoun_state(settings, volume_id):
@@ -608,6 +628,8 @@ def run_auto(
                 progress=say,
                 cancel=cancel,
             )
+        elif step == "export":
+            file = _export(settings, volume_id)
         else:
             qa_open = len(services.qa(settings, volume_id))
             if not services.auto_cycle_current(settings, volume_id):
@@ -644,6 +666,7 @@ def run_auto(
         steps_done=done,
         written=written,
         failed=failed,
+        file=file,
         fixed=review.auto_fixed if review is not None else 0,
         dismissed=review.auto_dismissed if review is not None else 0,
         escalated=review.escalated if review is not None else 0,
@@ -654,6 +677,23 @@ def run_auto(
         score=review.overall_score if review is not None else None,
         verdict=str(review.verdict) if review is not None else None,
     )
+
+
+def _export(settings: Settings, volume_id: int) -> str:
+    """Write the volume's EPUB into the library's folder; its file name."""
+    try:
+        return Path(services.export(settings, volume_id).output).name
+    except OSError as exc:  # most often: the last export is open in a reader (Windows)
+        path = str(exc.filename or settings.out_dir)
+        raise coded(
+            PipelineError(
+                f"đã dịch xong nhưng không ghi được {path} ({exc.strerror}); đóng file nếu đang "
+                "mở rồi xuất lại"
+            ),
+            "auto_export_failed",
+            path=path,
+            reason=str(exc.strerror),
+        ) from exc
 
 
 def run_auto_queue(
@@ -688,13 +728,14 @@ def run_auto_queue(
             result.failed, result.error = vol.id, error
             result.cause = exc
             return result
-        if done.failed:
+        if done.stopped_on_errors:
             result.failed = vol.id
             result.segments_failed = done.failed
             result.error = f"{done.failed} đoạn bị lỗi; chạy lại hàng đợi để thử lại"
             return result
         result.translated.append(vol.id)
         result.open_issues += done.open_issues
+        result.missing += done.failed
     return result
 
 
@@ -733,162 +774,3 @@ def _record_pronoun_state(settings: Settings, volume_id: int) -> None:
 def _approved(settings: Settings, volume_id: int) -> bool:
     with open_db(settings.db_path) as conn:
         return repo.bible_approved(conn, volume_id)
-
-
-# ------------------------------------------------------------------ blind model comparison
-# Share of the bar for reading ahead when a comparison has to do it first (the rest is split
-# between the two sides).
-_COMPARE_PRESCAN_WEIGHT = 0.3
-
-
-class ComparePlan(BaseModel):
-    """The cost question of a two-model comparison (ADR-0020): reading ahead when the notebook
-    is new, then the sample chapter once per model, about twice one trial chapter."""
-
-    volume_id: int
-    chapter: str  # the sample chapter both models translate
-    needs_prescan: bool
-    low_usd: float | None  # None: a model without a known price (subscription or unpriced)
-    high_usd: float | None
-    # One trial chapter with the volume's own translate model, so the question can say "about
-    # twice a trial".
-    sample_low_usd: float | None
-    sample_high_usd: float | None
-    cap_usd: float | None
-    spent_usd: float
-    local: bool  # both models (and reading ahead, when needed) run on this machine
-    unpriced: list[str]
-    ready: bool
-    not_ready: list[services.StageReadiness]
-
-
-def _chapter_cost(settings: Settings, choice: ModelChoice, tokens: float) -> float | None:
-    """Phase 2 price of ``tokens`` source tokens with one model (0 on this machine)."""
-    if is_local(settings, choice):
-        return 0.0
-    profile = settings.providers.get(choice.provider)
-    return phase2_cost(
-        choice.model,
-        round(tokens),
-        extra=profile.prices if profile is not None else None,
-        vendor=vendor_of(profile),
-        fetched=cached_prices_for(settings.price_cache_file, choice.provider),
-    )
-
-
-def _is_plan(settings: Settings, choice: ModelChoice) -> bool:
-    profile = settings.providers.get(choice.provider)
-    return profile is not None and profile.kind in PLAN_KINDS
-
-
-def compare_plan(settings: Settings, volume_id: int, spec_a: str, spec_b: str) -> ComparePlan:
-    """What :func:`compare` will cost, from the same estimate as the volume plan."""
-    choices = services.compare_routes(spec_a, spec_b)
-    est = services.estimate(settings, volume_id)
-    sample = services.sample_chapter(settings, volume_id)
-    with open_db(settings.db_path) as conn:
-        spent = repo.volume_cost(conn, volume_id).cost_usd
-    needs_prescan = _needs_prescan(settings, volume_id)
-    p1 = est.phase1_usd if needs_prescan else 0.0
-    tokens = est.source_tokens * sample.share
-    sides = [_chapter_cost(settings, c, tokens) for c in choices]
-    own = _chapter_cost(settings, settings.translate, tokens)
-    total = None if p1 is None or None in sides else p1 + sum(c or 0.0 for c in sides)
-    trial = None if p1 is None or own is None else p1 + own
-    readiness = services.compare_readiness(settings, choices)
-    if needs_prescan:
-        readiness += services.stage_readiness(settings, services.PRESCAN_STAGES)
-    # Exclude subscription providers (quota, not money) and settings.translate (never called).
-    stages = [
-        *((settings.prescan_map, settings.prescan_reduce) if needs_prescan else ()),
-        *choices,
-    ]
-    unpriced = sorted(
-        {
-            str(c)
-            for c in stages
-            if not _is_plan(settings, c)
-            and not is_local(settings, c)
-            and _chapter_cost(settings, c, max(1.0, tokens)) is None
-        }
-    )
-    return ComparePlan(
-        volume_id=volume_id,
-        chapter=sample.title,
-        needs_prescan=needs_prescan,
-        low_usd=None if total is None else round(total * RANGE[0], 2),
-        high_usd=None if total is None else round(total * RANGE[1], 2),
-        sample_low_usd=None if trial is None else round(trial * RANGE[0], 2),
-        sample_high_usd=None if trial is None else round(trial * RANGE[1], 2),
-        cap_usd=settings.budget_usd,
-        spent_usd=round(spent, 4),
-        local=all(is_local(settings, c) for c in choices)
-        and (
-            not needs_prescan
-            or all(is_local(settings, c) for c in (settings.prescan_map, settings.prescan_reduce))
-        ),
-        unpriced=unpriced,
-        ready=all(r.status == "ready" for r in readiness),
-        not_ready=[r for r in readiness if r.status != "ready"],
-    )
-
-
-def compare_stages(settings: Settings, volume_id: int) -> tuple[services.PaidStage, ...]:
-    """Configured steps a comparison also needs: reading ahead, while the notebook is new."""
-    return services.PRESCAN_STAGES if _needs_prescan(settings, volume_id) else ()
-
-
-def compare(
-    settings: Settings,
-    volume_id: int,
-    spec_a: str,
-    spec_b: str,
-    *,
-    budget_usd: float | None = None,
-    progress: Progress | None = None,
-    cancel: threading.Event | None = None,
-) -> services.CompareRun:
-    """Read ahead when needed (both models need the notebook), then compare the two models on
-    the sample chapter. ``budget_usd`` caps this run on top of the volume's own cap.
-
-    Progress reads ``"<n>/3 <step>: <detail>"`` like :func:`run`, the two translations as
-    "Lượt 1"/"Lượt 2", never A or B. A flagged address pair does not stop it: both sides get
-    the same notebook, and the reader still reviews it later.
-    """
-    services.compare_routes(spec_a, spec_b)  # a bad pair fails before anything is paid
-    if budget_usd is not None:
-        with open_db(settings.db_path) as conn:
-            spent = repo.volume_cost(conn, volume_id).cost_usd
-        cap = spent + max(0.0, budget_usd)
-        if settings.budget_usd is not None:
-            cap = min(cap, settings.budget_usd)
-        settings = settings.model_copy(update={"budget_usd": cap})
-    prescan_share = _COMPARE_PRESCAN_WEIGHT if _needs_prescan(settings, volume_id) else 0.0
-    side_share = (1.0 - prescan_share) / 2
-
-    def reporter(step: int, label: str, base: float, share: float) -> Progress:
-        def report(frac: float, detail: str) -> None:
-            if progress is not None:
-                progress(min(1.0, base + share * frac), f"{step}/3 {label}: {detail}")
-
-        return report
-
-    report = reporter(1, LABELS["prescan"], 0.0, prescan_share)
-    report(0.0, "bắt đầu")
-    if prescan_share:
-        services.prescan(settings, volume_id, progress=report, cancel=cancel)
-        if failed := services.prescan_map_failures(settings, volume_id):
-            raise coded(
-                PipelineError(f"đọc trước lỗi ở chương {failed}; bấm so sánh lại để thử lại"),
-                "prescan_failed",
-                chapters=str(failed),
-            )
-    report(1.0, "xong")
-
-    def side(n: int) -> Progress:
-        # "Lượt 1", not "Bản A": the two sides run in a random order of their own.
-        return reporter(2 + n, f"Lượt {n + 1}", prescan_share + side_share * n, side_share)
-
-    return services.compare_models(
-        settings, volume_id, spec_a, spec_b, progress=side, cancel=cancel
-    )

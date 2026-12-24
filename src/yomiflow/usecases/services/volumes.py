@@ -19,6 +19,7 @@ from yomiflow.usecases.library.importing import source_file
 from yomiflow.usecases.library.reimport import ReimportReport, reimport_volume
 from yomiflow.usecases.services.locks import _locked, volume_lock
 from yomiflow.usecases.services.reference import _carry_reference
+from yomiflow.usecases.services.translation import missing_allowed
 
 
 class Imported(BaseModel):
@@ -239,6 +240,9 @@ class VolumeSummary(BaseModel):
     open_issues: int
     stale: int = 0  # old text after a failed re-translation: the app asks before exporting it
     dry_run: int = 0  # lines holding a --dry-run's echo (English): run through, not translated
+    # Lines no model could translate when they are all that is missing and few enough for a run to
+    # go on (too_many_failed): the book is done but for them. 0 while anything is left to try.
+    left_out: int = 0
     cost: repo.CostSummary
     jobs: list[repo.JobRow]
     running_job: int | None  # the web/sidecar job manager's running job, when known
@@ -298,6 +302,9 @@ def volume_summary(
     with open_db(settings.db_path) as conn:
         vol = repo.get_volume(conn, volume_id)
         total, done, issues = repo.volume_progress(conn, volume_id)
+        dry_run = repo.count_dry_run(conn, volume_id)
+        missing = total - done - dry_run
+        tried = len(repo.last_failures(conn, volume_id)) if missing else 0
         return VolumeSummary(
             volume=vol,
             chapters=repo.list_chapters(conn, volume_id),
@@ -305,7 +312,8 @@ def volume_summary(
             translated=done,
             open_issues=issues,
             stale=repo.count_stale(conn, volume_id),
-            dry_run=repo.count_dry_run(conn, volume_id),
+            dry_run=dry_run,
+            left_out=missing if 0 < missing <= min(tried, missing_allowed(total)) else 0,
             cost=repo.volume_cost(conn, volume_id),
             jobs=repo.list_jobs(conn, volume_id=volume_id, limit=5),
             running_job=running_job,

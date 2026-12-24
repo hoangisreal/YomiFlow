@@ -304,11 +304,28 @@ def test_auto_queue_stops_at_a_volume_with_failed_lines(
 
     def auto(_s: Settings, vid: int, **_k: object) -> pipeline.AutoResult:
         calls.append(vid)
-        return pipeline.AutoResult(steps_done=["prescan", "translate"], written=2, failed=1)
+        return pipeline.AutoResult(
+            steps_done=["prescan", "translate"], written=2, failed=9, stopped_on_errors=True
+        )
 
     monkeypatch.setattr(pipeline, "run_auto", auto)
     result = pipeline.run_auto_queue(settings, sid)
-    assert result.failed == v1 and result.segments_failed == 1 and calls == [v1]
+    assert result.failed == v1 and result.segments_failed == 9 and calls == [v1]
+
+
+def test_auto_queue_goes_on_past_a_few_failed_lines(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, (v1, v2) = _series(tmp_path)
+    conn = connect(settings.db_path)
+    sid = repo.get_volume(conn, v1).series_id
+
+    def auto(_s: Settings, _vid: int, **_k: object) -> pipeline.AutoResult:
+        return pipeline.AutoResult(steps_done=list(pipeline.AUTO_STEPS), written=2, failed=1)
+
+    monkeypatch.setattr(pipeline, "run_auto", auto)
+    result = pipeline.run_auto_queue(settings, sid)
+    assert (result.translated, result.failed, result.missing) == ([v1, v2], None, 2)
 
 
 def test_auto_queue_caps_each_volume_with_the_series_budget(

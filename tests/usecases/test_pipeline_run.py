@@ -11,7 +11,7 @@ from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
 from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import open_db
+from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
@@ -405,9 +405,27 @@ def test_auto_run_approves_the_notebook_and_never_stops(
     settings, vid = _volume(tmp_path)
     monkeypatch.setattr(services, "flagged_pairs", lambda _s, _v: 2)
     result = pipeline.run_auto(settings, vid)
-    assert result.steps_done == list(pipeline.STEPS) and result.failed == 0
+    assert result.steps_done == list(pipeline.AUTO_STEPS) and result.failed == 0
     with open_db(settings.db_path) as conn:
         assert repo.bible_approved(conn, vid)
+    # One button ends with the book: the file is in the library's folder.
+    assert result.file.endswith(".epub") and (settings.out_dir / result.file).is_file()
+
+
+def test_auto_run_names_the_file_it_could_not_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow.shared.errors import code_of
+
+    def locked(*_a: object, **_k: object) -> None:
+        raise PermissionError(13, "Permission denied", "S 1.epub")  # open in a reader (Windows)
+
+    settings, vid = _volume(tmp_path)
+    monkeypatch.setattr(services, "export", locked)
+    with pytest.raises(pipeline.PipelineError, match=r"S 1\.epub") as err:
+        pipeline.run_auto(settings, vid)
+    code = code_of(err.value)
+    assert code is not None and code[0] == "auto_export_failed" and code[1]["path"] == "S 1.epub"
 
 
 def test_auto_run_reviews_even_when_the_setting_is_off(
@@ -476,12 +494,74 @@ def test_auto_run_skips_a_current_audit_and_keeps_its_counts(
     assert calls == 1
     second = pipeline.run_auto(settings, vid)
     assert calls == 1
-    assert second.steps_done == list(pipeline.STEPS)
+    assert second.steps_done == list(pipeline.AUTO_STEPS)
     assert (second.open_issues, second.score) == (first.open_issues, first.score)
     assert (second.redo_written, second.redo_rounds) == (
         first.redo_written,
         first.redo_rounds,
     )
+
+
+def test_a_few_failed_lines_do_not_stop_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One line no model gets right used to cost the reader the editing, the checks and the file."""
+    from yomiflow.engines.translate.state import RunStats
+    from yomiflow.interfaces.web.jobs.kinds import job_fn
+
+    settings, vid = _volume(tmp_path)
+    monkeypatch.setattr(
+        services, "translate", lambda *_a, **_k: RunStats(segments_written=3, segments_failed=2)
+    )
+    result = pipeline.run_auto(settings, vid)
+    assert result.steps_done == list(pipeline.AUTO_STEPS)
+    assert (result.failed, result.stopped_on_errors) == (2, False) and result.file
+    out = job_fn(settings, vid, "auto")(lambda _f, _m: None, threading.Event())
+    assert out.code == "auto_exported_missing"
+    assert (out.data["failed"], out.data["file"]) == (2, result.file)
+
+    plain = pipeline.run(settings, vid)
+    assert plain.steps_done == list(pipeline.STEPS) and plain.failed == 2
+    out = job_fn(settings, vid, "pipeline")(lambda _f, _m: None, threading.Event())
+    assert (out.code, out.data) == ("pipeline_done_missing", {"written": 3, "failed": 2})
+
+
+@pytest.mark.parametrize(
+    ("lines", "failed", "stop"),
+    [(100, 5, False), (100, 6, True), (1000, 20, False), (1000, 21, True)],
+)
+def test_how_many_failed_lines_stop_a_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lines: int, failed: int, stop: bool
+) -> None:
+    settings, vid = _volume(tmp_path)
+    monkeypatch.setattr(repo, "volume_progress", lambda *_a: (lines, 0, 0))
+    assert services.too_many_failed(settings, vid, failed) is stop
+
+
+def test_a_book_done_but_for_a_few_lines_says_so_and_why(tmp_path: Path) -> None:
+    settings, vid = _volume(tmp_path)
+    pipeline.run(settings, vid)
+    assert services.volume_summary(settings, vid).left_out == 0
+    with open_db(settings.db_path) as conn:
+        gone = repo.list_segments(conn, volume_id=vid)[1]
+        conn.execute("DELETE FROM translation WHERE segment_id = ?", (gone.id,))
+        assert repo.last_failures(conn, vid) == {}
+        conn.commit()
+    assert services.volume_summary(settings, vid).left_out == 0  # not tried yet: the run goes on
+    with open_db(settings.db_path) as conn, transaction(conn):
+        repo.record_attempt(
+            conn,
+            segment_id=gone.id,
+            text="",
+            origin="llm",
+            model="m",
+            cache_key=None,
+            valid=False,
+            error="[2] thiếu đoạn này",
+        )
+    assert services.volume_summary(settings, vid).left_out == 1
+    [why] = [i for i in services.qa(settings, vid) if i.code == "untranslated"]
+    assert why.message.endswith("Lần thử cuối: thiếu đoạn này")
 
 
 def test_auto_run_stops_after_failed_lines_before_editing(
@@ -493,14 +573,14 @@ def test_auto_run_stops_after_failed_lines_before_editing(
     settings, vid = _volume(tmp_path)
     touched: list[str] = []
     monkeypatch.setattr(
-        services, "translate", lambda *_a, **_k: RunStats(segments_written=3, segments_failed=2)
+        services, "translate", lambda *_a, **_k: RunStats(segments_written=3, segments_failed=6)
     )
     monkeypatch.setattr(services, "refine", lambda *_a, **_k: touched.append("refine"))
     result = pipeline.run_auto(settings, vid)
     assert result.steps_done == ["prescan", "translate"]
-    assert result.failed == 2 and touched == []
+    assert (result.failed, result.stopped_on_errors) == (6, True) and touched == []
     out = job_fn(settings, vid, "auto")(lambda _f, _m: None, threading.Event())
-    assert out.code == "pipeline_failed" and out.data == {"failed": 2}
+    assert out.code == "pipeline_failed" and out.data == {"failed": 6}
 
 
 def test_auto_plan_prices_review_and_redo_and_needs_the_review_model(
@@ -560,5 +640,5 @@ def test_api_auto_plan_and_job(tmp_path: Path) -> None:
         if row["status"] not in ("queued", "running"):
             break
         time.sleep(0.02)
-    assert row["status"] == "done" and row["outcome"] in ("auto_done", "auto_done_open")
+    assert row["status"] == "done" and row["outcome"] in ("auto_exported", "auto_exported_open")
     assert "written" in row["outcome_data"] and "open" in row["outcome_data"]

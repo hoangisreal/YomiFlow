@@ -305,6 +305,7 @@ export const en: Dict = {
       consistency: 'Checking consistency across the volume…',
       scoring: 'Scoring quality…',
       editorRefineStart: 'Independent re-edit in progress…',
+      rescue: 'Retrying failed line {{done}} of {{total}}',
       editorRefine: 'Re-edit: {{detail}}',
       resolveFix: 'Auto-fix: {{detail}}',
       resolveScene: 'Round {{round}}/{{rounds}}: scene {{done}} of {{total}}',
@@ -336,6 +337,7 @@ export const en: Dict = {
       pipeline_review_pairs: 'Waiting for you to check {{pairs}} flagged address pairs in the notebook, then continue',
       pipeline_failed: 'Stopped after translating: {{failed}} segments failed; continue to retry them',
       pipeline_done: 'Done: translated {{written}} segments',
+      pipeline_done_missing: 'Done: translated {{written}} segments. No model could translate {{failed}} more, so they keep the original',
       sample: 'Trial of “{{chapter}}”: {{written}} segments, {{failed}} failed. Read it, then continue with the whole volume.',
       compare: '“{{chapter}}” translated by two models: read both and pick the better one to learn which is which',
       qa: '{{issues}} issues',
@@ -355,7 +357,17 @@ export const en: Dict = {
         'Automatic run done: translated {{written}} segments, AI fixed {{fixed}}, dismissed {{dismissed}}, retranslated {{redo_written}}, nothing left to inspect',
       auto_done_open:
         'Automatic run done: translated {{written}} segments, AI fixed {{fixed}}, dismissed {{dismissed}}, retranslated {{redo_written}}, remaining findings: {{open}}',
+      auto_exported:
+        'Translated and exported “{{file}}”: translated {{written}} segments, AI fixed {{fixed}}, dismissed {{dismissed}}, retranslated {{redo_written}}, nothing left to inspect',
+      auto_exported_open:
+        'Translated and exported “{{file}}”: translated {{written}} segments, AI fixed {{fixed}}, dismissed {{dismissed}}, retranslated {{redo_written}}, remaining findings: {{open}}',
+      auto_exported_missing:
+        'Exported “{{file}}”, but no model could translate {{failed}} segments, so they keep the original: translated {{written}} segments, AI fixed {{fixed}}, remaining findings: {{open}}',
       queue_auto_done: 'Series automatic run done: {{translated}} volumes, remaining findings: {{open}}',
+      queue_done_missing:
+        'Series done; volumes translated this run: {{translated}}. {{failed}} segments could not be translated and keep the original; press Translate whole series to retry them',
+      queue_auto_done_missing:
+        'Series automatic run done: {{translated}} volumes, remaining findings: {{open}}. {{failed}} segments could not be translated and keep the original; press Translate whole series to retry them',
     },
   },
   monitor: {
@@ -417,7 +429,7 @@ export const en: Dict = {
     },
     startAuto: 'Translate automatically',
     howAuto:
-      'YomiFlow approves the notebook itself, translates the whole volume, runs AI review and retranslates lines that still fail QA, then stops. Nothing is exported automatically.',
+      'YomiFlow approves the notebook itself, translates the whole volume, runs AI review, retranslates lines that still fail QA, then exports the EPUB. If no model can translate a few segments, it still runs to the end and lists them for you.',
     askAuto:
       'Translate the whole volume automatically: about {{range}} (~{{time}}), stops before spending past {{cap}}. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
     askAutoNoCap:
@@ -448,6 +460,12 @@ export const en: Dict = {
     background: 'You can minimise the window; YomiFlow tells you when it is done. Closing YomiFlow stops the run; reopen and continue to pick up where it stopped, nothing done is lost.',
     done: 'Translated',
     doneDry: 'Dry run finished (not translated)',
+    doneMissing: 'Translated, except for {{count}} segments',
+    missingNote:
+      'No model could translate {{count}} segments, so they keep the original; the reason is beside each one below. Try again, or translate them yourself in the reader.',
+    retryMissing: 'Try {{count}} segments again',
+    retryMissingAsk:
+      'Send the {{count}} missing segments to the AI again (paid, within the volume budget). Translated segments stay as they are. Continue?',
     dryNote:
       '{{count}} segments only went through a dry run: they are still in the original language. Translate with a real model for a Vietnamese book.',
     dryNote_one:
@@ -506,6 +524,7 @@ export const en: Dict = {
       'pronoun-fix': 'Check pronouns',
       refine: 'Edit wording',
       qa: 'Check issues',
+      export: 'Export EPUB',
       redo: 'Retranslate',
       review: 'AI review',
       learn: 'Learning from the reference',
@@ -1008,6 +1027,7 @@ export const en: Dict = {
   },
   issueText: {
     untranslated: 'Not translated yet (the export keeps the original).',
+    untranslatedWhy: 'Not translated yet (the export keeps the original). Last try: {{problem}}',
     placeholder: 'Broken formatting tags: {{problem}}',
     leakedNote: 'A note code got into the translation (left out of the export): {{code}}',
     override: 'Locked to match your hand edit of the same line elsewhere.',
@@ -1041,6 +1061,8 @@ export const en: Dict = {
     unclosed: '{{tags}} not closed',
     missing: 'missing {{tags}}',
     empty: 'empty',
+    absent: 'the model skipped this line',
+    cut: 'the answer was cut for being too long',
   },
   bible: {
     relationPart: { bond: 'Relationship', age: 'Standing', tone: 'Tone' },
@@ -1374,6 +1396,7 @@ export const en: Dict = {
     export_missing: 'Volume {{volume}} has no export yet',
     export_save_failed: 'Could not write to {{folder}} ({{reason}})',
     export_write_failed: 'Could not write {{path}} ({{reason}})',
+    auto_export_failed: 'Translated, but {{path}} could not be written ({{reason}}). Close the file if it is open, then export again',
     export_too_many_copies: '{{folder}}: too many copies named {{name}}',
     bible_invalid: 'The notebook is not valid: {{problems}}',
     bible_changed: 'The notebook changed since you opened it; reload, then edit again',

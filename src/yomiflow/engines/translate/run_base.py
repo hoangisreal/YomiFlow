@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 import threading
 from collections.abc import Callable, Sequence
@@ -49,6 +50,12 @@ from yomiflow.infra.store.db import connect, open_db, transaction
 from yomiflow.infra.store.errors import HumanLockedError
 
 logger = logging.getLogger(__name__)
+
+
+def own_problem(error: str, ordinal: int) -> str:
+    """Line ``ordinal``'s part of a scene's joined ``[n] problem; [m] problem``; else ``error``."""
+    own = re.search(rf"(?:^|; )(\[{ordinal}\] .*?)(?=; \[\d+\] |$)", error, re.DOTALL)
+    return own.group(1) if own else error
 
 
 class RunBase:
@@ -484,7 +491,8 @@ class RunBase:
                     model=self.model,
                     cache_key=keys.get(s.id),
                     valid=False,
-                    error=redact(error)[:500],  # a vendor reply may quote the key
+                    # Its own reason, not the scene's; a vendor reply may quote the key.
+                    error=redact(own_problem(error, s.ordinal))[:500],
                 )
         with self._lock:
             for s in segs:

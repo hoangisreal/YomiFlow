@@ -18,7 +18,7 @@ from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces.web.jobs.kinds import CompareSpec, LineSelection, UnknownJobError, job_fn
 from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome
 from yomiflow.shared.errors import code_of
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import comparing, pipeline, services
 from yomiflow.usecases.config import Settings
 
 
@@ -126,7 +126,7 @@ def test_job_fn_maps_every_kind_to_its_structured_outcome(
 
     # compare (never leaks model names into job outcome message)
     monkeypatch.setattr(
-        pipeline,
+        comparing,
         "compare",
         lambda *_a, **_k: SimpleNamespace(chapter="Chapter One", run_id=42),
     )
@@ -141,6 +141,8 @@ def test_job_fn_maps_every_kind_to_its_structured_outcome(
         lambda *_a, **_k: SimpleNamespace(
             written=7,
             failed=0,
+            stopped_on_errors=False,
+            file="S 1.epub",
             fixed=2,
             dismissed=1,
             escalated=0,
@@ -150,7 +152,8 @@ def test_job_fn_maps_every_kind_to_its_structured_outcome(
         ),
     )
     out = job_fn(settings, 1, "auto")(noop, cancel)
-    assert out.code == "auto_done" and out.data == {
+    assert out.code == "auto_exported" and out.data == {
+        "file": "S 1.epub",
         "written": 7,
         "fixed": 2,
         "dismissed": 1,
@@ -165,6 +168,8 @@ def test_job_fn_maps_every_kind_to_its_structured_outcome(
         lambda *_a, **_k: SimpleNamespace(
             written=7,
             failed=0,
+            stopped_on_errors=False,
+            file="S 1.epub",
             fixed=2,
             dismissed=1,
             escalated=2,
@@ -174,11 +179,11 @@ def test_job_fn_maps_every_kind_to_its_structured_outcome(
         ),
     )
     out = job_fn(settings, 1, "auto")(noop, cancel)
-    assert out.code == "auto_done_open" and out.data["open"] == 2 and "score" not in out.data
+    assert out.code == "auto_exported_open" and out.data["open"] == 2 and "score" not in out.data
     monkeypatch.setattr(
         pipeline,
         "run_auto",
-        lambda *_a, **_k: SimpleNamespace(written=3, failed=2),
+        lambda *_a, **_k: SimpleNamespace(written=3, failed=2, stopped_on_errors=True),
     )
     out = job_fn(settings, 1, "auto")(noop, cancel)
     assert out.code == "pipeline_failed" and out.data == {"failed": 2}
@@ -200,7 +205,9 @@ def test_job_fn_maps_every_kind_to_its_structured_outcome(
     monkeypatch.setattr(
         pipeline,
         "run",
-        lambda *_a, **_k: SimpleNamespace(stopped_for_review=False, written=10, failed=2),
+        lambda *_a, **_k: SimpleNamespace(
+            stopped_for_review=False, written=10, failed=2, stopped_on_errors=True
+        ),
     )
     out = job_fn(settings, 1, "pipeline")(noop, cancel)
     assert out.code == "pipeline_failed" and out.data == {"failed": 2}
@@ -208,7 +215,9 @@ def test_job_fn_maps_every_kind_to_its_structured_outcome(
     monkeypatch.setattr(
         pipeline,
         "run",
-        lambda *_a, **_k: SimpleNamespace(stopped_for_review=False, written=10, failed=0),
+        lambda *_a, **_k: SimpleNamespace(
+            stopped_for_review=False, written=10, failed=0, stopped_on_errors=False
+        ),
     )
     out = job_fn(settings, 1, "pipeline")(noop, cancel)
     assert out.code == "pipeline_done" and out.data == {"written": 10}

@@ -69,12 +69,24 @@ def check_segment(
     allowed_words: set[str],
     glossary: ActiveGlossary | None = None,
     lang: str = "en",
+    failure: str | None = None,
 ) -> list[Issue]:
+    """``failure``: why the last try at a line without translation failed, if it was tried."""
     sid = seg.id
     if tr is None:
         source = "tiếng Nhật" if lang == "ja" else "tiếng Anh"
+        if not failure:
+            return [
+                Issue(sid, "error", "untranslated", f"Chưa có bản dịch (sẽ giữ {source} khi xuất).")
+            ]
+        why = " ".join(re.sub(r"^\[\d+\] ", "", failure).split())[:200]
         return [
-            Issue(sid, "error", "untranslated", f"Chưa có bản dịch (sẽ giữ {source} khi xuất).")
+            Issue(
+                sid,
+                "error",
+                "untranslated",
+                f"Chưa có bản dịch (sẽ giữ {source} khi xuất). Lần thử cuối: {why}",
+            )
         ]
     issues: list[Issue] = []
     problem = check_line(seg.source_text, tr.text)

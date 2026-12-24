@@ -279,6 +279,7 @@ export const vi = {
       consistency: 'Đang rà nhất quán toàn tập…',
       scoring: 'Đang chấm điểm chất lượng…',
       editorRefineStart: 'Đang biên tập độc lập…',
+      rescue: 'Dịch riêng câu lỗi {{done}}/{{total}}',
       editorRefine: 'Biên tập: {{detail}}',
       resolveFix: 'Tự sửa: {{detail}}',
       resolveScene: 'Lượt {{round}}/{{rounds}}: cảnh {{done}}/{{total}}',
@@ -310,6 +311,7 @@ export const vi = {
       pipeline_review_pairs: 'Chờ bạn xem {{pairs}} cặp xưng hô bị đánh dấu ở sổ tay, duyệt xong bấm dịch tiếp',
       pipeline_failed: 'Dừng sau bước dịch: {{failed}} đoạn lỗi; bấm dịch tiếp để thử lại',
       pipeline_done: 'Xong: đã dịch {{written}} đoạn',
+      pipeline_done_missing: 'Xong: đã dịch {{written}} đoạn. Còn {{failed}} đoạn chưa model nào dịch được, đang giữ nguyên bản gốc',
       sample: 'Dịch thử “{{chapter}}”: {{written}} đoạn, lỗi {{failed}}. Đọc thử rồi bấm dịch tiếp cả tập.',
       compare: 'Đã dịch “{{chapter}}” bằng hai model: đọc hai bản và chọn bản hay hơn để biết model nào',
       qa: '{{issues}} vấn đề',
@@ -329,7 +331,17 @@ export const vi = {
         'Tự động xong: dịch {{written}} đoạn, AI sửa {{fixed}}, bỏ qua {{dismissed}}, dịch lại {{redo_written}}, không còn chỗ nào cần xem',
       auto_done_open:
         'Tự động xong: dịch {{written}} đoạn, AI sửa {{fixed}}, bỏ qua {{dismissed}}, dịch lại {{redo_written}}, còn {{open}} chỗ cần xem',
+      auto_exported:
+        'Đã dịch xong và xuất “{{file}}”: dịch {{written}} đoạn, AI sửa {{fixed}}, bỏ qua {{dismissed}}, dịch lại {{redo_written}}, không còn chỗ nào cần xem',
+      auto_exported_open:
+        'Đã dịch xong và xuất “{{file}}”: dịch {{written}} đoạn, AI sửa {{fixed}}, bỏ qua {{dismissed}}, dịch lại {{redo_written}}, còn {{open}} chỗ cần xem',
+      auto_exported_missing:
+        'Đã xuất “{{file}}”, nhưng còn {{failed}} đoạn chưa model nào dịch được nên giữ nguyên bản gốc: dịch {{written}} đoạn, AI sửa {{fixed}}, còn {{open}} chỗ cần xem',
       queue_auto_done: 'Tự động xong cả bộ: {{translated}} tập, còn {{open}} chỗ cần xem',
+      queue_done_missing:
+        'Xong cả bộ: lần này dịch thêm {{translated}} tập. Còn {{failed}} đoạn chưa dịch được, đang giữ nguyên bản gốc; bấm Dịch cả bộ để thử lại',
+      queue_auto_done_missing:
+        'Tự động xong cả bộ: {{translated}} tập, còn {{open}} chỗ cần xem. Có {{failed}} đoạn chưa dịch được, đang giữ nguyên bản gốc; bấm Dịch cả bộ để thử lại',
     },
   },
   monitor: {
@@ -391,7 +403,7 @@ export const vi = {
     },
     startAuto: 'Dịch tự động',
     howAuto:
-      'YomiFlow tự duyệt sổ tay, dịch cả tập, chạy tổng duyệt AI và dịch lại các dòng còn lỗi QA, rồi dừng. Không tự động xuất EPUB.',
+      'YomiFlow tự duyệt sổ tay, dịch cả tập, chạy tổng duyệt AI, dịch lại các dòng còn lỗi QA, rồi xuất EPUB. Nếu còn vài đoạn không model nào dịch được, YomiFlow vẫn chạy đến cùng và liệt kê chúng cho bạn.',
     askAuto:
       'Dịch tự động cả tập: ước tính {{range}} (~{{time}}), tự dừng nếu vượt {{cap}}. Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, và để các chỗ còn lại cho bạn xem. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     askAutoNoCap:
@@ -422,6 +434,12 @@ export const vi = {
     background: 'Có thể thu nhỏ cửa sổ, YomiFlow báo khi xong. Tắt YomiFlow sẽ dừng việc dịch; mở lại và bấm dịch tiếp thì chạy tiếp từ chỗ dừng, không mất phần đã xong.',
     done: 'Đã dịch xong',
     doneDry: 'Chạy thử xong (chưa dịch)',
+    doneMissing: 'Đã dịch xong, trừ {{count}} đoạn',
+    missingNote:
+      '{{count}} đoạn không model nào dịch được đang giữ nguyên bản gốc; lý do ghi ở từng đoạn bên dưới. Bạn có thể thử lại, hoặc tự dịch trong trang đọc.',
+    retryMissing: 'Thử lại {{count}} đoạn',
+    retryMissingAsk:
+      'Gửi {{count}} đoạn còn thiếu cho AI dịch lại (có phí, trong trần ngân sách của tập). Các đoạn đã dịch được giữ nguyên. Tiếp tục?',
     dryNote:
       '{{count}} đoạn chỉ chạy thử (dry run): vẫn là bản gốc. Dịch bằng một model thật để có bản tiếng Việt.',
     toLook: '{{count}} chỗ nên xem lại',
@@ -474,6 +492,7 @@ export const vi = {
       'pronoun-fix': 'Soát xưng hô',
       refine: 'Biên tập câu văn',
       qa: 'Soát lỗi',
+      export: 'Xuất EPUB',
       redo: 'Dịch lại',
       review: 'Tổng duyệt AI',
       learn: 'Học từ bản dịch mẫu',
@@ -958,6 +977,7 @@ export const vi = {
   // of a stored text with these. Never reword one here alone (tests/contract/test_issue_text.py).
   issueText: {
     untranslated: 'Chưa có bản dịch (sẽ giữ {{source}} khi xuất).',
+    untranslatedWhy: 'Chưa có bản dịch (sẽ giữ {{source}} khi xuất). Lần thử cuối: {{problem}}',
     placeholder: 'Thẻ định dạng sai: {{problem}}',
     leakedNote: 'Mã ghi chú lọt vào bản dịch (bị bỏ khi xuất): {{code}}',
     override: 'Tự khóa theo bản sửa tay cùng câu ở tập/đoạn khác.',
@@ -992,6 +1012,8 @@ export const vi = {
     unclosed: 'chưa đóng {{tags}}',
     missing: 'thiếu {{tags}}',
     empty: 'trống',
+    absent: 'model bỏ sót đoạn này',
+    cut: 'câu trả lời bị cắt vì quá dài',
   },
   bible: {
     relationPart: { bond: 'Quan hệ', age: 'Vai vế', tone: 'Giọng điệu' },
@@ -1320,6 +1342,7 @@ export const vi = {
     export_missing: 'Chưa có bản xuất của tập {{volume}}',
     export_save_failed: 'Không ghi được vào {{folder}} ({{reason}})',
     export_write_failed: 'Không ghi được {{path}} ({{reason}})',
+    auto_export_failed: 'Đã dịch xong nhưng không ghi được {{path}} ({{reason}}). Đóng file nếu đang mở rồi xuất lại',
     export_too_many_copies: '{{folder}}: có quá nhiều bản trùng tên {{name}}',
     bible_invalid: 'Sổ tay không hợp lệ: {{problems}}',
     bible_changed: 'Sổ tay đã đổi từ lúc bạn mở; tải lại rồi sửa tiếp',

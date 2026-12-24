@@ -9,6 +9,7 @@ export const STEP_MESSAGE = /^(\d+)\/(\d+) [^:]+: (.*)$/
 
 const FORMS: [RegExp, string, (m: RegExpExecArray) => Record<string, number>][] = [
   [/^cảnh (\d+)\/(\d+)$/, 'scene', (m) => ({ done: Number(m[1]), total: Number(m[2]) })],
+  [/^dịch riêng câu lỗi (\d+)\/(\d+)$/, 'rescue', (m) => ({ done: Number(m[1]), total: Number(m[2]) })],
   [/^map (\d+)\/(\d+)$/, 'chapters', (m) => ({ done: Number(m[1]), total: Number(m[2]) })],
   [/^cast list$/, 'cast', () => ({})],
   [/^reduce$/, 'reduce', () => ({})],
@@ -52,6 +53,7 @@ const STEPS: Record<string, string> = {
   'Soát xưng hô': 'pronoun-fix',
   'Biên tập lại': 'refine',
   'Soát lỗi': 'qa',
+  'Xuất EPUB': 'export',
 }
 
 /** The detail of a progress message (without the pipeline's "2/5 Step:" prefix), translated. */

@@ -16,6 +16,11 @@ the address table and recent context in view the translator drifts.
   A VI/EN length under 0.45 or a suspected merge asks for a repair.
 - **Errors:** a refusal (400/422) goes to a fallback of another family for that scene. 401–404, no quota, or three
   failed sessions without a success stop the run. A failed database write stops every chapter.
+- **Failed lines are rescued** after the volume's scenes (`rescue.py`). Tags are first put right in code, when the
+  source leaves no doubt where they go (`mend`). Scenes lost to an outage are translated again in their chapter. What
+  is still missing (at most 40 lines or 5% of the run) is asked in small requests of its own, with the neighbours,
+  characters and terms of those lines, from each model left: the route's, then the review model. A repair inside the
+  session resends 27–41k tokens for about 100, and the bad attempt stays in view.
 - **`scene_turn` keeps the exact bytes sent** and is never overwritten; every later pass replays it. That raised the
   cache hit of `pronoun_fix` from 81.9% to 99.0%.
 - **Stop** in the app finishes the scene at work; Ctrl-C sends nothing more, but saves replies on their way.

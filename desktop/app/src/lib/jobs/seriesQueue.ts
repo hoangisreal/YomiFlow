@@ -10,7 +10,7 @@ import { ACTIVE, type JobEvent, type JobRow } from './jobs'
 export const SERIES_QUEUE = 'series-queue'
 export const SERIES_AUTO = 'series-auto'
 const QUEUE_KINDS = new Set([SERIES_QUEUE, SERIES_AUTO])
-const QUEUE_FINISHED = new Set(['queue_done', 'queue_auto_done'])
+const QUEUE_FINISHED = new Set(['queue_done', 'queue_auto_done', 'queue_done_missing', 'queue_auto_done_missing'])
 
 type QueuePlan = Schemas['QueuePlan']
 

@@ -31,6 +31,8 @@ def _queue(args: argparse.Namespace, settings: Settings) -> int:
         series_budget_usd=args.series_budget,
     )
     print(f"\ntranslated volumes: {result.translated or 'none this run'}")
+    if result.missing:
+        print(f"{result.missing} lines could not be translated and stay in the original")
     result.error = redact(result.error)
     _result(result)
     if result.failed is not None:

@@ -20,7 +20,7 @@ from yomiflow.usecases.config import Settings
 from yomiflow.usecases.services.phase1 import approve_bible, prescan, prescan_map_failures
 from yomiflow.usecases.services.review import auto_cycle_current
 from yomiflow.usecases.services.runners import Progress
-from yomiflow.usecases.services.translation import translate
+from yomiflow.usecases.services.translation import too_many_failed, translate
 
 
 class QueueResult(BaseModel):
@@ -33,6 +33,8 @@ class QueueResult(BaseModel):
     segments_failed: int = Field(default=0, exclude=True)
     # Findings left open after an automatic-mode run; app-only, like segments_failed.
     open_issues: int = Field(default=0, exclude=True)
+    # Lines left in the original in the volumes that went through all the same; app-only too.
+    missing: int = Field(default=0, exclude=True)
     # The exception behind ``failed``, so the CLI can give it its own exit code (budget,
     # quota, key); not serialized.
     cause: Exception | None = Field(default=None, exclude=True)
@@ -175,8 +177,9 @@ def run_series_queue(
             result.failed, result.error = vol.id, error  # cause keeps the kind
             result.cause = exc
             return result
-        if stats.segments_failed == 0:
+        if not too_many_failed(run, vol.id, stats.segments_failed):
             result.translated.append(vol.id)
+            result.missing += stats.segments_failed
         else:
             result.failed = vol.id
             result.segments_failed = stats.segments_failed

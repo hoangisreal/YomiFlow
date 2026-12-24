@@ -378,7 +378,9 @@ def test_rescuer_running_dry_in_repair_does_not_switch_the_job(tmp_path: Path) -
     )
     stats = t.translate_volume(vol)  # does not raise, does not switch
     assert stats.model_switches == 0
-    assert last.calls == []
+    # The next model is asked only for the lines still missing at the end, each on its own.
+    assert last.calls
+    assert all(c.messages[-1].content.startswith("# Vài đoạn còn thiếu") for c in last.calls)
     assert {r.model for r in _rows(conn, vol, 1)} == {"m"}
 
 

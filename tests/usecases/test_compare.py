@@ -24,7 +24,7 @@ from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.kinds import CompareSpec, UnknownJobError, job_fn
 from yomiflow.shared.errors import code_of
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import comparing, pipeline, services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
 
@@ -87,7 +87,7 @@ def test_both_models_translate_the_sample_and_the_volume_keeps_its_own(tmp_path:
     with open_db(settings.db_path) as conn:
         before = (_dump(conn, "translation"), _dump(conn, "scene_turn"))
 
-    run = pipeline.compare(settings, vid, FAST, PRO)
+    run = comparing.compare(settings, vid, FAST, PRO)
 
     with open_db(settings.db_path) as conn:
         assert (_dump(conn, "translation"), _dump(conn, "scene_turn")) == before
@@ -109,7 +109,7 @@ def test_both_models_translate_the_sample_and_the_volume_keeps_its_own(tmp_path:
 @pytest.mark.usefixtures("mocked")
 def test_models_stay_hidden_until_the_pick_then_both_are_revealed(tmp_path: Path) -> None:
     settings, vid = _book(tmp_path)
-    run = pipeline.compare(settings, vid, FAST, PRO)
+    run = comparing.compare(settings, vid, FAST, PRO)
     blind = services.compare_state(settings, vid)
     assert blind.run is not None and blind.run.verdict is None and blind.series_last is None
     # Apart from the sorted pair, nothing in the page's data says which model is A.
@@ -135,7 +135,7 @@ def test_models_stay_hidden_until_the_pick_then_both_are_revealed(tmp_path: Path
 @pytest.mark.usefixtures("mocked")
 def test_about_the_same_has_no_winner_and_shows_on_the_next_volume(tmp_path: Path) -> None:
     settings, vid = _book(tmp_path)
-    run = pipeline.compare(settings, vid, FAST, PRO)
+    run = comparing.compare(settings, vid, FAST, PRO)
     verdict = services.pick_compare(settings, vid, run.run_id, "same")
     assert verdict.choice == "same" and verdict.winner is None
     epub = build_epub(tmp_path / "v2.epub", [Chapter("c.xhtml", "C", SCENE_BREAK_BODY)])
@@ -148,7 +148,7 @@ def test_about_the_same_has_no_winner_and_shows_on_the_next_volume(tmp_path: Pat
 @pytest.mark.usefixtures("mocked")
 def test_a_pick_for_a_run_of_another_volume_is_not_found(tmp_path: Path) -> None:
     settings, vid = _book(tmp_path)
-    run = pipeline.compare(settings, vid, FAST, PRO)
+    run = comparing.compare(settings, vid, FAST, PRO)
     epub = build_epub(tmp_path / "v2.epub", [Chapter("c.xhtml", "C", SCENE_BREAK_BODY)])
     with open_db(settings.db_path) as conn:
         other = import_epub(conn, epub, books_dir=settings.books_dir, series="T")
@@ -189,10 +189,10 @@ def test_the_budget_stops_a_comparison_and_nothing_is_stored(tmp_path: Path) -> 
     with open_db(settings.db_path) as conn:
         before = _dump(conn, "translation")
     with pytest.raises(BudgetExceededError):
-        pipeline.compare(settings, vid, FAST, PRO, budget_usd=1e-9)
+        comparing.compare(settings, vid, FAST, PRO, budget_usd=1e-9)
     capped = settings.model_copy(update={"budget_usd": 1e-9})  # the volume's own cap holds too
     with pytest.raises(BudgetExceededError):
-        pipeline.compare(capped, vid, FAST, PRO)
+        comparing.compare(capped, vid, FAST, PRO)
     with open_db(settings.db_path) as conn:
         assert _dump(conn, "translation") == before
     assert _events(settings, services.COMPARE_RUN_EVENT) == 0
@@ -208,7 +208,7 @@ def test_a_stopped_comparison_leaves_no_run(tmp_path: Path) -> None:
             cancel.set()  # stop pressed while side A translates
 
     with pytest.raises(Cancelled):
-        pipeline.compare(settings, vid, FAST, PRO, progress=progress, cancel=cancel)
+        comparing.compare(settings, vid, FAST, PRO, progress=progress, cancel=cancel)
     assert _events(settings, services.COMPARE_RUN_EVENT) == 0
     assert not list(settings.data_dir.glob("compare-*"))
 
@@ -217,7 +217,7 @@ def test_a_stopped_comparison_leaves_no_run(tmp_path: Path) -> None:
 def test_progress_counts_three_steps_without_naming_a_model(tmp_path: Path) -> None:
     settings, vid = _book(tmp_path)
     seen: list[tuple[float, str]] = []
-    pipeline.compare(settings, vid, FAST, PRO, progress=lambda f, m: seen.append((f, m)))
+    comparing.compare(settings, vid, FAST, PRO, progress=lambda f, m: seen.append((f, m)))
     steps = [m.split(":")[0] for _f, m in seen if m.endswith("bắt đầu") or m.startswith("1/3")]
     assert steps[0] == "1/3 Đọc trước"
     # "Lượt 1/2", never "A/B": the sides run in an order of their own, so neither the
@@ -250,7 +250,7 @@ def test_the_plan_prices_two_trials_from_the_estimate(tmp_path: Path) -> None:
     with open_db(settings.db_path) as conn:
         vid = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
     own = str(settings.translate)
-    plan = pipeline.compare_plan(settings, vid, own, "deepseek:deepseek-v4-pro")
+    plan = comparing.compare_plan(settings, vid, own, "deepseek:deepseek-v4-pro")
     volume = pipeline.plan(settings, vid)
     assert plan.chapter == "Chapter One" and plan.needs_prescan
     assert (plan.sample_low_usd, plan.sample_high_usd) == (
@@ -260,10 +260,10 @@ def test_the_plan_prices_two_trials_from_the_estimate(tmp_path: Path) -> None:
     assert plan.low_usd is not None and plan.high_usd is not None
     assert plan.sample_low_usd is not None and plan.low_usd >= plan.sample_low_usd
     # The same model twice would cost reading ahead + two chapters: "about twice a trial".
-    same = pipeline.compare_plan(settings, vid, own, f"{own}x")
+    same = comparing.compare_plan(settings, vid, own, f"{own}x")
     assert same.unpriced == [f"{own}x"] and same.low_usd is None
     with pytest.raises(ValueError):
-        pipeline.compare_plan(settings, vid, own, own)
+        comparing.compare_plan(settings, vid, own, own)
 
 
 def _wait(client: TestClient, job: int) -> dict[str, Any]:
@@ -372,7 +372,7 @@ def test_the_server_draws_which_model_is_a(
 ) -> None:
     monkeypatch.setattr("yomiflow.usecases.services.compare.secrets.randbelow", lambda _n: coin)
     settings, vid = _book(tmp_path)
-    run = pipeline.compare(settings, vid, FAST, PRO)
+    run = comparing.compare(settings, vid, FAST, PRO)
     assert run.models == sorted([FAST, PRO])  # the page's data is the same either way
     verdict = services.pick_compare(settings, vid, run.run_id, "A")
     assert verdict.A.model == a_model
@@ -394,7 +394,7 @@ def test_a_copy_left_by_a_killed_comparison_is_swept_on_the_next_one(tmp_path: P
     for path in (old / "copy.scratch.db", old, mine / "a.txt", mine):
         os.utime(path, (week_ago, week_ago))
 
-    pipeline.compare(settings, vid, FAST, PRO)
+    comparing.compare(settings, vid, FAST, PRO)
 
     assert not old.exists()
     assert (recent / "copy.scratch.db").exists() and (mine / "a.txt").exists()
@@ -419,7 +419,7 @@ def test_same_model_id_on_two_providers_does_not_hit_cache(
         return MockProvider(responder=answer)
 
     monkeypatch.setattr(services.runners, "make_provider", provider_for)
-    run = pipeline.compare(settings, vid, "echo:deepseek-flash", "alt:deepseek-flash")
+    run = comparing.compare(settings, vid, "echo:deepseek-flash", "alt:deepseek-flash")
     verdict = services.pick_compare(settings, vid, run.run_id, "A")
     assert verdict.A.cost_usd > 0 and verdict.B.cost_usd > 0
     marks_a = {x.a[:4] for x in run.lines if x.a}
@@ -435,7 +435,7 @@ def test_compare_plan_excludes_translate_from_unpriced_and_bounds_budget(tmp_pat
     settings = settings.model_copy(
         update={"translate": ModelChoice(provider="echo", model="unknown-local-x")}
     )
-    plan = pipeline.compare_plan(settings, vid, FAST, PRO)
+    plan = comparing.compare_plan(settings, vid, FAST, PRO)
     assert "echo:unknown-local-x" not in plan.unpriced
     client = TestClient(base_url="http://localhost", app=create_app(settings))
     bad = client.post(

@@ -38,6 +38,15 @@ describe('job outcome', () => {
     )
   })
 
+  it('names the exported file, and the segments left in the original', async () => {
+    const data = { file: 'S 1.epub', written: 40, fixed: 3, dismissed: 1, escalated: 0, open: 2, redo_written: 2, failed: 2 }
+    await i18n.changeLanguage('en')
+    expect(jobMessage(job('auto_exported', data), i18n.t)).toContain('exported “S 1.epub”')
+    expect(jobMessage(job('auto_exported_missing', data), i18n.t)).toContain('no model could translate 2 segments')
+    expect(jobMessage(job('pipeline_done_missing', data), i18n.t)).toContain('translate 2 more')
+    expect(jobMessage(job('queue_done_missing', { translated: 2, failed: 2 }), i18n.t)).toContain('2 segments could not')
+  })
+
   it('names the trial chapter', async () => {
     await i18n.changeLanguage('en')
     const trial = job('sample', { chapter: 'Chapter One', written: 12, failed: 0 })
@@ -95,6 +104,10 @@ describe('finishedNotice', () => {
     ['an automatic run is finished', job({ kind: 'auto', outcome: 'auto_done' }), true, null],
     ['an automatic run with findings stands out', job({ kind: 'auto', outcome: 'auto_done_open' }), true, 'attention'],
     ['its open findings stay worth a look later', job({ kind: 'auto', outcome: 'auto_done_open' }), false, 'attention'],
+    ['the exported file is named once', job({ kind: 'auto', outcome: 'auto_exported' }), true, 'done'],
+    ['and not again later', job({ kind: 'auto', outcome: 'auto_exported' }), false, null],
+    ['segments left in the original stay in view', job({ kind: 'auto', outcome: 'auto_exported_missing' }), false, 'attention'],
+    ['also after the pipeline', job({ kind: 'pipeline', outcome: 'pipeline_done_missing' }), false, 'attention'],
     ['failed lines in automatic mode still stop the run', job({ kind: 'auto', outcome: 'pipeline_failed' }), true, 'attention'],
     ['a running job has its own panel', job({ status: 'running', outcome: null }), true, null],
   ])('%s', (_name, row, fresh, want) => {

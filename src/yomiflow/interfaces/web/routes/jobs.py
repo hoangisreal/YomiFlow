@@ -11,7 +11,7 @@ from yomiflow.interfaces.web.errors import edit_call, route_call, store_call
 from yomiflow.interfaces.web.jobs.kinds import CompareSpec, JobKind, LineSelection, start_checked
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.interfaces.web.jobs.series import start_series_queue
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import comparing, pipeline, services
 from yomiflow.usecases.config import Settings
 
 
@@ -88,10 +88,10 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
         vid: int,
         route_a: Annotated[str, Query(max_length=300)],
         route_b: Annotated[str, Query(max_length=300)],
-    ) -> pipeline.ComparePlan:
+    ) -> comparing.ComparePlan:
         """What comparing two models on the sample chapter costs (ADR-0020); 422 for a bad,
         free or repeated model."""
-        return edit_call(lambda: pipeline.compare_plan(settings, vid, route_a, route_b))
+        return edit_call(lambda: comparing.compare_plan(settings, vid, route_a, route_b))
 
     @r.post("/volumes/{vid}/compare")
     def compare_start(vid: int, body: CompareBody) -> JobStarted:

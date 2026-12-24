@@ -36,7 +36,7 @@
 - `repo/volumes.py`: `create_volume`, `require_active`, `archive_volume`, `get_or_create_series`
 - `repo/segments.py`: `list_segments`, `list_utterances`, `list_scenes`, `list_active_chapters`
 - `repo/translations.py`: `write_machine_translation`, `set_human_translation`, `unlock_translation`, `flag_stale`,
-  `carry_translation`, `apply_overrides`, `discard_dry_run`
+  `carry_translation`, `apply_overrides`, `discard_dry_run`, `last_failures` (why a line has no translation)
 - `repo/runs.py`: `cache_key`, `put_scene_turn`, `put_prescan`, `carry_prescan`
 - `repo/calls.py`: `record_llm_call`, `add_bad_reply`, `list_bad_replies`, `volume_cost`, `cost_by_purpose`, `move_costs`
 - `repo/events.py`: `add_event`, `latest_event` · `repo/rules.py`: `insert_rule`

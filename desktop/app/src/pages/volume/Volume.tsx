@@ -15,7 +15,7 @@ import { ReviewReportCard } from '../../components/ReviewReportCard'
 import { Button, ErrorBox, Loading, Overline, Page, Panel } from '../../components/ui'
 import { useConfirm } from '../../lib/ui/confirm'
 import { useCoverUrl } from '../../lib/ui/cover'
-import { written } from '../../lib/jobs/finished'
+import { doneKind } from '../../lib/jobs/finished'
 import { useVolumeJob } from '../../lib/jobs/jobs'
 import { planMode, usePlan, useVid, type RunMode } from '../../lib/jobs/volume'
 import { Contents } from './Contents'
@@ -54,7 +54,7 @@ export function Volume() {
   }
   const s = summary.data
   const v = s.volume
-  const finished = s.segments > 0 && written(s) >= s.segments
+  const finished = doneKind(s) !== null
   const characters = bible.data?.bible.characters?.length
 
   return (

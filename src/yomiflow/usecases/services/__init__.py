@@ -267,6 +267,7 @@ from yomiflow.usecases.services.translation import (
     retranslate_for_bible,
     retranslate_scene,
     retranslate_segments,
+    too_many_failed,
     translate,
     translator,
 )
@@ -534,6 +535,7 @@ __all__ = [
     "suggestion_to_rule",
     "switch_route",
     "thinking_view",
+    "too_many_failed",
     "translate",
     "translator",
     "unlock_segment",

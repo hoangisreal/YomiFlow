@@ -13,7 +13,7 @@ from support.yf_helpers import fixture_volume, translator_responder
 from yomiflow.engines.translate.engine import Translator
 from yomiflow.engines.translate.probe import PROBE_SOURCE
 from yomiflow.engines.translate.state import SILENT_SCENES, RouteEntry
-from yomiflow.infra.llm.errors import AccountError, NoModelCallError
+from yomiflow.infra.llm.errors import AccountError, NoModelCallError, ProviderError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.infra.llm.types import LLMRequest
@@ -104,10 +104,19 @@ def test_a_model_that_only_declines_some_scenes_does_not_block_the_book(tmp_path
     assert _translator(db, picky).translate_volume(vol).segments_failed == len(left)
 
 
-def test_every_line_is_translated_by_the_next_model_of_the_route(tmp_path: Path) -> None:
+def _error_on_probe(request: LLMRequest) -> str:
+    if _is_probe(request):
+        raise ProviderError("agent: internal error")
+    return NOTICE
+
+
+@pytest.mark.parametrize("first", [lambda _r: NOTICE, _error_on_probe])
+def test_every_line_is_translated_by_the_next_model_of_the_route(
+    tmp_path: Path, first: Responder
+) -> None:
     db, conn, vol = fixture_volume(tmp_path)
     stats = _translator(
-        db, lambda _r: NOTICE, RouteEntry(_runner(translator_responder), "second-model")
+        db, first, RouteEntry(_runner(translator_responder), "second-model")
     ).translate_volume(vol)
     segs = repo.list_segments(conn, volume_id=vol)
     done = repo.get_translations(conn, [s.id for s in segs])

@@ -596,6 +596,10 @@ class SceneTranslator(RunBase):
             return False
         except TruncatedError, RefusalError, TransientError, RateLimitError:
             return True  # it is there, or it is an outage, which has its own handling
+        except ABORT_ERRORS:
+            raise
+        except ProviderError:
+            return False  # must not reach the chapter: it would drop the scenes after this one
         return 1 in parse_output(text)
 
     def _note_room(

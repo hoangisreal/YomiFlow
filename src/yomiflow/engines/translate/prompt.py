@@ -415,17 +415,21 @@ def self_review_request(
     draft: str,
     pairs: str = "",
     passed: Sequence[str] = (),
+    dynamic_context: str = "",
 ) -> str:
     """One scene's turn in the review conversation of a chapter part (``refine --mode session``).
 
     The source is in the conversation's first message; this carries the scene's pronoun pairs
-    and its ``draft``, and the scenes ``passed`` by unasked, as context for the voice.
+    and its ``draft``, the terms the base rules leave out (``dynamic_context``), and earlier
+    scenes the conversation does not show as they ended up (``passed``).
     """
     lines = [f"{REVIEW_PREFIX} " + " ".join(f"[{n}]" for n in ordinals)]
     if passed:
         lines += ["## Bản dịch các cảnh trước (đã duyệt, KHÔNG sửa)", *passed]
     if pairs:
         lines += ["## Xưng hô trong cảnh (A→B: A tự xưng / A gọi B)", pairs]
+    if dynamic_context:
+        lines.append(dynamic_context)
     lines += [
         "## Bản dịch của cảnh cần soát",
         draft,

@@ -191,12 +191,18 @@ class Rule(BaseModel):
         return all(not allowed or value in allowed for allowed, value in checks)
 
 
-_ELDER_WORDS = frozenset({"ông", "bà", "lão", "cụ"})
+_ELDER_WORDS = {"ông": "male", "lão": "male", "bà": "female", "cụ": ""}
 
 
 def is_elder(ref_in_narration: str | None) -> bool:
     """The story calls them ông, bà, lão, cụ: past the age of tớ/cậu and anh/em with friends."""
     return (ref_in_narration or "").strip().lower().split(" ")[0] in _ELDER_WORDS
+
+
+def known_gender(gender: str, ref_in_narration: str | None) -> str:
+    """``gender``, or what "ông"/"bà" in the narration tells when the notebook does not know."""
+    word = (ref_in_narration or "").strip().lower().split(" ")[0]
+    return _ELDER_WORDS.get(word) or gender if gender == "unknown" else gender
 
 
 @dataclass(frozen=True, slots=True)
@@ -264,7 +270,13 @@ def load_rules(user_file: Path | None = None) -> list[Rule]:
         mine = by_id.pop(default.id, default)
         # A file written before styles ("keep the id, change the words") must not take a
         # family rule out of classic books: an override without ``style`` keeps the default's.
-        return mine if mine.style else mine.model_copy(update={"style": default.style})
+        # The same for one written before the elder conditions.
+        kept = {
+            name: getattr(default, name)
+            for name in ("style", "a_elder", "b_elder")
+            if name not in mine.model_fields_set or (name == "style" and not mine.style)
+        }
+        return mine.model_copy(update=kept)
 
     replaced = [override(r) for r in rules]
     return [r for r in user if r.id in by_id] + replaced
@@ -281,6 +293,8 @@ def resolve(
     b_elder: bool = False,
 ) -> Resolved | None:
     """The first rule matching this relation, or None: then a person (or the model) must choose."""
+    if rel.age == "same":  # an old man's friend of his age is old, whatever the story calls them
+        a_elder = b_elder = a_elder or b_elder
     for rule in rules:
         if rule.matches(rel, a_gender, b_gender, style, a_elder=a_elder, b_elder=b_elder):
             return Resolved(rule.self_term, rule.other_term, rule.id)

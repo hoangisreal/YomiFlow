@@ -1,6 +1,7 @@
 """Pronoun QA (ADR-0007): fewer false pronoun warnings, and address drift in pairs
 the bible has no edge for (pronoun_flip)."""
 
+import functools
 from pathlib import Path
 
 import pytest
@@ -163,6 +164,17 @@ def test_a_kept_phrase_is_only_removed_as_a_whole_word() -> None:
         ("Cô thấy cô ấy chưa?", ("tớ", "cậu"), "Did you see her?", ["cô"]),
         ("Anh sẽ đánh bại hắn.", ("tôi", "cậu"), "I'll beat him.", ["anh"]),
         ("Cô đi đâu đấy?", ("tớ", "cậu"), "Where are you going?", ["cô"]),
+        # Each sentence is judged by its own original.
+        ("Cảm ơn anh! Ông ấy tuyệt lắm.", ("tớ", "cậu"), "Thanks! He's great.", ["anh"]),
+        ("Cảm ơn anh, ông ấy tuyệt lắm.", ("tớ", "cậu"), "Thanks! He's great.", ["anh"]),
+        ("Anh nghe hắn đi.", ("tớ", "cậu"), "Just listen to him.", ["anh"]),
+        ("Anh cứ nghe đi.", ("tớ", "cậu"), "Just listen to him.", ["anh"]),
+        (
+            "Tớ đã bảo cậu là anh ấy sẽ tới. Anh không nghe à?",
+            ("tớ", "cậu"),
+            "I told you he'd come. Didn't you listen?",
+            ["anh"],
+        ),
     ],
 )
 def test_someone_the_line_talks_about_is_not_the_listener(
@@ -185,6 +197,18 @@ def test_a_speaker_may_turn_to_someone_else_by_name() -> None:
         ],
     )
     at = (1, 1, 1)
-    assert called_words(bible, "a", "b", at, "Shut up. Oh, hey, Chika-chan!") == {"anh", "em"}
-    assert called_words(bible, "a", "b", at, "I saw Chika with you.") == set()
-    assert called_words(bible, "a", "b", at, "Hey, Botan!") == set()
+    turned = functools.partial(called_words, bible, "a", "b", at)
+    assert turned("Shut up. Oh, hey, Chika-chan!") == {1: {"anh", "em"}}
+    assert turned("Chika! Watch out!") == {0: {"anh", "em"}}
+    for talked_about in (
+        "I saw Chika with you.",
+        "My sister, Chika, told me about you.",
+        "I went with Dora, Chika, and Emi.",
+        "Who? Chika.",
+        "Hey, Botan!",
+    ):
+        assert turned(talked_about) == {}
+    # Only the sentence that calls her: the next one is to the listener again.
+    said = "Chào em, Chika! Còn em thì sao?"
+    source = "Hey, Chika! And how about you?"
+    assert forbidden_pronouns(said, "tôi", "bà", source, turned(source)) == ["em"]

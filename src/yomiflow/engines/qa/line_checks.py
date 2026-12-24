@@ -30,7 +30,7 @@ from yomiflow.engines.qa.leftovers import (
     plain,
     without_kept,
 )
-from yomiflow.engines.qa.pronouns import forbidden_pronouns
+from yomiflow.engines.qa.pronouns import forbidden_pronouns, sentences
 from yomiflow.infra.store import repo
 from yomiflow.shared.source_lang import strip_ruby
 
@@ -238,24 +238,32 @@ def check_segment(
     return issues
 
 
+_CALLS = r"(?:[Hh]ey|[Oo]h|[Hh]i|[Hh]ello|[Tt]hanks|[Tt]hank you|[Ss]orry|[Ww]ait)"
+
+
 def called_words(
     bible: Bible, speaker: str, addressee: str, at: tuple[int, int, int], source: str
-) -> set[str]:
-    """The speaker's words with anyone else they call by name in this line ("Oh, hey, Ren-kun"):
-    one utterance has one addressee in the notes, but people turn to another halfway."""
-    words: set[str] = set()
+) -> dict[int, set[str]]:
+    """The speaker's words with anyone else they call by name, by the sentence that does ("Oh,
+    hey, Ren-kun"): one utterance has one addressee in the notes, but people turn to another
+    halfway. A name in a list, beside a noun ("my sister, Chika, …") or as an answer is no call."""
+    words: dict[int, set[str]] = {}
     for c in bible.characters:
         if c.id in {speaker, addressee}:
             continue
-        names = "|".join(re.escape(n) for n in c.names() if n[:1].isupper())
-        if not names or not re.search(
-            rf"(?:^|[,.!?…—“]\s*|\b(?:[Hh]ey|[Oo]h|[Hh]i|[Hh]ello)\s+)(?:{names})(?:-\w+)?\s*"
-            r"(?:[,.!?…—”]|$)",
-            source,
-        ):
+        names = [n for n in c.names() if n[:1].isupper() and n in source]
+        if not names:
             continue
-        if (edge := bible.effective_edge(speaker, c.id, at)) is not None:
-            words |= set(f"{edge.self_term} {edge.other_term}".lower().split())
+        name = rf"(?:{'|'.join(re.escape(n) for n in names)})(?:-\w+)?"
+        call = re.compile(
+            rf"\s*(?:(?:{_CALLS},?\s+)+{name}\s*(?:[,.!?…—]|$)|{name}\s*(?:!|,\s+(?:you|are|do|can)\b))"
+        )
+        calls = [k for k, (_, text) in enumerate(sentences(source)) if call.match(text)]
+        if calls and (edge := bible.effective_edge(speaker, c.id, at)) is not None:
+            for k in calls:
+                words.setdefault(k, set()).update(
+                    f"{edge.self_term} {edge.other_term}".lower().split()
+                )
     return words
 
 

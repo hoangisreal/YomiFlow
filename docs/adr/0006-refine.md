@@ -15,6 +15,8 @@ answer with meta text, or silently shorten passages.
   prefix (rules, source): each scene adds its current draft, pairs and QA hints, so an agent that keeps the
   conversation is sent only that. Until `rev-v4` every scene replayed the translation session, which an agent
   cannot resume: agy read 0% from its cache, now 61% on 6 short scenes, with edits of the same number and kind.
+  A scene the conversation does not show as it ended up (not asked, failed, an edit refused) comes with the next
+  question. An API with a prefix cache pays more for it, as drafts are no longer cached replay (`REFINE_RATIO`).
   `editor` sends EN+VI per scene to the stronger reduce model — about 5× the cost, but
   an independent editor catches errors the translator skips.
 - Checkpoints are keyed `version@model@thinking` + the hash of the scene's current translation, not the bible digest,

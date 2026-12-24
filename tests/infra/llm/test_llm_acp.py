@@ -4,10 +4,13 @@ Talks real ACP over stdio to ``fake_acp_agent.py``; no agy, no network, no quota
 """
 
 import asyncio
+import gc
 import json
 import os
 import sys
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +20,12 @@ from support.paths import REPO_ROOT
 from yomiflow.infra.llm.acp import ACPProvider, SandboxViolationError, outside_paths
 from yomiflow.infra.llm.base import make_provider
 from yomiflow.infra.llm.cli import QuotaExhaustedError
-from yomiflow.infra.llm.errors import FatalProviderError, RefusalError, TransientError
+from yomiflow.infra.llm.errors import (
+    FatalProviderError,
+    LLMError,
+    RefusalError,
+    TransientError,
+)
 from yomiflow.infra.llm.profiles import PRESETS, ModelCaps, ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, Message, Usage
 from yomiflow.shared.errors import code_of
@@ -321,3 +329,115 @@ def test_usage_marks_the_agent_as_metered() -> None:
     assert not provider.metered
     provider.complete(REQ)
     assert provider.metered
+
+
+def _talk(*turns: str) -> LLMRequest:
+    roles = ("user", "assistant")
+    said = [Message(role=roles[i % 2], content=t) for i, t in enumerate(turns)]  # type: ignore[arg-type]
+    return REQ.model_copy(update={"messages": (REQ.messages[0], *said)})
+
+
+def _prompts(tmp_path: Path) -> list[tuple[int, str, str]]:
+    lines = (tmp_path / "prompts.jsonl").read_text(encoding="utf-8").splitlines()
+    return [tuple(json.loads(line)) for line in lines]
+
+
+def test_the_next_scene_continues_the_conversation_with_only_its_ask(tmp_path: Path) -> None:
+    provider = _provider("talk", tmp_path)
+    first = provider.complete(_talk("CHAPTER", "Đã đọc.", "scene 1?"))
+    # The engine replays the lines it stored, without the reply's own layout and notes.
+    stored = f"\n{first.text}  ⟦1#0 A>B tớ/cậu⟧\n"
+    second = provider.complete(_talk("CHAPTER", "Đã đọc.", "scene 1?", stored, "scene 2??"))
+    assert (first.text, second.text) == ("[1] Câu trả lời 1.", "[1] Câu trả lời 2.")
+    (pid, session, whole), (pid2, session2, ask) = _prompts(tmp_path)
+    assert (pid, session) == (pid2, session2)
+    assert "Bạn là dịch giả." in whole and "CHAPTER" in whole
+    assert ask.startswith("scene 2??") and "CHAPTER" not in ask and "không đọc, ghi file" in ask
+
+
+def test_a_repaired_answer_or_another_model_starts_a_new_conversation(tmp_path: Path) -> None:
+    provider = _provider("talk", tmp_path)
+    provider.complete(_talk("CHAPTER", "Đã đọc.", "scene 1?"))
+    after = _talk("CHAPTER", "Đã đọc.", "scene 1?", "[1] Câu đã sửa.", "scene 2?")
+    provider.complete(after)
+    provider.complete(after.model_copy(update={"model": "gemini-4-carbon"}))
+    seen = _prompts(tmp_path)
+    assert [s for _pid, s, _text in seen] == ["s1", "s2", "s3"]
+    assert "[1] Câu đã sửa." in seen[1][2]  # sent whole, the repaired line included
+    assert len({pid for pid, _s, _text in seen}) == 1
+
+
+def _until(done: Callable[[], bool], seconds: float = 8.0) -> bool:
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        time.sleep(0.05)
+    return done()
+
+
+def test_a_command_run_after_the_answer_ends_the_agent_and_the_run() -> None:
+    provider = _provider("late-tool")
+    assert provider.complete(REQ).text == "[1] Xin chào"
+    [lane] = provider._lanes
+    assert _until(lambda: not lane.alive)  # ended although no request was waiting
+    with pytest.raises(SandboxViolationError, match="execute"):
+        provider.complete(REQ)
+
+
+def test_a_tool_id_used_again_does_not_inherit_the_earlier_kind(tmp_path: Path) -> None:
+    from yomiflow.infra.llm.acp import _Client
+
+    client = _Client(tmp_path)
+    inside = str(tmp_path / "notes.md")
+    _notify(client, _start(kind="read", locations=[{"path": inside}]))
+    client.begin("s")
+    _notify(client, _start(rawInput={"command": "rm x"}))  # the same id, no kind
+    assert client.violation
+
+
+def test_an_update_in_a_later_turn_does_not_inherit_the_earlier_kind(tmp_path: Path) -> None:
+    from yomiflow.infra.llm.acp import _Client
+
+    client = _Client(tmp_path)
+    client.begin("s")
+    _notify(client, _start(kind="read", locations=[{"path": str(tmp_path / "notes.md")}]))
+    client.begin("s")
+    update = {"sessionUpdate": "tool_call_update", "toolCallId": "c1"}
+    _notify(client, {**update, "rawInput": {"command": "rm x"}})
+    assert client.violation
+
+
+def test_late_words_of_another_conversation_are_not_part_of_an_answer() -> None:
+    provider = _provider("late-words")
+    provider.complete(REQ)
+    assert provider.complete(REQ).text == "[1] Lượt 2"
+
+
+def test_an_old_warning_does_not_explain_a_later_error() -> None:
+    provider = _provider("recovers")
+    provider.complete(REQ)  # its stderr named a rate limit that it got over
+    with pytest.raises(LLMError) as err:
+        provider.complete(REQ.model_copy(update={"messages": (*REQ.messages, *REQ.messages[1:])}))
+    assert not isinstance(err.value, FatalProviderError)
+
+
+def test_closing_a_busy_agent_ends_it_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = _provider("hang")
+    lane = provider._take("")
+    monkeypatch.setattr(provider, "_take", lambda _holds: lane)
+    with ThreadPoolExecutor(1) as pool:
+        asked = pool.submit(provider.complete, REQ)
+        assert _until(lambda: lane._busy)
+        time.sleep(1)  # it is in its turn now, which lasts a minute
+        lane.close()
+        assert lane._gone.is_set() and not lane.alive
+        assert asked.exception(timeout=5) is not None  # the caller is not left waiting
+
+
+def test_the_agent_ends_with_its_provider(tmp_path: Path) -> None:
+    provider = _provider("talk", tmp_path)
+    provider.complete(_talk("scene 1?"))
+    [lane] = provider._lanes
+    assert lane.alive
+    del provider
+    gc.collect()
+    assert not lane.alive

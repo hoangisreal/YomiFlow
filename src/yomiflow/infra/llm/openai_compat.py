@@ -41,7 +41,7 @@ from yomiflow.infra.llm.errors import (
 )
 from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import ModelPrice, ModelReasoning, ProviderProfile
-from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage, cache_points
 from yomiflow.infra.llm.vendor_text import vendor_message
 from yomiflow.shared.errors import coded
 
@@ -366,6 +366,10 @@ class OpenAICompatProvider:
         if self.profile.cache_key_param:
             kwargs["prompt_cache_key"] = session_id(request.messages)
         messages: list[Any] = [{"role": m.role, "content": m.content} for m in request.messages]
+        if self.profile.cache_marks and request.model.startswith(self.profile.cache_marks):
+            for i in cache_points(request.messages):
+                part = {"type": "text", "text": messages[i]["content"]}
+                messages[i]["content"] = [{**part, "cache_control": {"type": "ephemeral"}}]
         who = self.name
         started = time.monotonic()
         with self._gate or contextlib.nullcontext(), _mapped_errors(who):

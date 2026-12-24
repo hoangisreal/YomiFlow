@@ -1,5 +1,6 @@
 """Provider-neutral request/response models shared by every adapter."""
 
+from collections.abc import Sequence
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -22,6 +23,20 @@ class LLMRequest(BaseModel):
     max_output_tokens: int | None = None
     temperature: float | None = None
     json_mode: bool = False
+
+
+def cache_points(messages: Sequence[Message]) -> set[int]:
+    """Messages after which a vendor with explicit prompt caching should store what it read.
+
+    The system prompt serves the whole volume, the chapter (first user message of a session)
+    all its scenes, and the last ask the next scene, which resends everything before it. Four
+    is the most Anthropic takes.
+    """
+    points = {i for i, m in enumerate(messages) if m.role == "system"}
+    talk = [i for i, m in enumerate(messages) if m.role != "system"]
+    if len(talk) >= 3 and messages[talk[0]].role == "user":
+        points |= {talk[0], talk[-1]}
+    return points
 
 
 class Usage(BaseModel):

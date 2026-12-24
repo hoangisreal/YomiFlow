@@ -286,6 +286,7 @@ def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
     Failures come back as text, so the page can fall back to suggestions and typing.
     """
     from yomiflow.infra.llm.acp import ACPProvider
+    from yomiflow.infra.llm.anthropic import AnthropicNativeProvider
     from yomiflow.infra.llm.cli import CLIProvider
     from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
     from yomiflow.infra.llm.price_cache import save_provider_prices
@@ -311,6 +312,8 @@ def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
             return ModelListView(models=models, problem="", prices_fetched=len(prices))
         except LLMError as exc:
             return ModelListView(models=[], problem=str(exc)[:300])
+    elif profile.kind == "anthropic":
+        lister = lambda: AnthropicNativeProvider(profile).list_models()  # noqa: E731
     elif profile.kind == "siwc":
         lister = lambda: SiwcProvider(profile).list_models()  # noqa: E731
     else:

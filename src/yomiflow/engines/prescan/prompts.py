@@ -25,6 +25,9 @@ MAP_MAX_CHARS_JA = 30_000
 # lets a looping reply burn more before it is cut (one measured run: 16k and 12k tokens on two chapters,
 # ~45% of the map bill); a truncated reply is re-mapped in halves anyway.
 MAP_MAX_OUTPUT = 8_000
+# For a model that spent the cap above on reasoning: 16 of 44 calls of one model were cut that
+# way, with 123,733 of their 128,000 output tokens spent thinking (2026-12).
+MAP_MAX_OUTPUT_REASONING = 32_000
 
 
 # ---------------------------------------------------------------------------- prompts

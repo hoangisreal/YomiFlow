@@ -8,8 +8,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - A failed run now says which step and which model failed, the HTTP status, what to do about it and what the provider itself said, with keys masked. Before, an exhausted OpenRouter key limit read only "HTTP 403: no permission".
 - Every job writes its start and its end to the log file. An unexpected error shows a short reference to look up there, instead of "cannot reach the core".
 - Every model call is stored with its attempts and error, and with its chapter and scene when it belongs to one. Replies the app could not use are kept in the local database (newest 200 per volume), never in the log file, because they contain the book's text.
+- Codex and agy stay open during a run and each chapter is one conversation, so a new scene sends only itself. In tests agy read 78–90% of every later scene from its cache instead of nothing, and Codex needed about a seventh of the uncached tokens. Codex also no longer carries tools and skills a book never uses.
+- More prompt-cache hits with API keys: OpenRouter, xAI, Mistral and Fireworks keep a chapter on the server that has it cached, and Claude and Qwen on OpenRouter are now cached at all.
+- The Anthropic provider uses Anthropic's own API, which has a prompt cache, and sends each Claude model only the settings it accepts.
 
 ### Fixed
+- Codex with thinking off now runs at its lowest level. Before, it silently used the model's default, medium.
+- Reading ahead no longer splits a chapter when the model used up its limit on reasoning: it asks once more with a higher limit and keeps that limit for the rest of the book.
 - A provider added in Settings while the list of providers was still loading now shows up without reloading the page.
 - The list of providers loads faster on Windows: local servers (Ollama, LM Studio) are now looked for at the same time, not one after another.
 - The desktop app now writes its run log to `logs/desktop.log` in the data folder, with API keys masked. Before, a backend error left no trace once the app closed.

@@ -1,18 +1,19 @@
 """Native Anthropic Messages API adapter with explicit ``cache_control`` breakpoints.
 
 Uses Python stdlib ``urllib`` (no extra dependency) and never reads or logs credentials.
-Places up to two ephemeral cache breakpoints:
-1. End of ``system`` (Tier 1: instructions, characters, glossary).
-2. End of the shared chapter prefix message when a conversation has >=3 messages (Tier 2).
+Cache breakpoints: see ``types.cache_points``.
 """
 
 from __future__ import annotations
 
 import http.client
 import json
+import re
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from yomiflow.infra.llm.errors import (
@@ -27,12 +28,37 @@ from yomiflow.infra.llm.errors import (
 )
 from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import ModelPrice, ProviderProfile
-from yomiflow.infra.llm.types import LLMRequest, LLMResult, Usage
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Thinking, Usage, cache_points
 from yomiflow.infra.llm.vendor_text import vendor_message
 
 DEFAULT_API_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"
-DEFAULT_MAX_TOKENS = 4_096
+DEFAULT_MAX_TOKENS = 16_000
+THINKING_ROOM = 8_000
+LIST_MODELS_TIMEOUT_S = 15.0
+
+# What each model accepts (platform.claude.com, "Thinking configuration", read 2026-12-24).
+# Anything not named here is taken for a newer model: it always thinks and takes an effort.
+_DATED = r"(?:-\d{8})?$"
+_NO_EFFORT = re.compile(r"claude-(?:3|(?:opus|sonnet|haiku)-4(?:-[0-5])?" + _DATED + ")")
+_TAKES_TEMPERATURE = re.compile(r"claude-(?:3|(?:opus|sonnet|haiku)-4(?:-[0-6])?" + _DATED + ")")
+_CAN_STOP_THINKING = re.compile(
+    r"claude-(?:(?:opus|sonnet)-4-[6-8]|(?:opus|sonnet)-5|haiku-5-5)" + _DATED
+)
+_ONLY_BETWEEN_TOOLS = re.compile(r"claude-sonnet-5-5" + _DATED)
+
+
+def thinking_fields(model: str, level: Thinking) -> dict[str, Any]:
+    """The request fields for a thinking level; a value the model refuses is an HTTP 400."""
+    if _NO_EFFORT.match(model):
+        return {}  # these think only against a token budget, which YomiFlow never sets
+    if level != "off":
+        return {"thinking": {"type": "adaptive"}, "output_config": {"effort": level}}
+    if _CAN_STOP_THINKING.match(model):
+        return {"thinking": {"type": "disabled"}}
+    if _ONLY_BETWEEN_TOOLS.match(model):
+        return {"thinking": {"type": "between_tools"}}
+    return {"output_config": {"effort": "low"}}
 
 
 def _said(exc: urllib.error.HTTPError) -> str:
@@ -49,32 +75,27 @@ def _cache_control(long_ttl: bool) -> dict[str, str]:
 
 
 def build_payload(request: LLMRequest, *, long_ttl: bool = False) -> dict[str, Any]:
-    """Build the Anthropic Messages JSON payload with Tier 1 + Tier 2 cache breakpoints."""
+    """Build the Anthropic Messages JSON payload with its cache breakpoints (`cache_points`)."""
     system_text = "\n\n".join(m.content for m in request.messages if m.role == "system")
-    conv = [m for m in request.messages if m.role != "system"]
+    points = cache_points(request.messages)
     messages: list[dict[str, Any]] = []
-    # Cache breakpoint 2: the shared chapter message (first user turn in a >=3-turn session).
-    cache_chapter = len(conv) >= 3 and conv[0].role == "user"
-    for idx, m in enumerate(conv):
-        if idx == 0 and cache_chapter:
-            messages.append(
-                {
-                    "role": m.role,
-                    "content": [
-                        {
-                            "type": "text",
-                            "text": m.content,
-                            "cache_control": _cache_control(long_ttl),
-                        }
-                    ],
-                }
-            )
-        else:
-            messages.append({"role": m.role, "content": m.content})
+    for idx, m in enumerate(request.messages):
+        if m.role == "system":
+            continue
+        content: Any = m.content
+        if idx in points:
+            content = [{"type": "text", "text": content, "cache_control": _cache_control(long_ttl)}]
+        messages.append({"role": m.role, "content": content})
+    thinking = thinking_fields(request.model, request.thinking)
+    kind = thinking.get("thinking", {}).get("type")
+    thinks = bool(thinking) and kind not in {"disabled", "between_tools"}
     payload: dict[str, Any] = {
         "model": request.model,
-        "max_tokens": request.max_output_tokens or DEFAULT_MAX_TOKENS,
+        # Thinking counts toward this limit: without room for it the answer is cut off.
+        "max_tokens": (request.max_output_tokens or DEFAULT_MAX_TOKENS)
+        + (THINKING_ROOM if thinks else 0),
         "messages": messages,
+        **thinking,
     }
     if system_text:
         payload["system"] = [
@@ -84,7 +105,7 @@ def build_payload(request: LLMRequest, *, long_ttl: bool = False) -> dict[str, A
                 "cache_control": _cache_control(long_ttl),
             }
         ]
-    if request.temperature is not None:
+    if request.temperature is not None and _TAKES_TEMPERATURE.match(request.model) and not thinks:
         payload["temperature"] = request.temperature
     return payload
 
@@ -107,6 +128,7 @@ def _parse_response(
         cache_miss_tokens=miss,
         cache_write_tokens=write,
         output_tokens=int(u.get("output_tokens") or 0),
+        reasoning_tokens=int((u.get("output_tokens_details") or {}).get("thinking_tokens") or 0),
     )
     if stop_reason == "refusal":
         raise RefusalError(f"{provider_name}: bộ lọc nội dung đã chặn câu trả lời", usage)
@@ -163,7 +185,11 @@ class AnthropicNativeProvider:
         self, payload: dict[str, Any], headers: dict[str, str], timeout_s: float
     ) -> dict[str, Any]:
         body = json.dumps(payload).encode("utf-8")
-        req = urllib.request.Request(self._url, data=body, headers=headers, method="POST")
+        return self._send(
+            urllib.request.Request(self._url, data=body, headers=headers, method="POST"), timeout_s
+        )
+
+    def _send(self, req: urllib.request.Request, timeout_s: float) -> dict[str, Any]:
         with _OPENER.open(req, timeout=timeout_s) as resp:
             raw = resp.read().decode("utf-8")
         parsed = json.loads(raw)
@@ -173,16 +199,37 @@ class AnthropicNativeProvider:
 
     def complete(self, request: LLMRequest) -> LLMResult:
         payload = build_payload(request, long_ttl=self.profile.long_cache_ttl)
-        headers = {
+        timeout_s = float(self.profile.request_timeout())
+        started = time.monotonic()
+        with self._mapped_errors():
+            data = self._post(payload, self._headers(), timeout_s)
+        latency = int((time.monotonic() - started) * 1000)
+        return _parse_response(self.name, request, data, latency)
+
+    def list_models(self) -> list[str]:
+        """Model ids of the account (``GET /v1/models``), for the model picker."""
+        url = self._url.removesuffix("/messages") + "/models?limit=1000"
+        with self._mapped_errors():
+            data = self._send(
+                urllib.request.Request(url, headers=self._headers()), LIST_MODELS_TIMEOUT_S
+            )
+        items = data.get("data")
+        if not isinstance(items, list):
+            raise ProviderError(f"{self.name}: phản hồi không phải danh sách model")
+        return sorted(str(m["id"]) for m in items if isinstance(m, dict) and m.get("id"))
+
+    def _headers(self) -> dict[str, str]:
+        return {
             "content-type": "application/json",
             "x-api-key": self._api_key,
             "anthropic-version": ANTHROPIC_VERSION,
             **self.profile.headers,
         }
-        timeout_s = float(self.profile.request_timeout())
-        started = time.monotonic()
+
+    @contextmanager
+    def _mapped_errors(self) -> Iterator[None]:
         try:
-            data = self._post(payload, headers, timeout_s)
+            yield
         except urllib.error.HTTPError as exc:
             said = _said(exc)
             if exc.code == 429:
@@ -206,5 +253,3 @@ class AnthropicNativeProvider:
             raise TransientError(f"{self.name}: kết nối bị ngắt giữa chừng") from None
         except json.JSONDecodeError, UnicodeDecodeError:
             raise ProviderError(f"{self.name}: phản hồi JSON không hợp lệ") from None
-        latency = int((time.monotonic() - started) * 1000)
-        return _parse_response(self.name, request, data, latency)

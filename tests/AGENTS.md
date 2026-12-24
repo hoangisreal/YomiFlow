@@ -19,6 +19,6 @@
 - `support/yf_helpers.py`: `fixture_volume` (imported two-chapter book), `translator_responder`
 - `support/pipeline.py`: `make_translator`, `run_mock_prescan`, `flagged_volume`
 - `support/llm_fakes.py`: `FakeOpenAI`, `FakeGenai` · `support/fake_siwc.py`: `FakeSiwc`
-- `support/fake_acp_agent.py`: `FakeAgent` · `support/keyring.py`: `DictKeyring`, `BrokenKeyring`
+- `support/fake_codex_server.py`: a scripted Codex · `support/fake_acp_agent.py`: `FakeAgent` · `support/keyring.py`: `DictKeyring`, `BrokenKeyring`
 - `support/ref_builder.py`: `make_chapters` (book + translation pairs)
 - `support/paths.py`: `REPO_ROOT`, `load_script`

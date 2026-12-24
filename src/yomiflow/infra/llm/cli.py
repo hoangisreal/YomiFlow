@@ -12,7 +12,7 @@ see ADR-0009. The rules that keep this within the vendor's terms:
 
 A chat request (system + earlier turns + the current ask) is flattened into one task text,
 because the CLI takes a single prompt per run. ``flatten``, ``child_env``, ``resolve_argv``
-and ``_classify`` are shared with the ACP provider.
+and ``classify`` are shared with the ACP provider.
 """
 
 from __future__ import annotations
@@ -29,10 +29,10 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 from yomiflow.infra.llm.errors import (
     AccountError,
@@ -42,7 +42,11 @@ from yomiflow.infra.llm.errors import (
 )
 from yomiflow.infra.llm.profiles import ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
+from yomiflow.infra.llm.vendor_text import mask
 from yomiflow.shared.errors import coded
+
+if TYPE_CHECKING:
+    from yomiflow.infra.llm.codex_server import CodexSessions
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +64,60 @@ _AUTH = re.compile(
     r"not logged in|log ?in|sign(ed)? ?(in|out)|authenticat|unauthori[sz]ed|\b401\b|\b403\b",
     re.IGNORECASE,
 )
+# Codex's own settings that keep what a book never needs out of every request: with its tools,
+# skills and folder context a one-line question took 11.6k input tokens, without them 6.0k
+# (0.179, 2026-12-24). Its system prompt stays (ADR-0009). No quotes: a .cmd shim refuses them.
+CODEX_LEAN = (
+    "project_doc_max_bytes=0",
+    "notify=[]",  # the user's own "turn finished" program: not once per scene
+    "include_environment_context=false",  # holds the temp folder's name: new for every call
+    "include_permissions_instructions=false",
+    "include_apps_instructions=false",
+    "skills.include_instructions=false",
+    "web_search=disabled",
+    "agents.enabled=false",
+    *(
+        f"features.{name}=false"
+        for name in (
+            "apps",
+            "plugins",
+            "multi_agent",
+            "multi_agent_v2",
+            "image_generation",
+            "browser_use",
+            "browser_use_external",
+            "in_app_browser",
+            "computer_use",
+            "shell_tool",
+            "unified_exec",
+            "goals",
+            "hooks",
+            "tool_suggest",
+            "sleep_tool",
+            "view_image",
+            "memories",
+            "remote_plugin",
+            "workspace_dependencies",
+            "skill_mcp_dependency_install",
+        )
+    ),
+)
+_UNKNOWN = re.compile(r"unknown (?:configuration field|feature flag:?) `?([\w.-]+)`?", re.I)
+
+
+def without_unknown(switches: Sequence[str], stderr: str) -> list[str] | None:
+    """``switches`` without the one this Codex version says it does not know (features come and
+    go between versions, and one unknown name refuses the whole start); None: not the reason."""
+    found = _UNKNOWN.search(stderr)
+    if found is None:
+        return None
+    left = [s for s in switches if s.split("=", 1)[0] != found[1]]
+    if len(left) == len(switches):
+        return None
+    logger.info("codex không biết khóa cấu hình %s; bỏ qua khóa này", found[1])
+    return left
+
+
 # Plan quotas reset after hours; waiting inside a run would look like a stuck job.
 QUOTA_HINT = "hết hạn mức của gói subscription; chạy lại sau khi hạn mức được làm mới"
 
@@ -166,13 +224,13 @@ def run_subprocess(
 
 
 def _end(proc: subprocess.Popen[str]) -> None:
-    _kill_tree(proc)
+    kill_tree(proc)
     # Reap; bounded, since on Windows a survivor holding the pipe would block for good.
     with contextlib.suppress(subprocess.TimeoutExpired):
         proc.communicate(timeout=5)
 
 
-def _kill_tree(proc: subprocess.Popen[str]) -> None:
+def kill_tree(proc: subprocess.Popen[str]) -> None:
     """SIGKILL the child's process group (POSIX) or its tree via taskkill (Windows)."""
     if os.name == "posix":
         with contextlib.suppress(ProcessLookupError, PermissionError):
@@ -220,14 +278,17 @@ def flatten(messages: tuple[Message, ...], *, json_mode: bool) -> tuple[str, str
             who = "Người dùng" if m.role == "user" else "Bạn đã trả lời"
             parts.append(f"## {who}\n{m.content}")
     parts.append("# Yêu cầu hiện tại\n" + current.content)
-    tail = "Chỉ trả lời yêu cầu hiện tại, đúng định dạng đã quy định; không thêm lời dẫn."
-    if json_mode:
-        tail += " Chỉ trả về một đối tượng JSON hợp lệ."
-    parts.append(tail)
+    parts.append(answer_rule(json_mode=json_mode))
     return system, "\n\n".join(parts)
 
 
-def _classify(who: str, message: str) -> ProviderError:
+def answer_rule(*, json_mode: bool) -> str:
+    """What ends every ask: an agent likes to add a sentence about what it did."""
+    rule = "Chỉ trả lời yêu cầu hiện tại, đúng định dạng đã quy định; không thêm lời dẫn."
+    return rule + " Chỉ trả về một đối tượng JSON hợp lệ." if json_mode else rule
+
+
+def classify(who: str, message: str) -> ProviderError:
     text = message.strip()[:300]
     if _QUOTA.search(text):
         return QuotaExhaustedError(f"{who}: {QUOTA_HINT} ({text})")
@@ -266,6 +327,11 @@ class CLIProvider:
         self.prices = profile.prices
         self._run = runner
         self._env = child_env(env)
+        self._switches = [*CODEX_LEAN]
+        # One live Codex for all requests (started by the first one); None: ``codex exec``.
+        self._sessions: CodexSessions | None = None
+        self._live = runner is run_subprocess
+        self._live_lock = threading.Lock()
         with CLIProvider._gates_lock:
             gate = CLIProvider._gates.get(profile.name)
             if gate is None:
@@ -281,7 +347,7 @@ class CLIProvider:
                 [self.binary, "debug", "models"], "", Path(tmp), self._env, MODEL_LIST_TIMEOUT_S
             )
         if done.returncode != 0:
-            raise _classify(self.tool, done.stderr or done.stdout)
+            raise classify(self.tool, done.stderr or done.stdout)
         try:
             data = json.loads(done.stdout)
         except json.JSONDecodeError:
@@ -296,8 +362,13 @@ class CLIProvider:
     def complete(self, request: LLMRequest) -> LLMResult:
         system, task = flatten(request.messages, json_mode=request.json_mode)
         started = time.monotonic()
-        with self._gate, tempfile.TemporaryDirectory(prefix=f"yomiflow-{self.tool}-") as tmp:
-            text, usage = self._codex(Path(tmp), request, system, task)
+        with self._gate:
+            started = time.monotonic()  # time in the queue is not the model's latency
+            live = self._ask_live(request)
+            if live is None:
+                with tempfile.TemporaryDirectory(prefix=f"yomiflow-{self.tool}-") as tmp:
+                    live = self._codex(Path(tmp), request, system, task)
+        text, usage = live
         if not text.strip():
             raise coded(
                 TransientError(f"{self.tool}: trả lời rỗng"), "llm_empty_reply", name=self.tool
@@ -311,6 +382,27 @@ class CLIProvider:
             latency_ms=int((time.monotonic() - started) * 1000),
         )
 
+    def _ask_live(self, request: LLMRequest) -> tuple[str, Usage] | None:
+        """Answer over the live Codex; None when this version cannot be used that way."""
+        if not self._live:
+            return None
+        from yomiflow.infra.llm.codex_server import CodexServerUnavailable, CodexSessions
+
+        with self._live_lock:
+            if self._sessions is None:
+                base = [self.binary, *self.profile.args]
+                self._sessions = CodexSessions(base, self._switches, self._env)
+            sessions = self._sessions
+        try:
+            return sessions.complete(request, self.profile.request_timeout())
+        except CodexServerUnavailable as exc:
+            logger.warning(
+                "codex app-server không dùng được (%s): chuyển sang codex exec, tốn thêm token",
+                mask(str(exc)),
+            )
+            self._live = False
+            return None
+
     def _exec(self, argv: list[str], stdin: str, work: Path) -> Completed:
         return self._run(argv, stdin, work, self._env, self.profile.request_timeout())
 
@@ -320,26 +412,33 @@ class CLIProvider:
     # ------------------------------------------------------------------ codex
     def _codex(self, work: Path, request: LLMRequest, system: str, task: str) -> tuple[str, Usage]:
         answer = work / ANSWER_FILE
-        argv = [
-            self.binary,
-            "exec",
-            "--json",
-            "--ephemeral",
-            "--skip-git-repo-check",
-            "--ignore-user-config",
-            "--sandbox",
-            "read-only",
-            "-c",
-            "project_doc_max_bytes=0",
-            *self._model_args("-m", request.model),
-            "-o",
-            str(answer),
-        ]
-        if request.thinking != "off":
-            argv += ["-c", f'model_reasoning_effort="{request.thinking}"']
-        argv.append("-")
         prompt = f"# Hướng dẫn\n{system}\n\n{task}" if system else task
-        done = self._exec(argv, prompt, work)
+        # Unset, Codex thinks at the model's default (medium): "off" is its lowest level.
+        effort = "low" if request.thinking == "off" else request.thinking
+        while True:
+            argv = [
+                self.binary,
+                *self.profile.args,
+                "exec",
+                "--json",
+                "--ephemeral",
+                "--skip-git-repo-check",
+                "--ignore-user-config",
+                "--sandbox",
+                "read-only",
+                *(a for s in self._switches for a in ("-c", s)),
+                "-c",
+                f"model_reasoning_effort={effort}",
+                *self._model_args("-m", request.model),
+                "-o",
+                str(answer),
+                "-",
+            ]
+            done = self._exec(argv, prompt, work)
+            left = without_unknown(self._switches, done.stderr) if done.returncode else None
+            if left is None:
+                break
+            self._switches = left  # refused before anything was sent: ask again without it
         text, usage, error = "", Usage(), ""
         for line in done.stdout.splitlines():
             try:
@@ -371,7 +470,7 @@ class CLIProvider:
         if answer.exists():
             text = answer.read_text(encoding="utf-8") or text
         if error or (done.returncode != 0 and not text):
-            raise _classify("codex", error or done.stderr)
+            raise classify("codex", error or done.stderr)
         return text, usage
 
 

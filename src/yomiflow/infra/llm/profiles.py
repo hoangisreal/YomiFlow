@@ -108,12 +108,15 @@ class ProviderProfile(BaseModel):
     max_parallel: int | None = Field(default=None, ge=1, le=4)
     timeout_s: int | None = Field(default=None, ge=30)
     # Static extra headers (``X-Title``) and the header that carries a per-conversation id
-    # (OpenCode Go routes and caches by ``x-opencode-session``). Never credentials.
+    # (the vendor sends one conversation to the server that holds its cache). Never credentials.
     headers: dict[str, str] = Field(default_factory=dict)
     session_header: str | None = None
     # Send OpenAI's top-level ``prompt_cache_key`` (hash of the shared prefix) to keep cached
-    # sessions pinned to the same routing bucket. Opted in on OpenAI's preset only.
+    # sessions pinned to the same routing bucket. Only for vendors that document it.
     cache_key_param: bool = False
+    # Model ids starting with one of these cache only what a ``cache_control`` mark says
+    # (Claude and Qwen on OpenRouter); every other model there caches by itself.
+    cache_marks: tuple[str, ...] = ()
     # For kind="anthropic": request 1-hour ephemeral prompt cache TTL (ideal for Batch/long runs).
     long_cache_ttl: bool = False
 
@@ -303,18 +306,31 @@ PRESETS: dict[str, ProviderProfile] = {
             "https://openrouter.ai/api/v1",
             "OPENROUTER_API_KEY",
             thinking="openrouter",
+            session_header="x-session-id",
+            cache_marks=("anthropic/", "qwen/qwen3-max", "qwen/qwen-plus", "qwen/qwen3.6-plus"),
         ),
         _p("groq", "https://api.groq.com/openai/v1", "GROQ_API_KEY"),
         _p("together", "https://api.together.ai/v1", "TOGETHER_API_KEY"),
-        _p("mistral", "https://api.mistral.ai/v1", "MISTRAL_API_KEY"),
-        _p("xai", "https://api.x.ai/v1", "XAI_API_KEY", family="grok"),
+        _p("mistral", "https://api.mistral.ai/v1", "MISTRAL_API_KEY", cache_key_param=True),
+        _p(
+            "xai",
+            "https://api.x.ai/v1",
+            "XAI_API_KEY",
+            family="grok",
+            session_header="x-grok-conv-id",
+        ),
         _p("moonshot", "https://api.moonshot.ai/v1", "MOONSHOT_API_KEY", family="kimi"),
         _p("zai", "https://api.z.ai/api/paas/v4", "ZAI_API_KEY", family="glm"),
         # Added 2026-12-12 from the vendors' docs (ADR-0008).
         _p("minimax", "https://api.minimax.io/v1", "MINIMAX_API_KEY", family="minimax"),
         _p("stepfun", "https://api.stepfun.ai/v1", "STEPFUN_API_KEY", family="step"),
         _p("siliconflow", "https://api.siliconflow.com/v1", "SILICONFLOW_API_KEY"),
-        _p("fireworks", "https://api.fireworks.ai/inference/v1", "FIREWORKS_API_KEY"),
+        _p(
+            "fireworks",
+            "https://api.fireworks.ai/inference/v1",
+            "FIREWORKS_API_KEY",
+            session_header="x-session-affinity",
+        ),
         _p("cerebras", "https://api.cerebras.ai/v1", "CEREBRAS_API_KEY"),
         _p("nvidia", "https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
         _p("nebius", "https://api.tokenfactory.nebius.com/v1", "NEBIUS_API_KEY"),
@@ -329,12 +345,13 @@ PRESETS: dict[str, ProviderProfile] = {
             session_header="x-opencode-session",
         ),
         _p("bai", "https://api.b.ai/v1", "BAI_API_KEY"),
-        # Anthropic's compatibility layer rejects response_format json_object (HTTP 400).
+        # The native API: Anthropic's OpenAI-compatible one has no prompt cache. No json_object.
         _p(
             "anthropic",
             "https://api.anthropic.com/v1",
             "ANTHROPIC_API_KEY",
-            caps=ModelCaps(json_mode=False),
+            kind="anthropic",
+            caps=_CACHED_REASONING.model_copy(update={"json_mode": False}),
         ),
         _p("ollama", "http://localhost:11434/v1", "OLLAMA_API_KEY", requires_key=False),
         _p("lmstudio", "http://localhost:1234/v1", "LMSTUDIO_API_KEY", requires_key=False),
@@ -373,6 +390,13 @@ PRESETS: dict[str, ProviderProfile] = {
 }
 
 
+def _is_anthropic(url: str) -> bool:
+    try:
+        return urlsplit(url).hostname == "api.anthropic.com"
+    except ValueError:  # malformed: the profile's own check names it
+        return False
+
+
 def build_profiles(raw: dict[str, Any] | None) -> dict[str, ProviderProfile]:
     """Presets merged with the ``[providers]`` table of config.toml."""
     profiles = dict(PRESETS)
@@ -381,6 +405,15 @@ def build_profiles(raw: dict[str, Any] | None) -> dict[str, ProviderProfile]:
             raise ProviderError(f"[providers.{name}] phải là một bảng")
         base = profiles.get(name)
         data = {**(base.model_dump() if base else {}), **fields, "name": name}
+        if (
+            base
+            and base.kind == "anthropic"
+            and "kind" not in fields
+            and fields.get("base_url")
+            and not _is_anthropic(str(fields["base_url"]))
+        ):
+            # A gateway of the user's: written for the OpenAI form this preset used to have.
+            data["kind"] = "openai"
         # Tables merge over the preset, so ``caps = {prompt_cache = false}`` keeps the rest.
         for table in ("prices", "caps", "model_caps"):
             if base and isinstance(fields.get(table), dict):

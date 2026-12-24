@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import zipfile
 from collections.abc import Callable
@@ -155,7 +156,10 @@ def test_repair_round_fixes_placeholders(tmp_path: Path) -> None:
     stats = _translator(db, mock).translate_volume(vol, chapter_ids=[ch2.id])
     assert stats.segments_failed == 0
     texts = repo.get_translations(conn, [s.id for s in segs])
-    assert all(t.text.startswith("VI·") for t in texts.values() if "<t" in t.text)
+    # Only lines whose source leaves no doubt where the tags go are put right without asking.
+    kept = {s.source_text for s in segs if "mất thẻ" in texts[s.id].text}
+    assert all(re.sub(r"^(<t\d+/?>)+|(</?t\d+/?>)+$", "", t).count("<t") == 0 for t in kept)
+    assert any(t.text.startswith("VI·") and "<t" in t.text for t in texts.values())
     assert any(c.messages[-1].content.startswith("Viết lại") for c in mock.calls)
 
 
@@ -513,7 +517,7 @@ def test_short_line_survives_a_broken_or_failed_repair(tmp_path: Path) -> None:
             if user.startswith("Viết lại"):
                 if mode == "error":
                     raise RefusalError("no")
-                return "[2] <t1>Tomo"  # invalid: placeholder that the source does not have
+                return "[2]"  # the line is there, and empty
             return translator_responder(request).replace(f"VI·{_LONG[1]}", "Tomo cười.")
 
         stats = _translator(db, MockProvider(responder=responder)).translate_volume(vol)
@@ -722,7 +726,7 @@ def test_lines_accepted_before_an_account_error_are_kept(tmp_path: Path) -> None
     def responder(request: LLMRequest) -> str:
         if request.messages[-1].content.startswith("Viết lại"):
             raise FatalProviderError("HTTP 402", 402)
-        return translator_responder(request).replace(f"VI·{_LONG[2]}", "<t9>x")
+        return translator_responder(request).replace(f"VI·{_LONG[2]}", "")
 
     t = Translator(db, runner=_runner(MockProvider(responder=responder)), model="m")
     with pytest.raises(FatalProviderError):
@@ -770,7 +774,7 @@ def test_budget_and_missing_key_abort_pool_and_repair(tmp_path: Path, kind: str)
     def repair_fail(request: LLMRequest) -> str:
         if request.messages[-1].content.startswith("Viết lại"):
             raise err
-        return translator_responder(request).replace(f"VI·{_LONG[2]}", "<t9>x")
+        return translator_responder(request).replace(f"VI·{_LONG[2]}", "")
 
     t2 = Translator(db2, runner=_runner(MockProvider(responder=repair_fail)), model="m")
     with pytest.raises(err_cls):

@@ -27,13 +27,15 @@
 `tests/engines/prescan/test_japanese_pipeline.py` pins the hash of the main English prompts.
 
 ## Files
-`Translator` is one class in five files; every part extends `RunBase`. A chapter runs `_run_chapters` → `_run_part` →
+`Translator` is one class in six files; every part extends `RunBase`. A chapter runs `_run_chapters` → `_run_part` →
 `_run_scenes` → `_translate_scene` → `_call_and_repair` → `_call_once` → `_accept` → `_write` / `_fail`
 - `engine.py`: `Translator`: entry points `translate_volume`, `retranslate_scene`, `fix_pronouns`, `fix_lines`,
   `refine_volume`, `retranslate_for_bible`; `_run_chapters`, `_run_part`, `_run_scenes`
 - `run_base.py`: `RunBase`: model route (`switch_route`), `_run_pool`, `_halt_calls`, `_accept`, `_write`, `_fail`
 - `scene.py`: `SceneTranslator`: `_translate_scene`, `_call_and_repair`, `_call_once`, `_batches`
 - `refine.py`: `SceneEditor`: `_refine_scene`, `_review_scene`, `_apply_edits` · `fix.py`: `LineFixer`
+- `rescue.py`: `LineRescuer`: `_rescue`, `_rescue_lines` (lines still missing after the run, then the next models) ·
+  `window.py`: `LineWindow`, `line_window` (a few lines, their neighbours and address pairs; shared with `fix.py`)
 - `state.py`: `RunStats`, `RouteEntry`, `Ctx`, `Cancelled` · `budget.py`: `estimate_output_tokens`, `group_parts`
 - `answers.py`: `scene_answer`, `refined_drafts`, `merge_notes`
 - `prompt.py`: `system_prompt`, `chapter_message`, `scene_request`, `repair_request`, `pronoun_fix_request`

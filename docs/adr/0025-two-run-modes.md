@@ -19,8 +19,16 @@ the volume/series budget and the `human_locked` guard.
     one more Auto-Resolve round, consistency check and a single audit report;
   - skips that cycle when the newest audit already came from automatic mode and is newer than every rewrite
     (`auto_cycle_current`), so stop-and-continue does not pay for it again;
-  - stops on failed translation lines and partial notebooks exactly as pipeline mode does; never exports and never
-    starts on import.
+  - stops on partial notebooks exactly as pipeline mode does, and never starts on import;
+  - ends by exporting the EPUB into the library's folder (changed 2026-12-24: "one click" means the reader gets the
+    book; the step costs nothing). The series queue takes up a volume again while its newest EPUB is older than its
+    newest line (`export_current`). When only the export is missing, a rerun does just that, free
+    (`only_export_left`).
+- **A few failed lines do not stop a run, in either mode** (changed 2026-12-24; before, any failed line did, and one
+  line that two models got wrong five times kept a whole volume from being edited and checked). Up to
+  `max(5, 2 %)` of the volume's lines may stay in the original: they are findings with the reason of the last try,
+  the outcome names their number, and the volume counts as not finished, so another run asks only for them. More
+  failed lines than that, an exhausted budget or quota, and account errors still stop after the step at work.
 - Orchestration is deterministic code with hard iteration caps; no LLM planner. The existing reviewer is the
   evaluator-optimizer loop, extended with the bounded redo pass.
 - The planner/queue (`plan`, `queue_plan`, `queue_volumes`) takes `mode`; the automatic series queue prices the full
@@ -28,7 +36,9 @@ the volume/series budget and the `human_locked` guard.
 
 ## Consequences
 - The API snapshot carries `mode` on plans and queue bodies; new outcome codes `auto_done`, `auto_done_open`,
-  `queue_auto_done`; the audit report gains `auto_cycle`, `redo_rounds`, `redo_written` (no migration).
+  `queue_auto_done`; runs that export end with `auto_exported`, `auto_exported_open` or `auto_exported_missing` instead,
+  and a pipeline or queue that went past failed lines with a `…_missing` code; the audit report
+  gains `auto_cycle`, `redo_rounds`, `redo_written` (no migration).
 - The redo pass runs inside the reviewer's volume lock through a lock-free `redo_segments` helper shared with
   `retranslate_segments`.
 - Estimator gains `AUTO_REDO_RATIO` (a guide, to calibrate from recorded calls); `AUTO_REVIEW_RATIO` applies in

@@ -4055,6 +4055,11 @@ export interface components {
             dry_run: number;
             /** Jobs */
             jobs: components["schemas"]["JobRow"][];
+            /**
+             * Left Out
+             * @default 0
+             */
+            left_out: number;
             /** Open Issues */
             open_issues: number;
             /** Running Job */

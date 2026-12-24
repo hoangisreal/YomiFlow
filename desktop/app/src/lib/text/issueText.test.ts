@@ -7,6 +7,10 @@ const NOTEBOOK = 'sổ tay có thể sai, xem cặp này ở trang Sổ tay'
 // write has a form), and the same finding in English.
 const SAMPLES: [string, string][] = [
   ['Chưa có bản dịch (sẽ giữ tiếng Anh khi xuất).', 'Not translated yet (the export keeps the original).'],
+  [
+    'Chưa có bản dịch (sẽ giữ tiếng Anh khi xuất). Lần thử cuối: HTTP 503',
+    'Not translated yet (the export keeps the original). Last try: HTTP 503',
+  ],
   ['Còn sót tiếng Anh: the, and', 'English left over: the, and'],
   ['Tỷ lệ độ dài VI/EN = 3.10 bất thường', 'Unusual length: the translation is 3.10 times the original'],
   ['Dấu ngoặc kép lệch cặp: 1 mở, 0 đóng', 'Quote marks do not pair up: 1 opening, 0 closing'],
@@ -32,6 +36,13 @@ describe('issueText', () => {
     expect(issueText(stored, i18n.t)).toBe(english)
     await i18n.changeLanguage('vi')
     expect(issueText(stored, i18n.t)).toBe(stored)
+  })
+
+  it('words why a line has no translation', async () => {
+    await i18n.changeLanguage('en')
+    const stored = 'Chưa có bản dịch (sẽ giữ tiếng Anh khi xuất). Lần thử cuối: '
+    expect(issueText(`${stored}thiếu đoạn này`, i18n.t)).toMatch(/Last try: the model skipped this line$/)
+    expect(issueText(`${stored}unknown placeholder t1`, i18n.t)).toMatch(/Last try: the original has no tag t1$/)
   })
 
   it("words the validator's own tag problems in the app's language", async () => {

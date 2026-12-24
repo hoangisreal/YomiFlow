@@ -3,7 +3,7 @@
 // know falls back to the job kind, never to a made-up model.
 import type { JobRow } from './jobs'
 
-export type Stage = 'prescan' | 'translate' | 'pronoun-fix' | 'refine' | 'qa' | 'review' | 'other'
+export type Stage = 'prescan' | 'translate' | 'pronoun-fix' | 'refine' | 'qa' | 'review' | 'export' | 'other'
 
 export interface Activity {
   stage: Stage
@@ -27,6 +27,7 @@ const STEP_LABELS: Record<string, Stage> = {
   'Soát xưng hô': 'pronoun-fix',
   'Biên tập lại': 'refine',
   'Soát lỗi': 'qa',
+  'Xuất EPUB': 'export',
 }
 
 const KIND_STAGE: Record<string, Stage> = {

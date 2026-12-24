@@ -17,6 +17,9 @@ const TAG_PROBLEMS = {
   unclosed: 'unclosed {{tags}}',
   missing: 'missing {{tags}}',
   empty: 'trống', // engines/lines.py check_line
+  // Why a line has no translation at all (translate/run_base.py, scene.py).
+  absent: 'thiếu đoạn này',
+  cut: 'bản dịch bị cắt ở giới hạn token',
 }
 
 /** "a {{x}} b" as a pattern that reads x back out of a message. */

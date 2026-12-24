@@ -88,6 +88,8 @@ def test_a_model_that_only_declines_some_scenes_does_not_block_the_book(tmp_path
     def picky(request: LLMRequest) -> str:
         if _is_probe(request):
             return translator_responder(request)
+        if request.messages[-1].content.startswith("# Vài đoạn"):
+            return NOTICE  # it declines the same lines asked on their own
         scene = _scene_of(request)
         if len(declined) < SILENT_SCENES or scene in declined:
             declined.add(scene)

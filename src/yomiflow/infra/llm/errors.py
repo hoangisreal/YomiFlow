@@ -93,6 +93,10 @@ class NetworkDownError(FatalProviderError):
     scenes once the connection is back."""
 
 
+class SandboxViolationError(FatalProviderError):
+    """The agent used a tool outside its job folder: the session was cancelled, the run stops."""
+
+
 class AccountError(FatalProviderError):
     """The account cannot serve this run (key rejected, no credit, plan quota used up, signed
     out). Only a model route the user listed may switch to its next model on this; a lone

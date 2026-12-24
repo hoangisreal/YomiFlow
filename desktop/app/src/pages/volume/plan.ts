@@ -4,6 +4,9 @@ import type { Schemas } from '../../api/client'
 import { duration, usd } from '../../lib/text/format'
 
 export const STEP_KEYS = ['prescan', 'translate', 'pronoun-fix', 'refine', 'qa'] as const
+// Automatic mode also writes the file (pipeline.AUTO_STEPS).
+export const AUTO_KEYS = [...STEP_KEYS, 'export'] as const
+export const AUTO_KINDS = new Set(['auto', 'series-auto'])
 // The steps of a trial chapter (pipeline.SAMPLE_STEPS); kinds whose message counts steps.
 export const SAMPLE_KEYS: readonly (typeof STEP_KEYS)[number][] = ['prescan', 'translate', 'qa']
 export const STAGED = new Set(['pipeline', 'sample', 'auto', 'series-queue', 'series-auto'])

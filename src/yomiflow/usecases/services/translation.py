@@ -14,6 +14,7 @@ from yomiflow.infra.llm.errors import LocalServerDownError, MissingAPIKeyError, 
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.services.app_settings import review_model
 from yomiflow.usecases.services.locks import _locked, volume_lock
 from yomiflow.usecases.services.quality import qa_chapters
 from yomiflow.usecases.services.routes import _live_route, _record_switch
@@ -207,12 +208,23 @@ def translator(
             continue
         family = model_family(choice.provider, choice.model, settings.providers)
         chain.append(RouteEntry(runner, choice.model, family))
+    rescuers: list[RouteEntry] = []
+    reviewer = review_model(settings)
+    if tr.provider != repo.DRY_RUN_MODEL and not reviewer.model.endswith(":free"):
+        # Optional: without it, lines the route fails on stay for the reader to see. Its profile
+        # may be gone or broken, which only a step that needs it has to report.
+        try:
+            runner = make_runner(reviewer, settings, volume_id, budget, notice)
+            rescuers.append(RouteEntry(runner, reviewer.model))
+        except (MissingAPIKeyError, LocalServerDownError, ProviderError) as exc:
+            logger.info("model duyệt %s không giúp dịch câu lỗi được: %s", reviewer, exc)
     eng = Translator(
         settings.db_path,
         runner=make_runner(settings.translate, settings, volume_id, budget, notice),
         model=settings.translate.model,
         family=model_family(tr.provider, tr.model, settings.providers),
         chain=chain,
+        rescuers=rescuers,
         fallback=fallback,
         concurrency=settings.concurrency,
         session_cap=settings.session_token_cap,
@@ -228,6 +240,25 @@ def translator(
     eng.on_switch = functools.partial(_record_switch, settings.db_path, volume_id)
     eng.retry_notice = notice
     return eng
+
+
+# A run goes on with this many lines still in the original: it lists them for the reader. More is
+# no longer a book with a few holes, so editing it would be paid for too early.
+MISSING_LINES_MIN = 5
+MISSING_LINES_SHARE = 0.02
+
+
+def too_many_failed(settings: Settings, volume_id: int, failed: int) -> bool:
+    """Whether ``failed`` lines are too many for the steps after translating to go on."""
+    if failed <= MISSING_LINES_MIN:
+        return False
+    with open_db(settings.db_path) as conn:
+        return failed > missing_allowed(repo.volume_progress(conn, volume_id)[0])
+
+
+def missing_allowed(total: int) -> int:
+    """How many of a volume's ``total`` lines a run may leave in the original."""
+    return max(MISSING_LINES_MIN, int(total * MISSING_LINES_SHARE))
 
 
 @_locked

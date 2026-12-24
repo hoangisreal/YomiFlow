@@ -5582,6 +5582,11 @@
       "title": "Jobs",
       "type": "array"
      },
+     "left_out": {
+      "default": 0,
+      "title": "Left Out",
+      "type": "integer"
+     },
      "open_issues": {
       "title": "Open Issues",
       "type": "integer"

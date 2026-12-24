@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 import threading
 from collections.abc import Callable, Sequence
@@ -16,6 +17,7 @@ from yomiflow.content.bible.model import (
 )
 from yomiflow.engines.lines import (
     check_line,
+    mend_line,
     translator_note_of,
     with_translator_note,
 )
@@ -50,6 +52,12 @@ from yomiflow.infra.store.errors import HumanLockedError
 logger = logging.getLogger(__name__)
 
 
+def own_problem(error: str, ordinal: int) -> str:
+    """Line ``ordinal``'s part of a scene's joined ``[n] problem; [m] problem``; else ``error``."""
+    own = re.search(rf"(?:^|; )(\[{ordinal}\] .*?)(?=; \[\d+\] |$)", error, re.DOTALL)
+    return own.group(1) if own else error
+
+
 class RunBase:
     """The state of one run and the steps every mode uses."""
 
@@ -62,6 +70,7 @@ class RunBase:
         fallback: tuple[LLMRunner, str] | None = None,
         family: str = "",
         chain: Sequence[RouteEntry] = (),
+        rescuers: Sequence[RouteEntry] = (),
         thinking: Thinking = "off",
         concurrency: int = 4,
         session_cap: int = 11_000,
@@ -88,6 +97,8 @@ class RunBase:
         self._active = 0
         self._pending: list[RouteEntry] | None = None
         self._tls = threading.local()
+        # Asked, after the route, for the lines that are still missing at the end of a run.
+        self.rescuers = tuple(rescuers)
         # Refusal-only fallback (legacy [models] fallback): never used for account errors.
         self.fallback = fallback
         # (reason, model now active, route models) after a switch is applied; set by services.
@@ -124,6 +135,9 @@ class RunBase:
         # Scenes since the active model's last usable answer that got no requested line from it.
         self._silent_scenes: set[int] = set()
         self._fallback_ids: set[int] = set()
+        self._failed: dict[int, int] = {}  # line this run has no translation for → its scene
+        # Chapters that lost a scene to an outage (not to a refusal): worth one more pass.
+        self._outage_chapters: set[int] = set()
         self._stats = RunStats()
         self._done_scenes = 0
         self._total_scenes = 1
@@ -238,13 +252,16 @@ class RunBase:
         with open_db(self.db_path) as conn:
             return repo.list_chapters(conn, volume_id)
 
-    def _await_offpeak(self) -> None:
+    def _await_offpeak(self, entry: RouteEntry | None = None) -> None:
         """Pause between scenes while DeepSeek charges full price (opt-in).
 
         Naps are at most a minute so Stop is noticed quickly; a scene already running finishes.
         Only DeepSeek's own API has a half-price window, so other models never wait.
+        ``entry``: the model about to be asked, when it is not the route's current one.
         """
-        if not self.offpeak_only or not has_offpeak(self.model, self.runner.vendor):
+        model = self.model if entry is None else entry.model
+        vendor = (self.runner if entry is None else entry.runner).vendor
+        if not self.offpeak_only or not has_offpeak(model, vendor):
             return
         while (wait := seconds_until_offpeak(self._now())) > 0:
             # The app translates this form (desktop/app/src/lib/jobs/progress.ts).
@@ -365,6 +382,8 @@ class RunBase:
                 problems[ordinal] = "thiếu đoạn này"
                 continue
             issue = check_line(seg.source_text, line.text)
+            if issue and (mended := mend_line(seg.source_text, line.text)) is not None:
+                line.text, issue = mended, None
             if issue is None:
                 nxt = batch.get(ordinal + 1)
                 lost = None
@@ -447,13 +466,21 @@ class RunBase:
         except HumanLockedError:
             # The user locked it while we were translating: their text wins, ours is dropped.
             logger.info("segment %d was locked during translation; skipped", seg.id)
+            self._not_failed(seg.id)
             return
         if not wrote:
             logger.info("segment %d keeps its real translation over the dry run's echo", seg.id)
             return
+        self._not_failed(seg.id)
         if origin != "cache":
             with self._lock:
                 self._stats.segments_written += 1
+
+    def _not_failed(self, seg_id: int) -> None:
+        """A line counted as failed has a text after all: a later try's, or the user's own."""
+        with self._lock:
+            if self._failed.pop(seg_id, None) is not None:
+                self._stats.segments_failed -= 1
 
     def _fail(
         self,
@@ -473,10 +500,14 @@ class RunBase:
                     model=self.model,
                     cache_key=keys.get(s.id),
                     valid=False,
-                    error=redact(error)[:500],  # a vendor reply may quote the key
+                    # Its own reason, not the scene's; a vendor reply may quote the key.
+                    error=redact(own_problem(error, s.ordinal))[:500],
                 )
         with self._lock:
-            self._stats.segments_failed += len(segs)
+            for s in segs:
+                if s.id not in self._failed:  # a line that fails again is still one line
+                    self._failed[s.id] = s.scene_id
+                    self._stats.segments_failed += 1
 
     def _tick(self, *, reused: bool) -> None:
         with self._lock:

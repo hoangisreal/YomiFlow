@@ -19,6 +19,8 @@ from yomiflow.content.epub.markup import NS, XML_BAD
 
 _WS = re.compile(r"[ \t\n\r\f]+")
 _TAG = re.compile(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>")
+_TAG_RUN = re.compile(r"(?:<\s*/?\s*t\d+\s*/?\s*>)+")
+_OPENING, _CLOSING = "([{“‘«", ",.;:!?…)]}”’»"
 EPUB_TYPE = f"{{{NS['epub']}}}type"
 
 # Elements copied whole (the model never sees inside them).
@@ -299,6 +301,69 @@ def apply_translation(block: etree._Element, skeleton: Skeleton, translated: str
                 stack.append(el)
             case "close":
                 stack.pop()
+
+
+# A source line whose placeholders all sit outside its words: none, or a wrap of the whole line.
+_OUTER = re.compile(
+    r"((?:\s*<\s*/?\s*t\d+\s*/?\s*>)*\s*)(.*?)(\s*(?:<\s*/?\s*t\d+\s*/?\s*>\s*)*)", re.DOTALL
+)
+
+
+def mend(source_text: str, translated: str) -> str | None:
+    """``translated`` with its placeholders put right, when the source leaves one way to do it.
+
+    None when only a translator could say where a placeholder belongs. The words are never
+    changed, so a line is not paid for again over a tag the source itself decides.
+    """
+    skeleton = skeleton_from_text(source_text)
+    outer = _OUTER.fullmatch(source_text)
+    if outer is not None and not _TAG.search(outer.group(2)):
+        fixed = outer.group(1) + _without(translated, None).strip() + outer.group(3)
+    else:
+        used = {int(m.group(2)) for m in _TAG.finditer(translated)}
+        unknown, missing = used - skeleton.tokens.keys(), skeleton.tokens.keys() - used
+        if not unknown:
+            return None
+        # One tag under another number. With more tags in the source the others may be shifted
+        # too, and renaming one of them would swap their formats without a word.
+        if len(skeleton.tokens) == len(unknown) == len(missing) == 1:
+            old, new = unknown.pop(), missing.pop()
+            fixed = _TAG.sub(
+                lambda m: (
+                    f"<{m.group(1)}t{new}{m.group(3)}>" if int(m.group(2)) == old else m.group()
+                ),
+                translated,
+            )
+        else:
+            fixed = _without(translated, unknown)
+    try:
+        validate(skeleton, fixed)
+    except PlaceholderError:
+        return None
+    return fixed
+
+
+def _without(text: str, ids: set[int] | None) -> str:
+    """``text`` less these placeholders (None = all of them), without a gap where one stood."""
+
+    def cut(run: re.Match[str]) -> str:
+        before, after = text[: run.start()][-1:], text[run.end() :][:1]
+        # An image or line break between two words or sentences was the only space they had.
+        joins = not (before + " ")[0].isspace() and not (after + " ")[0].isspace()
+        gap = " " if joins and before not in _OPENING and after not in _CLOSING else ""
+
+        def one(m: re.Match[str]) -> str:
+            nonlocal gap
+            if ids is not None and int(m.group(2)) not in ids:
+                return m.group()
+            if not m.group(3):
+                return ""
+            space, gap = gap, ""
+            return space
+
+        return _TAG.sub(one, run.group())
+
+    return re.sub(r" {2,}", " ", _TAG_RUN.sub(cut, text))
 
 
 def skeleton_from_text(text: str) -> Skeleton:

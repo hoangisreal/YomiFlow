@@ -438,6 +438,7 @@ class SceneTranslator(RunBase):
                         reason,
                     )
                 self._fail(conn, need, keys, reason)
+                self._note_outage(scene, outage)
                 self._count_lost(lost)
                 return {}
             origin = "fallback"
@@ -467,6 +468,7 @@ class SceneTranslator(RunBase):
                     lost = lost and isinstance(exc, ConnectionLostError)
             if reply is None:
                 self._fail(conn, need, keys, reason)
+                self._note_outage(scene, outage)
                 self._count_lost(lost)
                 return {}
         self._count_lost(False)
@@ -658,6 +660,11 @@ class SceneTranslator(RunBase):
         for o in with_note[room:]:
             logger.info("đoạn %d: bỏ chú thích người dịch (quá số chú thích của chương)", o)
             accepted[o].tn = None
+
+    def _note_outage(self, scene: repo.SceneRow, outage: bool) -> None:
+        if outage:
+            with self._lock:
+                self._outage_chapters.add(scene.chapter_id)
 
     def _count_lost(self, lost: bool) -> None:
         """Count scenes in a row that reached no model; past the limit, pause the run."""

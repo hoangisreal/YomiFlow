@@ -1,5 +1,5 @@
 /** Line counts of a volume summary (GET /api/v1/volumes/{id}). */
-type Counts = { segments: number; translated: number; dry_run?: number }
+type Counts = { segments: number; translated: number; dry_run?: number; left_out?: number }
 
 /** Lines the run has been through: translated, or echoed by a --dry-run (English source). */
 export function written(s: Counts): number {
@@ -8,11 +8,14 @@ export function written(s: Counts): number {
 
 /**
  * What the "done" screen says: every line translated (`translated`), every line through but
- * some only echoed by a dry run (`dry`: still English, release audit 2026-12-15), or not done.
+ * some only echoed by a dry run (`dry`: still English, release audit 2026-12-15), all but a few
+ * lines no model could translate (`missing`; the sidecar decides how few), or not done.
  */
-export function doneKind(s: Counts): 'translated' | 'dry' | null {
-  if (s.segments === 0 || written(s) < s.segments) return null
-  return (s.dry_run ?? 0) > 0 ? 'dry' : 'translated'
+export function doneKind(s: Counts): 'translated' | 'dry' | 'missing' | null {
+  const missing = s.left_out ?? 0
+  if (s.segments === 0 || written(s) + missing < s.segments) return null
+  if ((s.dry_run ?? 0) > 0) return 'dry'
+  return missing > 0 ? 'missing' : 'translated'
 }
 
 // Jobs that neither write lines nor check them: how they ended says nothing about the checks.

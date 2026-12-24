@@ -49,6 +49,7 @@ const freshDb = () => ({
   jobs: [] as JobRow[],
   logs: {} as Record<number, Schemas['JobLogRow'][]>,
   translated: LINES,
+  leftOut: 0, // lines no model could translate
   pending: [] as string[],
   rules: [] as Schemas['RuleView'][],
   issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
@@ -103,7 +104,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   const get: Record<string, () => unknown> = {
     '/volumes/1': () => ({
       volume, chapters: [{ id: 1, volume_id: 1, ordinal: 1, doc_path: 'a.xhtml', title: 'One', token_estimate: 9 }],
-      segments: LINES, translated: db.translated, open_issues: 0, stale: 0, dry_run: 0, uncovered: [],
+      segments: LINES, translated: db.translated, open_issues: 0, stale: 0, dry_run: 0, left_out: db.leftOut, uncovered: [],
       cost: { calls: 0, input_tokens: 0, output_tokens: 0, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0 },
       jobs: db.jobs, running_job: null,
       chapter_progress: [{ chapter_id: 1, segments: LINES, translated: db.translated, open_issues: 0 }],
@@ -466,6 +467,24 @@ it('an automatic run with open findings says so on the finished volume', async (
   expect(status).toHaveTextContent(
     i18n.t('jobs.outcome.auto_done_open', { written: LINES, fixed: 2, dismissed: 1, escalated: 1, open: 3, redo_written: 2 }),
   )
+})
+
+it('a book done but for a few lines is finished, says how many, and can try them again', async () => {
+  db.translated = LINES - 1
+  db.leftOut = 1
+  await open('/v/1')
+  expect(await screen.findByText(i18n.t('flow.doneMissing', { count: 1 }))).toBeVisible()
+  expect(screen.getByText(i18n.t('flow.missingNote', { count: 1 }))).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('flow.retryMissing', { count: 1 }) }))
+  expect(await screen.findByText(i18n.t('flow.retryMissingAsk', { count: 1 }))).toBeVisible()
+})
+
+it('the last step of an automatic run is the export', async () => {
+  db.translated = LINES
+  await open('/v/1')
+  await jobEvent(jobRow({ kind: 'auto', status: 'running', outcome: null, progress: 0.99, message: '6/6 Xuất EPUB: bắt đầu' }))
+  const steps = await screen.findByRole('list', { name: i18n.t('volume.stepsLabel') })
+  await waitFor(() => expect(steps.querySelector('[aria-current="step"]')).toHaveTextContent(i18n.t('flow.steps.export')))
 })
 
 it('the start question says that a cap typed there holds for every volume', async () => {

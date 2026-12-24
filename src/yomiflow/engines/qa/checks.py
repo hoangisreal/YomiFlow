@@ -59,6 +59,7 @@ def run_qa(
         utts.setdefault(u.segment_id, []).append(u)
     allowed = allowed_words(bible)
     glossary = active_glossary(bible)
+    failures = repo.last_failures(conn, volume_id)
     issues: list[Issue] = []
     for s in segs:
         if not any(ch.isalpha() for ch in s.plain_text):
@@ -73,6 +74,7 @@ def run_qa(
             allowed,
             glossary,
             volume.source_lang,
+            failures.get(s.id),
         )
     issues += unresolved_issues(conn, volume_id, translations)
     if bible.translator_notes:

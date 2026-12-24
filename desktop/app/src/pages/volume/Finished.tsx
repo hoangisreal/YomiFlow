@@ -50,21 +50,33 @@ export function Finished({ s }: { s: Summary }) {
   // come), nor when the last run stopped before its checks.
   const counting = !open && issues.isFetching
   const unchecked = !open && checksCut(s.jobs)
+  const done = doneKind(s)
 
   return (
     <section className="space-y-6">
       <NextStepPanel
-        title={doneKind(s) === 'dry' ? t('flow.doneDry') : t('flow.done')}
+        title={done === 'dry' ? t('flow.doneDry') : done === 'missing' ? t('flow.doneMissing', { count: s.left_out }) : t('flow.done')}
         lines={
           <>
             <p>
               {money(s.cost.cost_usd, i18n.language)}
               {breakdown && ` (${breakdown})`}
             </p>
-            {doneKind(s) === 'dry' && <p className="text-amber">{t('flow.dryNote', { count: s.dry_run })}</p>}
+            {done === 'dry' && <p className="text-amber">{t('flow.dryNote', { count: s.dry_run })}</p>}
+            {done === 'missing' && <p className="max-w-prose text-amber">{t('flow.missingNote', { count: s.left_out })}</p>}
           </>
         }
         action={
+          <>
+          {done === 'missing' && (
+            <Button
+              variant="ghost"
+              disabled={start.isPending}
+              onClick={() => start.mutate({ kind: 'translate', ask: t('flow.retryMissingAsk', { count: s.left_out }) })}
+            >
+              {t('flow.retryMissing', { count: s.left_out })}
+            </Button>
+          )}
           <Link
             to="/v/$vid/editor"
             params={{ vid: String(vid) }}
@@ -72,6 +84,7 @@ export function Finished({ s }: { s: Summary }) {
           >
             {t('flow.openAll')}
           </Link>
+          </>
         }
         more={
           <MoreActions>

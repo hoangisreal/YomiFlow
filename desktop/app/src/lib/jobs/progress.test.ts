@@ -12,6 +12,7 @@ describe('job progress', () => {
     expect(progressText('cảnh 3/10', i18n.t)).toBe('Scene 3 of 10')
     expect(progressText('2/5 Dịch: cảnh 3/10', i18n.t)).toBe('Scene 3 of 10')
     expect(progressText('1/5 Đọc trước: map 4/20', i18n.t)).toBe('Reading chapter 4 of 20')
+    expect(progressText('2/6 Dịch: dịch riêng câu lỗi 1/3', i18n.t)).toBe('Retrying failed line 1 of 3')
     expect(progressText('cast list', i18n.t)).toBe('Listing the characters')
     expect(progressText('học 2/5', i18n.t)).toBe('Learning from the translation, batch 2 of 5')
     expect(progressText('reduce', i18n.t)).toBe('Putting the notebook together')

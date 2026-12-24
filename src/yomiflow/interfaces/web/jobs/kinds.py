@@ -9,7 +9,7 @@ from typing import Literal, get_args
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.jobs.manager import JobFn, JobManager, Outcome, Progress
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import comparing, pipeline, services
 from yomiflow.usecases.config import Settings
 
 JobKind = Literal[
@@ -208,7 +208,7 @@ def job_fn(
                 {"written": st.segments_written, "failed": st.segments_failed},
             )
         if kind == "compare" and compare is not None:
-            run = pipeline.compare(
+            run = comparing.compare(
                 settings,
                 vid,
                 compare.route_a,
@@ -225,7 +225,7 @@ def job_fn(
             )
         if kind == "auto":
             auto = pipeline.run_auto(settings, vid, progress=progress, cancel=cancel)
-            if auto.failed:
+            if auto.stopped_on_errors:
                 return Outcome(
                     "pipeline_failed",
                     f"dừng sau bước dịch: {auto.failed} đoạn lỗi; bấm dịch tiếp để thử lại",
@@ -238,6 +238,7 @@ def job_fn(
                 "escalated": auto.escalated,
                 "open": auto.open_issues,
                 "redo_written": auto.redo_written,
+                "file": auto.file,
             }
             if auto.score is not None:
                 auto_counts["score"] = auto.score
@@ -245,9 +246,17 @@ def job_fn(
                 f"dịch {auto.written} đoạn, AI sửa {auto.fixed}, "
                 f"dịch lại {auto.redo_written}, còn {auto.open_issues} chỗ cần xem"
             )
+            # auto_done and auto_done_open are jobs from before the run exported the book itself.
+            if auto.failed:
+                auto_counts["failed"] = auto.failed
+                return Outcome(
+                    "auto_exported_missing",
+                    f"đã xuất {auto.file}, còn {auto.failed} đoạn chưa dịch được: {did}",
+                    auto_counts,
+                )
             return Outcome(
-                "auto_done_open" if auto.open_issues else "auto_done",
-                f"tự động xong: {did}",
+                "auto_exported_open" if auto.open_issues else "auto_exported",
+                f"đã xuất {auto.file}: {did}",
                 auto_counts,
             )
         if kind in ("pipeline", "sample"):
@@ -277,11 +286,17 @@ def job_fn(
                     f"dịch thử “{sample.title}”: {res.written} đoạn, lỗi {res.failed}",
                     {"chapter": sample.title, "written": res.written, "failed": res.failed},
                 )
-            if res.failed:
+            if res.stopped_on_errors:
                 return Outcome(
                     "pipeline_failed",
                     f"dừng sau bước dịch: {res.failed} đoạn lỗi; bấm dịch tiếp để thử lại",
                     {"failed": res.failed},
+                )
+            if res.failed:
+                return Outcome(
+                    "pipeline_done_missing",
+                    f"xong: dịch {res.written} đoạn, còn {res.failed} đoạn chưa dịch được",
+                    {"written": res.written, "failed": res.failed},
                 )
             return Outcome(
                 "pipeline_done", f"xong: dịch {res.written} đoạn", {"written": res.written}
@@ -363,7 +378,7 @@ def _stages_for(settings: Settings, vid: int, kind: str) -> tuple[services.PaidS
     if kind == "reference-learn":
         return ("prescan_map",)
     if kind == "compare":
-        return pipeline.compare_stages(settings, vid)  # plus its own two models
+        return comparing.compare_stages(settings, vid)  # plus its own two models
     if kind in ("auto-review", "resolve-issues"):
         return ()  # checked via services.require_review_ready above
     return ("translate",)  # every redo, pronoun fix and refine (session) use it

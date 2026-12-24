@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Fixed
 - A provider added in Settings while the list of providers was still loading now shows up without reloading the page.
 - The list of providers loads faster on Windows: local servers (Ollama, LM Studio) are now looked for at the same time, not one after another.
+- The desktop app now writes its run log to `logs/desktop.log` in the data folder, with API keys masked. Before, a backend error left no trace once the app closed.
 
 ## [0.3.1] — 2026-12-24
 

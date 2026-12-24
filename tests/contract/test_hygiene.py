@@ -24,6 +24,7 @@ from yomiflow.infra.store.db import connect
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases.config import Settings
+from yomiflow.usecases.file_log import add_file_log
 
 pytestmark = pytest.mark.contract
 POSIX = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
@@ -97,7 +98,7 @@ def test_data_files_are_private(tmp_path: Path) -> None:
         assert stat.S_IMODE((old / "y.db-wal").stat().st_mode) == 0o600
     finally:
         conn.close()
-    cli.log_setup._add_file_log(settings)
+    add_file_log(settings)
     try:
         log = settings.data_dir / "logs" / "yomiflow.log"
         assert stat.S_IMODE(log.stat().st_mode) == 0o600

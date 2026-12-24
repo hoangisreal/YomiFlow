@@ -308,6 +308,8 @@ def test_a_gateway_set_for_anthropic_keeps_the_openai_form() -> None:
     assert kind(base_url="https://gateway.example/v1") == "openai"
     assert kind(base_url="https://gateway.example/v1", kind="anthropic") == "anthropic"
     assert kind(base_url="https://api.anthropic.com/v1") == kind(api_key_env="X") == "anthropic"
+    with pytest.raises(ProviderError):  # a typo is named like any other bad setting
+        kind(base_url="https://[bad/v1")
 
 
 def test_a_web_page_instead_of_a_model_list_is_a_provider_error() -> None:

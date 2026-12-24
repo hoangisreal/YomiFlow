@@ -238,6 +238,7 @@ class _Client:
         """Collect a new answer: the process stays, the last answer is forgotten."""
         self._session = session_id
         self._parts, self._message_id, self._fresh = [], None, True
+        self._kinds.clear()  # what a tool was allowed to be in an earlier turn proves nothing
 
     def end(self) -> None:
         """The answer is complete: whatever is still said belongs to no request."""

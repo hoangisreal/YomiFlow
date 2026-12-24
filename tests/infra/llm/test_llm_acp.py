@@ -394,6 +394,18 @@ def test_a_tool_id_used_again_does_not_inherit_the_earlier_kind(tmp_path: Path) 
     assert client.violation
 
 
+def test_an_update_in_a_later_turn_does_not_inherit_the_earlier_kind(tmp_path: Path) -> None:
+    from yomiflow.infra.llm.acp import _Client
+
+    client = _Client(tmp_path)
+    client.begin("s")
+    _notify(client, _start(kind="read", locations=[{"path": str(tmp_path / "notes.md")}]))
+    client.begin("s")
+    update = {"sessionUpdate": "tool_call_update", "toolCallId": "c1"}
+    _notify(client, {**update, "rawInput": {"command": "rm x"}})
+    assert client.violation
+
+
 def test_late_words_of_another_conversation_are_not_part_of_an_answer() -> None:
     provider = _provider("late-words")
     provider.complete(REQ)

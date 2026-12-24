@@ -21,5 +21,11 @@ answer with meta text, or silently shorten passages.
   rebuilds `refine_unresolved` findings while that text is unchanged.
 
 ## Consequences
+Measured again on 2026-12-24 (a self-written story of 97 lines, `gemini-helium-low` as translator): `session` changed 5
+lines, nearly all for the better; an independent editor (`claude-haiku-5-5`, low), with this prompt or a shorter one,
+changed 12, some for the worse. A gate that keeps an edit only when a blind judge prefers it in both orders did not
+help: Haiku approved its own bad edits, and the two judges mostly disagreed. So `session` stays the default. One small
+sample with weak models, judged by its author: a strong editor was not tried.
+
 Tried and removed: a "read the Vietnamese alone first, argue against yourself" step (`rev-v3`) made the model timid
 and lost blind comparisons 6–4 and 8–3.

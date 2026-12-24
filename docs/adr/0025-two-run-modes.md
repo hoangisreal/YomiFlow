@@ -21,7 +21,8 @@ the volume/series budget and the `human_locked` guard.
     (`auto_cycle_current`), so stop-and-continue does not pay for it again;
   - stops on partial notebooks exactly as pipeline mode does, and never starts on import;
   - ends by exporting the EPUB into the library's folder (changed 2026-12-24: "one click" means the reader gets the
-    book; the step costs nothing).
+    book; the step costs nothing). The series queue takes up a volume again while its newest EPUB is older than its
+    newest line (`export_current`).
 - **A few failed lines do not stop a run, in either mode** (changed 2026-12-24; before, any failed line did, and one
   line that two models got wrong five times kept a whole volume from being edited and checked). Up to
   `max(5, 2 %)` of the volume's lines may stay in the original: they are findings with the reason of the last try,

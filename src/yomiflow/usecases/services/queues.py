@@ -17,6 +17,7 @@ from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings
+from yomiflow.usecases.services.exports import export_current
 from yomiflow.usecases.services.phase1 import approve_bible, prescan, prescan_map_failures
 from yomiflow.usecases.services.review import auto_cycle_current
 from yomiflow.usecases.services.runners import Progress
@@ -110,7 +111,10 @@ def _queue_finished(
     translated = vol.status == "translated" and (dry or not repo.has_dry_run(conn, vol.id))
     if not translated:
         return False
-    return auto_cycle_current(settings, vol.id) if mode == "auto" else True
+    if mode != "auto":
+        return True
+    # The run ends with the book: one that stopped before writing it still has that to do.
+    return auto_cycle_current(settings, vol.id) and export_current(conn, vol.id)
 
 
 def run_series_queue(

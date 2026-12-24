@@ -683,16 +683,23 @@ def _export(settings: Settings, volume_id: int) -> str:
     """Write the volume's EPUB into the library's folder; its file name."""
     try:
         return Path(services.export(settings, volume_id).output).name
-    except OSError as exc:  # most often: the last export is open in a reader (Windows)
-        path = str(exc.filename or settings.out_dir)
+    except OSError as exc:
+        path, reason = str(exc.filename or settings.out_dir), str(exc.strerror or exc)
+        if isinstance(exc, PermissionError):  # the last export is open in a reader (Windows)
+            raise coded(
+                PipelineError(
+                    f"đã dịch xong nhưng không ghi được {path} ({reason}); đóng file nếu đang "
+                    "mở rồi xuất lại"
+                ),
+                "auto_export_locked",
+                path=path,
+                reason=reason,
+            ) from exc
         raise coded(
-            PipelineError(
-                f"đã dịch xong nhưng không ghi được {path} ({exc.strerror}); đóng file nếu đang "
-                "mở rồi xuất lại"
-            ),
+            PipelineError(f"đã dịch xong nhưng chưa xuất được EPUB: {path} ({reason})"),
             "auto_export_failed",
             path=path,
-            reason=str(exc.strerror),
+            reason=reason,
         ) from exc
 
 

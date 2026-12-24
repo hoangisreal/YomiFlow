@@ -322,7 +322,9 @@ def mend(source_text: str, translated: str) -> str | None:
         unknown, missing = used - skeleton.tokens.keys(), skeleton.tokens.keys() - used
         if not unknown:
             return None
-        if len(unknown) == len(missing) == 1:  # one tag under another number
+        # One tag under another number. With more tags in the source the others may be shifted
+        # too, and renaming one of them would swap their formats without a word.
+        if len(skeleton.tokens) == len(unknown) == len(missing) == 1:
             old, new = unknown.pop(), missing.pop()
             fixed = _TAG.sub(
                 lambda m: (
@@ -341,8 +343,15 @@ def mend(source_text: str, translated: str) -> str | None:
 
 def _without(text: str, ids: set[int] | None) -> str:
     """``text`` less these placeholders (None = all of them), without a gap where one stood."""
-    cut = _TAG.sub(lambda m: "" if ids is None or int(m.group(2)) in ids else m.group(), text)
-    return re.sub(r" {2,}", " ", cut)
+
+    def cut(m: re.Match[str]) -> str:
+        if ids is not None and int(m.group(2)) not in ids:
+            return m.group()
+        # An image or line break between two words was the only space they had.
+        before, after = text[: m.start()][-1:], text[m.end() :][:1]
+        return " " if m.group(3) and before.isalnum() and after.isalnum() else ""
+
+    return re.sub(r" {2,}", " ", _TAG.sub(cut, text))
 
 
 def skeleton_from_text(text: str) -> Skeleton:

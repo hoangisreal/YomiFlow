@@ -14,7 +14,7 @@ from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import connect
+from yomiflow.infra.store.db import connect, open_db
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.shared.errors import code_of
@@ -292,6 +292,24 @@ def test_auto_queue_runs_the_whole_pipeline_including_translated_volumes(tmp_pat
     result = pipeline.run_auto_queue(settings, sid)
     assert result.translated == [v1, v2] and result.waiting_for is None and result.failed is None
     assert services.queue_volumes(settings, sid, mode="auto") == []
+
+
+def test_auto_queue_writes_the_book_an_earlier_run_could_not(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, (v1, v2) = _series(tmp_path)
+    with open_db(settings.db_path) as conn:
+        sid = repo.get_volume(conn, v1).series_id
+
+    def open_in_a_reader(*_a: object, **_k: object) -> None:
+        raise PermissionError(13, "Permission denied", "Saga - T01 (vi).epub")
+
+    with monkeypatch.context() as m:
+        m.setattr(services, "export", open_in_a_reader)
+        assert pipeline.run_auto_queue(settings, sid).failed == v1
+    assert not list(settings.out_dir.glob("*.epub"))
+    assert pipeline.run_auto_queue(settings, sid).translated == [v1, v2]
+    assert len(list(settings.out_dir.glob("*.epub"))) == 2
 
 
 def test_auto_queue_stops_at_a_volume_with_failed_lines(

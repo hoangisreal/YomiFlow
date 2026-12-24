@@ -129,6 +129,12 @@ class PipelinePlan(BaseModel):
 class StepCost(BaseModel):
     step: str  # prescan | translate | pronoun-fix | refine | review | learn | redo | compare
     cost_usd: float
+    calls: int = 0
+    failed: int = 0  # calls that ended in an error, retries that later worked aside
+    input_tokens: int = 0
+    cache_hit_tokens: int = 0  # part of input_tokens
+    output_tokens: int = 0
+    seconds: float = 0.0  # spent waiting for models; more than the clock when calls overlap
 
 
 class PipelineResult(BaseModel):
@@ -413,35 +419,23 @@ def _usd(value: float | None) -> float | None:
     return None if value is None else round(value, 4)
 
 
-def step_of(purpose: str) -> str:
-    """The step a model call belongs to (``volume.steps.<step>`` in the app), from its purpose."""
-    if purpose.startswith(services.COMPARE_PURPOSE):
-        return "compare"  # before the others: a comparison's calls are named compare.translate.*
-    if purpose.startswith("prescan."):
-        return "prescan"
-    if purpose == "translate.pronoun_fix":
-        return "pronoun-fix"
-    if purpose in {"translate.refine", "translate.review"}:
-        return "refine"
-    if purpose == "translate.redo":
-        return "redo"
-    if purpose.startswith("review."):
-        return "review"
-    if purpose.startswith("reference."):
-        return "learn"
-    return "translate"
-
-
 def step_costs(settings: Settings, volume_id: int) -> list[StepCost]:
-    """What each step has cost this volume (the finished page's breakdown), from ``llm_call``."""
+    """What each step has used on this volume (the monitor's breakdown), from ``llm_call``."""
     with open_db(settings.db_path) as conn:
-        by_purpose = repo.cost_by_purpose(conn, volume_id)
-    out: dict[str, float] = {}
-    for purpose, usd in by_purpose.items():
-        step = step_of(purpose)
-        out[step] = out.get(step, 0.0) + usd
+        by_purpose = repo.totals_by_purpose(conn, volume_id)
+    out: dict[str, StepCost] = {}
+    for t in by_purpose:
+        step = services.step_of(t.purpose)
+        row = out.setdefault(step, StepCost(step=step, cost_usd=0.0))
+        row.cost_usd = round(row.cost_usd + t.cost_usd, 6)
+        row.calls += t.calls
+        row.failed += t.failed
+        row.input_tokens += t.input_tokens
+        row.cache_hit_tokens += t.cache_hit_tokens
+        row.output_tokens += t.output_tokens
+        row.seconds = round(row.seconds + t.latency_ms / 1000, 1)
     order = [*STEPS, "review", "learn", "redo", "compare"]
-    return [StepCost(step=s, cost_usd=round(out[s], 4)) for s in order if s in out]
+    return [out[s] for s in order if s in out]
 
 
 def run(

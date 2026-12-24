@@ -91,7 +91,7 @@ def test_both_models_translate_the_sample_and_the_volume_keeps_its_own(tmp_path:
 
     with open_db(settings.db_path) as conn:
         assert (_dump(conn, "translation"), _dump(conn, "scene_turn")) == before
-        purposes = set(repo.cost_by_purpose(conn, vid))
+        purposes = {t.purpose for t in repo.totals_by_purpose(conn, vid)}
     assert run.chapter == "Chapter One" and run.verdict is None
     assert run.models == sorted([FAST, PRO]) and run.cost_usd > 0
     assert all(x.texts[0] and x.texts[1] for x in run.lines)  # every line, the hand-edited one too

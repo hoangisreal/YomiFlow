@@ -199,8 +199,23 @@ def save_export_copy(settings: Settings, volume_id: int) -> SavedExport:
         )
     folder = downloads_dir()
     try:
-        folder.mkdir(parents=True, exist_ok=True)
         data = source.read_bytes()
+    except OSError as err:
+        raise coded(
+            ExportSaveError(f"không ghi được vào {folder}: {err.strerror or err}"),
+            "export_save_failed",
+            folder=str(folder),
+            reason=str(err.strerror or err),
+        ) from err
+    return save_to_downloads(source.name, data)
+
+
+def save_to_downloads(name: str, data: bytes) -> SavedExport:
+    """Write a new file into Downloads; ``name`` gets a number when it is taken. The name and
+    the folder are this app's choice, never the client's."""
+    folder, wanted = downloads_dir(), Path(name)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
     except OSError as err:  # macOS privacy prompt refused, a file named like the folder...
         raise coded(
             ExportSaveError(f"không ghi được vào {folder}: {err.strerror or err}"),
@@ -209,7 +224,7 @@ def save_export_copy(settings: Settings, volume_id: int) -> SavedExport:
             reason=str(err.strerror or err),
         ) from err
     for n in range(1000):
-        target = folder / (source.name if n == 0 else f"{source.stem} ({n}){source.suffix}")
+        target = folder / (name if n == 0 else f"{wanted.stem} ({n}){wanted.suffix}")
         try:
             fh = target.open("xb")  # exclusive create: a file of the user's stays intact
         except FileExistsError:
@@ -235,10 +250,10 @@ def save_export_copy(settings: Settings, volume_id: int) -> SavedExport:
             ) from err
         return SavedExport(path=str(target))
     raise coded(
-        ExportSaveError(f"{folder}: quá nhiều bản trùng tên {source.name}"),
+        ExportSaveError(f"{folder}: quá nhiều bản trùng tên {name}"),
         "export_too_many_copies",
         folder=str(folder),
-        name=source.name,
+        name=name,
     )
 
 

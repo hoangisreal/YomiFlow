@@ -116,6 +116,17 @@ def list_jobs(conn: sqlite3.Connection, *, volume_id: int, limit: int = 20) -> l
     return [_job(r) for r in rows]
 
 
+def job_page(
+    conn: sqlite3.Connection, *, before_id: int | None = None, limit: int = 50
+) -> tuple[list[JobRow], bool]:
+    """Jobs of every volume, newest first, and whether older ones exist."""
+    rows = conn.execute(
+        _JOB_SELECT + "WHERE ? IS NULL OR id < ? ORDER BY id DESC LIMIT ?",
+        (before_id, before_id, limit + 1),
+    ).fetchall()
+    return [_job(r) for r in rows[:limit]], len(rows) > limit
+
+
 def jobs_for_events(
     conn: sqlite3.Connection, *, after_id: int, ids: Sequence[int] = ()
 ) -> list[JobRow]:

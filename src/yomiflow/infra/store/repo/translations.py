@@ -14,6 +14,7 @@ from yomiflow.infra.store.repo.rows import (
     HandEditRow,
     MachineLineRow,
     TranslationRow,
+    TryRow,
     id_marks,
     nfc,
     one_row,
@@ -507,6 +508,23 @@ def last_failures(conn: sqlite3.Connection, volume_id: int) -> dict[int, str]:
         (volume_id, RESTART_FLAG),
     ).fetchall()
     return {int(r["segment_id"]): str(r["error"]) for r in rows if r["error"]}
+
+
+def failed_tries(
+    conn: sqlite3.Connection, segment_ids: Sequence[int], *, limit: int = 10
+) -> dict[int, list[TryRow]]:
+    """The newest refused tries of each line, newest first."""
+    rows = conn.execute(
+        "SELECT segment_id, created_at, model, COALESCE(error, '') AS error FROM ("
+        "SELECT *, ROW_NUMBER() OVER (PARTITION BY segment_id ORDER BY id DESC) AS n "
+        "FROM translation_attempt WHERE valid = 0 "
+        "AND segment_id IN (SELECT value FROM json_each(?))) WHERE n <= ? ORDER BY id DESC",
+        (id_marks(segment_ids), limit),
+    ).fetchall()
+    out: dict[int, list[TryRow]] = {}
+    for r in rows:
+        out.setdefault(int(r["segment_id"]), []).append(TryRow(**dict(r)))
+    return out
 
 
 def get_attempt(conn: sqlite3.Connection, segment_id: int, attempt_id: int) -> AttemptRow:

@@ -222,6 +222,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Jobs
+         * @description Every volume's jobs, newest first.
+         */
+        get: operations["jobs_api_v1_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/{job_id}": {
         parameters: {
             query?: never;
@@ -231,6 +251,26 @@ export interface paths {
         };
         /** Job */
         get: operations["job_api_v1_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Job Calls
+         * @description The model calls made while the job ran, newest first, and what they add up to.
+         */
+        get: operations["job_calls_api_v1_jobs__job_id__calls_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -253,6 +293,27 @@ export interface paths {
         get: operations["job_log_api_v1_jobs__job_id__log_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/jobs/{job_id}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Job Report
+         * @description Save a plain-text report of the run into Downloads, to read and attach to an issue:
+         *     no keys, no text of the book, no name from this library.
+         */
+        post: operations["job_report_api_v1_jobs__job_id__report_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -335,6 +396,26 @@ export interface paths {
          * @description Open an https link in the user's browser (the shell has no opener of its own).
          */
         post: operations["open_link_api_v1_open_link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/open-logs-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open Logs Folder
+         * @description Show the folder of the app's log files in the file manager.
+         */
+        post: operations["open_logs_folder_api_v1_open_logs_folder_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1229,6 +1310,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/failed-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Failed Lines
+         * @description Lines no model could translate, with the tries that were refused and why.
+         */
+        get: operations["failed_lines_api_v1_volumes__vid__failed_lines_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/issues": {
         parameters: {
             query?: never;
@@ -2077,6 +2178,33 @@ export interface components {
             /** Budget Usd */
             budget_usd: number | null;
         };
+        /** CallPage */
+        CallPage: {
+            /** Calls */
+            calls: components["schemas"]["JobCall"][];
+            /** Has More */
+            has_more: boolean;
+            totals: components["schemas"]["CallTotals"];
+        };
+        /** CallTotals */
+        CallTotals: {
+            /** Cache Hit Tokens */
+            cache_hit_tokens: number;
+            /** Calls */
+            calls: number;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Failed */
+            failed: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Latency Ms */
+            latency_ms: number;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Reasoning Tokens */
+            reasoning_tokens: number;
+        };
         /**
          * ChapterAuditScore
          * @description One chapter's scores; None when the model's call for it failed (never made up).
@@ -2723,6 +2851,19 @@ export interface components {
             file_name_bilingual: string;
             report: components["schemas"]["ExportReport"] | null;
         };
+        /** FailedLine */
+        FailedLine: {
+            /** Chapter */
+            chapter: string;
+            /** Has Old Text */
+            has_old_text: boolean;
+            /** Segment Id */
+            segment_id: number;
+            /** Source */
+            source: string;
+            /** Tries */
+            tries: components["schemas"]["TryRow"][];
+        };
         /**
          * FoldersView
          * @description Where this library keeps its files, shown in Settings.
@@ -2897,6 +3038,45 @@ export interface components {
             /** Start Over */
             start_over?: ("keep" | "reread") | null;
         };
+        /** JobCall */
+        JobCall: {
+            /** Attempts */
+            attempts: number;
+            /** Cache Hit Tokens */
+            cache_hit_tokens: number;
+            /** Chapter */
+            chapter: number | null;
+            /** Cost Usd */
+            cost_usd: number;
+            /** Created At */
+            created_at: string;
+            /** Error */
+            error: string | null;
+            /** Error Code */
+            error_code: string | null;
+            /** Error Detail */
+            error_detail: string | null;
+            /** Id */
+            id: number;
+            /** Input Tokens */
+            input_tokens: number;
+            /** Latency Ms */
+            latency_ms: number;
+            /** Model */
+            model: string;
+            /** Output Tokens */
+            output_tokens: number;
+            /** Provider */
+            provider: string;
+            /** Purpose */
+            purpose: string;
+            /** Reasoning Tokens */
+            reasoning_tokens: number;
+            /** Step */
+            step: string;
+            /** Volume Id */
+            volume_id: number | null;
+        };
         /** JobLogPage */
         JobLogPage: {
             /** Entries */
@@ -2916,6 +3096,13 @@ export interface components {
             message: string;
             /** Progress */
             progress: number;
+        };
+        /** JobPage */
+        JobPage: {
+            /** Has More */
+            has_more: boolean;
+            /** Jobs */
+            jobs: components["schemas"]["JobRow"][];
         };
         /** JobRow */
         JobRow: {
@@ -3762,8 +3949,38 @@ export interface components {
         };
         /** StepCost */
         StepCost: {
+            /**
+             * Cache Hit Tokens
+             * @default 0
+             */
+            cache_hit_tokens: number;
+            /**
+             * Calls
+             * @default 0
+             */
+            calls: number;
             /** Cost Usd */
             cost_usd: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens: number;
+            /**
+             * Seconds
+             * @default 0
+             */
+            seconds: number;
             /** Step */
             step: string;
         };
@@ -3967,6 +4184,20 @@ export interface components {
             revision: string;
             /** Translator Notes */
             translator_notes: boolean;
+        };
+        /**
+         * TryRow
+         * @description One refused try at a line (``translation_attempt``).
+         */
+        TryRow: {
+            /** Created At */
+            created_at: string;
+            /** Error */
+            error: string;
+            /** Model */
+            model: string | null;
+            /** Segment Id */
+            segment_id: number;
         };
         /**
          * UncoveredDocument
@@ -4533,6 +4764,38 @@ export interface operations {
             };
         };
     };
+    jobs_api_v1_jobs_get: {
+        parameters: {
+            query?: {
+                before_id?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     job_api_v1_jobs__job_id__get: {
         parameters: {
             query?: never;
@@ -4551,6 +4814,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_calls_api_v1_jobs__job_id__calls_get: {
+        parameters: {
+            query?: {
+                failed?: boolean;
+                before_id?: number | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallPage"];
                 };
             };
             /** @description Validation Error */
@@ -4585,6 +4883,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobLogPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    job_report_api_v1_jobs__job_id__report_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedExport"];
                 };
             };
             /** @description Validation Error */
@@ -4693,6 +5022,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    open_logs_folder_api_v1_open_logs_folder_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -6462,6 +6809,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SavedExport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    failed_lines_api_v1_volumes__vid__failed_lines_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FailedLine"][];
                 };
             };
             /** @description Validation Error */

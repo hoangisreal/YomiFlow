@@ -72,7 +72,7 @@ def error_data(exc: BaseException, detail: str) -> Params:
         data["error_code"] = code
     call = call_of(exc)
     if call is not None:
-        data["at_step"] = pipeline.step_of(call.purpose)
+        data["at_step"] = services.step_of(call.purpose)
         data["at_model"] = f"{call.provider}:{call.model}"
     return data
 

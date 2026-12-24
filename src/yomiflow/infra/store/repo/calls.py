@@ -5,7 +5,15 @@ from __future__ import annotations
 import sqlite3
 
 from yomiflow.infra.store.db import transaction
-from yomiflow.infra.store.repo.rows import BadReplyRow, CostSummary, SpeedSample
+from yomiflow.infra.store.repo.rows import (
+    BadReplyRow,
+    CallRow,
+    CallTotals,
+    CostSummary,
+    JobRow,
+    PurposeTotals,
+    SpeedSample,
+)
 
 BAD_REPLIES_KEEP = 200  # newest kept per volume
 BAD_REPLY_CHARS = 20_000
@@ -154,11 +162,65 @@ def volume_cost(conn: sqlite3.Connection, volume_id: int | None = None) -> CostS
     return CostSummary(**dict(row))
 
 
-def cost_by_purpose(conn: sqlite3.Connection, volume_id: int) -> dict[str, float]:
-    """USD spent on a volume per call purpose (``prescan.map``, ``translate.scene``…)."""
+_TOTALS = (
+    "COUNT(*) AS calls, COALESCE(SUM(c.error IS NOT NULL), 0) AS failed, "
+    "COALESCE(SUM(c.input_tokens), 0) AS input_tokens, "
+    "COALESCE(SUM(c.cache_hit_tokens), 0) AS cache_hit_tokens, "
+    "COALESCE(SUM(c.output_tokens), 0) AS output_tokens, "
+    "COALESCE(SUM(c.reasoning_tokens), 0) AS reasoning_tokens, "
+    "COALESCE(SUM(c.latency_ms), 0) AS latency_ms, COALESCE(SUM(c.cost_usd), 0) AS cost_usd "
+)
+
+
+def totals_by_purpose(conn: sqlite3.Connection, volume_id: int) -> list[PurposeTotals]:
+    """What a volume used per call purpose (``prescan.map``, ``translate.scene``…)."""
     rows = conn.execute(
-        "SELECT purpose, COALESCE(SUM(cost_usd), 0) FROM llm_call WHERE volume_id = ? "
-        "GROUP BY purpose ORDER BY purpose",
+        f"SELECT c.purpose, {_TOTALS} FROM llm_call c WHERE c.volume_id = ? "
+        "GROUP BY c.purpose ORDER BY c.purpose",
         (volume_id,),
     ).fetchall()
-    return {str(r[0]): float(r[1]) for r in rows}
+    return [PurposeTotals(**dict(r)) for r in rows]
+
+
+def _calls_of(job: JobRow, *, whole_series: bool) -> tuple[str, tuple[object, ...]]:
+    """WHERE of the calls made while a job ran on its volume, or on any volume of its series.
+
+    A call has no job id: only one job works on a volume at a time, so its time tells."""
+    volumes = (
+        "c.volume_id IN (SELECT o.id FROM volume o JOIN volume v ON v.series_id = o.series_id "
+        "WHERE v.id = ?)"
+        if whole_series
+        else "c.volume_id = ?"
+    )
+    return (
+        f"WHERE {volumes} AND c.created_at >= ? AND (? IS NULL OR c.created_at <= ?) ",
+        (job.volume_id, job.started_at, job.finished_at, job.finished_at),
+    )
+
+
+def calls_of_job(
+    conn: sqlite3.Connection,
+    job: JobRow,
+    *,
+    whole_series: bool = False,
+    failed: bool = False,
+    before_id: int | None = None,
+    limit: int = 100,
+) -> tuple[list[CallRow], bool]:
+    """A job's newest calls first, and whether older ones exist. ``failed``: only those."""
+    where, params = _calls_of(job, whole_series=whole_series)
+    rows = conn.execute(
+        "SELECT c.id, c.created_at, c.volume_id, h.ordinal AS chapter, c.purpose, c.provider, "
+        "c.model, c.input_tokens, c.cache_hit_tokens, c.output_tokens, c.reasoning_tokens, "
+        "c.cost_usd, c.latency_ms, c.attempts, c.error, c.error_code, c.error_detail "
+        f"FROM llm_call c LEFT JOIN chapter h ON h.id = c.chapter_id {where}"
+        "AND (? OR c.error IS NOT NULL) AND (? IS NULL OR c.id < ?) ORDER BY c.id DESC LIMIT ?",
+        (*params, int(not failed), before_id, before_id, limit + 1),
+    ).fetchall()
+    return [CallRow(**dict(r)) for r in rows[:limit]], len(rows) > limit
+
+
+def call_totals(conn: sqlite3.Connection, job: JobRow, *, whole_series: bool = False) -> CallTotals:
+    where, params = _calls_of(job, whole_series=whole_series)
+    row = conn.execute(f"SELECT {_TOTALS} FROM llm_call c {where}", params).fetchone()
+    return CallTotals(**dict(row))

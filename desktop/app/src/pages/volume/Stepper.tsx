@@ -8,7 +8,7 @@ import { STEP_MESSAGE } from '../../lib/jobs/progress'
 import { AUTO_KEYS, AUTO_KINDS, type Plan, SAMPLE_KEYS, STAGED, STEP_KEYS, type Summary } from './plan'
 
 /** Which step is current (one past the last = all done) and its %, when one is known. */
-function stepState(s: Summary, job: JobEvent | undefined, plan: Plan | undefined): { current: number; pct: number | null } {
+function stepState(s: Summary, job: Pick<JobEvent, 'job'> | undefined, plan: Plan | undefined): { current: number; pct: number | null } {
   const translatePct = percent(written(s), s.segments)
   if (job && STAGED.has(job.job.kind)) {
     // "n/total Step: …" counts the job's own steps: a trial runs three of the five.
@@ -26,7 +26,7 @@ function stepState(s: Summary, job: JobEvent | undefined, plan: Plan | undefined
 }
 
 /** §4.7: equal columns (a vertical list under 768px), the current step in amber. */
-export function Stepper({ s, job, plan }: { s: Summary; job: JobEvent | undefined; plan: Plan | undefined }) {
+export function Stepper({ s, job, plan }: { s: Summary; job: Pick<JobEvent, 'job'> | undefined; plan: Plan | undefined }) {
   const { t } = useTranslation()
   const { current, pct } = stepState(s, job, plan)
   const auto = job !== undefined && AUTO_KINDS.has(job.job.kind)

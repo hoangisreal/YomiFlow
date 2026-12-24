@@ -301,6 +301,50 @@ def apply_translation(block: etree._Element, skeleton: Skeleton, translated: str
                 stack.pop()
 
 
+# A source line whose placeholders all sit outside its words: none, or a wrap of the whole line.
+_OUTER = re.compile(
+    r"((?:\s*<\s*/?\s*t\d+\s*/?\s*>)*\s*)(.*?)(\s*(?:<\s*/?\s*t\d+\s*/?\s*>\s*)*)", re.DOTALL
+)
+
+
+def mend(source_text: str, translated: str) -> str | None:
+    """``translated`` with its placeholders put right, when the source leaves one way to do it.
+
+    None when only a translator could say where a placeholder belongs. The words are never
+    changed, so a line is not paid for again over a tag the source itself decides.
+    """
+    skeleton = skeleton_from_text(source_text)
+    outer = _OUTER.fullmatch(source_text)
+    if outer is not None and not _TAG.search(outer.group(2)):
+        fixed = outer.group(1) + _without(translated, None).strip() + outer.group(3)
+    else:
+        used = {int(m.group(2)) for m in _TAG.finditer(translated)}
+        unknown, missing = used - skeleton.tokens.keys(), skeleton.tokens.keys() - used
+        if not unknown:
+            return None
+        if len(unknown) == len(missing) == 1:  # one tag under another number
+            old, new = unknown.pop(), missing.pop()
+            fixed = _TAG.sub(
+                lambda m: (
+                    f"<{m.group(1)}t{new}{m.group(3)}>" if int(m.group(2)) == old else m.group()
+                ),
+                translated,
+            )
+        else:
+            fixed = _without(translated, unknown)
+    try:
+        validate(skeleton, fixed)
+    except PlaceholderError:
+        return None
+    return fixed
+
+
+def _without(text: str, ids: set[int] | None) -> str:
+    """``text`` less these placeholders (None = all of them), without a gap where one stood."""
+    cut = _TAG.sub(lambda m: "" if ids is None or int(m.group(2)) in ids else m.group(), text)
+    return re.sub(r" {2,}", " ", cut)
+
+
 def skeleton_from_text(text: str) -> Skeleton:
     """Rebuild token kinds and nesting from a stored skeleton text (validation only).
 

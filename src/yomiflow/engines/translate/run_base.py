@@ -16,6 +16,7 @@ from yomiflow.content.bible.model import (
 )
 from yomiflow.engines.lines import (
     check_line,
+    mend_line,
     translator_note_of,
     with_translator_note,
 )
@@ -62,6 +63,7 @@ class RunBase:
         fallback: tuple[LLMRunner, str] | None = None,
         family: str = "",
         chain: Sequence[RouteEntry] = (),
+        rescuers: Sequence[RouteEntry] = (),
         thinking: Thinking = "off",
         concurrency: int = 4,
         session_cap: int = 11_000,
@@ -88,6 +90,8 @@ class RunBase:
         self._active = 0
         self._pending: list[RouteEntry] | None = None
         self._tls = threading.local()
+        # Asked, after the route, for the lines that are still missing at the end of a run.
+        self.rescuers = tuple(rescuers)
         # Refusal-only fallback (legacy [models] fallback): never used for account errors.
         self.fallback = fallback
         # (reason, model now active, route models) after a switch is applied; set by services.
@@ -124,6 +128,9 @@ class RunBase:
         # Scenes since the active model's last usable answer that got no requested line from it.
         self._silent_scenes: set[int] = set()
         self._fallback_ids: set[int] = set()
+        self._failed: dict[int, int] = {}  # line this run has no translation for → its scene
+        # Chapters that lost a scene to an outage (not to a refusal): worth one more pass.
+        self._outage_chapters: set[int] = set()
         self._stats = RunStats()
         self._done_scenes = 0
         self._total_scenes = 1
@@ -365,6 +372,8 @@ class RunBase:
                 problems[ordinal] = "thiếu đoạn này"
                 continue
             issue = check_line(seg.source_text, line.text)
+            if issue and (mended := mend_line(seg.source_text, line.text)) is not None:
+                line.text, issue = mended, None
             if issue is None:
                 nxt = batch.get(ordinal + 1)
                 lost = None
@@ -451,8 +460,10 @@ class RunBase:
         if not wrote:
             logger.info("segment %d keeps its real translation over the dry run's echo", seg.id)
             return
-        if origin != "cache":
-            with self._lock:
+        with self._lock:
+            if self._failed.pop(seg.id, None) is not None:
+                self._stats.segments_failed -= 1  # a later try got it
+            if origin != "cache":
                 self._stats.segments_written += 1
 
     def _fail(
@@ -476,7 +487,10 @@ class RunBase:
                     error=redact(error)[:500],  # a vendor reply may quote the key
                 )
         with self._lock:
-            self._stats.segments_failed += len(segs)
+            for s in segs:
+                if s.id not in self._failed:  # a line that fails again is still one line
+                    self._failed[s.id] = s.scene_id
+                    self._stats.segments_failed += 1
 
     def _tick(self, *, reused: bool) -> None:
         with self._lock:

@@ -441,8 +441,48 @@ def self_review_request(
 def repair_request(problems: dict[int, str]) -> str:
     lines = [f"{REPAIR_PREFIX} " + " ".join(f"[{n}]" for n in sorted(problems))]
     lines += [f"- [{n}]: {msg}" for n, msg in sorted(problems.items())]
-    lines.append("Chỉ trả các dòng đó, đúng định dạng `[n] bản dịch`, giữ đủ thẻ <tN>.")
+    lines.append(
+        "Chỉ trả các dòng đó, đúng định dạng `[n] bản dịch`. Giữ đủ thẻ <tN> của đoạn gốc; đoạn "
+        "gốc không có thẻ thì không thêm thẻ nào."
+    )
     return "\n".join(lines)
+
+
+def rescue_request(
+    *,
+    title: str,
+    bible: Bible,
+    edges: list[Edge],
+    lines: Sequence[tuple[int, str, str | None]],
+    problems: dict[int, str],
+    utterances: Sequence[str] = (),
+    lang: str = "en",
+) -> str:
+    """A few lines that failed in their chapter session, asked on their own under the same system
+    prompt. ``lines``: (ordinal, source, translation or None) of them and their neighbours."""
+    label = SOURCE_LABEL.get(lang, "EN")
+    context = [
+        f"{label} {n}: {source}" + (f"\n[{n}] {done}" if done else "") for n, source, done in lines
+    ]
+    out = [
+        "# Vài đoạn còn thiếu của " + " ".join(title.split()).lstrip("#").strip(),
+        "## Xưng hô đang hiệu lực (A→B: A tự xưng / A gọi B)\n" + render_edges(bible, edges),
+        "## Đoạn văn (kèm bản dịch các đoạn xung quanh để nối giọng)\n" + "\n".join(context),
+        f"{REQUEST_PREFIX} " + " ".join(f"[{n}]" for n in sorted(problems)),
+    ]
+    if utterances:
+        out.append("Ghi chú lời nói cho: " + " ".join(utterances))
+    out.append("\n".join(f"- [{n}] lần trước: {why}" for n, why in sorted(problems.items())))
+    tagged = [f"[{n}]" for n, source, _ in lines if n in problems and "<t" in source]
+    out.append(
+        "Chỉ trả các dòng đó, đúng định dạng `[n] bản dịch`. "
+        + (
+            f"Giữ đủ thẻ <tN> như nguyên văn ở {' '.join(tagged)}; đoạn khác không có thẻ nào."
+            if tagged
+            else "Các đoạn này không có thẻ nào, đừng thêm thẻ."
+        )
+    )
+    return "\n\n".join(out)
 
 
 REFINE_HEADER = "TASK: refine"

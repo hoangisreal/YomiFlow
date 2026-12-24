@@ -5,9 +5,6 @@ from __future__ import annotations
 import logging
 import sqlite3
 
-from yomiflow.engines.lines import (
-    parse_notes,
-)
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.answers import (
     merge_notes,
@@ -20,6 +17,7 @@ from yomiflow.engines.translate.run_base import RunBase
 from yomiflow.engines.translate.state import (
     Ctx,
 )
+from yomiflow.engines.translate.window import line_window, utterance_ids
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -46,7 +44,6 @@ class LineFixer(RunBase):
         sys_msg: Message,
     ) -> None:
         scene = repo.get_scene(conn, scene_id)
-        chapter = repo.get_chapter(conn, scene.chapter_id)
         segs = repo.list_segments(conn, scene_id=scene.id)
         if not segs:
             self._tick(reused=True)
@@ -60,31 +57,9 @@ class LineFixer(RunBase):
         if not targets:
             self._tick(reused=True)
             return
-        idx_by_ord = {s.ordinal: i for i, s in enumerate(segs)}
-        keep_idx: set[int] = set()
-        for ord_ in targets:
-            i = idx_by_ord[ord_]
-            keep_idx.update(range(max(0, i - 2), min(len(segs), i + 3)))
-        window_segs = [segs[i] for i in sorted(keep_idx) if segs[i].id in trs]
-        present = ctx.bible.present_characters(" ".join(s.plain_text for s in window_segs))
-        narr_id = ctx.bible.narrator_at(ctx.volume.ordinal, chapter.ordinal)
-        if narr_id:
-            present.add(narr_id)
-        for s in window_segs:
-            for note in parse_notes(trs[s.id].notes or ""):
-                for code in (note.speaker, note.addressee):
-                    who = ctx.bible.character(code)
-                    if who is not None:
-                        present.add(who.id)
-        at = (ctx.volume.ordinal, chapter.ordinal, window_segs[0].ordinal)
-        until = (ctx.volume.ordinal, chapter.ordinal, window_segs[-1].ordinal)
-        edges = ctx.bible.edges_for(present, at, until)
-        utts = repo.list_utterances(conn, [s.id for s in targets.values()])
-        ordinal_of = {s.id: o for o, s in targets.items()}
-        utt_ids = [
-            f"{ordinal_of[u.segment_id]}#{u.idx}" + ("(nghĩ)" if u.kind == "thought" else "")
-            for u in utts
-        ]
+        window = line_window(
+            conn, ctx, scene, [s for s in segs if s.id in trs], [t.id for t in targets.values()], 2
+        )
         context_items = [
             (
                 s.ordinal,
@@ -93,13 +68,13 @@ class LineFixer(RunBase):
                 trs[s.id].notes,
                 findings.get(s.id, []) if s.ordinal in targets else [],
             )
-            for s in window_segs
+            for s in window.segs
         ]
         ask = prompt.pronoun_fix_standalone_request(
             bible=ctx.bible,
-            edges=edges,
+            edges=window.edges,
             context_items=context_items,
-            utterances=utt_ids,
+            utterances=utterance_ids(conn, list(targets.values())),
             lang=ctx.lang,
         )
         try:
@@ -163,12 +138,7 @@ class LineFixer(RunBase):
         if not targets:
             return
         current = repo.get_translations(conn, [s.id for s in targets.values()])
-        utts = repo.list_utterances(conn, [s.id for s in targets.values()])
-        ordinal_of = {s.id: o for o, s in targets.items()}
-        utt_ids = [
-            f"{ordinal_of[u.segment_id]}#{u.idx}" + ("(nghĩ)" if u.kind == "thought" else "")
-            for u in utts
-        ]
+        utt_ids = utterance_ids(conn, list(targets.values()))
         wanted = {o: findings[s.id] for o, s in targets.items()}
         if ctx.fix_mode == "redo":
             ask = prompt.redo_request(wanted, utterances=utt_ids, lang=ctx.lang)

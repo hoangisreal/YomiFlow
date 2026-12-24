@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from yomiflow.content.epub.markup import XML_BAD
 from yomiflow.content.segment.placeholder import (
     PlaceholderError,
+    mend,
     skeleton_from_text,
     unescape,
     validate,
@@ -151,6 +152,12 @@ def parse_notes(raw: str) -> list[Note]:
                 Note(int(m.group(1)), int(m.group(2)), m.group(3), m.group(4), m.group(5) or None)
             )
     return notes
+
+
+def mend_line(source_text: str, translated: str) -> str | None:
+    """A line whose only fault is its placeholders, put right by the source (or None)."""
+    fixed = mend(source_text, translated)
+    return fixed if fixed is not None and check_line(source_text, fixed) is None else None
 
 
 def check_line(source_text: str, translated: str) -> str | None:

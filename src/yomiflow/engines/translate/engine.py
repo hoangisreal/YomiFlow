@@ -34,6 +34,7 @@ from yomiflow.engines.translate.budget import (
 )
 from yomiflow.engines.translate.fix import LineFixer
 from yomiflow.engines.translate.refine import SceneEditor
+from yomiflow.engines.translate.rescue import LineRescuer
 from yomiflow.engines.translate.scene import SceneTranslator
 from yomiflow.engines.translate.state import (
     ABORT_ERRORS,
@@ -61,7 +62,15 @@ logger = logging.getLogger(__name__)
 STANDALONE_PRONOUN_FIX_LIMIT = 12
 
 
-class Translator(SceneTranslator, SceneEditor, LineFixer):
+def _exchange(request: str, answer: str) -> list[Message]:
+    """A scene's turn in the session. One that got no line at all is left out: some vendors
+    refuse an empty message, and every later scene of the chapter would fail with it."""
+    if not answer.strip():
+        return []
+    return [Message(role="user", content=request), Message(role="assistant", content=answer)]
+
+
+class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
     """Runs Phase 2 over a volume: chapters in parallel, scenes of a session in order."""
 
     # ------------------------------------------------------------------ public entry points
@@ -80,9 +89,25 @@ class Translator(SceneTranslator, SceneEditor, LineFixer):
             repo.set_volume_status(conn, volume_id, "translating")
             self._total_scenes = max(1, sum(len(repo.list_scenes(conn, c.id)) for c in chapters))
         self._run_chapters(ctx, [c.id for c in chapters])
+        self._retry_outages(ctx)
         with open_db(self.db_path) as conn:
+            lines = sum(len(repo.list_segments(conn, chapter_id=c.id)) for c in chapters)
+            self._rescue(conn, ctx, lines)
             self._finish_volume(conn, volume_id)
         return self._stats
+
+    def _retry_outages(self, ctx: Ctx) -> None:
+        """One more pass over the chapters that lost a scene while the model was out of reach.
+        A run it never answered is not asked again: that would only wait out every retry."""
+        with self._lock:
+            chapters = sorted(self._outage_chapters)
+            self._outage_chapters.clear()
+        if not chapters or not self._stats.segments_written:
+            return
+        logger.info("dịch lại các cảnh lỡ vì model không trả lời ở %d chương", len(chapters))
+        with open_db(self.db_path) as conn:
+            self._total_scenes += sum(len(repo.list_scenes(conn, c)) for c in chapters)
+        self._run_chapters(ctx, chapters)
 
     def retranslate_scene(self, scene_id: int) -> RunStats:
         """Local rewording fix: replay the earlier turns, redo only this scene."""
@@ -570,10 +595,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer):
                                 self._stats.segments_failed += len(replay[scene.id])
                         self._tick(reused=False)
                     if turn is not None:  # later scenes were translated with it in history
-                        history += [
-                            Message(role="user", content=turn.request),
-                            Message(role="assistant", content=turn.response),
-                        ]
+                        history += _exchange(turn.request, turn.response)
                     continue
                 history += [Message(role="user", content=turn.request)]
                 # The scene being worked on is shown as the book has it now (fixes, reviews and
@@ -593,10 +615,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer):
                 history.append(Message(role="assistant", content=turn.response))
                 continue
             if turn is not None and not forced and all(s.id in translations for s in need):
-                history += [
-                    Message(role="user", content=turn.request),
-                    Message(role="assistant", content=turn.response),
-                ]
+                history += _exchange(turn.request, turn.response)
                 self._tick(reused=True)
             else:
                 if not forced and not self._count_replays:
@@ -640,10 +659,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer):
                     need = [s for s in asked if s.id not in translations]
                     if not need:
                         need, written = asked, True
-                history += [
-                    Message(role="user", content=req),
-                    Message(role="assistant", content=resp),
-                ]
+                history += _exchange(req, resp)
                 self._tick(reused=False)
             if only_until is not None and scene.id == only_until:
                 return

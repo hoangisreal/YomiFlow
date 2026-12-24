@@ -48,6 +48,7 @@ class RunStats(BaseModel):
     segments_cached: int = 0
     segments_failed: int = 0
     segments_locked: int = 0
+    segments_rescued: int = 0  # failed in their scene, then translated on their own (rescue.py)
     fallback_scenes: int = 0
     model_switches: int = 0  # account errors that moved the job to the next model of the route
     # Lines asked for by id (retranslate-lines, job "segments") that were not sent: hand edits,

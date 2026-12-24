@@ -526,7 +526,8 @@ class SceneTranslator(RunBase):
             accepted[n] = short[n]
             del problems[n]
 
-        if fatal is None and self.repair_rounds > 0:
+        # The compact format lets the model leave notes out while two people take turns.
+        if fatal is None and self.repair_rounds > 0 and not self.compact_tags:
             self._ask_notes(conn, scene, runner, model, repair_msgs, by_ord, accepted)
         self._limit_translator_notes(conn, ctx, by_ord, accepted)
         flag = "fallback" if origin == "fallback" else None

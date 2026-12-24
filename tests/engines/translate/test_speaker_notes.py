@@ -71,6 +71,13 @@ def test_the_translation_is_kept_when_the_notes_cannot_be_had(tmp_path: Path) ->
     assert len(repo.get_translations(conn, ids)) == len(ids)
 
 
+def test_the_compact_format_may_leave_notes_out(tmp_path: Path) -> None:
+    db, _conn, vol = fixture_volume(tmp_path)
+    mock = MockProvider(responder=translator_responder)
+    Translator(db, runner=make_runner(mock), model="m", compact_tags=True).translate_volume(vol)
+    assert _asks(mock) == []
+
+
 def test_a_few_missing_notes_are_not_worth_a_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

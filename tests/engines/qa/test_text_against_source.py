@@ -37,6 +37,7 @@ from yomiflow.infra.store import repo
             LOST_NARRATION,
         ),
         ("“Row!” he yelled.", "(Đoạn này không có trong nguyên văn.)", REMARK),
+        ("“Row again!” the captain said.", "(Đoạn này không có trong nguyên văn.)", REMARK),
         # Nothing lost: the speech tag may go, two quotes may be joined, speech may be reported.
         ("“What are you doing?” I asked.", "“Cậu làm gì vậy?”", None),
         (
@@ -101,6 +102,8 @@ def test_japanese_lines_are_only_searched_for_remarks() -> None:
     assert lost_text(titled, "Cô ấy đang đọc Ngôi nhà trên sông.", lang="ja") is None
     remark = "(Đoạn này không có trong nguyên văn.)"
     assert lost_text("「漕げ！」と彼は叫んだ。", remark, lang="ja") == REMARK
+    assert lost_text("「本当だ！」", remark, lang="ja") == REMARK
+    assert lost_text("原文にはなかった。", "Nó không có trong nguyên văn.", lang="ja") is None
 
 
 def test_the_checks_stay_fast_on_a_runaway_line() -> None:
@@ -131,6 +134,10 @@ def test_the_checks_stay_fast_on_a_runaway_line() -> None:
         ),
         # A book that puts its speech in single quotes.
         ("‘I’ll row with you,’ she said.", "‘Tao sẽ chèo với mày,’", ["tao", "mày"]),
+        ("“‘I miss you every day.’”", "“‘Ngày nào anh cũng nhớ em.’”", []),
+        # "vì" is also "for": what follows is not a subject.
+        ("“I say live for yourself!”", "“Cứ sống vì mình đi!”", []),
+        ("“I’d do anything for a friend.”", "“Vì bạn, chuyện gì tớ cũng làm.”", []),
         # The head of a clause is its subject, also after a word like "but".
         ("“But I think we should row home.”", "“Nhưng mình nghĩ nên chèo về.”", ["mình"]),
         ("“I did it all by myself.”", "“Chuyện đó mình tự làm hết.”", ["mình"]),

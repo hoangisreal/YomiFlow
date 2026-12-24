@@ -237,9 +237,9 @@ _NOT_SPEAKER = re.compile(
 _FRIEND = re.compile(r"\b(?:girl|boy)?friend\w*", re.IGNORECASE)
 # Words quoted inside the speech are someone else's: ‘mỗi sáng thức dậy anh đều muốn thấy em’.
 _QUOTED = re.compile(r"‘[^’]{3,400}?’(?!\w)")
-_OUTER_QUOTES = re.compile(r"[“”\"\s]*‘(.*)’[“”\"\s]*", re.DOTALL)  # British books speak in these
+_OUTER_QUOTES = re.compile(r"‘(.*)’", re.DOTALL)  # British books speak in these
 # Words that open a clause: what follows is its subject, not what someone was called.
-_OPENS_CLAUSE = frozenset({"nhưng", "thế", "vì", "nếu", "khi"})
+_OPENS_CLAUSE = frozenset({"nhưng", "thế", "nếu", "khi"})
 
 
 def forbidden_pronouns(
@@ -253,7 +253,7 @@ def forbidden_pronouns(
     allowed = set(self_term.lower().split()) | set(other_term.lower().split())
     vague: set[str] = set()  # words that count only at the head of a clause, as its subject
     if source is not None:
-        if outer := _OUTER_QUOTES.fullmatch(utterance):
+        if outer := _OUTER_QUOTES.fullmatch(utterance.strip()):
             utterance = outer.group(1)
         utterance = _QUOTED.sub(lambda m: "," * len(m.group()), utterance)
         if not _SPEAKER.search(source):

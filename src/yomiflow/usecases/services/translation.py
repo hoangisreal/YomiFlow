@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import functools
 import logging
 import threading
@@ -212,10 +211,13 @@ def translator(
     rescuers: list[RouteEntry] = []
     reviewer = review_model(settings)
     if tr.provider != repo.DRY_RUN_MODEL and not reviewer.model.endswith(":free"):
-        # Optional: without its key, lines the route fails on stay for the reader to see.
-        with contextlib.suppress(MissingAPIKeyError, LocalServerDownError):
+        # Optional: without it, lines the route fails on stay for the reader to see. Its profile
+        # may be gone or broken, which only a step that needs it has to report.
+        try:
             runner = make_runner(reviewer, settings, volume_id, budget, notice)
             rescuers.append(RouteEntry(runner, reviewer.model))
+        except (MissingAPIKeyError, LocalServerDownError, ProviderError) as exc:
+            logger.info("model duyệt %s không giúp dịch câu lỗi được: %s", reviewer, exc)
     eng = Translator(
         settings.db_path,
         runner=make_runner(settings.translate, settings, volume_id, budget, notice),

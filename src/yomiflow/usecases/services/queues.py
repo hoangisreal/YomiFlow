@@ -17,6 +17,7 @@ from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings
+from yomiflow.usecases.services.exports import export_current
 from yomiflow.usecases.services.phase1 import approve_bible, prescan, prescan_map_failures
 from yomiflow.usecases.services.review import auto_cycle_current
 from yomiflow.usecases.services.runners import Progress
@@ -105,12 +106,27 @@ def _queue_finished(
     *,
     mode: QueueMode = "pipeline",
 ) -> bool:
+    if not _translated(conn, settings, vol):
+        return False
+    if mode != "auto":
+        return True
+    # The run ends with the book: one that stopped before writing it still has that to do.
+    return auto_cycle_current(settings, vol.id) and export_current(conn, vol.id)
+
+
+def _translated(conn: sqlite3.Connection, settings: Settings, vol: repo.VolumeRow) -> bool:
     dry = settings.translate.provider == repo.DRY_RUN_MODEL
     # A --dry-run marks a volume translated and read ahead with echo: not done for real.
-    translated = vol.status == "translated" and (dry or not repo.has_dry_run(conn, vol.id))
-    if not translated:
-        return False
-    return auto_cycle_current(settings, vol.id) if mode == "auto" else True
+    return vol.status == "translated" and (dry or not repo.has_dry_run(conn, vol.id))
+
+
+def only_export_left(settings: Settings, volume_id: int) -> bool:
+    """An automatic run got through its review and stopped before the book was written: going
+    through the paid steps again would edit, and charge for, what is finished."""
+    with open_db(settings.db_path) as conn:
+        done = _translated(conn, settings, repo.get_volume(conn, volume_id))
+        exported = export_current(conn, volume_id)
+    return done and not exported and auto_cycle_current(settings, volume_id)
 
 
 def run_series_queue(

@@ -19,6 +19,8 @@ from yomiflow.content.epub.markup import NS, XML_BAD
 
 _WS = re.compile(r"[ \t\n\r\f]+")
 _TAG = re.compile(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>")
+_TAG_RUN = re.compile(r"(?:<\s*/?\s*t\d+\s*/?\s*>)+")
+_OPENING, _CLOSING = "([{“‘«", ",.;:!?…)]}”’»"
 EPUB_TYPE = f"{{{NS['epub']}}}type"
 
 # Elements copied whole (the model never sees inside them).
@@ -322,7 +324,9 @@ def mend(source_text: str, translated: str) -> str | None:
         unknown, missing = used - skeleton.tokens.keys(), skeleton.tokens.keys() - used
         if not unknown:
             return None
-        if len(unknown) == len(missing) == 1:  # one tag under another number
+        # One tag under another number. With more tags in the source the others may be shifted
+        # too, and renaming one of them would swap their formats without a word.
+        if len(skeleton.tokens) == len(unknown) == len(missing) == 1:
             old, new = unknown.pop(), missing.pop()
             fixed = _TAG.sub(
                 lambda m: (
@@ -341,8 +345,25 @@ def mend(source_text: str, translated: str) -> str | None:
 
 def _without(text: str, ids: set[int] | None) -> str:
     """``text`` less these placeholders (None = all of them), without a gap where one stood."""
-    cut = _TAG.sub(lambda m: "" if ids is None or int(m.group(2)) in ids else m.group(), text)
-    return re.sub(r" {2,}", " ", cut)
+
+    def cut(run: re.Match[str]) -> str:
+        before, after = text[: run.start()][-1:], text[run.end() :][:1]
+        # An image or line break between two words or sentences was the only space they had.
+        joins = not (before + " ")[0].isspace() and not (after + " ")[0].isspace()
+        gap = " " if joins and before not in _OPENING and after not in _CLOSING else ""
+
+        def one(m: re.Match[str]) -> str:
+            nonlocal gap
+            if ids is not None and int(m.group(2)) not in ids:
+                return m.group()
+            if not m.group(3):
+                return ""
+            space, gap = gap, ""
+            return space
+
+        return _TAG.sub(one, run.group())
+
+    return re.sub(r" {2,}", " ", _TAG_RUN.sub(cut, text))
 
 
 def skeleton_from_text(text: str) -> Skeleton:

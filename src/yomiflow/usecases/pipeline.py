@@ -259,6 +259,9 @@ def plan(settings: Settings, volume_id: int, *, mode: RunMode = "pipeline") -> P
     if mode == "auto":
         # The AI review and the bounded redo pass add wall time; same guide ratios as the cost.
         minutes += whole_minutes * (AUTO_REVIEW_RATIO + AUTO_REDO_RATIO * AUTO_REDO_ROUNDS)
+    book_only = mode == "auto" and services.only_export_left(settings, volume_id)
+    if book_only:  # no model is called
+        total = minutes = 0.0
     readiness = services.stage_readiness(settings, _stages(needs_prescan))
     sample_ready = all(r.status == "ready" for r in readiness)
     if need_review:
@@ -281,7 +284,9 @@ def plan(settings: Settings, volume_id: int, *, mode: RunMode = "pipeline") -> P
         cap_usd=settings.budget_usd,
         spent_usd=round(spent, 4),
         needs_prescan=needs_prescan,
-        unpriced=sorted({*est.unpriced, *([str(review_choice)] if review_unpriced else [])}),
+        unpriced=[]
+        if book_only
+        else sorted({*est.unpriced, *([str(review_choice)] if review_unpriced else [])}),
         local=on_machine
         and (
             not needs_prescan
@@ -568,14 +573,20 @@ def run_auto(
     The review cycle is skipped when its audit is already current (``auto_cycle_current``), so a
     rerun after a stop does not pay for the audit again. Too many failed lines stop after
     translate, and a partial notebook stops before it, as in pipeline mode; a few lines stay in the
-    original and are listed. The run ends with the EPUB in the library's folder (ADR-0025).
+    original and are listed. The run ends with the EPUB in the library's folder (ADR-0025); when
+    that is all an earlier run left to do, it is all this one does.
     """
-    total = len(AUTO_STEPS)
+    book_only = services.only_export_left(settings, volume_id)
+    steps: tuple[Step, ...] = ("qa", "export") if book_only else AUTO_STEPS
+    total = len(steps)
     done: list[Step] = []
     base = 0.0
     written = failed = 0
+    if book_only:
+        with open_db(settings.db_path) as conn:
+            failed = len(repo.last_failures(conn, volume_id))
     file = ""
-    scale = sum(AUTO_WEIGHT[s] for s in AUTO_STEPS)
+    scale = sum(AUTO_WEIGHT[s] for s in steps)
     review: AuditReport | None = None
     qa_open: int | None = None
 
@@ -587,7 +598,7 @@ def run_auto(
 
         return say
 
-    for i, step in enumerate(AUTO_STEPS, start=1):
+    for i, step in enumerate(steps, start=1):
         if cancel is not None and cancel.is_set():
             raise Cancelled
         say = stepper(i, step)
@@ -683,16 +694,23 @@ def _export(settings: Settings, volume_id: int) -> str:
     """Write the volume's EPUB into the library's folder; its file name."""
     try:
         return Path(services.export(settings, volume_id).output).name
-    except OSError as exc:  # most often: the last export is open in a reader (Windows)
-        path = str(exc.filename or settings.out_dir)
+    except OSError as exc:
+        path, reason = str(exc.filename or settings.out_dir), str(exc.strerror or exc)
+        if isinstance(exc, PermissionError):  # the last export is open in a reader (Windows)
+            raise coded(
+                PipelineError(
+                    f"đã dịch xong nhưng không ghi được {path} ({reason}); đóng file nếu đang "
+                    "mở rồi xuất lại"
+                ),
+                "auto_export_locked",
+                path=path,
+                reason=reason,
+            ) from exc
         raise coded(
-            PipelineError(
-                f"đã dịch xong nhưng không ghi được {path} ({exc.strerror}); đóng file nếu đang "
-                "mở rồi xuất lại"
-            ),
+            PipelineError(f"đã dịch xong nhưng chưa xuất được EPUB: {path} ({reason})"),
             "auto_export_failed",
             path=path,
-            reason=str(exc.strerror),
+            reason=reason,
         ) from exc
 
 

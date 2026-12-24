@@ -85,12 +85,19 @@ def _translate(args: argparse.Namespace, settings: Settings) -> int:
     vid = args.volume_id
     if args.start_over:
         how = args.start_over
-        left = services.unfinished_start_over(settings, vid, how, chapter_ids=chapter_ids)
+        left = (
+            None
+            if args.fresh
+            else services.unfinished_start_over(settings, vid, how, chapter_ids=chapter_ids)
+        )
         if left is None:
             lines = services.start_over(settings, vid, how, chapter_ids=chapter_ids)
             print(f"{lines} segments to translate again; hand edits kept")
         else:
-            print(f"going on with the earlier start-over: {left} segments left")
+            print(
+                f"going on with the earlier start-over: {left} segments left "
+                "(--fresh translates every line again)"
+            )
         if how == "reread":
             with open_db(settings.db_path) as conn:
                 read = repo.phase1_done(conn, vid)

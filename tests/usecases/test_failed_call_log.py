@@ -221,3 +221,15 @@ def test_a_job_that_hits_a_bug_says_where_its_traceback_is(
     job = _run_job(db, vol, work)
     assert job.outcome_data["error_code"] == "internal_error"
     assert str(job.outcome_data["ref"]) in caplog.text and "Traceback" in caplog.text
+
+
+def test_a_job_that_fails_a_check_does_not_quote_the_book(tmp_path: Path) -> None:
+    db, _conn, vol = fixture_volume(tmp_path)
+
+    def work(_progress: Any, _cancel: threading.Event) -> Outcome:
+        _Answer.model_validate({"ok": "một câu của sách"})
+        raise AssertionError("the check fails")
+
+    job = _run_job(db, vol, work)
+    assert job.outcome_data["reason"] == "ValidationError"
+    assert "của sách" not in job.message + str(job.outcome_data)

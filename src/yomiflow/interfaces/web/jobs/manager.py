@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Literal
 
+from pydantic import ValidationError
+
 from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import (
@@ -558,7 +560,9 @@ class JobManager:
             return _End("failed", Outcome("error", str(exc), error_data(exc, str(exc))))
         except Exception as exc:  # the thread must always close its job row
             logger.exception("việc %d thất bại", job_id)
-            detail = f"{type(exc).__name__}: {exc}"
+            detail = type(exc).__name__
+            if not isinstance(exc, ValidationError):  # it quotes its input, maybe the book
+                detail += f": {exc}"
             data = error_data(exc, detail)
             # A bug of ours: say where its traceback is (a StoreError explains itself).
             if "error_code" not in data and not isinstance(exc, StoreError):

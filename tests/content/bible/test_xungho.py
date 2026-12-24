@@ -131,6 +131,7 @@ def test_bond_age_and_tone_pick_the_pair(
         (Relation(bond="friend", age="younger", tone="warm"), F, M, (False, True), None),
         (Relation(bond="friend", age="older", tone="warm"), M, F, (True, False), None),
         (Relation(bond="friend", age="same", tone="rough"), M, M, (True, True), ("tao", "mày")),
+        (Relation(bond="friend", age="unknown", tone="warm"), M, M, (True, False), None),
         # The narration calls only one of them old, but they are of an age.
         (Relation(bond="friend", age="same", tone="warm"), M, M, (True, False), ("tôi", "ông")),
     ],

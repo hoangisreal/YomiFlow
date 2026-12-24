@@ -175,6 +175,19 @@ def test_a_kept_phrase_is_only_removed_as_a_whole_word() -> None:
             "I told you he'd come. Didn't you listen?",
             ["anh"],
         ),
+        # Calling the listener by the wrong word, beside a "he" or "she" said some other way.
+        ("Cô ơi, đợi đã!", ("em", "thầy"), "Sensei, wait!", ["cô"]),
+        ("Chào buổi sáng cô!", ("em", "thầy"), "Good morning, Sensei!", ["cô"]),
+        ("Ông ấy nói sẽ đến mà, anh.", ("tớ", "cậu"), "He said he'd come.", ["anh"]),
+        ("Hắn mất chìa khóa, nhớ không anh?", ("tớ", "cậu"), "He lost his keys, eh?", ["anh"]),
+        ("Đừng nói nhé, cô.", ("tớ", "cậu"), "Don't tell her.", ["cô"]),
+        # Quotes and commas do not make a sentence more on one side.
+        (
+            "‘Cô lại quên rồi. Cậu đến không?’",
+            ("tớ", "cậu"),
+            "‘She forgot again. Are you coming?’",
+            [],
+        ),
     ],
 )
 def test_someone_the_line_talks_about_is_not_the_listener(
@@ -212,3 +225,7 @@ def test_a_speaker_may_turn_to_someone_else_by_name() -> None:
     said = "Chào em, Chika! Còn em thì sao?"
     source = "Hey, Chika! And how about you?"
     assert forbidden_pronouns(said, "tôi", "bà", source, turned(source)) == ["em"]
+    # No telling which sentence calls her: then no word is excused.
+    said = "Chào Chika! Botan, em đến không, anh đợi."
+    source = "Hey, Chika! Botan, are you coming? I'll wait."
+    assert forbidden_pronouns(said, "tôi", "bà", source, turned(source)) == ["em", "anh"]

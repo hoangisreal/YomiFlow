@@ -364,6 +364,8 @@ id = "classmates"
 label = "Bạn cùng lớp / bạn bè cùng tuổi"
 bond = ["classmate", "friend", "childhood_friend"]
 age = ["same", "unknown"]
+a_elder = false
+b_elder = false
 terms = ["tớ", "cậu"]
 
 [[rule]]

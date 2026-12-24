@@ -263,7 +263,14 @@ _TALKED_ABOUT = (
     ),
 )
 _TITLE = re.compile(r"\b(Mr|Mrs|Ms|Dr|St)\.")
-_SENTENCE = re.compile(r"[^.!?…]*[^.!?…\s][^.!?…]*[.!?…]*")
+_SENTENCE = re.compile(r"[^.!?…]*\w[^.!?…]*[.!?…]*")  # a closing quote alone is none
+# "Sensei, wait!", "Good morning, Sensei!": the listener, not someone talked about.
+_CALLED_TEACHER = re.compile(
+    r"(?:^|(?<=[,—]))\W*(?:teacher|sensei)(?=\W*(?:[,!?…—]|$))", re.IGNORECASE
+)
+# What a word of address stands before or after: "Cô ơi", "nhớ không anh?".
+_CALL_NEXT = frozenset({"ơi", "ạ", "à", "này"})
+_CALL_PREV = frozenset({"không", "chưa", "nhé", "nha", "nhỉ", "chứ", "đi", "hả", "mà", "thưa"})
 _FRIEND = re.compile(r"\b(?:girl|boy)?friend\w*", re.IGNORECASE)
 # Words quoted inside the speech are someone else's: ‘mỗi sáng thức dậy anh đều muốn thấy em’.
 _QUOTED = re.compile(r"‘[^’]{3,400}?’(?!\w)")
@@ -278,6 +285,11 @@ def sentences(text: str) -> list[tuple[int, str]]:
     return [(m.start(), m.group()) for m in _SENTENCE.finditer(text)]
 
 
+def _is_call(prev: str, nxt: str) -> bool:
+    """Whether the word between these calls the listener: "Cô ơi", or the end of a clause as in "nhé, cô."."""
+    return nxt in _CALL_NEXT or (not nxt and (not prev or prev in _CALL_PREV))
+
+
 class _Others:
     """How often one sentence may use a word for someone other than its speaker and listener."""
 
@@ -290,6 +302,7 @@ class _Others:
             return
         if _LISTENER.search(source) and not (sure and theirs & words):
             return
+        source = _CALLED_TEACHER.sub("", source)
         for mention, subject, forms, taken in _TALKED_ABOUT:
             count = len(mention.findall(source)) - len(taken.findall(said))
             self._left.append((forms, count, bool(subject.search(source))))
@@ -340,7 +353,7 @@ def forbidden_pronouns(
             turned = [set((also or {}).get(k, ())) for k in range(len(ours))]
         else:  # no telling which sentence is which: the speech counts as one
             pairs = [(utterance, source)]
-            turned = [{w for words in (also or {}).values() for w in words}]
+            turned = [set()]
         starts = [at for at, _ in ours] if sure else [0]
         others = [_Others(vi, en, mine, theirs, sure) for vi, en in pairs]
     tokens = list(WORD.finditer(utterance))
@@ -373,7 +386,7 @@ def forbidden_pronouns(
             if nxt_raw and nxt_raw[0].isupper():  # "Anh Tanaka", "Chị Yuki": 3rd-person title+name
                 continue
             opens = i == 0 or tokens[i - 1].start() < (starts[k] if starts else 0)
-            if others and others[k].take(w, opens):
+            if others and not _is_call(prev, nxt) and others[k].take(w, opens):
                 continue
             found.append(w)
             continue

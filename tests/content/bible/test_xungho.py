@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from yomiflow.content.bible import xungho
-from yomiflow.content.bible.model import Bible, Edge
+from yomiflow.content.bible.model import Bible, Character, Edge, derive_terms
 from yomiflow.content.bible.terms import is_address_term
 from yomiflow.content.bible.xungho import Relation, RulesError, load_rules, resolve
 
@@ -112,6 +112,48 @@ def test_bond_age_and_tone_pick_the_pair(
 ) -> None:
     got = resolve(rel, a_gender=a, b_gender=b, rules=load_rules())
     assert got is not None and got.pair() == pair
+
+
+# A real run gave two old sea captains the words of classmates once they laughed together.
+@pytest.mark.parametrize(
+    ("rel", "a", "b", "elders", "pair"),
+    [
+        (Relation(bond="friend", age="same", tone="warm"), F, M, (True, True), ("tôi", "ông")),
+        (Relation(bond="stranger", age="same", tone="cold"), M, F, (True, True), ("tôi", "bà")),
+        (
+            Relation(bond="stranger", age="younger", tone="polite"),
+            M,
+            M,
+            (False, True),
+            ("tôi", "ông"),
+        ),
+        # Close and far apart in age: cháu/ông, con/bác… depend on the story.
+        (Relation(bond="friend", age="younger", tone="warm"), F, M, (False, True), None),
+        (Relation(bond="friend", age="older", tone="warm"), M, F, (True, False), None),
+        (Relation(bond="friend", age="same", tone="rough"), M, M, (True, True), ("tao", "mày")),
+    ],
+)
+def test_people_the_story_calls_ong_or_ba_do_not_talk_like_pupils(
+    rel: Relation, a: str, b: str, elders: tuple[bool, bool], pair: tuple[str, str] | None
+) -> None:
+    got = resolve(
+        rel, a_gender=a, b_gender=b, rules=load_rules(), a_elder=elders[0], b_elder=elders[1]
+    )
+    assert (got.pair() if got else None) == pair
+
+
+def test_the_notebook_tells_elders_by_the_word_the_narration_uses() -> None:
+    bible = Bible(
+        series="S",
+        characters=[
+            Character(id="a", name="Harrow", gender="female", ref_in_narration="bà ta"),
+            Character(id="b", name="Marrow", gender="male", ref_in_narration="ông"),
+        ],
+    )
+    facts = Relation(bond="friend", age="same", tone="warm")
+    edge = Edge(src="a", dst="b", self_term="tớ", other_term="cậu", relation=facts)
+    ruled = derive_terms(bible, edge, load_rules())
+    assert ruled is not None and ruled.pair() == ("tôi", "ông")
 
 
 # Master/servant pairs, from a survey of Vietnamese translations (66 of 202 series): the servant

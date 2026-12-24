@@ -10,6 +10,7 @@ from yomiflow.content.bible.terms import is_address_term
 from yomiflow.content.bible.xungho import (
     Resolved,
     Rule,
+    is_elder,
     load_rules,
     resolve,
 )
@@ -46,8 +47,22 @@ def gender_by_name(reduced: Reduced) -> dict[str, str]:
     return out
 
 
+def elder_names(reduced: Reduced) -> frozenset[str]:
+    """Lower-cased names and aliases of the characters the narration calls ông, bà…"""
+    return frozenset(
+        n.strip().lower()
+        for c in reduced.characters
+        if is_elder(c.ref_in_narration)
+        for n in [c.name, *c.aliases]
+    )
+
+
 def by_rule(
-    edge: ReducedEdge, genders: dict[str, str], rules: Sequence[Rule], style: str = "modern"
+    edge: ReducedEdge,
+    genders: dict[str, str],
+    rules: Sequence[Rule],
+    style: str = "modern",
+    elders: frozenset[str] = frozenset(),
 ) -> Resolved | None:
     """The rule-table pair for this edge, or None (no facts, no rule, or archaic style)."""
     if edge.relation is None:
@@ -61,6 +76,8 @@ def by_rule(
         b_gender=genders.get(edge.dst.strip().lower(), "unknown"),
         rules=rules,
         style=style,
+        a_elder=edge.src.strip().lower() in elders,
+        b_elder=edge.dst.strip().lower() in elders,
     )
 
 
@@ -114,11 +131,12 @@ def fix_edges(
     rules = load_rules() if rules is None else rules
     reduced = edge_facts(reduced)
     genders = gender_by_name(reduced)
+    elders = elder_names(reduced)
     bad = [
         i
         for i, e in enumerate(reduced.edges)
         if not (e.self_term and e.other_term and edge_ok(e))
-        and by_rule(e, genders, rules, style) is None
+        and by_rule(e, genders, rules, style, elders) is None
     ]
     if not bad:
         return reduced

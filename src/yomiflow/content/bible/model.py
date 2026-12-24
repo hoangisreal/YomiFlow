@@ -18,7 +18,14 @@ from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from yomiflow.content.bible.xungho import AddressStyle, Relation, Resolved, Rule, resolve
+from yomiflow.content.bible.xungho import (
+    AddressStyle,
+    Relation,
+    Resolved,
+    Rule,
+    is_elder,
+    resolve,
+)
 from yomiflow.shared.source_lang import JA_SCRIPT, strip_ruby
 
 logger = logging.getLogger(__name__)
@@ -272,6 +279,8 @@ def derive_terms(bible: Bible, edge: Edge, rules: Sequence[Rule]) -> Resolved | 
         b_gender=b.gender if b else "unknown",
         rules=rules,
         style=bible.address_style,
+        a_elder=is_elder(a.ref_in_narration if a else None),
+        b_elder=is_elder(b.ref_in_narration if b else None),
     )
 
 

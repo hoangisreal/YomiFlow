@@ -143,6 +143,9 @@ class Rule(BaseModel):
     tone: list[Tone] = Field(default_factory=list)
     a_gender: list[GenderValue] = Field(default_factory=list)
     b_gender: list[GenderValue] = Field(default_factory=list)
+    # Whether the narration calls them ông, bà… (``is_elder``); None = either.
+    a_elder: bool | None = None
+    b_elder: bool | None = None
     # Empty = modern only, so rules written before styles (and users' files) keep meaning
     # what they meant; a classic book uses only rules that opt in.
     style: list[AddressStyle] = Field(default_factory=list)
@@ -164,8 +167,19 @@ class Rule(BaseModel):
     def other_term(self) -> str:
         return self.terms[1]
 
-    def matches(self, rel: Relation, a_gender: str, b_gender: str, style: str = "modern") -> bool:
+    def matches(
+        self,
+        rel: Relation,
+        a_gender: str,
+        b_gender: str,
+        style: str = "modern",
+        *,
+        a_elder: bool = False,
+        b_elder: bool = False,
+    ) -> bool:
         if style not in (self.style or ["modern"]):
+            return False
+        if self.a_elder not in (None, a_elder) or self.b_elder not in (None, b_elder):
             return False
         checks: tuple[tuple[list[str], str], ...] = (
             (list(self.bond), rel.bond),
@@ -175,6 +189,14 @@ class Rule(BaseModel):
             (list(self.b_gender), b_gender),
         )
         return all(not allowed or value in allowed for allowed, value in checks)
+
+
+_ELDER_WORDS = frozenset({"ông", "bà", "lão", "cụ"})
+
+
+def is_elder(ref_in_narration: str | None) -> bool:
+    """The story calls them ông, bà, lão, cụ: past the age of tớ/cậu and anh/em with friends."""
+    return (ref_in_narration or "").strip().lower().split(" ")[0] in _ELDER_WORDS
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,9 +277,11 @@ def resolve(
     b_gender: str,
     rules: Sequence[Rule],
     style: str = "modern",
+    a_elder: bool = False,
+    b_elder: bool = False,
 ) -> Resolved | None:
     """The first rule matching this relation, or None: then a person (or the model) must choose."""
     for rule in rules:
-        if rule.matches(rel, a_gender, b_gender, style):
+        if rule.matches(rel, a_gender, b_gender, style, a_elder=a_elder, b_elder=b_elder):
             return Resolved(rule.self_term, rule.other_term, rule.id)
     return None

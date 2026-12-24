@@ -376,7 +376,10 @@ function ProviderForm({ current, onDone }: { current?: Conn; onDone: () => void 
           body: { base_url: baseUrl.trim(), requires_key: requiresKey },
         }),
       ),
-    onSuccess: () => {
+    onSuccess: async () => {
+      // A first load still running was asked before this save, and invalidating alone would
+      // wait for it instead of asking again: cancel it.
+      await qc.cancelQueries({ queryKey: ['connections'] })
       void qc.invalidateQueries({ queryKey: ['connections'] })
       onDone()
     },

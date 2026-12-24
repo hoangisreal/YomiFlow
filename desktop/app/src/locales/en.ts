@@ -417,7 +417,7 @@ export const en: Dict = {
     saveReport: 'Save a report of this run',
     openLogs: 'Open the log folder',
     olderJobs: 'Load older jobs',
-    reportHint: 'Saves a text file in Downloads: version, steps, calls and errors. API keys, text of the book, and names of books and characters are left out.',
+    reportHint: 'Saves a text file in Downloads: version, steps, calls, error codes and places in the code of the app. It holds no API key, no text of the book and no name of a book or character.',
     reportSaved: 'Saved {{path}}. Read it before you share it.',
     column: {
       at: 'Time',

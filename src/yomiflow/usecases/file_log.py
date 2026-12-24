@@ -31,7 +31,10 @@ def add_file_log(settings: Settings, name: str = "yomiflow.log") -> None:
         if existing.level == logging.NOTSET:
             existing.setLevel(console_level)
     handler = _PrivateLog(path, maxBytes=2_000_000, backupCount=3, encoding="utf-8")
-    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    # The line number is what a saved report can show of a message (services/monitor.py).
+    handler.setFormatter(
+        logging.Formatter("%(asctime)s %(levelname)s %(name)s:%(lineno)d: %(message)s")
+    )
     handler.setLevel(logging.INFO)
     root.addHandler(handler)
     if root.level == logging.NOTSET or root.level > logging.INFO:

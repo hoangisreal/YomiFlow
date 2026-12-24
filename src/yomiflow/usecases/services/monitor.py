@@ -7,15 +7,13 @@ import platform
 import re
 import sys
 from collections import Counter
-from collections.abc import Iterable
 from datetime import datetime
 from pathlib import Path
 
 from pydantic import BaseModel
 
 from yomiflow import __version__
-from yomiflow.content.bible.io import load_bible
-from yomiflow.infra.llm.vendor_text import mask
+from yomiflow.infra.llm.profiles import PRESETS
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.usecases.config import Settings
@@ -133,56 +131,63 @@ def logs_dir(settings: Settings) -> Path:
 
 
 # ------------------------------------------------------------------ report for an issue
-_QUOTED = re.compile(r"“[^”\n]*”?|\"[^\"\n]*\"?|(?<!\w)'[^'\n]*'?")
-_MAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
-_LOG_HEAD = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}) (\w+) ([\w.]+): ")
-_PLAIN_TITLE = re.compile(r"(?:chapter|chương)?\s*\d*", re.IGNORECASE)
-# Reading a book and its characters: their messages are about the book, not about a fault here.
-_BOOK_LOGGERS = ("yomiflow.content", "yomiflow.engines.prescan")
+# The report is public, so it prints only what is known to be safe: numbers, codes, places in
+# this app's code, and phrases listed here. Free text is never filtered and printed: a vendor's
+# or a check's message can hold any part of the book, and a filter always misses a form of it.
+_LOG_HEAD = re.compile(
+    r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3}) (WARNING|ERROR|CRITICAL|INFO|DEBUG) "
+    r"([\w.]+)(?::(\d+))?: "
+)
+_FRAME = re.compile(r'^  File "(?:.*[\\/])?([\w.-]+\.py)", line (\d+), in ([\w<>.]+)$')
+_EXCEPTION = re.compile(
+    r"^((?:[a-z_]\w*\.)*[A-Z]\w*(?:Error|Exception|Interrupt|Timeout|Exit))(?::|$)"
+)
+_HTTP = re.compile(r"\bHTTP (\d{3})\b")
+_CODE = re.compile(r"[a-z][a-z0-9_]*")
+_MODEL = re.compile(r"[\w.-]+(?:/[\w.-]+)?(?::[\w.-]+)?")
+_COUNTER = re.compile(r"\d+/\d+")
+# Why a line was refused, in the app's own words (engines/lines.py, translate/, placeholder.py).
+_REASONS = (
+    "thiếu đoạn này",
+    "còn tiếng Anh",
+    "còn sót",
+    "trống",
+    "câu meta",
+    "cắt cụt",
+    "bị cắt ở giới hạn token",
+    "không dịch câu nào",
+    "không có dòng [n]",
+    "bị từ chối",
+    "thất bại sau nhiều lần thử",
+    "model dự phòng",
+    "unknown placeholder",
+    "duplicate placeholder",
+    "missing t",
+    "unclosed",
+    "wrong placeholder",
+    "enclosing placeholder",
+    "must be written as",
+    "QA kém hơn bản nháp",
+)
 
 
-class _Scrub:
-    """Takes out what a public issue must not hold: keys, e-mail addresses, the home folder, the
-    names of this library's books and characters, and anything between quotes (book text)."""
-
-    def __init__(self, names: Iterable[str]) -> None:
-        homes = {str(Path.home()), Path.home().as_posix()}
-        self._home = re.compile("|".join(re.escape(h) for h in homes), re.IGNORECASE)
-        # One letter or two would match inside every other word; two kanji are already a name.
-        words = {n.strip() for n in names if len(n.strip()) > (2 if n.isascii() else 1)}
-        longest = sorted(words, key=len, reverse=True)
-        self._names = (
-            re.compile(
-                r"(?<!\w)(?:" + "|".join(re.escape(w) for w in longest) + r")(?!\w)",
-                re.IGNORECASE,
-            )
-            if longest
-            else None
-        )
-
-    def __call__(self, text: str, *, quotes: bool = True) -> str:
-        text = _MAIL.sub("[email]", self._home.sub("~", mask(text)))
-        if quotes:
-            text = _QUOTED.sub("“…”", text)
-        return self._names.sub("[…]", text) if self._names is not None else text
+def _refusal(reason: str) -> str:
+    """The listed phrases a refusal holds; the rest of it can be the reply itself."""
+    low = reason.casefold()
+    return ", ".join(r for r in _REASONS if r.casefold() in low) or "other"
 
 
-def _names(settings: Settings) -> set[str]:
-    names: set[str] = set()
-    with open_db(settings.db_path) as conn:
-        for series in repo.list_series(conn):
-            names.add(series.name)
-            for c in load_bible(conn, series.id).characters:
-                names.update([c.id, c.name, c.name_vi, *c.aliases])
-        for volume in repo.list_volumes(conn):
-            names.add(volume.title)
-            names.update(c.title for c in repo.list_chapters(conn, volume.id) if c.title)
-    # A chapter called "7" or "Chapter 7" says nothing about the book.
-    return {n for n in names if not _PLAIN_TITLE.fullmatch(n.strip())}
+def _model(settings: Settings, provider: str, model: str) -> str:
+    """A model of a built-in provider; a custom one can be a file path or any other name."""
+    profile = settings.providers.get(provider)
+    if provider not in PRESETS or (profile is not None and profile.is_local):
+        return "local" if profile is not None and profile.is_local else "custom"
+    return f"{provider}:{model}" if _MODEL.fullmatch(model) else provider
 
 
-def _log_lines(folder: Path, since: str, until: str, scrub: _Scrub) -> list[str]:
-    """Warnings and errors the app logged, tracebacks included, between two local times."""
+def _log_lines(folder: Path, since: str, until: str) -> list[str]:
+    """Where the app logged warnings and errors between two local times, with the exception and
+    the frames of each traceback. No message: those name books and quote replies."""
     out: list[tuple[str, str]] = []
     for path in sorted(folder.glob("*.log*")):
         try:
@@ -192,23 +197,19 @@ def _log_lines(folder: Path, since: str, until: str, scrub: _Scrub) -> list[str]
         except OSError as err:
             logger.warning("không đọc được %s: %s", path.name, err)
             continue
-        at, keep, frame = "", False, False
+        at, keep = "", False
         for line in text.splitlines():
             if head := _LOG_HEAD.match(line):
-                at, level, name = head[1], head[2], head[3]
-                keep = (
-                    since <= at <= until
-                    and level in {"WARNING", "ERROR", "CRITICAL"}
-                    and not name.startswith(_BOOK_LOGGERS)
-                )
-                frame = False
-            if not keep:
+                at, level, name, number = head.groups()
+                keep = since <= at <= until and level in {"WARNING", "ERROR", "CRITICAL"}
+                if keep:
+                    out.append((at, f"{at} {level} {name}" + (f":{number}" if number else "")))
+            elif not keep:
                 continue
-            # A traceback's frames (this app's own paths and code) are what makes it useful.
-            is_file = line.startswith('  File "')
-            code = is_file or (frame and line.startswith("    "))
-            out.append((at, scrub(line, quotes=not code)))
-            frame = is_file
+            elif frame := _FRAME.match(line):
+                out.append((at, f"  {frame[1]}:{frame[2]} {frame[3]}"))
+            elif error := _EXCEPTION.match(line):
+                out.append((at, f"  {error[1]}"))
     out.sort(key=lambda x: x[0])  # stable: a traceback stays under its first line
     return [line for _at, line in out[-REPORT_LOG_LINES:]]
 
@@ -218,35 +219,28 @@ def _local(at: str) -> str:
     return datetime.fromisoformat(at).astimezone().strftime("%Y-%m-%d %H:%M:%S,%f")[:23]
 
 
-def _call_line(c: repo.CallRow, scrub: _Scrub) -> str:
-    detail = " ".join(scrub(c.error_detail or c.error or "").split())
+def _call_line(settings: Settings, c: repo.CallRow) -> str:
+    http = _HTTP.search(c.error_detail or "")
     return (
-        f"{c.created_at} {c.purpose} {c.provider}:{c.model} "
+        f"{c.created_at} {c.purpose} {_model(settings, c.provider, c.model)} "
         f"in={c.input_tokens} cached={c.cache_hit_tokens} out={c.output_tokens} "
         f"reasoning={c.reasoning_tokens} ms={c.latency_ms} tries={c.attempts} "
-        f"error={c.error_code or ('yes' if c.error else '-')} {detail}"
-    ).rstrip()
+        f"error={c.error_code or ('yes' if c.error else '-')}" + (f" {http[0]}" if http else "")
+    )
 
 
 def report_text(settings: Settings, job_id: int) -> str:
     """A run in plain text for a bug report: versions, steps, calls, errors. Holds no key, no
-    text of the book, and no name of a book or character of this library."""
-    scrub = _Scrub(_names(settings))
+    text of the book, and no name of a book, person or folder."""
     page = job_calls(settings, job_id, limit=REPORT_CALLS)
     failed = job_calls(settings, job_id, failed=True, limit=REPORT_CALLS)
     with open_db(settings.db_path) as conn:
         job = repo.get_job(conn, job_id)
         steps, _more = repo.list_job_log(conn, job_id, limit=200)
         now = str(conn.execute("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', 'now')").fetchone()[0])
-        why = Counter(
-            " ".join(scrub(reason).split())
-            for reason in repo.last_failures(conn, job.volume_id).values()
-        )
-    data = {
-        k: v if isinstance(v, int) else scrub(v)
-        for k, v in job.outcome_data.items()
-        if k != "chapter"
-    }
+        why = Counter(map(_refusal, repo.last_failures(conn, job.volume_id).values()))
+    data = {k: v for k, v in job.outcome_data.items() if isinstance(v, int)}
+    code = str(job.outcome_data.get("error_code") or "")
     totals = page.totals
     origin = "installed app" if getattr(sys, "frozen", False) else "source"
     parts: list[tuple[str, list[str]]] = [
@@ -257,21 +251,23 @@ def report_text(settings: Settings, job_id: int) -> str:
                 f"python: {platform.python_version()}, {origin}",
                 f"job: {job.id} {job.kind} {job.status} {job.progress:.0%}",
                 f"time: {job.started_at} - {job.finished_at or 'running'}",
-                f"outcome: {job.outcome or '-'} {data or ''}".rstrip(),
+                f"outcome: {job.outcome or '-'} "
+                f"{code if _CODE.fullmatch(code) else ''} {data or ''}".rstrip(),
                 f"calls: {totals.calls}, failed {totals.failed}, in {totals.input_tokens}, "
                 f"cached {totals.cache_hit_tokens}, out {totals.output_tokens}, "
                 f"reasoning {totals.reasoning_tokens}, ${totals.cost_usd:.4f}",
             ],
         ),
-        ("Failed calls", [_call_line(c, scrub) for c in reversed(failed.calls)]),
+        ("Failed calls", [_call_line(settings, c) for c in reversed(failed.calls)]),
         ("Lines without a translation", [f"{n} x {reason}" for reason, n in why.most_common()]),
-        ("Last calls", [_call_line(c, scrub) for c in reversed(page.calls)]),
-        ("Progress", [f"{e.at} {e.progress:.0%} {scrub(e.message)}" for e in steps]),
+        ("Last calls", [_call_line(settings, c) for c in reversed(page.calls)]),
         (
-            "App log",
-            _log_lines(
-                logs_dir(settings), _local(job.started_at), _local(job.finished_at or now), scrub
-            ),
+            "Progress (step, then position in it)",
+            [f"{e.at} {e.progress:.0%} {' '.join(_COUNTER.findall(e.message))}" for e in steps],
+        ),
+        (
+            "Warnings and errors logged (time, level, place in the code)",
+            _log_lines(logs_dir(settings), _local(job.started_at), _local(job.finished_at or now)),
         ),
     ]
     return "\n".join(

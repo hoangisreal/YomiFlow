@@ -248,16 +248,6 @@ def editable(translations: Mapping[int, TranslationRow]) -> dict[int, Translatio
     }
 
 
-def restart_left(conn: sqlite3.Connection, volume_id: int) -> int:
-    """Lines a start-over still has to translate again."""
-    row = conn.execute(
-        "SELECT COUNT(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
-        "WHERE s.volume_id = ? AND t.human_locked = 0 AND t.flag = ?",
-        (volume_id, RESTART_FLAG),
-    ).fetchone()
-    return int(row[0])
-
-
 def count_stale(conn: sqlite3.Connection, volume_id: int) -> int:
     """Segments of a volume still carrying text a re-translation was to replace."""
     row = conn.execute(

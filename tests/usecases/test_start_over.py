@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,8 @@ from support.pipeline import make_runner, make_translator, run_mock_prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible
+from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.reviewer import resolve_open_issues
 from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
@@ -17,8 +20,10 @@ from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import StoreError
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.cli.output import ExitCode
 from yomiflow.usecases import pipeline, services
-from yomiflow.usecases.config import Settings
+from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.services import translation
 
 HAND = "Câu tôi tự dịch."
@@ -48,6 +53,25 @@ def _library(tmp_path: Path) -> tuple[Settings, int, int]:
     conn.execute("VACUUM INTO ?", (str(settings.db_path),))
     conn.close()
     return settings, vol, hand.id
+
+
+def _stops_after_one_scene(settings: Settings) -> Callable[..., Translator]:
+    """The real engine, stopped the way Ctrl-C stops it."""
+
+    def build(_settings: Settings, _vol: int, **_kw: object) -> Translator:
+        calls = 0
+
+        def answer(request: LLMRequest) -> str:
+            nonlocal calls
+            calls += 1
+            if calls > 1:
+                raise KeyboardInterrupt
+            return _new(request)
+
+        runner = make_runner(MockProvider(responder=answer))
+        return Translator(settings.db_path, runner=runner, model="m", concurrency=1)
+
+    return build
 
 
 def _rows(settings: Settings, vol: int) -> dict[int, repo.TranslationRow]:
@@ -143,24 +167,6 @@ def test_a_line_that_fails_again_keeps_its_old_text_and_is_asked_next_time(
     assert "MỚI·" in _rows(settings, vol)[bad.id].text
 
 
-def test_mending_an_old_line_leaves_it_waiting(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    settings, vol, _hand = _library(tmp_path)
-    with open_db(settings.db_path) as conn:
-        line = repo.list_segments(conn, volume_id=vol)[3]
-        repo.replace_qa_issues(
-            conn,
-            volume_id=vol,
-            segment_ids=[line.id],
-            issues=[(line.id, "warning", "pronoun", "sai xưng hô")],
-        )
-    services.start_over(settings, vol)
-    _use(monkeypatch, MockProvider(responder=_new))
-    services.fix_pronouns(settings, vol, standalone=True)
-    assert _rows(settings, vol)[line.id].flag == repo.RESTART_FLAG
-
-
 def test_reading_ahead_again_drops_only_its_checkpoints(tmp_path: Path) -> None:
     settings, vol, _hand = _library(tmp_path)
     assert not pipeline.plan(settings, vol).needs_prescan
@@ -191,3 +197,107 @@ def test_a_dry_run_cannot_start_a_translated_volume_over(tmp_path: Path) -> None
     with pytest.raises(StoreError, match="chạy thử"):
         services.start_over(settings.all_on("echo"), vol)
     assert services.volume_summary(settings, vol).stale == 0
+
+
+def test_an_automatic_run_that_only_lacked_its_book_is_not_free_to_start_over(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vol, _hand = _library(tmp_path)
+    monkeypatch.setattr(services, "only_export_left", lambda *_a: True)
+    monkeypatch.setattr(pipeline, "RANGE", (1e4, 2e4))  # the tiny book costs less than a cent
+    assert pipeline.plan(settings, vol, mode="auto").high_usd == 0
+    again = pipeline.plan(settings, vol, mode="auto", start_over="keep")
+    assert (again.high_usd or 0) > 0 and (again.high_minutes or 0) > 0
+
+
+def test_the_same_request_goes_on_and_another_one_starts_anew(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vol, _hand = _library(tmp_path)
+    assert services.unfinished_start_over(settings, vol) is None
+    lines = services.start_over(settings, vol)
+    assert services.unfinished_start_over(settings, vol) == lines
+    assert services.unfinished_start_over(settings, vol, "reread") is None
+    other = settings.model_copy(update={"translate": ModelChoice.parse("deepseek:other")})
+    assert services.unfinished_start_over(other, vol) is None
+    with open_db(settings.db_path) as conn:
+        first = [repo.list_chapters(conn, vol)[0].id]
+    assert services.unfinished_start_over(settings, vol, chapter_ids=first) is None
+    _use(monkeypatch, MockProvider(responder=_new))
+    services.translate(settings, vol)
+    assert services.unfinished_start_over(settings, vol) is None  # done: asking again is new
+
+
+def test_the_command_run_twice_pays_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings, vol, _hand = _library(tmp_path)
+    argv = ["--data-dir", str(settings.data_dir), "--yes", "translate", str(vol)]
+    argv += ["--start-over", "keep"]
+    with monkeypatch.context() as patch:
+        patch.setattr(translation, "translator", _stops_after_one_scene(settings))
+        assert cli.main(argv) == ExitCode.INTERRUPTED
+    written = sum("MỚI·" in t.text for t in _rows(settings, vol).values())
+    assert written > 0
+    mock = MockProvider(responder=_new)
+    _use(monkeypatch, mock)
+    capsys.readouterr()
+    assert cli.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "going on with the earlier start-over" in out
+    asked = "".join(c.messages[-1].content for c in mock.calls)
+    with open_db(settings.db_path) as conn:
+        total = len(repo.list_segments(conn, volume_id=vol)) - 1
+    assert f"translated {total - written} segments" in out and asked
+
+
+def test_a_reimport_keeps_a_start_over_going(tmp_path: Path) -> None:
+    settings, vol, _hand = _library(tmp_path)
+    lines = services.start_over(settings, vol, "reread")
+    new = services.reimport(settings, vol, tmp_path / "made" / "src.epub", force=True).volume_id
+    with open_db(settings.db_path) as conn:
+        assert repo.get_volume(conn, new).status == "translating"
+        assert not repo.phase1_done(conn, new)  # the second reading is still to come
+    assert services.unfinished_start_over(settings, new, "reread") == lines
+
+
+def test_a_hand_edit_from_another_volume_settles_a_marked_line(tmp_path: Path) -> None:
+    settings, vol, _hand = _library(tmp_path)
+    lines = services.start_over(settings, vol)
+    with open_db(settings.db_path) as conn:
+        line = next(
+            s
+            for s in repo.list_segments(conn, volume_id=vol)
+            if not repo.get_translations(conn, [s.id])[s.id].human_locked
+        )
+        series = repo.get_volume(conn, vol).series_id
+        conn.execute(
+            "INSERT INTO human_override (series_id, source_hash, text) VALUES (?, ?, ?)",
+            (series, line.source_hash, HAND),
+        )
+        repo.apply_overrides(conn, volume_id=vol)
+        row = repo.get_translations(conn, [line.id])[line.id]
+        assert (row.human_locked, row.flag, row.text) == (True, None, HAND)
+        assert repo.restart_left(conn, vol) < lines
+
+
+def test_no_step_pays_to_edit_text_that_is_about_to_go(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vol, _hand = _library(tmp_path)
+    services.start_over(settings, vol)
+    with open_db(settings.db_path) as conn:
+        line = repo.list_segments(conn, volume_id=vol)[3]
+        repo.replace_qa_issues(
+            conn,
+            volume_id=vol,
+            segment_ids=[line.id],
+            issues=[(line.id, "warning", "pronoun", "sai xưng hô")],
+        )
+    mock = MockProvider(responder=_new)
+    _use(monkeypatch, mock)
+    services.fix_pronouns(settings, vol, standalone=True)
+    redone = services.retranslate_segments(settings, vol, [line.id])
+    assert mock.calls == [] and redone.skipped_untranslated == 1
+    _actions, rejected, _rounds = resolve_open_issues(settings.db_path, make_runner(mock), "m", vol)
+    assert mock.calls == [] and rejected == 0

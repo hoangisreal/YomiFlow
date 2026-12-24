@@ -574,6 +574,18 @@ it('a comparison of three models stays blind until the pick, then offers the win
   expect(await screen.findByText(i18n.t('compare.inUse'))).toBeInTheDocument()
 })
 
+it('starting over with a model of unknown price promises no stop at a cap', async () => {
+  db.plan.unpriced = ['x:y'] as never[]
+  await open('/v/1')
+  fireEvent.click(await screen.findByText(i18n.t('volume.more')))
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('startOver.title') }))
+  const go = screen.getByRole('button', { name: new RegExp(i18n.t('startOver.start')) })
+  await waitFor(() => expect(go).toBeEnabled())
+  fireEvent.click(go)
+  expect(await screen.findByText(/The price of x:y is not known in advance/)).toBeVisible()
+  expect(screen.queryByText(/stopping when this volume has cost/)).toBeNull()
+})
+
 it('the last step of an automatic run is the export', async () => {
   db.translated = LINES
   await open('/v/1')

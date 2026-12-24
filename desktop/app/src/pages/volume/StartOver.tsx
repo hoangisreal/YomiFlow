@@ -22,6 +22,10 @@ export function StartOver({ s }: { s: Summary }) {
   const plan = usePlan(s.volume.id, kind, open ? how : undefined)
   const p = open ? plan.data : undefined
   const { range, time, cap } = planWords(p, t, i18n.language)
+  // Spending the app cannot count is not stopped by its cap: never promise that.
+  const ask = p?.unpriced.length
+    ? t('startOver.askUnpriced', { models: p.unpriced.join(', '), time })
+    : t(cap ? 'startOver.ask' : 'startOver.askNoCap', { range, time, cap })
   if (s.translated === 0) return null
   return (
     <div className="w-full">
@@ -53,7 +57,7 @@ export function StartOver({ s }: { s: Summary }) {
                   kind,
                   start_over: how,
                   budget: p?.cap_usd,
-                  ask: t(cap ? 'startOver.ask' : 'startOver.askNoCap', { range, time, cap }),
+                  ask,
                 })
               }
             >
@@ -61,6 +65,7 @@ export function StartOver({ s }: { s: Summary }) {
               {p && p.low_usd !== null && <span className="font-normal opacity-80">{range}</span>}
             </Button>
           )}
+          {start.data?.already_running && <p className="text-sm text-amber">{t('jobs.already')}</p>}
           {start.isError && <ErrorBox error={start.error} />}
         </div>
       )}

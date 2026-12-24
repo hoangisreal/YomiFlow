@@ -464,6 +464,16 @@ def chapter_progress(conn: sqlite3.Connection, volume_id: int) -> list[ChapterPr
     return [ChapterProgress(**dict(r)) for r in rows]
 
 
+def last_change(conn: sqlite3.Connection, volume_id: int) -> str | None:
+    """When a line of the volume last got a new text, by a model or by hand."""
+    row = conn.execute(
+        "SELECT MAX(t.updated_at) FROM translation t JOIN segment s ON s.id = t.segment_id "
+        "WHERE s.volume_id = ?",
+        (volume_id,),
+    ).fetchone()
+    return None if row[0] is None else str(row[0])
+
+
 def volume_progress(conn: sqlite3.Connection, volume_id: int) -> tuple[int, int, int]:
     """(segments, translated, open non-dev QA issues) by counting in SQL, without loading rows.
 

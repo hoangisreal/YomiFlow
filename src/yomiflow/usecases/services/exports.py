@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import BinaryIO
@@ -174,6 +175,13 @@ def last_export(settings: Settings, volume_id: int) -> tuple[ExportView, Path | 
         view.downloadable = True
         return view, path
     return view, None
+
+
+def export_current(conn: sqlite3.Connection, volume_id: int) -> bool:
+    """An EPUB of this volume was written after its newest change of a line."""
+    row = repo.latest_event_row(conn, volume_id=volume_id, kind="export")
+    newest = repo.last_change(conn, volume_id)
+    return row is not None and (newest is None or row.created_at >= newest)
 
 
 def downloads_dir() -> Path:

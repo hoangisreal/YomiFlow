@@ -284,6 +284,24 @@ def test_a_trial_needs_no_review_model(tmp_path: Path) -> None:
         manager.close()
 
 
+def test_translating_does_not_need_a_working_review_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow.usecases.config import ModelChoice
+
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+    settings, vid = _book(tmp_path)
+    settings = settings.model_copy(
+        update={
+            "translate": ModelChoice(provider="deepseek", model="deepseek-v4-pro"),
+            "translate_chain": [],
+            "fallback": None,
+            "review": ModelChoice(provider="removed-from-config", model="m"),
+        }
+    )
+    assert not services.translator(settings, vid).rescuers
+
+
 def test_ai_review_and_learning_have_their_own_cost_lines(tmp_path: Path) -> None:
     settings, vid = _volume(tmp_path)
     spent = {
@@ -412,20 +430,27 @@ def test_auto_run_approves_the_notebook_and_never_stops(
     assert result.file.endswith(".epub") and (settings.out_dir / result.file).is_file()
 
 
+@pytest.mark.parametrize(
+    ("error", "says"),
+    [
+        (PermissionError(13, "Permission denied", "S 1.epub"), "auto_export_locked"),
+        (OSError(28, "No space left on device", "S 1.epub"), "auto_export_failed"),
+    ],
+)
 def test_auto_run_names_the_file_it_could_not_write(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: OSError, says: str
 ) -> None:
     from yomiflow.shared.errors import code_of
 
-    def locked(*_a: object, **_k: object) -> None:
-        raise PermissionError(13, "Permission denied", "S 1.epub")  # open in a reader (Windows)
+    def broken(*_a: object, **_k: object) -> None:
+        raise error
 
     settings, vid = _volume(tmp_path)
-    monkeypatch.setattr(services, "export", locked)
+    monkeypatch.setattr(services, "export", broken)
     with pytest.raises(pipeline.PipelineError, match=r"S 1\.epub") as err:
         pipeline.run_auto(settings, vid)
     code = code_of(err.value)
-    assert code is not None and code[0] == "auto_export_failed" and code[1]["path"] == "S 1.epub"
+    assert code is not None and code[0] == says and code[1]["path"] == "S 1.epub"
 
 
 def test_auto_run_reviews_even_when_the_setting_is_off(

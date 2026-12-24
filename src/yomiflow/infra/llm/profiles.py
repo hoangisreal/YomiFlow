@@ -390,6 +390,13 @@ PRESETS: dict[str, ProviderProfile] = {
 }
 
 
+def _is_anthropic(url: str) -> bool:
+    try:
+        return urlsplit(url).hostname == "api.anthropic.com"
+    except ValueError:  # malformed: the profile's own check names it
+        return False
+
+
 def build_profiles(raw: dict[str, Any] | None) -> dict[str, ProviderProfile]:
     """Presets merged with the ``[providers]`` table of config.toml."""
     profiles = dict(PRESETS)
@@ -398,12 +405,12 @@ def build_profiles(raw: dict[str, Any] | None) -> dict[str, ProviderProfile]:
             raise ProviderError(f"[providers.{name}] phải là một bảng")
         base = profiles.get(name)
         data = {**(base.model_dump() if base else {}), **fields, "name": name}
-        own_url = str(fields.get("base_url") or "https://api.anthropic.com")
         if (
             base
             and base.kind == "anthropic"
             and "kind" not in fields
-            and urlsplit(own_url).hostname != "api.anthropic.com"
+            and fields.get("base_url")
+            and not _is_anthropic(str(fields["base_url"]))
         ):
             # A gateway of the user's: written for the OpenAI form this preset used to have.
             data["kind"] = "openai"

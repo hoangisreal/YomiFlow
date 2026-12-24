@@ -13,7 +13,16 @@ from yomiflow.engines.translate.parse import ParsedLine, parse_output
 from yomiflow.engines.translate.run_base import RunBase
 from yomiflow.engines.translate.state import ABORT_ERRORS, Cancelled, Ctx, RouteEntry
 from yomiflow.engines.translate.window import line_window, utterance_ids
-from yomiflow.infra.llm.errors import AccountError, LLMError, RateLimitError, TransientError
+from yomiflow.infra.llm.errors import (
+    AccountError,
+    FatalProviderError,
+    LLMError,
+    MissingAPIKeyError,
+    NetworkDownError,
+    RateLimitError,
+    SandboxViolationError,
+    TransientError,
+)
 from yomiflow.infra.llm.runtime import call_place
 from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
@@ -37,6 +46,8 @@ class LineRescuer(RunBase):
     """
 
     def _rescue(self, conn: sqlite3.Connection, ctx: Ctx, total_lines: int) -> None:
+        self._begin_scene()  # a route the user picked during the last scenes applies from here
+        self._end_scenes()
         with self._lock:
             failed = dict(self._failed)
             entries = [*self._route[self._active :], *self.rescuers]
@@ -48,7 +59,10 @@ class LineRescuer(RunBase):
                 len(failed),
             )
             return
-        ladder = list({e.label: e for e in entries}.values())
+        ladder: list[RouteEntry] = []
+        for e in entries:  # the first of a name stays: the one in use, not a spare like it
+            if e.label not in {x.label for x in ladder}:
+                ladder.append(e)
         by_scene: dict[int, list[int]] = defaultdict(list)
         for seg_id, scene_id in sorted(failed.items()):
             by_scene[scene_id].append(seg_id)
@@ -73,13 +87,18 @@ class LineRescuer(RunBase):
         segs = repo.list_segments(conn, scene_id=scene.id)
         stored = repo.get_translations(conn, list(ids))
         locked = {i for i, t in stored.items() if t.human_locked}
+        for seg_id in locked:  # typed by the user while the run went on
+            self._not_failed(seg_id)
         left = {s.ordinal: s for s in segs if s.id in ids and s.id not in locked}
         reasons = dict.fromkeys(left, "chưa có bản dịch hợp lệ")
+        with self._lock:
+            in_use = self._route[self._active]
         for entry in list(ladder):
             if not left:
                 return
             if self.cancel.is_set():
                 raise Cancelled
+            self._await_offpeak(entry)
             messages = [
                 Message(role="system", content=ctx.system),
                 Message(role="user", content=self._rescue_ask(conn, ctx, scene, segs, reasons)),
@@ -90,8 +109,16 @@ class LineRescuer(RunBase):
                 logger.warning("dịch riêng câu lỗi: bỏ %s: %s", entry.label, exc)
                 ladder.remove(entry)
                 continue
-            except ABORT_ERRORS:
-                raise
+            except ABORT_ERRORS as exc:
+                # The model that translated the book stops the run as anywhere else. A spare one
+                # may be misspelled or gone, and that is no reason to lose the book over a line.
+                gone = isinstance(exc, FatalProviderError | MissingAPIKeyError)
+                ends = isinstance(exc, NetworkDownError | SandboxViolationError)
+                if entry is in_use or ends or not gone:
+                    raise
+                logger.warning("dịch riêng câu lỗi: bỏ %s: %s", entry.label, exc)
+                ladder.remove(entry)
+                continue
             except (TransientError, RateLimitError) as exc:
                 # Its retries are spent already: do not wait for them again at every scene.
                 logger.warning("dịch riêng câu lỗi: %s không trả lời: %s", entry.label, exc)

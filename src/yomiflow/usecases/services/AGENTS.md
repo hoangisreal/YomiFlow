@@ -24,7 +24,7 @@
 - `routes.py`: `route_view`, `switch_route` (model of a running job)
 - `review.py`: `refine`, `auto_review` (with bounded `redo_rounds`), `resolve_issues`, `auto_cycle_current` ·
   `compare.py`: `compare_models`
-- `exports.py`: `export`, `save_export_copy`, `font_upload` (file name, style defaults, stale check)
+- `exports.py`: `export`, `export_current`, `save_export_copy`, `font_upload` (file name, style defaults, stale check)
 - `monitor.py`: `job_history`, `job_calls`, `failed_lines`, `step_of`, `save_report` (a run as text for an issue;
   `_Scrub` takes out keys, quotes and every name of the library: new text in it goes through it)
 - `notebook.py`: `replace_bible`, `bible_view`, `import_termset` · `address.py`: `address_review`

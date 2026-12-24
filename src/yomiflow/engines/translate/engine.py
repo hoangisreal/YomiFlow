@@ -585,19 +585,24 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
             turn = turns.get(scene.id)
             replay = ctx.fix if ctx.fix is not None else ctx.review
             if replay is not None:
-                if turn is None or not all(s.id in translations for s in need):
-                    # Never translate in fix/review mode: an unfinished scene stays as it is.
+                # Never translate in fix/review mode: a line without a translation stays as it is,
+                # and does not keep the lines beside it from being fixed.
+                ready = [s for s in need if s.id in translations]
+                skip = turn is None or (bool(need) and not ready)
+                if ctx.fix is not None and ctx.fix_mode == "redo" and scene.id in replay:
+                    # Asked lines that are not redone: the job must not read "0 lỗi".
+                    asked_ids = replay[scene.id]
+                    lost = [i for i in asked_ids if skip or i not in translations]
+                    with self._lock:
+                        self._stats.segments_failed += len(lost)
+                if turn is None or skip:
                     if scene.id in replay:
                         logger.warning("cảnh %d chưa dịch xong; bỏ qua bước sửa/soát", scene.id)
-                        if ctx.fix is not None and ctx.fix_mode == "redo":
-                            # Asked lines that were not redone: the job must not read "0 lỗi".
-                            with self._lock:
-                                self._stats.segments_failed += len(replay[scene.id])
                         self._tick(reused=False)
                     if turn is not None:  # later scenes were translated with it in history
                         history += _exchange(turn.request, turn.response)
                     continue
-                history += [Message(role="user", content=turn.request)]
+                before = [*history, Message(role="user", content=turn.request)]
                 # The scene being worked on is shown as the book has it now (fixes, reviews and
                 # hand edits included), so no edit is proposed against an older answer...
                 current = scene_answer(conn, segs)
@@ -605,14 +610,14 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                     findings = ctx.fix.get(scene.id)
                     if findings:
                         with call_place(chapter.id, scene.id):
-                            self._fix_scene(conn, ctx, scene, need, findings, history, current)
+                            self._fix_scene(conn, ctx, scene, ready, findings, before, current)
                         self._tick(reused=False)
                 elif scene.id in replay:
                     with call_place(chapter.id, scene.id):
-                        self._review_scene(conn, ctx, chapter, scene, need, history, current)
+                        self._review_scene(conn, ctx, chapter, scene, ready, before, current)
                 # ...while later scenes replay the answer exactly as it was sent: that prefix is
                 # what the provider cached (ADR-0005).
-                history.append(Message(role="assistant", content=turn.response))
+                history += _exchange(turn.request, turn.response)
                 continue
             if turn is not None and not forced and all(s.id in translations for s in need):
                 history += _exchange(turn.request, turn.response)

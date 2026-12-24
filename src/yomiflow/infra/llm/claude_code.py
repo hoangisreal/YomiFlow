@@ -30,12 +30,18 @@ def find_tool(name: str) -> str | None:
 
 
 class ToolError(Exception):
-    """What the tool itself said went wrong; ``llm/cli.py`` sorts it."""
+    """What the tool itself said went wrong, and what it cost; ``llm/cli.py`` sorts it."""
+
+    def __init__(self, message: str, usage: Usage | None = None) -> None:
+        super().__init__(message)
+        self.usage = usage or Usage()
 
 
 def claude_argv(effort: str, system_file: str | None) -> list[str]:
-    """No tools, MCP servers, plugins, CLAUDE.md or saved session. The tool's own system prompt
-    stays; ours is added after it, where Anthropic's cache keeps it between scenes."""
+    """No tools, MCP servers, plugins, CLAUDE.md or saved session, and none of the user's
+    settings files: an ``env`` there could send the book to another server or bill a key. The
+    tool's own system prompt stays; ours is added after it, where Anthropic's cache keeps it
+    between scenes."""
     return [
         "-p",
         "--output-format",
@@ -44,6 +50,8 @@ def claude_argv(effort: str, system_file: str | None) -> list[str]:
         "",
         "--strict-mcp-config",
         "--safe-mode",
+        "--setting-sources",
+        "",
         "--no-session-persistence",
         "--exclude-dynamic-system-prompt-sections",
         "--effort",
@@ -57,8 +65,8 @@ def claude_env(env: Mapping[str, str]) -> dict[str, str]:
     return {k: v for k, v in env.items() if not k.startswith("CLAUDE_CODE_USE_")}
 
 
-def read_claude(stdout: str) -> tuple[str, Usage, str]:
-    """(text, usage, finish reason) from ``--output-format json``."""
+def read_claude(stdout: str) -> tuple[str, Usage]:
+    """(text, usage) from ``--output-format json``."""
     try:
         data = json.loads(stdout)
     except json.JSONDecodeError:
@@ -69,9 +77,6 @@ def read_claude(stdout: str) -> tuple[str, Usage, str]:
     if not isinstance(data, dict) or data.get("type") != "result":
         raise ToolError(stdout)
     text = str(data.get("result") or "")
-    if data.get("is_error"):
-        status = data.get("api_error_status")
-        raise ToolError(f"HTTP {status}: {text}" if status else text or str(data.get("subtype")))
     u = _table(data.get("usage"))
     hit = _int(u, "cache_read_input_tokens")
     miss = _int(u, "input_tokens") + _int(u, "cache_creation_input_tokens")
@@ -82,7 +87,16 @@ def read_claude(stdout: str) -> tuple[str, Usage, str]:
         output_tokens=_int(u, "output_tokens"),
         reasoning_tokens=_int(_table(u.get("output_tokens_details")), "thinking_tokens"),
     )
-    return text, usage, "length" if data.get("stop_reason") == "max_tokens" else "stop"
+    if data.get("is_error"):
+        status = data.get("api_error_status")
+        raise ToolError(
+            f"HTTP {status}: {text}" if status else text or str(data.get("subtype")), usage
+        )
+    if data.get("stop_reason") == "max_tokens":
+        raise ToolError("reply exceeded the maximum output token limit", usage)
+    if data.get("stop_reason") == "refusal":
+        raise ToolError(f"usage policy: {text}", usage)
+    return text, usage
 
 
 def _table(value: object) -> dict[str, Any]:

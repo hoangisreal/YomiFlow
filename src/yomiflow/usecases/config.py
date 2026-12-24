@@ -210,9 +210,11 @@ class Settings(BaseModel):
         if set(run) - allowed:
             raise ConfigError(f"{source}: [run] chỉ nhận {', '.join(RUN_KEYS)}")
         update.update(run)
-        if run.get("claude_plan") is True:
-            claude = update["providers"]["claude-cli"]
-            update["providers"]["claude-cli"] = claude.model_copy(update={"enabled": True})
+        # One switch for every way to run Claude Code, a [providers] table of the user's included.
+        for name, profile in update["providers"].items():
+            if profile.cli == "claude":
+                on = {"enabled": run.get("claude_plan") is True}
+                update["providers"][name] = profile.model_copy(update=on)
         if "export" in data:
             export_raw = data["export"]
             if not isinstance(export_raw, dict):

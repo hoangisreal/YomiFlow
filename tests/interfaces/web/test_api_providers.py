@@ -69,6 +69,25 @@ def test_the_claude_plan_is_off_until_it_is_turned_on(
     client.put("/api/v1/connections/claude-cli/enabled", json={"enabled": False})
     assert not settings.providers["claude-cli"].enabled
     assert _conns(client)["claude-cli"]["status"] == "disabled"
+    # An older version refuses keys it does not know, so none is left behind.
+    assert "claude_plan" not in app_settings_path().read_text(encoding="utf-8")
+
+
+def test_the_claude_switch_covers_hand_written_tables() -> None:
+    tables = {"claude-cli": {"enabled": True}, "mine": {"kind": "cli", "cli": "claude"}}
+    off = Settings.from_config({"providers": tables}).providers
+    assert not off["claude-cli"].enabled and not off["mine"].enabled
+    on = Settings.from_config({"providers": tables, "run": {"claude_plan": True}}).providers
+    assert on["claude-cli"].enabled and on["mine"].enabled
+
+
+def test_a_spare_model_that_is_turned_off_is_left_out(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude = ModelChoice.parse("claude-cli:claude-haiku-5-5")
+    settings.ensure_dirs()
+    spare = settings.model_copy(update={"translate_chain": (claude,), "fallback": claude})
+    services.translation.translator(spare, 1)  # raises when a spare model stops the run
 
 
 def test_add_edit_and_remove_a_custom_provider(client: TestClient, settings: Settings) -> None:

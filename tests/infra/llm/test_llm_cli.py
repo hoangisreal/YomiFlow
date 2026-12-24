@@ -28,9 +28,13 @@ from yomiflow.infra.llm.cli import (
 )
 from yomiflow.infra.llm.errors import (
     AccountError,
+    ConnectionLostError,
     FatalProviderError,
+    NotEnabledError,
     ProviderError,
+    RefusalError,
     TransientError,
+    TruncatedError,
 )
 from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
@@ -312,6 +316,7 @@ def test_claude_code_is_asked_without_tools_and_its_usage_counts_the_cache() -> 
     argv, stdin, cwd, child, system = seen[0]
     assert argv[:2] == ["claude", "-p"] and argv[argv.index("--tools") + 1] == ""
     assert {"--strict-mcp-config", "--safe-mode", "--no-session-persistence"} <= set(argv)
+    assert argv[argv.index("--setting-sources") + 1] == ""  # its env could redirect the book
     assert argv[argv.index("--effort") + 1] == "low" and "high" in seen[1][0]
     assert argv[-2:] == ["--model", "claude-haiku-5-5"]
     assert system == "Sổ tay." and "[1] Quiet." in stdin and "Quiet" not in " ".join(argv)
@@ -336,6 +341,37 @@ def test_claude_code_is_asked_without_tools_and_its_usage_counts_the_cache() -> 
             QuotaExhaustedError,
         ),
         (_claude_says(is_error=True, result="", api_error_status=429), QuotaExhaustedError),
+        # Claude Code's words for an overloaded server, a missing model and no network.
+        (
+            _claude_says(
+                is_error=True,
+                api_error_status=529,
+                result="API Error: Overloaded. This is usually temporary — try again in a moment.",
+            ),
+            TransientError,
+        ),
+        (
+            _claude_says(is_error=True, result="API Error: 500 Internal server error"),
+            TransientError,
+        ),
+        (
+            _claude_says(is_error=True, api_error_status=404, result="issue with the model"),
+            FatalProviderError,
+        ),
+        (
+            _claude_says(is_error=True, result="API Error: Unable to connect (ECONNREFUSED)"),
+            ConnectionLostError,
+        ),
+        (
+            _claude_says(is_error=True, result="appears to violate our Usage Policy"),
+            RefusalError,
+        ),
+        (
+            _claude_says(is_error=True, result="exceeded the 32000 output token maximum"),
+            TruncatedError,
+        ),
+        (_claude_says(stop_reason="max_tokens"), TruncatedError),
+        (_claude_says(stop_reason="refusal"), RefusalError),
         ("Segmentation fault", ProviderError),
         ("", ProviderError),
         (_claude_says(result=""), TransientError),
@@ -349,14 +385,8 @@ def test_what_claude_code_refuses_is_an_error_not_a_translation(
         provider.complete(_ask())
 
 
-def test_a_reply_cut_by_the_model_limit_says_so() -> None:
-    cut = _claude_says(stop_reason="max_tokens")
-    provider = CLIProvider(_CLAUDE, runner=lambda *_a: Completed(0, cut, ""), env={})
-    assert provider.complete(_ask()).finish_reason == "length"
-
-
 def test_claude_code_runs_only_after_the_user_turned_it_on() -> None:
-    with pytest.raises(FatalProviderError):
+    with pytest.raises(NotEnabledError):
         make_provider("claude-cli", PRESETS)
 
 

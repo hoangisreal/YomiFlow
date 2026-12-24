@@ -178,8 +178,12 @@ def set_claude_plan(
     """Turn Claude Code on the user's own Claude plan on or off; off is how the app comes."""
     with guard:
         app = load_app_settings(settings.app_settings_file)
-        run = app.get("run")
-        app["run"] = {**(run if isinstance(run, dict) else {}), "claude_plan": enabled}
+        run = dict(app.get("run") or {})
+        # Off is the default, and older versions refuse a file with a key they do not know.
+        run.pop("claude_plan", None)
+        app["run"] = {**run, "claude_plan": True} if enabled else run
+        if not app["run"]:
+            del app["run"]
         _write_app_settings(settings, app, ("claude_plan", "providers"))
     return next(c for c in list_connection_views(settings) if c.id == "claude-cli")
 

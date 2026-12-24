@@ -31,6 +31,11 @@ class MissingAPIKeyError(LLMError):
     """Env var for the provider key is unset or empty."""
 
 
+class NotEnabledError(MissingAPIKeyError):
+    """A connection the user has not turned on. Like one without a key: a step on it cannot
+    start, and a spare model on it is left out."""
+
+
 class RateLimitError(LLMError):
     def __init__(self, message: str, retry_after: float | None = None) -> None:
         super().__init__(message)

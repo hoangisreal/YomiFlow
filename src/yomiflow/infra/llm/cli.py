@@ -44,9 +44,13 @@ from yomiflow.infra.llm.claude_code import (
 )
 from yomiflow.infra.llm.errors import (
     AccountError,
+    ConnectionLostError,
     FatalProviderError,
+    LLMError,
     ProviderError,
+    RefusalError,
     TransientError,
+    TruncatedError,
 )
 from yomiflow.infra.llm.profiles import ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
@@ -307,6 +311,35 @@ def classify(who: str, message: str) -> ProviderError:
     return ProviderError(f"{who}: {text or 'lỗi không rõ'}")
 
 
+_HTTP_STATUS = re.compile(r"\b(?:HTTP|API Error:?) (\d{3})\b")
+_NO_NETWORK = re.compile(
+    r"unable to connect|connection (error|refused|reset)|ECONN\w+|ENOTFOUND|EAI_AGAIN|fetch failed",
+    re.IGNORECASE,
+)
+_TOO_LONG = re.compile(r"exceeded the \S+ output token", re.IGNORECASE)
+_USAGE_POLICY = re.compile(r"usage policy", re.IGNORECASE)
+
+
+def _claude_error(message: str, usage: Usage) -> LLMError:
+    """Claude Code's own words, sorted by the HTTP status in them first: its advice for an
+    overloaded server ("try again in a moment") reads like that of a used-up plan."""
+    who = "claude"
+    text = message.strip()[:300]
+    found = _HTTP_STATUS.search(text)
+    status = int(found[1]) if found else 0
+    if status >= 500 or status in {408, 409}:
+        return TransientError(f"{who}: máy chủ của Anthropic đang lỗi hoặc quá tải ({text})")
+    if status == 404:
+        return FatalProviderError(f"{who}: không có model này hoặc gói không dùng được ({text})")
+    if _USAGE_POLICY.search(text):
+        return RefusalError(f"{who}: Claude từ chối yêu cầu này ({text})", usage)
+    if _TOO_LONG.search(text):
+        return TruncatedError(f"{who}: câu trả lời chạm giới hạn độ dài ({text})", usage)
+    if not status and _NO_NETWORK.search(text):
+        return ConnectionLostError(f"{who}: không nối được tới máy chủ ({text})")
+    return classify(who, text)
+
+
 class CLIProvider:
     """One vendor CLI behind the provider interface (``complete`` is thread-safe)."""
 
@@ -326,14 +359,6 @@ class CLIProvider:
             raise coded(
                 ProviderError(f"provider {profile.name}: thiếu `cli` (codex)"),
                 "cli_missing_tool",
-                name=profile.name,
-            )
-        if not profile.enabled:
-            raise coded(
-                FatalProviderError(
-                    f"{profile.name}: chưa bật; đọc cảnh báo rồi bật trong Cài đặt, mục Kết nối"
-                ),
-                "plan_not_enabled",
                 name=profile.name,
             )
         self.profile = profile
@@ -389,9 +414,8 @@ class CLIProvider:
             started = time.monotonic()  # time in the queue is not the model's latency
             if self.tool == "codex":
                 text, usage = self._ask_codex(request, system, task)
-                finish = "stop"
             else:
-                text, usage, finish = self._claude(request, system, task)
+                text, usage = self._claude(request, system, task)
         if not text.strip():
             raise coded(
                 TransientError(f"{self.tool}: trả lời rỗng"), "llm_empty_reply", name=self.tool
@@ -401,7 +425,7 @@ class CLIProvider:
             model=request.model,
             text=text,
             usage=usage,
-            finish_reason=finish,
+            finish_reason="stop",
             latency_ms=int((time.monotonic() - started) * 1000),
         )
 
@@ -441,7 +465,7 @@ class CLIProvider:
                 )
             return Path(self._folder.name)
 
-    def _claude(self, request: LLMRequest, system: str, task: str) -> tuple[str, Usage, str]:
+    def _claude(self, request: LLMRequest, system: str, task: str) -> tuple[str, Usage]:
         """One question to Claude Code, in a process of its own."""
         work = self._work()
         system_file = None
@@ -463,7 +487,7 @@ class CLIProvider:
         try:
             return read_claude(done.stdout)
         except ToolError as exc:
-            raise classify(self.tool, str(exc).strip() or done.stderr) from None
+            raise _claude_error(str(exc).strip() or done.stderr, exc.usage) from None
 
     def _exec(self, argv: list[str], stdin: str, work: Path) -> Completed:
         return self._run(argv, stdin, work, self._env, self.profile.request_timeout())

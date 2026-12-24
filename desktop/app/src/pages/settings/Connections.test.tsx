@@ -86,6 +86,36 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('shows a provider saved while the first list is still loading', async () => {
+  const usual = globalThis.fetch
+  let saved = false
+  let asked = 0
+  let release = () => {}
+  const held = new Promise<void>((done) => (release = done))
+  const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+  const mine = { ...conn('mine', 'https://mine.invalid/v1'), group: 'custom', custom: true }
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const path = new URL(req.url).pathname.replace('/api/v1', '')
+    if (path === '/providers/mine') {
+      saved = true
+      return json(mine)
+    }
+    if (path !== '/connections') return usual(req)
+    const list = saved ? [mine] : [] // as the server had it when asked
+    if (++asked === 1) await held
+    return json(list)
+  })
+  await open()
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.add') }))
+  fireEvent.change(screen.getByLabelText(i18n.t('providers.name')), { target: { value: 'mine' } })
+  fireEvent.change(screen.getByLabelText(i18n.t('providers.baseUrl')), { target: { value: 'https://mine.invalid/v1' } })
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('providers.save') }))
+  await settle()
+  release()
+  await settle()
+  await waitFor(() => expect(screen.getByRole('button', { name: `${i18n.t('settings.addKey')} mine` })).toBeInTheDocument())
+})
+
 it('checks the key of a provider no step uses yet, when it is saved', async () => {
   await open()
   expect(listed).toEqual(['used']) // a visit asks nobody but the providers in use

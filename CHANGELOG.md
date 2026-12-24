@@ -5,6 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Fixed
+- A provider added in Settings while the list of providers was still loading now shows up without reloading the page.
+- The list of providers loads faster on Windows: local servers (Ollama, LM Studio) are now looked for at the same time, not one after another.
 - The desktop app now writes its run log to `logs/desktop.log` in the data folder, with API keys masked. Before, a backend error left no trace once the app closed.
 - A subscription agent (such as agy) that ends a turn with a notice instead of an answer, for example when the quota is used up, is now an error with its own words. Before, the notice counted as a translation with every line missing, once per scene.
 - A scene answered without a single translated line goes to the next model of the route. After three such scenes in a row the app tries one neutral test line: if the model cannot translate that either, the run moves to the next model for good, or stops and quotes what the model said.

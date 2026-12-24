@@ -121,7 +121,10 @@ class CodexServer:
                 cmd=argv[0],
             ) from None
         self._ids = itertools.count(1)
-        self._lock = threading.Lock()  # the maps below, and one writer at a time
+        self._lock = threading.Lock()  # the maps below
+        # Written by a thread of its own: a Codex that stops reading blocks that thread only,
+        # and every caller still has its deadline.
+        self._outbox: queue.SimpleQueue[str | None] = queue.SimpleQueue()
         self._answers: dict[int, queue.SimpleQueue[dict[str, Any] | None]] = {}
         self._events: dict[str, queue.SimpleQueue[dict[str, Any] | None]] = {}
         self._spent: dict[str, dict[str, int]] = {}
@@ -130,6 +133,7 @@ class CodexServer:
         self._errors = threading.Thread(target=self._drain, name="codex-stderr", daemon=True)
         self._errors.start()
         threading.Thread(target=self._read, name="codex-stdout", daemon=True).start()
+        threading.Thread(target=self._write, name="codex-stdin", daemon=True).start()
 
     def start(self) -> None:
         self.call(
@@ -140,9 +144,7 @@ class CodexServer:
         self._send({"method": "initialized"})
 
     def close(self) -> None:
-        with contextlib.suppress(OSError, ValueError):
-            if self._proc.stdin:
-                self._proc.stdin.close()  # codex leaves by itself when its input ends
+        self._outbox.put(None)  # codex leaves by itself when its input ends
         try:
             self._proc.wait(timeout=2)
         except subprocess.TimeoutExpired:
@@ -171,6 +173,8 @@ class CodexServer:
         try:
             reply = box.get(timeout=timeout)
         except queue.Empty:
+            # Bookkeeping answers at once: this process hangs, and would hang every later call.
+            kill_tree(self._proc)
             raise TransientError(f"codex: {method} không trả lời") from None
         finally:
             with self._lock:
@@ -187,10 +191,17 @@ class CodexServer:
         return TransientError(f"codex đã thoát giữa chừng ({said or 'không rõ lý do'})")
 
     def _send(self, message: dict[str, Any]) -> None:
-        with self._lock, contextlib.suppress(OSError, ValueError):  # gone: the reader says so
-            if self._proc.stdin:
-                self._proc.stdin.write(json.dumps(message, ensure_ascii=False) + "\n")
-                self._proc.stdin.flush()
+        self._outbox.put(json.dumps(message, ensure_ascii=False) + "\n")
+
+    def _write(self) -> None:
+        stdin = self._proc.stdin
+        assert stdin is not None
+        with contextlib.suppress(OSError, ValueError):  # gone: the reader says so
+            while (line := self._outbox.get()) is not None:
+                stdin.write(line)
+                stdin.flush()
+        with contextlib.suppress(OSError, ValueError):
+            stdin.close()
 
     def _drain(self) -> None:
         for line in self._proc.stderr or ():
@@ -262,6 +273,7 @@ class CodexServer:
         started = self.call(
             "turn/start",
             {"threadId": thread, "input": [{"type": "text", "text": text}], "effort": effort},
+            min(timeout, CALL_TIMEOUT_S),
         )
         turn = started["turn"]["id"]
         deadline = time.monotonic() + timeout
@@ -368,8 +380,9 @@ class CodexSessions:
                 raise TransientError(f"codex: {exc}") from exc
             raise
         said = Message(role="assistant", content=answer)
-        thread.holds = held(f"{request.model}\n{system}", [*history, ask, said])
-        thread.used, thread.busy = time.monotonic(), False
+        holds = held(f"{request.model}\n{system}", [*history, ask, said])
+        with self._lock:  # never idle under its old contents
+            thread.holds, thread.used, thread.busy = holds, time.monotonic(), False
         return answer, usage
 
     def _take(

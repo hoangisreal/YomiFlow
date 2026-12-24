@@ -29,7 +29,7 @@ import threading
 import time
 import weakref
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
-from concurrent.futures import CancelledError, Future
+from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -92,6 +92,7 @@ CANCEL_WAIT_S = 2.0
 MODEL_LIST_TIMEOUT_S = 60.0
 REAP_WAIT_S = 2.0
 EXIT_POLL_S = 0.1
+ANSWER_POLL_S = 0.5
 STDERR_TAIL = 4096
 
 
@@ -109,6 +110,9 @@ class _Tail:
         while chunk := await stream.read(4096):
             self._buf += chunk
             del self._buf[:-STDERR_TAIL]
+
+    def clear(self) -> None:
+        self._buf.clear()
 
     @property
     def text(self) -> str:
@@ -226,20 +230,29 @@ class _Client:
         self._parts: list[str] = []
         self._message_id: str | None = None
         self._fresh = True
+        self._session: str | None = None  # the conversation whose answer is being collected
         # tool_call_update may omit fields that did not change, kind included.
-        self._kinds: dict[str, str | None] = {}
+        self._kinds: dict[tuple[str, str], str | None] = {}
 
-    def begin(self) -> None:
-        """Forget the last answer: a new ask follows in the same process."""
+    def begin(self, session_id: str) -> None:
+        """Collect a new answer: the process stays, the last answer is forgotten."""
+        self._session = session_id
         self._parts, self._message_id, self._fresh = [], None, True
+
+    def end(self) -> None:
+        """The answer is complete: whatever is still said belongs to no request."""
+        self._session = None
 
     @property
     def text(self) -> str:
         return "".join(self._parts)
 
-    def _kind(self, call: Any) -> str | None:
-        call_id = str(getattr(call, "tool_call_id", ""))
-        kind = getattr(call, "kind", None) or self._kinds.get(call_id)
+    def _kind(self, session_id: str, call: Any) -> str | None:
+        call_id = (session_id, str(getattr(call, "tool_call_id", "")))
+        # A call that starts says its own kind: ids come back in later turns of the process.
+        starts = getattr(call, "session_update", "") == "tool_call"
+        known = None if starts else self._kinds.get(call_id)
+        kind = getattr(call, "kind", None) or known
         self._kinds[call_id] = kind
         return kind
 
@@ -248,9 +261,9 @@ class _Client:
             self.violation = f"{title}: {', '.join(bad)}"
             self.violated.set()
 
-    def _watch(self, call: Any) -> tuple[str | None, list[str], list[str]]:
+    def _watch(self, session_id: str, call: Any) -> tuple[str | None, list[str], list[str]]:
         """(kind, every path named, offending items); flags a violation if any."""
-        kind = self._kind(call)
+        kind = self._kind(session_id, call)
         raw_input = getattr(call, "raw_input", None)
         paths = [*_call_paths(call), *raw_paths(raw_input)]
         bad = [f"tool {kind or 'không rõ loại'}"] if kind not in ALLOWED_KINDS else []
@@ -266,7 +279,7 @@ class _Client:
         options: list[PermissionOption],
         **kwargs: Any,
     ) -> RequestPermissionResponse:
-        kind, paths, bad = self._watch(tool_call)
+        kind, paths, bad = self._watch(session_id, tool_call)
         # Only grant what we could check: file tools naming at least one path, all inside.
         allow = next((o for o in options if o.kind == "allow_once"), None)
         if not bad and kind in GRANTABLE_KINDS and paths and allow is not None:
@@ -276,6 +289,8 @@ class _Client:
     async def session_update(self, session_id: str, update: Any, **kwargs: Any) -> None:
         kind = getattr(update, "session_update", "")
         if kind == "agent_message_chunk":
+            if session_id != self._session:
+                return  # late words of another conversation: never part of this answer
             message_id = getattr(update, "message_id", None)
             if self._fresh or (message_id is not None and message_id != self._message_id):
                 # Text before a tool call or in an earlier message is the agent's commentary.
@@ -283,8 +298,8 @@ class _Client:
             self._message_id = message_id
             self._parts.append(getattr(update.content, "text", "") or "")
         elif kind in {"tool_call", "tool_call_update"}:
-            self._watch(update)
-            if kind == "tool_call":
+            self._watch(session_id, update)  # of any conversation, at any time
+            if kind == "tool_call" and session_id == self._session:
                 self._fresh = True
 
     def on_connect(self, conn: Any) -> None:
@@ -336,15 +351,30 @@ class _Lane:
         self.sessions: dict[str, str] = {}  # what a conversation holds -> its id, oldest first
         self._loop = _agents_loop()
         self._jobs: asyncio.Queue[_Job | None] = asyncio.Queue()
-        self._served = asyncio.run_coroutine_threadsafe(agent.serve(self._jobs), self._loop)
+        self._busy = False
+        self._gone = threading.Event()  # the process and its children are dead
+        self._served = asyncio.run_coroutine_threadsafe(
+            agent.serve(self._jobs, self._gone), self._loop
+        )
 
     @property
     def alive(self) -> bool:
-        return not self._served.done()
+        return not self._gone.is_set() and not self._served.cancelled()
 
     def ask(self, job: _Job) -> _Answer:
+        self._busy = True
         self._loop.call_soon_threadsafe(self._jobs.put_nowait, job)
-        return job.done.result()
+        while True:
+            gone = not self.alive
+            try:
+                # In short waits: on Windows Ctrl-C reaches Python only between them.
+                answer = job.done.result(ANSWER_POLL_S)
+            except FutureTimeout:
+                if gone:  # it died before it took the job, which nobody will answer
+                    raise TransientError("agent đã thoát trước khi nhận yêu cầu") from None
+                continue
+            self._busy = False
+            return answer
 
     def keep(self, holds: str, session_id: str) -> None:
         self.sessions[holds] = session_id
@@ -352,11 +382,16 @@ class _Lane:
             del self.sessions[next(iter(self.sessions))]
 
     def close(self) -> None:
-        """Ends the agent and waits until its process is gone."""
-        if self.alive:
+        """Ends the agent, in the middle of a turn too, and waits until its process is gone."""
+        if not self.alive:
+            return
+        if self._busy:
+            self._served.cancel()
+        else:
             self._loop.call_soon_threadsafe(self._jobs.put_nowait, None)
-            with contextlib.suppress(FutureTimeout, CancelledError):
-                self._served.result(REAP_WAIT_S * 4)
+        # A provider may be collected on the loop's own thread, which has to do the ending.
+        if asyncio._get_running_loop() is not self._loop:
+            self._gone.wait(REAP_WAIT_S * 4)
 
 
 class ACPProvider:
@@ -429,6 +464,8 @@ class ACPProvider:
         holds = held(setup, history)
         with self._gate:
             started = time.monotonic()  # time in the queue is not the model's latency
+            if self._agent.escaped is not None:  # after its last answer, with nobody waiting
+                raise SandboxViolationError(self._agent.escaped)
             lane = self._take(holds)
             session_id = lane.sessions.pop(holds, None)
             if session_id is not None:  # it has everything but this ask
@@ -491,6 +528,7 @@ class _Agent:
         self.name = profile.name
         self._env = env
         self._timeout = timeout
+        self.escaped: str | None = None  # a violation seen between two requests
 
     async def models(self, work: Path) -> list[str]:
         argv = resolve_argv([str(self.profile.binary), *self.profile.args], self._env.get("PATH"))
@@ -519,31 +557,68 @@ class _Agent:
         }
         return list(options.get("model", []))
 
-    async def serve(self, jobs: asyncio.Queue[_Job | None]) -> None:
-        """One agent process answering ``jobs`` in order, until one fails or None comes."""
-        job = await jobs.get()
+    async def serve(self, jobs: asyncio.Queue[_Job | None], gone: threading.Event) -> None:
+        """One agent process answering ``jobs`` in order, until one fails, None comes, or the
+        agent does something wrong or dies while it waits. ``gone`` is set when it has ended."""
+        job: _Job | None = None
         try:
+            job = await jobs.get()
+            if job is None:
+                return
             # An orphan the agent left behind may still sit in the folder (Windows then refuses
             # the delete); losing a temp folder is better than losing a paid-for answer.
             with tempfile.TemporaryDirectory(
                 prefix="yomiflow-acp-", ignore_cleanup_errors=True
             ) as tmp:
-                async with self._live(Path(tmp)) as ask:
+                async with self._live(Path(tmp)) as (ask, idle):
                     while job is not None:
                         job.done.set_result(await ask(job))
-                        job = await jobs.get()
+                        job = None
+                        job = await idle(jobs)
         except BaseException as exc:
             # Only now, with the process tree gone: a caller told of a violation may go on.
             if job is not None and not job.done.done():
                 job.done.set_exception(exc)
+            elif isinstance(exc, SandboxViolationError):
+                self.escaped = str(exc)
+        finally:
+            gone.set()
 
     @contextlib.asynccontextmanager
-    async def _live(self, work: Path) -> AsyncIterator[Callable[[_Job], Awaitable[_Answer]]]:
+    async def _live(
+        self, work: Path
+    ) -> AsyncIterator[
+        tuple[
+            Callable[[_Job], Awaitable[_Answer]],
+            Callable[[asyncio.Queue[_Job | None]], Awaitable[_Job | None]],
+        ]
+    ]:
         argv = resolve_argv([str(self.profile.binary), *self.profile.args], self._env.get("PATH"))
         client = _Client(work)
         stderr = _Tail()
 
+        async def idle(jobs: asyncio.Queue[_Job | None]) -> _Job | None:
+            """The next job. The agent stays watched while it has none: a tool it still runs
+            outside the folder ends it at once, as during an answer."""
+            waits = [
+                asyncio.ensure_future(jobs.get()),
+                asyncio.ensure_future(client.violated.wait()),
+                asyncio.ensure_future(_exited(proc)),
+            ]
+            try:
+                await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+                if client.violation:
+                    raise self._violation(client)
+                if waits[0].done():
+                    return cast("_Job | None", waits[0].result())
+                return None  # it left by itself: the next request starts another
+            finally:
+                for task in waits:
+                    task.cancel()
+                await asyncio.gather(*waits, return_exceptions=True)
+
         async def ask(job: _Job) -> _Answer:
+            stderr.clear()  # what it said about an earlier request explains nothing about this one
             async with asyncio.timeout(self._timeout):
                 talk = asyncio.ensure_future(self._converse(conn, client, work, job))
                 # The agent's exit, not EOF, ends the wait: a child it started may hold
@@ -563,7 +638,7 @@ class _Agent:
 
         try:
             async with self._spawn(client, argv, work, stderr) as (conn, proc):
-                yield ask
+                yield ask, idle
         except TimeoutError:
             if client.violation:  # the deadline fell while we were cancelling a violation
                 raise self._violation(client) from None
@@ -664,7 +739,7 @@ class _Agent:
             session = await conn.new_session(cwd=str(work))
             await self._configure(conn, session, job.request)
             session_id = str(session.session_id)
-        client.begin()
+        client.begin(session_id)
         turn = asyncio.ensure_future(
             conn.prompt(
                 session_id=session_id, prompt=[TextContentBlock(type="text", text=job.prompt)]
@@ -684,6 +759,7 @@ class _Agent:
                 task.cancel()
             with contextlib.suppress(BaseException):
                 await asyncio.gather(turn, watch, return_exceptions=True)
+            client.end()
         usage = _usage(response.usage)
         if response.stop_reason == "refusal":
             raise coded(

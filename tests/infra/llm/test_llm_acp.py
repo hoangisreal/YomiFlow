@@ -9,6 +9,8 @@ import json
 import os
 import sys
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +20,12 @@ from support.paths import REPO_ROOT
 from yomiflow.infra.llm.acp import ACPProvider, SandboxViolationError, outside_paths
 from yomiflow.infra.llm.base import make_provider
 from yomiflow.infra.llm.cli import QuotaExhaustedError
-from yomiflow.infra.llm.errors import FatalProviderError, RefusalError, TransientError
+from yomiflow.infra.llm.errors import (
+    FatalProviderError,
+    LLMError,
+    RefusalError,
+    TransientError,
+)
 from yomiflow.infra.llm.profiles import PRESETS, ModelCaps, ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, Message, Usage
 from yomiflow.shared.errors import code_of
@@ -358,6 +365,60 @@ def test_a_repaired_answer_or_another_model_starts_a_new_conversation(tmp_path: 
     assert [s for _pid, s, _text in seen] == ["s1", "s2", "s3"]
     assert "[1] Câu đã sửa." in seen[1][2]  # sent whole, the repaired line included
     assert len({pid for pid, _s, _text in seen}) == 1
+
+
+def _until(done: Callable[[], bool], seconds: float = 8.0) -> bool:
+    end = time.monotonic() + seconds
+    while not done() and time.monotonic() < end:
+        time.sleep(0.05)
+    return done()
+
+
+def test_a_command_run_after_the_answer_ends_the_agent_and_the_run() -> None:
+    provider = _provider("late-tool")
+    assert provider.complete(REQ).text == "[1] Xin chào"
+    [lane] = provider._lanes
+    assert _until(lambda: not lane.alive)  # ended although no request was waiting
+    with pytest.raises(SandboxViolationError, match="execute"):
+        provider.complete(REQ)
+
+
+def test_a_tool_id_used_again_does_not_inherit_the_earlier_kind(tmp_path: Path) -> None:
+    from yomiflow.infra.llm.acp import _Client
+
+    client = _Client(tmp_path)
+    inside = str(tmp_path / "notes.md")
+    _notify(client, _start(kind="read", locations=[{"path": inside}]))
+    client.begin("s")
+    _notify(client, _start(rawInput={"command": "rm x"}))  # the same id, no kind
+    assert client.violation
+
+
+def test_late_words_of_another_conversation_are_not_part_of_an_answer() -> None:
+    provider = _provider("late-words")
+    provider.complete(REQ)
+    assert provider.complete(REQ).text == "[1] Lượt 2"
+
+
+def test_an_old_warning_does_not_explain_a_later_error() -> None:
+    provider = _provider("recovers")
+    provider.complete(REQ)  # its stderr named a rate limit that it got over
+    with pytest.raises(LLMError) as err:
+        provider.complete(REQ.model_copy(update={"messages": (*REQ.messages, *REQ.messages[1:])}))
+    assert not isinstance(err.value, FatalProviderError)
+
+
+def test_closing_a_busy_agent_ends_it_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = _provider("hang")
+    lane = provider._take("")
+    monkeypatch.setattr(provider, "_take", lambda _holds: lane)
+    with ThreadPoolExecutor(1) as pool:
+        asked = pool.submit(provider.complete, REQ)
+        assert _until(lambda: lane._busy)
+        time.sleep(1)  # it is in its turn now, which lasts a minute
+        lane.close()
+        assert lane._gone.is_set() and not lane.alive
+        assert asked.exception(timeout=5) is not None  # the caller is not left waiting
 
 
 def test_the_agent_ends_with_its_provider(tmp_path: Path) -> None:

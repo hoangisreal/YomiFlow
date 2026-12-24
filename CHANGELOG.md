@@ -7,6 +7,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Added
 - Start over: under "More actions", translate a whole volume again with the current model, keeping the notebook or reading the book ahead again. Hand edits stay, the old text can be read until its replacement is there, and a stopped run goes on later. On the command line: `yomiflow translate <id> --start-over keep`.
 - Compare two to six models on the sample chapter instead of two. Mark the best version passage by passage while reading, then see a table of picks, failed lines, time and cost, and make the winner your Translate model with one button. A model that runs out of quota drops out without losing what the others wrote.
+- The monitor shows usage per step with the cache share, every AI call with its tokens, time, cost and error, and each line that failed with every refused try. Finished jobs are listed from the start with their date, not only the latest of each volume.
+- Save a report of a run to attach to a bug report, or open the log folder, right from the monitor. The report holds only numbers, error codes, model names and places in the app's code, so nothing of the book or of your folders is in it.
 - Automatic translation now ends with the EPUB: one click takes a book from the shelf to the finished file.
 - For English books, the checks find lines that lost a spoken line or the narration beside it, and remarks the AI wrote instead of a translation. Such a line is asked again while translating.
 - When a model forgets to say who speaks in a scene, it is asked for that alone, so the address check can look at the scene.

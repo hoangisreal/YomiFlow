@@ -83,6 +83,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
               // The log's last line is written with the final row; fetch it now that the
               // observer's polling has stopped.
               void qc.invalidateQueries({ queryKey: ['job-log', data.job.id] })
+              void qc.invalidateQueries({ queryKey: ['job-calls', data.job.id] })
             } else if (Date.now() - (refreshed.get(vid) ?? 0) >= LIVE_REFRESH_MS) {
               // While it runs, the stepper's %, the "n/total translated" line, the contents
               // list and the shelf chip read the volume summary: refresh it now and then, or

@@ -1,13 +1,13 @@
 // The Monitor screen: every running job (including a series queue, which moves volume by
-// volume) with the shared RunMonitor, then the recent finished jobs whose persisted logs can be
-// opened here after a refresh or an app restart.
-import { useQuery } from '@tanstack/react-query'
+// volume) with the shared RunMonitor, then the history of finished jobs from the database, whose
+// logs and calls can be opened at any time.
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../api/client'
 import { RunMonitor } from '../components/RunMonitor'
-import { Page, StatusChip } from '../components/ui'
+import { Button, ErrorBox, Page, StatusChip } from '../components/ui'
 import { ACTIVE, useJobs, type JobEvent } from '../lib/jobs/jobs'
 import { jobMessage } from '../lib/jobs/outcome'
 
@@ -17,7 +17,7 @@ function JobTime({ job, locale }: { job: JobEvent['job']; locale: string }) {
   if (Number.isNaN(date.getTime())) return null
   return (
     <time dateTime={at} className="text-xs text-ink-muted tabular-nums">
-      {date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
+      {date.toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })}
     </time>
   )
 }
@@ -34,16 +34,23 @@ export function Monitor() {
   const active = Object.values(jobs)
     .filter((e) => ACTIVE.has(e.job.status))
     .sort((a, b) => a.job.id - b.job.id)
-  const recent = Object.values(jobs)
-    .filter((e) => !ACTIVE.has(e.job.status))
-    .sort(
-      (a, b) =>
-        Date.parse(b.job.finished_at ?? b.job.started_at) -
-        Date.parse(a.job.finished_at ?? a.job.started_at),
-    )
-  const chosen = selected !== null ? jobs[selected] : undefined
+  const history = useInfiniteQuery({
+    queryKey: ['job-history'],
+    initialPageParam: undefined as number | undefined,
+    queryFn: async ({ pageParam }) =>
+      unwrap(await (await api()).GET('/api/v1/jobs', { params: { query: { before_id: pageParam } } })),
+    getNextPageParam: (last) => (last.has_more ? last.jobs.at(-1)?.id : undefined),
+  })
+  // The event stream is ahead of the stored pages: a job that just ended is only there.
+  const rows = new Map((history.data?.pages ?? []).flatMap((p) => p.jobs).map((j) => [j.id, j]))
+  for (const e of Object.values(jobs)) rows.set(e.job.id, e.job)
+  const recent = [...rows.values()]
+    .filter((j) => !ACTIVE.has(j.status))
+    .sort((a, b) => Date.parse(b.finished_at ?? b.started_at) - Date.parse(a.finished_at ?? a.started_at))
+  const row = selected !== null ? rows.get(selected) : undefined
+  const chosen = row && !ACTIVE.has(row.status) ? (jobs[row.id] ?? { job: row }) : undefined
 
-  const volumeLink = (job: JobEvent) => {
+  const volumeLink = (job: Pick<JobEvent, 'job'>) => {
     const v = byVolume.get(job.job.volume_id)
     const name = v
       ? `${v.series_name} · ${t('cover.volume', { n: v.ordinal })} · ${v.title}`
@@ -90,8 +97,7 @@ export function Monitor() {
           <p className="mt-2 text-sm text-ink-muted">{t('monitor.noRecent')}</p>
         ) : (
           <ul className="mt-3 divide-y divide-line rounded-(--radius-card) border border-line bg-paper-raised">
-            {recent.map((event) => {
-              const job = event.job
+            {recent.map((job) => {
               const kind = t(`volume.actions.${job.kind}`, { defaultValue: job.kind })
               return (
                 <li key={job.id}>
@@ -119,6 +125,19 @@ export function Monitor() {
               )
             })}
           </ul>
+        )}
+        {history.isError && <ErrorBox error={history.error} />}
+        {history.hasNextPage && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-2"
+            onClick={() => void history.fetchNextPage()}
+            disabled={history.isFetchingNextPage}
+            pending={history.isFetchingNextPage}
+          >
+            {t('monitor.olderJobs')}
+          </Button>
         )}
         {chosen && (
           <div id="monitor-selected" className="mt-4 space-y-2">

@@ -665,6 +665,79 @@
     "title": "BudgetView",
     "type": "object"
    },
+   "CallPage": {
+    "properties": {
+     "calls": {
+      "items": {
+       "$ref": "#/components/schemas/JobCall"
+      },
+      "title": "Calls",
+      "type": "array"
+     },
+     "has_more": {
+      "title": "Has More",
+      "type": "boolean"
+     },
+     "totals": {
+      "$ref": "#/components/schemas/CallTotals"
+     }
+    },
+    "required": [
+     "calls",
+     "has_more",
+     "totals"
+    ],
+    "title": "CallPage",
+    "type": "object"
+   },
+   "CallTotals": {
+    "properties": {
+     "cache_hit_tokens": {
+      "title": "Cache Hit Tokens",
+      "type": "integer"
+     },
+     "calls": {
+      "title": "Calls",
+      "type": "integer"
+     },
+     "cost_usd": {
+      "title": "Cost Usd",
+      "type": "number"
+     },
+     "failed": {
+      "title": "Failed",
+      "type": "integer"
+     },
+     "input_tokens": {
+      "title": "Input Tokens",
+      "type": "integer"
+     },
+     "latency_ms": {
+      "title": "Latency Ms",
+      "type": "integer"
+     },
+     "output_tokens": {
+      "title": "Output Tokens",
+      "type": "integer"
+     },
+     "reasoning_tokens": {
+      "title": "Reasoning Tokens",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "calls",
+     "failed",
+     "input_tokens",
+     "cache_hit_tokens",
+     "output_tokens",
+     "reasoning_tokens",
+     "latency_ms",
+     "cost_usd"
+    ],
+    "title": "CallTotals",
+    "type": "object"
+   },
    "ChapterAuditScore": {
     "description": "One chapter's scores; None when the model's call for it failed (never made up).",
     "properties": {
@@ -2290,6 +2363,42 @@
     "title": "ExportView",
     "type": "object"
    },
+   "FailedLine": {
+    "properties": {
+     "chapter": {
+      "title": "Chapter",
+      "type": "string"
+     },
+     "has_old_text": {
+      "title": "Has Old Text",
+      "type": "boolean"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "tries": {
+      "items": {
+       "$ref": "#/components/schemas/TryRow"
+      },
+      "title": "Tries",
+      "type": "array"
+     }
+    },
+    "required": [
+     "segment_id",
+     "chapter",
+     "source",
+     "has_old_text",
+     "tries"
+    ],
+    "title": "FailedLine",
+    "type": "object"
+   },
    "FoldersView": {
     "description": "Where this library keeps its files, shown in Settings.",
     "properties": {
@@ -2710,6 +2819,139 @@
     "title": "JobBody",
     "type": "object"
    },
+   "JobCall": {
+    "properties": {
+     "attempts": {
+      "title": "Attempts",
+      "type": "integer"
+     },
+     "cache_hit_tokens": {
+      "title": "Cache Hit Tokens",
+      "type": "integer"
+     },
+     "chapter": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Chapter"
+     },
+     "cost_usd": {
+      "title": "Cost Usd",
+      "type": "number"
+     },
+     "created_at": {
+      "title": "Created At",
+      "type": "string"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     },
+     "error_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Code"
+     },
+     "error_detail": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Detail"
+     },
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "input_tokens": {
+      "title": "Input Tokens",
+      "type": "integer"
+     },
+     "latency_ms": {
+      "title": "Latency Ms",
+      "type": "integer"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "output_tokens": {
+      "title": "Output Tokens",
+      "type": "integer"
+     },
+     "provider": {
+      "title": "Provider",
+      "type": "string"
+     },
+     "purpose": {
+      "title": "Purpose",
+      "type": "string"
+     },
+     "reasoning_tokens": {
+      "title": "Reasoning Tokens",
+      "type": "integer"
+     },
+     "step": {
+      "title": "Step",
+      "type": "string"
+     },
+     "volume_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Volume Id"
+     }
+    },
+    "required": [
+     "id",
+     "created_at",
+     "volume_id",
+     "chapter",
+     "purpose",
+     "provider",
+     "model",
+     "input_tokens",
+     "cache_hit_tokens",
+     "output_tokens",
+     "reasoning_tokens",
+     "cost_usd",
+     "latency_ms",
+     "attempts",
+     "error",
+     "error_code",
+     "error_detail",
+     "step"
+    ],
+    "title": "JobCall",
+    "type": "object"
+   },
    "JobLogPage": {
     "properties": {
      "entries": {
@@ -2762,6 +3004,27 @@
      "message"
     ],
     "title": "JobLogRow",
+    "type": "object"
+   },
+   "JobPage": {
+    "properties": {
+     "has_more": {
+      "title": "Has More",
+      "type": "boolean"
+     },
+     "jobs": {
+      "items": {
+       "$ref": "#/components/schemas/JobRow"
+      },
+      "title": "Jobs",
+      "type": "array"
+     }
+    },
+    "required": [
+     "jobs",
+     "has_more"
+    ],
+    "title": "JobPage",
     "type": "object"
    },
    "JobRow": {
@@ -4879,8 +5142,38 @@
    },
    "StepCost": {
     "properties": {
+     "cache_hit_tokens": {
+      "default": 0,
+      "title": "Cache Hit Tokens",
+      "type": "integer"
+     },
+     "calls": {
+      "default": 0,
+      "title": "Calls",
+      "type": "integer"
+     },
      "cost_usd": {
       "title": "Cost Usd",
+      "type": "number"
+     },
+     "failed": {
+      "default": 0,
+      "title": "Failed",
+      "type": "integer"
+     },
+     "input_tokens": {
+      "default": 0,
+      "title": "Input Tokens",
+      "type": "integer"
+     },
+     "output_tokens": {
+      "default": 0,
+      "title": "Output Tokens",
+      "type": "integer"
+     },
+     "seconds": {
+      "default": 0.0,
+      "title": "Seconds",
       "type": "number"
      },
      "step": {
@@ -5410,6 +5703,42 @@
      "translator_notes"
     ],
     "title": "TranslatorNotesSaved",
+    "type": "object"
+   },
+   "TryRow": {
+    "description": "One refused try at a line (``translation_attempt``).",
+    "properties": {
+     "created_at": {
+      "title": "Created At",
+      "type": "string"
+     },
+     "error": {
+      "title": "Error",
+      "type": "string"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "segment_id",
+     "created_at",
+     "model",
+     "error"
+    ],
+    "title": "TryRow",
     "type": "object"
    },
    "UncoveredDocument": {
@@ -6269,6 +6598,69 @@
     ]
    }
   },
+  "/api/v1/jobs": {
+   "get": {
+    "description": "Every volume's jobs, newest first.",
+    "operationId": "jobs_api_v1_jobs_get",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "before_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 50,
+       "maximum": 200,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/JobPage"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Jobs",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
   "/api/v1/jobs/{job_id}": {
    "get": {
     "operationId": "job_api_v1_jobs__job_id__get",
@@ -6306,6 +6698,88 @@
      }
     },
     "summary": "Job",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/jobs/{job_id}/calls": {
+   "get": {
+    "description": "The model calls made while the job ran, newest first, and what they add up to.",
+    "operationId": "job_calls_api_v1_jobs__job_id__calls_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "query",
+      "name": "failed",
+      "required": false,
+      "schema": {
+       "default": false,
+       "title": "Failed",
+       "type": "boolean"
+      }
+     },
+     {
+      "in": "query",
+      "name": "before_id",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "minimum": 1,
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Before Id"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 100,
+       "maximum": 500,
+       "minimum": 1,
+       "title": "Limit",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CallPage"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Job Calls",
     "tags": [
      "v1"
     ]
@@ -6378,6 +6852,49 @@
      }
     },
     "summary": "Job Log",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/jobs/{job_id}/report": {
+   "post": {
+    "description": "Save a plain-text report of the run into Downloads, to read and attach to an issue:\nno keys, no text of the book, no name from this library.",
+    "operationId": "job_report_api_v1_jobs__job_id__report_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "job_id",
+      "required": true,
+      "schema": {
+       "title": "Job Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SavedExport"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Job Report",
     "tags": [
      "v1"
     ]
@@ -6486,6 +7003,21 @@
      }
     },
     "summary": "Open Link",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/open-logs-folder": {
+   "post": {
+    "description": "Show the folder of the app's log files in the file manager.",
+    "operationId": "open_logs_folder_api_v1_open_logs_folder_post",
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Open Logs Folder",
     "tags": [
      "v1"
     ]
@@ -8951,6 +9483,53 @@
      }
     },
     "summary": "Export Save",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/failed-lines": {
+   "get": {
+    "description": "Lines no model could translate, with the tries that were refused and why.",
+    "operationId": "failed_lines_api_v1_volumes__vid__failed_lines_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/FailedLine"
+         },
+         "title": "Response Failed Lines Api V1 Volumes  Vid  Failed Lines Get",
+         "type": "array"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Failed Lines",
     "tags": [
      "v1"
     ]

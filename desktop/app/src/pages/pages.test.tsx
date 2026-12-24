@@ -45,6 +45,7 @@ const line = (id: number) => ({
   translator_note: null,
 })
 
+const USAGE = { input_tokens: 100, cache_hit_tokens: 80, output_tokens: 10, reasoning_tokens: 0, latency_ms: 1500, cost_usd: 0.01 }
 const freshDb = () => ({
   jobs: [] as JobRow[],
   logs: {} as Record<number, Schemas['JobLogRow'][]>,
@@ -52,6 +53,8 @@ const freshDb = () => ({
   leftOut: 0, // lines no model could translate
   pending: [] as string[],
   compare: null as Schemas['CompareRun'] | null,
+  history: [] as JobRow[],
+  calls: [] as Schemas['JobCall'][],
   rules: [] as Schemas['RuleView'][],
   issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
   notes: false, // translator's notes on for the series
@@ -106,6 +109,11 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   }
   if (method === 'POST' && path === '/volumes/1/jobs') return { job_id: 1, already_running: false }
   if (method === 'POST' && /^\/jobs\/\d+\/stop$/.test(path)) return db.jobs[0]
+  if (method === 'POST' && /^\/jobs\/\d+\/report$/.test(path)) return { path: 'Downloads/report.txt' }
+  if (method === 'GET' && /^\/jobs\/\d+\/calls$/.test(path)) {
+    const failed = query.get('failed') === 'true'
+    return { calls: db.calls.filter((c) => !failed || c.error), has_more: false, totals: { ...USAGE, calls: 2, failed: 1 } }
+  }
   const logJob = /^\/jobs\/(\d+)\/log$/.exec(path)
   if (method === 'GET' && logJob) {
     return { entries: db.logs[Number(logJob[1])] ?? [], has_more: false }
@@ -126,7 +134,14 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     '/volumes/1/bible/usage': () => ({ entries: [], nested: [] }),
     '/volumes/1/bible/address': () => ({ revision: 'r1', rows: [] }),
     '/volumes/1/segments': () => db.segments,
-    '/volumes/1/step-costs': () => [],
+    '/volumes/1/step-costs': () => [{ step: 'translate', ...USAGE, calls: 2, failed: 1, seconds: 3 }],
+    '/volumes/1/failed-lines': () => [
+      {
+        segment_id: 2, chapter: 'One', source: 'Line 2.', has_old_text: false,
+        tries: [{ segment_id: 2, created_at: '2026-12-22T04:05:12.000Z', model: 'm', error: 'thiếu đoạn này' }],
+      },
+    ],
+    '/jobs': () => ({ jobs: db.history, has_more: false }),
     '/volumes/1/qa-rules': () => [],
     '/volumes/1/review-report': () => ({ report: null, actions: [] }),
     '/volumes/1/issues/page': () => db.issues(),
@@ -298,6 +313,32 @@ it('a stop shows on every screen until the job has really ended', async () => {
 })
 
 describe('the run monitor', () => {
+  it('opens a job from the history with its calls, steps, failed lines and a report', async () => {
+    const old = jobRow({ id: 5, kind: 'translate', status: 'done', started_at: '2026-12-20T04:05:00.000Z', finished_at: '2026-12-20T04:09:00.000Z' })
+    db.history = [old]
+    const call = {
+      ...USAGE, id: 1, created_at: '2026-12-20T04:06:00.000Z', volume_id: 1, chapter: 3, purpose: 'translate.scene', step: 'translate',
+      provider: 'p', model: 'good', attempts: 1, error: null, error_code: null, error_detail: null,
+    }
+    db.calls = [call, { ...call, id: 2, model: 'bad', attempts: 3, error: 'AccountError', error_detail: 'HTTP 402 no credit' }]
+    await open('/monitor')
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(i18n.t('volume.actions.translate')) }))
+    const show = (title: string) => fireEvent.click(screen.getByText(title))
+    show(i18n.t('monitor.everyCall'))
+    expect(await screen.findByText('p:good')).toBeVisible()
+    expect(screen.getByText(/HTTP 402 no credit/)).toBeVisible()
+    fireEvent.click(screen.getByRole('checkbox', { name: i18n.t('monitor.onlyFailed') }))
+    await waitFor(() => expect(screen.queryByText('p:good')).toBeNull())
+    expect(await screen.findByText('p:bad')).toBeVisible()
+    show(i18n.t('monitor.byStep'))
+    expect((await screen.findAllByText('80%')).length).toBeGreaterThan(0)
+    show(i18n.t('monitor.failedLines'))
+    expect(await screen.findByText('thiếu đoạn này')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('monitor.saveReport') }))
+    expect(await screen.findByText(i18n.t('monitor.reportSaved', { path: 'Downloads/report.txt' }))).toBeVisible()
+    expect(writes.at(-1)).toMatchObject({ method: 'POST', path: '/jobs/5/report' })
+  })
+
   const running = () =>
     jobRow({
       kind: 'pipeline',

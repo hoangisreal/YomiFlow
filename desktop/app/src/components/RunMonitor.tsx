@@ -15,14 +15,8 @@ import { progressText } from '../lib/jobs/progress'
 import { planMode, usePlan } from '../lib/jobs/volume'
 import { duration, percent, remaining, usd } from '../lib/text/format'
 import { Stepper } from '../pages/volume/Stepper'
+import { FailedLines, JobCalls, ReportTools, StepUsage } from './RunDetails'
 import { Button, ErrorBox, Loading, Panel, Progress, StatusChip } from './ui'
-
-const COST_STEP_KEYS: Record<string, string> = {
-  review: 'monitor.review',
-  learn: 'monitor.learn',
-  redo: 'monitor.redo',
-  compare: 'monitor.compare',
-}
 
 function compact(n: number, locale: string): string {
   return new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
@@ -34,7 +28,14 @@ function clock(at: string, locale: string): string {
   return d.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
-export function RunMonitor({ job, linkToMonitor = false }: { job: JobEvent; linkToMonitor?: boolean }) {
+/** ``job`` from the event stream, or a stored row alone: then the volume's summary has the cost. */
+export function RunMonitor({
+  job,
+  linkToMonitor = false,
+}: {
+  job: Pick<JobEvent, 'job'> & Partial<JobEvent>
+  linkToMonitor?: boolean
+}) {
   const { t, i18n } = useTranslation()
   const { routes } = useJobs()
   const active = ACTIVE.has(job.job.status)
@@ -46,14 +47,6 @@ export function RunMonitor({ job, linkToMonitor = false }: { job: JobEvent; link
   })
   const plan = usePlan(vid, planMode(job.job.kind, 'pipeline'))
   const log = useJobLog(job.job.id, active)
-  const stepCosts = useQuery({
-    queryKey: ['volume', vid, 'step-costs'],
-    queryFn: async () =>
-      unwrap(
-        await (await api()).GET('/api/v1/volumes/{vid}/step-costs', { params: { path: { vid } } }),
-      ),
-    refetchInterval: active ? 5000 : false,
-  })
   const { stop, stopping, error: stopError } = useStopJob(job.job.id)
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -95,11 +88,7 @@ export function RunMonitor({ job, linkToMonitor = false }: { job: JobEvent; link
   const sinceUpdate = active && newest ? (now - Date.parse(newest.at)) / 1000 : null
   const activityText = active ? progressText(job.job.message, t) : jobMessage(job.job, t)
   const lastMessageId = newest?.id
-  const costRows = stepCosts.data?.filter((row) => row.cost_usd > 0) ?? []
   const models = p?.stage_models ?? {}
-
-  const costName = (key: string) =>
-    t(COST_STEP_KEYS[key] ?? `flow.steps.${key}`, { defaultValue: key })
 
   return (
     <Panel
@@ -256,23 +245,9 @@ export function RunMonitor({ job, linkToMonitor = false }: { job: JobEvent; link
               </dl>
             </details>
           )}
-          {stepCosts.data !== undefined && (
-            <details className="text-xs text-ink-muted">
-              <summary className="cursor-pointer select-none">{t('monitor.costByStep')}</summary>
-              {costRows.length === 0 ? (
-                <p className="mt-2">{t('monitor.noCosts')}</p>
-              ) : (
-                <ul className="mt-2 space-y-1">
-                  {costRows.map((row) => (
-                    <li key={row.step} className="flex justify-between gap-4 tabular-nums">
-                      <span>{costName(row.step)}</span>
-                      <span>{usd(row.cost_usd, i18n.language)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </details>
-          )}
+          <StepUsage vid={vid} active={active} />
+          <JobCalls jobId={job.job.id} active={active} />
+          <FailedLines vid={vid} />
         </div>
 
         <div className="border-t border-line pt-3">
@@ -330,6 +305,7 @@ export function RunMonitor({ job, linkToMonitor = false }: { job: JobEvent; link
           )}
         </div>
 
+        {!linkToMonitor && <ReportTools jobId={job.job.id} />}
         {active && (
           <p className="max-w-prose text-xs text-ink-muted">{t('flow.background')}</p>
         )}

@@ -142,6 +142,14 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
         )
         return JobStarted(job_id=job_id, already_running=not created)
 
+    @r.get("/jobs")
+    def jobs(
+        before_id: Annotated[int | None, Query(ge=1)] = None,
+        limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    ) -> services.JobPage:
+        """Every volume's jobs, newest first."""
+        return services.job_history(settings, before_id=before_id, limit=limit)
+
     @r.get("/jobs/{job_id}")
     def job(job_id: int) -> repo.JobRow:
         def read() -> repo.JobRow:
@@ -167,6 +175,31 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
             return JobLogPage(entries=entries, has_more=has_more)
 
         return store_call(read)
+
+    @r.get("/jobs/{job_id}/calls")
+    def job_calls(
+        job_id: int,
+        failed: bool = False,
+        before_id: Annotated[int | None, Query(ge=1)] = None,
+        limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    ) -> services.CallPage:
+        """The model calls made while the job ran, newest first, and what they add up to."""
+        return store_call(
+            lambda: services.job_calls(
+                settings, job_id, failed=failed, before_id=before_id, limit=limit
+            )
+        )
+
+    @r.post("/jobs/{job_id}/report")
+    def job_report(job_id: int) -> services.SavedExport:
+        """Save a plain-text report of the run into Downloads, to read and attach to an issue:
+        no keys, no text of the book, no name from this library."""
+        return store_call(lambda: services.save_report(settings, job_id))
+
+    @r.get("/volumes/{vid}/failed-lines")
+    def failed_lines(vid: int) -> list[services.FailedLine]:
+        """Lines no model could translate, with the tries that were refused and why."""
+        return store_call(lambda: services.failed_lines(settings, vid))
 
     @r.post("/jobs/{job_id}/stop")
     def job_stop(job_id: int) -> repo.JobRow:

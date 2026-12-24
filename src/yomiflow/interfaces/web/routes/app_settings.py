@@ -125,6 +125,11 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager, share: Opd
         """Show the library's data folder (books, database, logs) in the file manager."""
         opened(lambda: opener.open_folder(settings.data_dir.resolve()))
 
+    @r.post("/open-logs-folder", status_code=204)
+    def open_logs_folder() -> None:
+        """Show the folder of the app's log files in the file manager."""
+        opened(lambda: opener.open_folder(services.logs_dir(settings)))
+
     @r.get("/settings/budget")
     def budget_get() -> services.BudgetNow | None:
         return call(lambda: services.budget_view(settings))

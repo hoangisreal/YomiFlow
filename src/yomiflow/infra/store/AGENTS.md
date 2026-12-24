@@ -37,12 +37,13 @@
 - `repo/segments.py`: `list_segments`, `list_utterances`, `list_scenes`, `list_active_chapters`
 - `repo/translations.py`: `write_machine_translation`, `set_human_translation`, `unlock_translation`, `flag_stale`,
   `flag_restart`, `settled`, `editable`, `carry_translation`, `apply_overrides`, `discard_dry_run`, `last_change`,
-  `last_failures` (why a line has no translation)
+  `failed_tries`, `last_failures` (why a line has no translation)
 - `repo/runs.py`: `cache_key`, `put_scene_turn`, `put_prescan`, `carry_prescan`
-- `repo/calls.py`: `record_llm_call`, `add_bad_reply`, `list_bad_replies`, `volume_cost`, `cost_by_purpose`, `move_costs`
+- `repo/calls.py`: `record_llm_call`, `add_bad_reply`, `list_bad_replies`, `calls_of_job`,
+  `volume_cost`, `totals_by_purpose`, `move_costs`
 - `repo/events.py`: `add_event`, `latest_event` · `repo/rules.py`: `insert_rule`
 - `repo/bible.py`: `load_bible_json`, `bible_approved`, `note_bible_change`, `pending_bible_changes`
 - `repo/issues.py`: `replace_qa_issues`, `list_qa_issues`, `resolve_qa_issue`, `carry_dismissals`
-- `repo/jobs.py`: `start_job`, `update_job`, `fail_stale_job`, `request_stop`, `list_job_log`
+- `repo/jobs.py`: `start_job`, `update_job`, `fail_stale_job`, `request_stop`, `job_page`, `list_job_log`
 
 Tests: `tests/infra/store/` (`settings.ensure_dirs()` before `connect`). ADRs: 0001, 0007.

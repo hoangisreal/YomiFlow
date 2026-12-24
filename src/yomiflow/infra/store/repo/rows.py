@@ -174,6 +174,52 @@ class SpeedSample(Row):
     output_tokens: int
 
 
+class CallRow(Row):
+    """One model call as the monitor lists it (``llm_call``)."""
+
+    id: int
+    created_at: str  # when it ended
+    volume_id: int | None
+    chapter: int | None  # the chapter's number in its volume
+    purpose: str
+    provider: str
+    model: str
+    input_tokens: int
+    cache_hit_tokens: int  # part of input_tokens
+    output_tokens: int
+    reasoning_tokens: int  # part of output_tokens
+    cost_usd: float
+    latency_ms: int
+    attempts: int
+    error: str | None
+    error_code: str | None
+    error_detail: str | None
+
+
+class CallTotals(Row):
+    calls: int
+    failed: int
+    input_tokens: int
+    cache_hit_tokens: int
+    output_tokens: int
+    reasoning_tokens: int
+    latency_ms: int
+    cost_usd: float
+
+
+class PurposeTotals(CallTotals):
+    purpose: str
+
+
+class TryRow(Row):
+    """One refused try at a line (``translation_attempt``)."""
+
+    segment_id: int
+    created_at: str
+    model: str | None
+    error: str
+
+
 def rowid(cur: sqlite3.Cursor) -> int:
     if cur.lastrowid is None:
         raise StoreError("insert returned no rowid")

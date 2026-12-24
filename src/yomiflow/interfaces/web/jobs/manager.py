@@ -31,7 +31,7 @@ from yomiflow.infra.store.errors import DiskFullError, StoreError, disk_full_nam
 from yomiflow.infra.system import filelock
 from yomiflow.infra.system.awake import keep_awake
 from yomiflow.shared.errors import Params, code_of, coded
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import services
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ def error_data(exc: BaseException, detail: str) -> Params:
         data["error_code"] = code
     call = call_of(exc)
     if call is not None:
-        data["at_step"] = pipeline.step_of(call.purpose)
+        data["at_step"] = services.step_of(call.purpose)
         data["at_model"] = f"{call.provider}:{call.model}"
     return data
 

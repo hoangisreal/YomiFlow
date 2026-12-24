@@ -6,7 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 - Automatic translation now ends with the EPUB: one click takes a book from the shelf to the finished file.
-- The checks find lines that lost a spoken line or a sentence of narration, and remarks the AI wrote instead of a translation. Such a line is asked again while translating.
+- For English books, the checks find lines that lost a spoken line or the narration beside it, and remarks the AI wrote instead of a translation. Such a line is asked again while translating.
 - When a model forgets to say who speaks in a scene, it is asked for that alone, so the address check can look at the scene.
 
 ### Changed

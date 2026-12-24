@@ -3,6 +3,8 @@ judged by the words they translate. Every sentence is invented; the shapes come 
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from yomiflow.content.bible.model import Bible, Character, Edge, assign_codes
@@ -57,11 +59,55 @@ def test_text_that_went_missing(source: str, vi: str, problem: str | None) -> No
     assert lost_text(source, vi) == problem
 
 
-def test_japanese_speech_that_went_missing() -> None:
-    source = "「わかった」と彼は言った。「明日の朝、川の向こうの門で待っているから、遅れないで」"
-    assert lost_text(source, "“Tôi hiểu rồi,” anh ấy nói.", lang="ja") == LOST_SPEECH
-    whole = "“Tôi hiểu rồi,” anh ấy nói. “Sáng mai tôi đợi ở cổng bên kia sông, đừng đến muộn nhé.”"
-    assert lost_text(source, whole, lang="ja") is None
+@pytest.mark.parametrize(
+    ("source", "vi"),
+    [
+        # A story may talk about texts, in the narration or in what is said.
+        ("“Those lines were never in the script.”", "“Mấy câu đó không có trong bản gốc.”"),
+        ("“Original? No such scene exists.”", "“Nguyên tác à? Cảnh đó không có trong bản gốc.”"),
+        ("She laughed. “It isn’t there!”", "Cô ấy cười. “Nó không có trong bản gốc!”"),
+        ("Two scenes were not in the novels.", "Hai cảnh không có trong bản gốc."),
+        # A quoted name or term is not speech.
+        (
+            "Everyone on the river called her the “Ice Queen of Pier Two” behind her back.",
+            "Sau lưng, cả bến sông gọi cô là Nữ hoàng băng cầu cảng số 2.",
+        ),
+        # A line written with a dash, speech tag and all.
+        (
+            "“Are you even listening to me right now?” he asked. “I said the boat is leaving.”",
+            "— Cậu có nghe không đấy? Thuyền sắp đi rồi, anh hỏi.",
+        ),
+        # Two quotes joined by a language that says it shorter.
+        (
+            "“Pretending just draws more eyes to it,” I said. “It’s best to leave it alone.”",
+            "“Giả vờ chỉ thêm người để ý thôi. Tốt nhất cứ kệ nó.”",
+        ),
+        # The same words without their quotes: the count of quotes says so already.
+        (
+            "Always the same with him. “Did the ferry come? You were gone a while.”",
+            "Lúc nào cũng thế. Mà phà tới chưa? Cậu đi lâu quá đấy nhé.",
+        ),
+    ],
+)
+def test_a_shorter_line_with_everything_in_it_is_fine(source: str, vi: str) -> None:
+    assert lost_text(source, vi) is None
+
+
+def test_japanese_lines_are_only_searched_for_remarks() -> None:
+    # Nobody has measured how short good Vietnamese is there; a wrong guess asks again for money.
+    source = "「わかった」と彼は言った。「明日また来るよ」"
+    assert lost_text(source, "“Hiểu rồi, mai tôi lại đến,” anh nói.", lang="ja") is None
+    titled = "彼女は『川の上の家』を読んでいた。"
+    assert lost_text(titled, "Cô ấy đang đọc Ngôi nhà trên sông.", lang="ja") is None
+    remark = "(Đoạn này không có trong nguyên văn.)"
+    assert lost_text("「漕げ！」と彼は叫んだ。", remark, lang="ja") == REMARK
+
+
+def test_the_checks_stay_fast_on_a_runaway_line() -> None:
+    start = time.perf_counter()
+    lost_text("“Go.” " + "w-" * 8000, "“Đi.” " + "w-" * 100)
+    forbidden_pronouns("‘a" * 8000, "tớ", "cậu", "I go.")
+    assert time.perf_counter() - start < 1.0
 
 
 @pytest.mark.parametrize(
@@ -83,6 +129,13 @@ def test_japanese_speech_that_went_missing() -> None:
             "“Anh ấy viết ‘ngày nào anh cũng nhớ em’.”",
             [],
         ),
+        # A book that puts its speech in single quotes.
+        ("‘I’ll row with you,’ she said.", "‘Tao sẽ chèo với mày,’", ["tao", "mày"]),
+        # The head of a clause is its subject, also after a word like "but".
+        ("“But I think we should row home.”", "“Nhưng mình nghĩ nên chèo về.”", ["mình"]),
+        ("“I did it all by myself.”", "“Chuyện đó mình tự làm hết.”", ["mình"]),
+        ("“Do you have any friends?”", "“Thế bạn có ai chơi cùng không?”", ["bạn"]),
+        ("“I was hard on myself.”", "“Tớ đã quá khắt khe với bản thân mình.”", []),
         ("“He wrote it. I saw.”", "“Anh ấy viết đấy. Em thấy mà.”", ["em"]),
         ("“Chocolate?”", "“Sô cô la à?”", []),
     ],
@@ -168,6 +221,11 @@ def test_speech_without_a_note_is_checked_by_the_speaker_of_its_line() -> None:
     assert [i.code for i in _check(source, vi, "⟦7#1|A>B⟧")] == ["pronoun"]
     assert _check(source, vi.replace("Tôi", "Tớ"), "⟦7#1|A>B⟧") == []
     assert _check(source, vi, "") == []  # nobody knows who speaks
+
+
+def test_a_line_with_two_named_speakers_gives_no_speaker_to_the_unnoted_one() -> None:
+    source = "“Coming?” Rin asked. “I am,” Tomo said."
+    assert _check(source, "“Đi không?” Rin hỏi. “Tôi đi,” Tomo nói.", "⟦7#1|A>B⟧") == []
 
 
 def test_an_edit_that_drops_a_sentence_is_refused() -> None:

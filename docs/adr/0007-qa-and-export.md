@@ -14,7 +14,9 @@
   `deviation` notes gone from lines that follow the table.
 - **`lost_text` is an error** (added 2026-12-24): speech or narration of the source with no counterpart, or a remark of
   the model instead of a translation. It is judged by the letters that are missing, not by counting quotes, and it is
-  checked while translating too, so the line is asked again at once. 14 findings on the same library, all real.
+  checked while translating too, so the line is asked again at once. 14 findings on the same library, all real: lines
+  that dropped a quote kept at most 58% of the letters spoken, lines that joined two kept 69% or more, so the limit is
+  62%. Japanese is searched for remarks only until somebody measures how short good Vietnamese is there.
 - Other line checks: leftover English, length, placeholders, quotes, utterance count, and `echo`, an answer ≥ 80%
   similar to its source, which is an error. Volume checks: `glossary_drift` (an approved term used in < 50% of ≥ 3
   segments), `bible_suspect` (ADR-0004) and `pronoun_flip`.

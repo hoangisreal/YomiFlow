@@ -18,6 +18,7 @@ from yomiflow.engines.lines import (
     leaked_codes,
     lost_text,
     parse_notes,
+    speech_tags,
     translator_note_of,
 )
 from yomiflow.engines.qa.leftovers import (
@@ -192,7 +193,7 @@ def check_segment(
         issues.append(Issue(sid, "error", LOST_TEXT, f"Bản dịch thiếu nội dung: {lost}"))
     at = (volume_ordinal, chapter_ordinal.get(seg.chapter_id, 1), seg.ordinal)
     notes = parse_notes(tr.notes) if len(vi_quotes) == len(speech) else []
-    for note in [*notes, *_unnoted(notes, len(speech))]:
+    for note in [*notes, *_unnoted(notes, len(speech), en)]:
         sp, to = bible.character(note.speaker), bible.character(note.addressee)
         if sp is None or (to is None and note.addressee != "*group"):
             continue
@@ -236,11 +237,11 @@ def check_segment(
     return issues
 
 
-def _unnoted(notes: list[Note], speech: int) -> list[Note]:
+def _unnoted(notes: list[Note], speech: int, source: str) -> list[Note]:
     """Speech of a line the model wrote no speaker for, given the line's nearest one: a paragraph
-    has one speaker ("“Listen,” she said. “I…”")."""
+    has one speaker ("“Listen,” she said. “I…”"), unless its narration names a second one."""
     have = {n.utterance for n in notes}
-    if not have:
+    if not have or speech_tags(QUOTES.sub(" ", source)) > 1:
         return []
     return [
         dataclasses.replace(

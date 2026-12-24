@@ -228,6 +228,27 @@ def test_the_same_request_goes_on_and_another_one_starts_anew(
     assert services.unfinished_start_over(settings, vol) is None  # done: asking again is new
 
 
+def test_what_is_left_is_counted_in_the_chapters_asked_for(tmp_path: Path) -> None:
+    settings, vol, _hand = _library(tmp_path)
+    with open_db(settings.db_path) as conn:
+        one, two = (
+            [s.id for s in repo.list_segments(conn, chapter_id=c.id)]
+            for c in repo.list_chapters(conn, vol)
+        )
+        first = [repo.list_chapters(conn, vol)[0].id]
+        repo.clear_machine_translations(conn, segment_ids=two[:1])  # it never had one
+    services.start_over(settings, vol)
+    with open_db(settings.db_path) as conn:
+        conn.execute("UPDATE translation SET flag = NULL")  # as if every marked line was done
+    assert services.unfinished_start_over(settings, vol) == 1
+    services.start_over(settings, vol, chapter_ids=first)
+    left = services.unfinished_start_over(settings, vol, chapter_ids=first)
+    assert left == len(one) - 1  # the hand edit is in this chapter
+    with open_db(settings.db_path) as conn:
+        conn.execute("UPDATE translation SET flag = NULL")
+    assert services.unfinished_start_over(settings, vol, chapter_ids=first) is None
+
+
 def test_the_command_run_twice_pays_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -249,6 +270,10 @@ def test_the_command_run_twice_pays_once(
     with open_db(settings.db_path) as conn:
         total = len(repo.list_segments(conn, volume_id=vol)) - 1
     assert f"translated {total - written} segments" in out and asked
+    with open_db(settings.db_path) as conn:
+        repo.flag_restart(conn, segment_ids=[repo.list_segments(conn, volume_id=vol)[3].id])
+    assert cli.main([*argv, "--fresh"]) == 0  # one stubborn line does not block a new start
+    assert f"translated {total} segments" in capsys.readouterr().out
 
 
 def test_a_reimport_keeps_a_start_over_going(tmp_path: Path) -> None:
@@ -278,7 +303,7 @@ def test_a_hand_edit_from_another_volume_settles_a_marked_line(tmp_path: Path) -
         repo.apply_overrides(conn, volume_id=vol)
         row = repo.get_translations(conn, [line.id])[line.id]
         assert (row.human_locked, row.flag, row.text) == (True, None, HAND)
-        assert repo.restart_left(conn, vol) < lines
+    assert (services.unfinished_start_over(settings, vol) or 0) < lines
 
 
 def test_no_step_pays_to_edit_text_that_is_about_to_go(

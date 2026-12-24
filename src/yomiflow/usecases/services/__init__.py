@@ -76,6 +76,7 @@ from yomiflow.usecases.services.connections import (
     list_connection_views,
     list_provider_models,
     probe_model,
+    set_claude_plan,
     set_connection_secret,
     upsert_custom_provider,
 )
@@ -527,6 +528,7 @@ __all__ = [
     "segment_attempts",
     "set_address_style",
     "set_budget",
+    "set_claude_plan",
     "set_connection_secret",
     "set_edge_relation",
     "set_export_style",

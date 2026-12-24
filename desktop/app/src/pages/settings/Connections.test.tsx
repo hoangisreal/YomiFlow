@@ -13,12 +13,17 @@ vi.mock('../../lib/desktop/sidecar', () => ({ sidecar: async () => ({ base: 'htt
 
 const REFUSED = 'HTTP 401: invalid api key'
 let keys: Record<string, string> = {}
+let claudeOn = false
 let listed: string[] = [] // providers asked for their models, in order
 
 const conn = (id: string, base_url: string | null) => ({
   id, kind: 'api_key', preset: id, label: id, safety: 'official', badge: '', status: keys[id] ? 'ready' : 'missing_key', note: '',
   secret: { name: `${id}_KEY`, configured: Boolean(keys[id]), source: keys[id] ? 'store' : 'none', backend: 'session', last4: keys[id]?.slice(-4) ?? null },
   group: 'official', custom: false, base_url, key_url: '', docs_url: '', suggested_models: ['m1'],
+})
+
+const claude = () => ({
+  ...conn('claude-cli', null), kind: 'plan_cli', group: 'plan', safety: 'conditional', secret: null, status: claudeOn ? 'ready' : 'disabled',
 })
 
 function answer(method: string, path: string, body: Record<string, string> | null): unknown {
@@ -34,7 +39,11 @@ function answer(method: string, path: string, body: Record<string, string> | nul
   }
   if (path === '/probe') return { model: 'used:m1', ok: false, text: '', problem: `probe ${REFUSED}`, latency_ms: 1, input_tokens: 0, cache_hit_tokens: 0, output_tokens: 0, cost_usd: 0 }
   // "native" has no OpenAI-compatible endpoint, so there is no model list to ask for.
-  if (path === '/connections') return [conn('used', 'https://used.invalid/v1'), conn('spare', 'https://spare.invalid/v1'), conn('native', null)]
+  if (path === '/connections/claude-cli/enabled') {
+    claudeOn = Boolean((body as unknown as { enabled: boolean }).enabled)
+    return claude()
+  }
+  if (path === '/connections') return [claude(), conn('used', 'https://used.invalid/v1'), conn('spare', 'https://spare.invalid/v1'), conn('native', null)]
   if (path === '/secrets') return { choice: 'session', locked: false }
   if (path === '/stage-models') return { translate: 'used:m1', prescan_map: 'used:m1', prescan_reduce: 'used:m1', fallback: null, translate_chain: [] }
   return undefined
@@ -142,4 +151,17 @@ it('says so when a key cannot be checked without a paid call', async () => {
   await saveKey('native', 'any-key')
   await waitFor(() => expect(row('native')).toHaveTextContent(i18n.t('settings.keyUnchecked')))
   expect(listed).not.toContain('native')
+})
+
+it('the Claude plan is turned on only after its warning is accepted', async () => {
+  claudeOn = false
+  await open()
+  fireEvent.click(await screen.findByRole('button', { name: new RegExp(i18n.t('providers.group.plan')) }))
+  fireEvent.click(await screen.findByRole('button', { name: `${i18n.t('providers.details')} claude-cli` }))
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('providers.turnOn') }))
+  expect(await screen.findByText(i18n.t('providers.claudeAsk'))).toBeInTheDocument()
+  expect(claudeOn).toBe(false)
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+  expect(await screen.findByRole('button', { name: i18n.t('providers.turnOff') })).toBeInTheDocument()
+  expect(claudeOn).toBe(true)
 })

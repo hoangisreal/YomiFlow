@@ -57,7 +57,7 @@ def test_health_and_connections_list(client: TestClient) -> None:
         "last4": None,
     }
     assert conns["agy"]["secret"] is None
-    assert conns["codex-cli"]["kind"] == "chatgpt_plan"
+    assert conns["codex-cli"]["kind"] == "plan_cli"
 
 
 def test_secret_is_write_only(client: TestClient) -> None:

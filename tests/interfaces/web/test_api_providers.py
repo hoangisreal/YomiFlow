@@ -16,7 +16,7 @@ from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.usecases import services
-from yomiflow.usecases.config import Settings, app_settings_path, custom_key_env
+from yomiflow.usecases.config import ModelChoice, Settings, app_settings_path, custom_key_env
 
 KEY = "sk-test-0123456789abcd"
 GW = {"base_url": "https://gw.example/v1"}
@@ -51,6 +51,24 @@ def test_connections_carry_catalog_fields(client: TestClient) -> None:
     assert conns["opencode-go"]["safety"] == "conditional"
     assert conns["ollama"]["group"] == "local"
     assert conns["codex-cli"]["group"] == "plan"
+
+
+def test_the_claude_plan_is_off_until_it_is_turned_on(
+    client: TestClient, settings: Settings
+) -> None:
+    assert _conns(client)["claude-cli"]["status"] == "disabled"
+    assert _conns(client)["claude-cli"]["custom"] is False
+    off = settings.model_copy(
+        update={"translate": ModelChoice.parse("claude-cli:claude-haiku-5-5")}
+    )
+    assert services.stage_readiness(off, ("translate",))[0].status == "disabled"
+    view = client.put("/api/v1/connections/claude-cli/enabled", json={"enabled": True}).json()
+    assert view["status"] in {"ready", "not_installed"}
+    assert settings.providers["claude-cli"].enabled  # live, and in the file for the next start
+    assert Settings.load().providers["claude-cli"].enabled
+    client.put("/api/v1/connections/claude-cli/enabled", json={"enabled": False})
+    assert not settings.providers["claude-cli"].enabled
+    assert _conns(client)["claude-cli"]["status"] == "disabled"
 
 
 def test_add_edit_and_remove_a_custom_provider(client: TestClient, settings: Settings) -> None:

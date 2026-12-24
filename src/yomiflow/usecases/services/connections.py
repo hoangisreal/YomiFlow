@@ -172,6 +172,18 @@ def list_connection_views(settings: Settings) -> list[ConnectionView]:
     return [_connection_view(settings, c, custom) for c in list_connections(settings.providers)]
 
 
+def set_claude_plan(
+    settings: Settings, *, enabled: bool, guard: AbstractContextManager[object]
+) -> ConnectionView:
+    """Turn Claude Code on the user's own Claude plan on or off; off is how the app comes."""
+    with guard:
+        app = load_app_settings(settings.app_settings_file)
+        run = app.get("run")
+        app["run"] = {**(run if isinstance(run, dict) else {}), "claude_plan": enabled}
+        _write_app_settings(settings, app, ("claude_plan", "providers"))
+    return next(c for c in list_connection_views(settings) if c.id == "claude-cli")
+
+
 def _drop_custom_key(name: str) -> None:
     """Delete a custom provider's key, or refuse when it may sit in a closed store."""
     from yomiflow.infra.llm import keys

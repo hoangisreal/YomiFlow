@@ -149,6 +149,21 @@ CATALOG: dict[str, CatalogEntry] = {
         safety="conditional",
         note="Chạy chính Codex CLI đã đăng nhập trên máy này; tính vào hạn mức gói ChatGPT.",
     ),
+    "claude-cli": CatalogEntry(
+        label="Claude qua Claude Code (thử nghiệm)",
+        group="plan",
+        safety="conditional",
+        docs_url="https://code.claude.com/docs/en/legal-and-compliance",
+        models=(
+            "claude-sonnet-5-6",
+            "claude-opus-5-6",
+            "claude-haiku-5-5",
+            "claude-fable-5-2",
+        ),
+        note="Chạy chính Claude Code đã đăng nhập trên máy này; tính vào hạn mức gói Claude. "
+        "Anthropic không cho app khác chuyển yêu cầu qua gói cá nhân nếu chưa được duyệt, nên "
+        "tài khoản có thể bị hạn chế. Muốn chắc chắn, hãy dùng khóa API Anthropic.",
+    ),
     "agy": CatalogEntry(
         label="Antigravity (agy) qua ACP",
         group="plan",

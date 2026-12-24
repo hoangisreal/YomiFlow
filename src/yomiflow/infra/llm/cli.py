@@ -1,7 +1,7 @@
 """Subscription providers: the vendor's own, unmodified CLI run as a subprocess.
 
-Only Codex (ChatGPT plan) is left: ``claude`` was removed (Anthropic AUP) and ``agy`` runs over
-ACP (``llm/acp.py``), see ADR-0009. The rules that keep this within the vendor's terms:
+Codex (ChatGPT plan) and Claude Code (Claude plan, off until the user turns it on); ``agy`` runs
+over ACP (``llm/acp.py``), see ADR-0009. The rules that keep this within the vendors' terms:
 
 * YomiFlow never reads, copies or forwards their credentials, and never points them at another
   endpoint: ``*_API_KEY`` and ``*_BASE_URL`` variables are removed from the child environment
@@ -17,6 +17,7 @@ and ``classify`` are shared with the ACP provider.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -33,6 +34,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from yomiflow.infra.llm.catalog import entry_for
+from yomiflow.infra.llm.claude_code import (
+    ToolError,
+    claude_argv,
+    claude_env,
+    find_tool,
+    read_claude,
+)
 from yomiflow.infra.llm.errors import (
     AccountError,
     FatalProviderError,
@@ -319,17 +328,29 @@ class CLIProvider:
                 "cli_missing_tool",
                 name=profile.name,
             )
+        if not profile.enabled:
+            raise coded(
+                FatalProviderError(
+                    f"{profile.name}: chưa bật; đọc cảnh báo rồi bật trong Cài đặt, mục Kết nối"
+                ),
+                "plan_not_enabled",
+                name=profile.name,
+            )
         self.profile = profile
         self.name = profile.name
         self.tool = profile.cli
-        self.binary = profile.binary or self.tool
+        wanted = profile.binary or self.tool
+        self.binary = (find_tool(wanted) if runner is run_subprocess else None) or wanted
         self.prices = profile.prices
         self._run = runner
         self._env = child_env(env)
         self._switches = [*CODEX_LEAN]
         # One live Codex for all requests (started by the first one); None: ``codex exec``.
         self._sessions: CodexSessions | None = None
-        self._live = runner is run_subprocess
+        self._live = runner is run_subprocess and self.tool == "codex"
+        # One folder for all requests: Claude Code writes its path into the prompt, and a
+        # new one each time would keep Anthropic's cache from finding what follows it.
+        self._folder: tempfile.TemporaryDirectory[str] | None = None
         self._live_lock = threading.Lock()
         with CLIProvider._gates_lock:
             gate = CLIProvider._gates.get(profile.name)
@@ -340,7 +361,11 @@ class CLIProvider:
 
     def list_models(self) -> list[str]:
         """The models codex offers this account (``codex debug models``: local, no quota);
-        entries it hides itself (reserve, review) are not choices."""
+        entries it hides itself (reserve, review) are not choices. Claude Code
+        has no such command: the ids Anthropic documents."""
+        if self.tool == "claude":
+            entry = entry_for("claude-cli")
+            return list(entry.models) if entry else []
         with tempfile.TemporaryDirectory(prefix=f"yomiflow-{self.tool}-") as tmp:
             done = self._run(
                 [self.binary, "debug", "models"], "", Path(tmp), self._env, MODEL_LIST_TIMEOUT_S
@@ -360,14 +385,13 @@ class CLIProvider:
 
     def complete(self, request: LLMRequest) -> LLMResult:
         system, task = flatten(request.messages, json_mode=request.json_mode)
-        started = time.monotonic()
         with self._gate:
             started = time.monotonic()  # time in the queue is not the model's latency
-            live = self._ask_live(request)
-            if live is None:
-                with tempfile.TemporaryDirectory(prefix=f"yomiflow-{self.tool}-") as tmp:
-                    live = self._codex(Path(tmp), request, system, task)
-        text, usage = live
+            if self.tool == "codex":
+                text, usage = self._ask_codex(request, system, task)
+                finish = "stop"
+            else:
+                text, usage, finish = self._claude(request, system, task)
         if not text.strip():
             raise coded(
                 TransientError(f"{self.tool}: trả lời rỗng"), "llm_empty_reply", name=self.tool
@@ -377,9 +401,16 @@ class CLIProvider:
             model=request.model,
             text=text,
             usage=usage,
-            finish_reason="stop",
+            finish_reason=finish,
             latency_ms=int((time.monotonic() - started) * 1000),
         )
+
+    def _ask_codex(self, request: LLMRequest, system: str, task: str) -> tuple[str, Usage]:
+        live = self._ask_live(request)
+        if live is not None:
+            return live
+        with tempfile.TemporaryDirectory(prefix=f"yomiflow-{self.tool}-") as tmp:
+            return self._codex(Path(tmp), request, system, task)
 
     def _ask_live(self, request: LLMRequest) -> tuple[str, Usage] | None:
         """Answer over the live Codex; None when this version cannot be used that way."""
@@ -401,6 +432,38 @@ class CLIProvider:
             )
             self._live = False
             return None
+
+    def _work(self) -> Path:
+        with self._live_lock:
+            if self._folder is None:
+                self._folder = tempfile.TemporaryDirectory(
+                    prefix=f"yomiflow-{self.tool}-", ignore_cleanup_errors=True
+                )
+            return Path(self._folder.name)
+
+    def _claude(self, request: LLMRequest, system: str, task: str) -> tuple[str, Usage, str]:
+        """One question to Claude Code, in a process of its own."""
+        work = self._work()
+        system_file = None
+        if system:
+            # Named by its content: requests running side by side may differ.
+            digest = hashlib.sha256(system.encode()).hexdigest()[:16]
+            system_file = work / f"{digest}.md"
+            with self._live_lock:  # or another request could read it half-written
+                if not system_file.exists():
+                    system_file.write_text(system, encoding="utf-8", newline="\n")
+        effort = "low" if request.thinking == "off" else request.thinking
+        argv = [
+            self.binary,
+            *self.profile.args,
+            *claude_argv(effort, str(system_file) if system_file else None),
+            *self._model_args("--model", request.model),
+        ]
+        done = self._run(argv, task, work, claude_env(self._env), self.profile.request_timeout())
+        try:
+            return read_claude(done.stdout)
+        except ToolError as exc:
+            raise classify(self.tool, str(exc).strip() or done.stderr) from None
 
     def _exec(self, argv: list[str], stdin: str, work: Path) -> Completed:
         return self._run(argv, stdin, work, self._env, self.profile.request_timeout())
@@ -474,4 +537,4 @@ class CLIProvider:
 
 
 def cli_available(profile: ProviderProfile) -> bool:
-    return shutil.which(profile.binary or profile.cli or "") is not None
+    return find_tool(profile.binary or profile.cli or "") is not None

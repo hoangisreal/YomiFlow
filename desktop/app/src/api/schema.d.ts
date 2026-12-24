@@ -41,6 +41,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/connections/claude-cli/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Claude Plan Put
+         * @description Use Claude Code on the user's Claude plan; the app asks after showing its terms.
+         */
+        put: operations["claude_plan_put_api_v1_connections_claude_cli_enabled_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/connections/{conn_id}/models": {
         parameters: {
             query?: never;
@@ -4066,6 +4086,11 @@ export interface components {
             /** Suggestions */
             suggestions: components["schemas"]["Suggestion"][];
         };
+        /** SwitchBody */
+        SwitchBody: {
+            /** Enabled */
+            enabled: boolean;
+        };
         /** TermsetImported */
         TermsetImported: {
             /** Added */
@@ -4335,6 +4360,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ConnectionView"][];
+                };
+            };
+        };
+    };
+    claude_plan_put_api_v1_connections_claude_cli_enabled_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

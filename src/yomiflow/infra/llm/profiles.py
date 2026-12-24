@@ -26,8 +26,8 @@ PLAN_KINDS = frozenset({"cli", "acp"})
 # what to choose instead; the name is never given to another provider.
 REMOVED_PROVIDERS = frozenset({"chatgpt"})
 # Vendor CLIs signed in to a subscription plan (llm/cli.py).
-# claude/agy were removed 2026-12-09 (ADR-0009); agy runs over ACP (kind="acp").
-CliTool = Literal["codex"]
+# agy runs over ACP (kind="acp"); its command line was removed 2026-12-09 (ADR-0009).
+CliTool = Literal["codex", "claude"]
 # How a vendor switches reasoning: DeepSeek's extra_body flag, OpenAI's reasoning_effort,
 # OpenRouter's unified reasoning parameter, or none.
 ThinkingStyle = Literal["deepseek", "effort", "openrouter", "none"]
@@ -106,6 +106,8 @@ class ProviderProfile(BaseModel):
     # is one person's quota), and how long one run may take.
     # kind="acp": the agent is started as ``binary *args`` and spoken to over stdio (llm/acp.py).
     cli: CliTool | None = None
+    # False: built in, but the user has to turn it on first (its terms need reading).
+    enabled: bool = True
     binary: str | None = None
     args: list[str] = Field(default_factory=list)
     # Unset: see parallel_limit() / request_timeout() for what each kind of provider gets.
@@ -367,6 +369,17 @@ PRESETS: dict[str, ProviderProfile] = {
             cli="codex",
             requires_key=False,
             family="gpt",
+            max_parallel=2,
+            caps=_AGENT,
+        ),
+        # Off until the user has read what Anthropic's terms say (``claude_plan`` in [run]).
+        ProviderProfile(
+            name="claude-cli",
+            kind="cli",
+            cli="claude",
+            enabled=False,
+            requires_key=False,
+            family="claude",
             max_parallel=2,
             caps=_AGENT,
         ),

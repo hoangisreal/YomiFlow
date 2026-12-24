@@ -204,7 +204,7 @@ trước khi bạn xác nhận.
 | **API chính chủ** | DeepSeek, Gemini, OpenAI, Anthropic, xAI, Mistral, Moonshot, Z.ai, MiniMax, StepFun, Groq, Cerebras | Tiền theo token |
 | **Cổng tương thích OpenAI** | OpenRouter, Together AI, SiliconFlow, Fireworks AI, NVIDIA NIM, Nebius, DeepInfra, Baseten, Tencent, OpenCode Go, B.AI và mọi endpoint bạn tự khai báo | Tiền theo token |
 | **Trên máy bạn** | Ollama, LM Studio | Miễn phí, không cần mạng ([máy cần gì](docs/LOCAL-MODELS.md)) |
-| **Gói subscription** | ChatGPT qua `codex`, Antigravity qua `agy` (ACP) | Hạn mức của gói |
+| **Gói subscription** | ChatGPT qua `codex`, Antigravity qua `agy` (ACP), Claude qua `claude` (thử nghiệm, tắt sẵn) | Hạn mức của gói |
 
 Gói subscription chạy đúng công cụ chính chủ bạn đã đăng nhập sẵn; YomiFlow không đọc hay sao chép token của chúng.
 

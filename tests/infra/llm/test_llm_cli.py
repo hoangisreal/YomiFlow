@@ -16,6 +16,7 @@ import pytest
 from pydantic import ValidationError
 
 from yomiflow.infra.llm.base import make_provider
+from yomiflow.infra.llm.claude_code import find_tool
 from yomiflow.infra.llm.cli import (
     ANSWER_FILE,
     CLIProvider,
@@ -25,7 +26,12 @@ from yomiflow.infra.llm.cli import (
     flatten,
     run_subprocess,
 )
-from yomiflow.infra.llm.errors import FatalProviderError, ProviderError, TransientError
+from yomiflow.infra.llm.errors import (
+    AccountError,
+    FatalProviderError,
+    ProviderError,
+    TransientError,
+)
 from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.infra.llm.types import LLMRequest, Message
@@ -178,12 +184,10 @@ def test_child_env_on_windows_keeps_systemroot(monkeypatch: pytest.MonkeyPatch) 
     assert child_env({"PATH": "/bin"}) == {"PATH": "/bin"}
 
 
-def test_removed_subscription_paths_are_gone() -> None:
-    # Anthropic's AUP bars routing consumer plans (claude-cli); agy runs over ACP now.
-    assert "claude-cli" not in PRESETS and "agy-cli" not in PRESETS
-    assert PRESETS["agy"].kind == "acp"
-    with pytest.raises(ValidationError):
-        ProviderProfile(name="x", kind="cli", cli="claude")  # type: ignore[arg-type]
+def test_the_agy_command_line_stays_gone_and_claude_is_off() -> None:
+    # agy runs over ACP; Claude Code needs the user's yes to its warning first (ADR-0009).
+    assert "agy-cli" not in PRESETS and PRESETS["agy"].kind == "acp"
+    assert PRESETS["claude-cli"].enabled is False
     with pytest.raises(ValidationError):
         ProviderProfile(name="x", kind="cli", cli="agy")  # type: ignore[arg-type]
 
@@ -262,3 +266,108 @@ def test_codex_model_list_failure_is_a_provider_error() -> None:
         _provider("codex-cli", Fake(Completed(1, "", "boom"))).list_models()
     with pytest.raises(ProviderError):
         _provider("codex-cli", Fake(Completed(0, "not json", ""))).list_models()
+
+
+# ------------------------------------------------------------------ Claude Code
+_CLAUDE = PRESETS["claude-cli"].model_copy(update={"enabled": True})
+
+
+def _claude_says(**fields: Any) -> str:
+    # The shape Claude Code 2.1.358 answers with (a real call, 2026-12-24).
+    result = {
+        "type": "result",
+        "subtype": "success",
+        "is_error": False,
+        "api_error_status": None,
+        "stop_reason": "end_turn",
+        "result": "[1] Quán trọ yên ắng.",
+        "usage": {
+            "input_tokens": 2,
+            "cache_creation_input_tokens": 100,
+            "cache_read_input_tokens": 5230,
+            "output_tokens": 55,
+            "output_tokens_details": {"thinking_tokens": 7},
+        },
+    }
+    return json.dumps({**result, **fields})
+
+
+def _ask(**kw: Any) -> LLMRequest:
+    talk = (Message(role="system", content="Sổ tay."), Message(role="user", content="[1] Quiet."))
+    return LLMRequest(model="claude-haiku-5-5", messages=talk, **kw)
+
+
+def test_claude_code_is_asked_without_tools_and_its_usage_counts_the_cache() -> None:
+    seen: list[tuple[list[str], str, Path, dict[str, str], str]] = []
+
+    def run(argv: list[str], stdin: str, cwd: Path, env: dict[str, str], _t: float) -> Completed:
+        system = Path(argv[argv.index("--append-system-prompt-file") + 1])
+        seen.append((argv, stdin, cwd, env, system.read_text(encoding="utf-8")))
+        return Completed(0, _claude_says(), "")
+
+    env = {"PATH": "x", "ANTHROPIC_API_KEY": "k", "CLAUDE_CODE_USE_BEDROCK": "1"}
+    provider = CLIProvider(_CLAUDE, runner=run, env=env)
+    out = provider.complete(_ask())
+    provider.complete(_ask(thinking="high"))
+    argv, stdin, cwd, child, system = seen[0]
+    assert argv[:2] == ["claude", "-p"] and argv[argv.index("--tools") + 1] == ""
+    assert {"--strict-mcp-config", "--safe-mode", "--no-session-persistence"} <= set(argv)
+    assert argv[argv.index("--effort") + 1] == "low" and "high" in seen[1][0]
+    assert argv[-2:] == ["--model", "claude-haiku-5-5"]
+    assert system == "Sổ tay." and "[1] Quiet." in stdin and "Quiet" not in " ".join(argv)
+    assert seen[1][2] == cwd  # a new folder each time would miss the cache
+    assert not {"ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_BEDROCK"} & set(child)
+    assert out.text == "[1] Quán trọ yên ắng." and out.finish_reason == "stop"
+    usage = out.usage
+    assert (usage.input_tokens, usage.cache_hit_tokens, usage.cache_miss_tokens) == (
+        5332,
+        5230,
+        102,
+    )
+    assert (usage.output_tokens, usage.reasoning_tokens) == (55, 7)
+
+
+@pytest.mark.parametrize(
+    ("stdout", "error"),
+    [
+        (_claude_says(is_error=True, result="Not logged in · Please run /login"), AccountError),
+        (
+            _claude_says(is_error=True, result="You've hit your limit · resets 3pm"),
+            QuotaExhaustedError,
+        ),
+        (_claude_says(is_error=True, result="", api_error_status=429), QuotaExhaustedError),
+        ("Segmentation fault", ProviderError),
+        ("", ProviderError),
+        (_claude_says(result=""), TransientError),
+    ],
+)
+def test_what_claude_code_refuses_is_an_error_not_a_translation(
+    stdout: str, error: type[Exception]
+) -> None:
+    provider = CLIProvider(_CLAUDE, runner=lambda *_a: Completed(1, stdout, "boom"), env={})
+    with pytest.raises(error):
+        provider.complete(_ask())
+
+
+def test_a_reply_cut_by_the_model_limit_says_so() -> None:
+    cut = _claude_says(stop_reason="max_tokens")
+    provider = CLIProvider(_CLAUDE, runner=lambda *_a: Completed(0, cut, ""), env={})
+    assert provider.complete(_ask()).finish_reason == "length"
+
+
+def test_claude_code_runs_only_after_the_user_turned_it_on() -> None:
+    with pytest.raises(FatalProviderError):
+        make_provider("claude-cli", PRESETS)
+
+
+def test_a_program_beside_the_path_is_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing"))
+    assert find_tool("claude") is None
+    file = tmp_path / ".local" / "bin" / ("claude.exe" if sys.platform == "win32" else "claude")
+    file.parent.mkdir(parents=True)
+    file.write_bytes(b"")
+    assert find_tool("claude") == str(file)
+    assert find_tool(str(tmp_path / "elsewhere" / "claude")) is None

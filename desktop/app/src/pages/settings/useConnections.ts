@@ -17,7 +17,7 @@ export function useConnections() {
 // local catalog and ACP agents (the models a session offers). All free, so the list loads on its own.
 export function canList(conn: Conn | undefined): boolean {
   if (!conn || conn.status !== 'ready') return false
-  if (conn.kind === 'acp_agent' || conn.kind === 'chatgpt_plan') return true
+  if (conn.kind === 'acp_agent' || conn.kind === 'plan_cli') return true
   return Boolean(conn.base_url) && (conn.kind === 'api_key' || conn.kind === 'local')
 }
 

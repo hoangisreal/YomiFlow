@@ -348,13 +348,16 @@ class SceneEditor(RunBase):
         chapter: repo.ChapterRow,
         scene: repo.SceneRow,
         need: list[repo.SegmentRow],
-        history: list[Message],
-        response: str,
-    ) -> None:
-        """Ask the translating session to proofread the scene it just answered (diff-only).
+        talk: list[Message],
+        current: str,
+        passed: list[str],
+    ) -> bool:
+        """Proofread one scene (diff-only) in the part's review conversation; True once asked.
 
-        ``response`` is the scene as the book has it now, not as first sent: an edit proposed
-        against the old answer could undo a fix made since."""
+        ``talk`` grows by this question and its answer, so the next scene sends only itself: a
+        subscription agent cannot be handed answers it never gave, which replaying the
+        translation session needs (ADR-0006). ``current`` is the scene as the book has it now;
+        ``passed`` are the scenes before it that were not asked about."""
         assert ctx.review is not None
         if self.cancel.is_set() or self._abort.is_set():
             raise Cancelled
@@ -364,12 +367,11 @@ class SceneEditor(RunBase):
             [s.ordinal for s in need],
             {s.ordinal: hints_by_seg[s.id] for s in need if s.id in hints_by_seg},
             lang=ctx.lang,
+            draft=current,
+            pairs=self._tls.scene_pairs.get(scene.id, ""),
+            passed=passed,
         )
-        messages = [
-            *history,
-            Message(role="assistant", content=response),
-            Message(role="user", content=ask),
-        ]
+        messages = [*talk, Message(role="user", content=ask)]
         ok = True
         try:
             reply = self._complete(self.runner, self.model, messages, "translate.review")
@@ -379,11 +381,10 @@ class SceneEditor(RunBase):
             logger.warning("tự soát cảnh %d thất bại: %s", scene.id, exc)
             ok = False
         else:
+            talk += [messages[-1], Message(role="assistant", content=reply)]
             trs = repo.get_translations(conn, [s.id for s in need])
             by_ord = {s.ordinal: s for s in need}
             self._record_unresolved(conn, ctx, by_ord, trs, reply)
-            # The stored turn stays as sent: rewriting it would break the cached prefix of every
-            # later replay (ADR-0005); edits live in the translations only.
             self._apply_edits(conn, ctx, chapter, by_ord, trs, parse_output(reply))
         if ok:
             with transaction(conn):
@@ -400,3 +401,4 @@ class SceneEditor(RunBase):
             with self._lock:
                 self._stats.scenes += 1
         self._tick(reused=False)
+        return ok

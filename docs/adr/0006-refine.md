@@ -1,6 +1,6 @@
 # ADR-0006: Refine is an optional diff-only edit that must not make QA worse
 
-**Status:** accepted (2026-12-07, revised 2026-12-08 and 2026-12-10)
+**Status:** accepted (2026-12-07, last revised 2026-12-24)
 
 ## Context
 A second pass catches meaning errors and calques, but an editor model can also break locked terms, swap pronouns,
@@ -11,8 +11,11 @@ answer with meta text, or silently shorten passages.
   `placeholder/quotes/utterances/pronoun/english/repeat/glossary` findings versus the draft (`glossary` and `pronoun`
   are compared per item), returns meta answers ("OK", "no change"…), or shrinks a segment by > 45% (draft ≥ 40 chars).
   The address table always wins, and the edit must pass the draft's listener notes.
-- Two modes: `session` (default) replays the cached Phase 2 session and asks for a self-review after each scene —
-  input is almost all cache hits; `editor` sends EN+VI per scene to the stronger reduce model — about 5× the cost, but
+- Two modes: `session` (default, `rev-v5`) holds one review conversation per chapter part, on the translation's own
+  prefix (rules, source): each scene adds its current draft, pairs and QA hints, so an agent that keeps the
+  conversation is sent only that. Until `rev-v4` every scene replayed the translation session, which an agent
+  cannot resume: agy read 0% from its cache, now 61% on 6 short scenes, with edits of the same number and kind.
+  `editor` sends EN+VI per scene to the stronger reduce model — about 5× the cost, but
   an independent editor catches errors the translator skips.
 - Checkpoints are keyed `version@model@thinking` + the hash of the scene's current translation, not the bible digest,
   so a glossary edit does not refine the whole volume again, while retranslated or hand-edited scenes are refined.

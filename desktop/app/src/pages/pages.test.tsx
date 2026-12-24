@@ -456,10 +456,22 @@ describe('the offer to retranslate after a notebook change', () => {
   })
 })
 
-it('automatic mode shows one automatic run with its own cost question and no trial', async () => {
+it('a finished volume leads to its EPUB from the first card', async () => {
+  const seen: string[] = []
+  Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.id) }
+  await open('/v/1')
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('flow.getBook') }))
+  expect(seen).toEqual(['export'])
+  const panel = document.getElementById('export')!
+  expect(within(panel).getByRole('button', { name: i18n.t('volume.export') })).toBeVisible()
+})
+
+it('automatic mode shows one automatic run with its own cost question', async () => {
   db.translated = 0
   await open('/v/1')
   const group = await screen.findByRole('group', { name: i18n.t('flow.modeLabel') })
+  expect(within(group).getByRole('button', { name: i18n.t('flow.modes.auto') })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(within(group).getByRole('button', { name: i18n.t('flow.modes.pipeline') }))
   expect(within(group).getByRole('button', { name: i18n.t('flow.modes.pipeline') })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByRole('checkbox', { name: /Review characters before translating/ })).toBeVisible()
   expect(screen.getByRole('button', { name: i18n.t('flow.try') })).toBeVisible()
@@ -470,8 +482,8 @@ it('automatic mode shows one automatic run with its own cost question and no tri
   expect(screen.getByText(i18n.t('flow.modeHints.auto'))).toBeVisible()
   expect(screen.getByText(i18n.t('flow.howAuto'))).toBeVisible()
   expect(screen.queryByRole('checkbox', { name: /Review characters before translating/ })).toBeNull()
-  expect(screen.queryByRole('button', { name: i18n.t('flow.try') })).toBeNull()
-  expect(screen.queryAllByRole('link', { name: i18n.t('flow.compare') })).toHaveLength(0)
+  expect(screen.getByRole('button', { name: i18n.t('flow.try') })).toBeVisible()
+  expect(screen.getAllByRole('link', { name: i18n.t('flow.compare') }).length).toBeGreaterThan(0)
   expect(screen.queryByText(i18n.t('volume.more'))).toBeNull()
   const run = await screen.findByRole('button', { name: new RegExp(`^${i18n.t('flow.startAuto')}`) })
   await waitFor(() => expect(run).toBeEnabled())
@@ -602,7 +614,7 @@ it('the start question says that a cap typed there holds for every volume', asyn
     ['vi', 'Trần chi tiêu mỗi tập (USD)', /áp dụng cho mọi tập từ giờ/],
   ] as const) {
     await act(async () => { await i18n.changeLanguage(lang) })
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${i18n.t('flow.start')}`) }))
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${i18n.t('flow.startAuto')}`) }))
     const field = await screen.findByRole('textbox', { name: label })
     expect(field).toHaveAccessibleDescription(note)
     fireEvent.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))

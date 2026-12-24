@@ -23,7 +23,7 @@ export function QueueButton({ seriesId, volumes }: { seriesId: number; volumes: 
   const confirm = useConfirm()
   const qc = useQueryClient()
   const { jobs } = useJobs()
-  const [mode, setMode] = useState<RunMode>('pipeline')
+  const [mode, setMode] = useState<RunMode>('auto')
   const [missing, setMissing] = useState<StageReadiness[]>([])
   const [nothing, setNothing] = useState(false)
   const ids = volumes.map((v) => v.id)
@@ -82,8 +82,8 @@ export function QueueButton({ seriesId, volumes }: { seriesId: number; volumes: 
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['volumes'] }),
   })
   const modeOptions: ModeOption<RunMode>[] = [
-    { value: 'pipeline', label: t('library.queueModes.pipeline'), hint: t('library.queueModeHints.pipeline') },
     { value: 'auto', label: t('library.queueModes.auto'), hint: t('library.queueModeHints.auto') },
+    { value: 'pipeline', label: t('library.queueModes.pipeline'), hint: t('library.queueModeHints.pipeline') },
   ]
   return (
     <>

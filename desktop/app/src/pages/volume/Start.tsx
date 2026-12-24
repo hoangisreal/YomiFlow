@@ -32,12 +32,12 @@ export function Start({
   const { range, time, cap, trial } = planWords(p, t, i18n.language)
   const started = written(s) > 0
   const auto = mode === 'auto'
-  const label = auto ? t('flow.startAuto') : started ? t('flow.continue') : t('flow.start')
+  const label = started ? t('flow.continue') : auto ? t('flow.startAuto') : t('flow.start')
   // A trial reads ahead (paid, when the notebook is new) and translates one chapter: its own price.
   const tryChapter = () => start.mutate({ kind: 'sample', review_characters: review, ask: t('flow.tryAsk', { range: trial }) })
   const modeOptions: ModeOption<RunMode>[] = [
-    { value: 'pipeline', label: t('flow.modes.pipeline'), hint: t('flow.modeHints.pipeline') },
     { value: 'auto', label: t('flow.modes.auto'), hint: t('flow.modeHints.auto') },
+    { value: 'pipeline', label: t('flow.modes.pipeline'), hint: t('flow.modeHints.pipeline') },
   ]
   const modeSwitch = (
     <RunModeSwitch label={t('flow.modeLabel')} value={mode} onChange={onModeChange} options={modeOptions} />
@@ -45,13 +45,12 @@ export function Start({
 
   if (p && !p.ready) {
     // Not connected: no cost question for a run that cannot start. A trial can when only the
-    // review model is missing: it stops before editing. Automatic mode needs the review model,
-    // so it offers no trial.
+    // review model is missing: it stops before editing.
     return (
       <section className="space-y-3">
         {modeSwitch}
         <NotConnected rows={p.not_ready} main />
-        {!auto && p.sample_ready && !started && (
+        {p.sample_ready && !started && (
           <Button variant="ghost" disabled={start.isPending} pending={start.isPending} onClick={tryChapter}>
             {t('flow.try')}
           </Button>
@@ -77,8 +76,8 @@ export function Start({
           <>
             {/* A trial: read ahead (names, address), then only the first real chapter; the full
                 run later keeps it. Beside the main button, not under "More actions" (test report
-                2026-12-15), and only once the plan has its price. Automatic mode has no trial. */}
-            {!auto && !started && (
+                2026-12-15), and only once the plan has its price. */}
+            {!started && (
               <Button variant="ghost" disabled={start.isPending || !p} onClick={tryChapter}>
                 {t('flow.try')}
               </Button>
@@ -86,7 +85,7 @@ export function Start({
             {/* Picking a model by price or hearsay is the usual way; this lets the reader judge
                 the first chapter by two models blind (ADR-0020). Nothing is paid until its own
                 cost question on that page. */}
-            {!auto && !started && (
+            {!started && (
               <Link
                 to="/v/$vid/compare"
                 params={{ vid: String(vid) }}
@@ -140,7 +139,7 @@ export function Start({
       {plan.isError && <ErrorBox error={plan.error} />}
       {start.data?.already_running && <p className="text-sm text-amber">{t('jobs.already')}</p>}
       {start.isError && <ErrorBox error={start.error} />}
-      <LastRun s={s} onTrial={auto || start.isPending || !p ? undefined : tryChapter} />
+      <LastRun s={s} onTrial={start.isPending || !p ? undefined : tryChapter} />
     </section>
   )
 }

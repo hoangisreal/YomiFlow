@@ -102,10 +102,10 @@ export const en: Dict = {
     queueAskUnpriced_one:
       'Translate the whole series “{{series}}” (1 volume left): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Start?',
     queueMode: 'Series translation mode',
-    queueModes: { pipeline: 'Pipeline', auto: 'Automatic' },
+    queueModes: { pipeline: 'Step by step', auto: 'Automatic' },
     queueModeHints: {
       pipeline: 'Stops at the first volume whose notebook is not approved yet, so you can check its characters and address.',
-      auto: 'Runs the full automatic pipeline on every volume, including those already translated without an AI review.',
+      auto: 'Takes every volume all the way to its EPUB, including those already translated without an AI review.',
     },
     queueAskAuto:
       'Translate the whole series “{{series}}” automatically: {{count}} volumes, about {{range}} (~{{time}}). Automatic mode approves each volume’s notebook itself, runs AI review with a bounded redo pass, includes volumes already translated but not yet AI-reviewed, and leaves remaining findings for you to inspect. Each volume still stops at its own cost cap. Charged to your AI provider account. Start?',
@@ -463,10 +463,10 @@ export const en: Dict = {
     askUnpricedAgain:
       "Asking once more: the app cannot count what {{models}} spends. Set a spending limit on your AI provider's site. Translate anyway?",
     modeLabel: 'Run mode',
-    modes: { pipeline: 'Pipeline', auto: 'Automatic' },
+    modes: { pipeline: 'Step by step', auto: 'Automatic' },
     modeHints: {
-      pipeline: 'Stops after reading ahead so you can review the notebook; AI review is left to Settings.',
-      auto: 'Approves the notebook itself, runs AI review with a bounded redo pass, asks for cost once, and leaves remaining findings for you to inspect.',
+      pipeline: 'You steer: check the characters before translating, or run each step on its own.',
+      auto: 'One click, and the AI does everything up to the EPUB. Whatever it is unsure about is left for you to look at.',
     },
     startAuto: 'Translate automatically',
     howAuto:
@@ -556,6 +556,7 @@ export const en: Dict = {
     redoAsk_one:
       'Send this line to the AI again (paid, within the volume’s budget cap). If you edited it by hand, it is kept. Continue?',
     openAll: 'Open the whole translation to read and edit',
+    getBook: 'Get the EPUB',
     allIssues: 'See all {{count}}',
     advanced: 'Advanced: run single steps, export again, chapter list',
     steps: {
@@ -1557,13 +1558,13 @@ export const en: Dict = {
       escalate: 'Escalated',
     },
     settingsTitle: 'AI Review & editor defaults',
-    settingsHint: 'Choose the default refine mode for the pipeline and whether autonomous review runs automatically.',
-    refineMode: 'Default refine mode',
+    settingsHint: 'Choose who edits the translation, and whether step-by-step runs end with an AI review (automatic mode always does).',
+    refineMode: 'Who edits',
     refineModes: {
-      session: 'Fast (cached self-review)',
-      editor: 'Thorough (independent editor model, higher cost)',
+      session: 'The translating model reviews itself (recommended)',
+      editor: 'The review model starts afresh (only if it is stronger than the translator; a weaker one makes the text worse)',
     },
-    autoReviewToggle: 'Run autonomous AI review at end of one-button pipeline',
+    autoReviewToggle: 'AI review after step-by-step runs too',
     autoReviewHint: 'Automatically resolves open QA findings, checks consistency, and scores the volume after translation.',
     saved: 'Saved review settings',
   },

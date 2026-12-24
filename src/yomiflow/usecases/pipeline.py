@@ -79,8 +79,9 @@ AUTO_WEIGHT: dict[Step, float] = {
 # fix-pronouns + refine session cost ≈ 0.65 times the translation itself (BENCHMARK: $0.033 vs
 # $0.051 on benchmark ch.1, $0.023 vs $0.036 on ch.3); the range covers book-to-book spread.
 # Of the 0.65: refine reads and rewrites more than the pronoun fix (BENCHMARK $0.036 vs $0.023).
+# Since rev-v5 the drafts are new input instead of cached replay: about 0.15 more on such an API.
 FIX_RATIO = 0.25
-REFINE_RATIO = 0.40
+REFINE_RATIO = 0.55
 EDITOR_REFINE_RATIO = 1.0  # ADR-0006: editor mode costs substantially more than session
 AUTO_REVIEW_RATIO = 0.35  # Auto-Resolve + consistency + MAS-LitEval audit (ADR-0023)
 # Automatic mode's bounded redo pass prices as a share of a full translation: a guide, not a

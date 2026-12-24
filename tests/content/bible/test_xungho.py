@@ -131,6 +131,8 @@ def test_bond_age_and_tone_pick_the_pair(
         (Relation(bond="friend", age="younger", tone="warm"), F, M, (False, True), None),
         (Relation(bond="friend", age="older", tone="warm"), M, F, (True, False), None),
         (Relation(bond="friend", age="same", tone="rough"), M, M, (True, True), ("tao", "mày")),
+        # The narration calls only one of them old, but they are of an age.
+        (Relation(bond="friend", age="same", tone="warm"), M, M, (True, False), ("tôi", "ông")),
     ],
 )
 def test_people_the_story_calls_ong_or_ba_do_not_talk_like_pupils(
@@ -152,6 +154,9 @@ def test_the_notebook_tells_elders_by_the_word_the_narration_uses() -> None:
     )
     facts = Relation(bond="friend", age="same", tone="warm")
     edge = Edge(src="a", dst="b", self_term="tớ", other_term="cậu", relation=facts)
+    ruled = derive_terms(bible, edge, load_rules())
+    assert ruled is not None and ruled.pair() == ("tôi", "ông")
+    bible.characters[1].gender = "unknown"  # "ông" says it
     ruled = derive_terms(bible, edge, load_rules())
     assert ruled is not None and ruled.pair() == ("tôi", "ông")
 
@@ -212,6 +217,9 @@ def test_user_file_replaces_a_rule_by_id_and_adds_its_own_first(tmp_path: Path) 
     assert got is not None and got.pair() == ("mình", "cậu") and got.rule_id == "classmates"
     work = resolve(Relation(bond="work", age="older"), a_gender=M, b_gender=M, rules=rules)
     assert work is not None and work.rule_id == "my_work"
+    # Written before the rules knew old people: they still do not talk like classmates.
+    old = resolve(rel, a_gender=F, b_gender=M, rules=rules, a_elder=True)
+    assert old is not None and old.pair() == ("tôi", "ông")
 
 
 @pytest.mark.parametrize(

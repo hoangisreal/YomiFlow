@@ -351,6 +351,34 @@ def test_session_review_shows_the_draft_and_fixes_only_flagged_lines(
     assert len(asked) == n
 
 
+@pytest.mark.parametrize("how", ["refused", "failed"])
+def test_session_review_tells_what_a_scene_really_reads_like(tmp_path: Path, how: str) -> None:
+    """A refused edit, or a scene whose question failed, is not in the conversation as it is."""
+    db, _conn, vol, _rin, _notes = _flagged(tmp_path)
+    earlier = "## Bản dịch các cảnh trước"
+    parts: dict[str, list[str]] = {}
+
+    def reviewer(req: LLMRequest) -> str:
+        ask = req.messages[-1].content
+        asked = parts.setdefault(req.messages[1].content, [])
+        asked.append(ask)
+        if len(asked) > 1:
+            return "OK"
+        if how == "failed":
+            raise RequestRejectedError("no")
+        first = ask.split("[", 1)[1].split("]", 1)[0]
+        return f"[{first}] <t9>Bớt</t9>."  # a tag the original does not have
+
+    stats = _translator(db, MockProvider(responder=reviewer)).refine_volume(vol, mode="session")
+    assert stats.edits_accepted == 0
+    talks = [asked for asked in parts.values() if len(asked) > 1]
+    assert talks
+    for first, second, *rest in talks:
+        draft = first.split("cảnh cần soát\n", 1)[1].split("\n##", 1)[0]
+        assert earlier in second and draft in second
+        assert not any(earlier in later for later in rest)
+
+
 @pytest.mark.parametrize("mode", ["editor", "session"])
 def test_refine_checkpoint_follows_the_scene_draft_not_the_bible(
     tmp_path: Path, mode: RefineMode

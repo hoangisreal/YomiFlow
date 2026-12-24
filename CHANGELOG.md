@@ -19,7 +19,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed
 - A volume and a series now open in automatic mode: one click takes them to the EPUB. "Pipeline" is called "Step by step". The trial chapter and the comparison are offered in both.
-- The address check no longer takes someone the line talks about ("cô" for a teacher, "chị phó chủ tịch") or turns to by name halfway for the listener. On three real chapters 14 false warnings became 4.
+- The address check no longer takes someone the line talks about ("cô" for a teacher, "chị phó chủ tịch") or turns to by name halfway for the listener. On three real chapters 14 false warnings became 6, and no wrong word is missed for it.
 - The editing pass keeps one conversation per chapter instead of sending the whole chapter again for every scene. With agy it now reads most of the chapter from the cache, where it read none before.
 - Fewer false warnings about address terms: the check now reads the original beside the translation, so "mình" for "yourself" or "bạn" for "friend" is no longer flagged. A line the AI marked as a deliberate change is listed only when it really uses other terms; when it uses a third form, it is a warning.
 - A few lines that fail no longer stop a run. Up to 5 lines, or 2% of a long book, stay in the original, the run goes on to the end, and each of them is listed with the reason and a button to try them again. Before, one such line kept a whole volume from being edited, checked and queued.

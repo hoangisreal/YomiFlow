@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from bisect import bisect_right
+from collections.abc import Collection, Mapping
 
 from yomiflow.engines.qa.leftovers import WORD
 
@@ -241,15 +242,28 @@ _NOT_SPEAKER = re.compile(
     r"\b(?:we|us|ours?|we[’']\w+|let[’']s|(?!my)\w+sel(?:f|ves)|one[’']s|people)\b", re.IGNORECASE
 )
 _LISTENER = re.compile(r"\b(?:you|yours?|yoursel(?:f|ves)|you[’']\w+|ya)\b", re.IGNORECASE)
-# Someone the line talks about, whom Vietnamese names with the same words: "Cô lại quên rồi"
-# is "She forgot again", said of a teacher.
+# Someone a sentence talks about, whom Vietnamese names with the same words: "Cô lại quên rồi"
+# is "She forgot again", said of a teacher. Per kind of person: every mention in the original,
+# those that are a subject, the words that may stand for them, and the words that can stand for
+# nobody else and so take up a mention.
 _TALKED_ABOUT = (
     (
-        re.compile(r"\b(?:she|her|hers|she[’']\w+|teacher|sensei)\b", re.IGNORECASE),
+        re.compile(r"\b(?:she|hers?|teacher|sensei)\b", re.IGNORECASE),
+        re.compile(r"\b(?:she|teacher|sensei)\b", re.IGNORECASE),
         frozenset({"cô", "chị", "bà"}),
+        re.compile(r"\b(?:(?:cô|chị|bà|cậu) (?:ấy|ta)|nó|ả|nàng|con bé|cô bé)\b", re.IGNORECASE),
     ),
-    (re.compile(r"\b(?:he|him|his|he[’']\w+)\b", re.IGNORECASE), frozenset({"anh", "ông"})),
+    (
+        re.compile(r"\b(?:he|him|his)\b", re.IGNORECASE),
+        re.compile(r"\bhe\b", re.IGNORECASE),
+        frozenset({"anh", "ông"}),
+        re.compile(
+            r"\b(?:(?:anh|ông|cậu) (?:ấy|ta)|nó|hắn|gã|lão|chàng|thằng bé|cậu bé)\b", re.IGNORECASE
+        ),
+    ),
 )
+_TITLE = re.compile(r"\b(Mr|Mrs|Ms|Dr|St)\.")
+_SENTENCE = re.compile(r"[^.!?…]*[^.!?…\s][^.!?…]*[.!?…]*")
 _FRIEND = re.compile(r"\b(?:girl|boy)?friend\w*", re.IGNORECASE)
 # Words quoted inside the speech are someone else's: ‘mỗi sáng thức dậy anh đều muốn thấy em’.
 _QUOTED = re.compile(r"‘[^’]{3,400}?’(?!\w)")
@@ -258,21 +272,57 @@ _OUTER_QUOTES = re.compile(r"‘(.*)’", re.DOTALL)  # British books speak in t
 _OPENS_CLAUSE = frozenset({"nhưng", "thế", "nếu", "khi"})
 
 
+def sentences(text: str) -> list[tuple[int, str]]:
+    """(start, sentence) for each sentence of a speech."""
+    text = _TITLE.sub(r"\1 ", text)
+    return [(m.start(), m.group()) for m in _SENTENCE.finditer(text)]
+
+
+class _Others:
+    """How often one sentence may use a word for someone other than its speaker and listener."""
+
+    def __init__(self, said: str, source: str, mine: set[str], theirs: set[str], sure: bool):
+        self._left: list[tuple[frozenset[str], int, bool]] = []
+        words = {m.group(0).lower() for m in WORD.finditer(said)}
+        # "I" and "you" of the original must be there by the table's own words: otherwise the
+        # word may well stand for one of them.
+        if _SPEAKER.search(source) and not mine & words:
+            return
+        if _LISTENER.search(source) and not (sure and theirs & words):
+            return
+        for mention, subject, forms, taken in _TALKED_ABOUT:
+            count = len(mention.findall(source)) - len(taken.findall(said))
+            self._left.append((forms, count, bool(subject.search(source))))
+
+    def take(self, word: str, opens: bool) -> bool:
+        """Whether ``word`` can be one of them; ``opens``: it is the sentence's first word, so
+        "Anh nghe hắn đi" for "Just listen to him" is the listener."""
+        for i, (forms, count, subject) in enumerate(self._left):
+            if word in forms and count > 0 and (subject or not opens):
+                self._left[i] = (forms, count - 1, subject)
+                return True
+        return False
+
+
 def forbidden_pronouns(
     utterance: str,
     self_term: str,
     other_term: str,
     source: str | None = None,
-    also: Collection[str] = (),
+    also: Mapping[int, Collection[str]] | None = None,
 ) -> list[str]:
     """Forms of address in ``utterance`` that its pair does not use.
 
     ``source``: the English words it translates. They settle what the Vietnamese leaves open:
     whether "mình"/"ta" is the speaker, whether "bạn" is a friend, and whether "cô" is a woman
-    the line is about. ``also``: words for someone else it turns to on the way.
+    the line is about. ``also``: words for someone else it turns to, by the sentence of
+    ``source`` that does.
     """
     mine, theirs = set(self_term.lower().split()), set(other_term.lower().split())
-    allowed = mine | theirs | set(also)
+    allowed = mine | theirs
+    starts: list[int] = []
+    others: list[_Others] = []
+    turned: list[set[str]] = []
     vague: set[str] = set()  # words that count only at the head of a clause, as its subject
     if source is not None:
         if outer := _OUTER_QUOTES.fullmatch(utterance.strip()):
@@ -284,20 +334,23 @@ def forbidden_pronouns(
             vague |= {"mình", "ta"}
         if _FRIEND.search(source):
             vague.add("bạn")
-        # Only when "I" and "you" of the original are in the line by the table's own words:
-        # otherwise the word may well stand for one of them.
-        said = {m.group(0).lower() for m in WORD.finditer(utterance)}
-        if (not _SPEAKER.search(source) or mine & said) and (
-            not _LISTENER.search(source) or theirs & said
-        ):
-            for who, words in _TALKED_ABOUT:
-                if who.search(source):
-                    allowed |= words
+        ours, original = sentences(utterance), sentences(source)
+        if sure := len(ours) == len(original):
+            pairs = [(vi, en) for (_, vi), (_, en) in zip(ours, original, strict=True)]
+            turned = [set((also or {}).get(k, ())) for k in range(len(ours))]
+        else:  # no telling which sentence is which: the speech counts as one
+            pairs = [(utterance, source)]
+            turned = [{w for words in (also or {}).values() for w in words}]
+        starts = [at for at, _ in ours] if sure else [0]
+        others = [_Others(vi, en, mine, theirs, sure) for vi, en in pairs]
     tokens = list(WORD.finditer(utterance))
     found: list[str] = []
     for i, m in enumerate(tokens):
         w = m.group(0).lower()
         if w in allowed or (w not in CHECKED_PRONOUNS and w not in CHECKED_KINSHIP):
+            continue
+        k = max(bisect_right(starts, m.start()) - 1, 0)
+        if turned and w in turned[k]:
             continue
         prev_raw = (
             tokens[i - 1].group(0) if i > 0 and _adjacent(utterance, tokens[i - 1], m) else ""
@@ -318,6 +371,9 @@ def forbidden_pronouns(
             if i + 2 < len(tokens) and (nxt, tokens[i + 2].group(0).lower()) in JOB_NEXT:
                 continue
             if nxt_raw and nxt_raw[0].isupper():  # "Anh Tanaka", "Chị Yuki": 3rd-person title+name
+                continue
+            opens = i == 0 or tokens[i - 1].start() < (starts[k] if starts else 0)
+            if others and others[k].take(w, opens):
                 continue
             found.append(w)
             continue

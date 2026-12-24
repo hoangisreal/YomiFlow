@@ -11,6 +11,7 @@ from yomiflow.content.bible.xungho import (
     Resolved,
     Rule,
     is_elder,
+    known_gender,
     load_rules,
     resolve,
 )
@@ -41,7 +42,7 @@ def gender_by_name(reduced: Reduced) -> dict[str, str]:
     """Lower-cased name or alias → gender, to resolve rules before the bible exists."""
     out: dict[str, str] = {}
     for c in reduced.characters:
-        gender = c.gender.strip().lower() or "unknown"
+        gender = known_gender(c.gender.strip().lower() or "unknown", c.ref_in_narration)
         for n in [c.name, *c.aliases]:
             out.setdefault(n.strip().lower(), gender)
     return out

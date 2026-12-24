@@ -573,7 +573,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         context_hash: str,
     ) -> None:
         talk = list(history)  # the self-review: one conversation for the whole part
-        passed: list[str] = []  # scenes the review went by since its last question
+        passed: list[str] = []  # scenes the review conversation does not show as they are
         for scene in part:
             if self.cancel.is_set() or self._abort.is_set():
                 raise Cancelled
@@ -616,11 +616,9 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                         self._tick(reused=False)
                 elif scene.id in replay:
                     with call_place(chapter.id, scene.id):
-                        told = self._review_scene(
-                            conn, ctx, chapter, scene, ready, talk, current, passed
+                        self._review_scene(
+                            conn, ctx, chapter, scene, segs, ready, talk, current, passed
                         )
-                    if told:
-                        passed = []
                 elif ctx.review is not None:
                     passed.append(current)
                 # ...while later scenes replay the answer exactly as it was sent: that prefix is

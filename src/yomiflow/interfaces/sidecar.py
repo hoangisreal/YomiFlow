@@ -28,6 +28,7 @@ from yomiflow.interfaces.web.guards import install_loopback_guard
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ConfigError, Settings
+from yomiflow.usecases.file_log import add_file_log
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +103,21 @@ def main() -> int:
     except ConfigError as exc:
         print(f"lỗi cấu hình: {exc}", file=sys.stderr)
         return 2
+    # The shell keeps only the last stderr lines, for a failed start: a file is what stays. Its
+    # own name: two processes cannot rotate one file on Windows, and the CLI may run alongside.
+    try:
+        add_file_log(settings, "desktop.log")
+    except OSError as exc:
+        logger.warning("không ghi được tệp nhật ký: %s", exc)
+    try:
+        _serve(token, settings)
+    except Exception:
+        logger.exception("sidecar failed")
+        raise
+    return 0
+
+
+def _serve(token: str, settings: Settings) -> None:
     # No password prompt: a sidecar has no terminal; the UI unlocks the vault via the API.
     services.init_secret_store(ask_password=None)
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -124,13 +140,13 @@ def main() -> int:
     )
     server = uvicorn.Server(config)
     threading.Thread(target=_watch_stdin, args=(server,), daemon=True).start()
+    logger.info("sidecar ready: version %s, port %d", __version__, port)
     print(f"READY {port}", flush=True)
     try:
         server.run(sockets=[sock])
     finally:
         app.state.opds_share.stop()
         app.state.jobs.close()
-    return 0
 
 
 if __name__ == "__main__":

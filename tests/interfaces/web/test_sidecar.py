@@ -122,6 +122,31 @@ def test_exits_when_stdin_closes(sidecar: tuple[subprocess.Popen[str], int]) -> 
     assert proc.poll() == 0
 
 
+def test_writes_a_log_file_in_the_data_dir(tmp_path: Path) -> None:
+    # The desktop shell has no console: without a file, a backend error leaves no trace.
+    data = tmp_path / "data"
+    env = {**os.environ, "YOMIFLOW_DATA_DIR": str(data), "XDG_CONFIG_HOME": str(tmp_path / "cfg")}
+    done = subprocess.run(
+        SIDECAR_CMD, input=TOKEN + "\n", capture_output=True, text=True, env=env, timeout=60
+    )
+    assert done.returncode == 0, done.stderr
+    text = (data / "logs" / "desktop.log").read_text(encoding="utf-8")
+    assert "sidecar ready" in text and TOKEN not in text
+
+
+def test_a_failed_start_is_written_to_the_log(tmp_path: Path) -> None:
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "yomiflow.db").write_bytes(b"not a database" * 100)
+    env = {**os.environ, "YOMIFLOW_DATA_DIR": str(data), "XDG_CONFIG_HOME": str(tmp_path / "cfg")}
+    done = subprocess.run(
+        SIDECAR_CMD, input=TOKEN + "\n", capture_output=True, text=True, env=env, timeout=60
+    )
+    assert done.returncode != 0
+    text = (data / "logs" / "desktop.log").read_text(encoding="utf-8")
+    assert "Traceback" in text
+
+
 def test_websocket_needs_the_token_too() -> None:
     # BaseHTTPMiddleware skips websocket scopes; a future progress socket must stay guarded.
     app = create_app(TOKEN)

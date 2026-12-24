@@ -11,6 +11,7 @@ from yomiflow.content.bible.model import (
     render_edges,
 )
 from yomiflow.engines.lines import (
+    parse_notes,
     translator_note_of,
     without_translator_note,
 )
@@ -62,6 +63,8 @@ from yomiflow.infra.store.db import transaction
 from yomiflow.shared.errors import coded
 
 logger = logging.getLogger(__name__)
+
+NOTES_MIN_MISSING = 4  # fewer lines without a speaker note are not worth a request
 
 
 class SceneTranslator(RunBase):
@@ -523,6 +526,8 @@ class SceneTranslator(RunBase):
             accepted[n] = short[n]
             del problems[n]
 
+        if fatal is None and self.repair_rounds > 0:
+            self._ask_notes(conn, scene, runner, model, repair_msgs, by_ord, accepted)
         self._limit_translator_notes(conn, ctx, by_ord, accepted)
         flag = "fallback" if origin == "fallback" else None
         for ordinal, line in accepted.items():
@@ -578,6 +583,48 @@ class SceneTranslator(RunBase):
             logger.warning("nhắc lại định dạng cho %s thất bại: %s", model, exc)
             return None
         return None if by_ord.keys().isdisjoint(parse_output(again)) else again
+
+    def _ask_notes(
+        self,
+        conn: sqlite3.Connection,
+        scene: repo.SceneRow,
+        runner: LLMRunner,
+        model: str,
+        messages: list[Message],
+        by_ord: dict[int, repo.SegmentRow],
+        accepted: dict[int, ParsedLine],
+    ) -> None:
+        """Ask once who speaks to whom, when the model forgot its notes for most of a scene.
+
+        Without them no address check can look at the scene: five such scenes held three quarters
+        of all the unchecked speech of a real library. The codes alone cost a few hundred output
+        tokens, and the translation is not written again."""
+        ordinals = {by_ord[n].id: n for n in accepted}
+        speech = [
+            (ordinals[u.segment_id], u.idx)
+            for u in repo.list_utterances(conn, list(ordinals))
+            if u.kind == "speech"
+        ]
+        noted = {(note.segment, note.utterance) for x in accepted.values() for note in x.notes}
+        missing = [key for key in speech if key not in noted]
+        if len(missing) < NOTES_MIN_MISSING or 2 * len(missing) < len(speech):
+            return
+        ask = Message(
+            role="user", content=prompt.notes_request([f"{n}#{idx}" for n, idx in missing])
+        )
+        try:
+            reply = self._complete(runner, model, [*messages, ask], "translate.notes")
+        except (LLMError, Cancelled) as exc:
+            # The lines are good without them; what stops the run stops the next request too.
+            logger.warning("cảnh %d: chưa có ghi chú người nói: %s", scene.id, exc)
+            return
+        wanted = set(missing)
+        for note in parse_notes(reply):
+            if (note.segment, note.utterance) in wanted:
+                wanted.discard((note.segment, note.utterance))
+                accepted[note.segment].notes.append(note)
+        for line in accepted.values():
+            line.notes.sort(key=lambda note: note.utterance)
 
     def _check_silent(
         self, scene_id: int, quote: str, runner: LLMRunner, index: int, route: list[RouteEntry]

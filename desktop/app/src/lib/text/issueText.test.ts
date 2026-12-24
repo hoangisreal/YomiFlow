@@ -11,6 +11,10 @@ const SAMPLES: [string, string][] = [
     'Chưa có bản dịch (sẽ giữ tiếng Anh khi xuất). Lần thử cuối: HTTP 503',
     'Not translated yet (the export keeps the original). Last try: HTTP 503',
   ],
+  [
+    'Bản dịch thiếu nội dung: thiếu một lời thoại của đoạn gốc',
+    'Text missing from the translation: a spoken line of the original is gone',
+  ],
   ['Còn sót tiếng Anh: the, and', 'English left over: the, and'],
   ['Tỷ lệ độ dài VI/EN = 3.10 bất thường', 'Unusual length: the translation is 3.10 times the original'],
   ['Dấu ngoặc kép lệch cặp: 1 mở, 0 đóng', 'Quote marks do not pair up: 1 opening, 0 closing'],

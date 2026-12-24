@@ -6,8 +6,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 - Automatic translation now ends with the EPUB: one click takes a book from the shelf to the finished file.
+- The checks find lines that lost a spoken line or a sentence of narration, and remarks the AI wrote instead of a translation. Such a line is asked again while translating.
+- When a model forgets to say who speaks in a scene, it is asked for that alone, so the address check can look at the scene.
 
 ### Changed
+- Fewer false warnings about address terms: the check now reads the original beside the translation, so "mình" for "yourself" or "bạn" for "friend" is no longer flagged. A line the AI marked as a deliberate change is listed only when it really uses other terms; when it uses a third form, it is a warning.
 - A few lines that fail no longer stop a run. Up to 5 lines, or 2% of a long book, stay in the original, the run goes on to the end, and each of them is listed with the reason and a button to try them again. Before, one such line kept a whole volume from being edited, checked and queued.
 - A line that keeps failing is asked again on its own, with only its neighbours, then by the next models of the route and the review model. Lines whose formatting tags have only one possible place are put right without asking a model at all.
 - A failed run now says which step and which model failed, the HTTP status, what to do about it and what the provider itself said, with keys masked. Before, an exhausted OpenRouter key limit read only "HTTP 403: no permission".

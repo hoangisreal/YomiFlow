@@ -37,6 +37,7 @@ KINSHIP_PREV = PLURAL_PREV | frozenset(
         "làm",
         "thầy",  # "thầy cô" = teachers
         "cái",  # "cái chị đại học đó" = that woman: someone else, not the listener
+        "sô",  # "sô cô la"
     }
 )
 KINSHIP_NEXT = THIRD_PERSON_NEXT | frozenset(
@@ -227,8 +228,35 @@ def _adjacent(text: str, a: re.Match[str], b: re.Match[str]) -> bool:
     return not between or between.isspace()
 
 
-def forbidden_pronouns(utterance: str, self_term: str, other_term: str) -> list[str]:
+# What the speaker says of themself alone, and what makes "mình"/"ta" mean "we", "oneself" or a
+# person in general instead ("Don't be too hard on yourself" → "đừng tự làm khó mình quá").
+_SPEAKER = re.compile(r"\b(?:I|I[’'](?:m|d|ll|ve)|[Mm]e|[Mm]y|[Mm]ine)\b")
+_NOT_SPEAKER = re.compile(
+    r"\b(?:we|us|ours?|we[’']\w+|let[’']s|\w+sel(?:f|ves)|one[’']s|people)\b", re.IGNORECASE
+)
+_FRIEND = re.compile(r"\b(?:girl|boy)?friend\w*", re.IGNORECASE)
+# Words quoted inside the speech are someone else's: ‘mỗi sáng thức dậy anh đều muốn thấy em’.
+_QUOTED = re.compile(r"‘[^’]{3,}?’(?!\w)")
+
+
+def forbidden_pronouns(
+    utterance: str, self_term: str, other_term: str, source: str | None = None
+) -> list[str]:
+    """Forms of address in ``utterance`` that its pair does not use.
+
+    ``source``: the English words it translates. They settle what the Vietnamese leaves open:
+    whether "mình"/"ta" is the speaker, and whether "bạn" is a friend.
+    """
     allowed = set(self_term.lower().split()) | set(other_term.lower().split())
+    vague: set[str] = set()  # words that count only at the head of a clause, as its subject
+    if source is not None:
+        utterance = _QUOTED.sub(lambda m: "," * len(m.group()), utterance)
+        if not _SPEAKER.search(source):
+            allowed |= {"mình", "ta"}
+        elif _NOT_SPEAKER.search(source):
+            vague |= {"mình", "ta"}
+        if _FRIEND.search(source):
+            vague.add("bạn")
     tokens = list(WORD.finditer(utterance))
     found: list[str] = []
     for i, m in enumerate(tokens):
@@ -244,6 +272,8 @@ def forbidden_pronouns(utterance: str, self_term: str, other_term: str) -> list[
             else ""
         )
         prev, nxt = prev_raw.lower(), nxt_raw.lower()
+        if w in vague and prev:
+            continue
         if w in CHECKED_KINSHIP:
             if prev in KINSHIP_PREV or nxt in KINSHIP_NEXT:
                 continue

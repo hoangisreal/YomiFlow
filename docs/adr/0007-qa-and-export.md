@@ -7,6 +7,14 @@
   Locks spread to other volumes by `source_hash` only for sentences of 40 characters or more.
 - **QA warns and changes nothing.** It is negative: only pronouns the active edge forbids are flagged, with filters
   for third persons and nouns (`anh ấy`, `cô giáo`, `bà con`); a dropped pronoun is fine.
+- **The source settles what the Vietnamese leaves open** (changed 2026-12-24): `mình`/`ta` counts only when the
+  English has an *I*, `bạn` not when it has a *friend*, words inside ‘…’ belong to someone else, and speech without a
+  speaker note takes the speaker of its line. "On purpose" (`|p=`) excuses only the words it names. On a library of
+  7,200 lines and five models: 9 false `pronoun` warnings gone, 48 slips found that the mark had hidden, 605
+  `deviation` notes gone from lines that follow the table.
+- **`lost_text` is an error** (added 2026-12-24): speech or narration of the source with no counterpart, or a remark of
+  the model instead of a translation. It is judged by the letters that are missing, not by counting quotes, and it is
+  checked while translating too, so the line is asked again at once. 14 findings on the same library, all real.
 - Other line checks: leftover English, length, placeholders, quotes, utterance count, and `echo`, an answer ≥ 80%
   similar to its source, which is an error. Volume checks: `glossary_drift` (an approved term used in < 50% of ≥ 3
   segments), `bible_suspect` (ADR-0004) and `pronoun_flip`.

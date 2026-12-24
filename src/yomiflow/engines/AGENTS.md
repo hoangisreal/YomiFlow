@@ -13,7 +13,7 @@
 - A reference translation is only a file the user picks from disk: no URL, no download, the file is not kept.
 
 ## Files
-- `lines.py`: `check_line`, `mend_line`, `leaked_codes`, `strip_note_codes`, `parse_notes`, `parse_translator_notes`,
+- `lines.py`: `check_line`, `mend_line`, `lost_text`, `leaked_codes`, `strip_note_codes`, `parse_notes`, `parse_translator_notes`,
   `translator_note_of` (one stored line, shared by `translate/` and `qa/`)
 
 Phase 1

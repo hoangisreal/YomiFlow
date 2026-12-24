@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import re
 from collections import Counter
@@ -12,8 +13,10 @@ from yomiflow.content.bible.model import GROUP, Bible
 from yomiflow.content.segment.structure import SPEECH_QUOTES
 from yomiflow.engines.lines import (
     TRANSLATOR_NOTE_MAX_WORDS,
+    Note,
     check_line,
     leaked_codes,
+    lost_text,
     parse_notes,
     translator_note_of,
 )
@@ -41,6 +44,7 @@ _LAUGHTER = re.compile(r"h[aáàeéèêiíìoôốơớu]|kh[àì]|khúc", re.IG
 
 
 LEAKED_NOTE = "leaked_note"
+LOST_TEXT = "lost_text"
 LENGTH_MIN, LENGTH_MAX = 0.55, 2.6
 
 
@@ -184,30 +188,35 @@ def check_segment(
                 f"Số lời thoại lệch: nguồn {len(speech)}, bản dịch {len(vi_quotes)}",
             )
         )
+    if (lost := lost_text(seg.source_text, tr.text, lang=lang)) is not None:
+        issues.append(Issue(sid, "error", LOST_TEXT, f"Bản dịch thiếu nội dung: {lost}"))
     at = (volume_ordinal, chapter_ordinal.get(seg.chapter_id, 1), seg.ordinal)
-    for note in parse_notes(tr.notes):
-        if note.deviation:
-            issues.append(
-                Issue(
-                    sid,
-                    "dev",
-                    "deviation",
-                    f"{note.segment}#{note.utterance} {note.speaker}>{note.addressee} "
-                    f"cố ý dùng {note.deviation}",
-                )
-            )
-            continue
+    notes = parse_notes(tr.notes) if len(vi_quotes) == len(speech) else []
+    for note in [*notes, *_unnoted(notes, len(speech))]:
         sp, to = bible.character(note.speaker), bible.character(note.addressee)
         if sp is None or (to is None and note.addressee != "*group"):
             continue
         edge = bible.effective_edge(sp.id, to.id if to else GROUP, at)
-        if (
-            edge is None
-            or not 1 <= note.utterance <= len(vi_quotes)
-            or len(vi_quotes) != len(speech)
-        ):
+        if edge is None or not 1 <= note.utterance <= len(vi_quotes):
             continue
-        bad = forbidden_pronouns(vi_quotes[note.utterance - 1], edge.self_term, edge.other_term)
+        said = vi_quotes[note.utterance - 1]
+        original = speech[note.utterance - 1].text if lang == "en" else None
+        bad = forbidden_pronouns(said, edge.self_term, edge.other_term, original)
+        if bad and note.deviation:
+            # "On purpose" covers the words it names. Weak models add the mark to half of their
+            # lines, most of them by the table, and some of the rest use a third form.
+            meant = f"{edge.self_term} {re.sub(r'[/,]', ' ', note.deviation)}"
+            if not forbidden_pronouns(said, meant, edge.other_term, original):
+                issues.append(
+                    Issue(
+                        sid,
+                        "dev",
+                        "deviation",
+                        f"{note.segment}#{note.utterance} {note.speaker}>{note.addressee} "
+                        f"cố ý dùng {note.deviation}",
+                    )
+                )
+                continue
         if bad:
             issues.append(
                 Issue(
@@ -225,6 +234,21 @@ def check_segment(
                 Issue(sid, "warning", "glossary", f"Thiếu thuật ngữ đã chốt: {source} → {target}")
             )
     return issues
+
+
+def _unnoted(notes: list[Note], speech: int) -> list[Note]:
+    """Speech of a line the model wrote no speaker for, given the line's nearest one: a paragraph
+    has one speaker ("“Listen,” she said. “I…”")."""
+    have = {n.utterance for n in notes}
+    if not have:
+        return []
+    return [
+        dataclasses.replace(
+            min(notes, key=lambda n: abs(n.utterance - k)), utterance=k, deviation=None
+        )
+        for k in range(1, speech + 1)
+        if k not in have
+    ]
 
 
 def _japanese_left(sid: int, vi: str, vi_rest: str, ja: str) -> list[Issue]:
@@ -307,6 +331,7 @@ REGRESSION_CODES = frozenset(
         "placeholder",
         "quotes",
         "utterances",
+        LOST_TEXT,
         "pronoun",
         "english",
         "japanese",

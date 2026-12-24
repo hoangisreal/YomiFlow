@@ -11,7 +11,7 @@ import sqlite3
 
 from yomiflow.content.bible.io import load_bible
 from yomiflow.engines.qa.leftovers import allowed_words
-from yomiflow.engines.qa.line_checks import Issue, active_glossary, check_segment
+from yomiflow.engines.qa.line_checks import LOST_TEXT, Issue, active_glossary, check_segment
 from yomiflow.engines.qa.volume_checks import (
     pronoun_flips,
     refine_pushback,
@@ -104,7 +104,13 @@ def run_qa(
         ]
     # Last, so checks that read earlier findings (volume_issues) still see them.
     off = repo.qa_rules_off(conn, volume.series_id) & SWITCHABLE_CODES
-    issues = [i for i in issues if i.code not in off]
+    # One finding for a line with text missing, not three: its counts are off for that reason.
+    lost = {i.segment_id for i in issues if i.code == LOST_TEXT}
+    issues = [
+        i
+        for i in issues
+        if i.code not in off and not (i.segment_id in lost and i.code in ("utterances", "length"))
+    ]
     repo.replace_qa_issues(
         conn,
         volume_id=volume_id,

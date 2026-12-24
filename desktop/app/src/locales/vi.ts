@@ -961,6 +961,7 @@ export const vi = {
       'Gửi {{count}} dòng có lỗi “{{kind}}” cho AI dịch lại (có phí, trong trần ngân sách của tập). Đoạn đã sửa tay được giữ nguyên. Tiếp tục?',
     codes: {
       echo: 'AI chưa dịch thật',
+      lost_text: 'Dịch thiếu nội dung',
       placeholder: 'Hỏng định dạng',
       untranslated: 'Chưa dịch',
       stale: 'Còn bản dịch cũ',
@@ -979,6 +980,7 @@ export const vi = {
     untranslated: 'Chưa có bản dịch (sẽ giữ {{source}} khi xuất).',
     untranslatedWhy: 'Chưa có bản dịch (sẽ giữ {{source}} khi xuất). Lần thử cuối: {{problem}}',
     placeholder: 'Thẻ định dạng sai: {{problem}}',
+    lostText: 'Bản dịch thiếu nội dung: {{problem}}',
     leakedNote: 'Mã ghi chú lọt vào bản dịch (bị bỏ khi xuất): {{code}}',
     override: 'Tự khóa theo bản sửa tay cùng câu ở tập/đoạn khác.',
     stale: 'Chưa dịch lại xong; đang giữ bản dịch cũ (trước khi sửa sổ tay).',
@@ -1014,6 +1016,9 @@ export const vi = {
     empty: 'trống',
     absent: 'model bỏ sót đoạn này',
     cut: 'câu trả lời bị cắt vì quá dài',
+    lostSpeech: 'thiếu một lời thoại của đoạn gốc',
+    lostNarration: 'thiếu câu kể nằm ngoài lời thoại của đoạn gốc',
+    remark: 'có lời nhận xét của AI thay vì bản dịch',
   },
   bible: {
     relationPart: { bond: 'Quan hệ', age: 'Vai vế', tone: 'Giọng điệu' },

@@ -46,6 +46,8 @@ Responder = Callable[[LLMRequest], str]
         # A tag between two words was their only gap; one inside a word was not.
         ("One two.", "Một<t1/>hai.", "Một hai."),
         ("One two.", "Mộ<t1>t</t1> hai.", "Một hai."),
+        ("One. Two.", "Một.<t1/>Hai<t2/>.", "Một. Hai."),
+        ("One two.", "“<t1/>Một<t1/><t2/>hai.<t3/>”", "“Một hai.”"),
         ("A <t1>big</t1> dog.", "Một<t2/>con chó <t1>to</t1>.", "Một con chó <t1>to</t1>."),
     ],
 )

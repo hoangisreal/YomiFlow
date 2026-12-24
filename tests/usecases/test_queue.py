@@ -308,7 +308,20 @@ def test_auto_queue_writes_the_book_an_earlier_run_could_not(
         m.setattr(services, "export", open_in_a_reader)
         assert pipeline.run_auto_queue(settings, sid).failed == v1
     assert not list(settings.out_dir.glob("*.epub"))
+    # The review rewrote a line after the editing pass, which would edit that scene again.
+    with open_db(settings.db_path) as conn:
+        audited = repo.latest_event(conn, volume_id=v1, kind="review.audit") or {}
+        line = repo.list_segments(conn, volume_id=v1)[0]
+        conn.execute(
+            "UPDATE translation SET text = text || ' ', updated_at = ? WHERE segment_id = ?",
+            (audited["ran_at"], line.id),
+        )
+        before = repo.volume_cost(conn, v1).calls
+    plan = pipeline.plan(settings, v1, mode="auto")
+    assert (plan.high_usd, plan.high_minutes) == (0.0, 0.0)
     assert pipeline.run_auto_queue(settings, sid).translated == [v1, v2]
+    with open_db(settings.db_path) as conn:
+        assert repo.volume_cost(conn, v1).calls == before  # only the book was left to do
     assert len(list(settings.out_dir.glob("*.epub"))) == 2
 
 

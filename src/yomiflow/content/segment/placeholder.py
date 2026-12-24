@@ -19,6 +19,8 @@ from yomiflow.content.epub.markup import NS, XML_BAD
 
 _WS = re.compile(r"[ \t\n\r\f]+")
 _TAG = re.compile(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>")
+_TAG_RUN = re.compile(r"(?:<\s*/?\s*t\d+\s*/?\s*>)+")
+_OPENING, _CLOSING = "([{“‘«", ",.;:!?…)]}”’»"
 EPUB_TYPE = f"{{{NS['epub']}}}type"
 
 # Elements copied whole (the model never sees inside them).
@@ -344,14 +346,24 @@ def mend(source_text: str, translated: str) -> str | None:
 def _without(text: str, ids: set[int] | None) -> str:
     """``text`` less these placeholders (None = all of them), without a gap where one stood."""
 
-    def cut(m: re.Match[str]) -> str:
-        if ids is not None and int(m.group(2)) not in ids:
-            return m.group()
-        # An image or line break between two words was the only space they had.
-        before, after = text[: m.start()][-1:], text[m.end() :][:1]
-        return " " if m.group(3) and before.isalnum() and after.isalnum() else ""
+    def cut(run: re.Match[str]) -> str:
+        before, after = text[: run.start()][-1:], text[run.end() :][:1]
+        # An image or line break between two words or sentences was the only space they had.
+        joins = not (before + " ")[0].isspace() and not (after + " ")[0].isspace()
+        gap = " " if joins and before not in _OPENING and after not in _CLOSING else ""
 
-    return re.sub(r" {2,}", " ", _TAG.sub(cut, text))
+        def one(m: re.Match[str]) -> str:
+            nonlocal gap
+            if ids is not None and int(m.group(2)) not in ids:
+                return m.group()
+            if not m.group(3):
+                return ""
+            space, gap = gap, ""
+            return space
+
+        return _TAG.sub(one, run.group())
+
+    return re.sub(r" {2,}", " ", _TAG_RUN.sub(cut, text))
 
 
 def skeleton_from_text(text: str) -> Skeleton:

@@ -18,6 +18,7 @@ from yomiflow.infra.llm.errors import (
     ConnectionLostError,
     LLMError,
     NetworkDownError,
+    NoModelCallError,
     ProviderError,
     RateLimitError,
     RefusalError,
@@ -219,6 +220,8 @@ class LLMRunner:
                         if self.offline
                         else min(self.retry.unreached_attempts, self.retry.attempts)
                     )
+                elif isinstance(exc, NoModelCallError):
+                    limit = min(2, self.retry.attempts)
                 else:
                     limit = self.retry.attempts
                 if attempt + 1 >= limit:

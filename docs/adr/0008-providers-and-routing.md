@@ -24,6 +24,9 @@
 - **Routes:** each step has a main model and an ordered chain.
   1. A refusal (400/422) tries another family of the chain, then `fallback`, for that scene only.
   2. An `AccountError` (401/402/403, no quota) moves to the next model of the chain for the rest of the job.
+     Three scenes in a row answered without one requested line count as one when the model cannot translate a
+     neutral test line either: a subscription agent can send a notice as its answer instead of an error. A model
+     that still translates the test line only declined those scenes; the run goes on.
   3. `switch_route` by hand applies at the next scene.
 
   Never switch on a sandbox violation, a 404, or a main model that refuses everything. All models share one `Budget`.

@@ -169,6 +169,16 @@ class FakeAgent:
             os._exit(3)
         elif b == "quota":
             raise acp.RequestError(429, "You have exhausted your quota; resets in 3h")
+        elif b in {"notice-quota", "notice", "unmetered-answer"}:
+            # A turn that ends normally although no model was asked: words, no usage.
+            await self._say(
+                {
+                    "notice-quota": "You have exhausted your quota. Resets in 3h.",
+                    "notice": "Something went sideways.",
+                    "unmetered-answer": "[1] Hết quota rồi, try again in 3h!",
+                }[b]
+            )
+            return PromptResponse(stop_reason="end_turn")
         elif b == "refusal":
             return PromptResponse(stop_reason="refusal")
         elif b == "hang":

@@ -29,11 +29,14 @@ from yomiflow.engines.translate.parse import (
     ParsedLine,
     parse_output,
 )
+from yomiflow.engines.translate.probe import probe_request
 from yomiflow.engines.translate.run_base import RunBase
 from yomiflow.engines.translate.state import (
     ABORT_ERRORS,
     NETWORK_DOWN_SCENES,
     PRIMARY_BREAKER,
+    SILENT_QUOTE,
+    SILENT_SCENES,
     Cancelled,
     Ctx,
     RouteEntry,
@@ -44,6 +47,7 @@ from yomiflow.infra.llm.errors import (
     FatalProviderError,
     LLMError,
     NetworkDownError,
+    NoModelCallError,
     ProviderError,
     RateLimitError,
     RefusalError,
@@ -51,6 +55,7 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
 )
+from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import transaction
@@ -345,6 +350,7 @@ class SceneTranslator(RunBase):
         lost = False  # ...and could not even be reached: the network may be gone
         reason = "đã bị từ chối trước đó trong phiên này"
         reply: str | None = None
+        notice: str | None = None  # what the model said when it gave no requested line
         if not skip_primary:
             try:
                 reply = self._complete(runner, model, messages, "translate.scene")
@@ -353,10 +359,15 @@ class SceneTranslator(RunBase):
                     # new one (that would silence its breaker).
                     if self._is_active(index, route):
                         self._primary_ok = True
+                if by_ord.keys().isdisjoint(parse_output(reply)):
+                    notice = reply
+                    reply = self._remind(runner, model, messages, reply, by_ord)
             except FatalProviderError:
                 raise
             except RefusalError:
                 reason = "bị từ chối"
+            except NoModelCallError as exc:
+                notice = exc.notice
             except (TransientError, RateLimitError) as exc:
                 # The runner already spent its retries: the provider is down or throttling.
                 # A later route model may still answer; otherwise only this scene fails
@@ -378,6 +389,18 @@ class SceneTranslator(RunBase):
                 self._check_breaker(prefix, exc, index, route)
                 self._fail(conn, need, keys, str(exc))
                 return {}
+            if reply is not None:
+                with self._lock:
+                    if self._is_active(index, route):
+                        self._silent_scenes.clear()
+            elif notice is not None:
+                quote = " ".join(notice.split())
+                if len(quote) > SILENT_QUOTE:
+                    quote = quote[:SILENT_QUOTE] + "…"
+                self._check_silent(scene.id, quote, runner, index, route)
+                # Like an outage: the user's own route may take the scene, the refusal-only
+                # fallback may not.
+                reason, outage = f"model không dịch câu nào, chỉ nói: “{quote}”", True
         if reply is None:
             # Later route models of another family (the same vendor's filter would refuse
             # again; an unknown family counts as different), then the refusal-only fallback.
@@ -504,6 +527,80 @@ class SceneTranslator(RunBase):
         if fatal is not None:
             raise fatal
         return accepted
+
+    def _remind(
+        self,
+        runner: LLMRunner,
+        model: str,
+        messages: list[Message],
+        reply: str,
+        by_ord: dict[int, repo.SegmentRow],
+    ) -> str | None:
+        """Ask once more for the lines of a scene whose ``reply`` has none of them; None when
+        the model still gives none. More rounds are wasted: there is no draft to repair."""
+        if self.repair_rounds < 1:
+            return None
+        problems = self._accept({}, by_ord, {}, {}, by_ord)
+        try:
+            again = self._complete(
+                runner,
+                model,
+                [
+                    *messages,
+                    Message(role="assistant", content=reply),
+                    Message(role="user", content=prompt.repair_request(problems)),
+                ],
+                "translate.repair",
+            )
+        except ABORT_ERRORS:  # an account error among them: the caller switches the route
+            raise
+        except LLMError as exc:
+            logger.warning("nhắc lại định dạng cho %s thất bại: %s", model, exc)
+            return None
+        return None if by_ord.keys().isdisjoint(parse_output(again)) else again
+
+    def _check_silent(
+        self, scene_id: int, quote: str, runner: LLMRunner, index: int, route: list[RouteEntry]
+    ) -> None:
+        """Count a scene the active model answered without one requested line. After
+        ``SILENT_SCENES`` in a row, a model that cannot translate a neutral line either is dead
+        (say, a used-up plan): an account error, so the job moves to the route's next model or
+        stops. One that can is only declining these scenes, and the run goes on."""
+        model = route[index].model
+        with self._lock:
+            active = self._is_active(index, route)
+            if active:
+                self._silent_scenes.add(scene_id)
+                if len(self._silent_scenes) < SILENT_SCENES:
+                    return
+        # A scene still pinned to a model the job left goes straight to the model now in use.
+        if active and self._translates_probe(runner, model):
+            with self._lock:
+                self._silent_scenes.clear()
+            return
+        raise coded(
+            AccountError(
+                f"{model} trả lời {SILENT_SCENES} cảnh liền nhau mà không dịch câu nào; "
+                f"model nói: “{quote}”"
+            ),
+            "llm_no_translation",
+            model=model,
+            scenes=SILENT_SCENES,
+            reply=quote,
+        )
+
+    def _translates_probe(self, runner: LLMRunner, model: str) -> bool:
+        try:
+            text = self._complete(runner, model, list(probe_request(model).messages), "probe")
+        except NoModelCallError:
+            return False
+        except TruncatedError, RefusalError, TransientError, RateLimitError:
+            return True  # it is there, or it is an outage, which has its own handling
+        except ABORT_ERRORS:
+            raise
+        except ProviderError:
+            return False  # must not reach the chapter: it would drop the scenes after this one
+        return 1 in parse_output(text)
 
     def _note_room(
         self, conn: sqlite3.Connection, ctx: Ctx, chapter_id: int, rewritten: set[int]

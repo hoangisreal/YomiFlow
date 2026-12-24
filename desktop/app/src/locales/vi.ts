@@ -1201,6 +1201,9 @@ export const vi = {
     agent_cannot_run: 'Không chạy được {{cmd}} ({{reason}})',
     agent_refused: '{{name}} từ chối yêu cầu',
     agent_cancelled: '{{name}}: phiên bị hủy',
+    agent_no_model_call: '{{name}} không gọi model mà chỉ báo: “{{notice}}”. Mở {{name}} để xem tài khoản và hạn mức',
+    llm_no_translation:
+      '{{model}} trả lời {{scenes}} cảnh liền nhau mà không dịch câu nào. Model nói: “{{reply}}”. Phần đã dịch được giữ; kiểm tra tài khoản hoặc đổi model rồi dịch tiếp',
     agent_unknown_model: '{{name}} không có model {{model}}; có: {{choices}}',
     agent_bad_option: '{{name}}: {{option}} “{{value}}” không hợp lệ; có: {{choices}}',
     cli_unsafe_cmd:

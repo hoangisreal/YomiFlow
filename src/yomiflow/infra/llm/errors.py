@@ -31,6 +31,15 @@ class ConnectionLostError(TransientError):
     reset). A slow reply is a plain TransientError: the network was there."""
 
 
+class NoModelCallError(TransientError):
+    """A subscription agent ended its turn with a message of its own (``notice``) and never
+    asked the model. Worth one more try, not the long waits meant for a busy server."""
+
+    def __init__(self, message: str, notice: str = "") -> None:
+        super().__init__(message)
+        self.notice = notice
+
+
 class LocalServerDownError(LLMError):
     """A local model server (Ollama, LM Studio) is not listening: say so before any call
     instead of retrying against a closed port."""

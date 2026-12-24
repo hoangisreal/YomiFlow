@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.3.2] — 2026-12-24
+
 ### Added
 - Start over: under "More actions", translate a whole volume again with the current model, keeping the notebook or reading the book ahead again. Hand edits stay, the old text can be read until its replacement is there, and a stopped run goes on later. On the command line: `yomiflow translate <id> --start-over keep`.
 - Compare two to six models on the sample chapter instead of two. Mark the best version passage by passage while reading, then see a table of picks, failed lines, time and cost, and make the winner your Translate model with one button. A model that runs out of quota drops out without losing what the others wrote.
@@ -19,7 +21,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed
 - A volume and a series now open in automatic mode: one click takes them to the EPUB. "Pipeline" is called "Step by step". The trial chapter and the comparison are offered in both. A finished book has a button to its EPUB on the first card.
-- The address check no longer takes someone the line talks about ("cô" for a teacher, "chị phó chủ tịch") or turns to by name halfway for the listener. On three real chapters 14 false warnings became 6, and no wrong word is missed for it.
+- The address check no longer takes someone the line talks about ("cô" for a teacher, "chị phó chủ tịch") or turns to by name halfway for the listener. On three real chapters 14 false warnings became 6, while it still finds as many of 1,900 words made wrong on purpose.
 - The editing pass keeps one conversation per chapter instead of sending the whole chapter again for every scene. With agy it now reads most of the chapter from the cache, where it read none before.
 - Fewer false warnings about address terms: the check now reads the original beside the translation, so "mình" for "yourself" or "bạn" for "friend" is no longer flagged. A line the AI marked as a deliberate change is listed only when it really uses other terms; when it uses a third form, it is a warning.
 - A few lines that fail no longer stop a run. Up to 5 lines, or 2% of a long book, stay in the original, the run goes on to the end, and each of them is listed with the reason and a button to try them again. Before, one such line kept a whole volume from being edited, checked and queued.

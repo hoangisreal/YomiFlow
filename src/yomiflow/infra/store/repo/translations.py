@@ -236,14 +236,32 @@ def flag_restart(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> int
 
 def settled(translations: Mapping[int, TranslationRow]) -> dict[int, TranslationRow]:
     """Without the lines whose old text only stays until a start-over replaces it."""
-    return {sid: t for sid, t in translations.items() if t.flag != RESTART_FLAG}
+    return {sid: t for sid, t in translations.items() if t.human_locked or t.flag != RESTART_FLAG}
+
+
+def editable(translations: Mapping[int, TranslationRow]) -> dict[int, TranslationRow]:
+    """The lines an editing step may work on: not the reader's own, nor old text about to go
+    (paying to polish it is waste, and the edit would hide why the line could not be redone)."""
+    return {
+        sid: t for sid, t in translations.items() if not t.human_locked and t.flag != RESTART_FLAG
+    }
+
+
+def restart_left(conn: sqlite3.Connection, volume_id: int) -> int:
+    """Lines a start-over still has to translate again."""
+    row = conn.execute(
+        "SELECT COUNT(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
+        "WHERE s.volume_id = ? AND t.human_locked = 0 AND t.flag = ?",
+        (volume_id, RESTART_FLAG),
+    ).fetchone()
+    return int(row[0])
 
 
 def count_stale(conn: sqlite3.Connection, volume_id: int) -> int:
     """Segments of a volume still carrying text a re-translation was to replace."""
     row = conn.execute(
         "SELECT COUNT(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
-        "WHERE s.volume_id = ? AND t.flag IN ('stale', ?)",
+        "WHERE s.volume_id = ? AND t.human_locked = 0 AND t.flag IN ('stale', ?)",
         (volume_id, RESTART_FLAG),
     ).fetchone()
     return int(row[0])
@@ -367,7 +385,8 @@ def apply_overrides(conn: sqlite3.Connection, *, volume_id: int) -> int:
                 "INSERT INTO translation (segment_id, text, origin, human_locked, locked_at) "
                 "VALUES (?, ?, 'override', 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) "
                 "ON CONFLICT (segment_id) DO UPDATE SET text = excluded.text, origin = 'override', "
-                "model = NULL, human_locked = 1, locked_at = excluded.locked_at, raw_text = NULL "
+                "model = NULL, human_locked = 1, locked_at = excluded.locked_at, raw_text = NULL, "
+                "flag = NULL "
                 "WHERE translation.human_locked = 0",
                 (r["segment_id"], r["text"]),
             )

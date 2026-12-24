@@ -414,6 +414,7 @@ export const en: Dict = {
     rereadHint: 'AI reads the whole volume ahead once more, then translates. Notebook entries you edited or confirmed stay.',
     start: 'Translate the volume again',
     ask: 'Translate the whole volume again: about {{range}} (~{{time}}), stopping when this volume has cost {{cap}} in total, earlier runs included. Hand edits stay. Start?',
+    askUnpriced: 'Translate the whole volume again (~{{time}}). The price of {{models}} is not known in advance, so the app cannot stop at a cap; check the limit of your provider account. Hand edits stay. Start?',
     askNoCap: 'Translate the whole volume again: about {{range}} (~{{time}}), no spending cap set. Hand edits stay. Start?',
   },
   flow: {

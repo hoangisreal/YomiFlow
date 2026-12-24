@@ -265,7 +265,9 @@ def plan(
     if mode == "auto":
         # The AI review and the bounded redo pass add wall time; same guide ratios as the cost.
         minutes += whole_minutes * (AUTO_REVIEW_RATIO + AUTO_REDO_RATIO * AUTO_REDO_ROUNDS)
-    book_only = mode == "auto" and services.only_export_left(settings, volume_id)
+    book_only = (
+        mode == "auto" and start_over is None and services.only_export_left(settings, volume_id)
+    )
     if book_only:  # no model is called
         total = minutes = 0.0
     readiness = services.stage_readiness(settings, _stages(needs_prescan))

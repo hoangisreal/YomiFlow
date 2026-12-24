@@ -49,11 +49,8 @@ class LineFixer(RunBase):
             self._tick(reused=True)
             return
         trs = repo.get_translations(conn, [s.id for s in segs])
-        targets = {
-            s.ordinal: s
-            for s in segs
-            if s.id in findings and s.id in trs and not trs[s.id].human_locked
-        }
+        may_edit = repo.editable(trs)
+        targets = {s.ordinal: s for s in segs if s.id in findings and s.id in may_edit}
         if not targets:
             self._tick(reused=True)
             return

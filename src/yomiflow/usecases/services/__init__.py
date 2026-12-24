@@ -273,6 +273,7 @@ from yomiflow.usecases.services.translation import (
     too_many_failed,
     translate,
     translator,
+    unfinished_start_over,
 )
 from yomiflow.usecases.services.translator_notes import (
     TranslatorNotesSaved,
@@ -544,6 +545,7 @@ __all__ = [
     "too_many_failed",
     "translate",
     "translator",
+    "unfinished_start_over",
     "unlock_segment",
     "unlock_vault",
     "upsert_custom_provider",

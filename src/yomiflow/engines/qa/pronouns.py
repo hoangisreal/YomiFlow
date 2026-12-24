@@ -286,7 +286,7 @@ def sentences(text: str) -> list[tuple[int, str]]:
 
 
 def _is_call(prev: str, nxt: str) -> bool:
-    """Whether the word between these calls the listener: "Cô ơi", or the end of a clause as in "nhé, cô."."""
+    """Whether the word between these calls the listener: "Cô ơi", "nhớ không anh?", "…, cô."."""
     return nxt in _CALL_NEXT or (not nxt and (not prev or prev in _CALL_PREV))
 
 

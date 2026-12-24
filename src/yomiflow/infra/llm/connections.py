@@ -135,7 +135,9 @@ def connection_for(profile: ProviderProfile) -> Connection | None:
         label=label,
         safety=entry.safety if entry else ("official" if local else "conditional"),
         status=(
-            _key_status(profile)
+            "disabled"
+            if not profile.enabled
+            else _key_status(profile)
             if profile.requires_key
             # Test report 2026-12-15: Ollama/LM Studio were "ready" with nothing on their port.
             else _local_status(profile.base_url or "")

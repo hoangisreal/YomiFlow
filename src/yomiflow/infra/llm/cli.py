@@ -327,7 +327,7 @@ def _claude_error(message: str, usage: Usage) -> LLMError:
     text = message.strip()[:300]
     found = _HTTP_STATUS.search(text)
     status = int(found[1]) if found else 0
-    if status >= 500 or status in {408, 409}:
+    if status >= 500 or status in {408, 409} or (not status and "timed out" in text.lower()):
         return TransientError(f"{who}: máy chủ của Anthropic đang lỗi hoặc quá tải ({text})")
     if status == 404:
         return FatalProviderError(f"{who}: không có model này hoặc gói không dùng được ({text})")

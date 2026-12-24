@@ -206,3 +206,26 @@ def test_lifespan_closes_jobs_lock(tmp_path: Path) -> None:
         assert r.status_code == 200
         assert not app.state.jobs._owner.closed
     assert app.state.jobs._owner.closed
+
+
+def test_an_unexpected_crash_answers_with_a_reference_the_app_can_read(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from yomiflow.usecases.config import Settings
+
+    app = create_app(TOKEN, settings=Settings(data_dir=tmp_path / "d"))
+
+    def boom() -> None:
+        raise ValueError("input_value='một câu của sách'")  # as pydantic quotes its input
+
+    app.add_api_route("/api/v1/boom", boom)
+    client = TestClient(app, base_url="http://127.0.0.1")
+    headers = {"Authorization": f"Bearer {TOKEN}", "Origin": TAURI_ORIGINS[0]}
+    answer = client.get("/api/v1/boom", headers=headers)
+    assert answer.status_code == 500
+    body = answer.json()
+    assert body["code"] == "internal_error" and body["params"]["reason"] == "ValueError"
+    assert "của sách" not in body["detail"]
+    assert body["params"]["ref"] in caplog.text and "Traceback" in caplog.text
+    # Without the CORS header the WebView hides the answer and the app says "cannot connect".
+    assert answer.headers["access-control-allow-origin"] == TAURI_ORIGINS[0]

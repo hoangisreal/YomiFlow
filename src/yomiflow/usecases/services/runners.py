@@ -16,8 +16,7 @@ from yomiflow.infra.llm.errors import LocalServerDownError
 from yomiflow.infra.llm.price_cache import cached_prices_for, cached_reasoning_for
 from yomiflow.infra.llm.pricing import Budget, has_offpeak, seconds_until_offpeak
 from yomiflow.infra.llm.profiles import vendor_of
-from yomiflow.infra.llm.runtime import LLMRunner, OnRetry, Retrying
-from yomiflow.infra.llm.types import LLMResult
+from yomiflow.infra.llm.runtime import BadReply, CallRecord, LLMRunner, OnRetry, Retrying
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
 from yomiflow.shared.errors import coded
@@ -38,40 +37,49 @@ def _free_refused[E: Exception](kind: type[E], choice: ModelChoice, step: str) -
 class _Recorder:
     """Writes one ``llm_call`` row per call; shared by worker threads."""
 
-    def __init__(self, db_path: Path, volume_id: int | None, purpose_prefix: str = "") -> None:
+    def __init__(self, db_path: Path, volume_id: int | None) -> None:
         self._conn = connect(db_path)
         # Runners are built per call and dropped; close the connection with the recorder.
         weakref.finalize(self, self._conn.close)
         self._lock = threading.Lock()
         self._volume_id = volume_id
-        # "compare.": calls of a model comparison count apart from the volume's translation.
-        self._prefix = purpose_prefix
 
-    def __call__(
-        self,
-        purpose: str,
-        provider: str,
-        model: str,
-        result: LLMResult | None,
-        cost: float,
-        error: str | None,
-    ) -> None:
-        u = result.usage if result else None
+    def __call__(self, call: CallRecord) -> None:
+        u = call.result.usage if call.result else None
         with self._lock:
             repo.record_llm_call(
                 self._conn,
                 volume_id=self._volume_id,
-                purpose=self._prefix + purpose,
-                provider=provider,
-                model=model,
+                purpose=call.purpose,
+                provider=call.provider,
+                model=call.model,
                 input_tokens=u.input_tokens if u else 0,
                 output_tokens=u.output_tokens if u else 0,
                 cache_hit_tokens=u.cache_hit_tokens if u else 0,
                 cache_miss_tokens=u.cache_miss_tokens if u else 0,
                 reasoning_tokens=u.reasoning_tokens if u else 0,
-                cost_usd=cost,
-                latency_ms=result.latency_ms if result else 0,
-                error=error,
+                cost_usd=call.cost_usd,
+                latency_ms=call.latency_ms,
+                error=call.error,
+                error_code=call.error_code,
+                error_detail=call.error_detail,
+                attempts=call.attempts,
+                chapter_id=call.chapter_id,
+                scene_id=call.scene_id,
+            )
+
+    def bad_reply(self, bad: BadReply) -> None:
+        with self._lock:
+            repo.add_bad_reply(
+                self._conn,
+                volume_id=self._volume_id,
+                purpose=bad.purpose,
+                provider=bad.provider,
+                model=bad.model,
+                problem=bad.problem,
+                reply=bad.reply,
+                chapter_id=bad.chapter_id,
+                scene_id=bad.scene_id,
             )
 
 
@@ -151,6 +159,7 @@ def make_runner(
             app=app,
             models=str(choice),
         )
+    recorder = _Recorder(settings.db_path, volume_id)
     return LLMRunner(
         make_provider(
             choice.provider,
@@ -159,7 +168,9 @@ def make_runner(
             model_reasoning=cached_reasoning_for(settings.price_cache_file, choice.provider),
         ),
         budget=budget,
-        recorder=_Recorder(settings.db_path, volume_id, purpose_prefix),
+        recorder=recorder,
+        on_bad_reply=recorder.bad_reply,
+        purpose_prefix=purpose_prefix,
         on_retry=on_retry,
         fetched_prices=cached_prices_for(settings.price_cache_file, choice.provider),
     )

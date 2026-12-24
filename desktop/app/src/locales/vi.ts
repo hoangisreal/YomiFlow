@@ -1117,6 +1117,10 @@ export const vi = {
     candidateMeta: 'Chương {{chapter}} · {{words}} chữ',
     noCandidates: 'Chưa tìm được đoạn nào đủ chắc để làm văn mẫu.',
   },
+  errorContext: {
+    said: 'Nhà cung cấp nói: “{{said}}”',
+    at: '(bước {{step}}, model {{model}})',
+  },
   errors: {
     not_found: 'Không tìm thấy: {{what}}',
     translation_empty: 'Bản dịch đang trống',
@@ -1266,6 +1270,18 @@ export const vi = {
     llm_truncated: 'Câu trả lời của model bị cắt giữa chừng ({{reason}})',
     llm_account: 'Tài khoản nhà cung cấp không dùng được: {{reason}}',
     llm_provider: 'Nhà cung cấp báo lỗi: {{reason}}',
+    llm_bad_json:
+      '{{model}} trả lời sai định dạng cả {{tries}} lần. Chạy lại, hoặc chọn model khác cho bước này',
+    llm_http_400:
+      '{{name}} từ chối yêu cầu (HTTP {{status}}): tham số sai, nội dung quá dài hoặc bị bộ lọc chặn. Thử model khác',
+    llm_http_401: '{{name}} không nhận API key (HTTP {{status}}): key sai hoặc đã bị thu hồi. Nhập lại key trong Cài đặt',
+    llm_http_402: 'Tài khoản {{name}} hết tiền (HTTP {{status}}). Nạp thêm hoặc đổi model',
+    llm_http_403:
+      '{{name}} không cho phép (HTTP {{status}}): key thiếu quyền dùng model này, hoặc đã chạm hạn mức của key. Kiểm tra key trên trang của {{name}}',
+    llm_http_404: '{{name}} không có model hoặc địa chỉ này (HTTP {{status}}). Kiểm tra tên model và Base URL',
+    llm_http_422: '{{name}} không hiểu tham số của yêu cầu (HTTP {{status}}). Thử model khác hoặc đổi mức suy nghĩ',
+    llm_http: '{{name}} báo lỗi HTTP {{status}}',
+    internal_error: 'Lỗi không lường trước ({{reason}}). Tìm “{{ref}}” trong tệp nhật ký để xem chi tiết',
     llm_not_openai:
       '{{conn}}: địa chỉ này không trả lời như một API tương thích OpenAI; hãy kiểm tra Base URL (thường kết thúc bằng /v1)',
     llm_failed: 'Lỗi model: {{reason}}',

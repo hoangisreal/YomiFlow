@@ -31,7 +31,7 @@ App
 - `lib/jobs/progress.ts`: `progressText`; regexes over the core's Vietnamese progress lines: change both together
 - `lib/jobs/seriesQueue.ts`: `queueQuestions` · `lib/jobs/costQuestion.ts`: `costQuestions`
 - `lib/jobs/stages.ts`: `allStepsTo` · `lib/jobs/finished.ts`: `doneKind` · `lib/jobs/readiness.ts`: `useReadiness`
-- `lib/text/errors.ts`: `errorText` · `lib/text/text.ts`: `stripTags` (every stored line shown as text)
+- `lib/text/errors.ts`: `errorText`, `errorPlace` · `lib/text/text.ts`: `stripTags` (every stored line shown as text)
 - `lib/text/issueText.ts`, `lib/text/issues.ts`, `lib/text/issuePage.ts`: QA findings
 - `lib/text/bible.ts`, `lib/text/reference.ts`, `lib/text/compare.ts`: wording of those pages
 - `lib/text/search.ts`: `search`, `fold`, `untelex` · `lib/text/format.ts`: `usd`, `duration`

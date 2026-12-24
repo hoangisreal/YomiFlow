@@ -144,6 +144,21 @@ class JobLogRow(Row):
     message: str
 
 
+class BadReplyRow(Row):
+    """A model reply the app could not use (``bad_reply``)."""
+
+    id: int
+    at: str
+    volume_id: int | None
+    chapter_id: int | None
+    scene_id: int | None
+    purpose: str
+    provider: str
+    model: str
+    problem: str
+    reply: str
+
+
 class CostSummary(Row):
     calls: int
     input_tokens: int

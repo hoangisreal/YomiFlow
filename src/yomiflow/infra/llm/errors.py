@@ -2,14 +2,29 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
+
+from yomiflow.shared.errors import coded
 
 if TYPE_CHECKING:
     from yomiflow.infra.llm.types import Usage
 
 
+@dataclass(frozen=True)
+class FailedCall:
+    """Which model call failed: what the user needs to pick another model or fix a key."""
+
+    provider: str
+    model: str
+    purpose: str
+    attempts: int
+
+
 class LLMError(Exception):
     """Base class for every provider failure."""
+
+    call: FailedCall | None = None  # set by LLMRunner when it gives the call up
 
 
 class MissingAPIKeyError(LLMError):
@@ -89,7 +104,16 @@ class RequestRejectedError(ProviderError):
     which answers 400 "Content Exists Risk"); other scenes may still go through."""
 
 
-# What each status means for the user; vendor bodies are never shown (they can echo the key).
+# What each status means for the user, and the code the app says it by.
+_HTTP_CODES = {
+    400: "llm_http_400",
+    401: "llm_http_401",
+    402: "llm_http_402",
+    403: "llm_http_403",
+    404: "llm_http_404",
+    422: "llm_http_422",
+    0: "llm_http",  # any other status
+}
 _HINTS = {
     400: "yêu cầu không hợp lệ (tham số sai, quá dài, hoặc bị bộ lọc nội dung chặn)",
     401: "key sai hoặc đã bị thu hồi",
@@ -100,17 +124,41 @@ _HINTS = {
 }
 
 
-def http_error(provider: str, status: int) -> ProviderError:
-    """Typed error for a non-retryable HTTP status, with a human hint and no vendor body."""
+def http_error(provider: str, status: int, said: str = "") -> ProviderError:
+    """Typed error for a non-retryable HTTP status, with a human hint and what the vendor
+    ``said`` (only through ``vendor_message``, which masks keys)."""
+    if status == 401:
+        said = ""  # it says no more than the hint, and it is where vendors quote the key
     hint = _HINTS.get(status, "lỗi không thử lại được")
-    message = f"{provider} HTTP {status}: {hint}"
+    message = f"{provider} HTTP {status}: {hint}{quoted(said)}"
+    err: ProviderError
     if status in {401, 402, 403}:
-        return AccountError(message, status)
-    if status == 404:
-        return FatalProviderError(message, status)
-    if status in {400, 422}:
-        return RequestRejectedError(message, status)
-    return ProviderError(message, status)
+        err = AccountError(message, status)
+    elif status == 404:
+        err = FatalProviderError(message, status)
+    elif status in {400, 422}:
+        err = RequestRejectedError(message, status)
+    else:
+        err = ProviderError(message, status)
+    code = _HTTP_CODES.get(status, _HTTP_CODES[0])
+    return coded(err, code, name=provider, status=status, said=said)
+
+
+def quoted(said: str) -> str:
+    """The end of an error message that quotes the vendor; "" when it said nothing."""
+    return f" (nhà cung cấp trả lời: “{said}”)" if said else ""
+
+
+def call_of(err: BaseException) -> FailedCall | None:
+    """The model call ``err``, or the error it was raised from, comes from."""
+    seen: set[int] = set()
+    cur: BaseException | None = err
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, LLMError) and cur.call is not None:
+            return cur.call
+        cur = cur.__cause__
+    return None
 
 
 class TruncatedError(LLMError):

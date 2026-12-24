@@ -556,7 +556,7 @@ def test_truncated_calls_are_billed_and_recorded() -> None:
     runner = LLMRunner(
         MockProvider([TruncatedError("cut", usage)]),
         budget=Budget(10.0),
-        recorder=lambda purpose, prov, model, res, cost, err: rows.append((purpose, cost, err)),
+        recorder=lambda call: rows.append((call.purpose, call.cost_usd, call.error)),
     )
     req = REQ.model_copy(update={"model": "deepseek-flash"})
     with pytest.raises(TruncatedError):

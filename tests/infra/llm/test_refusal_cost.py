@@ -30,9 +30,7 @@ def test_refused_reply_is_charged_and_recorded() -> None:
     runner = LLMRunner(
         MockProvider([RefusalError("no", usage)]),
         budget=budget,
-        recorder=lambda _purpose, _provider, _model, result, cost, error: rows.append(
-            (result, cost, error)
-        ),
+        recorder=lambda call: rows.append((call.result, call.cost_usd, call.error)),
     )
     req = LLMRequest(model="deepseek-flash", messages=(Message(role="user", content="x"),))
     with pytest.raises(RefusalError):

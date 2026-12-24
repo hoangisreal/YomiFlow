@@ -37,10 +37,12 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
     http_error,
+    quoted,
 )
 from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import ModelPrice, ModelReasoning, ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
+from yomiflow.infra.llm.vendor_text import vendor_message
 from yomiflow.shared.errors import coded
 
 if TYPE_CHECKING:
@@ -217,14 +219,22 @@ def _mapped_errors(who: str) -> Iterator[None]:
         if {exc.code, exc.type} & _NO_CREDIT_CODES:
             # Same as a 402 (AccountError: a model route moves on, the CLI says "hết tiền"); no
             # chained cause, like every other status error below.
-            raise http_error(who, 402) from None
-        raise RateLimitError(f"{who}: đang bị giới hạn tốc độ", _retry_after(exc)) from exc
-    except (openai.APITimeoutError, openai.InternalServerError) as exc:
+            raise http_error(who, 402, vendor_message(exc.body)) from None
+        said = quoted(vendor_message(exc.body))
+        raise RateLimitError(
+            f"{who}: đang bị giới hạn tốc độ (HTTP 429){said}", _retry_after(exc)
+        ) from exc
+    except openai.InternalServerError as exc:
+        said = quoted(vendor_message(exc.body))
+        raise TransientError(
+            f"{who}: máy chủ bận hoặc lỗi tạm thời (HTTP {exc.status_code}){said}"
+        ) from exc
+    except openai.APITimeoutError as exc:
         # APITimeoutError subclasses APIConnectionError: a slow server is not a lost network...
         if _cause_is(exc, "ConnectTimeout"):
             # ...but a connection that never opened is.
             raise ConnectionLostError(_unreachable(who)) from exc
-        raise TransientError(f"{who}: máy chủ trả lời chậm hoặc lỗi tạm thời") from exc
+        raise TransientError(f"{who}: máy chủ trả lời chậm, quá thời gian chờ") from exc
     except openai.APIConnectionError as exc:
         if _never_connected(exc):
             raise ConnectionLostError(_unreachable(who)) from exc
@@ -232,9 +242,9 @@ def _mapped_errors(who: str) -> Iterator[None]:
     except openai.APIStatusError as exc:
         if exc.status_code in {502, 503, 504, 529}:
             raise TransientError(f"{who}: máy chủ bận (HTTP {exc.status_code})") from exc
-        # Only the status, and no chained cause: vendor error bodies can echo part of the
-        # key ("****abcd") and tracebacks of the cause would carry it into logs.
-        raise http_error(who, exc.status_code) from None
+        # The vendor's message only through vendor_message, and no chained cause: error bodies
+        # can echo part of the key ("****abcd") and a traceback of the cause would log it.
+        raise http_error(who, exc.status_code, vendor_message(exc.body)) from None
 
 
 class OpenAICompatProvider:

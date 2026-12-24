@@ -21,10 +21,12 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
     http_error,
+    quoted,
 )
 from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import PRESETS, ModelPrice, ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Usage
+from yomiflow.infra.llm.vendor_text import vendor_message
 
 logger = logging.getLogger(__name__)
 
@@ -126,12 +128,17 @@ class GeminiProvider:
                 model=request.model, contents=contents, config=config
             )
         except errors.ClientError as exc:
+            said = vendor_message(exc.message)
             if exc.code == 429:
-                raise RateLimitError("gemini: đang bị giới hạn tốc độ") from exc
+                raise RateLimitError(
+                    f"gemini: đang bị giới hạn tốc độ (HTTP 429){quoted(said)}"
+                ) from exc
             # No chained cause: the vendor message may quote part of the key.
-            raise http_error(self.name, exc.code) from None
+            raise http_error(self.name, exc.code, said) from None
         except errors.ServerError as exc:
-            raise TransientError(f"gemini: máy chủ bận (HTTP {exc.code})") from exc
+            raise TransientError(
+                f"gemini: máy chủ bận (HTTP {exc.code}){quoted(vendor_message(exc.message))}"
+            ) from exc
         except _NO_CONNECTION_ERRORS:
             # The connection never opened: a lost network, not a slow answer.
             raise ConnectionLostError(

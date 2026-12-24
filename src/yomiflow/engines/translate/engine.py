@@ -49,6 +49,7 @@ from yomiflow.engines.translate.state import (
 from yomiflow.infra.llm.errors import (
     AccountError,
 )
+from yomiflow.infra.llm.runtime import call_place
 from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
@@ -166,7 +167,8 @@ class Translator(SceneTranslator, SceneEditor, LineFixer):
                 try:
                     while True:
                         try:
-                            self._fix_scene_standalone(conn, ctx, scene_id, findings, sys_msg)
+                            with call_place(None, scene_id):
+                                self._fix_scene_standalone(conn, ctx, scene_id, findings, sys_msg)
                             break
                         except AccountError as exc:
                             if not self._switch_after(self._tls.index, self._tls.route, exc):
@@ -251,7 +253,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer):
             if self.cancel.is_set() or self._abort.is_set():
                 return
             try:
-                with open_db(self.db_path) as conn:
+                with open_db(self.db_path) as conn, call_place(ch.id, sc.id):
                     self._refine_scene(conn, ctx, ch, sc, sys_msg, narrator, qa_by_seg, tag)
             except Cancelled:
                 return
@@ -580,10 +582,12 @@ class Translator(SceneTranslator, SceneEditor, LineFixer):
                 if ctx.fix is not None:
                     findings = ctx.fix.get(scene.id)
                     if findings:
-                        self._fix_scene(conn, ctx, scene, need, findings, history, current)
+                        with call_place(chapter.id, scene.id):
+                            self._fix_scene(conn, ctx, scene, need, findings, history, current)
                         self._tick(reused=False)
                 elif scene.id in replay:
-                    self._review_scene(conn, ctx, chapter, scene, need, history, current)
+                    with call_place(chapter.id, scene.id):
+                        self._review_scene(conn, ctx, chapter, scene, need, history, current)
                 # ...while later scenes replay the answer exactly as it was sent: that prefix is
                 # what the provider cached (ADR-0005).
                 history.append(Message(role="assistant", content=turn.response))
@@ -609,19 +613,20 @@ class Translator(SceneTranslator, SceneEditor, LineFixer):
                 written = False
                 while True:
                     try:
-                        req, resp = self._translate_scene(
-                            conn,
-                            ctx,
-                            scene,
-                            segs,
-                            need,
-                            translations,
-                            utt_by_seg,
-                            history,
-                            context_hash,
-                            forced,
-                            written=written,
-                        )
+                        with call_place(chapter.id, scene.id):
+                            req, resp = self._translate_scene(
+                                conn,
+                                ctx,
+                                scene,
+                                segs,
+                                need,
+                                translations,
+                                utt_by_seg,
+                                history,
+                                context_hash,
+                                forced,
+                                written=written,
+                            )
                         break
                     except AccountError as exc:
                         if not self._switch_after(self._tls.index, self._tls.route, exc):

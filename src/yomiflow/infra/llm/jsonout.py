@@ -7,11 +7,12 @@ import logging
 import re
 from collections.abc import Callable
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from yomiflow.infra.llm.errors import ProviderError
+from yomiflow.infra.llm.errors import FailedCall, ProviderError
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest, Message, Thinking
+from yomiflow.shared.errors import coded
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +30,18 @@ def extract_json(text: str) -> str:
         return text
     end = max(text.rfind("}"), text.rfind("]"))
     return text[start : end + 1] if end > start else text[start:]
+
+
+def _problem(exc: ValueError) -> str:
+    """What is wrong with the reply, for the log: pydantic's own text quotes the reply, which
+    can hold the book's text."""
+    if isinstance(exc, ValidationError):
+        parts = [
+            f"{'.'.join(map(str, e['loc'])) or '(gốc)'}: {e['msg']}"
+            for e in exc.errors(include_url=False, include_context=False, include_input=False)
+        ]
+        return "; ".join(parts)[:300]
+    return str(exc)[:300]
 
 
 def _trim_echo(text: str, limit: int) -> str:
@@ -74,9 +87,16 @@ def ask_json[T: BaseModel](
                 check(reply)
             return reply
         except ValueError as exc:  # JSONDecodeError, ValidationError, check
+            problem = _problem(exc)
             logger.warning(
-                "%s: JSON không hợp lệ (lần %d): %s", purpose, attempt + 1, str(exc)[:300]
+                "%s:%s %s: JSON không hợp lệ (lần %d): %s",
+                runner.provider.name,
+                model,
+                purpose,
+                attempt + 1,
+                problem,
             )
+            runner.keep_bad_reply(purpose, model, problem, result.text)
             messages += [
                 Message(role="assistant", content=_trim_echo(result.text, max_echo_chars)),
                 Message(
@@ -85,4 +105,7 @@ def ask_json[T: BaseModel](
                     "Return the corrected JSON only.",
                 ),
             ]
-    raise BadJSONError(f"{purpose}: không nhận được JSON hợp lệ sau {repairs + 1} lần thử")
+    err = BadJSONError(f"{purpose}: không nhận được JSON hợp lệ sau {repairs + 1} lần thử")
+    step = runner.purpose_prefix + purpose
+    err.call = FailedCall(runner.provider.name, model, step, repairs + 1)
+    raise coded(err, "llm_bad_json", model=model, tries=repairs + 1)

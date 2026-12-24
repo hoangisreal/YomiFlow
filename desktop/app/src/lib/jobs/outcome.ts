@@ -2,7 +2,7 @@
 // numbers (ADR-0011); `message` is its Vietnamese text, kept for running jobs (progress) and for
 // codes this app does not know yet.
 import type { TFunction } from 'i18next'
-import { errorText } from '../text/errors'
+import { errorPlace, errorText } from '../text/errors'
 import { progressText } from './progress'
 
 export interface JobOutcome {
@@ -15,7 +15,8 @@ export function jobMessage(job: JobOutcome, t: TFunction): string {
   if (!job.outcome) return progressText(job.message, t)
   const data = job.outcome_data ?? {}
   // A failed job names its error by code too: say it in the app's language, not the sidecar's.
-  const detail = errorText(data.error_code, data, String(data.detail ?? ''))
+  const said = errorText(data.error_code, data, String(data.detail ?? ''))
+  const detail = [said, errorPlace(data)].filter(Boolean).join(' ')
   return t(`jobs.outcome.${job.outcome}`, { ...data, detail, defaultValue: job.message })
 }
 

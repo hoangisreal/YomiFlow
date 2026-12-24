@@ -24,7 +24,9 @@ from yomiflow.infra.store.repo.bible import (
     save_snapshot,
 )
 from yomiflow.infra.store.repo.calls import (
+    add_bad_reply,
     cost_by_purpose,
+    list_bad_replies,
     model_speed,
     move_costs,
     record_llm_call,
@@ -75,6 +77,7 @@ from yomiflow.infra.store.repo.jobs import (
 )
 from yomiflow.infra.store.repo.rows import (
     AttemptRow,
+    BadReplyRow,
     BatchJobRow,
     CacheEntry,
     ChapterProgress,
@@ -192,6 +195,7 @@ __all__ = [
     "STOP_EVENT",
     "SUGGESTION_DISMISSED",
     "AttemptRow",
+    "BadReplyRow",
     "BatchJobRow",
     "CacheEntry",
     "ChapterProgress",
@@ -212,6 +216,7 @@ __all__ = [
     "TranslationRow",
     "UtteranceRow",
     "VolumeRow",
+    "add_bad_reply",
     "add_chapter",
     "add_event",
     "add_scene",
@@ -277,6 +282,7 @@ __all__ = [
     "latest_series_event",
     "list_active_chapters",
     "list_attempts",
+    "list_bad_replies",
     "list_batch_jobs",
     "list_chapters",
     "list_events",

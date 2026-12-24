@@ -10,7 +10,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.exceptions import RequestValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from yomiflow.interfaces.web.errors import on_http_error, on_validation_error
+from yomiflow.interfaces.web.errors import CatchCrash, on_http_error, on_validation_error
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.interfaces.web.opds import OpdsShare
 from yomiflow.interfaces.web.routes import (
@@ -49,4 +49,5 @@ def install(app: FastAPI, settings: Settings, manager: JobManager) -> None:
     app.include_router(router(settings, manager, app.state.opds_share))
     app.add_exception_handler(RequestValidationError, on_validation_error)
     app.add_exception_handler(StarletteHTTPException, on_http_error)
+    app.add_middleware(CatchCrash)  # first, so innermost: its answer passes every other one
     app.add_middleware(UploadLimit)

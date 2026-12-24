@@ -13,12 +13,15 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Literal
 
+from pydantic import ValidationError
+
 from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     LLMError,
     NetworkDownError,
+    call_of,
     llm_error_code,
 )
 from yomiflow.infra.llm.keys import redact
@@ -28,10 +31,12 @@ from yomiflow.infra.store.errors import DiskFullError, StoreError, disk_full_nam
 from yomiflow.infra.system import filelock
 from yomiflow.infra.system.awake import keep_awake
 from yomiflow.shared.errors import Params, code_of, coded
-from yomiflow.usecases import services
+from yomiflow.usecases import pipeline, services
 
 logger = logging.getLogger(__name__)
 
+# An exception nobody expected, in a job or a request: ``ref`` finds its traceback in the log.
+INTERNAL_ERROR = "internal_error"
 STOP_POLL_S = 1.0  # how often a running job looks for a stop asked in another window
 SWEEP_EVERY_S = 2.0  # how often an open window looks for jobs whose process is gone
 # The last write of a job is retried this long (the user frees disk space), then given up.
@@ -57,13 +62,18 @@ class Outcome:
 
 def error_data(exc: BaseException, detail: str) -> Params:
     """A failed job's ``outcome_data``: the Vietnamese ``detail`` plus, when the error has one,
-    its stable code and params so the app can say it in its own language (ADR-0011)."""
+    its stable code and params so the app can say it in its own language (ADR-0011), and for a
+    model call the step and the model that failed."""
     data: Params = {"detail": detail}
     found = code_of(exc)
     if found is not None:
         code, params = found
         data.update(params)
         data["error_code"] = code
+    call = call_of(exc)
+    if call is not None:
+        data["at_step"] = pipeline.step_of(call.purpose)
+        data["at_model"] = f"{call.provider}:{call.model}"
     return data
 
 
@@ -285,6 +295,7 @@ class JobManager:
             if lock is not None:
                 lock.release(closed=True)
             raise
+        logger.info("việc %d bắt đầu: %s, tập %d", job_id, kind, volume_id)
         return job_id, lock, asked_after
 
     def start_series(
@@ -428,8 +439,10 @@ class JobManager:
     ) -> None:
         end: _End | None = None
         error: str | None = None
+        started = time.monotonic()
         try:
             end = self._work(job_id, fn, cancel, asked_after)
+            self._log_end(job_id, end, time.monotonic() - started)
             error = self._save(job_id, end)
         finally:
             self._free(job_id, volume_ids, unsaved=error)
@@ -437,6 +450,23 @@ class JobManager:
                 lock.release(closed=end is not None)
         if error is not None:
             self._save_later(job_id, end, lock)
+
+    @staticmethod
+    def _log_end(job_id: int, end: _End, seconds: float) -> None:
+        out = end.outcome
+        where = " ".join(
+            f"{k}={out.data[k]}" for k in ("error_code", "at_step", "at_model") if k in out.data
+        )
+        logger.log(
+            logging.WARNING if end.status == "failed" else logging.INFO,
+            "việc %d kết thúc sau %.0f giây: %s/%s: %s %s",
+            job_id,
+            seconds,
+            end.status,
+            out.code,
+            out.message,
+            where,
+        )
 
     def _free(self, job_id: int, volume_ids: tuple[int, ...], unsaved: str | None = None) -> None:
         with self._lock:
@@ -530,5 +560,11 @@ class JobManager:
             return _End("failed", Outcome("error", str(exc), error_data(exc, str(exc))))
         except Exception as exc:  # the thread must always close its job row
             logger.exception("việc %d thất bại", job_id)
-            detail = f"{type(exc).__name__}: {exc}"
-            return _End("failed", Outcome("error", f"lỗi: {detail}", error_data(exc, detail)))
+            detail = type(exc).__name__
+            if not isinstance(exc, ValidationError):  # it quotes its input, maybe the book
+                detail += f": {exc}"
+            data = error_data(exc, detail)
+            # A bug of ours: say where its traceback is (a StoreError explains itself).
+            if "error_code" not in data and not isinstance(exc, StoreError):
+                data.update(error_code=INTERNAL_ERROR, reason=detail, ref=f"việc {job_id}")
+            return _End("failed", Outcome("error", f"lỗi: {detail}", data))

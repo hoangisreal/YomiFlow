@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import sqlite3
 
-from yomiflow.infra.store.repo.rows import CostSummary, SpeedSample
+from yomiflow.infra.store.db import transaction
+from yomiflow.infra.store.repo.rows import BadReplyRow, CostSummary, SpeedSample
+
+BAD_REPLIES_KEEP = 200  # newest kept per volume
+BAD_REPLY_CHARS = 20_000
 
 
 def model_speed(
@@ -34,7 +38,11 @@ def series_cost(conn: sqlite3.Connection, series_id: int) -> float:
 
 def move_costs(conn: sqlite3.Connection, *, from_volume: int, to_volume: int) -> None:
     """Spent money follows the reimported volume, so its budget cap keeps counting."""
-    conn.execute("UPDATE llm_call SET volume_id = ? WHERE volume_id = ?", (to_volume, from_volume))
+    conn.execute(
+        "UPDATE llm_call SET volume_id = ?, chapter_id = NULL, scene_id = NULL "  # the old book's
+        "WHERE volume_id = ?",
+        (to_volume, from_volume),
+    )
 
 
 # ------------------------------------------------------------------ LLM usage / events
@@ -53,11 +61,17 @@ def record_llm_call(
     cost_usd: float = 0.0,
     latency_ms: int = 0,
     error: str | None = None,
+    error_code: str | None = None,
+    error_detail: str | None = None,
+    attempts: int = 1,
+    chapter_id: int | None = None,
+    scene_id: int | None = None,
 ) -> None:
     conn.execute(
         "INSERT INTO llm_call (volume_id, purpose, provider, model, input_tokens, output_tokens, "
-        "cache_hit_tokens, cache_miss_tokens, reasoning_tokens, cost_usd, latency_ms, error) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "cache_hit_tokens, cache_miss_tokens, reasoning_tokens, cost_usd, latency_ms, error, "
+        "error_code, error_detail, attempts, chapter_id, scene_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             volume_id,
             purpose,
@@ -71,8 +85,60 @@ def record_llm_call(
             cost_usd,
             latency_ms,
             error,
+            error_code,
+            error_detail,
+            attempts,
+            chapter_id,
+            scene_id,
         ),
     )
+
+
+def add_bad_reply(
+    conn: sqlite3.Connection,
+    *,
+    volume_id: int | None,
+    purpose: str,
+    provider: str,
+    model: str,
+    problem: str,
+    reply: str,
+    chapter_id: int | None = None,
+    scene_id: int | None = None,
+) -> None:
+    """Keep a reply the app could not use, dropping the volume's oldest beyond the limit."""
+    with transaction(conn):
+        conn.execute(
+            "INSERT INTO bad_reply (volume_id, chapter_id, scene_id, purpose, provider, model, "
+            "problem, reply) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                volume_id,
+                chapter_id,
+                scene_id,
+                purpose,
+                provider,
+                model,
+                problem,
+                reply[:BAD_REPLY_CHARS],
+            ),
+        )
+        conn.execute(
+            "DELETE FROM bad_reply WHERE volume_id IS ? AND id <= ("
+            "SELECT id FROM bad_reply WHERE volume_id IS ? ORDER BY id DESC LIMIT 1 OFFSET ?)",
+            (volume_id, volume_id, BAD_REPLIES_KEEP),
+        )
+
+
+def list_bad_replies(
+    conn: sqlite3.Connection, volume_id: int, *, limit: int = 50
+) -> list[BadReplyRow]:
+    """The newest replies of a volume the app could not use, newest first."""
+    rows = conn.execute(
+        "SELECT id, at, volume_id, chapter_id, scene_id, purpose, provider, model, problem, "
+        "reply FROM bad_reply WHERE volume_id = ? ORDER BY id DESC LIMIT ?",
+        (volume_id, limit),
+    ).fetchall()
+    return [BadReplyRow(**dict(r)) for r in rows]
 
 
 def volume_cost(conn: sqlite3.Connection, volume_id: int | None = None) -> CostSummary:

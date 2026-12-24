@@ -24,7 +24,8 @@
   `routes/notebook.py`, `routes/segments.py` (lines, find and replace), `routes/checks.py` (issues, QA rules,
   replacement rules), `routes/export.py`, `routes/events.py` (SSE), `routes/app_settings.py` (connections, keys,
   budgets, sharing)
-- `errors.py`: `http_error`, `store_call`, `edit_call`, `call`, `on_validation_error` (typed error → status + code)
+- `errors.py`: `http_error`, `store_call`, `edit_call`, `call`, `on_validation_error` (typed error → status + code),
+  `CatchCrash` (anything else → a 500 with a reference to the log)
 - `uploads.py`: `UploadLimit`, `UPLOAD_PATHS`, `save_upload`
 - `jobs/manager.py`: `JobManager` (one job per volume; `start_series`), `JobLock`, `Outcome`
 - `jobs/kinds.py`: `JobKind`, `job_fn` (what each kind does), `start_checked` · `jobs/series.py`: `series_queue_fn`

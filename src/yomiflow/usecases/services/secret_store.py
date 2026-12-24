@@ -18,10 +18,37 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# "Sign in with ChatGPT" (removed in 0.3.2) kept its tokens here.
+OLD_SIGN_IN_FILE = "chatgpt-host.json"
+OLD_SIGN_IN_SECRETS = ("SIWC_TOKENS", "SIWC_CLIENT")
+
 
 def secrets_dir() -> Path:
     """Backend choice, vault file and keyring blobs: per user, next to config.toml."""
     return config_dir() / "secrets"
+
+
+def use_secret_store(store: SecretStore | None) -> None:
+    """Make ``store`` the one keys are read from, without what a removed feature left in it."""
+    from yomiflow.infra.llm.keys import set_secret_store
+    from yomiflow.infra.secrets.store import SecretStoreError
+
+    set_secret_store(store)
+    marker = secrets_dir() / OLD_SIGN_IN_FILE
+    # The file exists only where someone signed in, so nobody else's store is asked anything.
+    if store is None or store.backend == "session" or not marker.exists():
+        return
+    try:
+        left = [name for name in OLD_SIGN_IN_SECRETS if store.get(name)]
+        if not left:  # they are in the store that was chosen before: look again when it is back
+            return
+        for name in left:
+            store.delete(name)
+        marker.unlink()
+    except (SecretStoreError, OSError) as err:
+        logger.warning("chưa xóa được phiên ChatGPT cũ: %s", err)  # tried again at the next start
+    else:
+        logger.info("đã xóa phiên ChatGPT của bản cũ")
 
 
 def init_secret_store(ask_password: Callable[[], str] | None = None) -> None:
@@ -30,7 +57,6 @@ def init_secret_store(ask_password: Callable[[], str] | None = None) -> None:
     A broken store is reported and left out (keys then come from env/.env as before); it is
     never swapped for another backend behind the user's back (ADR-0010).
     """
-    from yomiflow.infra.llm.keys import set_secret_store
     from yomiflow.infra.secrets.backend import VaultLocked, open_saved
     from yomiflow.infra.secrets.store import SecretStoreError
 
@@ -42,7 +68,7 @@ def init_secret_store(ask_password: Callable[[], str] | None = None) -> None:
         logger.info("vault chosen but locked; keys come from env/.env until it is unlocked")
     except SecretStoreError as err:
         logger.warning("chưa mở được kho bí mật: %s (chạy `yomiflow secrets setup`)", err)
-    set_secret_store(store)
+    use_secret_store(store)
 
 
 MAX_PASSWORD_LEN = 1024  # keeps a pasted file out of the KDF
@@ -141,14 +167,13 @@ def setup_secret_backend(
         ):
             # A new SessionStore is empty: "check again" or a double submit must not wipe keys.
             return secret_backend_view()
-        keys.set_secret_store(setup(secrets_dir(), choice, password=password or None))
+        use_secret_store(setup(secrets_dir(), choice, password=password or None))
     finally:
         _unlock_lock.release()
     return secret_backend_view()
 
 
 def unlock_vault(password: str) -> SecretBackendView:
-    from yomiflow.infra.llm import keys
     from yomiflow.infra.secrets.backend import load_state, open_saved
 
     if load_state(secrets_dir()).choice != "vault":
@@ -157,7 +182,7 @@ def unlock_vault(password: str) -> SecretBackendView:
     if not _unlock_lock.acquire(blocking=False):
         raise coded(SecretBusyError("đang mở khóa, thử lại sau"), "secret_busy_unlock")
     try:
-        keys.set_secret_store(open_saved(secrets_dir(), password=password))
+        use_secret_store(open_saved(secrets_dir(), password=password))
     finally:
         _unlock_lock.release()
     logger.info("vault unlocked")

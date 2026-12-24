@@ -61,17 +61,6 @@ def test_settings_show_and_open_the_data_folder(
     assert launched == [str(tmp_path.resolve())]
 
 
-def test_the_chatgpt_sign_in_opens_through_the_same_opener(launched: list[str]) -> None:
-    # Webbrowser in a frozen sidecar inherits its bundled libraries and opens
-    # nothing; the system opener gets a clean environment.
-    services.chatgpt._open_browser("https://auth.example.com/oauth/authorize?state=x")
-    assert launched == ["https://auth.example.com/oauth/authorize?state=x"]
-    services.chatgpt._open_browser(
-        "http://plain.example/"
-    )  # refused quietly: the page shows the link
-    assert len(launched) == 1
-
-
 class _Exit:
     def __init__(self, code: int) -> None:
         self.code = code

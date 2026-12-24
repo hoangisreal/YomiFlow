@@ -1,7 +1,7 @@
 """OS keyring access (Keychain / Credential Manager / Secret Service) and a capability probe.
 
 The probe writes, reads back and deletes a throwaway secret at the sizes we really store:
-API keys are short, but OAuth tokens (SIWC) can exceed the 2560-byte Windows credential cap,
+API keys are short, but a longer secret can exceed the 2560-byte Windows credential cap,
 so callers must know the largest size that round-trips before choosing where to put a token.
 :class:`KeyringStore` uses that size to move longer secrets into encrypted blob files.
 """

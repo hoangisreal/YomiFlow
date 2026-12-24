@@ -233,51 +233,6 @@ test('a provider’s models come as a list to pick from, and one can be tested',
   await expect(model).toHaveValue('brand-new-model')
 })
 
-test('ChatGPT signs in from its connection row and can be signed out', async ({ page }) => {
-  // The sign-in itself runs in the sidecar against OpenAI: answered here, nothing leaves.
-  let signedIn = false
-  let state = { state: 'idle', url: '', detail: '', code: '', params: {} }
-  await page.route('**/api/v1/connections', async (route) => {
-    const res = await route.fetch()
-    const list = (await res.json()) as { id: string; status: string }[]
-    for (const c of list) if (c.id === 'chatgpt') c.status = signedIn ? 'ready' : 'signed_out'
-    await route.fulfill({ response: res, json: list })
-  })
-  await page.route('**/api/v1/secrets', async (route) => {
-    const res = await route.fetch()
-    await route.fulfill({ response: res, json: { ...(await res.json()), choice: 'session', locked: false } })
-  })
-  await page.route('**/api/v1/chatgpt/sign-in', async (route) => {
-    const method = route.request().method()
-    if (method === 'POST') state = { ...state, state: 'waiting', url: 'https://auth.example/authorize?x=1' }
-    if (method === 'GET' && state.state === 'waiting') {
-      signedIn = true // the browser came back on the second poll
-      await route.fulfill({ json: state })
-      state = { ...state, state: 'done' }
-      return
-    }
-    if (method === 'DELETE') {
-      signedIn = false
-      state = { state: 'idle', url: '', detail: '', code: '', params: {} }
-    }
-    await route.fulfill({ json: state })
-  })
-  await page.goto('/#/settings')
-  // The group starts open where an agent CLI is installed, closed elsewhere.
-  const plans = page.getByRole('button', { name: /^Subscription plans/ })
-  await expect(plans).toBeVisible()
-  if ((await plans.getAttribute('aria-expanded')) !== 'true') await plans.click()
-  await page.getByRole('button', { name: 'Details ChatGPT Plus/Pro (Sign in with ChatGPT)' }).click()
-  const signIn = page.getByRole('button', { name: 'Sign in with ChatGPT', exact: true })
-  await expect(page.getByText('Experimental', { exact: true })).toBeVisible()
-  await signIn.click()
-  await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Sign in again' })).toBeVisible()
-  await page.getByRole('button', { name: 'Sign out' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Confirm' }).click()
-  await expect(signIn).toBeVisible()
-})
-
 test('settings never shows a saved key again', async ({ page }) => {
   // A saved key is tried on the provider at once: answered here, nothing leaves.
   await page.route('**/api/v1/connections/deepseek/models', (route) =>

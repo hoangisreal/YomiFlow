@@ -50,7 +50,7 @@ def test_connections_carry_catalog_fields(client: TestClient) -> None:
     assert conns["opencode-go"]["group"] == "gateway"
     assert conns["opencode-go"]["safety"] == "conditional"
     assert conns["ollama"]["group"] == "local"
-    assert conns["chatgpt"]["group"] == "plan"
+    assert conns["codex-cli"]["group"] == "plan"
 
 
 def test_add_edit_and_remove_a_custom_provider(client: TestClient, settings: Settings) -> None:
@@ -245,7 +245,7 @@ def test_edit_keeps_hand_set_fields_and_a_new_host_drops_the_key(client: TestCli
     assert _conns(client)["my-gw"]["secret"]["configured"] is False  # type: ignore[index]
 
 
-def test_chatgpt_is_not_a_custom_provider_name(client: TestClient) -> None:
+def test_the_removed_chatgpt_preset_is_not_a_custom_provider_name(client: TestClient) -> None:
     assert client.put("/api/v1/providers/chatgpt", json=GW).status_code == 422
 
 

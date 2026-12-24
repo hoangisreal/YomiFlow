@@ -34,7 +34,6 @@ const LOGO: Record<string, string> = {
   ollama: 'ollama',
   lmstudio: 'lmstudio',
   'codex-cli': 'openai',
-  chatgpt: 'openai',
 }
 
 export function logoFor(id: string): string | undefined {

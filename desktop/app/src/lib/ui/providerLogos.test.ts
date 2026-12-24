@@ -3,7 +3,7 @@ import { logoFor } from './providerLogos'
 
 const ALL = ['deepseek', 'openai', 'xai', 'mistral', 'moonshot', 'zai', 'minimax', 'stepfun', 'groq', 'cerebras', 'together',
   'openrouter', 'siliconflow', 'fireworks', 'nvidia', 'nebius', 'deepinfra', 'baseten', 'tencent', 'opencode-go', 'ollama',
-  'lmstudio', 'codex-cli', 'chatgpt']
+  'lmstudio', 'codex-cli']
 
 describe('provider icons', () => {
   it('has a logo for every mapped provider, safe under the CSP', () => {

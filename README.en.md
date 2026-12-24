@@ -214,7 +214,7 @@ before you confirm.
 | **First-party APIs** | DeepSeek, Gemini, OpenAI, Anthropic, xAI, Mistral, Moonshot, Z.ai, MiniMax, StepFun, Groq, Cerebras | Per-token billing |
 | **OpenAI-compatible gateways** | OpenRouter, Together AI, SiliconFlow, Fireworks AI, NVIDIA NIM, Nebius, DeepInfra, Baseten, Tencent, OpenCode Go, B.AI and any endpoint you declare yourself | Per-token billing |
 | **On your machine** | Ollama, LM Studio | Free, works offline ([hardware needs](docs/LOCAL-MODELS.md)) |
-| **Subscription plans** | ChatGPT through `codex`, Antigravity through `agy` (ACP); direct ChatGPT sign-in (experimental) | The plan's usage limits |
+| **Subscription plans** | ChatGPT through `codex`, Antigravity through `agy` (ACP) | The plan's usage limits |
 
 Subscription plans run the official tool you are already signed in to; YomiFlow never reads or copies their tokens.
 

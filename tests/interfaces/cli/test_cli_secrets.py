@@ -1,8 +1,8 @@
-"""`secrets`, `chatgpt`, `probe` and the startup wiring of the secret backend into llm/keys."""
+"""`secrets`, `probe` and the startup wiring of the secret backend into llm/keys."""
 
 import io
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
 import keyring
@@ -131,7 +131,6 @@ def test_piped_vault_set_reads_the_password_first(
 
 
 def test_serve_never_prompts_for_the_vault(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from yomiflow.usecases import services
 
     seen: list[object] = []
 
@@ -247,37 +246,6 @@ def test_ctrl_c_at_the_password_prompt_is_a_plain_cancel(
     assert _run(tmp_path, *argv) == ExitCode.INTERRUPTED
     err = capsys.readouterr().err
     assert "đã hủy" in err and "checkpoint" not in err  # nothing was being translated
-
-
-def test_chatgpt_status_and_logout(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    assert _run(tmp_path, "chatgpt", "status") == 0
-    assert "chatgpt: signed_out" in capsys.readouterr().out
-    assert _run(tmp_path, "chatgpt", "logout") == ExitCode.AUTH  # no store to forget it from
-    assert _run(tmp_path, "secrets", "setup", "--backend", "session") == 0
-    capsys.readouterr()
-    assert _run(tmp_path, "chatgpt", "logout") == 0
-    assert "Đã quên phiên ChatGPT" in capsys.readouterr().out
-
-
-def test_chatgpt_login_needs_a_browser_and_a_store(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    assert _run(tmp_path, "--json", "chatgpt", "login") == ExitCode.USAGE
-    assert "cần trình duyệt" in capsys.readouterr().err
-    assert _run(tmp_path, "chatgpt", "login") == ExitCode.AUTH
-    assert "yomiflow secrets setup" in capsys.readouterr().err
-    opened: list[str] = []
-
-    def login(open_browser: Callable[[str], object]) -> None:
-        open_browser("https://auth.example/start")
-
-    monkeypatch.setattr(services, "chatgpt_login", login)
-    monkeypatch.setattr(services.chatgpt, "_open_browser", opened.append)
-    assert _run(tmp_path, "chatgpt", "login") == 0
-    out = capsys.readouterr().out
-    # The link is printed too: the browser may not open.
-    assert "https://auth.example/start" in out and "Đã đăng nhập ChatGPT" in out
-    assert opened == ["https://auth.example/start"]
 
 
 def test_a_failed_probe_says_why_and_fails(

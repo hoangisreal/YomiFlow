@@ -23,7 +23,7 @@ from yomiflow.infra.store.errors import (
 )
 from yomiflow.infra.system.awake import keep_awake
 from yomiflow.interfaces.cli.common import _ask_secret
-from yomiflow.interfaces.cli.connections import _chatgpt, _probe, _providers, _secrets
+from yomiflow.interfaces.cli.connections import _probe, _providers, _secrets
 from yomiflow.interfaces.cli.exports import _export
 from yomiflow.interfaces.cli.log_setup import _console_logging
 from yomiflow.interfaces.cli.notebook import (
@@ -274,7 +274,6 @@ _COMMANDS = {
     "run": _run,
     "providers": _providers,
     "secrets": _secrets,
-    "chatgpt": _chatgpt,
     "serve": _serve,
     "share": _share,
 }

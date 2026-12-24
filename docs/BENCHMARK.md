@@ -9,7 +9,7 @@
 - Một light novel học đường có bản quyền, tập 1 (riêng tư): chỉ công bố số liệu, xem bảng dưới.
 
 ## Cấu hình đo được
-Chỉ `deepseek:deepseek-flash` (giờ cao điểm, chưa giảm giá thấp điểm). Chưa đo — không suy đoán: đăng nhập ChatGPT,
+Chỉ `deepseek:deepseek-flash` (giờ cao điểm, chưa giảm giá thấp điểm). Chưa đo — không suy đoán: ChatGPT qua Codex,
 Claude API, Gemini API, agy (hết quota lúc đo), model local.
 
 ## Kết quả — Pride and Prejudice

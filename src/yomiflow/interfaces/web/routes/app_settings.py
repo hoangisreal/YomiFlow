@@ -54,19 +54,6 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager, share: Opd
         """Models the endpoint serves (``GET /models``, free); failures come back as text."""
         return call(lambda: services.list_provider_models(settings, conn_id))
 
-    @r.get("/chatgpt/sign-in")
-    def chatgpt_sign_in_get() -> services.ChatGptSignIn:
-        return services.chatgpt_sign_in_state()
-
-    @r.post("/chatgpt/sign-in")
-    def chatgpt_sign_in_start() -> services.ChatGptSignIn:
-        """Open the browser sign-in (experimental, ADR-0009); poll GET until it ends."""
-        return call(services.start_chatgpt_sign_in)
-
-    @r.delete("/chatgpt/sign-in")
-    def chatgpt_sign_out() -> services.ChatGptSignIn:
-        return call(services.chatgpt_sign_out)
-
     @r.put("/providers/{name}")
     def provider_put(name: str, body: services.ProviderBody) -> services.ConnectionView:
         """Add or edit a custom OpenAI-compatible provider (saved to app-settings.json)."""

@@ -21,7 +21,6 @@ from yomiflow.infra.llm.errors import (
 )
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
-from yomiflow.infra.llm.siwc import SiwcAuthError
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.usecases.config import ConfigError, ModelChoice, Settings
@@ -95,7 +94,6 @@ def test_account_errors_are_typed() -> None:
     assert isinstance(http_error("x", 403), AccountError)
     assert not isinstance(http_error("x", 404), AccountError)
     assert issubclass(QuotaExhaustedError, AccountError)
-    assert issubclass(SiwcAuthError, AccountError)
     assert not issubclass(SandboxViolationError, AccountError)
 
 

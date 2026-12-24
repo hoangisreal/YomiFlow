@@ -21,7 +21,13 @@ from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, ValidationError
 
 from yomiflow.content.epub.style import ExportStyle
 from yomiflow.infra.llm.errors import ProviderError
-from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile, build_profiles, get_profile
+from yomiflow.infra.llm.profiles import (
+    PRESETS,
+    REMOVED_PROVIDERS,
+    ProviderProfile,
+    build_profiles,
+    get_profile,
+)
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.shared.paths import config_dir, default_data_dir
 
@@ -195,6 +201,7 @@ class Settings(BaseModel):
                 update[stage] = None
             else:
                 update[stage] = ModelChoice.parse(str(spec))
+        _drop_removed_spares(update, source)
         run = data.get("run", {})
         allowed = set(RUN_KEYS)
         if set(run) - allowed:
@@ -215,11 +222,14 @@ class Settings(BaseModel):
         return settings
 
     def check_models(self) -> None:
-        """Every chosen provider must exist, so a typo fails before any paid call."""
+        """Every chosen provider must exist, so a typo fails before any paid call. A preset that an
+        older version had is let through: the step says so when it is asked to run."""
         chosen = [(stage, getattr(self, stage)) for stage in STAGES]
         chosen += [("translate chain", c) for c in self.translate_chain]
         for stage, choice in chosen:
-            if choice is not None:
+            if choice is not None and (
+                choice.provider in self.providers or choice.provider not in REMOVED_PROVIDERS
+            ):
                 try:
                     get_profile(choice.provider, self.providers)
                 except ProviderError as exc:
@@ -304,9 +314,6 @@ APP_PROVIDER_FIELDS = frozenset(
     }
 )
 CUSTOM_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
-# Connection ids that are not provider presets (llm/connections.CHATGPT_ID): a provider with
-# the same name would make the secret/model routes ambiguous.
-RESERVED_NAMES = frozenset({"chatgpt"})
 
 
 def app_settings_path() -> Path:
@@ -413,13 +420,27 @@ def merge_app_settings(
     return merged
 
 
+def _drop_removed_spares(update: dict[str, Any], source: str) -> None:
+    """A spare model on a removed preset is left out; the model of a step stays and is reported."""
+    gone = REMOVED_PROVIDERS - set(update["providers"])
+    chain = update.get("translate_chain", ())
+    kept = tuple(c for c in chain if c.provider not in gone)
+    if len(kept) != len(chain):
+        update["translate_chain"] = kept
+        logger.warning("%s: bỏ model dự phòng của kết nối đã gỡ khỏi app", source)
+    fallback = update.get("fallback")
+    if fallback is not None and fallback.provider in gone:
+        update["fallback"] = None
+        logger.warning("%s: bỏ model dự phòng %s: kết nối đã gỡ khỏi app", source, fallback)
+
+
 def _custom_provider(
     name: str, fields: Any, hand_made: dict[str, Any], source: str
 ) -> dict[str, Any]:
     where = f"{source}: provider {name!r}"
     if not CUSTOM_NAME.fullmatch(name):
         raise ConfigError(f"{where}: tên chỉ gồm chữ thường, số và '-' (≤ 32 ký tự)")
-    if name in PRESETS or name in RESERVED_NAMES:
+    if name in PRESETS or name in REMOVED_PROVIDERS:
         raise ConfigError(f"{where}: là nhà cung cấp có sẵn; hãy chọn tên khác")
     if name in hand_made:
         raise ConfigError(f"{where}: đã khai báo trong config.toml; hãy sửa ở đó")

@@ -39,16 +39,6 @@ def test_readiness_names_a_stopped_server(tmp_path: Path, nothing_listens: None)
     assert "Ollama chưa chạy" in str(err.value) and "Kiểm tra lại" in str(err.value)
 
 
-def test_readiness_names_a_signed_out_plan(tmp_path: Path) -> None:
-    settings = Settings(data_dir=tmp_path / "d").model_copy(
-        update={"translate": ModelChoice.parse("chatgpt:gpt-5")}
-    )
-    with pytest.raises(services.ModelNotReadyError) as err:
-        services.require_ready(settings, ("translate",))
-    code, params = code_of(err.value) or ("", {})
-    assert code == "ai_signed_out" and str(params["app"]).startswith("ChatGPT")
-
-
 def test_cli_stops_at_once_when_the_server_is_down(
     tmp_path: Path, nothing_listens: None, capsys: pytest.CaptureFixture[str]
 ) -> None:

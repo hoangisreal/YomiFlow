@@ -5,7 +5,7 @@ The database has its own guide, `store/`.
 ## Rules
 - API keys only via `resolve_key` (env → `api_key_cmd` → secret store → `.env`): never printed, logged, put in an
   exception, or accepted from config values or CLI arguments. Child processes get `scrubbed_env` / `child_env`.
-- Subscriptions only by launching the vendor's own, unmodified binary, or Sign in with ChatGPT (experimental). Never
+- Subscriptions only by launching the vendor's own, unmodified binary; the app has no sign-in of its own. Never
   read their credentials; a tool call outside the job folder raises `SandboxViolationError` and stops the run.
 - Callers branch on the error type (`llm/errors.py`), never on text: `AccountError` switches the route,
   `RequestRejectedError`/`RefusalError` go to a fallback of another family, `TransientError` is retried,
@@ -30,7 +30,6 @@ The database has its own guide, `store/`.
 - `llm/codex_server.py`: `CodexSessions`, `CodexServer` (one live `codex app-server`)
 - `llm/acp.py`: `ACPProvider`, `_Agent`, `_Lane` (a live agent), `outside_paths` (agy and other agents)
 - `llm/live.py`: `held` (which open conversation already has a request's history)
-- `llm/siwc.py`: `SiwcProvider`, `SiwcSession`, `sign_in`
 - `llm/pricing.py`: `price_for`, `cost_usd`, `Budget`, `is_deepseek_offpeak`
 - `llm/price_cache.py`: `PRICE_CACHE_NAME`, `load_price_cache`, `cached_prices_for`, `load_reasoning_cache`, `cached_reasoning_for`, `save_provider_prices`
 - `llm/keys.py`: `resolve_key`, `redact`, `install_log_redaction`, `scrubbed_env`

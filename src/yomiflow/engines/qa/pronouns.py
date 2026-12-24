@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Collection
 
 from yomiflow.engines.qa.leftovers import WORD
 
@@ -111,6 +112,11 @@ JOB_NEXT = frozenset(
         ("quản", "lý"),
         ("thư", "ký"),
         ("tài", "xế"),
+        ("thần", "tượng"),
+        ("phó", "chủ"),
+        ("chủ", "tịch"),
+        ("hội", "trưởng"),
+        ("đàn", "chị"),
     }
 )
 # "tự mình", "một mình", "tụi mình", "nghĩ mình", "giữ mình", "nhà mình", "lòng mình":
@@ -234,6 +240,16 @@ _SPEAKER = re.compile(r"\b(?:I|I[’'](?:m|d|ll|ve)|[Mm]e|[Mm]y|[Mm]ine)\b")
 _NOT_SPEAKER = re.compile(
     r"\b(?:we|us|ours?|we[’']\w+|let[’']s|(?!my)\w+sel(?:f|ves)|one[’']s|people)\b", re.IGNORECASE
 )
+_LISTENER = re.compile(r"\b(?:you|yours?|yoursel(?:f|ves)|you[’']\w+|ya)\b", re.IGNORECASE)
+# Someone the line talks about, whom Vietnamese names with the same words: "Cô lại quên rồi"
+# is "She forgot again", said of a teacher.
+_TALKED_ABOUT = (
+    (
+        re.compile(r"\b(?:she|her|hers|she[’']\w+|teacher|sensei)\b", re.IGNORECASE),
+        frozenset({"cô", "chị", "bà"}),
+    ),
+    (re.compile(r"\b(?:he|him|his|he[’']\w+)\b", re.IGNORECASE), frozenset({"anh", "ông"})),
+)
 _FRIEND = re.compile(r"\b(?:girl|boy)?friend\w*", re.IGNORECASE)
 # Words quoted inside the speech are someone else's: ‘mỗi sáng thức dậy anh đều muốn thấy em’.
 _QUOTED = re.compile(r"‘[^’]{3,400}?’(?!\w)")
@@ -243,14 +259,20 @@ _OPENS_CLAUSE = frozenset({"nhưng", "thế", "nếu", "khi"})
 
 
 def forbidden_pronouns(
-    utterance: str, self_term: str, other_term: str, source: str | None = None
+    utterance: str,
+    self_term: str,
+    other_term: str,
+    source: str | None = None,
+    also: Collection[str] = (),
 ) -> list[str]:
     """Forms of address in ``utterance`` that its pair does not use.
 
     ``source``: the English words it translates. They settle what the Vietnamese leaves open:
-    whether "mình"/"ta" is the speaker, and whether "bạn" is a friend.
+    whether "mình"/"ta" is the speaker, whether "bạn" is a friend, and whether "cô" is a woman
+    the line is about. ``also``: words for someone else it turns to on the way.
     """
-    allowed = set(self_term.lower().split()) | set(other_term.lower().split())
+    mine, theirs = set(self_term.lower().split()), set(other_term.lower().split())
+    allowed = mine | theirs | set(also)
     vague: set[str] = set()  # words that count only at the head of a clause, as its subject
     if source is not None:
         if outer := _OUTER_QUOTES.fullmatch(utterance.strip()):
@@ -262,6 +284,15 @@ def forbidden_pronouns(
             vague |= {"mình", "ta"}
         if _FRIEND.search(source):
             vague.add("bạn")
+        # Only when "I" and "you" of the original are in the line by the table's own words:
+        # otherwise the word may well stand for one of them.
+        said = {m.group(0).lower() for m in WORD.finditer(utterance)}
+        if (not _SPEAKER.search(source) or mine & said) and (
+            not _LISTENER.search(source) or theirs & said
+        ):
+            for who, words in _TALKED_ABOUT:
+                if who.search(source):
+                    allowed |= words
     tokens = list(WORD.finditer(utterance))
     found: list[str] = []
     for i, m in enumerate(tokens):
@@ -291,6 +322,8 @@ def forbidden_pronouns(
             found.append(w)
             continue
         if nxt in THIRD_PERSON_NEXT and w != "ta":
+            continue
+        if w == "cậu" and (prev == "một" or nxt == "em"):  # "một cậu con trai", "cậu em"
             continue
         if w in {"ta", "tôi"} and prev in PLURAL_PREV:  # chúng ta, cô ta, chúng tôi…
             continue

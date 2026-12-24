@@ -10,6 +10,7 @@ from yomiflow.content.bible.io import save_bible
 from yomiflow.content.bible.model import Bible, Character, Edge, assign_codes
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.leftovers import is_echo, without_kept
+from yomiflow.engines.qa.line_checks import called_words
 from yomiflow.engines.qa.pronouns import forbidden_pronouns
 from yomiflow.infra.store import repo
 
@@ -146,3 +147,44 @@ def test_a_kept_phrase_is_only_removed_as_a_whole_word() -> None:
     kept = ["Starlight Cafe", "Rei"]
     assert without_kept("Rei met Reiko at Starlight Cafe.", kept) == "met Reiko at ."
     assert without_kept("Nothing else.", ["the"]) == "Nothing else."
+
+
+@pytest.mark.parametrize(
+    ("said", "pair", "source", "bad"),
+    [
+        # Someone the line is about, with the listener and the speaker in the table's words.
+        ("Cô lại quên chìa khóa rồi.", ("tớ", "cậu"), "She forgot her keys again.", []),
+        ("Cậu đừng lo, cô không giận đâu.", ("tớ", "cậu"), "Don't worry, she isn't mad.", []),
+        ("Là anh lớp trên dẫn em đi đấy.", ("chị", "em"), "He's the one who showed you.", []),
+        ("Tớ gặp chị phó chủ tịch rồi.", ("tớ", "cậu"), "I met the vice president.", []),
+        ("Sai rồi, cậu em.", ("chị", "em"), "Wrong, my boy.", []),
+        ("Sao một cậu con trai như anh lại khóc?", ("em", "anh"), "Why would a boy cry?", []),
+        # The word may stand for "you" or "I", which the line has in no other way: still a slip.
+        ("Cô thấy cô ấy chưa?", ("tớ", "cậu"), "Did you see her?", ["cô"]),
+        ("Anh sẽ đánh bại hắn.", ("tôi", "cậu"), "I'll beat him.", ["anh"]),
+        ("Cô đi đâu đấy?", ("tớ", "cậu"), "Where are you going?", ["cô"]),
+    ],
+)
+def test_someone_the_line_talks_about_is_not_the_listener(
+    said: str, pair: tuple[str, str], source: str, bad: list[str]
+) -> None:
+    assert forbidden_pronouns(said, *pair, source) == bad
+
+
+def test_a_speaker_may_turn_to_someone_else_by_name() -> None:
+    bible = Bible(
+        series="S",
+        characters=[
+            Character(id="a", code="an", name="Aki"),
+            Character(id="b", code="bo", name="Botan"),
+            Character(id="c", code="ch", name="Chika"),
+        ],
+        edges=[
+            Edge(src="a", dst="b", self_term="tôi", other_term="bà"),
+            Edge(src="a", dst="c", self_term="anh", other_term="em"),
+        ],
+    )
+    at = (1, 1, 1)
+    assert called_words(bible, "a", "b", at, "Shut up. Oh, hey, Chika-chan!") == {"anh", "em"}
+    assert called_words(bible, "a", "b", at, "I saw Chika with you.") == set()
+    assert called_words(bible, "a", "b", at, "Hey, Botan!") == set()

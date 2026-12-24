@@ -202,12 +202,13 @@ def check_segment(
             continue
         said = vi_quotes[note.utterance - 1]
         original = speech[note.utterance - 1].text if lang == "en" else None
-        bad = forbidden_pronouns(said, edge.self_term, edge.other_term, original)
+        also = called_words(bible, sp.id, to.id if to else GROUP, at, original or "")
+        bad = forbidden_pronouns(said, edge.self_term, edge.other_term, original, also)
         if bad and note.deviation:
             # "On purpose" covers the words it names. Weak models add the mark to half of their
             # lines, most of them by the table, and some of the rest use a third form.
             meant = f"{edge.self_term} {re.sub(r'[/,]', ' ', note.deviation)}"
-            if not forbidden_pronouns(said, meant, edge.other_term, original):
+            if not forbidden_pronouns(said, meant, edge.other_term, original, also):
                 issues.append(
                     Issue(
                         sid,
@@ -235,6 +236,27 @@ def check_segment(
                 Issue(sid, "warning", "glossary", f"Thiếu thuật ngữ đã chốt: {source} → {target}")
             )
     return issues
+
+
+def called_words(
+    bible: Bible, speaker: str, addressee: str, at: tuple[int, int, int], source: str
+) -> set[str]:
+    """The speaker's words with anyone else they call by name in this line ("Oh, hey, Ren-kun"):
+    one utterance has one addressee in the notes, but people turn to another halfway."""
+    words: set[str] = set()
+    for c in bible.characters:
+        if c.id in {speaker, addressee}:
+            continue
+        names = "|".join(re.escape(n) for n in c.names() if n[:1].isupper())
+        if not names or not re.search(
+            rf"(?:^|[,.!?…—“]\s*|\b(?:[Hh]ey|[Oo]h|[Hh]i|[Hh]ello)\s+)(?:{names})(?:-\w+)?\s*"
+            r"(?:[,.!?…—”]|$)",
+            source,
+        ):
+            continue
+        if (edge := bible.effective_edge(speaker, c.id, at)) is not None:
+            words |= set(f"{edge.self_term} {edge.other_term}".lower().split())
+    return words
 
 
 def _unnoted(notes: list[Note], speech: int, source: str) -> list[Note]:

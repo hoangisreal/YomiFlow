@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { estimateRows, planMode, plainChapterTitle, stepPrice } from './volume'
+import { estimateRows, firstMode, planMode, plainChapterTitle, stepPrice } from './volume'
 
 describe('price on a paid button', () => {
   const plan = { step_usd: { prescan: 0.0123, translate: 0.4, refine: null, 'pronoun-fix': 0 } }
@@ -40,3 +40,14 @@ describe('text helpers', () => {
     expect(estimateRows('a'.repeat(2000))).toBe(18)
   })
 })
+
+it('opens in the mode this volume was last run in, automatic for a new one', () => {
+  const ran = (kind: string, outcome: string | null = null) => ({ kind, outcome })
+  expect(firstMode([])).toBe('auto')
+  expect(firstMode([ran('auto', 'auto_exported')])).toBe('auto')
+  expect(firstMode([ran('compare'), ran('sample', 'sample')])).toBe('auto')
+  // Waiting for the reader, or left to them: automatic mode would approve the notebook itself.
+  expect(firstMode([ran('sample', 'pipeline_review')])).toBe('pipeline')
+  expect(firstMode([ran('compare'), ran('pipeline')])).toBe('pipeline')
+})
+

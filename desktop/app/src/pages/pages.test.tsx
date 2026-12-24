@@ -1,7 +1,6 @@
 // @vitest-environment happy-dom
 // The app's own router, pages and providers over a faked sidecar: what a user sees when moving
 // between pages, which tests of single components miss.
-import { firstMode } from '../lib/jobs/volume'
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
@@ -465,16 +464,6 @@ it('a finished volume leads to its EPUB from the first card', async () => {
   expect(seen).toEqual(['export'])
   const panel = document.getElementById('export')!
   expect(within(panel).getByRole('button', { name: i18n.t('volume.export') })).toBeVisible()
-})
-
-it('opens in the mode this volume was last run in, automatic for a new one', () => {
-  const ran = (kind: string, outcome: string | null = null) => ({ kind, outcome })
-  expect(firstMode([])).toBe('auto')
-  expect(firstMode([ran('auto', 'auto_exported')])).toBe('auto')
-  expect(firstMode([ran('compare'), ran('sample', 'sample')])).toBe('auto')
-  // Waiting for the reader, or left to them: automatic mode would approve the notebook itself.
-  expect(firstMode([ran('sample', 'pipeline_review')])).toBe('pipeline')
-  expect(firstMode([ran('compare'), ran('pipeline')])).toBe('pipeline')
 })
 
 it('automatic mode shows one automatic run with its own cost question', async () => {

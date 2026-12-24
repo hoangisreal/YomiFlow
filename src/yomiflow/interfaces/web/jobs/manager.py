@@ -31,7 +31,7 @@ from yomiflow.infra.store.errors import DiskFullError, StoreError, disk_full_nam
 from yomiflow.infra.system import filelock
 from yomiflow.infra.system.awake import keep_awake
 from yomiflow.shared.errors import Params, code_of, coded
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import services
 
 logger = logging.getLogger(__name__)
 

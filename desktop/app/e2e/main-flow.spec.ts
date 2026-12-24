@@ -17,11 +17,13 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Little Fixture Novel' })).toBeVisible()
 
   // One button runs every step; a retry reuses the sidecar, where it may already be done.
+  // Step by step: automatic mode, where the page starts, has a flow of its own below.
+  const start = page.getByRole('button', { name: /^Translate automatically/ })
   const translate = page.getByRole('button', { name: 'Translate this volume', exact: true })
   // The sidecar translates with echo: the done screen says it was only a dry run.
   const done = page.getByText('Dry run finished (not translated)', { exact: true })
-  await expect(translate.or(done)).toBeVisible()
-  if (await translate.isVisible()) {
+  await expect(start.or(done)).toBeVisible()
+  if (await start.isVisible()) {
     // Nothing translated yet: the inbox says there is nothing to check, never "no issues left"
     // (trial report 2026-12-18).
     const fresh = page.url()
@@ -29,6 +31,7 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
     await expect(page.getByText('Nothing to check yet: no line of this volume is translated.')).toBeVisible()
     await page.getByRole('link', { name: 'Go to the volume' }).click()
     await expect(page).toHaveURL(fresh)
+    await page.getByRole('button', { name: 'Step by step' }).click()
     await translate.click()
     // The one cost question, in the page, with the range and the cap (echo costs nothing).
     const ask = page.getByRole('dialog')
@@ -414,15 +417,13 @@ test('automatic mode translates a volume in one click and leaves a review report
   await page.getByRole('main').getByRole('link', { name: new RegExp(title) }).click()
   await expect(page.getByRole('heading', { name: new RegExp(title) })).toBeVisible()
 
-  // The switch starts on Pipeline; Automatic hides the trial, the notebook checkbox, the compare
-  // link and More actions, and shows its own explanation.
+  // The switch starts on Automatic, which hides the notebook checkbox and More actions and shows
+  // its own explanation; the trial and the comparison stay.
   const modes = page.getByRole('group', { name: 'Run mode' })
-  await expect(modes.getByRole('button', { name: 'Pipeline' })).toHaveAttribute('aria-pressed', 'true')
-  await modes.getByRole('button', { name: 'Automatic' }).click()
   await expect(modes.getByRole('button', { name: 'Automatic' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.getByText(/Approves the notebook itself, runs AI review with a bounded redo pass/)).toBeVisible()
+  await expect(page.getByText(/^One click, and the AI does everything up to the EPUB/)).toBeVisible()
   await expect(page.getByRole('checkbox', { name: /Review characters before translating/ })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Try the first chapter' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Try the first chapter' })).toBeVisible()
   await expect(page.getByText('More actions', { exact: true })).toHaveCount(0)
 
   const run = page.getByRole('button', { name: /^Translate automatically/ })

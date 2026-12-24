@@ -297,12 +297,13 @@ def _start_over_asked(
     how: StartOver,
     chapter_ids: list[int] | None,
 ) -> dict[str, object]:
-    """What makes two requests the same one. Chapters by number: a reimport gives new ids."""
-    chosen = [
-        c.ordinal
-        for c in repo.list_chapters(conn, volume_id)
-        if chapter_ids is None or c.id in chapter_ids
-    ]
+    """What makes two requests the same one. Chapters by number (None: all of them), as a
+    reimport gives new ids and may find another count."""
+    chosen = (
+        None
+        if chapter_ids is None
+        else [c.ordinal for c in repo.list_chapters(conn, volume_id) if c.id in chapter_ids]
+    )
     return {"notebook": how, "model": str(settings.translate), "chapters": chosen}
 
 
@@ -316,13 +317,19 @@ def unfinished_start_over(
     """Lines left of the same request made earlier, or None when it has to be made (again).
 
     A command that is run a second time goes on instead of marking everything once more: that
-    would pay again for the lines it already translated."""
+    would pay again for the lines it already translated. Lines that never had a translation
+    count too: the same command asked for them."""
     with open_db(settings.db_path) as conn:
         last = repo.latest_event(conn, volume_id=volume_id, kind=repo.START_OVER_EVENT)
         if last is None:
             return None
         asked = _start_over_asked(conn, settings, volume_id, how, chapter_ids)
-        left = repo.restart_left(conn, volume_id)
+        ids = [
+            s.id
+            for s in repo.list_segments(conn, volume_id=volume_id)
+            if chapter_ids is None or s.chapter_id in chapter_ids
+        ]
+        left = len(ids) - len(repo.settled(repo.get_translations(conn, ids)))
         reading = how == "reread" and not repo.phase1_done(conn, volume_id)
     if any(last.get(k) != v for k, v in asked.items()) or not (left or reading):
         return None

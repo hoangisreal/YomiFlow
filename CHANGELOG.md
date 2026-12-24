@@ -7,7 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Changed
 - A failed run now says which step and which model failed, the HTTP status, what to do about it and what the provider itself said, with keys masked. Before, an exhausted OpenRouter key limit read only "HTTP 403: no permission".
 - Every job writes its start and its end to the log file. An unexpected error shows a short reference to look up there, instead of "cannot reach the core".
-- Every model call is stored with its chapter, scene, attempts and error. Replies the app could not use are kept in the local database (newest 200 per volume), never in the log file, because they contain the book's text.
+- Every model call is stored with its attempts and error, and with its chapter and scene when it belongs to one. Replies the app could not use are kept in the local database (newest 200 per volume), never in the log file, because they contain the book's text.
 
 ### Fixed
 - A provider added in Settings while the list of providers was still loading now shows up without reloading the page.

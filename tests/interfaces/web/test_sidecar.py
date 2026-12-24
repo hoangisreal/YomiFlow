@@ -216,7 +216,7 @@ def test_an_unexpected_crash_answers_with_a_reference_the_app_can_read(
     app = create_app(TOKEN, settings=Settings(data_dir=tmp_path / "d"))
 
     def boom() -> None:
-        raise KeyError("sk-test-0123456789abcdef")
+        raise ValueError("input_value='một câu của sách'")  # as pydantic quotes its input
 
     app.add_api_route("/api/v1/boom", boom)
     client = TestClient(app, base_url="http://127.0.0.1")
@@ -224,8 +224,8 @@ def test_an_unexpected_crash_answers_with_a_reference_the_app_can_read(
     answer = client.get("/api/v1/boom", headers=headers)
     assert answer.status_code == 500
     body = answer.json()
-    assert body["code"] == "internal_error" and body["params"]["reason"].startswith("KeyError")
-    assert "0123456789abcdef" not in answer.text
+    assert body["code"] == "internal_error" and body["params"]["reason"] == "ValueError"
+    assert "của sách" not in body["detail"]
     assert body["params"]["ref"] in caplog.text and "Traceback" in caplog.text
     # Without the CORS header the WebView hides the answer and the app says "cannot connect".
     assert answer.headers["access-control-allow-origin"] == TAURI_ORIGINS[0]

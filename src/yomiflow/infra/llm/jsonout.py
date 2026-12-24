@@ -106,5 +106,6 @@ def ask_json[T: BaseModel](
                 ),
             ]
     err = BadJSONError(f"{purpose}: không nhận được JSON hợp lệ sau {repairs + 1} lần thử")
-    err.call = FailedCall(runner.provider.name, model, purpose, repairs + 1)
+    step = runner.purpose_prefix + purpose
+    err.call = FailedCall(runner.provider.name, model, step, repairs + 1)
     raise coded(err, "llm_bad_json", model=model, tries=repairs + 1)

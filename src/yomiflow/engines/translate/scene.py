@@ -492,6 +492,7 @@ class SceneTranslator(RunBase):
                 elif not rescuer_in_route:
                     # The legacy fallback ran dry: stop as before, never switch the route.
                     fatal = FatalProviderError(str(exc), exc.status)
+                    fatal.__cause__ = exc  # raised after the lines are written: keep its call
                 # A route model rescuing a refused scene: keep what it gave, fail the rest.
                 break
             except ABORT_ERRORS as exc:

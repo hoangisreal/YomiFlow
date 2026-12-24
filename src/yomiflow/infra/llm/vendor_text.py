@@ -14,6 +14,7 @@ import re
 from yomiflow.infra.llm.keys import redact
 
 MAX_CHARS = 240
+MASKED_CHARS = 2_000
 
 _MASK = "***"
 _KEYISH = re.compile(
@@ -30,8 +31,10 @@ _KEYISH = re.compile(
 
 
 def mask(text: str) -> str:
-    """``text`` without known keys and without anything that looks like one."""
-    return _KEYISH.sub(_MASK, redact(text))
+    """The start of ``text`` without known keys and without anything that looks like one."""
+    # Cut before the pattern runs: it takes quadratic time on one long unbroken run of letters
+    # (12 s for 32,000), and nothing longer is ever shown or stored.
+    return _KEYISH.sub(_MASK, redact(text)[:MASKED_CHARS])
 
 
 def vendor_message(body: object) -> str:

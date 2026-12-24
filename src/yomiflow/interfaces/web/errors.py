@@ -11,7 +11,6 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from yomiflow.infra.llm.vendor_text import mask
 from yomiflow.infra.secrets.backend import BackendChoiceNeeded, VaultLocked
 from yomiflow.infra.secrets.store import SecretStoreError
 from yomiflow.infra.secrets.vault import WrongPasswordError
@@ -137,7 +136,8 @@ class CatchCrash:
                 raise
             ref = secrets.token_hex(3)
             logger.exception("lỗi %s ở %s %s", ref, scope["method"], scope["path"])
-            reason = mask(f"{type(exc).__name__}: {exc}")[:300]
+            # The class only: a validation error quotes its input, which can be the book's text.
+            reason = type(exc).__name__
             detail = f"lỗi không lường trước ({reason}); tìm mã {ref} trong nhật ký"
             found = code_of(exc)
             code, params = found or (INTERNAL_ERROR, {"reason": reason, "ref": ref})

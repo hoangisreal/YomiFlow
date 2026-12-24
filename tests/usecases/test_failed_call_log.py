@@ -15,7 +15,13 @@ from pydantic import BaseModel
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.infra.llm.errors import FailedCall, http_error
+from yomiflow.infra.llm.errors import (
+    FailedCall,
+    FatalProviderError,
+    RefusalError,
+    call_of,
+    http_error,
+)
 from yomiflow.infra.llm.jsonout import BadJSONError, ask_json
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy, call_place
@@ -23,19 +29,20 @@ from yomiflow.infra.llm.types import LLMRequest, Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.repo.calls import BAD_REPLIES_KEEP
-from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome
+from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome, error_data
 from yomiflow.usecases.services.runners import _Recorder
 
 REQ = LLMRequest(model="m1", messages=(Message(role="user", content="x"),))
 
 
 def _runner(db: Path, vol: int, mock: MockProvider, prefix: str = "") -> LLMRunner:
-    recorder = _Recorder(db, vol, prefix)
+    recorder = _Recorder(db, vol)
     return LLMRunner(
         mock,
         retry=RetryPolicy(sleep=lambda _: None),
         recorder=recorder,
         on_bad_reply=recorder.bad_reply,
+        purpose_prefix=prefix,
     )
 
 
@@ -87,8 +94,58 @@ def test_a_reply_with_missing_lines_is_kept_for_reading(tmp_path: Path) -> None:
     assert bad.scene_id is not None and bad.chapter_id is not None
 
 
+def test_a_reply_that_cannot_be_kept_costs_no_translated_line(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+
+    def broken(_bad: object) -> None:
+        raise sqlite3.OperationalError("database is locked")
+
+    first: list[int] = []
+
+    def one_line_short(request: LLMRequest) -> str:
+        reply = translator_responder(request)
+        first.append(1)
+        return reply.rstrip().rsplit("\n", 1)[0] if len(first) == 1 else reply
+
+    runner = LLMRunner(MockProvider(responder=one_line_short), on_bad_reply=broken)
+    stats = Translator(db, runner=runner, model="m", concurrency=1).translate_volume(vol)
+    assert stats.segments_failed == 0
+    segs = repo.list_segments(conn, volume_id=vol)
+    assert len(repo.get_translations(conn, [s.id for s in segs])) == len(segs)
+
+
+def test_the_fallback_running_dry_in_a_repair_keeps_its_model_and_code(tmp_path: Path) -> None:
+    db, _conn, vol = fixture_volume(tmp_path)
+
+    def refuse(_request: LLMRequest) -> str:
+        raise RefusalError("no")
+
+    calls: list[int] = []
+
+    def dry(request: LLMRequest) -> str:
+        calls.append(1)
+        if len(calls) > 1:
+            raise http_error("backup", 402)
+        return translator_responder(request).rstrip().rsplit("\n", 1)[0]
+
+    backup = _runner(db, vol, MockProvider(responder=dry))
+    runner = _runner(db, vol, MockProvider(responder=refuse))
+    engine = Translator(db, runner=runner, model="m", concurrency=1, fallback=(backup, "g"))
+    with pytest.raises(FatalProviderError) as err:
+        engine.translate_volume(vol)
+    call = call_of(err.value)
+    assert call is not None and (call.model, call.purpose) == ("g", "translate.repair")
+
+
 class _Answer(BaseModel):
     ok: bool
+
+
+def test_a_reply_with_half_a_character_is_kept_and_repaired(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    runner = _runner(db, vol, MockProvider(['{"ok": "\ud83d"}', '{"ok": true}']))
+    got = ask_json(runner, model="m", system="s", user="u", schema=_Answer, purpose="review.audit")
+    assert got.ok and [b.reply for b in repo.list_bad_replies(conn, vol)] == ['{"ok": "?"}']
 
 
 def test_invalid_json_is_kept_but_its_text_stays_out_of_the_log(
@@ -103,7 +160,9 @@ def test_invalid_json_is_kept_but_its_text_stays_out_of_the_log(
     assert [b.reply for b in kept] == [reply, reply]
     assert kept[0].purpose == "compare.review.audit" and kept[0].problem.startswith("ok: ")
     assert "câu của sách" not in caplog.text + str(err.value)
-    assert err.value.call == FailedCall("mock", "m", "review.audit", 2)
+    assert err.value.call == FailedCall("mock", "m", "compare.review.audit", 2)
+    assert error_data(err.value, "x")["at_step"] == "compare"
+    assert {r["purpose"] for r in _calls(conn)} == {"compare.review.audit"}
 
 
 def test_only_the_newest_bad_replies_of_a_volume_are_kept(tmp_path: Path) -> None:

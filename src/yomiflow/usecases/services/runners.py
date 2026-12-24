@@ -37,14 +37,12 @@ def _free_refused[E: Exception](kind: type[E], choice: ModelChoice, step: str) -
 class _Recorder:
     """Writes one ``llm_call`` row per call; shared by worker threads."""
 
-    def __init__(self, db_path: Path, volume_id: int | None, purpose_prefix: str = "") -> None:
+    def __init__(self, db_path: Path, volume_id: int | None) -> None:
         self._conn = connect(db_path)
         # Runners are built per call and dropped; close the connection with the recorder.
         weakref.finalize(self, self._conn.close)
         self._lock = threading.Lock()
         self._volume_id = volume_id
-        # "compare.": calls of a model comparison count apart from the volume's translation.
-        self._prefix = purpose_prefix
 
     def __call__(self, call: CallRecord) -> None:
         u = call.result.usage if call.result else None
@@ -52,7 +50,7 @@ class _Recorder:
             repo.record_llm_call(
                 self._conn,
                 volume_id=self._volume_id,
-                purpose=self._prefix + call.purpose,
+                purpose=call.purpose,
                 provider=call.provider,
                 model=call.model,
                 input_tokens=u.input_tokens if u else 0,
@@ -75,7 +73,7 @@ class _Recorder:
             repo.add_bad_reply(
                 self._conn,
                 volume_id=self._volume_id,
-                purpose=self._prefix + bad.purpose,
+                purpose=bad.purpose,
                 provider=bad.provider,
                 model=bad.model,
                 problem=bad.problem,
@@ -161,7 +159,7 @@ def make_runner(
             app=app,
             models=str(choice),
         )
-    recorder = _Recorder(settings.db_path, volume_id, purpose_prefix)
+    recorder = _Recorder(settings.db_path, volume_id)
     return LLMRunner(
         make_provider(
             choice.provider,
@@ -172,6 +170,7 @@ def make_runner(
         budget=budget,
         recorder=recorder,
         on_bad_reply=recorder.bad_reply,
+        purpose_prefix=purpose_prefix,
         on_retry=on_retry,
         fetched_prices=cached_prices_for(settings.price_cache_file, choice.provider),
     )

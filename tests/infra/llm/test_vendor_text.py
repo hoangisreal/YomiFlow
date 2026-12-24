@@ -1,6 +1,7 @@
 """A vendor's own words reach the user without a key, an account id or the request."""
 
 import json
+import time
 
 import pytest
 
@@ -66,6 +67,12 @@ def test_ordinary_names_are_not_masked() -> None:
 
 def test_a_long_message_is_cut() -> None:
     assert len(vendor_message("x y " * 500)) <= MAX_CHARS + 1
+
+
+def test_a_long_unbroken_body_does_not_stall_the_app() -> None:
+    started = time.monotonic()
+    assert len(vendor_message({"message": "a" * 64_000})) <= MAX_CHARS + 1
+    assert time.monotonic() - started < 2  # 49 s before the text was cut first
 
 
 def test_an_http_error_quotes_the_vendor_and_is_coded() -> None:

@@ -141,7 +141,10 @@ class LLMRunner:
         on_retry: OnRetry | None = None,
         fetched_prices: ExtraPrices = None,
         on_bad_reply: Callable[[BadReply], None] | None = None,
+        purpose_prefix: str = "",
     ) -> None:
+        # "compare.": calls of a model comparison count apart from the volume's translation.
+        self.purpose_prefix = purpose_prefix
         self.provider = provider
         self.budget = budget or Budget(None)
         self.retry = retry or RetryPolicy()
@@ -177,9 +180,17 @@ class LLMRunner:
         if self.on_bad_reply is None or not reply.strip():
             return
         chapter_id, scene_id = _place.get()
-        self.on_bad_reply(
-            BadReply(purpose, self.provider.name, model, mask(problem), reply, chapter_id, scene_id)
-        )
+        # A lone surrogate (a JSON "\ud83d" cut in half) is not storable text.
+        text = reply.encode("utf-8", "replace").decode("utf-8")
+        purpose = self.purpose_prefix + purpose
+        try:
+            self.on_bad_reply(
+                BadReply(
+                    purpose, self.provider.name, model, mask(problem), text, chapter_id, scene_id
+                )
+            )
+        except Exception as exc:  # a note for later must never cost lines already paid for
+            logger.warning("không lưu được câu trả lời hỏng: %s", type(exc).__name__)
 
     def _check_priced(self, model: str) -> None:
         if (
@@ -382,10 +393,11 @@ class LLMRunner:
         started: float = 0.0,
         error: LLMError | None = None,
     ) -> None:
+        if isinstance(error, TruncatedError):
+            self.keep_bad_reply(purpose, model, str(error), error.partial_text)
+        purpose = self.purpose_prefix + purpose
         if error is not None:
             error.call = FailedCall(self.provider.name, model, purpose, attempts)
-            if isinstance(error, TruncatedError):
-                self.keep_bad_reply(purpose, model, str(error), error.partial_text)
         if self.recorder is None:
             return
         chapter_id, scene_id = _place.get()

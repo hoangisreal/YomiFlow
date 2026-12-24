@@ -48,7 +48,7 @@ from yomiflow.infra.llm.errors import (
 )
 from yomiflow.infra.llm.jsonout import ask_json
 from yomiflow.infra.llm.keys import redact
-from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.runtime import LLMRunner, call_place
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
@@ -339,16 +339,17 @@ def resolve_open_issues(
                 lang=lang,
             )
             try:
-                reply = ask_json(
-                    runner,
-                    model=model,
-                    system=sys_prompt,
-                    user=user_msg,
-                    schema=ResolveBatchReply,
-                    purpose="review.resolve",
-                    thinking=thinking,
-                    max_output_tokens=max_output_tokens,
-                )
+                with call_place(ch.id, scene_id):
+                    reply = ask_json(
+                        runner,
+                        model=model,
+                        system=sys_prompt,
+                        user=user_msg,
+                        schema=ResolveBatchReply,
+                        purpose="review.resolve",
+                        thinking=thinking,
+                        max_output_tokens=max_output_tokens,
+                    )
             except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
                 raise
             except LLMError as exc:
@@ -699,23 +700,24 @@ def audit_volume_quality(
             until = (vol.ordinal, ch.ordinal, sample_segs[-1].ordinal)
             edges = bible.edges_for(present, at, until)
             try:
-                res = ask_json(
-                    runner,
-                    model=model,
-                    system=sys_prompt,
-                    user=prompt.audit_chapter_request(
-                        chapter_title=ch.title,
-                        bible=bible,
-                        edges=edges,
-                        samples=samples,
-                        open_issues=len(ch_issues),
-                        lang=lang,
-                    ),
-                    schema=ChapterAuditReply,
-                    purpose="review.audit",
-                    thinking=thinking,
-                    max_output_tokens=max_output_tokens,
-                )
+                with call_place(ch.id):
+                    res = ask_json(
+                        runner,
+                        model=model,
+                        system=sys_prompt,
+                        user=prompt.audit_chapter_request(
+                            chapter_title=ch.title,
+                            bible=bible,
+                            edges=edges,
+                            samples=samples,
+                            open_issues=len(ch_issues),
+                            lang=lang,
+                        ),
+                        schema=ChapterAuditReply,
+                        purpose="review.audit",
+                        thinking=thinking,
+                        max_output_tokens=max_output_tokens,
+                    )
                 scores = (res.terminology_score, res.consistency_score, res.style_score)
                 note = res.note.strip()
                 highlights = [h.strip() for h in res.highlights[:3] if h.strip()]

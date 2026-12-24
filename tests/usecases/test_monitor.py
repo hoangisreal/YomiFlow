@@ -12,6 +12,7 @@ from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Character
+from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
@@ -172,19 +173,22 @@ def test_a_report_names_the_fault_and_nothing_of_the_book(
             error='còn tiếng Anh: "over the wall"',
         )
     since = services.monitor._local(_at(12))
-    frame = f'  File "{home / "yomiflow" / "engine.py"}", line 447, in work'
+    engine = "yomiflow.engines.translate.engine"
     (services.logs_dir(settings) / "desktop.log").write_text(
         "\n".join(
             [
-                f"{since} INFO yomiflow.engines.translate.engine: all is well",
-                f"{since} ERROR yomiflow.engines.translate.engine: chương 1 thất bại",
+                f"{since} INFO {engine}:10: all is well",
+                f"{since} WARNING {engine}:320: Thiếu thuật ngữ đã chốt: Emberfall → Thành Tro",
+                f"{since} WARNING {engine}:415: nói: “…“Run” because the girl stabs him in it”",
+                f"{since} WARNING yomiflow.usecases.library.importing:9: OEBPS/Other_Book.xhtml",
+                f"{since} ERROR {engine}:447: chương 1 thất bại",
                 "Traceback (most recent call last):",
-                frame,
+                f'  File "{home / "yomiflow" / "engine.py"}", line 447, in work',
                 '    raise ValueError("bad reply")',
-                "ValueError: maren: “Open the gate”",
+                "yomiflow.infra.llm.errors.ProviderError: maren: “Open the gate”",
                 "  input_value='Open the gate', input_type=str",
-                f"{since} WARNING yomiflow.engines.prescan.reduce: bỏ quan hệ Tobin → Ilse",
-                f"{services.monitor._local(_at(30))} ERROR yomiflow.usecases.x: another run",
+                "美咲は言った",
+                f"{services.monitor._local(_at(30))} ERROR yomiflow.usecases.x:1: another run",
             ]
         ),
         encoding="utf-8",
@@ -194,35 +198,31 @@ def test_a_report_names_the_fault_and_nothing_of_the_book(
     assert Path(saved.path) == downloads / f"YomiFlow-report-{job}.txt"
     text = Path(saved.path).read_text(encoding="utf-8")
     for kept in (
-        "llm_http_403",
-        "HTTP 403",
-        "chương 1 thất bại",
-        "engine.py",
-        "line 447, in work",
-        'raise ValueError("bad reply")',
-        "1 x còn tiếng Anh",
-        "cảnh 3/9",
+        "llm_http_403 HTTP 403",
+        f"WARNING {engine}:320\n",
+        f"ERROR {engine}:447\n  engine.py:447 work\n  yomiflow.infra.llm.errors.ProviderError\n",
+        "1 x còn tiếng Anh\n",
+        "2/5 3/9",
         "'failed': 3",
     ):
         assert kept in text, kept
-    for secret in (
-        "Copper",
-        "Lantern",
-        "Maren",
-        "maren",
-        "Voss",
-        "Open the gate",
-        "over the wall",
-        "Run!",
-        "someone",
-        key,
-        "Tobin",
-        "all is well",
-        "another run",
-    ):
+    secrets = "Copper Lantern Maren maren Voss gate wall Run someone Tobin 美咲 Emberfall Tro stabs"
+    for secret in (*secrets.split(), "Other_Book", "bad reply", key, "all is well", "usecases.x"):
         assert secret not in text, secret
     # A second report keeps the first.
     assert services.save_report(settings, job).path != saved.path
+
+
+def test_a_report_names_only_models_of_built_in_providers(tmp_path: Path) -> None:
+    path = r"C:\Users\someone\models\Secret Tale.gguf"
+    own = ProviderProfile(name="mine", kind="openai", base_url="https://x.example/v1")
+    settings = Settings(data_dir=tmp_path, providers={**PRESETS, "mine": own})
+    named = services.monitor._model
+    assert named(settings, "deepseek", "deepseek-chat") == "deepseek:deepseek-chat"
+    assert named(settings, "openrouter", "maker/model-1:beta") == "openrouter:maker/model-1:beta"
+    assert named(settings, "deepseek", path) == "deepseek"
+    assert named(settings, "ollama", path) == "local"
+    assert named(settings, "mine", "secret-tale") == named(settings, "gone", "x") == "custom"
 
 
 def test_the_monitor_api(book: tuple[Settings, int], monkeypatch: pytest.MonkeyPatch) -> None:

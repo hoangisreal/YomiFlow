@@ -391,7 +391,7 @@ export const vi = {
     saveReport: 'Lưu nhật ký để báo lỗi',
     openLogs: 'Mở thư mục log',
     olderJobs: 'Tải thêm việc cũ hơn',
-    reportHint: 'Lưu một file văn bản vào thư mục Tải xuống: phiên bản, các bước, lượt gọi và lỗi. App bỏ khóa API, chữ của sách, tên sách và tên nhân vật.',
+    reportHint: 'Lưu một file văn bản vào thư mục Tải xuống: phiên bản, các bước, lượt gọi, mã lỗi và chỗ lỗi trong code của app. Không có khóa API, chữ của sách, tên sách hay tên nhân vật.',
     reportSaved: 'Đã lưu {{path}}. Hãy đọc lại trước khi gửi cho người khác.',
     column: {
       at: 'Lúc',

@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed
+- The desktop app now writes its run log to `logs/desktop.log` in the data folder, with API keys masked. Before, a backend error left no trace once the app closed.
+
 ## [0.3.1] — 2026-12-24
 
 ### Added

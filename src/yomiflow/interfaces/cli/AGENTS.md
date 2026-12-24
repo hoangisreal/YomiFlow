@@ -12,7 +12,7 @@
 - `parser.py`: `build_parser` (usage errors in Vietnamese)
 - `spending.py`: `PAID_COMMANDS`, `_confirm_spend`, `_spends`
 - `output.py`: `ExitCode`, `exit_code_for`, `_JsonOut`
-- `common.py`: helpers the handlers share · `log_setup.py`: console format and private log file
+- `common.py`: helpers the handlers share · `log_setup.py`: console format
 - `volumes.py`: inspect, import, list, status, reimport, remove, backup, estimate
 - `translation.py`: run, queue, translate, retranslate (`_run`: import, prescan, translate, export)
 - `notebook.py`: prescan, bible, approve, forms of address, style, reference

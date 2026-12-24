@@ -25,7 +25,7 @@ from yomiflow.infra.system.awake import keep_awake
 from yomiflow.interfaces.cli.common import _ask_secret
 from yomiflow.interfaces.cli.connections import _chatgpt, _probe, _providers, _secrets
 from yomiflow.interfaces.cli.exports import _export
-from yomiflow.interfaces.cli.log_setup import _add_file_log, _console_logging
+from yomiflow.interfaces.cli.log_setup import _console_logging
 from yomiflow.interfaces.cli.notebook import (
     _address_style,
     _approve,
@@ -79,6 +79,7 @@ from yomiflow.interfaces.cli.volumes import (
     _status,
 )
 from yomiflow.usecases.config import ConfigError, ModelChoice, Settings
+from yomiflow.usecases.file_log import add_file_log
 
 
 def settings_from(args: argparse.Namespace) -> Settings:
@@ -172,7 +173,7 @@ def _dispatch(args: argparse.Namespace) -> int:
         _say_error(message)
         _OUT.fail("DataDirError", message)
         return ExitCode.USAGE
-    _add_file_log(settings)
+    add_file_log(settings)
     if (
         _paid(args)
         and not (args.yes or args.budget is not None)

@@ -102,14 +102,17 @@ export function Volume() {
           )}
           {finished ? (
             <>
+              {/* The book comes first: "Get the EPUB" on the card above leads here. */}
+              <div id="export" className="scroll-mt-6">
+                <Panel title={t('volume.export')}>
+                  <ExportActions key={v.id} s={s} primary />
+                </Panel>
+              </div>
               <ReviewReportCard
                 vid={v.id}
                 busy={Boolean(job)}
                 estimateUsd={plan.data?.step_usd?.['auto-review']}
               />
-              <Panel title={t('volume.export')}>
-                <ExportActions key={v.id} s={s} primary />
-              </Panel>
             </>
           ) : (
             <div className="grid gap-4 md:grid-cols-2">

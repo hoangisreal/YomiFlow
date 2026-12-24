@@ -32,7 +32,7 @@ export function Start({
   const { range, time, cap, trial } = planWords(p, t, i18n.language)
   const started = written(s) > 0
   const auto = mode === 'auto'
-  const label = auto ? t('flow.startAuto') : started ? t('flow.continue') : t('flow.start')
+  const label = started ? t('flow.continue') : auto ? t('flow.startAuto') : t('flow.start')
   // A trial reads ahead (paid, when the notebook is new) and translates one chapter: its own price.
   const tryChapter = () => start.mutate({ kind: 'sample', review_characters: review, ask: t('flow.tryAsk', { range: trial }) })
   const modeOptions: ModeOption<RunMode>[] = [

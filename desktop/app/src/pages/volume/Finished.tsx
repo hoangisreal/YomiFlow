@@ -84,6 +84,12 @@ export function Finished({ s }: { s: Summary }) {
           >
             {t('flow.openAll')}
           </Link>
+          <Button
+            variant="ghost"
+            onClick={() => document.getElementById('export')?.scrollIntoView({ behavior: 'smooth' })}
+          >
+            {t('flow.getBook')}
+          </Button>
           </>
         }
         more={

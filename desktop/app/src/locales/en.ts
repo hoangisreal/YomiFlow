@@ -556,6 +556,7 @@ export const en: Dict = {
     redoAsk_one:
       'Send this line to the AI again (paid, within the volume’s budget cap). If you edited it by hand, it is kept. Continue?',
     openAll: 'Open the whole translation to read and edit',
+    getBook: 'Get the EPUB',
     allIssues: 'See all {{count}}',
     advanced: 'Advanced: run single steps, export again, chapter list',
     steps: {

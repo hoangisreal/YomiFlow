@@ -457,6 +457,16 @@ describe('the offer to retranslate after a notebook change', () => {
   })
 })
 
+it('a finished volume leads to its EPUB from the first card', async () => {
+  const seen: string[] = []
+  Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.id) }
+  await open('/v/1')
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('flow.getBook') }))
+  expect(seen).toEqual(['export'])
+  const panel = document.getElementById('export')!
+  expect(within(panel).getByRole('button', { name: i18n.t('volume.export') })).toBeVisible()
+})
+
 it('opens in the mode this volume was last run in, automatic for a new one', () => {
   const ran = (kind: string, outcome: string | null = null) => ({ kind, outcome })
   expect(firstMode([])).toBe('auto')

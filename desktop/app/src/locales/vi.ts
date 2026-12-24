@@ -524,6 +524,7 @@ export const vi = {
     redoAsk:
       'Gửi {{count}} đoạn này cho AI dịch lại (có phí, trong trần ngân sách của tập). Đoạn đã sửa tay được giữ nguyên. Tiếp tục?',
     openAll: 'Mở toàn bộ bản dịch để đọc và chỉnh',
+    getBook: 'Lấy tệp EPUB',
     allIssues: 'Xem cả {{count}} chỗ',
     advanced: 'Nâng cao: chạy từng bước, xuất lại, danh sách chương',
     steps: {

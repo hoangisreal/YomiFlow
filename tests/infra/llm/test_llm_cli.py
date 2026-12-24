@@ -371,7 +371,11 @@ def test_claude_code_is_asked_without_tools_and_its_usage_counts_the_cache() -> 
             TruncatedError,
         ),
         (_claude_says(stop_reason="max_tokens"), TruncatedError),
-        (_claude_says(stop_reason="refusal"), RefusalError),
+        (
+            _claude_says(is_error=True, stop_reason="refusal", result="can't help with this"),
+            RefusalError,
+        ),
+        (_claude_says(is_error=True, result="Request timed out"), TransientError),
         ("Segmentation fault", ProviderError),
         ("", ProviderError),
         (_claude_says(result=""), TransientError),

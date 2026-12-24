@@ -1,7 +1,7 @@
 // AI connections grouped like the catalog (llm/catalog.py): official APIs, gateways, the user's
 // own providers, local servers, plans. Keys are write-only; custom providers can be added here.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../../api/client'
 import { ChevronDownIcon } from '../../components/icons'
@@ -10,7 +10,6 @@ import { Badge, BOX, Button, Card, ErrorBox, Loading } from '../../components/ui
 import { useConfirm } from '../../lib/ui/confirm'
 import { allStepsOn, allStepsTo } from '../../lib/jobs/stages'
 import { inDesktop } from '../../lib/desktop/desktop'
-import { errorText } from '../../lib/text/errors'
 import { canList, GROUPS, useConnections, useKeyChanged, useModelList } from './useConnections'
 
 type Conn = Schemas['ConnectionView']
@@ -214,7 +213,6 @@ function ConnectionRow({ c }: { c: Conn }) {
             </p>
           )}
           {editing && <ProviderForm current={c} onDone={() => setEditing(false)} />}
-          {c.id === 'chatgpt' && <ChatGptSignIn c={c} storeFirst={storeFirst} />}
           {secret && (
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -285,75 +283,6 @@ function UseEverywhere({ c }: { c: Conn }) {
         {t('providers.useEverywhere', { model })}
       </Button>
       {use.isError && <ErrorBox error={use.error} />}
-    </div>
-  )
-}
-
-/** Sign in with ChatGPT (experimental, ADR-0009): the sidecar opens the browser and waits
- * for the callback; the page polls until it ends, and shows the link in case no browser opened. */
-function ChatGptSignIn({ c, storeFirst }: { c: Conn; storeFirst: string | null }) {
-  const { t } = useTranslation()
-  const qc = useQueryClient()
-  const confirm = useConfirm()
-  const key = ['chatgpt-sign-in']
-  const sign = useQuery({
-    queryKey: key,
-    queryFn: async () => unwrap(await (await api()).GET('/api/v1/chatgpt/sign-in')),
-    refetchInterval: (q) => (q.state.data?.state === 'waiting' ? 1000 : false),
-  })
-  const s = sign.data
-  const waiting = s?.state === 'waiting'
-  // A sign-in that ended changed the connection's status (and which models it lists).
-  useEffect(() => {
-    if (s?.state === 'done') void qc.invalidateQueries({ queryKey: ['connections'] })
-  }, [s?.state, qc])
-  const start = useMutation({
-    mutationFn: async () => unwrap(await (await api()).POST('/api/v1/chatgpt/sign-in')),
-    onSuccess: (d) => qc.setQueryData(key, d),
-  })
-  const out = useMutation({
-    mutationFn: async () => {
-      if (!(await confirm(t('chatgpt.signOutAsk')))) return
-      qc.setQueryData(key, unwrap(await (await api()).DELETE('/api/v1/chatgpt/sign-in')))
-      void qc.invalidateQueries({ queryKey: ['connections'] })
-    },
-  })
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-2">
-        {/* Signed in can still mean a dead session (a run asked to sign in again): offer both. */}
-        <Button
-          size="sm"
-          variant={c.status === 'ready' ? 'ghost' : undefined}
-          onClick={() => start.mutate()}
-          disabled={waiting || start.isPending || storeFirst !== null}
-        >
-          {waiting || start.isPending
-            ? t('chatgpt.waiting')
-            : c.status === 'ready'
-              ? t('chatgpt.signInAgain')
-              : t('chatgpt.signIn')}
-        </Button>
-        {c.status === 'ready' && (
-          <Button variant="danger" size="sm" onClick={() => out.mutate()} disabled={out.isPending}>
-            {t('chatgpt.signOut')}
-          </Button>
-        )}
-        <Badge tone="amber">{t('chatgpt.experimental')}</Badge>
-      </div>
-      <p className="text-xs text-ink-muted">{t('chatgpt.experimentalNote')}</p>
-      {storeFirst && c.status !== 'ready' && <p className="text-xs text-ink-muted">{t(`settings.${storeFirst}`)}</p>}
-      {waiting && s.url && (
-        <p className="text-xs text-ink-muted">
-          {t('chatgpt.noBrowser')} <OutLink href={s.url}>{t('chatgpt.openLink')}</OutLink>
-        </p>
-      )}
-      {s?.state === 'failed' && (
-        <p role="alert" className="text-xs text-rust">
-          {errorText(s.code, s.params, s.detail)}
-        </p>
-      )}
-      {[start, out].map((m, i) => m.isError && <ErrorBox key={i} error={m.error} />)}
     </div>
   )
 }

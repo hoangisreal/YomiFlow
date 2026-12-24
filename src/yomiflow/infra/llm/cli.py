@@ -1,8 +1,7 @@
 """Subscription providers: the vendor's own, unmodified CLI run as a subprocess.
 
-Only ``codex exec`` (ChatGPT plan) is left, until Sign in with ChatGPT is verified on a real
-account; ``claude`` was removed (Anthropic AUP) and ``agy`` runs over ACP (``llm/acp.py``),
-see ADR-0009. The rules that keep this within the vendor's terms:
+Only Codex (ChatGPT plan) is left: ``claude`` was removed (Anthropic AUP) and ``agy`` runs over
+ACP (``llm/acp.py``), see ADR-0009. The rules that keep this within the vendor's terms:
 
 * YomiFlow never reads, copies or forwards their credentials, and never points them at another
   endpoint: ``*_API_KEY`` and ``*_BASE_URL`` variables are removed from the child environment

@@ -1012,56 +1012,6 @@
     "title": "Character",
     "type": "object"
    },
-   "ChatGptSignIn": {
-    "description": "The app's one sign-in at a time, polled by the Settings page.",
-    "properties": {
-     "code": {
-      "default": "",
-      "title": "Code",
-      "type": "string"
-     },
-     "detail": {
-      "default": "",
-      "title": "Detail",
-      "type": "string"
-     },
-     "params": {
-      "additionalProperties": {
-       "anyOf": [
-        {
-         "type": "string"
-        },
-        {
-         "type": "integer"
-        },
-        {
-         "type": "number"
-        }
-       ]
-      },
-      "title": "Params",
-      "type": "object"
-     },
-     "state": {
-      "default": "idle",
-      "enum": [
-       "idle",
-       "waiting",
-       "done",
-       "failed"
-      ],
-      "title": "State",
-      "type": "string"
-     },
-     "url": {
-      "default": "",
-      "title": "Url",
-      "type": "string"
-     }
-    },
-    "title": "ChatGptSignIn",
-    "type": "object"
-   },
    "CompareBody": {
     "properties": {
      "budget_usd": {
@@ -6099,66 +6049,6 @@
      }
     },
     "summary": "Chapters",
-    "tags": [
-     "v1"
-    ]
-   }
-  },
-  "/api/v1/chatgpt/sign-in": {
-   "delete": {
-    "operationId": "chatgpt_sign_out_api_v1_chatgpt_sign_in_delete",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ChatGptSignIn"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Chatgpt Sign Out",
-    "tags": [
-     "v1"
-    ]
-   },
-   "get": {
-    "operationId": "chatgpt_sign_in_get_api_v1_chatgpt_sign_in_get",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ChatGptSignIn"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Chatgpt Sign In Get",
-    "tags": [
-     "v1"
-    ]
-   },
-   "post": {
-    "description": "Open the browser sign-in (experimental, ADR-0009); poll GET until it ends.",
-    "operationId": "chatgpt_sign_in_start_api_v1_chatgpt_sign_in_post",
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ChatGptSignIn"
-        }
-       }
-      },
-      "description": "Successful Response"
-     }
-    },
-    "summary": "Chatgpt Sign In Start",
     "tags": [
      "v1"
     ]

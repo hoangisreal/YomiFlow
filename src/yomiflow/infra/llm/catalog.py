@@ -144,17 +144,10 @@ CATALOG: dict[str, CatalogEntry] = {
         label="LM Studio (máy này)", group="local", docs_url="https://lmstudio.ai"
     ),
     "codex-cli": CatalogEntry(
-        label="ChatGPT qua Codex CLI (tạm)",
+        label="ChatGPT qua Codex CLI",
         group="plan",
         safety="conditional",
-        note="Đường tạm, sẽ thay bằng Sign in with ChatGPT khi được kiểm chứng.",
-    ),
-    # The row itself comes from connections.chatgpt_connection (its status reads the tokens).
-    "chatgpt": CatalogEntry(
-        label="ChatGPT Plus/Pro (Sign in with ChatGPT)",
-        group="plan",
-        safety="official",
-        note="Thử nghiệm, chưa kiểm chứng với tài khoản Plus/Pro thật (ADR-0009).",
+        note="Chạy chính Codex CLI đã đăng nhập trên máy này; tính vào hạn mức gói ChatGPT.",
     ),
     "agy": CatalogEntry(
         label="Antigravity (agy) qua ACP",

@@ -1,6 +1,6 @@
 # ADR-0009: Subscriptions only through the vendor's own, unmodified client
 
-**Status:** accepted (2026-12-08; `claude-cli` and `agy -p` removed 2026-12-09)
+**Status:** accepted (2026-12-08; `claude-cli` and `agy -p` removed 2026-12-09, Sign in with ChatGPT 2026-12-24)
 
 ## Context
 Many users pay for a chat plan, not API credit. Vendors allow some use of their own clients but forbid other apps from
@@ -10,8 +10,9 @@ side of all of them.
 ## Decision
 - Launch only the vendor's own binary: `codex app-server`, or `codex exec` for a Codex without it (`llm/cli.py`,
   `llm/codex_server.py`), and ACP agents such as `agy acp` (`llm/acp.py`).
-  Sign in with ChatGPT (`llm/siwc.py`, OAuth PKCE for local open-source apps) is experimental until verified with a
-  real account; its tokens stay in the secret store.
+- **No sign-in of our own.** Sign in with ChatGPT (OAuth in the app) was never verified with a real account and held
+  tokens, which Codex does better itself. Settings that name `chatgpt` still load (`REMOVED_PROVIDERS`): a step on it
+  says to use Codex, a spare model on it is left out. Tokens it saved are deleted at the next start.
 - Never read or copy another client's tokens. Strip `*_API_KEY`, `*_BASE_URL` and `*_AUTH_TOKEN` from the child's
   environment. Do not override the agent's system prompt, and never give it other tools. Tools, skills and folder
   context a book never needs may be switched off with the vendor's own config keys (`CODEX_LEAN`); a key that a

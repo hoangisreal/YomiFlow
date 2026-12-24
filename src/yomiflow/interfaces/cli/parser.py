@@ -514,11 +514,6 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     p = sub.add_parser(
-        "chatgpt", help="sign in with ChatGPT to translate on the plan (experimental)"
-    )
-    p.add_argument("action", choices=["status", "login", "logout"])
-
-    p = sub.add_parser(
         "serve", help="start the local HTTP API (/api/v1) with a bearer token printed at startup"
     )
     p.add_argument("--host", default="127.0.0.1", help="a loopback address only")

@@ -31,8 +31,8 @@
 - `segments.py`: `edit_segment`, `unlock_segment` · `translator_notes.py`: `set_translator_notes`
 - `quality.py`: `qa`, `issue_page`, `keep_phrase` · `rules.py`: `find_replace`, `add_rule`
 - `suggestions.py`: `rule_suggestions` · `reference.py`: `add_reference`, `learn_from_reference`
-- `connections.py`: `list_connection_views`, `upsert_custom_provider` · `chatgpt.py`: `start_chatgpt_sign_in`
-- `secret_store.py`: `unlock_vault`, `setup_secret_backend`
+- `connections.py`: `list_connection_views`, `upsert_custom_provider`
+- `secret_store.py`: `use_secret_store`, `unlock_vault`, `setup_secret_backend`
 - `app_settings.py`: `set_stage_models`, `set_budget` · `readiness.py`: `stage_readiness`, `require_ready`
 
 Tests: `tests/usecases/`, `tests/interfaces/`, `tests/contract/test_coded_errors.py`. ADRs: 0012, 0013, 0020, 0021.

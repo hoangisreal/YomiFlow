@@ -98,8 +98,8 @@ Windows: *Cài đặt → Ứng dụng → YomiFlow → Gỡ cài đặt* (bản
 Applications vào Thùng rác. Linux: xóa tệp AppImage, hoặc `sudo apt remove yomi-flow` (tên gói là `yomi-flow`).
 
 Gỡ app **không** xóa những thứ sau; muốn xóa hẳn thì xóa từng thứ:
-1. **Key và token** (API key, đăng nhập ChatGPT) trong kho khóa của máy, dưới tên dịch vụ `YomiFlow`. Cách gọn
-   nhất là xóa chúng *trước khi gỡ*: **Cài đặt** → từng kết nối → **Xóa khóa** / **Đăng xuất** (ChatGPT). Đã gỡ rồi thì xóa
+1. **API key** trong kho khóa của máy, dưới tên dịch vụ `YomiFlow`. Cách gọn
+   nhất là xóa chúng *trước khi gỡ*: **Cài đặt** → từng kết nối → **Xóa khóa**. Đã gỡ rồi thì xóa
    bằng công cụ của hệ điều hành: Windows *Trình quản lý thông tin xác thực → Thông tin xác thực Windows*, các mục
    có chữ `YomiFlow`; macOS ứng dụng *Truy cập Chuỗi khóa* (Keychain Access), tìm `YomiFlow`; Linux
    `secret-tool clear service YomiFlow` (hoặc Seahorse / KWallet Manager).

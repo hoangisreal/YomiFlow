@@ -84,10 +84,6 @@ def make_provider(
         from yomiflow.infra.llm.acp import ACPProvider
 
         return ACPProvider(profile)
-    if profile.kind == "siwc":
-        from yomiflow.infra.llm.siwc import SiwcProvider
-
-        return SiwcProvider(profile)
     from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
 
     return OpenAICompatProvider(profile, model_reasoning=model_reasoning)

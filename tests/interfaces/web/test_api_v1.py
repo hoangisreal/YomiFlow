@@ -57,7 +57,7 @@ def test_health_and_connections_list(client: TestClient) -> None:
         "last4": None,
     }
     assert conns["agy"]["secret"] is None
-    assert conns["chatgpt"]["kind"] == "chatgpt_plan"
+    assert conns["codex-cli"]["kind"] == "chatgpt_plan"
 
 
 def test_secret_is_write_only(client: TestClient) -> None:
@@ -111,8 +111,8 @@ def test_unknown_or_keyless_connections(client: TestClient) -> None:
     assert client.get("/api/v1/connections/nope/secret").status_code == 404
     assert client.put("/api/v1/connections/nope/secret", json=body).status_code == 404
     assert client.delete("/api/v1/connections/nope/secret").status_code == 404
-    # The entry name comes from the profile only: these cannot touch e.g. SIWC_TOKENS.
-    for conn_id in ("agy", "ollama", "chatgpt", "echo"):
+    # The entry name comes from the profile only: these cannot touch other entries.
+    for conn_id in ("agy", "ollama", "codex-cli", "echo"):
         code = client.put(f"/api/v1/connections/{conn_id}/secret", json=body).status_code
         assert code in {404, 409}, conn_id
 
@@ -242,16 +242,6 @@ def test_lock_waits_for_a_running_unlock(client: TestClient) -> None:
         keys.set_secret_store(backend.open_saved(services.secrets_dir(), password="pw"))
     locker.join(5)
     assert done.is_set() and keys.secret_store() is None
-
-
-def test_reserved_store_entries_are_not_writable(tmp_path: Path) -> None:
-    from yomiflow.infra.llm.siwc import TOKEN_SECRET
-
-    settings = Settings.from_config(
-        {"providers": {"mine": {"base_url": "https://x.example/v1", "api_key_env": TOKEN_SECRET}}}
-    )
-    with pytest.raises(services.SecretActionError):
-        services.connection_secret(settings, "mine")
 
 
 def test_sidecar_serves_v1_behind_the_token(tmp_path: Path) -> None:

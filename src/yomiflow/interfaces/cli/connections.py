@@ -1,4 +1,4 @@
-"""Commands for AI connections and keys: providers, probe, chatgpt, secrets."""
+"""Commands for AI connections and keys: providers, probe, secrets."""
 
 from __future__ import annotations
 
@@ -39,7 +39,10 @@ def _providers(args: argparse.Namespace, settings: Settings) -> int:
         if choice is None:
             print(f"{stage:<15} (none)")
             continue
-        profile = settings.providers[choice.provider]
+        profile = settings.providers.get(choice.provider)
+        if profile is None:
+            print(f"{stage:<15} {choice} (kết nối đã gỡ khỏi app)")
+            continue
         fetched = cached_prices_for(settings.price_cache_file, choice.provider) or None
         priced = (
             price_for(
@@ -65,10 +68,6 @@ def _providers(args: argparse.Namespace, settings: Settings) -> int:
             where = f"{p.binary or p.cli} {'ACP' if p.kind == 'acp' else 'CLI'} ({found})"
             print(f"{name:<11} {p.kind:<7} {where:<40} login: the CLI's own sign-in")
             continue
-        if p.kind == "siwc":
-            where = "Sign in with ChatGPT (experimental)"
-            print(f"{name:<11} {p.kind:<7} {where:<40} login: yomiflow chatgpt login")
-            continue
         source = key_source(p.api_key_env, p.api_key_cmd) if p.requires_key else "not needed"
         print(f"{name:<11} {p.kind:<7} {p.base_url or '(SDK default)':<40} key: {source}")
     from yomiflow.infra.llm.connections import list_connections
@@ -90,46 +89,6 @@ def _providers(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
-def _chatgpt(args: argparse.Namespace, settings: Settings) -> int:
-    from yomiflow.infra.llm.connections import chatgpt_connection
-    from yomiflow.usecases import services
-
-    if args.action == "login":
-        if args.json:
-            message = "`chatgpt login` cần trình duyệt: hãy chạy không kèm --json"
-            _say_error(message)
-            _OUT.fail("UsageError", message)
-            return ExitCode.USAGE
-
-        def show(url: str) -> None:
-            print(f"Đăng nhập ChatGPT trong trình duyệt (nếu không tự mở, mở link này):\n{url}")
-            services.chatgpt._open_browser(url)
-
-        try:
-            services.chatgpt_login(show)
-            print("Đã đăng nhập ChatGPT.")
-        except services.SecretActionError as exc:
-            # No secret store to keep the tokens in: say how to choose one.
-            message = f"{exc}; hãy chạy `yomiflow secrets setup` trước"
-            _say_error(message, newline=True)
-            _OUT.fail(type(exc).__name__, message)
-            return ExitCode.AUTH
-    elif args.action == "logout":
-        try:
-            services.chatgpt_sign_out()
-        except services.SecretActionError as exc:
-            _say_error(str(exc), newline=True)
-            _OUT.fail(type(exc).__name__, str(exc))
-            return ExitCode.AUTH
-        if not args.json:
-            print("Đã quên phiên ChatGPT trên máy này.")
-    conn = chatgpt_connection()
-    _result({"status": conn.status, "note": conn.note})
-    if args.action == "status" and not args.json:
-        print(f"chatgpt: {conn.status}  {conn.note}".rstrip())
-    return 0
-
-
 def _secrets(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.infra.llm import keys
     from yomiflow.infra.secrets.backend import (
@@ -140,6 +99,7 @@ def _secrets(args: argparse.Namespace, settings: Settings) -> int:
         setup,
     )
     from yomiflow.infra.secrets.store import SecretStoreError
+    from yomiflow.usecases import services
     from yomiflow.usecases.services import MIN_NEW_PASSWORD_LEN, secrets_dir
 
     root = secrets_dir()
@@ -181,7 +141,7 @@ def _secrets(args: argparse.Namespace, settings: Settings) -> int:
                     _say_error("mật khẩu nhập lại không khớp")
                     return 2
             store = setup(root, backend, password=password)
-            keys.set_secret_store(store)
+            services.use_secret_store(store)
             print(f"backend: {store.backend}")
             if previous and previous != store.backend:
                 print(f"lưu ý: khóa đã lưu trong {previous} không được chuyển sang; nhập lại")

@@ -17,10 +17,14 @@ from urllib.parse import urlsplit
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from yomiflow.infra.llm.errors import ProviderError
+from yomiflow.shared.errors import coded
 
-Kind = Literal["openai", "gemini", "anthropic", "echo", "cli", "acp", "siwc"]
+Kind = Literal["openai", "gemini", "anthropic", "echo", "cli", "acp"]
 # Kinds that spend a subscription plan's quota rather than money (ADR-0009).
-PLAN_KINDS = frozenset({"cli", "acp", "siwc"})
+PLAN_KINDS = frozenset({"cli", "acp"})
+# Presets an older version had. Settings that name one still load, so the app opens and can say
+# what to choose instead; the name is never given to another provider.
+REMOVED_PROVIDERS = frozenset({"chatgpt"})
 # Vendor CLIs signed in to a subscription plan (llm/cli.py).
 # claude/agy were removed 2026-12-09 (ADR-0009); agy runs over ACP (kind="acp").
 CliTool = Literal["codex"]
@@ -219,14 +223,14 @@ class ProviderProfile(BaseModel):
         the job's ``concurrency``."""
         if self.max_parallel is not None:
             return self.max_parallel
-        return 1 if self.is_local or self.kind in {"cli", "acp", "siwc"} else None
+        return 1 if self.is_local or self.kind in PLAN_KINDS else None
 
     def request_timeout(self) -> float:
         """Seconds one request may take. Unset: 600 for a cloud API (as before 2026-12-16),
         900 for a local model, an agent or a CLI run, which answer much more slowly."""
         if self.timeout_s is not None:
             return float(self.timeout_s)
-        return 900.0 if self.is_local or self.kind in {"cli", "acp", "siwc"} else 600.0
+        return 900.0 if self.is_local or self.kind in PLAN_KINDS else 600.0
 
 
 _HEADER_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,63}")
@@ -366,15 +370,6 @@ PRESETS: dict[str, ProviderProfile] = {
             max_parallel=2,
             caps=_AGENT,
         ),
-        # Sign in with ChatGPT: the plan through the Responses API (ADR-0009, unverified).
-        ProviderProfile(
-            name="chatgpt",
-            kind="siwc",
-            requires_key=False,
-            family="gpt",
-            max_parallel=2,
-            caps=_AGENT,
-        ),
         # agy over ACP, scene in the prompt (ADR-0009).
         ProviderProfile(
             name="agy",
@@ -403,6 +398,8 @@ def build_profiles(raw: dict[str, Any] | None) -> dict[str, ProviderProfile]:
     for name, fields in (raw or {}).items():
         if not isinstance(fields, dict):
             raise ProviderError(f"[providers.{name}] phải là một bảng")
+        if name in REMOVED_PROVIDERS and fields.get("kind", "siwc") == "siwc":
+            continue  # settings of the preset that is gone
         base = profiles.get(name)
         data = {**(base.model_dump() if base else {}), **fields, "name": name}
         if (
@@ -430,11 +427,25 @@ def build_profiles(raw: dict[str, Any] | None) -> dict[str, ProviderProfile]:
     return profiles
 
 
+def removed_provider[E: Exception](kind: type[E], models: str) -> E:
+    """The error for a model on a preset that is gone (only the ChatGPT sign-in so far)."""
+    return coded(
+        kind(
+            f"app không còn đăng nhập ChatGPT trực tiếp ({models}): cài Codex CLI, đăng nhập trong "
+            "đó rồi chọn model của “ChatGPT qua Codex CLI”"
+        ),
+        "ai_provider_removed",
+        models=models,
+    )
+
+
 def get_profile(name: str, profiles: dict[str, ProviderProfile] | None = None) -> ProviderProfile:
     table = profiles if profiles is not None else PRESETS
     try:
         return table[name]
     except KeyError:
+        if name in REMOVED_PROVIDERS:
+            raise removed_provider(ProviderError, name) from None
         known = ", ".join(sorted(table))
         raise ProviderError(
             f"không có nhà cung cấp {name!r}; có: {known} (thêm nhà cung cấp trong mục "

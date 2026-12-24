@@ -65,7 +65,7 @@ All other commands (`yomiflow <command> --help` for arguments):
 - Fix a volume, paid: `fix-pronouns`, `refine`, `retranslate-lines`, `retranslate-scene`, `bible-retranslate`.
 - Notebook and wording, free: `bible-import`, `address-style`, `translator-notes`, `notebook`, `style`, `rules`,
   `replace`.
-- Connections: `probe` (paid, one line), `secrets`, `chatgpt` (sign in), `serve` (local API), `share`.
+- Connections: `probe` (paid, one line), `secrets`, `serve` (local API), `share`.
 
 Reference translation the user already has (their own file only; never download one):
 `yomiflow --json reference 1 add vi.epub` (free: aligns paragraphs, the file stays local),

@@ -154,7 +154,7 @@ def test_ctrl_c_also_ends_retries_and_calls_queued_behind_a_one_at_a_time_provid
 
     model = _CtrlC(busy, at=1)
     provider = MockProvider(responder=model)
-    one_at_a_time = PRESETS["chatgpt"].model_copy(update={"max_parallel": 1})
+    one_at_a_time = PRESETS["codex-cli"].model_copy(update={"max_parallel": 1})
     provider.profile = one_at_a_time  # type: ignore[attr-defined]
     model.runner = LLMRunner(provider)  # the real backoff: waiting it out would take minutes
     t = Translator(settings.db_path, runner=model.runner, model="m", concurrency=WORKERS)

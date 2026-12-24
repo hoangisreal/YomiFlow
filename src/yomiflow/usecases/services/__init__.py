@@ -39,15 +39,6 @@ from yomiflow.usecases.services.app_settings import (
     stage_models,
     thinking_view,
 )
-from yomiflow.usecases.services.chatgpt import (
-    HOST_ID_FILE,
-    SIGN_IN_URL_WAIT_S,
-    ChatGptSignIn,
-    chatgpt_login,
-    chatgpt_sign_in_state,
-    chatgpt_sign_out,
-    start_chatgpt_sign_in,
-)
 from yomiflow.usecases.services.compare import (
     COMPARE_LABELS,
     COMPARE_PICK_EVENT,
@@ -252,6 +243,7 @@ from yomiflow.usecases.services.secret_store import (
     secrets_dir,
     setup_secret_backend,
     unlock_vault,
+    use_secret_store,
 )
 from yomiflow.usecases.services.segments import (
     LineStatus,
@@ -316,7 +308,6 @@ __all__ = [
     "COMPARE_PICK_EVENT",
     "COMPARE_PURPOSE",
     "COMPARE_RUN_EVENT",
-    "HOST_ID_FILE",
     "LAST4_MIN_LEN",
     "MAX_CANDIDATES",
     "MAX_PASSWORD_LEN",
@@ -335,7 +326,6 @@ __all__ = [
     "ROUTE_EVENT",
     "SAMPLE_MIN_AVG_CHARS",
     "SAMPLE_MIN_CHARS",
-    "SIGN_IN_URL_WAIT_S",
     "SUGGESTION_LIMIT",
     "AddressReview",
     "AddressRow",
@@ -345,7 +335,6 @@ __all__ = [
     "BudgetNow",
     "BudgetView",
     "CallPage",
-    "ChatGptSignIn",
     "CompareChoice",
     "CompareLabel",
     "CompareLine",
@@ -440,9 +429,6 @@ __all__ = [
     "auto_review",
     "bible_view",
     "budget_view",
-    "chatgpt_login",
-    "chatgpt_sign_in_state",
-    "chatgpt_sign_out",
     "compare_models",
     "compare_readiness",
     "compare_routes",
@@ -553,7 +539,6 @@ __all__ = [
     "setup_secret_backend",
     "stage_models",
     "stage_readiness",
-    "start_chatgpt_sign_in",
     "start_over",
     "step_of",
     "style_examples",
@@ -567,6 +552,7 @@ __all__ = [
     "unlock_segment",
     "unlock_vault",
     "upsert_custom_provider",
+    "use_secret_store",
     "volume_budget",
     "volume_lock",
     "volume_summary",

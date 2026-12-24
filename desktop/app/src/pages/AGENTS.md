@@ -30,7 +30,7 @@ Settings
 - `settings/Settings.tsx`: `Settings` (tabs), `Folders` · `settings/Updates.tsx`: `Updates`
 - `settings/BudgetCard.tsx`: `BudgetCard` · `settings/SecretStore.tsx`: `SecretStore`
 - `settings/ReviewDefaults.tsx`: `ReviewDefaults` · `settings/Probe.tsx`: `Probe`
-- `settings/Connections.tsx`: `Connections`, `ConnectionRow`, `ProviderForm`, `ChatGptSignIn`
+- `settings/Connections.tsx`: `Connections`, `ConnectionRow`, `ProviderForm`
 - `settings/StageModels.tsx`: `StageModels`, `ModelPicker` (model per pipeline step)
 - `settings/Share.tsx`: `Share` (OPDS on the home network, off by default)
 - `settings/useConnections.ts`: `useConnections`, `useModelList`, `useKeyChanged`

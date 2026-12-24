@@ -13,6 +13,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The checks find lines that lost a spoken line or a sentence of narration, and remarks the AI wrote instead of a translation. Such a line is asked again while translating.
 - When a model forgets to say who speaks in a scene, it is asked for that alone, so the address check can look at the scene.
 
+### Removed
+- Sign in with ChatGPT inside the app, which was experimental and never worked with a real account for certain. Use your plan through Codex CLI instead. Steps set to it say so, and the session it saved on this machine is deleted.
+
 ### Changed
 - Fewer false warnings about address terms: the check now reads the original beside the translation, so "mình" for "yourself" or "bạn" for "friend" is no longer flagged. A line the AI marked as a deliberate change is listed only when it really uses other terms; when it uses a third form, it is a warning.
 - A few lines that fail no longer stop a run. Up to 5 lines, or 2% of a long book, stay in the original, the run goes on to the end, and each of them is listed with the reason and a button to try them again. Before, one such line kept a whole volume from being edited, checked and queued.

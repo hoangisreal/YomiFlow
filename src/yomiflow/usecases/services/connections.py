@@ -98,7 +98,7 @@ def _source(label: str) -> SecretSource:
 
 def _key_profile(settings: Settings, conn_id: str) -> tuple[str, str | list[str] | None]:
     """``(env name, api_key_cmd)`` of an API-key connection; the name never comes from the client,
-    so a request cannot read or overwrite other entries of the store (e.g. ``SIWC_TOKENS``)."""
+    so a request cannot read or overwrite other entries of the store."""
     from yomiflow.infra.llm.connections import connection_for
 
     profile = settings.providers.get(conn_id)
@@ -111,15 +111,6 @@ def _key_profile(settings: Settings, conn_id: str) -> tuple[str, str | list[str]
             SecretActionError(f"kết nối {conn_id} không dùng API key"),
             "connection_no_key",
             conn=conn_id,
-        )
-    from yomiflow.infra.llm.siwc import TOKEN_SECRET
-
-    if profile.api_key_env == TOKEN_SECRET:
-        # A config.toml profile naming this entry would let PUT overwrite the sign-in tokens.
-        raise coded(
-            SecretActionError(f"{TOKEN_SECRET} là mục dành riêng, không dùng làm api_key_env"),
-            "secret_reserved",
-            name=TOKEN_SECRET,
         )
     return profile.api_key_env, profile.api_key_cmd
 
@@ -154,7 +145,6 @@ def _takes_key(settings: Settings, conn: Connection) -> bool:
 
 def _connection_view(settings: Settings, conn: Connection, custom: set[str]) -> ConnectionView:
     from yomiflow.infra.llm.catalog import entry_for
-    from yomiflow.infra.llm.connections import CHATGPT_ID
 
     entry = entry_for(conn.id) if conn.preset else None
     profile = settings.providers.get(conn.id)
@@ -162,7 +152,7 @@ def _connection_view(settings: Settings, conn: Connection, custom: set[str]) -> 
         **conn.model_dump(),
         badge=conn.badge,
         secret=connection_secret(settings, conn.id) if _takes_key(settings, conn) else None,
-        group=entry.group if entry else ("plan" if conn.id == CHATGPT_ID else "custom"),
+        group=entry.group if entry else "custom",
         custom=conn.id in custom,
         base_url=profile.base_url if profile else None,
         key_url=entry.key_url if entry else "",
@@ -290,7 +280,6 @@ def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
     from yomiflow.infra.llm.cli import CLIProvider
     from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
     from yomiflow.infra.llm.price_cache import save_provider_prices
-    from yomiflow.infra.llm.siwc import SiwcProvider
 
     profile = settings.providers.get(conn_id)
     if profile is None:
@@ -314,8 +303,6 @@ def list_provider_models(settings: Settings, conn_id: str) -> ModelListView:
             return ModelListView(models=[], problem=str(exc)[:300])
     elif profile.kind == "anthropic":
         lister = lambda: AnthropicNativeProvider(profile).list_models()  # noqa: E731
-    elif profile.kind == "siwc":
-        lister = lambda: SiwcProvider(profile).list_models()  # noqa: E731
     else:
         raise coded(
             SecretActionError(f"{conn_id} không có danh sách model qua API"),

@@ -24,28 +24,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/chatgpt/sign-in": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Chatgpt Sign In Get */
-        get: operations["chatgpt_sign_in_get_api_v1_chatgpt_sign_in_get"];
-        put?: never;
-        /**
-         * Chatgpt Sign In Start
-         * @description Open the browser sign-in (experimental, ADR-0009); poll GET until it ends.
-         */
-        post: operations["chatgpt_sign_in_start_api_v1_chatgpt_sign_in_post"];
-        /** Chatgpt Sign Out */
-        delete: operations["chatgpt_sign_out_api_v1_chatgpt_sign_in_delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/connections": {
         parameters: {
             query?: never;
@@ -2321,37 +2299,6 @@ export interface components {
              */
             status: "proposed" | "confirmed" | "pinned";
         };
-        /**
-         * ChatGptSignIn
-         * @description The app's one sign-in at a time, polled by the Settings page.
-         */
-        ChatGptSignIn: {
-            /**
-             * Code
-             * @default
-             */
-            code: string;
-            /**
-             * Detail
-             * @default
-             */
-            detail: string;
-            /** Params */
-            params?: {
-                [key: string]: string | number;
-            };
-            /**
-             * State
-             * @default idle
-             * @enum {string}
-             */
-            state: "idle" | "waiting" | "done" | "failed";
-            /**
-             * Url
-             * @default
-             */
-            url: string;
-        };
         /** CompareBody */
         CompareBody: {
             /** Budget Usd */
@@ -4368,66 +4315,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChapterRow"][];
-                };
-            };
-        };
-    };
-    chatgpt_sign_in_get_api_v1_chatgpt_sign_in_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatGptSignIn"];
-                };
-            };
-        };
-    };
-    chatgpt_sign_in_start_api_v1_chatgpt_sign_in_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatGptSignIn"];
-                };
-            };
-        };
-    };
-    chatgpt_sign_out_api_v1_chatgpt_sign_in_delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ChatGptSignIn"];
                 };
             };
         };

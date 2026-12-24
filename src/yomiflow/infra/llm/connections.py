@@ -1,8 +1,8 @@
 """Connection registry for the UI (ADR-0008).
 
-A connection is derived from a provider profile (id = profile name; no extra config), plus the
-ChatGPT plan (SIWC), which has no provider yet. Status is computed on this machine only — key
-source, binary on PATH, saved token — and never calls the network ("Kiểm tra" is a user click).
+A connection is derived from a provider profile (id = profile name; no extra config). Status is
+computed on this machine only — key source, binary on PATH — and never calls the network
+("Kiểm tra" is a user click).
 """
 
 from __future__ import annotations
@@ -18,7 +18,6 @@ from pydantic import BaseModel, ConfigDict
 from yomiflow.infra.llm import keys
 from yomiflow.infra.llm.catalog import Safety, entry_for
 from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile, is_loopback
-from yomiflow.infra.secrets.store import SecretStoreError
 
 ConnKind = Literal["api_key", "chatgpt_plan", "acp_agent", "local"]
 Status = Literal[
@@ -26,15 +25,12 @@ Status = Literal[
     "missing_key",
     "store_unavailable",
     "not_installed",
-    "signed_out",
-    "unverified",
     "not_running",
 ]
 # A local server answers a TCP connect at once. A closed port is refused at once on Linux and
 # macOS; Windows retries until this runs out.
 LOCAL_PROBE_SECONDS = 0.3
 BADGE: dict[Safety, str] = {"official": "✅", "conditional": "⚠️", "blocked": "⛔"}
-CHATGPT_ID = "chatgpt"
 
 _CUSTOM_NOTE = "Nhà cung cấp bạn tự thêm: điều khoản và chính sách dữ liệu do bên đó quy định."
 _ACP_NOTE = "Agent bên thứ ba: điều khoản do hãng đó quy định, YomiFlow không hứa hợp lệ."
@@ -115,8 +111,6 @@ def connection_for(profile: ProviderProfile) -> Connection | None:
     label = entry.label if entry else profile.name
     if profile.kind == "echo":
         return None
-    if profile.kind == "siwc":
-        return chatgpt_connection()
     if profile.kind in {"acp", "cli"}:
         found = shutil.which(profile.binary or profile.cli or "") is not None
         return Connection(
@@ -149,31 +143,6 @@ def connection_for(profile: ProviderProfile) -> Connection | None:
     )
 
 
-def chatgpt_connection() -> Connection:
-    """Sign in with ChatGPT: official flow, but only tested against a fake server so far."""
-    from yomiflow.infra.llm.siwc import UNVERIFIED_LABEL, DamagedTokensError, load_tokens
-
-    status: Status = "signed_out"
-    store = keys.secret_store()
-    if store is not None:
-        try:
-            # Signed in is enough to run; the note keeps saying the flow is unverified.
-            status = "ready" if load_tokens(store) is not None else "signed_out"
-        except DamagedTokensError:
-            status = "signed_out"  # a new sign-in replaces the damaged entry
-        except SecretStoreError:
-            status = "store_unavailable"
-    return Connection(
-        id=CHATGPT_ID,
-        kind="chatgpt_plan",
-        preset="siwc",
-        label="ChatGPT Plus/Pro (Sign in with ChatGPT)",
-        safety="official",
-        status=status,
-        note=f"{UNVERIFIED_LABEL}: chưa thử với tài khoản Plus/Pro thật.",
-    )
-
-
 def list_connections(profiles: dict[str, ProviderProfile]) -> list[Connection]:
     ordered = sorted(profiles.values(), key=lambda p: p.name)
     # Local profiles wait on their ports, so they are asked together. They need no key, so no
@@ -181,7 +150,4 @@ def list_connections(profiles: dict[str, ProviderProfile]) -> list[Connection]:
     with ThreadPoolExecutor() as pool:
         local = {p.name: pool.submit(connection_for, p) for p in ordered if is_local(p)}
         conns = (local[p.name].result() if p.name in local else connection_for(p) for p in ordered)
-        found = [c for c in conns if c]
-    if not any(c.id == CHATGPT_ID for c in found):  # a config without the preset
-        found.append(chatgpt_connection())
-    return found
+        return [c for c in conns if c]

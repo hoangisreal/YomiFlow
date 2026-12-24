@@ -25,7 +25,6 @@ _STAGE_VI: dict[PaidStage, str] = {
 _NOT_READY_VI = {
     "missing_key": "chưa có khóa API",
     "not_running": "chương trình chưa chạy",
-    "signed_out": "chưa đăng nhập",
     "store_unavailable": "kho bí mật đang khóa hoặc lỗi",
     "not_installed": "chưa cài chương trình",
     "unknown_provider": "không có nhà cung cấp này",
@@ -34,7 +33,6 @@ _NOT_READY_VI = {
 _NOT_READY_CODES = {
     "missing_key": "ai_missing_key",
     "not_running": "ai_not_running",
-    "signed_out": "ai_signed_out",
     "store_unavailable": "ai_store_unavailable",
     "not_installed": "ai_not_installed",
     "unknown_provider": "ai_unknown_provider",
@@ -55,7 +53,8 @@ class StageReadiness(BaseModel):
     model: str  # provider:model
     connection: str  # the connection id on the Settings page (= the provider name)
     label: str = ""  # the program/service it names ("Ollama"), for "Ollama is not running"
-    status: str  # a connection status (llm/connections.py) or "unknown_provider"; "ready" runs
+    status: str
+    """A connection status (llm/connections.py), "unknown_provider" or "removed"; "ready" runs."""
 
 
 def stage_readiness(
@@ -63,6 +62,7 @@ def stage_readiness(
 ) -> list[StageReadiness]:
     """Key present, store open, binary on PATH: the readiness check before any cost question."""
     from yomiflow.infra.llm.connections import app_name, connection_for
+    from yomiflow.infra.llm.profiles import REMOVED_PROVIDERS
 
     out: list[StageReadiness] = []
     for stage in stages:
@@ -70,7 +70,11 @@ def stage_readiness(
         profile = settings.providers.get(choice.provider)
         conn = connection_for(profile) if profile is not None else None
         # The echo test double has no connection and needs nothing.
-        status = "unknown_provider" if profile is None else conn.status if conn else "ready"
+        if profile is None:
+            gone = choice.provider in REMOVED_PROVIDERS
+            status = "removed" if gone else "unknown_provider"
+        else:
+            status = conn.status if conn else "ready"
         out.append(
             StageReadiness(
                 stage=stage,
@@ -85,6 +89,8 @@ def stage_readiness(
 
 def require_ready(settings: Settings, stages: tuple[PaidStage, ...]) -> None:
     """Raise :class:`ModelNotReadyError` naming every step that cannot run, never a key."""
+    from yomiflow.infra.llm.profiles import removed_provider
+
     missing = [r for r in stage_readiness(settings, stages) if r.status != "ready"]
     if missing:
         why = "; ".join(
@@ -93,6 +99,8 @@ def require_ready(settings: Settings, stages: tuple[PaidStage, ...]) -> None:
         )
         first = missing[0]
         models = ", ".join(r.model for r in missing if r.status == first.status)
+        if first.status == "removed":
+            raise removed_provider(ModelNotReadyError, models)
         message = (
             # Not a key problem: the program is installed and only needs starting.
             f"{first.label} chưa chạy: mở {first.label} rồi bấm Kiểm tra lại ({models})"

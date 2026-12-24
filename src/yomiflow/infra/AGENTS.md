@@ -30,7 +30,6 @@ The database has its own guide, `store/`.
 - `llm/codex_server.py`: `CodexSessions`, `CodexServer` (one live `codex app-server`)
 - `llm/acp.py`: `ACPProvider`, `_Agent`, `_Lane` (a live agent), `outside_paths` (agy and other agents)
 - `llm/live.py`: `held` (which open conversation already has a request's history)
-- `llm/siwc.py`: `SiwcProvider`, `SiwcSession`, `sign_in`
 - `llm/pricing.py`: `price_for`, `cost_usd`, `Budget`, `is_deepseek_offpeak`
 - `llm/price_cache.py`: `PRICE_CACHE_NAME`, `load_price_cache`, `cached_prices_for`, `load_reasoning_cache`, `cached_reasoning_for`, `save_provider_prices`
 - `llm/keys.py`: `resolve_key`, `redact`, `install_log_redaction`, `scrubbed_env`

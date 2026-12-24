@@ -73,6 +73,15 @@ def test_the_claude_plan_is_off_until_it_is_turned_on(
     assert "claude_plan" not in app_settings_path().read_text(encoding="utf-8")
 
 
+def test_turning_claude_off_wins_over_config_toml(tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text("[run]\nclaude_plan = true\n", encoding="utf-8")
+    settings = Settings.load(config)
+    assert settings.providers["claude-cli"].enabled
+    services.set_claude_plan(settings, enabled=False, guard=nullcontext())
+    assert not Settings.load(config).providers["claude-cli"].enabled
+
+
 def test_the_claude_switch_covers_hand_written_tables() -> None:
     tables = {"claude-cli": {"enabled": True}, "mine": {"kind": "cli", "cli": "claude"}}
     off = Settings.from_config({"providers": tables}).providers

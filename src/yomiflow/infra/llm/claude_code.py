@@ -87,6 +87,8 @@ def read_claude(stdout: str) -> tuple[str, Usage]:
         output_tokens=_int(u, "output_tokens"),
         reasoning_tokens=_int(_table(u.get("output_tokens_details")), "thinking_tokens"),
     )
+    if data.get("stop_reason") == "refusal":  # comes with is_error, and words of its own
+        raise ToolError(f"usage policy: {text}", usage)
     if data.get("is_error"):
         status = data.get("api_error_status")
         raise ToolError(
@@ -94,8 +96,6 @@ def read_claude(stdout: str) -> tuple[str, Usage]:
         )
     if data.get("stop_reason") == "max_tokens":
         raise ToolError("reply exceeded the maximum output token limit", usage)
-    if data.get("stop_reason") == "refusal":
-        raise ToolError(f"usage policy: {text}", usage)
     return text, usage
 
 

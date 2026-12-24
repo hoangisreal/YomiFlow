@@ -61,6 +61,7 @@ caps the series) stops with exit 3 at each volume whose bible needs review.
 All other commands (`yomiflow <command> --help` for arguments):
 - Look: `list`, `status`, `inspect <file>`, `estimate`, `qa`, `providers`.
 - Library: `reimport` (re-segment, keeps translations), `remove` (archives), `restore`, `backup`.
+- Translate a volume again from nothing, paid: `translate <id> --start-over keep` (or `reread`); hand edits stay.
 - Fix a volume, paid: `fix-pronouns`, `refine`, `retranslate-lines`, `retranslate-scene`, `bible-retranslate`.
 - Notebook and wording, free: `bible-import`, `address-style`, `translator-notes`, `notebook`, `style`, `rules`,
   `replace`.

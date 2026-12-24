@@ -225,7 +225,7 @@ export const vi = {
     exportDryRun: '{{count}} đoạn chỉ là bản chạy thử (dry run), chưa dịch thật: bản xuất để nguyên bản gốc.',
     stale: '{{count}} đoạn còn bản dịch cũ',
     staleConfirm:
-      '{{count}} đoạn còn bản dịch cũ (chưa dịch lại xong theo sổ tay). Vẫn xuất kèm bản cũ? Nên dịch lại trước.',
+      '{{count}} đoạn còn bản dịch cũ (chưa dịch lại xong). Vẫn xuất kèm bản cũ? Nên dịch lại trước.',
     chapters: 'Mục lục',
     meta: '{{source}} → Tiếng Việt · {{chapters}} chương · {{segments}} đoạn',
     sourceLang: { en: 'Tiếng Anh', ja: 'Tiếng Nhật (bản gốc)' },
@@ -378,6 +378,18 @@ export const vi = {
     redo: 'Dịch lại QA',
     compare: 'So sánh',
   },
+  startOver: {
+    title: 'Dịch lại từ đầu',
+    what: 'Dịch lại mọi đoạn của tập bằng model đang chọn. Đoạn bạn sửa tay được giữ nguyên. Bản dịch cũ vẫn đọc được cho đến khi có bản mới; dừng giữa chừng thì lần chạy sau làm tiếp.',
+    notebook: 'Sổ tay',
+    keep: 'Giữ sổ tay',
+    keepHint: 'Dùng tên riêng, xưng hô và thuật ngữ như trong sổ tay hiện tại.',
+    reread: 'Đọc lại từ đầu',
+    rereadHint: 'AI đọc trước cả tập một lần nữa rồi mới dịch. Mục bạn đã sửa hoặc xác nhận trong sổ tay vẫn được giữ.',
+    start: 'Dịch lại cả tập',
+    ask: 'Dịch lại cả tập từ đầu: ước tính {{range}} (~{{time}}), tự dừng khi tập này đã tiêu tổng cộng {{cap}}, tính cả các lần dịch trước. Đoạn sửa tay được giữ nguyên. Bắt đầu?',
+    askNoCap: 'Dịch lại cả tập từ đầu: ước tính {{range}} (~{{time}}), không đặt trần chi tiêu. Đoạn sửa tay được giữ nguyên. Bắt đầu?',
+  },
   flow: {
     subtitle: '{{series}} · Tập {{n}} · {{chapters}} chương',
     start: 'Dịch tập này',
@@ -436,7 +448,7 @@ export const vi = {
     doneDry: 'Chạy thử xong (chưa dịch)',
     doneMissing: 'Đã dịch xong, trừ {{count}} đoạn',
     missingNote:
-      '{{count}} đoạn không model nào dịch được đang giữ nguyên bản gốc; lý do ghi ở từng đoạn bên dưới. Bạn có thể thử lại, hoặc tự dịch trong trang đọc.',
+      '{{count}} đoạn không model nào dịch được đang giữ nguyên bản gốc, hoặc bản dịch cũ nếu bạn dịch lại từ đầu; lý do ghi ở từng đoạn bên dưới. Bạn có thể thử lại, hoặc tự dịch trong trang đọc.',
     retryMissing: 'Thử lại {{count}} đoạn',
     retryMissingAsk:
       'Gửi {{count}} đoạn còn thiếu cho AI dịch lại (có phí, trong trần ngân sách của tập). Các đoạn đã dịch được giữ nguyên. Tiếp tục?',
@@ -1149,6 +1161,7 @@ export const vi = {
     at: '(bước {{step}}, model {{model}})',
   },
   errors: {
+    start_over_dry_run: 'Chạy thử (echo) không thay được bản dịch thật. Chọn một model rồi dịch lại.',
     not_found: 'Không tìm thấy: {{what}}',
     translation_empty: 'Bản dịch đang trống',
     tags_missing: 'Thiếu thẻ {{tags}}. Chép lại từ câu gốc (nút hiện thẻ) vào đúng chỗ.',
@@ -1343,7 +1356,7 @@ export const vi = {
     disk_full:
       'Ổ đĩa đã đầy nên không lưu thêm được: đã dừng và giữ phần đã lưu. Hãy giải phóng dung lượng rồi chạy lại để làm tiếp',
     export_stale:
-      '{{segments}} đoạn còn bản dịch cũ (chưa dịch lại xong theo sổ tay): dịch lại hoặc xác nhận xuất kèm bản cũ',
+      '{{segments}} đoạn còn bản dịch cũ (chưa dịch lại xong): dịch lại hoặc xác nhận xuất kèm bản cũ',
     export_missing: 'Chưa có bản xuất của tập {{volume}}',
     export_save_failed: 'Không ghi được vào {{folder}} ({{reason}})',
     export_write_failed: 'Không ghi được {{path}} ({{reason}})',

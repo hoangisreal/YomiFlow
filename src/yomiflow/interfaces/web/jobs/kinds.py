@@ -67,6 +67,7 @@ def job_fn(
     lines: LineSelection | None = None,
     review_characters: bool = False,
     compare: CompareSpec | None = None,
+    start_over: services.StartOver | None = None,
 ) -> JobFn:
     """The work behind a job kind, for ``/api/v1`` (serve, sidecar)."""
     if (
@@ -74,10 +75,13 @@ def job_fn(
         or (kind == "scene" and scene_id is None)
         or (kind == "segments" and (lines is None or lines.empty()))
         or (kind == "compare" and compare is None)
+        or (start_over is not None and kind not in ("pipeline", "auto"))
     ):
         raise UnknownJobError(f"loại việc không hợp lệ: {kind}")
 
     def run(progress: Progress, cancel: threading.Event) -> Outcome:
+        if start_over is not None:
+            services.start_over(settings, vid, start_over)
         if kind == "prescan":
             b = services.prescan(settings, vid, progress=progress, cancel=cancel)
             failed = services.prescan_map_failures(settings, vid)
@@ -332,6 +336,7 @@ def start_checked(
     lines: LineSelection | None = None,
     review_characters: bool = False,
     compare: CompareSpec | None = None,
+    start_over: services.StartOver | None = None,
 ) -> tuple[int, bool]:
     """Start a job on an active volume → ``(job id, created)``; NotFoundError for an unknown
     id, StoreError for an archived one (an old tab must not spend money on a replaced
@@ -348,6 +353,7 @@ def start_checked(
         lines=lines,
         review_characters=review_characters,
         compare=compare,
+        start_over=start_over,
     )
     if compare is not None:
         # Identical, free or malformed models are refused even while another job runs.
@@ -355,7 +361,10 @@ def start_checked(
     if manager.running(vid) is None:
         # A missing key would only fail inside the job, after the cost question; say it now.
         # A running job is returned as is below, whatever its models.
-        services.require_ready(settings, _stages_for(settings, vid, kind))
+        stages = _stages_for(settings, vid, kind)
+        if start_over == "reread":
+            stages = (*stages, *(s for s in services.PRESCAN_STAGES if s not in stages))
+        services.require_ready(settings, stages)
         if (
             kind in ("auto", "auto-review", "resolve-issues")
             or (kind == "refine" and settings.refine_mode == "editor")

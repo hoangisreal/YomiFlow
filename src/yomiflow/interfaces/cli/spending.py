@@ -91,10 +91,11 @@ def _spend_estimate(args: argparse.Namespace, settings: Settings) -> tuple[bool,
         return True, services.estimate_series(settings, args.series).total_usd
     if args.command not in {"run", "prescan", "translate"}:
         return False, None
-    e = services.estimate(settings, args.volume_id)
+    again = getattr(args, "start_over", None)
+    e = services.estimate(settings, args.volume_id, start_over=again)
     if args.command == "prescan":  # asked for by name, it runs again even when done before
         return True, phase1_cost(settings, e.source_tokens)
-    if args.command == "translate":
+    if args.command == "translate" and again != "reread":
         return True, e.phase2_usd
     both = e.phase1_usd is not None and e.phase2_usd is not None
     return True, (e.phase1_usd or 0.0) + (e.phase2_usd or 0.0) if both else None

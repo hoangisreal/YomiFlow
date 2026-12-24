@@ -176,11 +176,17 @@ def paid_stages(settings: Settings, volume_id: int) -> tuple[services.PaidStage,
     return _stages(_needs_prescan(settings, volume_id))
 
 
-def plan(settings: Settings, volume_id: int, *, mode: RunMode = "pipeline") -> PipelinePlan:
-    est = services.estimate(settings, volume_id)
+def plan(
+    settings: Settings,
+    volume_id: int,
+    *,
+    mode: RunMode = "pipeline",
+    start_over: services.StartOver | None = None,
+) -> PipelinePlan:
+    est = services.estimate(settings, volume_id, start_over=start_over)
     with open_db(settings.db_path) as conn:
         spent = repo.volume_cost(conn, volume_id).cost_usd
-    needs_prescan = _needs_prescan(settings, volume_id)
+    needs_prescan = start_over == "reread" or _needs_prescan(settings, volume_id)
     p1 = est.phase1_usd if needs_prescan else 0.0
     # Pronoun fix and refine read the whole volume, not only what is left to translate: price
     # them on every source token (an already refined scene is skipped, so this errs high).

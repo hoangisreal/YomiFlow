@@ -28,6 +28,9 @@ the address table and recent context in view the translator drifts.
 - **Stop** in the app finishes the scene at work; Ctrl-C sends nothing more, but saves replies on their way.
 - **Retranslating after a bible change** never deletes: lines turn `stale` and keep their text until replaced. The
   scenes are recorded (`bible.redo`), so a rerun does only the rest.
+- **Starting over** (`start_over`) marks every machine line `restart` and calls no model. Such a line counts as not
+  translated, so the ordinary run asks for it, past the text cache, and goes on after a stop; its old text stays
+  readable. A later step that mends the old text leaves the mark. `reread` also drops the Phase 1 checkpoints.
 - **Redo of selected lines** replays the session and adds one turn with a reason per line; locked lines are skipped.
 - Thinking is off: `low` burned about 10k reasoning tokens per scene.
 

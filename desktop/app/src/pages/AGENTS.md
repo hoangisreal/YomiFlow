@@ -9,7 +9,7 @@ Volume: `Volume` picks the panel by state (`Start`, `Running`, `Finished`)
 - `volume/Volume.tsx`: `Volume`, `CoverColumn` · `volume/plan.ts`: `STEP_KEYS`, `planWords`, `money`
 - `volume/Stepper.tsx`: `Stepper` · `volume/NextStepPanel.tsx`: `NextStepPanel`, `MoreActions`
 - `volume/Start.tsx`: `Start` · `volume/Running.tsx`: `Running` · `volume/Finished.tsx`: `Finished`
-- `volume/LastRun.tsx`: `LastRun`, `LastJob` · `volume/StepActions.tsx`: `StepActions`
+- `volume/LastRun.tsx`: `LastRun`, `LastJob` · `volume/StepActions.tsx`: `StepActions` · `volume/StartOver.tsx`: `StartOver`
 - `volume/IssueRow.tsx`: `IssueRow` · `volume/EstimatePanel.tsx`: `EstimatePanel` · `volume/Contents.tsx`: `Contents`
 - `volume/ExportActions.tsx`: `ExportActions`, `ExportReportView`
 

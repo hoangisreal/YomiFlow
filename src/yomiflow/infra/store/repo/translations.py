@@ -4,7 +4,7 @@ guard; only ``runs.reset_chapter_in_copy`` drops locked lines, and only in a scr
 from __future__ import annotations
 
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from yomiflow.infra.store.db import transaction
 from yomiflow.infra.store.errors import HumanLockedError, NotFoundError, StoreError
@@ -209,21 +209,42 @@ def machine_lines(conn: sqlite3.Connection, series_id: int) -> list[MachineLineR
     return [MachineLineRow(**dict(r)) for r in rows]
 
 
+# A line whose machine text is out of date but still in the book. ``stale``: a re-translation
+# left it behind. ``restart``: the reader started the volume over, so it counts as not translated
+# and every run asks for it until new text replaces it.
+RESTART_FLAG = "restart"
+OLD_TEXT_FLAGS = frozenset({"stale", RESTART_FLAG})
+
+
 def flag_stale(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> None:
     """Mark machine text that a re-translation is to replace or failed to (out of date)."""
     conn.execute(
-        "UPDATE translation SET flag = 'stale' WHERE human_locked = 0 "
+        "UPDATE translation SET flag = 'stale' WHERE human_locked = 0 AND flag IS NOT ? "
         "AND segment_id IN (SELECT value FROM json_each(?))",
-        (id_marks(segment_ids),),
+        (RESTART_FLAG, id_marks(segment_ids)),
     )
+
+
+def flag_restart(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> int:
+    """Ask for these lines again from nothing; how many. Hand edits stay as they are."""
+    return conn.execute(
+        "UPDATE translation SET flag = ? WHERE human_locked = 0 "
+        "AND segment_id IN (SELECT value FROM json_each(?))",
+        (RESTART_FLAG, id_marks(segment_ids)),
+    ).rowcount
+
+
+def settled(translations: Mapping[int, TranslationRow]) -> dict[int, TranslationRow]:
+    """Without the lines whose old text only stays until a start-over replaces it."""
+    return {sid: t for sid, t in translations.items() if t.flag != RESTART_FLAG}
 
 
 def count_stale(conn: sqlite3.Connection, volume_id: int) -> int:
     """Segments of a volume still carrying text a re-translation was to replace."""
     row = conn.execute(
         "SELECT COUNT(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
-        "WHERE s.volume_id = ? AND t.flag = 'stale'",
-        (volume_id,),
+        "WHERE s.volume_id = ? AND t.flag IN ('stale', ?)",
+        (volume_id, RESTART_FLAG),
     ).fetchone()
     return int(row[0])
 
@@ -430,14 +451,15 @@ def chapter_progress(conn: sqlite3.Connection, volume_id: int) -> list[ChapterPr
     """Lines, translated lines, and open QA issues per chapter, counted in SQL."""
     rows = conn.execute(
         "SELECT s.chapter_id AS chapter_id, COUNT(*) AS segments, "
-        "COALESCE(SUM(t.segment_id IS NOT NULL AND (t.human_locked = 1 OR t.model IS NOT ?)), 0) "
-        "AS translated, COALESCE(SUM(COALESCE(q.cnt, 0)), 0) AS open_issues "
+        "COALESCE(SUM(t.segment_id IS NOT NULL AND (t.human_locked = 1 OR (t.model IS NOT ? "
+        "AND t.flag IS NOT ?))), 0) AS translated, "
+        "COALESCE(SUM(COALESCE(q.cnt, 0)), 0) AS open_issues "
         "FROM segment s LEFT JOIN translation t ON t.segment_id = s.id "
         "LEFT JOIN (SELECT segment_id, COUNT(*) AS cnt FROM qa_issue "
         "WHERE volume_id = ? AND resolved = 0 AND severity != 'dev' AND segment_id IS NOT NULL "
         "GROUP BY segment_id) q ON q.segment_id = s.id "
         "WHERE s.volume_id = ? GROUP BY s.chapter_id ORDER BY s.chapter_id",
-        (DRY_RUN_MODEL, volume_id, volume_id),
+        (DRY_RUN_MODEL, RESTART_FLAG, volume_id, volume_id),
     ).fetchall()
     return [ChapterProgress(**dict(r)) for r in rows]
 
@@ -445,14 +467,16 @@ def chapter_progress(conn: sqlite3.Connection, volume_id: int) -> list[ChapterPr
 def volume_progress(conn: sqlite3.Connection, volume_id: int) -> tuple[int, int, int]:
     """(segments, translated, open non-dev QA issues) by counting in SQL, without loading rows.
 
-    A --dry-run's echo is the English source, so it does not count as translated."""
+    A --dry-run's echo is the English source, and a started-over line waits for its new text:
+    neither counts as translated."""
     total = conn.execute(
         "SELECT COUNT(*) FROM segment WHERE volume_id = ?", (volume_id,)
     ).fetchone()
     done = conn.execute(
         "SELECT COUNT(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
-        "WHERE s.volume_id = ? AND (t.human_locked = 1 OR t.model IS NOT ?)",
-        (volume_id, DRY_RUN_MODEL),
+        "WHERE s.volume_id = ? "
+        "AND (t.human_locked = 1 OR (t.model IS NOT ? AND t.flag IS NOT ?))",
+        (volume_id, DRY_RUN_MODEL, RESTART_FLAG),
     ).fetchone()
     issues = conn.execute(
         "SELECT COUNT(*) FROM qa_issue WHERE volume_id = ? AND resolved = 0 AND severity != 'dev'",
@@ -472,12 +496,15 @@ def list_attempts(conn: sqlite3.Connection, segment_id: int) -> list[AttemptRow]
 
 
 def last_failures(conn: sqlite3.Connection, volume_id: int) -> dict[int, str]:
-    """Why the newest try failed, per segment of the volume that has no translation at all."""
+    """Why the newest try failed, per segment of the volume that has no translation at all, or
+    only the old text a start-over could not replace."""
     rows = conn.execute(
         "SELECT a.segment_id, a.error, MAX(a.id) FROM translation_attempt a "
         "JOIN segment s ON s.id = a.segment_id LEFT JOIN translation t ON t.segment_id = s.id "
-        "WHERE s.volume_id = ? AND t.segment_id IS NULL AND a.valid = 0 GROUP BY a.segment_id",
-        (volume_id,),
+        "WHERE s.volume_id = ? AND a.valid = 0 AND (t.segment_id IS NULL OR (t.flag = ? AND "
+        "a.id = (SELECT MAX(id) FROM translation_attempt WHERE segment_id = s.id))) "
+        "GROUP BY a.segment_id",
+        (volume_id, RESTART_FLAG),
     ).fetchall()
     return {int(r["segment_id"]): str(r["error"]) for r in rows if r["error"]}
 

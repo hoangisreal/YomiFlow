@@ -6,6 +6,7 @@ import contextlib
 import functools
 import logging
 import threading
+from typing import Literal
 
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.translate.engine import Translator
@@ -13,7 +14,9 @@ from yomiflow.engines.translate.state import RouteEntry, RunStats
 from yomiflow.infra.llm.base import model_family
 from yomiflow.infra.llm.errors import LocalServerDownError, MissingAPIKeyError, ProviderError
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import open_db
+from yomiflow.infra.store.db import open_db, transaction
+from yomiflow.infra.store.errors import StoreError
+from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.services.app_settings import review_model
 from yomiflow.usecases.services.locks import _locked, volume_lock
@@ -274,6 +277,58 @@ def translate(
     with open_db(settings.db_path) as conn:
         qa_chapters(conn, volume_id, chapter_ids)
     return stats
+
+
+# What a volume started over keeps of the notebook: all of it, or (``reread``) only what the
+# reader wrote or confirmed, with the book read ahead again.
+StartOver = Literal["keep", "reread"]
+
+
+@_locked
+def start_over(
+    settings: Settings,
+    volume_id: int,
+    how: StartOver = "keep",
+    *,
+    chapter_ids: list[int] | None = None,
+) -> int:
+    """Mark every machine line to be translated again; how many. Calls no model.
+
+    The next run does the work and any later one carries it on, so stopping halfway pays for
+    nothing twice. The old text stays in the book until its replacement is there, and hand edits
+    stay for good.
+    """
+    if settings.translate.provider == repo.DRY_RUN_MODEL:
+        raise coded(
+            StoreError(
+                "chạy thử (echo) không thay được bản dịch thật; chọn một model rồi dịch lại"
+            ),
+            "start_over_dry_run",
+        )
+    with open_db(settings.db_path) as conn:
+        repo.require_active(conn, volume_id)
+        with transaction(conn):
+            lines = repo.flag_restart(
+                conn,
+                segment_ids=[
+                    s.id
+                    for s in repo.list_segments(conn, volume_id=volume_id)
+                    if chapter_ids is None or s.chapter_id in chapter_ids
+                ],
+            )
+            if lines:
+                repo.set_volume_status(conn, volume_id, "translating")
+            if how == "reread":
+                repo.clear_prescan(conn, volume_id=volume_id)
+                repo.add_event(conn, volume_id=volume_id, kind=repo.PRESCAN_RESTART, payload={})
+            repo.add_event(
+                conn,
+                volume_id=volume_id,
+                kind="translate.start_over",
+                payload={"lines": lines, "notebook": how},
+            )
+    logger.info("tập %d: dịch lại từ đầu %d đoạn (sổ tay: %s)", volume_id, lines, how)
+    return lines
 
 
 def retranslate_scene(

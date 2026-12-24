@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import sqlite3
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -168,11 +169,20 @@ def phase1_cost(
 
 
 def estimate_volume(
-    conn: sqlite3.Connection, settings: Settings, volume_id: int, *, now: datetime | None = None
+    conn: sqlite3.Connection,
+    settings: Settings,
+    volume_id: int,
+    *,
+    now: datetime | None = None,
+    start_over: Literal["keep", "reread"] | None = None,
 ) -> Estimate:
-    """What Phase 1 and the rest of Phase 2 would cost for this volume, and how long they take."""
+    """What Phase 1 and the rest of Phase 2 would cost for this volume, and how long they take.
+
+    ``start_over`` prices translating it all again (``reread``: with Phase 1), as if asked now."""
     segs = repo.list_segments(conn, volume_id=volume_id)
-    done = repo.get_translations(conn, [s.id for s in segs])
+    done = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
+    if start_over is not None:
+        done = {sid: tr for sid, tr in done.items() if tr.human_locked}
     if settings.translate.provider != repo.DRY_RUN_MODEL:
         # A paid run translates over what a --dry-run echoed (Translator.translate_volume).
         done = {sid: tr for sid, tr in done.items() if not repo.is_dry_run(tr)}
@@ -184,7 +194,11 @@ def estimate_volume(
 
     m, r, t = settings.prescan_map, settings.prescan_reduce, settings.translate
     dry = all(c.provider == repo.DRY_RUN_MODEL for c in (m, r, t))
-    p1_done = repo.prescan_done(conn, volume_id, dry_run=m.provider == repo.DRY_RUN_MODEL)
+    p1_done = (
+        None
+        if start_over == "reread"
+        else repo.prescan_done(conn, volume_id, dry_run=m.provider == repo.DRY_RUN_MODEL)
+    )
     p1_needed = p1_done is None and not dry
     p1 = phase1_cost(settings, source, now=now) if p1_needed else 0.0
     p2 = (

@@ -509,7 +509,9 @@ def resolve_open_issues(
                                 model=model,
                                 cache_key=None,
                                 notes=old_tr.notes,
-                                flag=None,
+                                flag=repo.RESTART_FLAG
+                                if old_tr.flag == repo.RESTART_FLAG
+                                else None,
                                 raw_text=new_text,
                             )
                             if wrote:

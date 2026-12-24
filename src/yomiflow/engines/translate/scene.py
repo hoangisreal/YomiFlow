@@ -170,7 +170,12 @@ class SceneTranslator(RunBase):
         }
 
         # Cache: only when every needed segment hits, so the session history stays coherent.
-        if ctx.use_cache and not forced and need and not written:
+        # A started-over line never comes from it: the cache holds the text it is to replace.
+        replaced = any(
+            t.flag == repo.RESTART_FLAG
+            for t in repo.get_translations(conn, [s.id for s in need]).values()
+        )
+        if ctx.use_cache and not forced and not replaced and need and not written:
             hits = {s.id: repo.cache_get(conn, keys[s.id]) for s in need}
             if all(h is not None for h in hits.values()):
                 room = self._note_room(conn, ctx, need[0].chapter_id, {s.id for s in need})

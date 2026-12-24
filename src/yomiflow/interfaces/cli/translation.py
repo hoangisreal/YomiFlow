@@ -83,6 +83,11 @@ def _translate(args: argparse.Namespace, settings: Settings) -> int:
     if chapter_ids == []:  # a typo must not report a successful run of nothing
         return _no_chapters(args.chapters)
     vid = args.volume_id
+    if args.start_over:
+        lines = services.start_over(settings, vid, args.start_over, chapter_ids=chapter_ids)
+        print(f"{lines} segments to translate again; hand edits kept")
+        if args.start_over == "reread":
+            services.prescan(settings, vid, progress=_progress)
     with open_db(settings.db_path) as conn:
         # README's order is prescan → approve → translate; skipping it is allowed, not silent.
         dry = settings.prescan_map.provider == repo.DRY_RUN_MODEL

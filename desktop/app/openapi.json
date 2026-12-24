@@ -2622,6 +2622,21 @@
       "maxItems": 2000,
       "title": "Segment Ids",
       "type": "array"
+     },
+     "start_over": {
+      "anyOf": [
+       {
+        "enum": [
+         "keep",
+         "reread"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start Over"
      }
     },
     "required": [
@@ -9128,7 +9143,7 @@
   },
   "/api/v1/volumes/{vid}/plan": {
    "get": {
-    "description": "What the one-button run will cost (a range), take and stop at; ask once from it,\nthen start job kind ``pipeline`` (or ``auto`` in automatic mode, ADR-0025). ``ready``\nfalse: send the reader to Settings first.",
+    "description": "What the one-button run (or, with ``start_over``, translating the volume again from\nnothing) will cost (a range), take and stop at; ask once from it,\nthen start job kind ``pipeline`` (or ``auto`` in automatic mode, ADR-0025). ``ready``\nfalse: send the reader to Settings first.",
     "operationId": "volume_plan_api_v1_volumes__vid__plan_get",
     "parameters": [
      {
@@ -9152,6 +9167,26 @@
        ],
        "title": "Mode",
        "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "start_over",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "keep",
+          "reread"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Start Over"
       }
      }
     ],

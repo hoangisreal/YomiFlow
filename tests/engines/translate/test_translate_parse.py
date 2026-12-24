@@ -182,13 +182,16 @@ def test_glossary_patterns_are_whole_word_case_blind_and_built_once() -> None:
 
 def test_refine_prompts_allow_unresolved_without_the_read_first_pass() -> None:
     system = prompt.refine_system_prompt(Bible(series="S"))
-    review = prompt.self_review_request([3], {})
+    review = prompt.self_review_request([3], {}, draft="[3] Chào.")
+    assert "Lamp → Đèn" in prompt.self_review_request(
+        [3], {}, draft="", dynamic_context="Lamp → Đèn"
+    )
     for text in (system, review):
         assert "? [n] lý do" in text
         # rev-v3 "read the Vietnamese first, try to disprove" lost the blind A/B (2026-12-10).
         assert "chỉ đọc bản tiếng Việt" not in text
     assert system.startswith("TASK: refine")
-    assert prompt.REFINE_PROMPT_VERSION == "ref-v5" and prompt.REVIEW_VERSION == "rev-v4"
+    assert prompt.REFINE_PROMPT_VERSION == "ref-v5" and prompt.REVIEW_VERSION == "rev-v5"
 
 
 def test_refine_prompt_has_no_vi_label() -> None:

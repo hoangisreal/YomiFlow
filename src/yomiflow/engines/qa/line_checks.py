@@ -30,7 +30,7 @@ from yomiflow.engines.qa.leftovers import (
     plain,
     without_kept,
 )
-from yomiflow.engines.qa.pronouns import forbidden_pronouns
+from yomiflow.engines.qa.pronouns import forbidden_pronouns, sentences
 from yomiflow.infra.store import repo
 from yomiflow.shared.source_lang import strip_ruby
 
@@ -202,12 +202,13 @@ def check_segment(
             continue
         said = vi_quotes[note.utterance - 1]
         original = speech[note.utterance - 1].text if lang == "en" else None
-        bad = forbidden_pronouns(said, edge.self_term, edge.other_term, original)
+        also = called_words(bible, sp.id, to.id if to else GROUP, at, original or "")
+        bad = forbidden_pronouns(said, edge.self_term, edge.other_term, original, also)
         if bad and note.deviation:
             # "On purpose" covers the words it names. Weak models add the mark to half of their
             # lines, most of them by the table, and some of the rest use a third form.
             meant = f"{edge.self_term} {re.sub(r'[/,]', ' ', note.deviation)}"
-            if not forbidden_pronouns(said, meant, edge.other_term, original):
+            if not forbidden_pronouns(said, meant, edge.other_term, original, also):
                 issues.append(
                     Issue(
                         sid,
@@ -235,6 +236,35 @@ def check_segment(
                 Issue(sid, "warning", "glossary", f"Thiếu thuật ngữ đã chốt: {source} → {target}")
             )
     return issues
+
+
+_CALLS = r"(?:[Hh]ey|[Oo]h|[Hh]i|[Hh]ello|[Tt]hanks|[Tt]hank you|[Ss]orry|[Ww]ait)"
+
+
+def called_words(
+    bible: Bible, speaker: str, addressee: str, at: tuple[int, int, int], source: str
+) -> dict[int, set[str]]:
+    """The speaker's words with anyone else they call by name, by the sentence that does ("Oh,
+    hey, Ren-kun"): one utterance has one addressee in the notes, but people turn to another
+    halfway. A name in a list, beside a noun ("my sister, Chika, …") or as an answer is no call."""
+    words: dict[int, set[str]] = {}
+    for c in bible.characters:
+        if c.id in {speaker, addressee}:
+            continue
+        names = [n for n in c.names() if n[:1].isupper() and n in source]
+        if not names:
+            continue
+        name = rf"(?:{'|'.join(re.escape(n) for n in names)})(?:-\w+)?"
+        call = re.compile(
+            rf"\s*(?:(?:{_CALLS},?\s+)+{name}\s*(?:[,.!?…—]|$)|{name}\s*(?:!|,\s+(?:you|are|do|can)\b))"
+        )
+        calls = [k for k, (_, text) in enumerate(sentences(source)) if call.match(text)]
+        if calls and (edge := bible.effective_edge(speaker, c.id, at)) is not None:
+            for k in calls:
+                words.setdefault(k, set()).update(
+                    f"{edge.self_term} {edge.other_term}".lower().split()
+                )
+    return words
 
 
 def _unnoted(notes: list[Note], speech: int, source: str) -> list[Note]:

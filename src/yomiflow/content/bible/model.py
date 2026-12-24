@@ -24,6 +24,7 @@ from yomiflow.content.bible.xungho import (
     Resolved,
     Rule,
     is_elder,
+    known_gender,
     resolve,
 )
 from yomiflow.shared.source_lang import JA_SCRIPT, strip_ruby
@@ -275,8 +276,8 @@ def derive_terms(bible: Bible, edge: Edge, rules: Sequence[Rule]) -> Resolved | 
     a, b = bible.by_id(edge.src), bible.by_id(edge.dst)
     return resolve(
         edge.relation,
-        a_gender=a.gender if a else "unknown",
-        b_gender=b.gender if b else "unknown",
+        a_gender=known_gender(a.gender, a.ref_in_narration) if a else "unknown",
+        b_gender=known_gender(b.gender, b.ref_in_narration) if b else "unknown",
         rules=rules,
         style=bible.address_style,
         a_elder=is_elder(a.ref_in_narration if a else None),

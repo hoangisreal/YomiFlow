@@ -12,6 +12,12 @@
   speaker note takes the speaker of its line. "On purpose" (`|p=`) excuses only the words it names. On a library of
   7,200 lines and five models: 9 false `pronoun` warnings gone, 48 slips found that the mark had hidden, 605
   `deviation` notes gone from lines that follow the table.
+- **People talked about or called by name** (added 2026-12-24): each sentence is judged by its own original.
+  `cô`/`chị`/`bà` may stand for a *she*, `anh`/`ông` for a *he*, once per mention that no other word ("hắn", "cô ấy")
+  takes, while the sentence says "I" and "you" in the table's words, and not as the first word where the original has
+  them as an object only ("Just listen to him"). The words for someone else are fine in the sentence that calls them
+  by name ("Oh, hey, Ren"), not where the name is only mentioned. Three real chapters: 14 false warnings became 6. Of
+  1,900 lines given a wrong word on purpose the check found 90% before and after, and a library lost no finding.
 - **`lost_text` is an error** (added 2026-12-24): speech or narration of the source with no counterpart, or a remark of
   the model instead of a translation. It is judged by the letters that are missing, not by counting quotes, and it is
   checked while translating too, so the line is asked again at once. 14 findings on the same library, all real: lines

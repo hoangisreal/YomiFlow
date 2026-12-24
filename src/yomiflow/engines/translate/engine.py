@@ -219,11 +219,11 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         """Diff-only literary editorial pass over translated, unlocked segments (resumable).
 
         ``editor``: each scene's EN source + VI draft go to a standalone editor with the
-        effective pronoun edges and open QA warnings. ``session``: the cached translation
-        session of each chapter part is replayed and asked to proofread every scene right after
-        its own answer (input almost all cache hits). Either way only lines ``[n]`` that need
-        fixing come back, they pass the same guards (``_apply_edits``) and scenes are
-        checkpointed. ``policy`` optionally skips clean scenes (``all`` by default).
+        effective pronoun edges and open QA warnings. ``session``: one conversation per chapter
+        part, on the translation's own rules and source, proofreads scene after scene. Either
+        way only lines ``[n]`` that need fixing come back, they pass the same guards
+        (``_apply_edits``) and scenes are checkpointed. ``policy`` optionally skips clean scenes
+        (``all`` by default).
         """
         if mode == "session":
             return self._review_volume(
@@ -572,6 +572,8 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         utt_by_seg: dict[int, list[repo.UtteranceRow]],
         context_hash: str,
     ) -> None:
+        talk = list(history)  # the self-review: one conversation for the whole part
+        passed: list[str] = []  # scenes the review conversation does not show as they are
         for scene in part:
             if self.cancel.is_set() or self._abort.is_set():
                 raise Cancelled
@@ -614,7 +616,11 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                         self._tick(reused=False)
                 elif scene.id in replay:
                     with call_place(chapter.id, scene.id):
-                        self._review_scene(conn, ctx, chapter, scene, ready, before, current)
+                        self._review_scene(
+                            conn, ctx, chapter, scene, segs, ready, talk, current, passed
+                        )
+                elif ctx.review is not None:
+                    passed.append(current)
                 # ...while later scenes replay the answer exactly as it was sent: that prefix is
                 # what the provider cached (ADR-0005).
                 history += _exchange(turn.request, turn.response)

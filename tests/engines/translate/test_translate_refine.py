@@ -85,7 +85,7 @@ def test_pronoun_fix_sends_one_targeted_request_per_scene(tmp_path: Path) -> Non
 
 
 @pytest.mark.parametrize("session_cap", [None, 1])
-def test_fix_then_review_replay_the_bytes_the_translation_sent(
+def test_fix_replays_the_bytes_the_translation_sent_and_review_grows_one_talk(
     tmp_path: Path, session_cap: int | None
 ) -> None:
     """DeepSeek serves from cache only the prefix it was sent before. A fixed or reviewed scene
@@ -134,10 +134,16 @@ def test_fix_then_review_replay_the_bytes_the_translation_sent(
 
     _translator(db, MockProvider(responder=reviewer), **kw).refine_volume(vol, mode="session")
     assert reviewed
+    talks: dict[str, tuple[Message, ...]] = {}
     for req in reviewed:
-        assert req.messages[:-2] == sent_for(req.messages[:-2])
-        # ...but the scene under review is shown as the book has it now, fix included.
-        assert "À," in req.messages[-2].content
+        # One conversation per part: an agent that keeps it open is sent only the new scene.
+        part = req.messages[1].content
+        before = talks.get(part, req.messages[:3])
+        assert req.messages[:-1] == before and part in {k[0] for k in translated}
+        talks[part] = (*req.messages, Message(role="assistant", content="OK"))
+        # The scene under review is shown as the book has it now, fix included.
+        assert "À," in req.messages[-1].content
+    assert session_cap == 1 or len(talks) < len(reviewed)
 
 
 def test_previous_tail_keeps_hand_edits_and_falls_back_to_translations(tmp_path: Path) -> None:
@@ -313,7 +319,7 @@ def test_refine_volume_updates_diff_respects_locks_and_checkpoints(tmp_path: Pat
     )
 
 
-def test_session_review_replays_the_cached_session_and_fixes_only_flagged_lines(
+def test_session_review_shows_the_draft_and_fixes_only_flagged_lines(
     tmp_path: Path,
 ) -> None:
     db, conn, vol, rin, _notes = _flagged(tmp_path)
@@ -323,7 +329,8 @@ def test_session_review_replays_the_cached_session_and_fixes_only_flagged_lines(
     def reviewer(req: LLMRequest) -> str:
         asked.append(req)
         ask = req.messages[-1].content
-        assert ask.startswith("Soát lại cảnh vừa dịch:")
+        assert ask.startswith("Soát lại cảnh:")
+        assert "## Bản dịch của cảnh cần soát\n[" in ask
         # Same prefix as the translation session: system prompt, chapter, "Đã đọc."
         assert req.messages[0].content.startswith("TASK: translate")
         assert req.messages[2].content == "Đã đọc."
@@ -342,6 +349,34 @@ def test_session_review_replays_the_cached_session_and_fixes_only_flagged_lines(
     n = len(asked)
     _translator(db, MockProvider(responder=reviewer)).refine_volume(vol, mode="session")
     assert len(asked) == n
+
+
+@pytest.mark.parametrize("how", ["refused", "failed"])
+def test_session_review_tells_what_a_scene_really_reads_like(tmp_path: Path, how: str) -> None:
+    """A refused edit, or a scene whose question failed, is not in the conversation as it is."""
+    db, _conn, vol, _rin, _notes = _flagged(tmp_path)
+    earlier = "## Bản dịch các cảnh trước"
+    parts: dict[str, list[str]] = {}
+
+    def reviewer(req: LLMRequest) -> str:
+        ask = req.messages[-1].content
+        asked = parts.setdefault(req.messages[1].content, [])
+        asked.append(ask)
+        if len(asked) > 1:
+            return "OK"
+        if how == "failed":
+            raise RequestRejectedError("no")
+        first = ask.split("[", 1)[1].split("]", 1)[0]
+        return f"[{first}] <t9>Bớt</t9>."  # a tag the original does not have
+
+    stats = _translator(db, MockProvider(responder=reviewer)).refine_volume(vol, mode="session")
+    assert stats.edits_accepted == 0
+    talks = [asked for asked in parts.values() if len(asked) > 1]
+    assert talks
+    for first, second, *rest in talks:
+        draft = first.split("cảnh cần soát\n", 1)[1].split("\n##", 1)[0]
+        assert earlier in second and draft in second
+        assert not any(earlier in later for later in rest)
 
 
 @pytest.mark.parametrize("mode", ["editor", "session"])

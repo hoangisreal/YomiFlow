@@ -403,20 +403,37 @@ def redo_request(
     return "\n".join(lines)
 
 
-REVIEW_VERSION = "rev-v4"
-REVIEW_PREFIX = "Soát lại cảnh vừa dịch:"
+REVIEW_VERSION = "rev-v5"
+REVIEW_PREFIX = "Soát lại cảnh:"
 
 
 def self_review_request(
-    ordinals: Sequence[int], qa_hints: dict[int, list[str]], lang: str = "en"
+    ordinals: Sequence[int],
+    qa_hints: dict[int, list[str]],
+    lang: str = "en",
+    *,
+    draft: str,
+    pairs: str = "",
+    passed: Sequence[str] = (),
+    dynamic_context: str = "",
 ) -> str:
-    """Self-review turn appended to the cached translation session (``refine --mode session``).
+    """One scene's turn in the review conversation of a chapter part (``refine --mode session``).
 
-    Asked right after the scene's own answer, so the model sees source, pronoun table and its
-    draft without a single uncached token besides this short request.
+    The source is in the conversation's first message; this carries the scene's pronoun pairs
+    and its ``draft``, the terms the base rules leave out (``dynamic_context``), and earlier
+    scenes the conversation does not show as they ended up (``passed``).
     """
-    lines = [
-        f"{REVIEW_PREFIX} " + " ".join(f"[{n}]" for n in ordinals),
+    lines = [f"{REVIEW_PREFIX} " + " ".join(f"[{n}]" for n in ordinals)]
+    if passed:
+        lines += ["## Bản dịch các cảnh trước (đã duyệt, KHÔNG sửa)", *passed]
+    if pairs:
+        lines += ["## Xưng hô trong cảnh (A→B: A tự xưng / A gọi B)", pairs]
+    if dynamic_context:
+        lines.append(dynamic_context)
+    lines += [
+        "## Bản dịch của cảnh cần soát",
+        draft,
+        "## Việc cần làm",
         "Đọc lại bản dịch của cảnh này như biên tập viên, theo thứ tự ưu tiên: (1) sai/đảo nghĩa, "
         "thiếu ý, nhầm người nói–người nghe; (2) xưng hô lệch bảng xưng hô (bảng LUÔN thắng, trừ "
         "lời đóng vai/diễn lại cảnh/trích lời người khác: giữ xưng hô của vai, đừng sửa); "

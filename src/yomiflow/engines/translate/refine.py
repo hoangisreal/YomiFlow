@@ -18,6 +18,7 @@ from yomiflow.engines.translate import prompt, rules
 from yomiflow.engines.translate.answers import (
     draft_hash,
     merge_notes,
+    scene_answer,
 )
 from yomiflow.engines.translate.budget import (
     estimate_source_tokens,
@@ -258,7 +259,7 @@ class SceneEditor(RunBase):
         trs: dict[int, repo.TranslationRow],
         parsed: dict[int, ParsedLine],
     ) -> bool:
-        """Write the editor's lines that pass every guard; True when something changed.
+        """Write the editor's lines that pass every guard; True when a line was refused.
 
         A line is refused when its placeholders break, it lost text, or it adds a QA warning
         the draft did not have (a lost quote, merged utterances, a pronoun slip).
@@ -268,7 +269,7 @@ class SceneEditor(RunBase):
         for u in repo.list_utterances(conn, [s.id for s in segs]):
             utts.setdefault(u.segment_id, []).append(u)
         allowed = leftovers.allowed_words(ctx.bible)
-        changed = False
+        refused = False
         for ordinal, line in parsed.items():
             seg = by_ord.get(ordinal)
             if seg is None or seg.id not in trs:
@@ -332,14 +333,14 @@ class SceneEditor(RunBase):
                 with self._lock:
                     self._stats.segments_failed += 1
                     self._stats.edits_rejected += 1
+                refused = True
                 continue
             if repo.nfc(new_text) == old_base and new_notes == old_tr.notes:
                 continue
             self._write(conn, seg, new_text, "llm", new_notes, "", None, fixing=True)
             with self._lock:
                 self._stats.edits_accepted += 1
-            changed = True
-        return changed
+        return refused
 
     def _review_scene(
         self,
@@ -347,14 +348,19 @@ class SceneEditor(RunBase):
         ctx: Ctx,
         chapter: repo.ChapterRow,
         scene: repo.SceneRow,
+        segs: list[repo.SegmentRow],
         need: list[repo.SegmentRow],
-        history: list[Message],
-        response: str,
+        talk: list[Message],
+        current: str,
+        passed: list[str],
     ) -> None:
-        """Ask the translating session to proofread the scene it just answered (diff-only).
+        """Proofread one scene (diff-only) in the part's review conversation.
 
-        ``response`` is the scene as the book has it now, not as first sent: an edit proposed
-        against the old answer could undo a fix made since."""
+        ``talk`` grows by this question and its answer, so the next scene sends only itself: a
+        subscription agent cannot be handed answers it never gave, which replaying the
+        translation session needs (ADR-0006). ``current`` is the scene as the book has it now;
+        ``passed`` are the scenes before it as they ended up, where the conversation does not
+        show that: not asked about, or an edit was refused."""
         assert ctx.review is not None
         if self.cancel.is_set() or self._abort.is_set():
             raise Cancelled
@@ -364,12 +370,12 @@ class SceneEditor(RunBase):
             [s.ordinal for s in need],
             {s.ordinal: hints_by_seg[s.id] for s in need if s.id in hints_by_seg},
             lang=ctx.lang,
+            draft=current,
+            pairs=self._tls.scene_pairs.get(scene.id, ""),
+            passed=passed,
+            dynamic_context=self._tls.scene_dynamic.get(scene.id, ""),
         )
-        messages = [
-            *history,
-            Message(role="assistant", content=response),
-            Message(role="user", content=ask),
-        ]
+        messages = [*talk, Message(role="user", content=ask)]
         ok = True
         try:
             reply = self._complete(self.runner, self.model, messages, "translate.review")
@@ -377,14 +383,16 @@ class SceneEditor(RunBase):
             raise  # every later scene would fail the same way; the job must say so
         except LLMError as exc:
             logger.warning("tự soát cảnh %d thất bại: %s", scene.id, exc)
+            passed.append(current)
             ok = False
         else:
+            talk += [messages[-1], Message(role="assistant", content=reply)]
+            passed.clear()
             trs = repo.get_translations(conn, [s.id for s in need])
             by_ord = {s.ordinal: s for s in need}
             self._record_unresolved(conn, ctx, by_ord, trs, reply)
-            # The stored turn stays as sent: rewriting it would break the cached prefix of every
-            # later replay (ADR-0005); edits live in the translations only.
-            self._apply_edits(conn, ctx, chapter, by_ord, trs, parse_output(reply))
+            if self._apply_edits(conn, ctx, chapter, by_ord, trs, parse_output(reply)):
+                passed.append(scene_answer(conn, segs))
         if ok:
             with transaction(conn):
                 repo.add_event(

@@ -86,7 +86,10 @@ def test_request_builders_and_language_version_tags() -> None:
     assert "tiếng Anh" in redo_en and "Ghi chú lời nói cho: 2#1" in redo_en
     assert "tiếng Nhật" in redo_ja and "Ghi chú lời nói" not in redo_ja
 
-    rev_ja = prompt.self_review_request([1, 2], {2: ["còn chữ Nhật"]}, lang="ja")
+    rev_ja = prompt.self_review_request(
+        [1, 2], {2: ["còn chữ Nhật"]}, lang="ja", draft="[1] A\n[2] B", passed=["[0] Trước."]
+    )
+    assert rev_ja.index("[0] Trước.") < rev_ja.index("[1] A")
     assert "chữ Nhật còn sót" in rev_ja and "- [2]: còn chữ Nhật" in rev_ja
 
     rep = prompt.repair_request({5: "thiếu <t1>"})

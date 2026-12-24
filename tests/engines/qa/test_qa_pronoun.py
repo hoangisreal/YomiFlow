@@ -1,6 +1,7 @@
 """Pronoun QA (ADR-0007): fewer false pronoun warnings, and address drift in pairs
 the bible has no edge for (pronoun_flip)."""
 
+import functools
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from yomiflow.content.bible.io import save_bible
 from yomiflow.content.bible.model import Bible, Character, Edge, assign_codes
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.leftovers import is_echo, without_kept
+from yomiflow.engines.qa.line_checks import called_words
 from yomiflow.engines.qa.pronouns import forbidden_pronouns
 from yomiflow.infra.store import repo
 
@@ -146,3 +148,84 @@ def test_a_kept_phrase_is_only_removed_as_a_whole_word() -> None:
     kept = ["Starlight Cafe", "Rei"]
     assert without_kept("Rei met Reiko at Starlight Cafe.", kept) == "met Reiko at ."
     assert without_kept("Nothing else.", ["the"]) == "Nothing else."
+
+
+@pytest.mark.parametrize(
+    ("said", "pair", "source", "bad"),
+    [
+        # Someone the line is about, with the listener and the speaker in the table's words.
+        ("Cô lại quên chìa khóa rồi.", ("tớ", "cậu"), "She forgot her keys again.", []),
+        ("Cậu đừng lo, cô không giận đâu.", ("tớ", "cậu"), "Don't worry, she isn't mad.", []),
+        ("Là anh lớp trên dẫn em đi đấy.", ("chị", "em"), "He's the one who showed you.", []),
+        ("Tớ gặp chị phó chủ tịch rồi.", ("tớ", "cậu"), "I met the vice president.", []),
+        ("Sai rồi, cậu em.", ("chị", "em"), "Wrong, my boy.", []),
+        ("Sao một cậu con trai như anh lại khóc?", ("em", "anh"), "Why would a boy cry?", []),
+        # The word may stand for "you" or "I", which the line has in no other way: still a slip.
+        ("Cô thấy cô ấy chưa?", ("tớ", "cậu"), "Did you see her?", ["cô"]),
+        ("Anh sẽ đánh bại hắn.", ("tôi", "cậu"), "I'll beat him.", ["anh"]),
+        ("Cô đi đâu đấy?", ("tớ", "cậu"), "Where are you going?", ["cô"]),
+        # Each sentence is judged by its own original.
+        ("Cảm ơn anh! Ông ấy tuyệt lắm.", ("tớ", "cậu"), "Thanks! He's great.", ["anh"]),
+        ("Cảm ơn anh, ông ấy tuyệt lắm.", ("tớ", "cậu"), "Thanks! He's great.", ["anh"]),
+        ("Anh nghe hắn đi.", ("tớ", "cậu"), "Just listen to him.", ["anh"]),
+        ("Anh cứ nghe đi.", ("tớ", "cậu"), "Just listen to him.", ["anh"]),
+        (
+            "Tớ đã bảo cậu là anh ấy sẽ tới. Anh không nghe à?",
+            ("tớ", "cậu"),
+            "I told you he'd come. Didn't you listen?",
+            ["anh"],
+        ),
+        # Calling the listener by the wrong word, beside a "he" or "she" said some other way.
+        ("Cô ơi, đợi đã!", ("em", "thầy"), "Sensei, wait!", ["cô"]),
+        ("Chào buổi sáng cô!", ("em", "thầy"), "Good morning, Sensei!", ["cô"]),
+        ("Ông ấy nói sẽ đến mà, anh.", ("tớ", "cậu"), "He said he'd come.", ["anh"]),
+        ("Hắn mất chìa khóa, nhớ không anh?", ("tớ", "cậu"), "He lost his keys, eh?", ["anh"]),
+        ("Đừng nói nhé, cô.", ("tớ", "cậu"), "Don't tell her.", ["cô"]),
+        # Quotes and commas do not make a sentence more on one side.
+        (
+            "‘Cô lại quên rồi. Cậu đến không?’",
+            ("tớ", "cậu"),
+            "‘She forgot again. Are you coming?’",
+            [],
+        ),
+    ],
+)
+def test_someone_the_line_talks_about_is_not_the_listener(
+    said: str, pair: tuple[str, str], source: str, bad: list[str]
+) -> None:
+    assert forbidden_pronouns(said, *pair, source) == bad
+
+
+def test_a_speaker_may_turn_to_someone_else_by_name() -> None:
+    bible = Bible(
+        series="S",
+        characters=[
+            Character(id="a", code="an", name="Aki"),
+            Character(id="b", code="bo", name="Botan"),
+            Character(id="c", code="ch", name="Chika"),
+        ],
+        edges=[
+            Edge(src="a", dst="b", self_term="tôi", other_term="bà"),
+            Edge(src="a", dst="c", self_term="anh", other_term="em"),
+        ],
+    )
+    at = (1, 1, 1)
+    turned = functools.partial(called_words, bible, "a", "b", at)
+    assert turned("Shut up. Oh, hey, Chika-chan!") == {1: {"anh", "em"}}
+    assert turned("Chika! Watch out!") == {0: {"anh", "em"}}
+    for talked_about in (
+        "I saw Chika with you.",
+        "My sister, Chika, told me about you.",
+        "I went with Dora, Chika, and Emi.",
+        "Who? Chika.",
+        "Hey, Botan!",
+    ):
+        assert turned(talked_about) == {}
+    # Only the sentence that calls her: the next one is to the listener again.
+    said = "Chào em, Chika! Còn em thì sao?"
+    source = "Hey, Chika! And how about you?"
+    assert forbidden_pronouns(said, "tôi", "bà", source, turned(source)) == ["em"]
+    # No telling which sentence calls her: then no word is excused.
+    said = "Chào Chika! Botan, em đến không, anh đợi."
+    source = "Hey, Chika! Botan, are you coming? I'll wait."
+    assert forbidden_pronouns(said, "tôi", "bà", source, turned(source)) == ["em", "anh"]

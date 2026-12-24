@@ -54,9 +54,11 @@ class RouteBody(BaseModel):
     models: list[str]  # "provider:model", first = primary, then the fallback chain in order
 
 
+RouteSpec = Annotated[str, Field(max_length=300)]  # "provider:model"
+
+
 class CompareBody(BaseModel):
-    route_a: Annotated[str, Field(max_length=300)]  # "provider:model"
-    route_b: Annotated[str, Field(max_length=300)]
+    routes: Annotated[list[RouteSpec], Field(max_length=20)]  # two to six
     # This comparison's own cap in USD, on top of the volume's (the confirm dialog's figure).
     budget_usd: Annotated[float, Field(ge=0, le=100_000, allow_inf_nan=False)] | None = None
 
@@ -66,6 +68,8 @@ class PickBody(BaseModel):
     # SQLite cannot hold is a 422, not a 500.
     run_id: Annotated[int, Field(ge=1, le=2**63 - 1)]
     choice: services.CompareChoice
+    # The side liked best per passage (segment id → side), for the count on the summary.
+    line_picks: Annotated[dict[int, services.CompareLabel], Field(max_length=5000)] = {}
 
 
 def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
@@ -89,20 +93,18 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
 
     @r.get("/volumes/{vid}/compare/plan")
     def compare_plan(
-        vid: int,
-        route_a: Annotated[str, Query(max_length=300)],
-        route_b: Annotated[str, Query(max_length=300)],
+        vid: int, routes: Annotated[list[RouteSpec], Query(max_length=20)]
     ) -> comparing.ComparePlan:
-        """What comparing two models on the sample chapter costs (ADR-0020); 422 for a bad,
-        free or repeated model."""
-        return edit_call(lambda: comparing.compare_plan(settings, vid, route_a, route_b))
+        """What comparing two to six models on the sample chapter costs (ADR-0020); 422 for a
+        bad, free or repeated model."""
+        return edit_call(lambda: comparing.compare_plan(settings, vid, routes))
 
     @r.post("/volumes/{vid}/compare")
     def compare_start(vid: int, body: CompareBody) -> JobStarted:
-        """Start a ``compare`` job: the sample chapter by both models, stored apart from the
-        volume's translations. 422 for a bad/free/identical pair, 409 when a model is not
+        """Start a ``compare`` job: the sample chapter by each model, stored apart from the
+        volume's translations. 422 for a bad/free/repeated model, 409 when a model is not
         connected or the volume is archived."""
-        spec = CompareSpec(body.route_a, body.route_b, body.budget_usd)
+        spec = CompareSpec(tuple(body.routes), body.budget_usd)
         job_id, created = edit_call(
             lambda: start_checked(manager, settings, vid, "compare", compare=spec)
         )
@@ -110,15 +112,17 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
 
     @r.get("/volumes/{vid}/compare")
     def compare_get(vid: int) -> services.CompareState:
-        """The latest comparison, sides labelled A/B only until a pick; plus the series' last
+        """The latest comparison, sides labelled A, B, C… only until a pick; plus the series' last
         verdict (which model the reader preferred)."""
         return store_call(lambda: services.compare_state(settings, vid))
 
     @r.post("/volumes/{vid}/compare/pick")
     def compare_pick(vid: int, body: PickBody) -> services.CompareVerdict:
         """Record the pick (an event), then reveal each side's model and cost. The first pick
-        of a run stands; 404 for a run of another volume."""
-        return store_call(lambda: services.pick_compare(settings, vid, body.run_id, body.choice))
+        of a run stands; 404 for a run of another volume, 422 for a side it does not have."""
+        return edit_call(
+            lambda: services.pick_compare(settings, vid, body.run_id, body.choice, body.line_picks)
+        )
 
     @r.get("/series/{series_id}/queue/plan")
     def series_queue_plan(

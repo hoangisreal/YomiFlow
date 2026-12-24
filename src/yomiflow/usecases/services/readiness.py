@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Literal
 
 from pydantic import BaseModel
@@ -110,14 +111,12 @@ def _as_translate(settings: Settings, choice: ModelChoice) -> Settings:
     return settings.model_copy(update={"translate": choice})
 
 
-def compare_readiness(
-    settings: Settings, choices: tuple[ModelChoice, ModelChoice]
-) -> list[StageReadiness]:
+def compare_readiness(settings: Settings, choices: Sequence[ModelChoice]) -> list[StageReadiness]:
     """Whether each compared model can run here (key, store, binary), like a translate step."""
     return [r for c in choices for r in stage_readiness(_as_translate(settings, c), ("translate",))]
 
 
-def require_compare_ready(settings: Settings, choices: tuple[ModelChoice, ModelChoice]) -> None:
+def require_compare_ready(settings: Settings, choices: Sequence[ModelChoice]) -> None:
     """ModelNotReadyError (409) before the cost question, as :func:`require_ready` does."""
     for choice in choices:
         require_ready(_as_translate(settings, choice), ("translate",))

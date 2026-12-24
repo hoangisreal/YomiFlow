@@ -53,7 +53,7 @@ The app's one button (`pipeline.py`) chains read ahead → translate → fix pro
 the automatic mode (`run_auto`, ADR-0025) approves the notebook, runs AI review and one bounded redo pass, exports the
 EPUB and leaves the remaining findings to the reader. Neither stops for a few lines no model could translate.
 A series queue runs Phase 1 and Phase 2 volume by volume and stops at a notebook to review (ADR-0021); its automatic mode runs the full automatic pipeline per volume. A `compare` job
-translates the sample chapter with two models in a scratch copy of the database and names them only after the reader
+translates the sample chapter with two to six models in a scratch copy of the database and names them only after the reader
 picks (ADR-0020). A reference translation the user owns can teach the bible (ADR-0017).
 
 ## 4. Processes

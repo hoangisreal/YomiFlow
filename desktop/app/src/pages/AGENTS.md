@@ -38,6 +38,6 @@ Settings
 Screens in one file
 - `Monitor.tsx`: `Monitor` (all active jobs, series queues and recent finished logs)
 - `Inbox.tsx`: `Inbox` (open issues by kind) · `Tools.tsx`: `Tools`, `FindReplace`, `Rules`, `Suggestions`
-- `Compare.tsx`: `Compare` (blind A/B of two models, ADR-0020)
+- `Compare.tsx`: `Compare` (blind, two to six models, ADR-0020)
 
 `pages.test.tsx` renders whole pages over a faked sidecar: its fixtures need every new required API field.

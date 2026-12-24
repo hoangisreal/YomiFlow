@@ -1068,15 +1068,15 @@ export interface paths {
         };
         /**
          * Compare Get
-         * @description The latest comparison, sides labelled A/B only until a pick; plus the series' last
+         * @description The latest comparison, sides labelled A, B, C… only until a pick; plus the series' last
          *     verdict (which model the reader preferred).
          */
         get: operations["compare_get_api_v1_volumes__vid__compare_get"];
         put?: never;
         /**
          * Compare Start
-         * @description Start a ``compare`` job: the sample chapter by both models, stored apart from the
-         *     volume's translations. 422 for a bad/free/identical pair, 409 when a model is not
+         * @description Start a ``compare`` job: the sample chapter by each model, stored apart from the
+         *     volume's translations. 422 for a bad/free/repeated model, 409 when a model is not
          *     connected or the volume is archived.
          */
         post: operations["compare_start_api_v1_volumes__vid__compare_post"];
@@ -1098,7 +1098,7 @@ export interface paths {
         /**
          * Compare Pick
          * @description Record the pick (an event), then reveal each side's model and cost. The first pick
-         *     of a run stands; 404 for a run of another volume.
+         *     of a run stands; 404 for a run of another volume, 422 for a side it does not have.
          */
         post: operations["compare_pick_api_v1_volumes__vid__compare_pick_post"];
         delete?: never;
@@ -1116,8 +1116,8 @@ export interface paths {
         };
         /**
          * Compare Plan
-         * @description What comparing two models on the sample chapter costs (ADR-0020); 422 for a bad,
-         *     free or repeated model.
+         * @description What comparing two to six models on the sample chapter costs (ADR-0020); 422 for a
+         *     bad, free or repeated model.
          */
         get: operations["compare_plan_api_v1_volumes__vid__compare_plan_get"];
         put?: never;
@@ -2228,26 +2228,32 @@ export interface components {
         CompareBody: {
             /** Budget Usd */
             budget_usd?: number | null;
-            /** Route A */
-            route_a: string;
-            /** Route B */
-            route_b: string;
+            /** Routes */
+            routes: string[];
+        };
+        /**
+         * CompareDropout
+         * @description A model that could not finish the chapter: named at once, it is not one of the sides.
+         */
+        CompareDropout: {
+            /** Model */
+            model: string;
+            /** Reason */
+            reason: string;
         };
         /** CompareLine */
         CompareLine: {
-            /** A */
-            a: string | null;
-            /** B */
-            b: string | null;
             /** Segment Id */
             segment_id: number;
             /** Source */
             source: string;
+            /** Texts */
+            texts: (string | null)[];
         };
         /**
          * ComparePlan
-         * @description The cost question of a two-model comparison (ADR-0020): reading ahead when the notebook
-         *     is new, then the sample chapter once per model, about twice one trial chapter.
+         * @description The cost question of a comparison (ADR-0020): reading ahead when the notebook is new, then
+         *     the sample chapter once per model.
          */
         ComparePlan: {
             /** Cap Usd */
@@ -2279,7 +2285,7 @@ export interface components {
         };
         /**
          * CompareRun
-         * @description One finished comparison. Until ``verdict`` is set nothing here says which model is A:
+         * @description One finished comparison. Until ``verdict`` is set nothing here says which model is which:
          *     ``models`` is sorted by name and the per-side cost (a hint at the model) is held back.
          */
         CompareRun: {
@@ -2291,6 +2297,10 @@ export interface components {
             cost_usd: number;
             /** Created At */
             created_at: string;
+            /** Dropouts */
+            dropouts: components["schemas"]["CompareDropout"][];
+            /** Labels */
+            labels: ("A" | "B" | "C" | "D" | "E" | "F")[];
             /** Lines */
             lines: components["schemas"]["CompareLine"][];
             /** Models */
@@ -2307,8 +2317,20 @@ export interface components {
             cost_usd: number;
             /** Failed */
             failed: number;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "A" | "B" | "C" | "D" | "E" | "F";
             /** Model */
             model: string;
+            /**
+             * Picks
+             * @default 0
+             */
+            picks: number;
+            /** Seconds */
+            seconds?: number | null;
         };
         /** CompareState */
         CompareState: {
@@ -2320,19 +2342,19 @@ export interface components {
          * @description The reader's pick and, now that it is made, which model wrote each side.
          */
         CompareVerdict: {
-            A: components["schemas"]["CompareSide"];
-            B: components["schemas"]["CompareSide"];
             /** Chapter */
             chapter: string;
             /**
              * Choice
              * @enum {string}
              */
-            choice: "A" | "B" | "same";
+            choice: "A" | "B" | "C" | "D" | "E" | "F" | "same";
             /** Picked At */
             picked_at: string;
             /** Run Id */
             run_id: number;
+            /** Sides */
+            sides: components["schemas"]["CompareSide"][];
             /** Volume Id */
             volume_id: number;
             /** Winner */
@@ -3002,7 +3024,14 @@ export interface components {
              * Choice
              * @enum {string}
              */
-            choice: "A" | "B" | "same";
+            choice: "A" | "B" | "C" | "D" | "E" | "F" | "same";
+            /**
+             * Line Picks
+             * @default {}
+             */
+            line_picks: {
+                [key: string]: "A" | "B" | "C" | "D" | "E" | "F";
+            };
             /** Run Id */
             run_id: number;
         };
@@ -6223,8 +6252,7 @@ export interface operations {
     compare_plan_api_v1_volumes__vid__compare_plan_get: {
         parameters: {
             query: {
-                route_a: string;
-                route_b: string;
+                routes: string[];
             };
             header?: never;
             path: {

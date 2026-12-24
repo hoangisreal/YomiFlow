@@ -13,7 +13,8 @@ export interface JobOutcome {
 
 export function jobMessage(job: JobOutcome, t: TFunction): string {
   if (!job.outcome) return progressText(job.message, t)
-  const data = job.outcome_data ?? {}
+  // A comparison stored before 0.3.2 always had two models and did not say so.
+  const data: Record<string, number | string> = { models: 2, ...job.outcome_data }
   // A failed job names its error by code too: say it in the app's language, not the sidecar's.
   const said = errorText(data.error_code, data, String(data.detail ?? ''))
   const detail = [said, errorPlace(data)].filter(Boolean).join(' ')

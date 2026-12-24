@@ -128,10 +128,11 @@ def test_job_fn_maps_every_kind_to_its_structured_outcome(
     monkeypatch.setattr(
         comparing,
         "compare",
-        lambda *_a, **_k: SimpleNamespace(chapter="Chapter One", run_id=42),
+        lambda *_a, **_k: SimpleNamespace(chapter="Chapter One", run_id=42, labels=["A", "B"]),
     )
-    out = job_fn(settings, 1, "compare", compare=CompareSpec("echo:a", "echo:b"))(noop, cancel)
-    assert out.code == "compare" and out.data == {"chapter": "Chapter One", "run": 42}
+    out = job_fn(settings, 1, "compare", compare=CompareSpec(("echo:a", "echo:b")))(noop, cancel)
+    assert out.code == "compare"
+    assert out.data == {"chapter": "Chapter One", "run": 42, "models": 2}
     assert "echo:a" not in out.message and "echo:b" not in out.message
 
     # automatic mode outcomes: done clean, done with findings left, failed lines (ADR-0025)

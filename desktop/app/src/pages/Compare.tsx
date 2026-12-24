@@ -1,6 +1,6 @@
-// Blind model comparison (ADR-0020): the sample chapter translated by two models, shown as A and
-// B in an order the server drew; the reader picks the better one (or "about the same") and only
-// then learns which model wrote which side and what each cost. The volume's translation is
+// Blind model comparison (ADR-0020): the sample chapter translated by two to six models, shown as
+// A, B, C… in an order the server drew; the reader picks the best one (or "about the same") and
+// only then learns which model wrote which side, what each cost and how long it took. The volume's translation is
 // untouched, so this works before, during or after translating the volume.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -10,9 +10,9 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { Button, ErrorBox, Loading, Page, Panel, Progress } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
-import { compareStep, pairReady, suggestSecondModel } from '../lib/text/compare'
+import { compareStep, listReady, MAX_MODELS, repeated, suggestSecondModel } from '../lib/text/compare'
 import { useConfirm } from '../lib/ui/confirm'
-import { usd } from '../lib/text/format'
+import { duration, usd } from '../lib/text/format'
 import { useStopJob, useVolumeJob, type JobEvent } from '../lib/jobs/jobs'
 import { jobMessage } from '../lib/jobs/outcome'
 import { progressText } from '../lib/jobs/progress'
@@ -25,6 +25,7 @@ type Run = Schemas['CompareRun']
 type Verdict = Schemas['CompareVerdict']
 type Plan = Schemas['ComparePlan']
 type Choice = Schemas['PickBody']['choice']
+type Label = Schemas['CompareRun']['labels'][number]
 
 const LINK = 'font-medium text-moss underline underline-offset-4 hover:text-ink'
 
@@ -86,7 +87,7 @@ function SeriesLast({ v }: { v: Verdict }) {
     <p className="text-sm text-ink-muted">
       {v.winner
         ? t('compare.seriesLast', { chapter: v.chapter, model: v.winner })
-        : t('compare.seriesLastSame', { chapter: v.chapter, a: v.A.model, b: v.B.model })}
+        : t('compare.seriesLastSame', { chapter: v.chapter, models: v.sides.map((x) => x.model).join(', ') })}
     </p>
   )
 }
@@ -107,7 +108,7 @@ function rangeWords(p: Plan, t: TFunction, lang: string): { range: string; trial
   return { range: `${low}–${high}`, trial: tl && th ? `${tl}–${th}` : null }
 }
 
-/** Two model pickers (the Settings ones), the price, and the one cost question. */
+/** Two to six model pickers (the Settings ones), the price, and the one cost question. */
 function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarted: () => void }) {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
@@ -117,26 +118,26 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
     queryKey: ['stage-models'],
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/stage-models')),
   })
-  const [draftA, setA] = useState<string | null>(null)
-  const [draftB, setB] = useState<string | null>(null)
+  const [draft, setDraft] = useState<string[] | null>(null)
   // Start from the volume's own model and either its first backup model or another distinct
   // model available right away (so a single multi-model provider like agy does not leave B blank).
   const list = conns.data ?? []
-  const a = draftA ?? saved.data?.translate ?? ''
-  const atA = a.indexOf(':')
-  const providerA = atA > 0 ? a.slice(0, atA) : ''
-  const listedA = useModelList(list.find((c) => c.id === providerA))
-  const fallbackB = saved.data?.translate_chain?.[0] || suggestSecondModel(a, listedA.data?.models ?? [], list)
-  const b = draftB ?? fallbackB
-  const ready = pairReady(a, b)
+  const own = draft?.[0] ?? saved.data?.translate ?? ''
+  const at = own.indexOf(':')
+  const listed = useModelList(list.find((c) => c.id === (at > 0 ? own.slice(0, at) : '')))
+  const second = saved.data?.translate_chain?.[0] || suggestSecondModel(own, listed.data?.models ?? [], list)
+  const routes = draft ?? [own, second]
+  const set = (n: number, spec: string) => setDraft(routes.map((r, i) => (i === n ? spec : r)))
+  const twice = repeated(routes)
+  const ready = listReady(routes)
   const plan = useQuery({
-    queryKey: ['volume', vid, 'compare-plan', a, b],
+    queryKey: ['volume', vid, 'compare-plan', routes],
     enabled: ready,
     retry: false,
     queryFn: async () =>
       unwrap(
         await (await api()).GET('/api/v1/volumes/{vid}/compare/plan', {
-          params: { path: { vid }, query: { route_a: a, route_b: b } },
+          params: { path: { vid }, query: { routes } },
         }),
       ),
   })
@@ -148,14 +149,14 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
       const questions =
         p.unpriced.length > 0
           ? [t('flow.askUnpriced', { models: p.unpriced.join(', ') })]
-          : [t('compare.ask', { chapter: p.chapter, range: words.range })]
+          : [t('compare.ask', { chapter: p.chapter, range: words.range, count: routes.length })]
       for (const question of questions) {
         if (!(await confirm(question))) return null
       }
       return unwrap(
         await (await api()).POST('/api/v1/volumes/{vid}/compare', {
           params: { path: { vid } },
-          body: { route_a: a, route_b: b },
+          body: { routes },
         }),
       )
     },
@@ -172,16 +173,29 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
   return (
     <Panel>
       <div className="space-y-4 text-sm">
-        <ModelPicker label={t('compare.first')} value={a} conns={list} onChange={setA} />
-        <ModelPicker label={t('compare.second')} value={b} conns={list} onChange={setB} />
-        {b.trim() === '' && <p className="text-ink-muted">{t('compare.pickSecond')}</p>}
+        {routes.map((spec, n) => (
+          <div key={n} className="space-y-1">
+            <ModelPicker label={t('compare.model', { n: n + 1 })} value={spec} conns={list} onChange={(v) => set(n, v)} />
+            {routes.length > 2 && (
+              <Button variant="ghost" size="sm" onClick={() => setDraft(routes.filter((_, i) => i !== n))}>
+                {t('compare.remove', { n: n + 1 })}
+              </Button>
+            )}
+          </div>
+        ))}
+        {routes[1]?.trim() === '' && <p className="text-ink-muted">{t('compare.pickSecond')}</p>}
+        {routes.length < MAX_MODELS && (
+          <Button variant="ghost" size="sm" onClick={() => setDraft([...routes, ''])}>
+            {t('compare.add')}
+          </Button>
+        )}
         <p className="text-ink-muted">{t('compare.shuffled')}</p>
-        {a.trim() !== '' && a.trim() === b.trim() && <p className="text-amber">{t('errors.compare_same_model', { model: a })}</p>}
+        {twice && <p className="text-amber">{t('errors.compare_same_model', { model: twice })}</p>}
         {plan.isError && ready && <ErrorBox error={plan.error} />}
         {p && words && (
           <div className="space-y-1">
             <p>{t('compare.chapter', { chapter: p.chapter })}</p>
-            <p>{words.trial ? t('compare.estimate', { range: words.range, trial: words.trial }) : t('compare.estimatePlain', { range: words.range })}</p>
+            <p>{words.trial ? t('compare.estimate', { range: words.range, trial: words.trial, count: routes.length }) : t('compare.estimatePlain', { range: words.range })}</p>
             {p.needs_prescan && <p className="text-ink-muted">{t('compare.readAhead')}</p>}
             {p.not_ready.map((r, i) => (
               <p key={i} className="text-amber">
@@ -203,12 +217,12 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
   )
 }
 
-/** The comparison job: which of the two translations runs (never which side or model), and Stop. */
+/** The comparison job: which of the translations runs (never which side or model), and Stop. */
 function Running({ job }: { job: JobEvent }) {
   const { t, i18n } = useTranslation()
   const { stop, stopping, error } = useStopJob(job.job.id)
   const step = compareStep(job.job.message)
-  const what = step === 'prescan' ? t('compare.stepPrescan') : step ? t('compare.stepSide', { n: step }) : ''
+  const what = step === 'prescan' ? t('compare.stepPrescan') : step ? t('compare.stepSide', { n: step.turn, of: step.of }) : ''
   return (
     <Panel>
       <div aria-live="polite" className="space-y-2 text-sm">
@@ -228,45 +242,74 @@ function Running({ job }: { job: JobEvent }) {
 }
 
 /** Both versions line by line, the pick, and after it the reveal. */
+const GRID: Record<number, string> = { 2: 'grid-cols-2', 3: 'grid-cols-3' }
+
 function Result({ vid, run }: { vid: number; run: Run }) {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
+  // The side liked best per passage, as the reader goes; the count helps with the final pick.
+  const [liked, setLiked] = useState<Record<number, Label>>({})
   const pick = useMutation({
     mutationFn: async (choice: Choice) =>
       unwrap(
         await (await api()).POST('/api/v1/volumes/{vid}/compare/pick', {
           params: { path: { vid } },
-          body: { run_id: run.run_id, choice },
+          body: { run_id: run.run_id, choice, line_picks: liked },
         }),
       ),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid, 'compare'] }),
   })
   const verdict = run.verdict
-  const cell = (text: string | null | undefined) =>
-    text ? (
-      <p className="text-reading-vi whitespace-pre-wrap">{stripTags(text)}</p>
-    ) : (
-      <p className="text-sm text-rust">{t('compare.missing')}</p>
-    )
+  const name = (label: Label) => {
+    const model = verdict?.sides.find((x) => x.label === label)?.model
+    return t('compare.side', { side: label }) + (model ? ` · ${model}` : '')
+  }
+  const count = (label: Label) => Object.values(liked).filter((x) => x === label).length
+  const like = (id: number, label: Label) =>
+    setLiked(({ [id]: now, ...rest }) => (now === label ? rest : { ...rest, [id]: label }))
   return (
     <section className="space-y-4">
       <div className="space-y-1 text-sm">
         <p className="font-semibold">{t('compare.chapter', { chapter: run.chapter })}</p>
-        <p className="text-ink-muted">{t('compare.pair', { a: run.models[0], b: run.models[1] })}</p>
+        <p className="text-ink-muted">{t('compare.models', { models: run.models.join(', ') })}</p>
         <p className="text-ink-muted">{t('compare.total', { cost: usd(run.cost_usd, i18n.language) })}</p>
+        {run.dropouts.map((d) => (
+          <p key={d.model} className="text-amber">{t('compare.dropout', { model: d.model, reason: d.reason })}</p>
+        ))}
+        {!verdict && <p className="max-w-prose text-ink-muted">{t('compare.likeHint')}</p>}
       </div>
       {verdict && <Reveal v={verdict} />}
-      <div className="grid grid-cols-2 gap-7 px-3 text-overline text-ink-muted">
-        <span>{verdict ? `${t('compare.side', { side: 'A' })} · ${verdict.A.model}` : t('compare.side', { side: 'A' })}</span>
-        <span>{verdict ? `${t('compare.side', { side: 'B' })} · ${verdict.B.model}` : t('compare.side', { side: 'B' })}</span>
-      </div>
       <ul>
         {run.lines.map((line) => (
           <li key={line.segment_id} className="border-b border-line px-3 py-4">
             <p className="text-reading-en text-sm whitespace-pre-wrap text-ink-muted">{line.source}</p>
-            <div className="mt-2 grid grid-cols-2 gap-7">
-              {cell(line.a)}
-              {cell(line.b)}
+            <div className={`mt-2 grid gap-x-7 gap-y-4 ${GRID[run.labels.length] ?? 'grid-cols-2 xl:grid-cols-3'}`}>
+              {run.labels.map((label, n) => {
+                const text = line.texts[n]
+                return (
+                  <div key={label} className="min-w-0 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-overline text-ink-muted">
+                      <span className="min-w-0 break-words">{name(label)}</span>
+                      {!verdict && text && (
+                        <button
+                          type="button"
+                          aria-pressed={liked[line.segment_id] === label}
+                          aria-label={t('compare.like', { side: label })}
+                          onClick={() => like(line.segment_id, label)}
+                          className={`h-7 shrink-0 rounded-full border px-2.5 ${liked[line.segment_id] === label ? 'border-moss bg-moss text-on-moss' : 'border-line hover:text-ink'}`}
+                        >
+                          {t('compare.likeShort')}
+                        </button>
+                      )}
+                    </div>
+                    {text ? (
+                      <p className="text-reading-vi whitespace-pre-wrap">{stripTags(text)}</p>
+                    ) : (
+                      <p className="text-sm text-rust">{t('compare.missing')}</p>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           </li>
         ))}
@@ -275,16 +318,15 @@ function Result({ vid, run }: { vid: number; run: Run }) {
         <div className="sticky bottom-0 border-t border-line bg-paper py-4">
           <div className="flex flex-wrap items-center gap-3">
             <p className="mr-auto font-semibold">{t('compare.question')}</p>
-            {(['A', 'B', 'same'] as const).map((c) => (
-              <Button
-                key={c}
-                variant={c === 'same' ? 'ghost' : 'primary'}
-                disabled={pick.isPending}
-                onClick={() => pick.mutate(c)}
-              >
-                {t(c === 'A' ? 'compare.pickA' : c === 'B' ? 'compare.pickB' : 'compare.pickSame')}
+            {run.labels.map((label) => (
+              <Button key={label} disabled={pick.isPending} onClick={() => pick.mutate(label)}>
+                {t('compare.pick', { side: label })}
+                {count(label) > 0 && <span className="font-normal opacity-80">{count(label)}</span>}
               </Button>
             ))}
+            <Button variant="ghost" disabled={pick.isPending} onClick={() => pick.mutate('same')}>
+              {t('compare.pickSame')}
+            </Button>
           </div>
           {pick.isError && <ErrorBox error={pick.error} />}
         </div>
@@ -293,31 +335,85 @@ function Result({ vid, run }: { vid: number; run: Run }) {
   )
 }
 
+/** Who wrote what, once the reader has picked: a row per side, and the winner one click away. */
 function Reveal({ v }: { v: Verdict }) {
   const { t, i18n } = useTranslation()
-  const side = (s: 'A' | 'B') => {
-    const d = v[s]
-    const cost = usd(d.cost_usd, i18n.language)
-    const failed = d.failed ? ` · ${t('compare.failed', { count: d.failed })}` : ''
-    return `${t('compare.reveal', { side: s, model: d.model, cost })}${failed}`
-  }
+  const winner = v.sides.find((s) => s.label === v.choice)
+  const head = 'px-3 py-2 text-left font-medium text-ink-muted'
   return (
     <Panel>
-      <div role="status" className="space-y-1 text-sm">
+      <div role="status" className="space-y-3 text-sm">
         <p className="text-[17px] leading-6 font-semibold">
-          {v.choice === 'same' ? t('compare.same') : t('compare.winner', { side: v.choice, model: v.winner ?? '' })}
+          {winner ? t('compare.winner', { side: winner.label, model: winner.model }) : t('compare.same')}
         </p>
-        <p>{side('A')}</p>
-        <p>{side('B')}</p>
-        {v.winner && (
-          <p className="text-ink-muted">
-            {t('compare.useHint')}{' '}
-            <Link className={LINK} to="/settings">
-              {t('compare.openSettings')}
-            </Link>
-          </p>
-        )}
+        <div className="overflow-x-auto">
+          <table className="w-full tabular-nums">
+            <thead>
+              <tr className="border-b border-line">
+                {(['side', 'model', 'picks', 'failed', 'time', 'cost'] as const).map((c) => (
+                  <th key={c} scope="col" className={head}>{t(`compare.column.${c}`)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {v.sides.map((s) => (
+                <tr key={s.label} className={`border-b border-line ${s.label === v.choice ? 'font-semibold' : ''}`}>
+                  <td className="px-3 py-2">{s.label}</td>
+                  <td className="px-3 py-2 break-all">{s.model}</td>
+                  <td className="px-3 py-2">{s.picks}</td>
+                  <td className="px-3 py-2">{s.failed}</td>
+                  <td className="px-3 py-2">{s.seconds == null ? '—' : duration(s.seconds, t)}</td>
+                  <td className="px-3 py-2">{usd(s.cost_usd, i18n.language)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {winner && <UseModel model={winner.model} />}
       </div>
     </Panel>
+  )
+}
+
+/** Make the winner the model that translates, without a trip to Settings. */
+function UseModel({ model }: { model: string }) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const vid = useVid()
+  const saved = useQuery({
+    queryKey: ['stage-models'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/stage-models')),
+  })
+  const use = useMutation({
+    mutationFn: async () => {
+      if (!saved.data) return null
+      const chain = (saved.data.translate_chain ?? []).filter((m) => m !== model)
+      return unwrap(
+        await (await api()).PUT('/api/v1/stage-models', {
+          body: { ...saved.data, translate: model, translate_chain: chain },
+        }),
+      )
+    },
+    onSuccess: (data) => {
+      if (data) qc.setQueryData(['stage-models'], data)
+      void qc.invalidateQueries({ queryKey: ['volume', vid] })
+    },
+  })
+  if (saved.data?.translate === model) {
+    return (
+      <p role="status" className="text-ink-muted">
+        {t('compare.inUse')}{' '}
+        <Link className={LINK} to="/v/$vid" params={{ vid: String(vid) }}>{t('compare.toVolume')}</Link>
+      </p>
+    )
+  }
+  return (
+    <div className="space-y-1">
+      <Button size="sm" disabled={!saved.data || use.isPending} pending={use.isPending} onClick={() => use.mutate()}>
+        {t('compare.use')}
+      </Button>
+      <p className="text-ink-muted">{t('compare.useHint')}</p>
+      {use.isError && <ErrorBox error={use.error} />}
+    </div>
   )
 }

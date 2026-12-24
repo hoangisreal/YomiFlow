@@ -1,22 +1,27 @@
 import { describe, expect, it } from 'vitest'
-import { compareStep, complete, pairReady, suggestSecondModel } from './compare'
+import { compareStep, complete, listReady, repeated, suggestSecondModel } from './compare'
 
 describe('compare helpers', () => {
   it('reads the step from the job message', () => {
     expect(compareStep('1/3 Đọc trước: map 2/5')).toBe('prescan')
-    expect(compareStep('2/3 Lượt 1: cảnh 1/4')).toBe(1)
-    expect(compareStep('3/3 Lượt 2: xong')).toBe(2)
+    expect(compareStep('2/3 Lượt 1: cảnh 1/4')).toEqual({ turn: 1, of: 2 })
+    expect(compareStep('7/7 Lượt 6: xong')).toEqual({ turn: 6, of: 6 })
     expect(compareStep('cảnh 1/4')).toBeNull()
     expect(compareStep('4/3 x: y')).toBeNull()
   })
 
-  it('needs two different, complete models', () => {
+  it('needs two to six different, complete models', () => {
     expect(complete('deepseek:deepseek-flash')).toBe(true)
     expect(complete('deepseek:')).toBe(false)
     expect(complete(':model')).toBe(false)
-    expect(pairReady('a:x', 'a:y')).toBe(true)
-    expect(pairReady('a:x', ' a:x ')).toBe(false)
-    expect(pairReady('a:x', 'a:')).toBe(false)
+    expect(listReady(['a:x', 'a:y'])).toBe(true)
+    expect(listReady(['a:x', 'a:y', 'a:z', 'b:x', 'b:y', 'b:z'])).toBe(true)
+    expect(listReady(['a:x', 'a:y', 'a:z', 'b:x', 'b:y', 'b:z', 'b:t'])).toBe(false)
+    expect(listReady(['a:x'])).toBe(false)
+    expect(listReady(['a:x', 'b:y', ' a:x '])).toBe(false)
+    expect(listReady(['a:x', 'a:'])).toBe(false)
+    expect(repeated(['a:x', '', ''])).toBeNull()
+    expect(repeated(['a:x', 'b:y', ' a:x '])).toBe('a:x')
   })
 
   it('suggests another ready provider or another distinct model on the same provider', () => {

@@ -51,6 +51,7 @@ const freshDb = () => ({
   translated: LINES,
   leftOut: 0, // lines no model could translate
   pending: [] as string[],
+  compare: null as Schemas['CompareRun'] | null,
   rules: [] as Schemas['RuleView'][],
   issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
   notes: false, // translator's notes on for the series
@@ -86,6 +87,14 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   }
   if (path === '/volumes') return [{ ...volume, segments: LINES, translated: db.translated, open_issues: 0, exported: false, has_cover: false }]
   if (path === '/settings/budget') return body
+  if (method === 'PUT' && path === '/stage-models') return body
+  if (method === 'POST' && path === '/volumes/1/compare/pick') {
+    const run = db.compare!
+    const sides = run.labels.map((label, i) => ({ label, model: run.models[i]!, cost_usd: 0.1, failed: 0, seconds: 65, picks: 0 }))
+    const winner = sides.find((x) => x.label === body?.choice)?.model ?? null
+    db.compare = { ...run, verdict: { run_id: 7, volume_id: 1, chapter: 'One', choice: body?.choice as never, winner, sides, picked_at: '' } }
+    return db.compare.verdict
+  }
   if (method === 'PUT' && path === '/volumes/1/bible/style') {
     db.pending = ['rin'] // the server keeps what an edit left to redo
     return { revision: 'r2', address_style: 'classic', changed_edges: 1, changed_characters: ['rin'] }
@@ -126,6 +135,8 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     '/volumes/1/export': () => ({
       report: null, downloadable: false, file_name: 'Fixture - T01 (vi).epub', file_name_bilingual: 'Fixture - T01 (vi) (song ngữ).epub',
     }),
+    '/volumes/1/compare': () => ({ run: db.compare, series_last: null }),
+    '/stage-models': () => ({ translate: 'a:one', prescan_map: 'a:one', prescan_reduce: 'a:one', fallback: null, translate_chain: ['c:three'] }),
     '/readiness': () => [],
     '/fonts': () => [],
     '/settings/export-style': () => ({ font_preset: 'book', text_align: 'default' }),
@@ -492,6 +503,34 @@ it('starting over says what stays, prices the notebook choice, and asks once', a
   fireEvent.click(go)
   fireEvent.click(await screen.findByRole('button', { name: i18n.t('common.confirm') }))
   await waitFor(() => expect(writes.at(-1)?.body).toMatchObject({ kind: 'auto', start_over: 'reread' }))
+})
+
+it('a comparison of three models stays blind until the pick, then offers the winner', async () => {
+  db.compare = {
+    run_id: 7, volume_id: 1, chapter_id: 1, chapter: 'One', created_at: '', labels: ['A', 'B', 'C'],
+    models: ['a:one', 'b:two', 'c:three'], dropouts: [{ model: 'd:four', reason: 'hết hạn mức' }], cost_usd: 0.3,
+    lines: [
+      { segment_id: 1, source: 'Line 1.', texts: ['Một A.', 'Một B.', 'Một C.'] },
+      { segment_id: 2, source: 'Line 2.', texts: ['Hai A.', null, 'Hai C.'] },
+    ],
+    verdict: null,
+  }
+  await open('/v/1/compare')
+  expect(await screen.findByText('Một C.')).toBeInTheDocument()
+  expect(screen.getByText(i18n.t('compare.dropout', { model: 'd:four', reason: 'hết hạn mức' }))).toBeInTheDocument()
+  expect(screen.queryByRole('table')).toBeNull()
+  const likes = screen.getAllByRole('button', { name: i18n.t('compare.like', { side: 'C' }) })
+  fireEvent.click(likes[0]!)
+  fireEvent.click(likes[1]!)
+  fireEvent.click(likes[1]!) // a second press takes it back
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(i18n.t('compare.pick', { side: 'C' }) + ' ?1$') }))
+  const table = await screen.findByRole('table')
+  expect(writes.at(-1)?.body).toEqual({ run_id: 7, choice: 'C', line_picks: { 1: 'C' } })
+  expect(within(table).getByText('c:three')).toBeInTheDocument()
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('compare.use') }))
+  // The winner leaves the backup list it was in.
+  await waitFor(() => expect(writes.at(-1)?.body).toMatchObject({ translate: 'c:three', translate_chain: [] }))
+  expect(await screen.findByText(i18n.t('compare.inUse'))).toBeInTheDocument()
 })
 
 it('starting over with a model of unknown price promises no stop at a cap', async () => {

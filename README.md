@@ -94,7 +94,7 @@ cảnh, bỏ qua được nếu là báo nhầm, và dịch lại được cả 
 
 ### Chọn mô hình tùy ý
 DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter và hơn 20 nhà cung cấp API khác; model trên máy (Ollama, LM
-Studio); hoặc gói subscription qua công cụ chính chủ (`codex`, `agy`), không tốn tiền API. Có **So sánh hai model**
+Studio); hoặc gói subscription qua công cụ chính chủ (`codex`, `agy`), không tốn tiền API. Có **So sánh 2–6 model**
 chấm mù ngay chương đầu và tùy chỉnh **mức suy luận (effort)** trong Cài đặt.
 
 </td>

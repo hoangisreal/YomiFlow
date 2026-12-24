@@ -1,12 +1,13 @@
-"""Two models on one sample chapter, judged blind (ADR-0020): its cost question and its run.
+"""Models side by side on one sample chapter, judged blind (ADR-0020): cost question and run.
 
-Reading ahead, when the notebook is new, is the pipeline's own first step; the two translations
+Reading ahead, when the notebook is new, is the pipeline's own first step; the translations
 are ``services.compare_models``.
 """
 
 from __future__ import annotations
 
 import threading
+from collections.abc import Sequence
 
 from pydantic import BaseModel
 
@@ -21,26 +22,25 @@ from yomiflow.usecases.estimate import is_local, phase2_cost
 from yomiflow.usecases.pipeline import LABELS, RANGE, PipelineError, Progress, _needs_prescan
 
 # Share of the bar for reading ahead when a comparison has to do it first (the rest is split
-# between the two sides).
+# between the sides).
 _COMPARE_PRESCAN_WEIGHT = 0.3
 
 
 class ComparePlan(BaseModel):
-    """The cost question of a two-model comparison (ADR-0020): reading ahead when the notebook
-    is new, then the sample chapter once per model, about twice one trial chapter."""
+    """The cost question of a comparison (ADR-0020): reading ahead when the notebook is new, then
+    the sample chapter once per model."""
 
     volume_id: int
-    chapter: str  # the sample chapter both models translate
+    chapter: str  # the sample chapter every model translates
     needs_prescan: bool
     low_usd: float | None  # None: a model without a known price (subscription or unpriced)
     high_usd: float | None
-    # One trial chapter with the volume's own translate model, so the question can say "about
-    # twice a trial".
+    # One trial chapter with the volume's own translate model, to compare the price with.
     sample_low_usd: float | None
     sample_high_usd: float | None
     cap_usd: float | None
     spent_usd: float
-    local: bool  # both models (and reading ahead, when needed) run on this machine
+    local: bool  # every model (and reading ahead, when needed) runs on this machine
     unpriced: list[str]
     ready: bool
     not_ready: list[services.StageReadiness]
@@ -65,9 +65,9 @@ def _is_plan(settings: Settings, choice: ModelChoice) -> bool:
     return profile is not None and profile.kind in PLAN_KINDS
 
 
-def compare_plan(settings: Settings, volume_id: int, spec_a: str, spec_b: str) -> ComparePlan:
+def compare_plan(settings: Settings, volume_id: int, specs: Sequence[str]) -> ComparePlan:
     """What :func:`compare` will cost, from the same estimate as the volume plan."""
-    choices = services.compare_routes(spec_a, spec_b)
+    choices = services.compare_routes(specs)
     est = services.estimate(settings, volume_id)
     sample = services.sample_chapter(settings, volume_id)
     with open_db(settings.db_path) as conn:
@@ -125,21 +125,20 @@ def compare_stages(settings: Settings, volume_id: int) -> tuple[services.PaidSta
 def compare(
     settings: Settings,
     volume_id: int,
-    spec_a: str,
-    spec_b: str,
+    specs: Sequence[str],
     *,
     budget_usd: float | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> services.CompareRun:
-    """Read ahead when needed (both models need the notebook), then compare the two models on
-    the sample chapter. ``budget_usd`` caps this run on top of the volume's own cap.
+    """Read ahead when needed (every model needs the notebook), then compare the models on the
+    sample chapter. ``budget_usd`` caps this run on top of the volume's own cap.
 
-    Progress reads ``"<n>/3 <step>: <detail>"`` like :func:`pipeline.run`, the two translations
-    as "Lượt 1"/"Lượt 2", never A or B. A flagged address pair does not stop it: both sides get
+    Progress reads ``"<n>/<total> <step>: <detail>"`` like :func:`pipeline.run`, the translations
+    as "Lượt 1", "Lượt 2"…, never A or B. A flagged address pair does not stop it: every side gets
     the same notebook, and the reader still reviews it later.
     """
-    services.compare_routes(spec_a, spec_b)  # a bad pair fails before anything is paid
+    count = len(services.compare_routes(specs))  # a bad list fails before anything is paid
     if budget_usd is not None:
         with open_db(settings.db_path) as conn:
             spent = repo.volume_cost(conn, volume_id).cost_usd
@@ -148,12 +147,12 @@ def compare(
             cap = min(cap, settings.budget_usd)
         settings = settings.model_copy(update={"budget_usd": cap})
     prescan_share = _COMPARE_PRESCAN_WEIGHT if _needs_prescan(settings, volume_id) else 0.0
-    side_share = (1.0 - prescan_share) / 2
+    side_share = (1.0 - prescan_share) / count
 
     def reporter(step: int, label: str, base: float, share: float) -> Progress:
         def report(frac: float, detail: str) -> None:
             if progress is not None:
-                progress(min(1.0, base + share * frac), f"{step}/3 {label}: {detail}")
+                progress(min(1.0, base + share * frac), f"{step}/{count + 1} {label}: {detail}")
 
         return report
 
@@ -170,9 +169,7 @@ def compare(
     report(1.0, "xong")
 
     def side(n: int) -> Progress:
-        # "Lượt 1", not "Bản A": the two sides run in a random order of their own.
+        # "Lượt 1", not "Bản A": the sides run in a random order of their own.
         return reporter(2 + n, f"Lượt {n + 1}", prescan_share + side_share * n, side_share)
 
-    return services.compare_models(
-        settings, volume_id, spec_a, spec_b, progress=side, cancel=cancel
-    )
+    return services.compare_models(settings, volume_id, specs, progress=side, cancel=cancel)

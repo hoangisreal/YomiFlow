@@ -31,7 +31,8 @@ the address table and recent context in view the translator drifts.
   scenes are recorded (`bible.redo`), so a rerun does only the rest.
 - **Starting over** (`start_over`) marks every machine line `restart` and calls no model. Such a line counts as not
   translated, so the ordinary run asks for it, past the text cache, and goes on after a stop; its old text stays
-  readable. A later step that mends the old text leaves the mark. `reread` also drops the Phase 1 checkpoints.
+  readable. No later step pays to edit it (`repo.editable`). `reread` also drops the Phase 1 checkpoints. The same CLI
+  command run again goes on (`unfinished_start_over`); another model, notebook choice or set of chapters starts anew.
 - **Redo of selected lines** replays the session and adds one turn with a reason per line; locked lines are skipped.
 - Thinking is off: `low` burned about 10k reasoning tokens per scene.
 

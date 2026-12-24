@@ -494,6 +494,18 @@ it('starting over says what stays, prices the notebook choice, and asks once', a
   await waitFor(() => expect(writes.at(-1)?.body).toMatchObject({ kind: 'auto', start_over: 'reread' }))
 })
 
+it('starting over with a model of unknown price promises no stop at a cap', async () => {
+  db.plan.unpriced = ['x:y'] as never[]
+  await open('/v/1')
+  fireEvent.click(await screen.findByText(i18n.t('volume.more')))
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('startOver.title') }))
+  const go = screen.getByRole('button', { name: new RegExp(i18n.t('startOver.start')) })
+  await waitFor(() => expect(go).toBeEnabled())
+  fireEvent.click(go)
+  expect(await screen.findByText(/The price of x:y is not known in advance/)).toBeVisible()
+  expect(screen.queryByText(/stopping when this volume has cost/)).toBeNull()
+})
+
 it('the last step of an automatic run is the export', async () => {
   db.translated = LINES
   await open('/v/1')

@@ -18,8 +18,9 @@
 - `volumes.py`: `import_book`, `reimport`, `library`, `volume_summary`, `estimate`, `remove_volume`
 - `phase1.py`: `prescan`, `approve_bible` · `queues.py`: `run_series_queue`, `run_queue`, `queue_volumes`
   (per mode), `within_series_budget`
-- `translation.py`: `translator`, `translate`, `start_over` (marks lines, calls no model), `too_many_failed` (when failed lines stop a run), `fix_pronouns`, `retranslate_segments`, `redo_segments` (lock-free),
-  `retranslate_for_bible`
+- `translation.py`: `translator`, `translate`, `start_over` (marks lines, calls no model), `unfinished_start_over`,
+  `too_many_failed` (when failed lines stop a run), `fix_pronouns`, `retranslate_segments`,
+  `redo_segments` (lock-free), `retranslate_for_bible`
 - `routes.py`: `route_view`, `switch_route` (model of a running job)
 - `review.py`: `refine`, `auto_review` (with bounded `redo_rounds`), `resolve_issues`, `auto_cycle_current` ·
   `compare.py`: `compare_models`

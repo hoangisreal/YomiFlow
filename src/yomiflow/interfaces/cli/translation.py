@@ -84,10 +84,24 @@ def _translate(args: argparse.Namespace, settings: Settings) -> int:
         return _no_chapters(args.chapters)
     vid = args.volume_id
     if args.start_over:
-        lines = services.start_over(settings, vid, args.start_over, chapter_ids=chapter_ids)
-        print(f"{lines} segments to translate again; hand edits kept")
-        if args.start_over == "reread":
-            services.prescan(settings, vid, progress=_progress)
+        how = args.start_over
+        left = services.unfinished_start_over(settings, vid, how, chapter_ids=chapter_ids)
+        if left is None:
+            lines = services.start_over(settings, vid, how, chapter_ids=chapter_ids)
+            print(f"{lines} segments to translate again; hand edits kept")
+        else:
+            print(f"going on with the earlier start-over: {left} segments left")
+        if how == "reread":
+            with open_db(settings.db_path) as conn:
+                read = repo.phase1_done(conn, vid)
+            if not read or services.prescan_map_failures(settings, vid):
+                services.prescan(settings, vid, progress=_progress)
+            if failed := services.prescan_map_failures(settings, vid):
+                # A notebook that misses chapters would be paid for with every line after it.
+                message = f"đọc trước lỗi ở chương {failed}; chạy lại đúng lệnh này để thử lại"
+                _say_warning(message)
+                _OUT.fail("MapFailed", message)
+                return ExitCode.ERROR
     with open_db(settings.db_path) as conn:
         # README's order is prescan → approve → translate; skipping it is allowed, not silent.
         dry = settings.prescan_map.provider == repo.DRY_RUN_MODEL

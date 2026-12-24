@@ -131,6 +131,7 @@ def pending_bible_changes(conn: sqlite3.Connection, volume_id: int) -> list[str]
 
 
 PRESCAN_RESTART = "prescan.restart"  # the reader asked to read the volume ahead again
+START_OVER_EVENT = "translate.start_over"
 
 
 def phase1_done(conn: sqlite3.Connection, volume_id: int) -> bool:

@@ -268,7 +268,11 @@ def _reimport_prepared(
         repo.apply_overrides(conn, volume_id=new_id)  # before the turns: they replay this text
         _rebuild_turns(conn, new_id)
         segs = repo.list_segments(conn, volume_id=new_id)
-        report.untranslated = len(segs) - len(repo.get_translations(conn, [s.id for s in segs]))
+        current = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
+        report.untranslated = len(segs) - len(current)
+        if asked := repo.latest_event(conn, volume_id=volume_id, kind=repo.START_OVER_EVENT):
+            # The marks of a start-over came along: so does what it asked for.
+            repo.add_event(conn, volume_id=new_id, kind=repo.START_OVER_EVENT, payload=asked)
         status = old.status
         if segs and not report.untranslated:
             status = "translated"
@@ -304,7 +308,7 @@ def _carry_phase1(conn: sqlite3.Connection, old_id: int, new_id: int) -> None:
     # The carried text is as old as before: scenes waiting for a notebook change still wait.
     repo.note_bible_change(conn, new_id, repo.pending_bible_changes(conn, old_id))
     done = repo.latest_event(conn, volume_id=old_id, kind="prescan.done")
-    if done is None:
+    if done is None or not repo.phase1_done(conn, old_id):  # never read, or to be read again
         return
     approved = repo.bible_approved(conn, old_id)
     repo.add_event(conn, volume_id=new_id, kind="prescan.done", payload=done)

@@ -178,7 +178,7 @@ _REMARK_TEXT = re.compile(
 # A source that is itself about a text may say all of that in the story.
 _ABOUT_TEXTS = re.compile(
     r"\b(?:originals?|translat\w+|sources?|manuscripts?|scripts?|novels?|books?|stor(?:y|ies)|"
-    r"texts?|records?|recordings?|lines?|sentences?|passages?|AI)\b|原|訳|翻|AI|台本|本",
+    r"texts?|records?|recordings?|lines?|sentences?|passages?|AI)\b|原文|原作|原本|翻訳|訳|台本|脚本",
     re.IGNORECASE,
 )
 _DASHES = "—–-"  # noqa: RUF001 - an en dash too

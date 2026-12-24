@@ -124,6 +124,16 @@ def test_a_codex_that_dies_is_started_again_by_the_next_call(tmp_path: Path) -> 
     assert len([m for m in _log(tmp_path) if "start" in m]) == 2
 
 
+def test_a_codex_that_stops_reading_does_not_hang_the_run(tmp_path: Path) -> None:
+    base = [sys.executable, str(FAKE), "deaf", str(tmp_path / "log.jsonl")]
+    live = CodexSessions(base, [], child_env())
+    started = time.monotonic()
+    with pytest.raises(TransientError):
+        live.complete(_req("x" * 400_000), timeout=0.5)  # more than a pipe holds
+    assert time.monotonic() - started < 15
+    assert live._server is not None and live._server._proc.wait(timeout=5) is not None
+
+
 def test_a_turn_without_an_answer_is_interrupted(tmp_path: Path) -> None:
     base = [sys.executable, str(FAKE), "silent", str(tmp_path / "log.jsonl")]
     live = CodexSessions(base, [], child_env())

@@ -85,6 +85,8 @@ def main() -> int:
             thread = f"thread-{len(totals) + 1}"
             totals[thread] = {"inputTokens": 0, "cachedInputTokens": 0, "outputTokens": 0}
             _say({"id": number, "result": {"thread": {"id": thread}}})
+            if behaviour == "deaf":  # never reads its input again
+                time.sleep(60)
         elif method == "thread/inject_items" and behaviour == "no-inject":
             _say({"id": number, "error": {"code": -32601, "message": "Method not found"}})
         elif method == "turn/start":

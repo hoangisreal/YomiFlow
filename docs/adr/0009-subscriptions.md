@@ -21,7 +21,8 @@ side of all of them.
   instead of 61%, with 4k instead of 30k uncached tokens; agy reads 78-90% of each later scene instead of nothing
   (2026-12-24). A request continues a conversation only when that one holds the same instructions, model and words
   (`llm/live.py`); otherwise it opens a new one with the whole history. An error ends the conversation, and with an
-  ACP agent the process. Agents end with their provider.
+  ACP agent the process. Agents end with their provider. The file guard also watches an agent that waits between two
+  requests: a violation kills it at once and stops the run at its next request.
 - One account, started by the user, with a cap on parallel requests; no quota left stops the run. Cost is $0, tokens
   are logged.
 - Claude is used with an API key only: Anthropic's policy forbids routing through consumer plans.

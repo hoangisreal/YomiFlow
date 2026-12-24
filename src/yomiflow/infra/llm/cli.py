@@ -69,6 +69,7 @@ _AUTH = re.compile(
 # (0.179, 2026-12-24). Its system prompt stays (ADR-0009). No quotes: a .cmd shim refuses them.
 CODEX_LEAN = (
     "project_doc_max_bytes=0",
+    "notify=[]",  # the user's own "turn finished" program: not once per scene
     "include_environment_context=false",  # holds the temp folder's name: new for every call
     "include_permissions_instructions=false",
     "include_apps_instructions=false",

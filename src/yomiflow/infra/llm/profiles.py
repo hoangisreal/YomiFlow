@@ -398,6 +398,15 @@ def build_profiles(raw: dict[str, Any] | None) -> dict[str, ProviderProfile]:
             raise ProviderError(f"[providers.{name}] phải là một bảng")
         base = profiles.get(name)
         data = {**(base.model_dump() if base else {}), **fields, "name": name}
+        own_url = str(fields.get("base_url") or "https://api.anthropic.com")
+        if (
+            base
+            and base.kind == "anthropic"
+            and "kind" not in fields
+            and urlsplit(own_url).hostname != "api.anthropic.com"
+        ):
+            # A gateway of the user's: written for the OpenAI form this preset used to have.
+            data["kind"] = "openai"
         # Tables merge over the preset, so ``caps = {prompt_cache = false}`` keeps the rest.
         for table in ("prices", "caps", "model_caps"):
             if base and isinstance(fields.get(table), dict):

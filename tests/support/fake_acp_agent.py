@@ -51,6 +51,9 @@ class FakeAgent:
         self.values = {"model": MODELS[0], "thought_level": "high"}
         self.cwd = ""
         self.sessions = 0
+        self.session = ""  # of the prompt being answered
+        self.turns = 0
+        self.later: list[asyncio.Task[None]] = []
         self.cancelled = asyncio.Event()
         self.conn: Any = None
 
@@ -80,9 +83,9 @@ class FakeAgent:
     async def cancel(self, session_id: str, **kwargs: Any) -> None:
         self.cancelled.set()
 
-    async def _say(self, text: str, message_id: str | None = None) -> None:
+    async def _say(self, text: str, message_id: str | None = None, session: str = "") -> None:
         await self.conn.session_update(
-            session_id="s1",
+            session_id=session or self.session,
             update=AgentMessageChunk(
                 session_update="agent_message_chunk",
                 content=TextContentBlock(type="text", text=text),
@@ -92,7 +95,7 @@ class FakeAgent:
 
     async def _tool(self, kind: str, path: str | None, raw: dict[str, Any] | None = None) -> None:
         await self.conn.session_update(
-            session_id="s1",
+            session_id=self.session,
             update=ToolCallStart(
                 session_update="tool_call",
                 tool_call_id="call_1",
@@ -111,6 +114,7 @@ class FakeAgent:
     async def prompt(self, prompt: list[Any], session_id: str, **kwargs: Any) -> PromptResponse:
         text = "".join(getattr(block, "text", "") for block in prompt)
         b = self.behaviour
+        self.session, self.turns = session_id, self.turns + 1
         usage = Usage(
             total_tokens=175,
             input_tokens=100,
@@ -131,6 +135,23 @@ class FakeAgent:
             await self._tool("think", None)
             await self._say("[1] Xin ", "m2")
             await self._say("chào", "m2")
+        elif b == "late-tool":
+            # A command that starts only after the answer, while nobody waits for anything.
+            async def run_late() -> None:
+                await asyncio.sleep(0.2)
+                await self._tool("execute", None, {"command": "echo hi > ~/x"})
+
+            self.later.append(asyncio.create_task(run_late()))
+            await self._say("[1] Xin chào")
+        elif b == "late-words":
+            if self.turns > 1:  # the first conversation still talks during the second one
+                await self._say("[9] Câu cũ. ", session="s1")
+            await self._say(f"[1] Lượt {self.turns}")
+        elif b == "recovers":
+            if self.turns > 1:
+                raise acp.RequestError(-32603, "Internal error")
+            print("429 Too Many Requests, retrying", file=sys.stderr, flush=True)
+            await self._say("[1] Xin chào")
         elif b == "inside":
             await self._tool("edit", str(Path(self.cwd) / "notes.md"))
             await self._say("[1] Xin chào")
@@ -144,7 +165,7 @@ class FakeAgent:
             return await self._until_cancelled()
         elif b == "permission":
             resp = await self.conn.request_permission(
-                session_id="s1",
+                session_id=self.session,
                 tool_call=ToolCallUpdate(
                     tool_call_id="call_2",
                     kind="edit",

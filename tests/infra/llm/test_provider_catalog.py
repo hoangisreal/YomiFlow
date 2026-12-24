@@ -14,7 +14,7 @@ from yomiflow.infra.llm.catalog import CATALOG, entry_for
 from yomiflow.infra.llm.connections import connection_for
 from yomiflow.infra.llm.errors import ProviderError
 from yomiflow.infra.llm.openai_compat import OpenAICompatProvider, make_client, session_id
-from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
+from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile, build_profiles
 from yomiflow.infra.llm.types import LLMRequest, Message, Role
 from yomiflow.usecases.config import ConfigError, Settings, load_app_settings, save_app_settings
 
@@ -299,6 +299,15 @@ def test_unreadable_app_settings_is_a_config_error(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match=r"app-settings\.json"):
         load_app_settings(path)
     assert load_app_settings(tmp_path / "missing.json") == {}
+
+
+def test_a_gateway_set_for_anthropic_keeps_the_openai_form() -> None:
+    def kind(**fields: str) -> str:
+        return build_profiles({"anthropic": dict(fields)})["anthropic"].kind
+
+    assert kind(base_url="https://gateway.example/v1") == "openai"
+    assert kind(base_url="https://gateway.example/v1", kind="anthropic") == "anthropic"
+    assert kind(base_url="https://api.anthropic.com/v1") == kind(api_key_env="X") == "anthropic"
 
 
 def test_a_web_page_instead_of_a_model_list_is_a_provider_error() -> None:

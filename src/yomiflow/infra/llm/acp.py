@@ -55,6 +55,7 @@ from yomiflow.infra.llm.errors import (
     FatalProviderError,
     NoModelCallError,
     RefusalError,
+    SandboxViolationError,
     TransientError,
     TruncatedError,
 )
@@ -94,10 +95,6 @@ REAP_WAIT_S = 2.0
 EXIT_POLL_S = 0.1
 ANSWER_POLL_S = 0.5
 STDERR_TAIL = 4096
-
-
-class SandboxViolationError(FatalProviderError):
-    """The agent used a tool outside its job folder: the session was cancelled, the run stops."""
 
 
 class _Tail:

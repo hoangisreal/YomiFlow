@@ -17,13 +17,14 @@ from typing import Any
 import pytest
 from support.paths import REPO_ROOT
 
-from yomiflow.infra.llm.acp import ACPProvider, SandboxViolationError, outside_paths
+from yomiflow.infra.llm.acp import ACPProvider, outside_paths
 from yomiflow.infra.llm.base import make_provider
 from yomiflow.infra.llm.cli import QuotaExhaustedError
 from yomiflow.infra.llm.errors import (
     FatalProviderError,
     LLMError,
     RefusalError,
+    SandboxViolationError,
     TransientError,
 )
 from yomiflow.infra.llm.profiles import PRESETS, ModelCaps, ProviderProfile

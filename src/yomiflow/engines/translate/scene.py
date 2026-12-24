@@ -237,10 +237,11 @@ class SceneTranslator(RunBase):
             return self._call_once(conn, ctx, scene, need, request, history, keys)
         except TruncatedError as exc:
             logger.warning(
-                "cảnh %d: câu trả lời bị cắt ở giới hạn đầu ra (%d đoạn); kết thúc bằng %r",
+                "cảnh %d: câu trả lời bị cắt ở giới hạn đầu ra (%d đoạn, %d ký tự): %s",
                 scene.id,
                 len(need),
-                exc.partial_text[-200:],
+                len(exc.partial_text),  # the text itself is in bad_reply, not in the log
+                exc,
             )
             if len(need) < 2 or depth >= 2:
                 self._fail(conn, need, keys, "bản dịch bị cắt ở giới hạn token")
@@ -361,6 +362,9 @@ class SceneTranslator(RunBase):
                         self._primary_ok = True
                 if by_ord.keys().isdisjoint(parse_output(reply)):
                     notice = reply
+                    runner.keep_bad_reply(
+                        "translate.scene", model, "không có dòng [n] nào được yêu cầu", reply
+                    )
                     reply = self._remind(runner, model, messages, reply, by_ord)
             except FatalProviderError:
                 raise
@@ -471,6 +475,8 @@ class SceneTranslator(RunBase):
         short: dict[int, ParsedLine] = {}
         parsed = parse_output(reply)
         problems = self._accept(parsed, by_ord, accepted, short, by_ord, lang=ctx.lang)
+        if problems:
+            self._keep_bad(runner, model, problems, reply, rescuer=rescuer)
         rounds = 0
         fatal: LLMError | Cancelled | None = None
         # Each round continues the conversation, so the model sees its latest attempt.
@@ -527,6 +533,17 @@ class SceneTranslator(RunBase):
         if fatal is not None:
             raise fatal
         return accepted
+
+    @staticmethod
+    def _keep_bad(
+        runner: LLMRunner, model: str, problems: dict[int, str], reply: str, *, rescuer: bool
+    ) -> None:
+        runner.keep_bad_reply(
+            "translate.fallback" if rescuer else "translate.scene",
+            model,
+            "; ".join(f"[{n}] {m}" for n, m in sorted(problems.items()))[:1000],
+            reply,
+        )
 
     def _remind(
         self,

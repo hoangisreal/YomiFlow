@@ -1170,6 +1170,10 @@ export const en: Dict = {
     candidateMeta: 'Chapter {{chapter}} · {{words}} words',
     noCandidates: 'No passage is paired confidently enough to serve as an example yet.',
   },
+  errorContext: {
+    said: 'The provider said: “{{said}}”',
+    at: '(step: {{step}}, model: {{model}})',
+  },
   errors: {
     not_found: 'Not found: {{what}}',
     translation_empty: 'The translation is empty',
@@ -1320,6 +1324,18 @@ export const en: Dict = {
     llm_truncated: 'The model’s answer was cut off ({{reason}})',
     llm_account: 'The provider account cannot be used: {{reason}}',
     llm_provider: 'The provider reported an error: {{reason}}',
+    llm_bad_json:
+      '{{model}} answered in the wrong format {{tries}} times. Run it again, or choose another model for this step',
+    llm_http_400:
+      '{{name}} rejected the request (HTTP {{status}}): a wrong setting, too much text, or a content filter. Try another model',
+    llm_http_401: '{{name}} did not accept the API key (HTTP {{status}}): it is wrong or was revoked. Enter it again in Settings',
+    llm_http_402: 'The {{name}} account is out of credit (HTTP {{status}}). Top it up or change the model',
+    llm_http_403:
+      '{{name}} does not allow this (HTTP {{status}}): the key may not use this model, or its own limit is reached. Check the key on the {{name}} site',
+    llm_http_404: '{{name}} has no such model or address (HTTP {{status}}). Check the model name and the Base URL',
+    llm_http_422: '{{name}} did not understand a setting of the request (HTTP {{status}}). Try another model or thinking level',
+    llm_http: '{{name}} reported HTTP {{status}}',
+    internal_error: 'Unexpected error ({{reason}}). Look for “{{ref}}” in the log file for details',
     llm_not_openai:
       '{{conn}}: this address does not answer like an OpenAI-compatible API; check the Base URL (it often ends in /v1)',
     llm_failed: 'Model error: {{reason}}',

@@ -159,7 +159,7 @@ def test_usage_cost_overrides_table_and_enforces_budget_on_unpriced_model() -> N
     runner = LLMRunner(
         FakeProvider(),
         budget=budget,
-        recorder=lambda _p, _prov, _m, _r, cost, _err: recorded.append(cost),
+        recorder=lambda call: recorded.append(call.cost_usd),
     )
     # First call: 0.6 USD recorded (<= 1.0 cap)
     runner.complete(REQ, purpose="translate.scene")

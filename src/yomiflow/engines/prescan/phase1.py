@@ -71,7 +71,7 @@ from yomiflow.infra.llm.errors import (
 )
 from yomiflow.infra.llm.jsonout import BadJSONError, ask_json
 from yomiflow.infra.llm.keys import redact
-from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.runtime import LLMRunner, call_place
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, transaction
 from yomiflow.shared.errors import coded
@@ -290,16 +290,20 @@ def _run(
             done += 1
             progress(0.05 + 0.75 * done / max(len(chapters), 1), f"map {done}/{len(chapters)}")
 
+    def map_placed(ch: repo.ChapterRow) -> None:
+        with call_place(ch.id):
+            map_one(ch)
+
     # Warm the shared MAP_SYSTEM + # Cast prefix cache with one chapter before fanning out,
     # avoiding a cold-start miss storm across parallel workers.
     if len(todo) > 1 and concurrency > 1:
-        map_one(todo[0])
+        map_placed(todo[0])
         rest = todo[1:]
     else:
         rest = todo
     if rest and not cancel.is_set():
         with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
-            list(pool.map(map_one, rest))
+            list(pool.map(map_placed, rest))
     if cancel.is_set():
         raise Cancelled
     if failed:

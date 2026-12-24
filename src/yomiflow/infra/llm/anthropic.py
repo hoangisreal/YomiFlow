@@ -23,14 +23,23 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
     http_error,
+    quoted,
 )
 from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import ModelPrice, ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Usage
+from yomiflow.infra.llm.vendor_text import vendor_message
 
 DEFAULT_API_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"
 DEFAULT_MAX_TOKENS = 4_096
+
+
+def _said(exc: urllib.error.HTTPError) -> str:
+    try:
+        return vendor_message(exc.read(64_000))
+    except http.client.HTTPException, OSError, ValueError:
+        return ""  # the body broke off: the status alone still says enough
 
 
 def _cache_control(long_ttl: bool) -> dict[str, str]:
@@ -175,11 +184,16 @@ class AnthropicNativeProvider:
         try:
             data = self._post(payload, headers, timeout_s)
         except urllib.error.HTTPError as exc:
+            said = _said(exc)
             if exc.code == 429:
-                raise RateLimitError(f"{self.name}: đang bị giới hạn tốc độ") from None
+                raise RateLimitError(
+                    f"{self.name}: đang bị giới hạn tốc độ (HTTP 429){quoted(said)}"
+                ) from None
             if exc.code >= 500:
-                raise TransientError(f"{self.name}: máy chủ bận (HTTP {exc.code})") from None
-            raise http_error(self.name, exc.code) from None
+                raise TransientError(
+                    f"{self.name}: máy chủ bận (HTTP {exc.code}){quoted(said)}"
+                ) from None
+            raise http_error(self.name, exc.code, said) from None
         except urllib.error.URLError:
             raise ConnectionLostError(
                 f"không kết nối được tới {self.name}: mất mạng, bị chặn hoặc máy chủ không phản hồi"

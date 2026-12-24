@@ -136,16 +136,16 @@ def test_gemini_tells_a_connection_that_never_opened_from_a_slow_answer() -> Non
 # ------------------------------------------------------------------ retry, pricing, budget
 def test_runner_retries_transient_then_records() -> None:
     sleeps: list[float] = []
-    records: list[tuple[str, str | None]] = []
+    records: list[tuple[str, str | None, int]] = []
     mock = MockProvider([RateLimitError("x", retry_after=1.5), TransientError("y"), "ok"])
     runner = LLMRunner(
         mock,
         retry=RetryPolicy(sleep=sleeps.append),
-        recorder=lambda purpose, prov, model, res, cost, err: records.append((purpose, err)),
+        recorder=lambda call: records.append((call.purpose, call.error, call.attempts)),
     )
     assert runner.complete(REQ, purpose="translate").text == "ok"
     assert sleeps[0] == 1.5 and len(sleeps) == 2
-    assert records == [("translate", None)]
+    assert records == [("translate", None, 3)]
 
 
 def test_runner_does_not_sleep_after_its_last_attempt() -> None:

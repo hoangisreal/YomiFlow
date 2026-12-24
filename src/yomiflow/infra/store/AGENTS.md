@@ -23,7 +23,8 @@
   (history) · `human_override` (hand edits by `source_hash`, series-wide) · `translation_cache` · `scene_turn`
 - Notebook: `bible` `bible_snapshot` (JSON) · `prescan_result` (cast/map checkpoints)
 - Quality: `qa_issue` · `qa_rule_off` · `replace_rule`
-- Runs: `job` · `job_log` (bounded progress history) · `llm_call` (tokens, USD, latency by `purpose`) ·
+- Runs: `job` · `job_log` (bounded progress history) · `llm_call` (tokens, USD, latency, error by
+  `purpose`, chapter and scene) · `bad_reply` (replies the app could not use, bounded; holds book text) ·
   `event` (kinds such as `prescan.done`, `bible.approved`, `bible.redo`, `refine.scene`, `job.stop`, `export`) ·
   `batch_job` (unused)
 
@@ -37,7 +38,7 @@
 - `repo/translations.py`: `write_machine_translation`, `set_human_translation`, `unlock_translation`, `flag_stale`,
   `carry_translation`, `apply_overrides`, `discard_dry_run`
 - `repo/runs.py`: `cache_key`, `put_scene_turn`, `put_prescan`, `carry_prescan`
-- `repo/calls.py`: `record_llm_call`, `volume_cost`, `cost_by_purpose`, `move_costs`
+- `repo/calls.py`: `record_llm_call`, `add_bad_reply`, `list_bad_replies`, `volume_cost`, `cost_by_purpose`, `move_costs`
 - `repo/events.py`: `add_event`, `latest_event` · `repo/rules.py`: `insert_rule`
 - `repo/bible.py`: `load_bible_json`, `bible_approved`, `note_bible_change`, `pending_bible_changes`
 - `repo/issues.py`: `replace_qa_issues`, `list_qa_issues`, `resolve_qa_issue`, `carry_dismissals`

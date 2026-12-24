@@ -23,7 +23,7 @@ This file is canonical for every coding agent; each `CLAUDE.md` only imports the
 | `engines/`: `translate/` `qa/` | prompts, engine, refine, AI review · checks, false positives | 0005 0006 0007 0014 0023 |
 | `content/` | EPUB in and out, segments, placeholders, input formats | 0001 0002 0018 0019 0022 |
 | `content/`: `bible/` | notebook, address terms | 0003 0004 |
-| `infra/` | providers, prices, API keys, operating system | 0008 0009 0010 |
+| `infra/` | providers, prices, API keys, operating system | 0008 0009 0010 0027 |
 | `infra/`: `store/` | queries, migrations | 0001 0007 |
 | `desktop/` | Tauri shell, frozen sidecar, installers | 0011 0013 |
 | `desktop/app/` `desktop/app/src/` `pages/` | React UI: rules · shared code · screens | 0013 |

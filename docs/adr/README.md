@@ -35,3 +35,4 @@ code, older wording in `git log`.
 | [0024](0024-layered-package.md) | The package tree is the layer diagram: imports only go down |
 | [0025](0025-two-run-modes.md) | Two run modes: the readable pipeline and the automatic one-click run |
 | [0026](0026-run-monitor-and-job-log.md) | Persisted job log and one shared run monitor |
+| [0027](0027-errors-and-call-log.md) | Errors name the step, the model and the vendor's words; bad replies stay in the database |

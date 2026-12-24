@@ -416,6 +416,7 @@ export const vi = {
     rereadHint: 'AI đọc trước cả tập một lần nữa rồi mới dịch. Mục bạn đã sửa hoặc xác nhận trong sổ tay vẫn được giữ.',
     start: 'Dịch lại cả tập',
     ask: 'Dịch lại cả tập từ đầu: ước tính {{range}} (~{{time}}), tự dừng khi tập này đã tiêu tổng cộng {{cap}}, tính cả các lần dịch trước. Đoạn sửa tay được giữ nguyên. Bắt đầu?',
+    askUnpriced: 'Dịch lại cả tập (~{{time}}). App không biết trước giá của {{models}} nên không tự dừng theo hạn mức; hãy xem hạn mức ở tài khoản nhà cung cấp. Đoạn sửa tay được giữ. Bắt đầu?',
     askNoCap: 'Dịch lại cả tập từ đầu: ước tính {{range}} (~{{time}}), không đặt trần chi tiêu. Đoạn sửa tay được giữ nguyên. Bắt đầu?',
   },
   flow: {

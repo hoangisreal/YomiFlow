@@ -10,7 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The monitor shows usage per step with the cache share, every AI call with its tokens, time, cost and error, and each line that failed with every refused try. Finished jobs are listed from the start with their date, not only the latest of each volume.
 - Save a report of a run to attach to a bug report, or open the log folder, right from the monitor. The report leaves out API keys, text of the book and the names of books and characters.
 - Automatic translation now ends with the EPUB: one click takes a book from the shelf to the finished file.
-- The checks find lines that lost a spoken line or a sentence of narration, and remarks the AI wrote instead of a translation. Such a line is asked again while translating.
+- For English books, the checks find lines that lost a spoken line or the narration beside it, and remarks the AI wrote instead of a translation. Such a line is asked again while translating.
 - When a model forgets to say who speaks in a scene, it is asked for that alone, so the address check can look at the scene.
 
 ### Changed

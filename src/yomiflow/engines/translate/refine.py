@@ -105,7 +105,8 @@ class SceneEditor(RunBase):
         locked = sum(1 for s in segs if s.id in trs and trs[s.id].human_locked)
         with self._lock:
             self._stats.segments_locked += locked
-        targets = [s for s in segs if s.id in trs and not trs[s.id].human_locked]
+        may_edit = repo.editable(trs)
+        targets = [s for s in segs if s.id in may_edit]
         if not targets:
             self._tick(reused=True)
             return

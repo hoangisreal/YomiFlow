@@ -232,11 +232,14 @@ def _adjacent(text: str, a: re.Match[str], b: re.Match[str]) -> bool:
 # person in general instead ("Don't be too hard on yourself" → "đừng tự làm khó mình quá").
 _SPEAKER = re.compile(r"\b(?:I|I[’'](?:m|d|ll|ve)|[Mm]e|[Mm]y|[Mm]ine)\b")
 _NOT_SPEAKER = re.compile(
-    r"\b(?:we|us|ours?|we[’']\w+|let[’']s|\w+sel(?:f|ves)|one[’']s|people)\b", re.IGNORECASE
+    r"\b(?:we|us|ours?|we[’']\w+|let[’']s|(?!my)\w+sel(?:f|ves)|one[’']s|people)\b", re.IGNORECASE
 )
 _FRIEND = re.compile(r"\b(?:girl|boy)?friend\w*", re.IGNORECASE)
 # Words quoted inside the speech are someone else's: ‘mỗi sáng thức dậy anh đều muốn thấy em’.
-_QUOTED = re.compile(r"‘[^’]{3,}?’(?!\w)")
+_QUOTED = re.compile(r"‘[^’]{3,400}?’(?!\w)")
+_OUTER_QUOTES = re.compile(r"‘(.*)’", re.DOTALL)  # British books speak in these
+# Words that open a clause: what follows is its subject, not what someone was called.
+_OPENS_CLAUSE = frozenset({"nhưng", "thế", "nếu", "khi"})
 
 
 def forbidden_pronouns(
@@ -250,6 +253,8 @@ def forbidden_pronouns(
     allowed = set(self_term.lower().split()) | set(other_term.lower().split())
     vague: set[str] = set()  # words that count only at the head of a clause, as its subject
     if source is not None:
+        if outer := _OUTER_QUOTES.fullmatch(utterance.strip()):
+            utterance = outer.group(1)
         utterance = _QUOTED.sub(lambda m: "," * len(m.group()), utterance)
         if not _SPEAKER.search(source):
             allowed |= {"mình", "ta"}
@@ -272,7 +277,7 @@ def forbidden_pronouns(
             else ""
         )
         prev, nxt = prev_raw.lower(), nxt_raw.lower()
-        if w in vague and prev:
+        if w in vague and prev and prev not in _OPENS_CLAUSE:
             continue
         if w in CHECKED_KINSHIP:
             if prev in KINSHIP_PREV or nxt in KINSHIP_NEXT:

@@ -12,7 +12,12 @@ from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.engines.lines import parse_notes
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.infra.llm.errors import TransientError
+from yomiflow.infra.llm.errors import (
+    AccountError,
+    LLMError,
+    SandboxViolationError,
+    TransientError,
+)
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
@@ -85,4 +90,38 @@ def test_a_few_missing_notes_are_not_worth_a_request(
     db, _conn, vol = fixture_volume(tmp_path)
     mock = MockProvider(responder=translator_responder)
     Translator(db, runner=make_runner(mock), model="m").translate_volume(vol)
+    assert _asks(mock) == []
+
+
+@pytest.mark.parametrize("error", [SandboxViolationError("left its folder"), AccountError("402")])
+def test_what_stops_a_run_is_not_lost_with_the_notes(tmp_path: Path, error: LLMError) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+
+    def answer(request: LLMRequest) -> str:
+        if request.messages[-1].content.startswith(ASK):
+            raise error
+        return translator_responder(request)
+
+    mock = MockProvider(responder=answer)
+    run = Translator(db, runner=make_runner(mock), model="m", concurrency=1)
+    if isinstance(error, SandboxViolationError):
+        with pytest.raises(SandboxViolationError):  # an agent says so once
+            run.translate_volume(vol)
+        assert len(_asks(mock)) == 1
+    else:  # an empty account says so again when the next scene asks
+        assert run.translate_volume(vol).segments_failed == 0
+    segs = repo.list_segments(conn, volume_id=vol)
+    assert repo.get_translations(conn, [s.id for s in segs])  # the lines of the scene are kept
+
+
+def test_a_model_that_failed_its_repair_is_not_asked_for_notes(tmp_path: Path) -> None:
+    db, _conn, vol = fixture_volume(tmp_path)
+
+    def answer(request: LLMRequest) -> str:
+        if len(request.messages) > 2:
+            raise TransientError("busy")
+        return "".join(translator_responder(request).splitlines()[:1])
+
+    mock = MockProvider(responder=answer)
+    Translator(db, runner=make_runner(mock), model="m", concurrency=1).translate_volume(vol)
     assert _asks(mock) == []

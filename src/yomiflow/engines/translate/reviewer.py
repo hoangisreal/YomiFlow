@@ -258,12 +258,13 @@ def resolve_open_issues(
                 break
             all_segs = repo.list_segments(conn, volume_id=volume_id)
             trs = repo.get_translations(conn, [s.id for s in all_segs])
+            may_edit = repo.editable(trs)
             # Group target segments by scene so each batch shares coherent dialogue context.
             by_scene: dict[int, list[repo.SegmentRow]] = {}
             scene_segs: dict[int, list[repo.SegmentRow]] = {}
             for s in all_segs:
                 scene_segs.setdefault(s.scene_id, []).append(s)
-                if s.id in by_seg and s.id in trs and not trs[s.id].human_locked:
+                if s.id in by_seg and s.id in may_edit:
                     by_scene.setdefault(s.scene_id, []).append(s)
             if not by_scene:
                 break

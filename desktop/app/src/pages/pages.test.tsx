@@ -479,6 +479,33 @@ it('a book done but for a few lines is finished, says how many, and can try them
   expect(await screen.findByText(i18n.t('flow.retryMissingAsk', { count: 1 }))).toBeVisible()
 })
 
+it('starting over says what stays, prices the notebook choice, and asks once', async () => {
+  db.jobs = [jobRow({ kind: 'auto', outcome: 'auto_exported', outcome_data: {} })]
+  await open('/v/1')
+  fireEvent.click(await screen.findByText(i18n.t('volume.more')))
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('startOver.title') }))
+  expect(screen.getByText(i18n.t('startOver.what'))).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('startOver.reread') }))
+  await waitFor(() => expect(fetched.some((f) => f.includes('start_over=reread') && f.includes('mode=auto'))).toBe(true))
+  const go = screen.getByRole('button', { name: new RegExp(i18n.t('startOver.start')) })
+  await waitFor(() => expect(go).toBeEnabled())
+  fireEvent.click(go)
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('common.confirm') }))
+  await waitFor(() => expect(writes.at(-1)?.body).toMatchObject({ kind: 'auto', start_over: 'reread' }))
+})
+
+it('starting over with a model of unknown price promises no stop at a cap', async () => {
+  db.plan.unpriced = ['x:y'] as never[]
+  await open('/v/1')
+  fireEvent.click(await screen.findByText(i18n.t('volume.more')))
+  fireEvent.click(await screen.findByRole('button', { name: i18n.t('startOver.title') }))
+  const go = screen.getByRole('button', { name: new RegExp(i18n.t('startOver.start')) })
+  await waitFor(() => expect(go).toBeEnabled())
+  fireEvent.click(go)
+  expect(await screen.findByText(/The price of x:y is not known in advance/)).toBeVisible()
+  expect(screen.queryByText(/stopping when this volume has cost/)).toBeNull()
+})
+
 it('the last step of an automatic run is the export', async () => {
   db.translated = LINES
   await open('/v/1')

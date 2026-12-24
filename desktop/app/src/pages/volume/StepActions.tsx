@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { Button, ErrorBox } from '../../components/ui'
 import { stepPrice, usePlan, useStartJob } from '../../lib/jobs/volume'
 import { STEP_KEYS, type Summary } from './plan'
+import { StartOver } from './StartOver'
 
 /** The per-step actions of the earlier design, for readers who want control. */
 export function StepActions({ s, disabled }: { s: Summary; disabled: boolean }) {
@@ -42,6 +43,7 @@ export function StepActions({ s, disabled }: { s: Summary; disabled: boolean }) 
         {t('flow.compare')}
       </Link>
       {start.isError && <ErrorBox error={start.error} />}
+      <StartOver s={s} />
     </>
   )
 }

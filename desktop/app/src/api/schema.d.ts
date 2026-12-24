@@ -1316,7 +1316,8 @@ export interface paths {
         };
         /**
          * Volume Plan
-         * @description What the one-button run will cost (a range), take and stop at; ask once from it,
+         * @description What the one-button run (or, with ``start_over``, translating the volume again from
+         *     nothing) will cost (a range), take and stop at; ask once from it,
          *     then start job kind ``pipeline`` (or ``auto`` in automatic mode, ADR-0025). ``ready``
          *     false: send the reader to Settings first.
          */
@@ -2871,6 +2872,8 @@ export interface components {
              * @default []
              */
             segment_ids: number[];
+            /** Start Over */
+            start_over?: ("keep" | "reread") | null;
         };
         /** JobLogPage */
         JobLogPage: {
@@ -6587,6 +6590,7 @@ export interface operations {
         parameters: {
             query?: {
                 mode?: "pipeline" | "auto";
+                start_over?: ("keep" | "reread") | null;
             };
             header?: never;
             path: {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -108,11 +109,13 @@ def estimate_series(settings: Settings, series_name: str) -> SeriesEstimate:
     )
 
 
-def estimate(settings: Settings, volume_id: int) -> Estimate:
+def estimate(
+    settings: Settings, volume_id: int, *, start_over: Literal["keep", "reread"] | None = None
+) -> Estimate:
     """Cost/time guide for the rest of a volume (measured ratios, not a quote)."""
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, volume_id)
-        return estimate_volume(conn, settings, volume_id)
+        return estimate_volume(conn, settings, volume_id, start_over=start_over)
 
 
 def remove_volume(settings: Settings, volume_id: int) -> repo.VolumeRow:

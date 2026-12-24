@@ -130,14 +130,23 @@ def pending_bible_changes(conn: sqlite3.Connection, volume_id: int) -> list[str]
     return sorted(cid for cid, at in changed.items() if at > redone.get(cid, 0))
 
 
+PRESCAN_RESTART = "prescan.restart"  # the reader asked to read the volume ahead again
+START_OVER_EVENT = "translate.start_over"
+
+
 def phase1_done(conn: sqlite3.Connection, volume_id: int) -> bool:
-    return newest_event_id(conn, volume_id, "prescan.done") > 0
+    return newest_event_id(conn, volume_id, "prescan.done") > newest_event_id(
+        conn, volume_id, PRESCAN_RESTART
+    )
 
 
 def prescan_done(
     conn: sqlite3.Connection, volume_id: int, *, dry_run: bool
 ) -> dict[str, Any] | None:
-    """The latest Phase 1 result; one a --dry-run wrote does not count for a real run."""
+    """The latest Phase 1 result; one a --dry-run wrote does not count for a real run, nor one
+    from before the reader asked to read the volume again."""
+    if not phase1_done(conn, volume_id):
+        return None
     done = latest_event(conn, volume_id=volume_id, kind="prescan.done")
     if done is not None and done.get("dry_run") and not dry_run:
         return None

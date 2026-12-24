@@ -248,9 +248,9 @@ export const en: Dict = {
     stale: '{{count}} segments keep old text',
     stale_one: '{{count}} segment keeps old text',
     staleConfirm:
-      '{{count}} segments keep their old text (not yet re-translated after a notebook change). Export them anyway? Retranslating first is better.',
+      '{{count}} segments keep their old text (not translated again yet). Export them anyway? Retranslating first is better.',
     staleConfirm_one:
-      '{{count}} segment keeps its old text (not yet re-translated after a notebook change). Export it anyway? Retranslating first is better.',
+      '{{count}} segment keeps its old text (not translated again yet). Export it anyway? Retranslating first is better.',
     chapters: 'Contents',
     meta: '{{source}} → Vietnamese · {{chapters}} chapters · {{segments}} segments',
     sourceLang: { en: 'English', ja: 'Japanese (original)' },
@@ -404,6 +404,19 @@ export const en: Dict = {
     redo: 'QA redo',
     compare: 'Compare',
   },
+  startOver: {
+    title: 'Start over',
+    what: 'Translates every line of the volume again with the current model. Lines you edited by hand stay. The old text can still be read until its replacement is there; if you stop halfway, the next run goes on.',
+    notebook: 'Notebook',
+    keep: 'Keep the notebook',
+    keepHint: 'Uses the names, forms of address and terms now in the notebook.',
+    reread: 'Read it again',
+    rereadHint: 'AI reads the whole volume ahead once more, then translates. Notebook entries you edited or confirmed stay.',
+    start: 'Translate the volume again',
+    ask: 'Translate the whole volume again: about {{range}} (~{{time}}), stopping when this volume has cost {{cap}} in total, earlier runs included. Hand edits stay. Start?',
+    askUnpriced: 'Translate the whole volume again (~{{time}}). The price of {{models}} is not known in advance, so the app cannot stop at a cap; check the limit of your provider account. Hand edits stay. Start?',
+    askNoCap: 'Translate the whole volume again: about {{range}} (~{{time}}), no spending cap set. Hand edits stay. Start?',
+  },
   flow: {
     subtitle: '{{series}} · Volume {{n}} · {{chapters}} chapters',
     start: 'Translate this volume',
@@ -462,7 +475,7 @@ export const en: Dict = {
     doneDry: 'Dry run finished (not translated)',
     doneMissing: 'Translated, except for {{count}} segments',
     missingNote:
-      'No model could translate {{count}} segments, so they keep the original; the reason is beside each one below. Try again, or translate them yourself in the reader.',
+      'No model could translate {{count}} segments, so they keep the original, or the old translation when you started over; the reason is beside each one below. Try again, or translate them yourself in the reader.',
     retryMissing: 'Try {{count}} segments again',
     retryMissingAsk:
       'Send the {{count}} missing segments to the AI again (paid, within the volume budget). Translated segments stay as they are. Continue?',
@@ -1033,7 +1046,7 @@ export const en: Dict = {
     lostText: 'Text missing from the translation: {{problem}}',
     leakedNote: 'A note code got into the translation (left out of the export): {{code}}',
     override: 'Locked to match your hand edit of the same line elsewhere.',
-    stale: 'Not retranslated yet; the old translation (from before the notebook change) is kept.',
+    stale: 'Not translated again yet; the old translation is kept.',
     fallback: 'Translated by the fallback model (the main one refused or ran out of quota).',
     noteLong: 'The translator’s note is {{words}} words long (keep it within {{max}})',
     noteDup: 'The translator’s note repeats the one at chapter {{chapter}}, line {{line}}: “{{note}}”',
@@ -1202,6 +1215,7 @@ export const en: Dict = {
     at: '(step: {{step}}, model: {{model}})',
   },
   errors: {
+    start_over_dry_run: 'A dry run (echo) cannot replace a real translation. Pick a model, then start over.',
     not_found: 'Not found: {{what}}',
     translation_empty: 'The translation is empty',
     tags_missing: 'Missing tag {{tags}}. Copy it from the original line (the show tags button) to its place.',

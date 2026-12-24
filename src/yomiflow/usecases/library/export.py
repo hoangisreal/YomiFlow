@@ -233,7 +233,7 @@ def export_volume(
                 if block is not seg.element:
                     runs_done[block].add(seg.element)
             report.applied += 1
-            report.stale += tr.flag == "stale"
+            report.stale += tr.flag in repo.OLD_TEXT_FLAGS
             if notes is not None and (note := translator_note_of(tr.notes)) is not None:
                 notes.add(seg.doc_path, seg.element, note)
             if seg.kind == "heading":

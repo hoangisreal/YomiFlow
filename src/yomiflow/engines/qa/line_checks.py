@@ -111,7 +111,7 @@ def check_segment(
         issues.append(
             Issue(sid, "dev", "override", "Tự khóa theo bản sửa tay cùng câu ở tập/đoạn khác.")
         )
-    if tr.flag == "stale":
+    if tr.flag in repo.OLD_TEXT_FLAGS:
         issues.append(
             Issue(
                 sid,

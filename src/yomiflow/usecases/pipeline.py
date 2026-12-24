@@ -176,11 +176,17 @@ def paid_stages(settings: Settings, volume_id: int) -> tuple[services.PaidStage,
     return _stages(_needs_prescan(settings, volume_id))
 
 
-def plan(settings: Settings, volume_id: int, *, mode: RunMode = "pipeline") -> PipelinePlan:
-    est = services.estimate(settings, volume_id)
+def plan(
+    settings: Settings,
+    volume_id: int,
+    *,
+    mode: RunMode = "pipeline",
+    start_over: services.StartOver | None = None,
+) -> PipelinePlan:
+    est = services.estimate(settings, volume_id, start_over=start_over)
     with open_db(settings.db_path) as conn:
         spent = repo.volume_cost(conn, volume_id).cost_usd
-    needs_prescan = _needs_prescan(settings, volume_id)
+    needs_prescan = start_over == "reread" or _needs_prescan(settings, volume_id)
     p1 = est.phase1_usd if needs_prescan else 0.0
     # Pronoun fix and refine read the whole volume, not only what is left to translate: price
     # them on every source token (an already refined scene is skipped, so this errs high).
@@ -259,7 +265,9 @@ def plan(settings: Settings, volume_id: int, *, mode: RunMode = "pipeline") -> P
     if mode == "auto":
         # The AI review and the bounded redo pass add wall time; same guide ratios as the cost.
         minutes += whole_minutes * (AUTO_REVIEW_RATIO + AUTO_REDO_RATIO * AUTO_REDO_ROUNDS)
-    book_only = mode == "auto" and services.only_export_left(settings, volume_id)
+    book_only = (
+        mode == "auto" and start_over is None and services.only_export_left(settings, volume_id)
+    )
     if book_only:  # no model is called
         total = minutes = 0.0
     readiness = services.stage_readiness(settings, _stages(needs_prescan))

@@ -366,6 +366,17 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="use compact utterance-tag rules (-compact) for token savings / A/B testing",
     )
+    p.add_argument(
+        "--start-over",
+        choices=["keep", "reread"],
+        help="translate again from nothing, hand edits aside: with the notebook as it is, or "
+        "after reading the volume ahead again; run again, it goes on where it stopped",
+    )
+    p.add_argument(
+        "--fresh",
+        action="store_true",
+        help="with --start-over: do every line again even if an earlier start-over is unfinished",
+    )
 
     p = sub.add_parser("retranslate-scene", help="redo one scene, replaying earlier turns")
     p.add_argument("scene_id", type=int)

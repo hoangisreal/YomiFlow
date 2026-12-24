@@ -578,7 +578,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
             self._begin_scene()
             self._await_offpeak()
             segs = seg_by_scene[scene.id]
-            translations = repo.get_translations(conn, [s.id for s in segs])
+            translations = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
             locked = {sid for sid, t in translations.items() if t.human_locked}
             need = [s for s in segs if s.id not in locked]
             forced = scene.id in ctx.force
@@ -660,7 +660,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                     if forced:
                         continue  # a forced redo keeps one model per scene: all lines again
                     # Resume on the next model: lines already written stay (paid for).
-                    translations = repo.get_translations(conn, [s.id for s in segs])
+                    translations = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
                     need = [s for s in asked if s.id not in translations]
                     if not need:
                         need, written = asked, True

@@ -91,7 +91,7 @@ def test_plan_prices_fix_and_refine_on_a_translated_volume(
     monkeypatch.setattr(pipeline, "phase2_cost", lambda _m, tokens, **_k: tokens / 1000)
     est = services.estimate(settings, vid)
     monkeypatch.setattr(
-        services, "estimate", lambda _s, _v: est.model_copy(update={"phase2_usd": 0.0})
+        services, "estimate", lambda _s, _v, **_kw: est.model_copy(update={"phase2_usd": 0.0})
     )
     plan = pipeline.plan(settings, vid)
     assert not plan.needs_prescan

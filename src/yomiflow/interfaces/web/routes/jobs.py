@@ -27,6 +27,9 @@ class JobBody(BaseModel):
     # kind == "pipeline": stop after reading ahead so the reader checks the characters first;
     # kind == "auto" ignores it: the automatic mode approves the notebook itself (ADR-0025)
     review_characters: bool = False
+    # kind == "pipeline" or "auto": translate the whole volume again, hand edits aside, with the
+    # notebook as it is ("keep") or read ahead again ("reread").
+    start_over: services.StartOver | None = None
 
 
 class QueueBody(BaseModel):
@@ -79,6 +82,7 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
                 chars=",".join(body.characters),
                 lines=LineSelection(tuple(body.segment_ids), body.issue, body.note),
                 review_characters=body.review_characters,
+                start_over=body.start_over,
             )
         )
         return JobStarted(job_id=job_id, already_running=not created)

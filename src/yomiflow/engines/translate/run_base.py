@@ -350,7 +350,7 @@ class RunBase:
 
     def _finish_volume(self, conn: sqlite3.Connection, volume_id: int) -> None:
         segs = repo.list_segments(conn, volume_id=volume_id)
-        done = repo.get_translations(conn, [s.id for s in segs])
+        done = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
         repo.set_volume_status(
             conn, volume_id, "translated" if len(done) == len(segs) else "translating"
         )
@@ -457,6 +457,8 @@ class RunBase:
             with transaction(conn):  # the note is read and written under one lock
                 if fixing and (now := repo.get_translations(conn, [seg.id]).get(seg.id)):
                     notes = with_translator_note(notes, seg.ordinal, translator_note_of(now.notes))
+                    if now.flag == repo.RESTART_FLAG:  # mended old text is still old text
+                        flag = now.flag
                 wrote = repo.write_machine_translation(
                     conn,
                     segment_id=seg.id,

@@ -67,12 +67,12 @@ export function planMode(runningKind: string | undefined, chosen: RunMode): RunM
 }
 
 /** What the one-button run (and each paid step) will cost, take and stop at. */
-export function usePlan(vid: number, mode: RunMode = 'pipeline') {
+export function usePlan(vid: number, mode: RunMode = 'pipeline', startOver?: 'keep' | 'reread') {
   return useQuery({
-    queryKey: ['volume', vid, 'plan', mode],
+    queryKey: ['volume', vid, 'plan', mode, startOver ?? null],
     queryFn: async () =>
       unwrap(
-        await (await api()).GET('/api/v1/volumes/{vid}/plan', { params: { path: { vid }, query: { mode } } }),
+        await (await api()).GET('/api/v1/volumes/{vid}/plan', { params: { path: { vid }, query: { mode, start_over: startOver } } }),
       ),
   })
 }

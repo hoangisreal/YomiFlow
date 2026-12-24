@@ -79,6 +79,7 @@ RUN_KEYS = (
     "dynamic_bible",
     "compact_tags",
     "auto_review",
+    "claude_plan",
 )
 
 
@@ -117,6 +118,8 @@ class Settings(BaseModel):
     # Opt-in compact utterance-tag prompt (p2-v8-compact) for blind A/B cost testing.
     compact_tags: bool = False
     auto_review: bool = False
+    # The user read the warning and wants Claude Code on their Claude plan (ADR-0009).
+    claude_plan: bool = False
     # Default EPUB export typography & embedded font (ADR-0022).
     export_style: ExportStyle = Field(default_factory=ExportStyle)
     providers: dict[str, ProviderProfile] = Field(default_factory=lambda: dict(PRESETS))
@@ -207,6 +210,11 @@ class Settings(BaseModel):
         if set(run) - allowed:
             raise ConfigError(f"{source}: [run] chỉ nhận {', '.join(RUN_KEYS)}")
         update.update(run)
+        # One switch for every way to run Claude Code, a [providers] table of the user's included.
+        for name, profile in update["providers"].items():
+            if profile.cli == "claude":
+                on = {"enabled": run.get("claude_plan") is True}
+                update["providers"][name] = profile.model_copy(update=on)
         if "export" in data:
             export_raw = data["export"]
             if not isinstance(export_raw, dict):
@@ -295,7 +303,7 @@ def _read_toml(path: Path) -> dict[str, Any]:
 APP_SETTINGS_NAME = "app-settings.json"
 APP_SECTIONS = frozenset({"providers", "models", "run", "export"})
 # Run settings the app may set (the rest stays in config.toml).
-APP_RUN_KEYS = frozenset({"budget_usd", "thinking", "refine_mode", "auto_review"})
+APP_RUN_KEYS = frozenset({"budget_usd", "thinking", "refine_mode", "auto_review", "claude_plan"})
 # Transport and pricing only. kind is always "openai"; the key's secret-store entry is derived
 # from the name, so a file edit cannot make us read another variable (``HOME``, a cloud key).
 APP_PROVIDER_FIELDS = frozenset(

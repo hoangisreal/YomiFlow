@@ -162,6 +162,14 @@ function ConnectionRow({ c }: { c: Conn }) {
       refresh()
     },
   })
+  // A plan the app ships turned off: its terms are shown and accepted first.
+  const plan = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      if (enabled && !(await confirm(t('providers.claudeAsk')))) return
+      unwrap(await (await api()).PUT('/api/v1/connections/claude-cli/enabled', { body: { enabled } }))
+      refresh()
+    },
+  })
   const secret = c.secret
   // One line per provider: what it is and whether its key is set; the rest opens on demand.
   const summary = secret
@@ -212,6 +220,17 @@ function ConnectionRow({ c }: { c: Conn }) {
               )}
             </p>
           )}
+          {c.id === 'claude-cli' && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => plan.mutate(c.status === 'disabled')}
+              disabled={plan.isPending}
+            >
+              {t(c.status === 'disabled' ? 'providers.turnOn' : 'providers.turnOff')}
+            </Button>
+          )}
+          {plan.isError && <ErrorBox error={plan.error} />}
           {editing && <ProviderForm current={c} onDone={() => setEditing(false)} />}
           {secret && (
             <div className="flex flex-wrap items-center gap-2">

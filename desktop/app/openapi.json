@@ -5455,6 +5455,19 @@
     "title": "SuggestionsView",
     "type": "object"
    },
+   "SwitchBody": {
+    "properties": {
+     "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "enabled"
+    ],
+    "title": "SwitchBody",
+    "type": "object"
+   },
    "TermsetImported": {
     "properties": {
      "added": {
@@ -6074,6 +6087,48 @@
      }
     },
     "summary": "Connections",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/connections/claude-cli/enabled": {
+   "put": {
+    "description": "Use Claude Code on the user's Claude plan; the app asks after showing its terms.",
+    "operationId": "claude_plan_put_api_v1_connections_claude_cli_enabled_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SwitchBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ConnectionView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Claude Plan Put",
     "tags": [
      "v1"
     ]

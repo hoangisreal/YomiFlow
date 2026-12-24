@@ -21,6 +21,10 @@ class SecretBody(BaseModel):
     value: str
 
 
+class SwitchBody(BaseModel):
+    enabled: bool
+
+
 class PasswordBody(BaseModel):
     password: str
 
@@ -48,6 +52,15 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager, share: Opd
         """Can each paid step's model run here (key, store, binary)? No network call; the
         library shows the way to Settings while one cannot."""
         return call(lambda: services.stage_readiness(settings))
+
+    @r.put("/connections/claude-cli/enabled")
+    def claude_plan_put(body: SwitchBody) -> services.ConnectionView:
+        """Use Claude Code on the user's Claude plan; the app asks after showing its terms."""
+        return call(
+            lambda: services.set_claude_plan(
+                settings, enabled=body.enabled, guard=manager.settings_write()
+            )
+        )
 
     @r.get("/connections/{conn_id}/models")
     def connection_models(conn_id: str) -> services.ModelListView:

@@ -1,6 +1,7 @@
 # ADR-0009: Subscriptions only through the vendor's own, unmodified client
 
-**Status:** accepted (2026-12-08; `claude-cli` and `agy -p` removed 2026-12-09, Sign in with ChatGPT 2026-12-24)
+**Status:** accepted (2026-12-08; `agy -p` removed 2026-12-09, Sign in with ChatGPT 2026-12-24; Claude Code back as an
+opt-in 2026-12-24)
 
 ## Context
 Many users pay for a chat plan, not API credit. Vendors allow some use of their own clients but forbid other apps from
@@ -26,7 +27,14 @@ side of all of them.
   requests: a violation kills it at once and stops the run at its next request.
 - One account, started by the user, with a cap on parallel requests; no quota left stops the run. Cost is $0, tokens
   are logged.
-- Claude is used with an API key only: Anthropic's policy forbids routing through consumer plans.
+- **Claude Code on a personal plan is an experiment, off by default** (`claude_plan`, `ProviderProfile.enabled`).
+  Anthropic does not let other products route requests through consumer plans without approval, so the app says so
+  before the user turns it on, and recommends an API key. It runs `claude -p` with documented flags only: no tools, MCP,
+  plugins or saved sessions (`llm/claude_code.py`), its own system prompt kept, ours appended. Measured on a Pro plan
+  with Haiku 5.5: the notebook is read from the cache from the second question on; about 3k tokens that Claude Code adds
+  after each question are not, nor are the earlier turns of a chapter. If Anthropic objects, delete the preset.
+- OpenCode Go is used with its own API key (`opencode-go`). Its CLI spends the same plan and keeps every request in the
+  database that also holds the login, so the book's text could not be kept out of it.
 - **ACP file guard:** an agent was seen writing outside its job folder without asking. So the whole task is in the
   prompt and the answer is read from the reply, with no job files: that is the main barrier. The client also declares
   no fs or terminal ability, allows only `read`/`edit`/`search`/`think`, and checks every path in a call. A path

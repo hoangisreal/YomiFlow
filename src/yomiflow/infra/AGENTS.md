@@ -26,6 +26,7 @@ The database has its own guide, `store/`.
 - `llm/openai_compat.py`: `OpenAICompatProvider`, `_mapped_errors`, `_cache_tokens`
 - `llm/deepseek.py`: `DeepSeekProvider` · `llm/gemini.py`: `GeminiProvider`
 - `llm/anthropic.py`: `AnthropicNativeProvider`, `thinking_fields` (what each Claude model accepts)
+- `llm/claude_code.py`: `claude_argv`, `read_claude`, `find_tool` (a program that is not on PATH)
 - `llm/cli.py`: `CLIProvider`, `CODEX_LEAN` (Codex; `codex exec` when there is no app-server)
 - `llm/codex_server.py`: `CodexSessions`, `CodexServer` (one live `codex app-server`)
 - `llm/acp.py`: `ACPProvider`, `_Agent`, `_Lane` (a live agent), `outside_paths` (agy and other agents)

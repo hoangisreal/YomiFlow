@@ -27,6 +27,7 @@ _NOT_READY_VI = {
     "not_running": "chương trình chưa chạy",
     "store_unavailable": "kho bí mật đang khóa hoặc lỗi",
     "not_installed": "chưa cài chương trình",
+    "disabled": "chưa bật trong Cài đặt",
     "unknown_provider": "không có nhà cung cấp này",
 }
 # What the app says for each status (errors.<code>), so it names the cause in its own language.
@@ -35,6 +36,7 @@ _NOT_READY_CODES = {
     "not_running": "ai_not_running",
     "store_unavailable": "ai_store_unavailable",
     "not_installed": "ai_not_installed",
+    "disabled": "ai_disabled",
     "unknown_provider": "ai_unknown_provider",
 }
 

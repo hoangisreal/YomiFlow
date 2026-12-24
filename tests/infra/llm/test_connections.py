@@ -37,7 +37,7 @@ def test_kinds_and_safety_follow_the_plan_table() -> None:
     assert (conns["ollama"].kind, conns["ollama"].safety) == ("local", "official")
     assert (conns["agy"].kind, conns["agy"].safety) == ("acp_agent", "conditional")
     assert "chatgpt" not in conns  # the sign-in is gone; Codex CLI has the plan
-    assert conns["codex-cli"].kind == "chatgpt_plan"
+    assert conns["codex-cli"].kind == "plan_cli"
     assert conns["deepseek"].preset == "deepseek"
     assert all(c.note for c in conns.values() if c.safety != "official")
     assert BADGE["conditional"] == "⚠️"

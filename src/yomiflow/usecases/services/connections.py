@@ -172,6 +172,26 @@ def list_connection_views(settings: Settings) -> list[ConnectionView]:
     return [_connection_view(settings, c, custom) for c in list_connections(settings.providers)]
 
 
+def set_claude_plan(
+    settings: Settings, *, enabled: bool, guard: AbstractContextManager[object]
+) -> ConnectionView:
+    """Turn Claude Code on the user's own Claude plan on or off; off is how the app comes."""
+    with guard:
+        app = load_app_settings(settings.app_settings_file)
+        saved = app.get("run")
+        run = dict(saved) if isinstance(saved, dict) else {}
+        # No entry when off, where that is enough: older versions refuse a key they do not
+        # know. A config.toml that turns it on needs a plain "no".
+        run.pop("claude_plan", None)
+        app["run"] = {**run, "claude_plan": True} if enabled else run
+        if not enabled and settings.with_app_settings(app).providers["claude-cli"].enabled:
+            app["run"] = {**run, "claude_plan": False}
+        if not app["run"]:
+            del app["run"]
+        _write_app_settings(settings, app, ("claude_plan", "providers"))
+    return next(c for c in list_connection_views(settings) if c.id == "claude-cli")
+
+
 def _drop_custom_key(name: str) -> None:
     """Delete a custom provider's key, or refuse when it may sit in a closed store."""
     from yomiflow.infra.llm import keys

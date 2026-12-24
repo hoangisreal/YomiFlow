@@ -5,9 +5,11 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Protocol
 
+from yomiflow.infra.llm.errors import NotEnabledError
 from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import ModelReasoning, ProviderProfile, get_profile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult
+from yomiflow.shared.errors import coded
 
 
 class Provider(Protocol):
@@ -62,6 +64,14 @@ def make_provider(
     ``echo`` writes the replies of the offline provider: only the engines know their formats.
     ``model_reasoning`` is the cached ``GET /models`` reasoning metadata for gateway models."""
     profile = get_profile(name, profiles)
+    if not profile.enabled:
+        raise coded(
+            NotEnabledError(
+                f"{profile.name}: chưa bật; đọc cảnh báo rồi bật trong Cài đặt, mục Kết nối"
+            ),
+            "plan_not_enabled",
+            name=profile.name,
+        )
     if profile.kind == "echo":
         if echo is None:
             raise ValueError("the echo provider needs a reply function")

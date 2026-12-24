@@ -17,14 +17,16 @@ from pydantic import BaseModel, ConfigDict
 
 from yomiflow.infra.llm import keys
 from yomiflow.infra.llm.catalog import Safety, entry_for
+from yomiflow.infra.llm.claude_code import find_tool
 from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile, is_loopback
 
-ConnKind = Literal["api_key", "chatgpt_plan", "acp_agent", "local"]
+ConnKind = Literal["api_key", "plan_cli", "acp_agent", "local"]
 Status = Literal[
     "ready",
     "missing_key",
     "store_unavailable",
     "not_installed",
+    "disabled",  # a built-in the user has not turned on (ProviderProfile.enabled)
     "not_running",
 ]
 # A local server answers a TCP connect at once. A closed port is refused at once on Linux and
@@ -112,14 +114,15 @@ def connection_for(profile: ProviderProfile) -> Connection | None:
     if profile.kind == "echo":
         return None
     if profile.kind in {"acp", "cli"}:
-        found = shutil.which(profile.binary or profile.cli or "") is not None
+        program = profile.binary or profile.cli or ""
+        found = find_tool(program) if profile.kind == "cli" else shutil.which(program)
         return Connection(
             id=profile.name,
-            kind="chatgpt_plan" if profile.kind == "cli" else "acp_agent",
+            kind="plan_cli" if profile.kind == "cli" else "acp_agent",
             preset=preset,
             label=label,
             safety="conditional",
-            status="ready" if found else "not_installed",
+            status=("disabled" if not profile.enabled else "ready" if found else "not_installed"),
             note=entry.note if entry and entry.note else _ACP_NOTE,
         )
     # "local" means this machine; a keyless remote endpoint is still someone else's server.
@@ -132,7 +135,9 @@ def connection_for(profile: ProviderProfile) -> Connection | None:
         label=label,
         safety=entry.safety if entry else ("official" if local else "conditional"),
         status=(
-            _key_status(profile)
+            "disabled"
+            if not profile.enabled
+            else _key_status(profile)
             if profile.requires_key
             # Test report 2026-12-15: Ollama/LM Studio were "ready" with nothing on their port.
             else _local_status(profile.base_url or "")

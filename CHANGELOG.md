@@ -18,6 +18,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Sign in with ChatGPT inside the app, which was experimental and never worked with a real account for certain. Use your plan through Codex CLI instead. Steps set to it say so, and the session it saved on this machine is deleted.
 
 ### Changed
+- A volume and a series now open in automatic mode: one click takes them to the EPUB. "Pipeline" is called "Step by step". The trial chapter and the comparison are offered in both.
 - The address check no longer takes someone the line talks about ("cô" for a teacher, "chị phó chủ tịch") or turns to by name halfway for the listener. On three real chapters 14 false warnings became 4.
 - The editing pass keeps one conversation per chapter instead of sending the whole chapter again for every scene. With agy it now reads most of the chapter from the cache, where it read none before.
 - Fewer false warnings about address terms: the check now reads the original beside the translation, so "mình" for "yourself" or "bạn" for "friend" is no longer flagged. A line the AI marked as a deliberate change is listed only when it really uses other terms; when it uses a third form, it is a warning.

@@ -10,8 +10,8 @@ quality gains when the steps are already known and ordered; the workflow itself 
 the volume/series budget and the `human_locked` guard.
 
 ## Decision
-- Two run modes exist in the same app, chosen per volume and per series; `pipeline` stays the default and is
-  unchanged. `auto` is a second job kind (`auto`) and a second series kind (`series-auto`), not a new build.
+- Two run modes exist in the same app, chosen per volume and per series. The app opens in `auto` (changed
+  2026-12-24: one click is the goal), or in `pipeline` when the volume was last run that way; the CLI is unchanged. `auto` is a second job kind (`auto`) and a second series kind (`series-auto`), not a new build.
 - Automatic mode uses the same steps, checkpoints, progress protocol and cost question (including the cap), but:
   - approves the notebook itself (`confirm_edges=False`), never stopping for flagged pairs;
   - always runs the AI review, whatever `auto_review` says, in one cycle: bounded Auto-Resolve, then one bounded

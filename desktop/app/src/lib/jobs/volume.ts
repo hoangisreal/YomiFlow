@@ -60,6 +60,13 @@ export function useStartJob(vid: number) {
   })
 }
 
+/** The mode the page opens in: automatic, unless the reader last ran this volume step by step. */
+export function firstMode(jobs: { kind: string; outcome?: string | null }[]): RunMode {
+  // A comparison or a finished trial says nothing about how the book itself should run.
+  const last = jobs.find((j) => j.kind !== 'compare' && !(j.kind === 'sample' && j.outcome === 'sample'))
+  return !last || last.kind === 'auto' || last.kind === 'series-auto' ? 'auto' : 'pipeline'
+}
+
 /** Which plan prices the page: a running job decides its mode (also after a reload), else the chosen one. */
 export function planMode(runningKind: string | undefined, chosen: RunMode): RunMode {
   if (!runningKind) return chosen

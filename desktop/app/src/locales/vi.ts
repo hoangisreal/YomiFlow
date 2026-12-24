@@ -99,10 +99,10 @@ export const vi = {
     queueAskUnpriced:
       'Dịch cả bộ “{{series}}” ({{count}} tập chưa xong): chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Bắt đầu?',
     queueMode: 'Chế độ dịch cả bộ',
-    queueModes: { pipeline: 'Pipeline', auto: 'Tự động' },
+    queueModes: { pipeline: 'Từng bước', auto: 'Tự động' },
     queueModeHints: {
       pipeline: 'Dừng ở tập đầu tiên có sổ tay chưa duyệt để bạn xem nhân vật và xưng hô.',
-      auto: 'Chạy toàn bộ pipeline tự động cho từng tập, gồm cả tập đã dịch nhưng chưa tổng duyệt AI.',
+      auto: 'Chạy trọn từng tập đến tệp EPUB, gồm cả tập đã dịch nhưng chưa tổng duyệt AI.',
     },
     queueAskAuto:
       'Dịch tự động cả bộ “{{series}}”: {{count}} tập, ước tính {{range}} (~{{time}}). Chế độ tự động tự duyệt sổ tay từng tập, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, gồm cả tập đã dịch nhưng chưa tổng duyệt AI, và để các chỗ còn lại cho bạn xem. Mỗi tập vẫn tự dừng nếu vượt trần chi phí của tập. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
@@ -437,10 +437,10 @@ export const vi = {
     askUnpricedAgain:
       'Hỏi lại một lần: app không đếm được tiền {{models}} tiêu. Nên đặt giới hạn chi tiêu ngay trên trang của nhà cung cấp AI. Vẫn dịch?',
     modeLabel: 'Chế độ dịch',
-    modes: { pipeline: 'Pipeline', auto: 'Tự động' },
+    modes: { pipeline: 'Từng bước', auto: 'Tự động' },
     modeHints: {
-      pipeline: 'Dừng sau bước đọc trước để bạn soát sổ tay; tổng duyệt AI để bật trong Cài đặt.',
-      auto: 'Tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, hỏi chi phí một lần, các chỗ còn lại để bạn xem.',
+      pipeline: 'Bạn cầm lái: xem nhân vật trước khi dịch, hoặc chạy riêng từng bước.',
+      auto: 'Bấm một lần, AI làm hết đến tệp EPUB. Chỗ nào AI chưa chắc thì để lại cho bạn xem.',
     },
     startAuto: 'Dịch tự động',
     howAuto:
@@ -1500,13 +1500,13 @@ export const vi = {
       escalate: 'Cần xem',
     },
     settingsTitle: 'Tổng duyệt AI & chế độ biên tập',
-    settingsHint: 'Chọn chế độ biên tập mặc định khi chạy pipeline và tuỳ chọn tự động tổng duyệt sau khi dịch.',
-    refineMode: 'Chế độ biên tập mặc định',
+    settingsHint: 'Chọn ai biên tập bản dịch, và có tổng duyệt sau khi dịch từng bước không (chế độ Tự động luôn tổng duyệt).',
+    refineMode: 'Ai biên tập',
     refineModes: {
-      session: 'Nhanh (self-review trong phiên cache)',
-      editor: 'Kỹ (model biên tập độc lập, tốn phí hơn)',
+      session: 'Model dịch tự soát (nên dùng)',
+      editor: 'Model duyệt soát lại từ đầu (chỉ khi nó mạnh hơn model dịch; model yếu hơn làm bản dịch dở đi)',
     },
-    autoReviewToggle: 'Tự chạy AI Tổng duyệt ở cuối pipeline 1 nút',
+    autoReviewToggle: 'Tổng duyệt AI cả khi dịch từng bước',
     autoReviewHint: 'Sau khi dịch và soát lỗi xong, tự động xử lý cảnh báo QA, rà nhất quán và chấm điểm toàn tập.',
     saved: 'Đã lưu cài đặt tổng duyệt',
   },

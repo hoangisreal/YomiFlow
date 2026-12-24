@@ -76,10 +76,10 @@ function show() {
 }
 
 describe('QueueButton', () => {
-  it('defaults to the pipeline queue and posts its mode', async () => {
+  it('runs step by step when asked and posts its mode', async () => {
     show()
     const group = await screen.findByRole('group', { name: i18n.t('library.queueMode') })
-    expect(within(group).getByRole('button', { name: i18n.t('library.queueModes.pipeline') })).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(within(group).getByRole('button', { name: i18n.t('library.queueModes.pipeline') }))
     await waitFor(() => expect(calls.some((c) => c.url === '/series/1/queue/plan?mode=pipeline')).toBe(true))
     fireEvent.click(screen.getByRole('button', { name: i18n.t('library.queue') }))
     const dialog = await screen.findByRole('dialog', { name: i18n.t('common.confirm') })
@@ -94,11 +94,9 @@ describe('QueueButton', () => {
     )
   })
 
-  it('switches to the automatic queue, explains its scope and posts mode auto with the series budget', async () => {
+  it('opens on the automatic queue, explains its scope and posts mode auto with the series budget', async () => {
     show()
     const group = await screen.findByRole('group', { name: i18n.t('library.queueMode') })
-    await waitFor(() => expect(calls.some((c) => c.url === '/series/1/queue/plan?mode=pipeline')).toBe(true))
-    fireEvent.click(within(group).getByRole('button', { name: i18n.t('library.queueModes.auto') }))
     await waitFor(() => expect(calls.some((c) => c.url === '/series/1/queue/plan?mode=auto')).toBe(true))
     expect(within(group).getByRole('button', { name: i18n.t('library.queueModes.auto') })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(screen.getByRole('button', { name: i18n.t('library.queue') }))

@@ -17,7 +17,7 @@ import { useConfirm } from '../../lib/ui/confirm'
 import { useCoverUrl } from '../../lib/ui/cover'
 import { doneKind } from '../../lib/jobs/finished'
 import { useVolumeJob } from '../../lib/jobs/jobs'
-import { planMode, usePlan, useVid, type RunMode } from '../../lib/jobs/volume'
+import { firstMode, planMode, usePlan, useVid, type RunMode } from '../../lib/jobs/volume'
 import { Contents } from './Contents'
 import { EstimatePanel } from './EstimatePanel'
 import { ExportActions } from './ExportActions'
@@ -31,12 +31,13 @@ export function Volume() {
   const { t } = useTranslation()
   const vid = useVid()
   const job = useVolumeJob(vid)
-  const [mode, setMode] = useState<RunMode>('pipeline')
+  const [chosen, setMode] = useState<RunMode | null>(null)
   const summary = useQuery({
     queryKey: ['volume', vid, 'summary'],
     queryFn: async () =>
       unwrap(await (await api()).GET('/api/v1/volumes/{vid}', { params: { path: { vid } } })),
   })
+  const mode = chosen ?? firstMode(summary.data?.jobs ?? [])
   // A running automatic job keeps the page on the automatic plan after a reload.
   const plan = usePlan(vid, planMode(job?.job.kind, mode))
   const bible = useQuery({

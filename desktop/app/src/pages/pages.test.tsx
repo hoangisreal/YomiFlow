@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 // The app's own router, pages and providers over a faked sidecar: what a user sees when moving
 // between pages, which tests of single components miss.
+import { firstMode } from '../lib/jobs/volume'
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
@@ -456,10 +457,22 @@ describe('the offer to retranslate after a notebook change', () => {
   })
 })
 
-it('automatic mode shows one automatic run with its own cost question and no trial', async () => {
+it('opens in the mode this volume was last run in, automatic for a new one', () => {
+  const ran = (kind: string, outcome: string | null = null) => ({ kind, outcome })
+  expect(firstMode([])).toBe('auto')
+  expect(firstMode([ran('auto', 'auto_exported')])).toBe('auto')
+  expect(firstMode([ran('compare'), ran('sample', 'sample')])).toBe('auto')
+  // Waiting for the reader, or left to them: automatic mode would approve the notebook itself.
+  expect(firstMode([ran('sample', 'pipeline_review')])).toBe('pipeline')
+  expect(firstMode([ran('compare'), ran('pipeline')])).toBe('pipeline')
+})
+
+it('automatic mode shows one automatic run with its own cost question', async () => {
   db.translated = 0
   await open('/v/1')
   const group = await screen.findByRole('group', { name: i18n.t('flow.modeLabel') })
+  expect(within(group).getByRole('button', { name: i18n.t('flow.modes.auto') })).toHaveAttribute('aria-pressed', 'true')
+  fireEvent.click(within(group).getByRole('button', { name: i18n.t('flow.modes.pipeline') }))
   expect(within(group).getByRole('button', { name: i18n.t('flow.modes.pipeline') })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.getByRole('checkbox', { name: /Review characters before translating/ })).toBeVisible()
   expect(screen.getByRole('button', { name: i18n.t('flow.try') })).toBeVisible()
@@ -470,8 +483,8 @@ it('automatic mode shows one automatic run with its own cost question and no tri
   expect(screen.getByText(i18n.t('flow.modeHints.auto'))).toBeVisible()
   expect(screen.getByText(i18n.t('flow.howAuto'))).toBeVisible()
   expect(screen.queryByRole('checkbox', { name: /Review characters before translating/ })).toBeNull()
-  expect(screen.queryByRole('button', { name: i18n.t('flow.try') })).toBeNull()
-  expect(screen.queryAllByRole('link', { name: i18n.t('flow.compare') })).toHaveLength(0)
+  expect(screen.getByRole('button', { name: i18n.t('flow.try') })).toBeVisible()
+  expect(screen.getAllByRole('link', { name: i18n.t('flow.compare') }).length).toBeGreaterThan(0)
   expect(screen.queryByText(i18n.t('volume.more'))).toBeNull()
   const run = await screen.findByRole('button', { name: new RegExp(`^${i18n.t('flow.startAuto')}`) })
   await waitFor(() => expect(run).toBeEnabled())
@@ -602,7 +615,7 @@ it('the start question says that a cap typed there holds for every volume', asyn
     ['vi', 'Trần chi tiêu mỗi tập (USD)', /áp dụng cho mọi tập từ giờ/],
   ] as const) {
     await act(async () => { await i18n.changeLanguage(lang) })
-    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${i18n.t('flow.start')}`) }))
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${i18n.t('flow.startAuto')}`) }))
     const field = await screen.findByRole('textbox', { name: label })
     expect(field).toHaveAccessibleDescription(note)
     fireEvent.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))

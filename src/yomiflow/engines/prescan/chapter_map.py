@@ -6,8 +6,14 @@ import logging
 import re
 import sqlite3
 from collections.abc import Sequence
+from dataclasses import dataclass
 
-from yomiflow.engines.prescan.prompts import MAP_MAX_CHARS, MAP_MAX_OUTPUT, MAP_SYSTEM
+from yomiflow.engines.prescan.prompts import (
+    MAP_MAX_CHARS,
+    MAP_MAX_OUTPUT,
+    MAP_MAX_OUTPUT_REASONING,
+    MAP_SYSTEM,
+)
 from yomiflow.engines.prescan.schema import ChapterFacts, Interaction
 from yomiflow.infra.llm.errors import (
     TruncatedError,
@@ -33,6 +39,13 @@ def merge_facts(parts: list[ChapterFacts]) -> ChapterFacts:
     )
 
 
+@dataclass
+class OutputRoom:
+    """How many output tokens a map call may take; raised once a model spent them thinking."""
+
+    tokens: int = MAP_MAX_OUTPUT
+
+
 def map_text(
     runner: LLMRunner,
     model: str,
@@ -41,12 +54,19 @@ def map_text(
     text: str,
     depth: int = 0,
     system: str = MAP_SYSTEM,
+    room: OutputRoom | None = None,
 ) -> ChapterFacts:
     """Map one chapter; if the reply is cut off, map each half and merge (up to 4 pieces).
 
     Dialogue-heavy chapters can make the model list far more facts than asked for; splitting
     keeps each reply under the output cap instead of failing the whole prescan.
+
+    A reply cut off by the model's own reasoning is asked for once more with a higher cap:
+    half a chapter makes the model think just as long. ``room`` carries that cap from one
+    chapter of the run to the next.
     """
+    room = room or OutputRoom()
+    given = room.tokens
     try:
         return ask_json(
             runner,
@@ -56,9 +76,16 @@ def map_text(
             schema=ChapterFacts,
             purpose="prescan.map",
             # The vendor default (~4k tokens) truncates long chapters' fact lists.
-            max_output_tokens=MAP_MAX_OUTPUT,
+            max_output_tokens=given,
         )
-    except TruncatedError:
+    except TruncatedError as exc:
+        thought = exc.usage is not None and 2 * exc.usage.reasoning_tokens > exc.usage.output_tokens
+        if thought and given < MAP_MAX_OUTPUT_REASONING:
+            logger.warning(
+                "%s: model nghĩ quá dài nên bị cắt, đọc lại với hạn mức cao hơn", heading
+            )
+            room.tokens = MAP_MAX_OUTPUT_REASONING
+            return map_text(runner, model, cast_text, heading, text, depth, system, room)
         lines = text.splitlines()
         if depth >= 2 or len(lines) < 2:
             raise
@@ -67,7 +94,16 @@ def map_text(
         halves = ("\n".join(lines[:mid]), "\n".join(lines[mid:]))
         return merge_facts(
             [
-                map_text(runner, model, cast_text, f"{heading} (part {n})", half, depth + 1, system)
+                map_text(
+                    runner,
+                    model,
+                    cast_text,
+                    f"{heading} (part {n})",
+                    half,
+                    depth + 1,
+                    system,
+                    room,
+                )
                 for n, half in enumerate(halves, start=1)
             ]
         )

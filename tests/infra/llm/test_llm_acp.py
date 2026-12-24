@@ -4,6 +4,7 @@ Talks real ACP over stdio to ``fake_acp_agent.py``; no agy, no network, no quota
 """
 
 import asyncio
+import gc
 import json
 import os
 import sys
@@ -321,3 +322,49 @@ def test_usage_marks_the_agent_as_metered() -> None:
     assert not provider.metered
     provider.complete(REQ)
     assert provider.metered
+
+
+def _talk(*turns: str) -> LLMRequest:
+    roles = ("user", "assistant")
+    said = [Message(role=roles[i % 2], content=t) for i, t in enumerate(turns)]  # type: ignore[arg-type]
+    return REQ.model_copy(update={"messages": (REQ.messages[0], *said)})
+
+
+def _prompts(tmp_path: Path) -> list[tuple[int, str, str]]:
+    lines = (tmp_path / "prompts.jsonl").read_text(encoding="utf-8").splitlines()
+    return [tuple(json.loads(line)) for line in lines]
+
+
+def test_the_next_scene_continues_the_conversation_with_only_its_ask(tmp_path: Path) -> None:
+    provider = _provider("talk", tmp_path)
+    first = provider.complete(_talk("CHAPTER", "Đã đọc.", "scene 1?"))
+    # The engine replays the lines it stored, without the reply's own layout and notes.
+    stored = f"\n{first.text}  ⟦1#0 A>B tớ/cậu⟧\n"
+    second = provider.complete(_talk("CHAPTER", "Đã đọc.", "scene 1?", stored, "scene 2??"))
+    assert (first.text, second.text) == ("[1] Câu trả lời 1.", "[1] Câu trả lời 2.")
+    (pid, session, whole), (pid2, session2, ask) = _prompts(tmp_path)
+    assert (pid, session) == (pid2, session2)
+    assert "Bạn là dịch giả." in whole and "CHAPTER" in whole
+    assert ask.startswith("scene 2??") and "CHAPTER" not in ask and "không đọc, ghi file" in ask
+
+
+def test_a_repaired_answer_or_another_model_starts_a_new_conversation(tmp_path: Path) -> None:
+    provider = _provider("talk", tmp_path)
+    provider.complete(_talk("CHAPTER", "Đã đọc.", "scene 1?"))
+    after = _talk("CHAPTER", "Đã đọc.", "scene 1?", "[1] Câu đã sửa.", "scene 2?")
+    provider.complete(after)
+    provider.complete(after.model_copy(update={"model": "gemini-4-carbon"}))
+    seen = _prompts(tmp_path)
+    assert [s for _pid, s, _text in seen] == ["s1", "s2", "s3"]
+    assert "[1] Câu đã sửa." in seen[1][2]  # sent whole, the repaired line included
+    assert len({pid for pid, _s, _text in seen}) == 1
+
+
+def test_the_agent_ends_with_its_provider(tmp_path: Path) -> None:
+    provider = _provider("talk", tmp_path)
+    provider.complete(_talk("scene 1?"))
+    [lane] = provider._lanes
+    assert lane.alive
+    del provider
+    gc.collect()
+    assert not lane.alive

@@ -17,15 +17,19 @@ The database has its own guide, `store/`.
   `THIRD_PARTY_NOTICES.md`) → `PRICES` only when verified → `tests/infra/llm/test_provider_catalog.py`.
 
 ## Files
-- `llm/base.py`: `Provider`, `make_provider`, `model_family` · `llm/types.py`: `LLMRequest`, `LLMResult`, `Usage`
+- `llm/base.py`: `Provider`, `make_provider`, `model_family` · `llm/types.py`: `LLMRequest`, `LLMResult`, `Usage`,
+  `cache_points`
 - `llm/profiles.py`: `ProviderProfile`, `ModelCaps`, `ModelReasoning`, `PRESETS`, `build_profiles`, `is_loopback`
 - `llm/runtime.py`: `LLMRunner` (budget, `_fit_caps`, retries, usage; `stop_calls`, `keep_bad_reply`), `RetryPolicy`,
   `CallRecord`, `call_place` (the chapter and scene the calls inside are for)
 - `llm/vendor_text.py`: `vendor_message`, `mask` (the only way to quote an error body)
 - `llm/openai_compat.py`: `OpenAICompatProvider`, `_mapped_errors`, `_cache_tokens`
 - `llm/deepseek.py`: `DeepSeekProvider` · `llm/gemini.py`: `GeminiProvider`
-- `llm/anthropic.py`: `AnthropicNativeProvider` (only `kind = "anthropic"` in `config.toml`)
-- `llm/cli.py`: `CLIProvider` (`codex exec`) · `llm/acp.py`: `ACPProvider`, `outside_paths` (agy and other agents)
+- `llm/anthropic.py`: `AnthropicNativeProvider`, `thinking_fields` (what each Claude model accepts)
+- `llm/cli.py`: `CLIProvider`, `CODEX_LEAN` (Codex; `codex exec` when there is no app-server)
+- `llm/codex_server.py`: `CodexSessions`, `CodexServer` (one live `codex app-server`)
+- `llm/acp.py`: `ACPProvider`, `_Agent`, `_Lane` (a live agent), `outside_paths` (agy and other agents)
+- `llm/live.py`: `held` (which open conversation already has a request's history)
 - `llm/siwc.py`: `SiwcProvider`, `SiwcSession`, `sign_in`
 - `llm/pricing.py`: `price_for`, `cost_usd`, `Budget`, `is_deepseek_offpeak`
 - `llm/price_cache.py`: `PRICE_CACHE_NAME`, `load_price_cache`, `cached_prices_for`, `load_reasoning_cache`, `cached_reasoning_for`, `save_provider_prices`

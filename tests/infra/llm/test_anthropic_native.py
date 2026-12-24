@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import urllib.error
+import urllib.request
 from typing import Any
 
 import pytest
@@ -18,7 +19,7 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
 )
-from yomiflow.infra.llm.profiles import ProviderProfile
+from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, Message
 
 _PROFILE = ProviderProfile(
@@ -50,9 +51,61 @@ def test_build_payload_sets_tier1_and_tier2_cache_breakpoints() -> None:
         {"type": "text", "text": "CHAPTER", "cache_control": {"type": "ephemeral", "ttl": "1h"}}
     ]
     assert payload["messages"][1] == {"role": "assistant", "content": "Đã đọc."}
-    assert payload["messages"][2] == {"role": "user", "content": "Cảnh 1"}
+    # The next scene resends this ask: marked, so it is read from the cache then.
+    assert payload["messages"][2]["content"][0]["cache_control"] == {
+        "type": "ephemeral",
+        "ttl": "1h",
+    }
     assert payload["max_tokens"] == 2048
     assert payload["temperature"] == 0.5
+
+
+@pytest.mark.parametrize(
+    ("model", "level", "fields"),
+    [
+        ("claude-sonnet-4-5-20250929", "high", {}),
+        ("claude-sonnet-4-20250514", "off", {}),
+        ("claude-opus-4-8", "off", {"thinking": {"type": "disabled"}}),
+        ("claude-haiku-5-5", "off", {"thinking": {"type": "disabled"}}),
+        ("claude-sonnet-5-5", "off", {"thinking": {"type": "between_tools"}}),
+        ("claude-opus-5-6", "off", {"output_config": {"effort": "low"}}),
+        (
+            "claude-sonnet-5-6",
+            "high",
+            {"thinking": {"type": "adaptive"}, "output_config": {"effort": "high"}},
+        ),
+    ],
+)
+def test_each_model_gets_only_the_thinking_fields_it_accepts(
+    model: str, level: Any, fields: dict[str, Any]
+) -> None:
+    ask = Message(role="user", content="ONE")
+    payload = build_payload(
+        LLMRequest(
+            model=model, messages=(ask,), thinking=level, temperature=0.3, max_output_tokens=1000
+        )
+    )
+    given = {k: payload[k] for k in ("thinking", "output_config") if k in payload}
+    assert given == fields
+    # From 4.7 on any temperature but the default is an HTTP 400.
+    assert ("temperature" in payload) == (fields == {})
+    # Thinking counts toward the limit: a model that thinks gets room for it.
+    thinks = "output_config" in fields
+    assert payload["max_tokens"] == (9_000 if thinks else 1_000)
+
+
+def test_the_preset_is_native_and_lists_models(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider = AnthropicNativeProvider(PRESETS["anthropic"], api_key="sk-secret-value")
+    asked: list[urllib.request.Request] = []
+
+    def send(req: urllib.request.Request, _timeout: float) -> dict[str, Any]:
+        asked.append(req)
+        return {"data": [{"id": "claude-b"}, {"id": "claude-a"}]}
+
+    monkeypatch.setattr(provider, "_send", send)
+    assert provider.list_models() == ["claude-a", "claude-b"]
+    assert asked[0].full_url == "https://api.anthropic.com/v1/models?limit=1000"
+    assert asked[0].get_header("X-api-key") == "sk-secret-value"
 
 
 def test_build_payload_single_turn_skips_chapter_breakpoint() -> None:

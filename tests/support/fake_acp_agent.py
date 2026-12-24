@@ -50,6 +50,7 @@ class FakeAgent:
         self.marks = marks  # where to leave evidence for the test (its tmp_path)
         self.values = {"model": MODELS[0], "thought_level": "high"}
         self.cwd = ""
+        self.sessions = 0
         self.cancelled = asyncio.Event()
         self.conn: Any = None
 
@@ -67,7 +68,8 @@ class FakeAgent:
 
     async def new_session(self, cwd: str, **kwargs: Any) -> NewSessionResponse:
         self.cwd = cwd
-        return NewSessionResponse(session_id="s1", config_options=self._options())
+        self.sessions += 1
+        return NewSessionResponse(session_id=f"s{self.sessions}", config_options=self._options())
 
     async def set_config_option(
         self, config_id: str, session_id: str, value: Any, **kwargs: Any
@@ -116,7 +118,11 @@ class FakeAgent:
             output_tokens=20,
             thought_tokens=5,
         )
-        if b == "echo":
+        if self.marks and b == "talk":
+            with (self.marks / "prompts.jsonl").open("a", encoding="utf-8") as out:
+                out.write(json.dumps([os.getpid(), session_id, text]) + "\n")
+            await self._say(f"[1] Câu trả lời {text.count('?')}.")
+        elif b == "echo":
             secret_vars = sorted(k for k in os.environ if k.endswith("_API_KEY"))
             info = {"prompt": text, "cwd": self.cwd, "env": secret_vars, **self.values}
             await self._say(json.dumps(info, ensure_ascii=False))

@@ -99,6 +99,27 @@ def test_truncated_map_is_split_in_halves() -> None:
     assert [t.term for t in facts.terms] == ["Rin town", "Tomo town"]
 
 
+def test_a_map_cut_by_reasoning_gets_more_room_instead_of_half_the_chapter() -> None:
+    from yomiflow.engines.prescan.chapter_map import OutputRoom, map_text
+    from yomiflow.infra.llm.errors import TruncatedError
+    from yomiflow.infra.llm.types import Usage
+
+    asked: list[tuple[int | None, bool]] = []
+
+    def responder(request: LLMRequest) -> str:
+        cap = request.max_output_tokens or 0
+        asked.append((cap, "(part" in request.messages[-1].content))
+        if cap <= 8_000:
+            raise TruncatedError("cut", Usage(output_tokens=8_000, reasoning_tokens=7_700))
+        return json.dumps({"present": ["Rin"]})
+
+    text = "\n".join(f"[{i}] line {i}" for i in range(1, 9))
+    runner, room = LLMRunner(MockProvider(responder=responder)), OutputRoom()
+    for chapter in ("Ch 1", "Ch 2"):  # the second starts with what the first needed
+        assert map_text(runner, "m", "cast", chapter, text, room=room).present == ["Rin"]
+    assert asked == [(8_000, False), (32_000, False), (32_000, False)]
+
+
 def test_reduce_tolerates_null_fields_and_drops_empty_edges() -> None:
     from yomiflow.engines.prescan.schema import Reduced
 

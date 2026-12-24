@@ -1,7 +1,7 @@
 """Subscription agents over ACP (Agent Client Protocol): agy today, other ACP agents later.
 
-The genuine agent binary (``agy acp``) is started per request and spoken to over stdio with
-``agent-client-protocol``. ADR-0009 sets the rules:
+The genuine agent binary (``agy acp``) is started by the first request, kept for the next ones
+and spoken to over stdio with ``agent-client-protocol``. ADR-0009 sets the rules:
 
 * (a) the whole task (instructions + scene) goes in the prompt and the translation is read from
   the agent's message; no job/answer files, so the agent has no reason to touch the disk.
@@ -27,7 +27,11 @@ import subprocess
 import tempfile
 import threading
 import time
-from collections.abc import AsyncIterator, Mapping
+import weakref
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from concurrent.futures import CancelledError, Future
+from concurrent.futures import TimeoutError as FutureTimeout
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, ClassVar, cast
 
@@ -45,7 +49,7 @@ from acp.schema import (
 )
 
 from yomiflow import __version__
-from yomiflow.infra.llm.cli import _classify, child_env, flatten, resolve_argv
+from yomiflow.infra.llm.cli import answer_rule, child_env, classify, flatten, resolve_argv
 from yomiflow.infra.llm.errors import (
     AccountError,
     FatalProviderError,
@@ -54,8 +58,9 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
 )
+from yomiflow.infra.llm.live import held
 from yomiflow.infra.llm.profiles import ProviderProfile
-from yomiflow.infra.llm.types import LLMRequest, LLMResult, Usage
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 from yomiflow.shared.errors import coded
 
 logger = logging.getLogger(__name__)
@@ -65,6 +70,7 @@ ANSWER_RULE = (
     "Trả lời trực tiếp trong tin nhắn này: không đọc, ghi file hay chạy lệnh; "
     "mọi dữ liệu cần thiết đã có ở trên."
 )
+MAX_SESSIONS = 8  # conversations kept per agent process: a chapter, its repairs, a review
 # Allow-list of ACP tool kinds; anything else (execute, delete, move, fetch, other, switch_mode,
 # or a kind the library could not parse, which arrives as None) cannot be bounded by a path
 # check and stops the run.
@@ -112,11 +118,11 @@ class _Tail:
 def _crash_cause(who: str, stderr: str) -> FatalProviderError | None:
     """A quota or sign-in error named on any stderr line, last lines first.
 
-    ``_classify`` reads only the first 300 chars, and the telling line usually comes last.
+    ``classify`` reads only the first 300 chars, and the telling line usually comes last.
     """
     for line in reversed(stderr.splitlines()):
         if line.strip():
-            cause = _classify(who, line)
+            cause = classify(who, line)
             if isinstance(cause, FatalProviderError):
                 return cause
     return None
@@ -215,12 +221,17 @@ class _Client:
     def __init__(self, work: Path) -> None:
         self.work = work
         self.violation = ""
+        self.greeted = False  # initialize comes once per process
         self.violated = asyncio.Event()
         self._parts: list[str] = []
         self._message_id: str | None = None
         self._fresh = True
         # tool_call_update may omit fields that did not change, kind included.
         self._kinds: dict[str, str | None] = {}
+
+    def begin(self) -> None:
+        """Forget the last answer: a new ask follows in the same process."""
+        self._parts, self._message_id, self._fresh = [], None, True
 
     @property
     def text(self) -> str:
@@ -289,6 +300,65 @@ def _option_values(option: Any) -> tuple[str, str, list[str]]:
     return str(opt.id), str(getattr(opt, "category", None) or opt.id), values
 
 
+@dataclass
+class _Answer:
+    text: str
+    usage: Usage
+    session_id: str
+
+
+@dataclass
+class _Job:
+    request: LLMRequest
+    prompt: str
+    session_id: str | None  # None: a new conversation
+    done: Future[_Answer] = field(default_factory=Future)
+
+
+_loop_lock = threading.Lock()
+_loop: asyncio.AbstractEventLoop | None = None
+
+
+def _agents_loop() -> asyncio.AbstractEventLoop:
+    """The event loop all live agents run on, in a thread of its own."""
+    global _loop
+    with _loop_lock:
+        if _loop is None:
+            _loop = asyncio.new_event_loop()
+            threading.Thread(target=_loop.run_forever, name="acp-agents", daemon=True).start()
+        return _loop
+
+
+class _Lane:
+    """One live agent process and the conversations open in it. Used by one request at a time."""
+
+    def __init__(self, agent: _Agent) -> None:
+        self.sessions: dict[str, str] = {}  # what a conversation holds -> its id, oldest first
+        self._loop = _agents_loop()
+        self._jobs: asyncio.Queue[_Job | None] = asyncio.Queue()
+        self._served = asyncio.run_coroutine_threadsafe(agent.serve(self._jobs), self._loop)
+
+    @property
+    def alive(self) -> bool:
+        return not self._served.done()
+
+    def ask(self, job: _Job) -> _Answer:
+        self._loop.call_soon_threadsafe(self._jobs.put_nowait, job)
+        return job.done.result()
+
+    def keep(self, holds: str, session_id: str) -> None:
+        self.sessions[holds] = session_id
+        while len(self.sessions) > MAX_SESSIONS:
+            del self.sessions[next(iter(self.sessions))]
+
+    def close(self) -> None:
+        """Ends the agent and waits until its process is gone."""
+        if self.alive:
+            self._loop.call_soon_threadsafe(self._jobs.put_nowait, None)
+            with contextlib.suppress(FutureTimeout, CancelledError):
+                self._served.result(REAP_WAIT_S * 4)
+
+
 class ACPProvider:
     """One ACP agent behind the provider interface (``complete`` is thread-safe)."""
 
@@ -312,8 +382,10 @@ class ACPProvider:
         self.profile = profile
         self.name = profile.name
         self.prices = profile.prices
-        self._env = child_env(env)
-        self._timeout = float(timeout if timeout is not None else profile.request_timeout())
+        limit = float(timeout if timeout is not None else profile.request_timeout())
+        self._agent = _Agent(profile, child_env(env), limit)
+        self._lanes: list[_Lane] = []  # idle ones
+        self._lanes_lock = threading.Lock()
         with ACPProvider._gates_lock:
             gate = ACPProvider._gates.setdefault(
                 profile.name, threading.BoundedSemaphore(profile.parallel_limit() or 1)
@@ -333,7 +405,7 @@ class ACPProvider:
             return
         if _ANSWER.search(text):
             return
-        cause = _classify(self.name, text)
+        cause = classify(self.name, text)
         if isinstance(cause, AccountError):
             raise cause
         if self.metered:
@@ -350,19 +422,35 @@ class ACPProvider:
         prompt = "\n\n".join(
             p for p in (system and f"# Hướng dẫn\n{system}", task, ANSWER_RULE) if p
         )
-        started = time.monotonic()
-        # An orphan the agent left behind may still sit in the folder (Windows then refuses the
-        # delete); losing a temp folder is better than losing a paid-for answer.
-        with (
-            self._gate,
-            tempfile.TemporaryDirectory(prefix="yomiflow-acp-", ignore_cleanup_errors=True) as tmp,
-        ):
-            text, usage = asyncio.run(self._session(Path(tmp), request, prompt))
-        if not text.strip():
-            raise coded(
-                TransientError(f"{self.name}: trả lời rỗng"), "llm_empty_reply", name=self.name
-            )
-        self._check_asked(text, usage)
+        # An agent keeps its conversations open and its vendor caches them; one sent whole again
+        # is not found in the cache (agy, measured 2026-12-24: 0% against 58-88%).
+        *history, ask = request.messages
+        setup = f"{request.model}\n{request.thinking}"
+        holds = held(setup, history)
+        with self._gate:
+            started = time.monotonic()  # time in the queue is not the model's latency
+            lane = self._take(holds)
+            session_id = lane.sessions.pop(holds, None)
+            if session_id is not None:  # it has everything but this ask
+                rule = answer_rule(json_mode=request.json_mode)
+                prompt = f"{ask.content}\n\n{rule}\n\n{ANSWER_RULE}"
+            try:
+                answer = lane.ask(_Job(request, prompt, session_id))
+                text, usage = answer.text, answer.usage
+                if not text.strip():
+                    raise coded(
+                        TransientError(f"{self.name}: trả lời rỗng"),
+                        "llm_empty_reply",
+                        name=self.name,
+                    )
+                self._check_asked(text, usage)
+            except BaseException:
+                lane.close()  # what its conversations hold now is unknown
+                raise
+            said = Message(role="assistant", content=text)
+            lane.keep(held(setup, [*request.messages, said]), answer.session_id)
+            with self._lanes_lock:
+                self._lanes.append(lane)
         return LLMResult(
             provider=self.name,
             model=request.model,
@@ -376,15 +464,42 @@ class ACPProvider:
         """The models a new session offers; nothing is prompted, so no quota is spent. Not behind
         the gate: a running job holds it for minutes and the settings page would hang."""
         with tempfile.TemporaryDirectory(prefix="yomiflow-acp-", ignore_cleanup_errors=True) as tmp:
-            return asyncio.run(self._models(Path(tmp)))
+            return asyncio.run(self._agent.models(Path(tmp)))
 
-    async def _models(self, work: Path) -> list[str]:
+    def _take(self, holds: str) -> _Lane:
+        """An idle agent, the one whose conversation is ``holds`` if there is one."""
+        with self._lanes_lock:
+            self._lanes = [lane for lane in self._lanes if lane.alive]
+            lane = next((x for x in self._lanes if holds in x.sessions), None)
+            if lane is None and self._lanes:
+                lane = self._lanes[0]
+            if lane is not None:
+                self._lanes.remove(lane)
+                return lane
+        lane = _Lane(self._agent)
+        # Ended with this provider, or at exit.
+        weakref.finalize(self, lane.close)
+        return lane
+
+
+class _Agent:
+    """The agent's side of a provider, on the event loop. It never refers back to the provider,
+    so a provider nobody uses any more is collected and ends its agents."""
+
+    def __init__(self, profile: ProviderProfile, env: dict[str, str], timeout: float) -> None:
+        self.profile = profile
+        self.name = profile.name
+        self._env = env
+        self._timeout = timeout
+
+    async def models(self, work: Path) -> list[str]:
         argv = resolve_argv([str(self.profile.binary), *self.profile.args], self._env.get("PATH"))
         stderr = _Tail()
         try:
             async with asyncio.timeout(min(self._timeout, MODEL_LIST_TIMEOUT_S)):
                 async with self._spawn(_Client(work), argv, work, stderr) as (conn, _proc):
-                    session = await self._new_session(conn, work)
+                    await self._hello(conn)
+                    session = await conn.new_session(cwd=str(work))
         except TimeoutError:
             raise coded(
                 TransientError(f"{self.name}: quá {MODEL_LIST_TIMEOUT_S:.0f}s không trả lời"),
@@ -393,7 +508,7 @@ class ACPProvider:
                 seconds=round(MODEL_LIST_TIMEOUT_S),
             ) from None
         except acp.RequestError as err:
-            cause = _classify(self.name, f"{err} {err.data or ''}")
+            cause = classify(self.name, f"{err} {err.data or ''}")
             raise _crash_cause(self.name, stderr.text) or cause from None
         except ConnectionError:
             raise _crash_cause(self.name, stderr.text) or TransientError(
@@ -404,30 +519,51 @@ class ACPProvider:
         }
         return list(options.get("model", []))
 
-    async def _session(self, work: Path, request: LLMRequest, prompt: str) -> tuple[str, Usage]:
+    async def serve(self, jobs: asyncio.Queue[_Job | None]) -> None:
+        """One agent process answering ``jobs`` in order, until one fails or None comes."""
+        job = await jobs.get()
+        try:
+            # An orphan the agent left behind may still sit in the folder (Windows then refuses
+            # the delete); losing a temp folder is better than losing a paid-for answer.
+            with tempfile.TemporaryDirectory(
+                prefix="yomiflow-acp-", ignore_cleanup_errors=True
+            ) as tmp:
+                async with self._live(Path(tmp)) as ask:
+                    while job is not None:
+                        job.done.set_result(await ask(job))
+                        job = await jobs.get()
+        except BaseException as exc:
+            # Only now, with the process tree gone: a caller told of a violation may go on.
+            if job is not None and not job.done.done():
+                job.done.set_exception(exc)
+
+    @contextlib.asynccontextmanager
+    async def _live(self, work: Path) -> AsyncIterator[Callable[[_Job], Awaitable[_Answer]]]:
         argv = resolve_argv([str(self.profile.binary), *self.profile.args], self._env.get("PATH"))
         client = _Client(work)
         stderr = _Tail()
-        try:
+
+        async def ask(job: _Job) -> _Answer:
             async with asyncio.timeout(self._timeout):
-                async with self._spawn(client, argv, work, stderr) as (conn, proc):
-                    talk = asyncio.ensure_future(
-                        self._converse(conn, client, work, request, prompt)
-                    )
-                    # The agent's exit, not EOF, ends the wait: a child it started may hold
-                    # its stdout open after it died.
-                    died = asyncio.ensure_future(_exited(proc))
-                    try:
-                        await asyncio.wait({talk, died}, return_when=asyncio.FIRST_COMPLETED)
-                        if talk.done():
-                            return talk.result()
-                        if client.violation:
-                            raise self._violation(client)
-                        raise ConnectionError(f"agent đã thoát với mã {proc.returncode}")
-                    finally:
-                        for task in (talk, died):
-                            task.cancel()
-                        await asyncio.gather(talk, died, return_exceptions=True)
+                talk = asyncio.ensure_future(self._converse(conn, client, work, job))
+                # The agent's exit, not EOF, ends the wait: a child it started may hold
+                # its stdout open after it died.
+                died = asyncio.ensure_future(_exited(proc))
+                try:
+                    await asyncio.wait({talk, died}, return_when=asyncio.FIRST_COMPLETED)
+                    if talk.done():
+                        return talk.result()
+                    if client.violation:
+                        raise self._violation(client)
+                    raise ConnectionError(f"agent đã thoát với mã {proc.returncode}")
+                finally:
+                    for task in (talk, died):
+                        task.cancel()
+                    await asyncio.gather(talk, died, return_exceptions=True)
+
+        try:
+            async with self._spawn(client, argv, work, stderr) as (conn, proc):
+                yield ask
         except TimeoutError:
             if client.violation:  # the deadline fell while we were cancelling a violation
                 raise self._violation(client) from None
@@ -438,7 +574,7 @@ class ACPProvider:
                 seconds=round(self._timeout),
             ) from None
         except acp.RequestError as err:
-            cause = _classify(self.name, f"{err} {err.data or ''}")
+            cause = classify(self.name, f"{err} {err.data or ''}")
             raise _crash_cause(self.name, stderr.text) or cause from None
         except ConnectionError:
             # The agent exited mid-turn; its stderr says why (quota, sign-in) if anything does.
@@ -492,7 +628,7 @@ class ACPProvider:
         try:
             yield conn, proc
         finally:
-            # One request per process, nothing to save: no grace period, and the agent's own
+            # Every answer was read, nothing to save: no grace period, and the agent's own
             # children go too (agy reports tools only once they are already running).
             _kill_tree(proc)
             with contextlib.suppress(BaseException):
@@ -509,7 +645,7 @@ class ACPProvider:
             "đã hủy phiên và dừng lượt"
         )
 
-    async def _new_session(self, conn: Any, work: Path) -> Any:
+    async def _hello(self, conn: Any) -> None:
         await conn.initialize(
             protocol_version=acp.PROTOCOL_VERSION,
             client_capabilities=ClientCapabilities(
@@ -518,17 +654,20 @@ class ACPProvider:
             ),
             client_info=Implementation(name="YomiFlow", version=__version__),
         )
-        return await conn.new_session(cwd=str(work))
 
-    async def _converse(
-        self, conn: Any, client: _Client, work: Path, request: LLMRequest, prompt: str
-    ) -> tuple[str, Usage]:
-        session = await self._new_session(conn, work)
-        await self._configure(conn, session, request)
+    async def _converse(self, conn: Any, client: _Client, work: Path, job: _Job) -> _Answer:
+        if not client.greeted:
+            await self._hello(conn)
+            client.greeted = True
+        session_id = job.session_id
+        if session_id is None:
+            session = await conn.new_session(cwd=str(work))
+            await self._configure(conn, session, job.request)
+            session_id = str(session.session_id)
+        client.begin()
         turn = asyncio.ensure_future(
             conn.prompt(
-                session_id=session.session_id,
-                prompt=[TextContentBlock(type="text", text=prompt)],
+                session_id=session_id, prompt=[TextContentBlock(type="text", text=job.prompt)]
             )
         )
         watch = asyncio.ensure_future(client.violated.wait())
@@ -537,9 +676,7 @@ class ACPProvider:
             if client.violation:
                 # Polite cancel first; _spawn then kills the process tree regardless.
                 with contextlib.suppress(Exception):
-                    await asyncio.wait_for(
-                        conn.cancel(session_id=session.session_id), CANCEL_WAIT_S
-                    )
+                    await asyncio.wait_for(conn.cancel(session_id=session_id), CANCEL_WAIT_S)
                 raise self._violation(client)
             response = turn.result()
         finally:
@@ -562,7 +699,7 @@ class ACPProvider:
             )
         if client.violation:  # a tool_call handled after the turn's response
             raise self._violation(client)
-        return client.text, usage
+        return _Answer(client.text, usage, session_id)
 
     async def _configure(self, conn: Any, session: Any, request: LLMRequest) -> None:
         """Pick model and thought level through the session's advertised config options."""

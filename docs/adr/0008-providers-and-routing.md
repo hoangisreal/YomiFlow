@@ -6,12 +6,16 @@
 - **Defaults:** `deepseek-flash` for Phase 2 and map, `deepseek-v4-pro` for reduce and refine, `gemini-3.8-flash` for
   refusals, thinking off. `offpeak_only` waits for DeepSeek's discount hours.
 - Every OpenAI-compatible API is a `ProviderProfile` (`[providers.<name>]`). Presets live in `llm/catalog.py` with key
-  link, models and a note on terms. Anthropic has a native adapter, because its compatible endpoint has no prompt
-  cache. Pricing resolves automatically in order: `config.toml` overrides → prices advertised by the provider's
-  `GET /models` cached in `price-cache.json` → built-in `PRICES` floor (exact, alias, or stripped `vendor/` suffix,
+  link, models and a note on terms. The Anthropic preset uses a native adapter, because its compatible endpoint has no
+  prompt cache; it sends each model only the thinking and sampling fields that model accepts. Pricing resolves
+  automatically in order: `config.toml` overrides → prices advertised by the provider's `GET /models` cached in `price-cache.json` → built-in `PRICES` floor (exact, alias, or stripped `vendor/` suffix,
   never DeepSeek off-peak on a gateway). When a response reports `usage.cost` (e.g. OpenRouter), that exact USD is
   recorded and counted by `Budget`. A model still without an upfront price is never blocked and confirms once,
   deferring spending limits to the provider account. No OpenRouter `:free` models.
+- **Prompt cache:** a vendor that documents a way to keep a conversation on the server holding its cache gets one:
+  a hash of its first two messages, as a header (`session_header`) or `prompt_cache_key`. Where a cache must be asked
+  for (Anthropic; Claude and Qwen on OpenRouter, `cache_marks`), `cache_points` marks the system prompt, the chapter
+  and the last ask.
 - **Gateway reasoning:** the OpenRouter preset sends its unified `reasoning` parameter from YomiFlow's thinking level.
   `off` sends `enabled: false` when `GET /models` marks reasoning optional, the lowest advertised effort when reasoning
   is mandatory (e.g. Gemini 3.8 Flash rejects disabling), and `low` when that metadata is not cached; `low`/`high` send

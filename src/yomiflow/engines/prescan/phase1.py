@@ -26,6 +26,7 @@ from yomiflow.content.bible.xungho import (
     load_rules,
 )
 from yomiflow.engines.prescan.chapter_map import (
+    OutputRoom,
     chapter_scenes,
     map_text,
     merge_facts,
@@ -218,6 +219,7 @@ def _run(
     done = len(maps)
     lock = threading.Lock()
 
+    room = OutputRoom()  # one for the run: the next chapter starts with what this one needed
     failed: dict[int, str] = {}
     first_error: LLMError | None = None
 
@@ -240,7 +242,13 @@ def _run(
             # truncated reply and reduce still sees one chapter.
             if len(units) == 1:
                 facts = map_text(
-                    map_runner, map_model, cast_text, heading, units[0], system=map_system
+                    map_runner,
+                    map_model,
+                    cast_text,
+                    heading,
+                    units[0],
+                    system=map_system,
+                    room=room,
                 )
             else:
                 facts = merge_facts(
@@ -252,6 +260,7 @@ def _run(
                             f"{heading} (part {n}/{len(units)})",
                             unit,
                             system=map_system,
+                            room=room,
                         )
                         for n, unit in enumerate(units, start=1)
                     ]

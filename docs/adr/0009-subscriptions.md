@@ -8,11 +8,20 @@ routing requests through consumer logins, reading OAuth tokens or acting as a pr
 side of all of them.
 
 ## Decision
-- Launch only the vendor's own binary: `codex exec` (`llm/cli.py`) and ACP agents such as `agy acp` (`llm/acp.py`).
+- Launch only the vendor's own binary: `codex app-server`, or `codex exec` for a Codex without it (`llm/cli.py`,
+  `llm/codex_server.py`), and ACP agents such as `agy acp` (`llm/acp.py`).
   Sign in with ChatGPT (`llm/siwc.py`, OAuth PKCE for local open-source apps) is experimental until verified with a
   real account; its tokens stay in the secret store.
 - Never read or copy another client's tokens. Strip `*_API_KEY`, `*_BASE_URL` and `*_AUTH_TOKEN` from the child's
-  environment. Do not override the agent's system prompt or tools.
+  environment. Do not override the agent's system prompt, and never give it other tools. Tools, skills and folder
+  context a book never needs may be switched off with the vendor's own config keys (`CODEX_LEAN`); a key that a
+  version does not know is left out.
+- **One live agent per run:** the process stays open and each chapter part is one conversation in it. The vendors
+  cache what a conversation holds, not a text sent again: five scenes on Codex read 86% of their input from the cache
+  instead of 61%, with 4k instead of 30k uncached tokens; agy reads 78-90% of each later scene instead of nothing
+  (2026-12-24). A request continues a conversation only when that one holds the same instructions, model and words
+  (`llm/live.py`); otherwise it opens a new one with the whole history. An error ends the conversation, and with an
+  ACP agent the process. Agents end with their provider.
 - One account, started by the user, with a cap on parallel requests; no quota left stops the run. Cost is $0, tokens
   are logged.
 - Claude is used with an API key only: Anthropic's policy forbids routing through consumer plans.

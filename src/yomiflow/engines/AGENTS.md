@@ -20,7 +20,7 @@ Phase 1
 - `prescan/phase1.py`: `run_prescan` → `_run`: cast → `map_one` per chapter → gather → reduce → fix pairs → merge
 - `prescan/prompts.py`: `CAST_SYSTEM`, `MAP_SYSTEM`, `REDUCE_SYSTEM`, `EDGE_FIX_SYSTEM`, Japanese variants, versions
 - `prescan/schema.py`: what the model answers (`CastList`, `ChapterFacts`, `Reduced`)
-- `prescan/chapter_map.py`: `map_text`, `split_for_map`, `merge_facts`, `verify_chapter_facts`
+- `prescan/chapter_map.py`: `map_text`, `OutputRoom`, `split_for_map`, `merge_facts`, `verify_chapter_facts`
 - `prescan/reduce.py`: `aggregate`, `check_reduced`, `reduced_to_bible`
 - `prescan/edges.py`: `fix_edges`, `inherit_pair_facts`
 - `prescan/cues.py`: honorific cues `_CUES`, `honorific_facts`; mid-story changes `address_shifts`; Japanese cues

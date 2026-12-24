@@ -79,6 +79,37 @@ def test_session_header_is_stable_across_replays_of_one_conversation() -> None:
     assert "chapter" not in ids[0] and len(ids[0]) == 32
 
 
+@pytest.mark.parametrize(
+    ("name", "header"),
+    [
+        ("openrouter", "x-session-id"),
+        ("xai", "x-grok-conv-id"),
+        ("fireworks", "x-session-affinity"),
+    ],
+)
+def test_a_conversation_stays_on_the_server_with_its_cache(name: str, header: str) -> None:
+    seen: list[httpx2.Request] = []
+    request = _req("sys", "chapter 1")
+    _provider(PRESETS[name], seen).complete(request)
+    assert seen[0].headers[header] == session_id(request.messages)
+    assert PRESETS["mistral"].cache_key_param
+
+
+def test_openrouter_marks_the_cache_only_for_models_that_need_it() -> None:
+    seen: list[httpx2.Request] = []
+    provider = _provider(PRESETS["openrouter"], seen)
+    talk = _req("sys", "chapter 1", "read", "scene 1")
+    for model in ("anthropic/claude-sonnet-5.6", "deepseek/deepseek-v4.1-flash"):
+        provider.complete(talk.model_copy(update={"model": model}))
+    claude, deepseek = (json.loads(r.content)["messages"] for r in seen)
+    marked = [i for i, m in enumerate(claude) if isinstance(m["content"], list)]
+    assert marked == [0, 1, 3]  # rules, chapter, and the ask the next scene will resend
+    assert claude[1]["content"] == [
+        {"type": "text", "text": "chapter 1", "cache_control": {"type": "ephemeral"}}
+    ]
+    assert all(isinstance(m["content"], str) for m in deepseek)
+
+
 def test_list_models_reads_the_models_endpoint_sorted() -> None:
     seen: list[httpx2.Request] = []
     profile = ProviderProfile(name="gw", base_url="https://gw.example/v1")

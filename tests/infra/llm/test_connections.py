@@ -1,6 +1,8 @@
 """Connection registry: kind, safety badge and local status per provider (ADR-0008)."""
 
 import os
+import socket
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -66,8 +68,6 @@ def test_status_is_computed_locally(monkeypatch: pytest.MonkeyPatch, tmp_path: P
 
 
 def test_listening_tells_an_open_port_from_a_closed_one() -> None:
-    import socket
-
     from yomiflow.infra.llm.connections import listening
 
     with socket.socket() as server:
@@ -76,6 +76,40 @@ def test_listening_tells_an_open_port_from_a_closed_one() -> None:
         port = server.getsockname()[1]
         assert listening("127.0.0.1", port)
     assert not listening("127.0.0.1", port)  # closed now: refused at once
+
+
+def test_local_servers_are_probed_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    from yomiflow.infra.llm import connections
+
+    # Windows waits out the whole timeout on a closed port: one after another adds up.
+    both = threading.Barrier(2, timeout=5)
+
+    def probe(_host: str, _port: int) -> bool:
+        both.wait()  # breaks unless the other server is probed at the same time
+        return False
+
+    monkeypatch.setattr(connections, "listening", probe)
+    conns = _by_id()
+    assert conns["ollama"].status == conns["lmstudio"].status == "not_running"
+
+
+def test_addresses_of_a_host_are_tried_together(monkeypatch: pytest.MonkeyPatch) -> None:
+    from yomiflow.infra.llm.connections import listening
+
+    both = threading.Barrier(2, timeout=5)
+
+    def resolve(_host: str, port: int, **_kwargs: object) -> list[tuple[object, ...]]:
+        return [(None, None, None, "", (ip, port)) for ip in ("::1", "127.0.0.1")]
+
+    def connect(address: tuple[str, int], timeout: float) -> socket.socket:
+        both.wait()
+        if address[0] == "::1":
+            raise ConnectionRefusedError
+        return socket.socket()
+
+    monkeypatch.setattr(socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(socket, "create_connection", connect)
+    assert listening("localhost", 11434)
 
 
 def test_key_in_the_secret_store_counts() -> None:

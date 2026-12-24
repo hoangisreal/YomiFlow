@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import shutil
 import socket
+from concurrent.futures import ThreadPoolExecutor
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -29,7 +30,8 @@ Status = Literal[
     "unverified",
     "not_running",
 ]
-# A local server answers a TCP connect at once; a closed port is refused at once too.
+# A local server answers a TCP connect at once. A closed port is refused at once on Linux and
+# macOS; Windows retries until this runs out.
 LOCAL_PROBE_SECONDS = 0.3
 BADGE: dict[Safety, str] = {"official": "✅", "conditional": "⚠️", "blocked": "⛔"}
 CHATGPT_ID = "chatgpt"
@@ -68,7 +70,18 @@ def listening(host: str, port: int) -> bool:
     A connect to loopback, not a request: no network leaves the machine (ADR-0008).
     """
     try:
-        with socket.create_connection((host, port), timeout=LOCAL_PROBE_SECONDS):
+        found = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    except OSError:
+        return False
+    # "localhost" is ::1 and 127.0.0.1, and Windows waits out the timeout on a closed port.
+    addresses = [str(sockaddr[0]) for *_, sockaddr in found]
+    with ThreadPoolExecutor(len(addresses)) as pool:
+        return any(pool.map(_accepts, addresses, [port] * len(addresses)))
+
+
+def _accepts(address: str, port: int) -> bool:
+    try:
+        with socket.create_connection((address, port), timeout=LOCAL_PROBE_SECONDS):
             return True
     except OSError:
         return False
@@ -162,7 +175,13 @@ def chatgpt_connection() -> Connection:
 
 
 def list_connections(profiles: dict[str, ProviderProfile]) -> list[Connection]:
-    found = [c for p in sorted(profiles.values(), key=lambda p: p.name) if (c := connection_for(p))]
+    ordered = sorted(profiles.values(), key=lambda p: p.name)
+    # Local profiles wait on their ports, so they are asked together. They need no key, so no
+    # thread touches the secret store.
+    with ThreadPoolExecutor() as pool:
+        local = {p.name: pool.submit(connection_for, p) for p in ordered if is_local(p)}
+        conns = (local[p.name].result() if p.name in local else connection_for(p) for p in ordered)
+        found = [c for c in conns if c]
     if not any(c.id == CHATGPT_ID for c in found):  # a config without the preset
         found.append(chatgpt_connection())
     return found

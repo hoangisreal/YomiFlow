@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed
+- A provider added in Settings while the list of providers was still loading now shows up without reloading the page.
+- The list of providers loads faster on Windows: local servers (Ollama, LM Studio) are now looked for at the same time, not one after another.
+
 ## [0.3.1] — 2026-12-24
 
 ### Added

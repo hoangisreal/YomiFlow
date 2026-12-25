@@ -288,6 +288,8 @@ def export_volume(
         book.set_series(vol.series_name, vol.ordinal)
     out.parent.mkdir(parents=True, exist_ok=True)
     book.save(out)
+    # Again now: writing replaced a link there, or changed the case of the name (Windows).
+    report.output = str(out.resolve())
     report.validation_warnings = validate_epub(out)
     if report.validation_warnings:
         logger.warning(

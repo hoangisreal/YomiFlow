@@ -200,6 +200,17 @@ def test_a_series_renamed_only_in_case_goes_on_with_its_file(
     assert _export(settings, vid).name.casefold() == "abc - t01 (vi).epub"
 
 
+def test_the_log_names_the_file_as_it_is_after_writing(settings: Settings, tmp_path: Path) -> None:
+    vid = _book(settings, tmp_path, "Abc")
+    book, elsewhere = _export(settings, vid), tmp_path / "old.epub"
+    try:
+        book.rename(elsewhere)
+        book.symlink_to(elsewhere)
+    except OSError:
+        pytest.skip("no symlinks on this system")
+    assert _export(settings, vid) == book  # the link was replaced, and the page offers the book
+
+
 def test_a_folder_given_to_the_command_line_is_no_exception(
     settings: Settings, tmp_path: Path
 ) -> None:

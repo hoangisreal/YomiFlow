@@ -1,5 +1,6 @@
 """Translate a whole series in volume order: Phase 1, wait for bible approval, Phase 2."""
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -357,7 +358,10 @@ def test_a_finished_volume_whose_book_is_gone_gets_only_its_book_again(tmp_path:
 
     # The log of a library that was moved still names the old folder.
     moved = settings.model_copy(update={"data_dir": tmp_path / "moved"})
-    settings.data_dir.rename(moved.data_dir)
+    # Copied: Windows moves no folder with a database that this process may still have open.
+    shutil.copytree(settings.data_dir, moved.data_dir, ignore=shutil.ignore_patterns("*-shm"))
+    for book in (first, second):
+        book.unlink()
     assert left(moved) == []
     with open_db(moved.db_path) as conn:
         repo.add_event(conn, volume_id=v1, kind="export", payload={"output": "a\0b"})

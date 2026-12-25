@@ -106,13 +106,12 @@ def costs_no_money(settings: Settings, choice: ModelChoice) -> bool:
 def without_price(
     settings: Settings, models: Iterable[ModelChoice], now: datetime | None = None
 ) -> list[str]:
-    """Those of ``models`` that cost money nobody can say beforehand."""
+    """Those of ``models`` whose cost nobody can say beforehand: the reason for a missing price."""
     return sorted(
         {
             str(c)
             for c in models
-            if c.provider != repo.DRY_RUN_MODEL
-            and not costs_no_money(settings, c)
+            if not costs_no_money(settings, c)
             and price_for(
                 c.model,
                 now,

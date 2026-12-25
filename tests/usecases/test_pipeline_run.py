@@ -128,6 +128,9 @@ def test_a_plan_tells_an_unknown_price_from_a_subscription_and_from_nothing(
         return plan.unpriced, plan.quota, plan.low_usd is not None
 
     codex_only = None
+    # Not even for the offline test model, which has no price either.
+    for mode in ("pipeline", "auto"):
+        assert said(dry, mode) == (["echo:echo"], [], False)
     assert said(priced, "pipeline") == ([], [], True)
     alone = pipeline.plan(priced, vid).high_usd or 0
     for review, unpriced, quota in ((unknown, [unknown], []), (codex, [], [codex])):
@@ -146,8 +149,6 @@ def test_a_plan_tells_an_unknown_price_from_a_subscription_and_from_nothing(
     only = pipeline.plan(whole, vid)
     assert only.high_usd == 0 == only.sample_high_usd
     assert not any(only.step_usd.values()) and only.step_usd["auto-review"] is None
-    # Neither a dry run nor a subscription: no price, and nothing to warn about.
-    assert said(dry, "pipeline") == ([], [], False)
 
 
 def test_a_subscription_is_not_priced_by_a_model_of_the_same_name(tmp_path: Path) -> None:

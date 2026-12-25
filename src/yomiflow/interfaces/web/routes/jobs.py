@@ -30,9 +30,6 @@ class JobBody(BaseModel):
     # kind == "pipeline" or "auto": translate the whole volume again, hand edits aside, with the
     # notebook as it is ("keep") or read ahead again ("reread").
     start_over: services.StartOver | None = None
-    # kind == "auto": the reader was told that only the EPUB is left and nothing is charged; 409
-    # when a line changed since and the run would need a model.
-    export_only: bool = False
 
 
 class QueueBody(BaseModel):
@@ -93,7 +90,6 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
                 lines=LineSelection(tuple(body.segment_ids), body.issue, body.note),
                 review_characters=body.review_characters,
                 start_over=body.start_over,
-                told_free=body.export_only,
             )
         )
         return JobStarted(job_id=job_id, already_running=not created)

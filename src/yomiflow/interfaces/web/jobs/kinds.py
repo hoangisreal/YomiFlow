@@ -347,18 +347,14 @@ def start_checked(
     review_characters: bool = False,
     compare: CompareSpec | None = None,
     start_over: services.StartOver | None = None,
-    told_free: bool = False,
 ) -> tuple[int, bool]:
     """Start a job on an active volume → ``(job id, created)``; NotFoundError for an unknown
     id, StoreError for an archived one (an old tab must not spend money on a replaced
     volume), ModelNotReadyError (a StoreError) when a model it needs has no key yet,
-    UnknownJobError. ``told_free``: the reader was asked about writing the EPUB only, so a run
-    that would need a model is refused (``export_only_changed``)."""
+    UnknownJobError."""
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, vid)
     export_only = kind == "auto" and start_over is None and services.only_export_left(settings, vid)
-    if told_free and not export_only and manager.running(vid) is None:
-        raise services.export_only_changed()
     fn = job_fn(
         settings,
         vid,

@@ -3319,11 +3319,6 @@ export interface components {
              * @default []
              */
             characters: string[];
-            /**
-             * Export Only
-             * @default false
-             */
-            export_only: boolean;
             /** Issue */
             issue?: string | null;
             /**

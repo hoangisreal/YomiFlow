@@ -141,6 +141,7 @@ export const en: Dict = {
     hold: 'Stop after this book',
     dropAll: 'Discard {{count}} books',
     dropAll_one: 'Discard {{count}} book',
+    unreadable: 'This file cannot be read; it may have been moved or deleted. Drop it again.',
     doubt: {
       taken: '“{{series}}” already has volume {{n}}; choose another number.',
       twice: 'Two books in this list are “{{series}}” volume {{n}}.',

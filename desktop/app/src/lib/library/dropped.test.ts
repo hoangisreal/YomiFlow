@@ -1,5 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { booksOf, canPickFolder, filesOf, isBook } from './dropped'
+
+const shell = vi.hoisted(() => ({ listDropped: vi.fn(), readDropped: vi.fn() }))
+vi.mock('../desktop/drops', () => shell)
+
+import { booksOf, canPickFolder, filesOf, isBook, opened, shellFiles } from './dropped'
 
 const file = (name: string) => new File(['x'], name)
 const leaf = (name: string) =>
@@ -62,4 +66,18 @@ it('offers to choose a folder where the file dialog can', () => {
 
 it('knows a book by its ending', () => {
   expect([isBook('A.EPUB'), isBook('a.pdf'), isBook('._a.epub')]).toEqual([true, false, false])
+})
+
+it('takes what the shell lists, and reads a file only when asked', async () => {
+  const listed = ['Series/v10.epub', 'Series/v2.epub', 'Series/cover.jpg', 'odd.pdf']
+  shell.listDropped.mockResolvedValueOnce({ files: listed.map((path, id) => ({ id, path })), cut: false })
+  const { files, cut } = await shellFiles()
+  expect([files.map((f) => f.name), cut]).toEqual([['odd.pdf', 'v2.epub', 'v10.epub'], false])
+  expect(shell.readDropped).not.toHaveBeenCalled()
+  shell.readDropped.mockResolvedValueOnce(file('v2.epub'))
+  expect((await opened(files[1]!)).name).toBe('v2.epub')
+  expect(shell.readDropped).toHaveBeenCalledWith(1, 'v2.epub')
+
+  shell.listDropped.mockResolvedValueOnce({ files: Array.from({ length: 301 }, (_, id) => ({ id, path: `${id}.epub` })), cut: false })
+  expect(await shellFiles()).toMatchObject({ cut: true, files: { length: 300 } })
 })

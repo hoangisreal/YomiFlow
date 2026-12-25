@@ -3,6 +3,7 @@
 // page changes; closing the app forgets it.
 import { ApiError, type Schemas } from '../../api/client'
 import { limiter } from '../ui/cover'
+import type { BookFile } from './dropped'
 
 export type Incoming = Schemas['Incoming']
 export type ImportAs = Schemas['ImportAs']
@@ -40,7 +41,7 @@ export interface Place {
 
 /** What the queue needs from outside; tests pass their own. */
 export interface ImportIo {
-  read: (file: File) => Promise<Incoming>
+  read: (file: BookFile) => Promise<Incoming>
   commit: (id: string, body: ImportAs) => Promise<number> // the new volume
   drop: (id: string) => Promise<void>
   books: () => readonly Place[] // what is on the shelf
@@ -86,7 +87,7 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 export function importQueue(io: ImportIo) {
   let state = EMPTY
   let nextKey = 1
-  const files = new Map<number, File>() // kept to read a book again after a failure
+  const files = new Map<number, BookFile>() // kept to read a book again after a failure
   const extras = new Map<number, Extras>()
   const listeners = new Set<() => void>()
   const reading = limiter(2)
@@ -198,7 +199,7 @@ export function importQueue(io: ImportIo) {
       return () => void listeners.delete(cb)
     },
     /** `into`: the series whose shelf the files were dropped on. */
-    add(chosen: readonly File[], into: string | null = null) {
+    add(chosen: readonly BookFile[], into: string | null = null) {
       const added = chosen.map((file): ImportItem => {
         const key = nextKey++
         files.set(key, file)

@@ -129,6 +129,7 @@ export const vi = {
     start: 'Nhập {{count}} sách',
     hold: 'Dừng sau sách này',
     dropAll: 'Bỏ {{count}} sách',
+    unreadable: 'Không đọc được tệp này; có thể nó đã bị chuyển đi hoặc xoá. Hãy thả lại.',
     doubt: {
       taken: '“{{series}}” đã có tập {{n}}; chọn số khác.',
       twice: 'Hai sách trong danh sách cùng là “{{series}}” tập {{n}}.',

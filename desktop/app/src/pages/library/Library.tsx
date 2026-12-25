@@ -15,7 +15,6 @@ import { notReady, useReadiness } from '../../lib/jobs/readiness'
 import { LIBRARY_FILTERS, matchesLibraryFilter, type LibraryFilter } from '../../lib/jobs/status'
 import type { Numbers } from '../../lib/library/arrange'
 import { useDragView, type Target } from '../../lib/library/dragView'
-import { filesOf } from '../../lib/library/dropped'
 import { useImportQueue, useImports } from '../../lib/library/imports'
 import { movedTo, shelvesOf, span, type ShelfOf, type Volume } from '../../lib/library/shelves'
 import { useLibraryView } from '../../lib/library/view'
@@ -60,7 +59,7 @@ export function Library() {
 
   const all = volumes.data ?? NO_BOOKS
   const seriesName = (id: number | null) => all.find((v) => v.series_id === id)?.series_name ?? null
-  const dropping = useWindowDrop((data, shelf) => take(filesOf(data), seriesName(shelf)))
+  const dropping = useWindowDrop((found, shelf) => take(found, seriesName(shelf)))
   const arranging = useArrange(all)
   const shelves = useMemo(() => shelvesOf(all, sort, recent), [all, sort, recent])
   const { searched, shown, filterCounts, multi, lone } = useMemo(() => {

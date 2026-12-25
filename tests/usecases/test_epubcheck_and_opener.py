@@ -50,6 +50,18 @@ def test_epubcheck_handles_missing_ok_warnings_scrubbed_env_and_failures(
     res = epubcheck_report(book)
     assert res is not None and len(res) == 4000 and res.endswith("TAIL")
 
+    # A failed check never reads as a clean book, not even when it says nothing or says "OK".
+    for code, said in ((1, ""), (1, " \n"), (1, "OK\n"), (1, "ok"), (-9, "")):
+        done = subprocess.CompletedProcess(["epubcheck"], code, said, "")
+        monkeypatch.setattr(subprocess, "run", lambda *_a, done=done, **_k: done)
+        silent = epubcheck_report(book)
+        assert silent is not None and "failed" in silent and str(code) in silent, (code, said)
+
+    # Warnings alone leave the exit code at 0; their text stays.
+    warned = subprocess.CompletedProcess(["epubcheck"], 0, "WARNING(HTM-010)\n", "")
+    monkeypatch.setattr(subprocess, "run", lambda *_a, **_k: warned)
+    assert epubcheck_report(book) == "WARNING(HTM-010)"
+
     # OSError & TimeoutExpired return readable text without raising.
     def fail_os(*_a: object, **_k: object) -> subprocess.CompletedProcess[str]:
         raise OSError("missing java")

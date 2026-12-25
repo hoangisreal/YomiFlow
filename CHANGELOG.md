@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed
+- The EPUB check no longer says "Passed" when epubcheck stopped with an error and gave no message.
+
 ## [0.4.0] — 2026-12-25
 
 ### Added

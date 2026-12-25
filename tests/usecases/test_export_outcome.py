@@ -77,16 +77,33 @@ def test_a_file_that_cannot_be_replaced_stays_and_nothing_is_left_beside_it(
     assert _files(settings) == good
 
 
+@pytest.mark.parametrize("bilingual", [False, True])
+@pytest.mark.parametrize(
+    "fault",
+    [
+        '<p foo:type="x">One, two.</p>',  # a prefix nobody declared
+        '<p id="a" id="a">One, two.</p>',
+        '<p>One, two.</span></p><p foo:type="x">Three.</p>',  # hides the second one
+    ],
+)
 def test_a_fault_the_source_book_already_has_does_not_stop_the_export(
-    library: tuple[Settings, int], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, fault: str, bilingual: bool
 ) -> None:
-    settings, vid = library
-    # What the reader imported had it too: refusing would keep them from any Vietnamese book.
-    monkeypatch.setattr(
-        "yomiflow.usecases.library.export.check_epub",
-        lambda path: check_epub(path)._replace(structure=["broken XML in x"]),
-    )
-    assert services.export(settings, vid).validation_warnings == ["broken XML in x"]
+    # Reading apps have coped with it so far; the reader could never get the book otherwise.
+    settings = Settings(data_dir=tmp_path / "d").all_on("echo")
+    settings.ensure_dirs()
+    body = f"<p>Hello there.</p>{fault}<p>Good night.</p>"
+    chapters = [Chapter("a.xhtml", "A", body), Chapter("b.xhtml", "B", "<p>A sound chapter.</p>")]
+    epub = build_epub(tmp_path / "in.epub", chapters)
+    assert len(check_epub(epub).structure) == 1
+    vid = services.import_book(settings, epub, series="S", volume=1).volume_id
+    with open_db(settings.db_path) as conn:
+        for line in repo.list_segments(conn, volume_id=vid):
+            text = f"Câu tiếng Việt dài hơn hẳn câu gốc số {line.id}."
+            repo.set_human_translation(conn, segment_id=line.id, text=text)
+    report = services.export(settings, vid, bilingual=bilingual)
+    assert report.applied and len(report.validation_warnings) == 1
+    assert "a.xhtml" in report.validation_warnings[0]
 
 
 def _hand_edit(settings: Settings, vid: int) -> None:

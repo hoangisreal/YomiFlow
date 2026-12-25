@@ -88,6 +88,8 @@ def test_subscription_models_are_not_unpriced(tmp_path: Path) -> None:
     vol = _volume(tmp_path, settings)
     est = estimate_volume(connect(settings.db_path), settings, vol, now=SUNDAY)
     assert est.unpriced == []
+    # Not free and not local either: the estimate names it as what it is.
+    assert est.quota == ["codex-cli:gpt-6-luna"] and est.phase2_usd is None and est.local == []
 
 
 def test_estimate_knows_dry_runs_and_a_finished_phase1(

@@ -88,6 +88,10 @@ export const en: Dict = {
       'Translate the whole series “{{series}}”: 1 volume left, about {{range}} to read ahead and translate (~{{time}}). The queue stops if its notebook is not approved yet, so you can check its characters and address. No per-volume spending cap is set. Charged to your AI provider account. Start?',
     queueAskUnpriced:
       'Translate the whole series “{{series}}” ({{count}} volumes left): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Start?',
+    queueAskQuota:
+      'Translate the series “{{series}}” ({{count}} unfinished volumes, ~{{time}}), using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. Volumes run one after another; the queue stops at the first volume whose notebook is not approved. Start?',
+    queueAskQuota_one:
+      'Translate the series “{{series}}” (1 unfinished volume, ~{{time}}), using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. Volumes run one after another; the queue stops at the first volume whose notebook is not approved. Start?',
     queueAskUnpriced_one:
       'Translate the whole series “{{series}}” (1 volume left): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Start?',
     queueMode: 'Series translation mode',
@@ -106,6 +110,10 @@ export const en: Dict = {
       'Translate the whole series “{{series}}” automatically: 1 volume, about {{range}} (~{{time}}). Automatic mode approves its notebook itself, runs AI review with a bounded redo pass, includes volumes already translated but not yet AI-reviewed, and leaves remaining findings for you to inspect. No per-volume spending cap is set. Charged to your AI provider account. Start?',
     queueAskAutoUnpriced:
       'Translate the whole series “{{series}}” automatically ({{count}} volumes): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Automatic mode approves each notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
+    queueAskAutoQuota:
+      'Translate the series “{{series}}” automatically ({{count}} volumes, ~{{time}}), using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. Automatic mode approves each notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
+    queueAskAutoQuota_one:
+      'Translate the series “{{series}}” automatically (1 volume, ~{{time}}), using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. Automatic mode approves each notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
     queueAskAutoUnpriced_one:
       'Translate the whole series “{{series}}” automatically (1 volume): no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
     queueCap: 'Series budget (optional)',
@@ -563,6 +571,7 @@ export const en: Dict = {
     start: 'Translate the volume again',
     ask: 'Translate the whole volume again: about {{range}} (~{{time}}), stopping when this volume has cost {{cap}} in total, earlier runs included. Hand edits stay. Start?',
     askUnpriced: 'Translate the whole volume again (~{{time}}). The price of {{models}} is not known in advance, so the app cannot stop at a cap; check the limit of your provider account. Hand edits stay. Start?',
+    askQuota: 'Translate the whole volume again (~{{time}}), using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. Hand edits stay. Start?',
     askNoCap: 'Translate the whole volume again: about {{range}} (~{{time}}), no spending cap set. Hand edits stay. Start?',
   },
   flow: {
@@ -575,6 +584,8 @@ export const en: Dict = {
     trialAgain: 'Reviewed it? Continue the trial chapter',
     tryAsk:
       'A trial: read the whole volume ahead for its characters and address (if not done yet), then translate only the first chapter. About {{range}}, charged to your AI provider account. The full run keeps this chapter. Start?',
+    tryAskQuota:
+      'A trial: read the whole volume ahead for its characters and address (if not done yet), then translate only the first chapter, using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. The full run keeps this chapter. Start?',
     ask: 'Translate the whole volume: about {{range}}, stops before spending past {{cap}}. Charged to your AI provider account. Start?',
     askNoCap:
       'Translate the whole volume: about {{range}}, no spending cap set. Charged to your AI provider account. Start?',
@@ -582,6 +593,8 @@ export const en: Dict = {
       'Translate the whole volume: no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Start?',
     askUnpricedAgain:
       "Asking once more: the app cannot count what {{models}} spends. Set a spending limit on your AI provider's site. Translate anyway?",
+    askQuota:
+      'Translate the whole volume, using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. Start?',
     modeLabel: 'Run mode',
     modes: { pipeline: 'Step by step', auto: 'Automatic' },
     modeHints: {
@@ -597,14 +610,20 @@ export const en: Dict = {
       'Translate the whole volume automatically: about {{range}} (~{{time}}), no spending cap set. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
     askAutoUnpriced:
       'Translate the whole volume automatically: about {{range}} (~{{time}}). No upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
+    askAutoQuota:
+      'Translate the whole volume automatically (~{{time}}), using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
     noCap: 'no cap set',
     unpriced: 'price unknown',
+    quota: "your plan's quota",
     local: 'free · runs on this machine',
     free: 'free',
     estimate: 'About {{range}} · {{time}} · {{model}}',
     spentSoFar: 'spent {{usd}} so far',
     cap: 'Stops past {{cap}}',
     unpricedCap: 'Spending limit managed by your AI provider',
+    quotaNote: 'The part {{models}} does uses a subscription quota, not money: it is not in the estimate, and the spending cap cannot stop it.',
+    capNote: "The cap counts by the prices YomiFlow knows; your provider's bill is the final figure.",
+    uncounted: 'Without the share of {{models}}: YomiFlow cannot count it',
     spares: 'Lines the translate model refuses or fails on may be sent to {{models}} instead; that is not in the estimate.',
     spentByProvider: 'Cost tracked by provider',
     noCapNote: 'No spending cap set (Settings → Budget per volume)',
@@ -709,6 +728,8 @@ export const en: Dict = {
     readAhead: 'Includes reading the whole volume ahead (not done yet); that notebook is reused for the full translation.',
     notReady: 'Cannot run yet: {{model}} ({{status}}). Open Settings → AI connections to connect it.',
     start: 'Start the comparison',
+    askQuota: 'Compare {{count}} models: translate “{{chapter}}” {{count}} times, once per model, using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. The volume’s translation stays as it is. Start?',
+    askUnpriced: 'Compare {{count}} models: translate “{{chapter}}” {{count}} times, once per model. No upfront price for {{models}}, so spending follows your AI provider account limit. The volume’s translation stays as it is. Start?',
     ask: 'Compare {{count}} models: translate “{{chapter}}” {{count}} times, once per model. Estimated {{range}}, charged to your AI provider account. The volume’s translation stays as it is. Start?',
     running: 'Comparing: {{step}}',
     stepPrescan: 'reading ahead',
@@ -1349,6 +1370,8 @@ export const en: Dict = {
     learn: 'Learn names, terms, address',
     learnHint:
       'Learned entries go into the notebook as “AI suggested”, with quotes as evidence; entries you edited or confirmed are never overwritten. When something new is added, the notebook needs approving again before translating.',
+    learnAskQuota:
+      'Send excerpts of the translation to your AI provider to learn names, terms and forms of address? About {{calls}} calls, using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part.',
     learnAsk:
       'Send excerpts of the translation to your AI provider to learn names, terms and forms of address? About {{calls}} calls, {{cost}}, charged to your AI provider account.',
     examples: 'Style examples',

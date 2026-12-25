@@ -62,7 +62,7 @@ const freshDb = () => ({
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
     volume_id: 1, model: 'deepseek:x', low_usd: 0.1, high_usd: 0.2, low_minutes: 1, high_minutes: 2, cap_usd: 5,
-    spent_usd: 0, needs_prescan: false, unpriced: [], spares: [] as string[], translate_spares: [] as string[], ready: true, sample_ready: true, not_ready: [] as never[], local: false,
+    spent_usd: 0, needs_prescan: false, unpriced: [], spares: [] as string[], translate_spares: [] as string[], quota: [] as string[], sample_quota: [] as string[], ready: true, sample_ready: true, not_ready: [] as never[], local: false,
     sample_low_usd: 0.1, sample_high_usd: 0.1, step_usd: {},
     mode: 'pipeline',
   },
@@ -642,6 +642,31 @@ it('a run on this machine names the models elsewhere that may get its failed lin
     await settle()
   }
   expect(writes).toEqual([]) // a "no" starts nothing
+})
+
+it('a subscription is not free, not of unknown price, and no cap stops it', async () => {
+  db.translated = 0
+  db.plan = { ...db.plan, model: 'codex-cli:g', low_usd: 0, high_usd: 0, quota: ['codex-cli:g'] }
+  await open('/v/1')
+  const note = i18n.t('flow.quotaNote', { models: 'codex-cli:g' })
+  const question = async (button: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${button}`) }))
+    const dialog = await screen.findByRole('dialog', { name: i18n.t('common.confirm') })
+    const said = dialog.textContent
+    fireEvent.click(within(dialog).getByRole('button', { name: i18n.t('common.cancel') }))
+    await settle()
+    return said
+  }
+  expect((await screen.findAllByText(note))[0]).toBeInTheDocument()
+  // Automatic mode has a paid model beside it here: its price and its cap stay in the question.
+  const auto = await question(i18n.t('flow.startAuto'))
+  for (const part of [note, '$0.31–$0.42', '$7.00']) expect(auto).toContain(part)
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('flow.modes.pipeline') }))
+  await waitFor(() => expect(screen.queryByText(i18n.t('flow.capNote'))).toBeNull())
+  expect(screen.queryByText(new RegExp(i18n.t('flow.unpriced')))).toBeNull()
+  const steps = await question(i18n.t('flow.start'))
+  expect(steps).toContain('the spending cap cannot stop this part')
+  expect(steps).not.toContain('Charged to your AI provider account')
 })
 
 it('a stored rule that is skipped on every line says so and why', async () => {

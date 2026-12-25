@@ -39,7 +39,18 @@ from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings
-from yomiflow.usecases.estimate import SECONDS_PER_KTOK, is_local, phase2_cost
+from yomiflow.usecases.estimate import (
+    SECONDS_PER_KTOK,
+    Estimate,
+    costs_no_money,
+    is_local,
+    money_left,
+    on_quota,
+    phase1_cost,
+    phase2_cost,
+    uses_quota,
+    without_price,
+)
 
 
 class PipelineError(StoreError):
@@ -101,14 +112,14 @@ class PipelinePlan(BaseModel):
     volume_id: int
     mode: RunMode = "pipeline"
     model: str  # translate model, provider:model
-    low_usd: float | None  # None: a model without a known price (subscription or unpriced)
+    low_usd: float | None  # None: a model without a known price; a subscription (quota) adds 0
     high_usd: float | None
     low_minutes: float
     high_minutes: float
     cap_usd: float | None  # the run stops before spending past it (config budget_usd)
     spent_usd: float  # already spent on this volume (counted against the cap)
     needs_prescan: bool
-    unpriced: list[str]
+    unpriced: list[str]  # cost money nobody can say beforehand; the cap counts what is reported
     # Every model the run needs can start here (key present, binary installed); when not,
     # the page shows the way to Settings instead of a cost question for a run that cannot start.
     ready: bool
@@ -121,6 +132,9 @@ class PipelinePlan(BaseModel):
     # The same for a trial or the translate step alone. The whole run may use the review model
     # anyway, so it is no spare there; here nothing else calls it.
     translate_spares: list[str] = []
+    # Models on a subscription: they use up its quota, which the cap cannot count or stop.
+    quota: list[str] = []
+    sample_quota: list[str] = []  # the same for a trial, which never reviews
     # "Try the first chapter": reading ahead (when needed) plus that chapter's translation. It
     # may start when only the review model, which it does not use, is missing.
     sample_ready: bool = True
@@ -180,6 +194,19 @@ def _needs_prescan(settings: Settings, volume_id: int) -> bool:
     return none or bool(services.prescan_map_failures(settings, volume_id))
 
 
+def _money_left(
+    settings: Settings, volume_id: int, est: Estimate
+) -> tuple[float | None, float | None]:
+    """:func:`money_left`, with the chapters a finished reading ahead still has to retry."""
+    p1, p2 = money_left(settings, est)
+    if est.phase1_done and (failed := len(services.prescan_map_failures(settings, volume_id))):
+        with open_db(settings.db_path) as conn:
+            chapters = len(repo.list_chapters(conn, volume_id))
+        again = round(est.source_tokens * min(1.0, failed / max(1, chapters)))
+        p1 = phase1_cost(settings, again, plan_usd=0.0)
+    return p1, p2
+
+
 def _stages(needs_prescan: bool) -> tuple[services.PaidStage, ...]:
     # Reading ahead's two models matter only while it still has work to do.
     return ("translate", *(services.PRESCAN_STAGES if needs_prescan else ()))
@@ -208,14 +235,14 @@ def plan(
     with open_db(settings.db_path) as conn:
         spent = repo.volume_cost(conn, volume_id).cost_usd
     needs_prescan = start_over == "reread" or _needs_prescan(settings, volume_id)
-    p1 = est.phase1_usd if needs_prescan else 0.0
+    phase1_usd, phase2_usd = _money_left(settings, volume_id, est)
+    p1 = phase1_usd if needs_prescan else 0.0
     # Pronoun fix and refine read the whole volume, not only what is left to translate: price
     # them on every source token (an already refined scene is skipped, so this errs high).
     profile = settings.providers.get(settings.translate.provider)
-    on_machine = is_local(settings, settings.translate)
     whole = (
         0.0
-        if on_machine
+        if costs_no_money(settings, settings.translate)
         else phase2_cost(
             settings.translate.model,
             est.source_tokens,
@@ -225,11 +252,10 @@ def plan(
         )
     )
     review_choice = services.review_model(settings)
-    review_local = is_local(settings, review_choice)
     review_profile = settings.providers.get(review_choice.provider)
     review_whole = (
         0.0
-        if review_local
+        if costs_no_money(settings, review_choice)
         else phase2_cost(
             review_choice.model,
             est.source_tokens,
@@ -266,13 +292,13 @@ def plan(
         None
         if (
             p1 is None
-            or est.phase2_usd is None
+            or phase2_usd is None
             or whole is None
             or refine_cost is None
             or auto_review_cost is None
             or redo_cost is None
         )
-        else p1 + est.phase2_usd + whole * FIX_RATIO + refine_cost + auto_review_cost + redo_cost
+        else p1 + phase2_usd + whole * FIX_RATIO + refine_cost + auto_review_cost + redo_cost
     )
     # Fix + refine take ~0.3 of a full translation's time (BENCHMARK: ~1 vs ~5.5 min/chapter).
     whole_minutes = (
@@ -296,12 +322,11 @@ def plan(
     if need_review:
         readiness.extend(services.review_readiness(settings))
     not_ready = [r for r in readiness if r.status != "ready"]
-    review_unpriced = mode == "auto" and review_whole is None and not review_local
-    planned = [
+    trial_models = [
         settings.translate,
         *((settings.prescan_map, settings.prescan_reduce) if needs_prescan else ()),
-        *((review_choice,) if need_review else ()),
     ]
+    planned = [*trial_models, *((review_choice,) if need_review else ())]
     spares = [] if book_only else _spares(settings, planned)
     try:
         share = services.sample_chapter(settings, volume_id).share
@@ -319,12 +344,12 @@ def plan(
         cap_usd=settings.budget_usd,
         spent_usd=round(spent, 4),
         needs_prescan=needs_prescan,
-        unpriced=[]
-        if book_only
-        else sorted({*est.unpriced, *([str(review_choice)] if review_unpriced else [])}),
+        unpriced=[] if book_only else without_price(settings, planned),
         local=not spares and all(is_local(settings, c) for c in planned),
         spares=spares,
         translate_spares=_spares(settings, [settings.translate]),
+        quota=[] if book_only else on_quota(settings, planned),
+        sample_quota=on_quota(settings, trial_models),
         ready=not not_ready,
         not_ready=not_ready,
         sample_ready=sample_ready,
@@ -336,10 +361,10 @@ def plan(
             "pronoun-fix": None if whole is None else _usd(whole * FIX_RATIO),
             "refine": None if refine_cost is None else _usd(refine_cost),
             "auto-review": None
-            if review_whole is None
+            if review_whole is None or uses_quota(settings, review_choice)
             else _usd(review_whole * (EDITOR_REFINE_RATIO + AUTO_REVIEW_RATIO)),
             "resolve-issues": None
-            if review_whole is None
+            if review_whole is None or uses_quota(settings, review_choice)
             else _usd(review_whole * AUTO_REVIEW_RATIO),
         },
         stage_models={
@@ -376,6 +401,7 @@ class QueuePlan(BaseModel):
     not_ready: list[services.StageReadiness]
     local: bool = False  # as in PipelinePlan
     spares: list[str] = []
+    quota: list[str] = []
 
 
 def queue_stages(settings: Settings, volumes: list[int]) -> tuple[services.PaidStage, ...]:
@@ -417,9 +443,10 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
             not_ready=not_ready,
             local=all(p.local for p in plans),
             spares=sorted({m for p in plans for m in p.spares}),
+            quota=sorted({m for p in plans for m in p.quota}),
         )
     ests = [services.estimate(settings, v.id) for v in todo]
-    costs = [(e.phase1_usd, e.phase2_usd) for e in ests]
+    costs = [_money_left(settings, e.volume_id, e) for e in ests]
     priced = all(a is not None and b is not None for a, b in costs)
     total = sum((a or 0.0) + (b or 0.0) for a, b in costs) if priced else None
     minutes = sum(e.phase1_minutes + e.phase2_minutes for e in ests)
@@ -438,11 +465,12 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
         high_minutes=round(minutes * RANGE[1], 1),
         spent_usd=round(spent, 4),
         cap_usd=settings.budget_usd,
-        unpriced=sorted({m for e in ests for m in e.unpriced}),
+        unpriced=without_price(settings, choices) if todo else [],
         ready=not not_ready,
         not_ready=not_ready,
         local=not spares and all(is_local(settings, c) for c in choices),
         spares=spares,
+        quota=on_quota(settings, choices) if todo else [],
     )
 
 

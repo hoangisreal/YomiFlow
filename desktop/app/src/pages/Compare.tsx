@@ -13,6 +13,7 @@ import { VolumeCrumb } from '../components/VolumeCrumb'
 import { compareStep, listReady, MAX_MODELS, repeated, suggestSecondModel } from '../lib/text/compare'
 import { useConfirm } from '../lib/ui/confirm'
 import { duration, usd } from '../lib/text/format'
+import { onlyQuota, priceRange, withQuota } from '../lib/jobs/costQuestion'
 import { useStopJob, useVolumeJob, type JobEvent } from '../lib/jobs/jobs'
 import { jobMessage } from '../lib/jobs/outcome'
 import { progressText } from '../lib/jobs/progress'
@@ -92,20 +93,12 @@ function SeriesLast({ v }: { v: Verdict }) {
   )
 }
 
-function money(value: number | null | undefined, lang: string): string | null {
-  return value === null || value === undefined ? null : usd(value, lang)
-}
-
-/** "0,10–0,20 US$", or what stands in for a price: on this machine, free, unknown. */
+/** The price of the comparison, and of one ordinary trial to hold it against (null: nothing to say). */
 function rangeWords(p: Plan, t: TFunction, lang: string): { range: string; trial: string | null } {
   if (p.local) return { range: t('flow.local'), trial: null }
-  const low = money(p.low_usd, lang)
-  const high = money(p.high_usd, lang)
-  if (!low || !high) return { range: t('flow.unpriced'), trial: null }
-  if (p.high_usd === 0) return { range: t('flow.free'), trial: null }
-  const tl = money(p.sample_low_usd, lang)
-  const th = money(p.sample_high_usd, lang)
-  return { range: `${low}–${high}`, trial: tl && th ? `${tl}–${th}` : null }
+  const range = priceRange(p.low_usd, p.high_usd, p.quota, t, lang)
+  const comparable = p.high_usd && p.sample_low_usd !== null && p.sample_high_usd !== null
+  return { range, trial: comparable ? priceRange(p.sample_low_usd, p.sample_high_usd, [], t, lang) : null }
 }
 
 /** Two to six model pickers (the Settings ones), the price, and the one cost question. */
@@ -146,13 +139,17 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
   const start = useMutation({
     mutationFn: async () => {
       if (!p || !words) return null
-      const questions =
-        p.unpriced.length > 0
-          ? [t('flow.askUnpriced', { models: p.unpriced.join(', ') })]
-          : [t('compare.ask', { chapter: p.chapter, range: words.range, count: routes.length })]
-      for (const question of questions) {
-        if (!(await confirm(question))) return null
-      }
+      const what = { chapter: p.chapter, count: routes.length }
+      const ask = onlyQuota(p)
+        ? t('compare.askQuota', { ...what, models: p.quota.join(', ') })
+        : withQuota(
+            p.unpriced.length > 0
+              ? t('compare.askUnpriced', { ...what, models: p.unpriced.join(', ') })
+              : t('compare.ask', { ...what, range: words.range }),
+            p.quota,
+            t,
+          )
+      if (!(await confirm(ask))) return null
       return unwrap(
         await (await api()).POST('/api/v1/volumes/{vid}/compare', {
           params: { path: { vid } },
@@ -197,6 +194,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
             <p>{t('compare.chapter', { chapter: p.chapter })}</p>
             <p>{words.trial ? t('compare.estimate', { range: words.range, trial: words.trial, count: routes.length }) : t('compare.estimatePlain', { range: words.range })}</p>
             {p.needs_prescan && <p className="text-ink-muted">{t('compare.readAhead')}</p>}
+            {p.quota.length > 0 && <p className="text-ink-muted">{t('flow.quotaNote', { models: p.quota.join(', ') })}</p>}
             {p.not_ready.map((r, i) => (
               <p key={i} className="text-amber">
                 {t('compare.notReady', { model: r.model, status: t(`connect.status.${r.status}`, { defaultValue: r.status }) })}

@@ -4,8 +4,8 @@
 // jobs of its volumes.
 import type { TFunction } from 'i18next'
 import type { Schemas } from '../../api/client'
-import { duration, usd } from '../text/format'
-import { withSpares } from './costQuestion'
+import { duration } from '../text/format'
+import { onlyQuota, priceRange, withQuota, withSpares } from './costQuestion'
 import { ACTIVE, type JobEvent, type JobRow } from './jobs'
 
 export const SERIES_QUEUE = 'series-queue'
@@ -24,17 +24,14 @@ export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string
   if (p.unpriced.length > 0) {
     const models = p.unpriced.join(', ')
     const key = auto ? 'library.queueAskAutoUnpriced' : 'library.queueAskUnpriced'
-    return [withSpares(t(key, { series, count, models }), p.spares, t)]
+    return [withSpares(withQuota(t(key, { series, count, models }), p.quota, t), p.spares, t)]
   }
-  const priced = p.low_usd !== null && p.high_usd !== null
-  const range = p.local
-    ? t('flow.local')
-    : priced && p.high_usd === 0
-      ? t('flow.free')
-      : priced
-        ? `${usd(p.low_usd ?? 0, lang)}–${usd(p.high_usd ?? 0, lang)}`
-        : t('flow.unpriced')
+  const range = p.local ? t('flow.local') : priceRange(p.low_usd, p.high_usd, p.quota, t, lang)
   const time = `${duration(p.low_minutes * 60, t)}–${duration(p.high_minutes * 60, t)}`
+  if (onlyQuota(p)) {
+    const key = auto ? 'library.queueAskAutoQuota' : 'library.queueAskQuota'
+    return [withSpares(t(key, { series, count, models: p.quota.join(', '), time }), p.spares, t)]
+  }
   const key =
     p.cap_usd === null
       ? auto
@@ -43,7 +40,7 @@ export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string
       : auto
         ? 'library.queueAskAuto'
         : 'library.queueAsk'
-  return [withSpares(t(key, { series, count, range, time }), p.spares, t)]
+  return [withSpares(withQuota(t(key, { series, count, range, time }), p.quota, t), p.spares, t)]
 }
 
 /** The newest series job of these volumes (pipeline or automatic). */

@@ -178,25 +178,39 @@ def _backup(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
-def _usd_guess(v: float | None) -> str:
-    return "no price known" if v is None else f"~{v:.3f} USD"
+def _usd_guess(v: float | None, money: float | None = None) -> str:
+    """``money``: what is left of it without the subscriptions (None: a price is unknown)."""
+    if v is not None:
+        return f"~{v:.3f} USD"
+    if money is None:
+        return "no price known"
+    return f"~{money:.3f} USD and a subscription's quota" if money else "a subscription's quota"
 
 
 def _estimate_series(name: str, settings: Settings) -> int:
     from yomiflow.usecases import services
+    from yomiflow.usecases.estimate import money_left
 
     s = services.estimate_series(settings, name)
+    paid: list[float | None] = []
     for e in s.volumes:
+        p1, p2 = money_left(settings, e)
+        paid.append(None if p1 is None or p2 is None else p1 + p2)
         cost = None if e.phase1_usd is None or e.phase2_usd is None else e.phase1_usd + e.phase2_usd
         mins = e.phase1_minutes + e.phase2_minutes
-        print(f"T{e.ordinal:02d}  {e.title}: {_usd_guess(cost)}, ~{mins:.0f} min")
+        print(f"T{e.ordinal:02d}  {e.title}: {_usd_guess(cost, paid[-1])}, ~{mins:.0f} min")
     local = sorted({c for e in s.volumes for c in e.local})
+    known = [p for p in paid if p is not None]
+    money = sum(known) if len(known) == len(paid) else None
     print(
-        f"series total ({s.series}, {len(s.volumes)} volumes): {_usd_guess(s.total_usd)}, "
+        f"series total ({s.series}, {len(s.volumes)} volumes): "
+        f"{_usd_guess(s.total_usd, money)}, "
         f"~{s.minutes:.0f} min; spent so far {s.spent_usd:.3f} USD"
     )
     if local:
         print(f"runs on this machine, free: {', '.join(local)}")
+    if quota := sorted({c for e in s.volumes for c in e.quota}):
+        print(f"uses a subscription's quota, which no budget counts: {', '.join(quota)}")
     print("a guide from measured ratios, not a quote; cap it with queue --series-budget")
     _result(s)
     return 0
@@ -205,7 +219,7 @@ def _estimate_series(name: str, settings: Settings) -> int:
 def _estimate(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.infra.store import repo
     from yomiflow.infra.store.db import open_db
-    from yomiflow.usecases.estimate import estimate_volume
+    from yomiflow.usecases.estimate import estimate_volume, money_left
 
     if args.series is not None:
         return _estimate_series(args.series, settings)
@@ -213,7 +227,7 @@ def _estimate(args: argparse.Namespace, settings: Settings) -> int:
         repo.require_active(conn, args.volume_id)
         e = estimate_volume(conn, settings, args.volume_id)
 
-    usd = _usd_guess
+    money1, money2 = money_left(settings, e)
 
     print(f"source {e.source_tokens} tokens, {e.untranslated_tokens} still untranslated")
     if e.dry_run:
@@ -224,11 +238,17 @@ def _estimate(args: argparse.Namespace, settings: Settings) -> int:
         else:
             print(
                 f"Phase 1 ({settings.prescan_map}, {settings.prescan_reduce}): "
-                f"{usd(e.phase1_usd)}, ~{e.phase1_minutes:.0f} min"
+                f"{_usd_guess(e.phase1_usd, money1)}, "
+                f"~{e.phase1_minutes:.0f} min"
             )
-        print(f"Phase 2 ({settings.translate}): {usd(e.phase2_usd)}, ~{e.phase2_minutes:.0f} min")
+        print(
+            f"Phase 2 ({settings.translate}): {_usd_guess(e.phase2_usd, money2)}, "
+            f"~{e.phase2_minutes:.0f} min"
+        )
         if e.local:
             print(f"runs on this machine, free: {', '.join(e.local)}")
+        if e.quota:
+            print(f"uses a subscription's quota, which no budget counts: {', '.join(e.quota)}")
         if e.measured_speed:
             print(f"time from the measured speed of {settings.translate} on earlier runs")
         stages = (settings.prescan_map, settings.prescan_reduce, settings.translate)

@@ -30,7 +30,7 @@ App
 `lib/`: each file is tested beside it
 - `lib/jobs/jobs.ts`: `JobEvent`, `useVolumeJob`, `useJobsValue` (renders only on that value), `useStopJob`
 - `lib/jobs/sse.ts`: `SseParser`, `streamEvents`
-- `lib/jobs/jobLog.ts`: `useJobLog`, `mergeLog` · `lib/jobs/monitor.ts`: `activity`, `modelInUse`
+- `lib/jobs/jobLog.ts`: `useJobLog`, `mergeLog` · `lib/jobs/monitor.ts`: `activity`, `spending`
 - `lib/jobs/volume.ts`: `PAID`, `usePlan` · `lib/jobs/status.ts`: `volumeStatus`
 - `lib/jobs/outcome.ts`: `jobMessage`, `finishedNotice` (a kind that rewrites lines joins `LINE_JOBS`)
 - `lib/jobs/progress.ts`: `progressText`; regexes over the core's Vietnamese progress lines: change both together

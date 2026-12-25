@@ -25,7 +25,7 @@ from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.kinds import CompareSpec, UnknownJobError, job_fn
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import comparing, pipeline, services
-from yomiflow.usecases.config import Settings
+from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.library.importing import import_epub
 
 # Two priced model ids on the offline echo profile: the mock answers for both, and the price
@@ -263,6 +263,12 @@ def test_the_plan_prices_two_trials_from_the_estimate(tmp_path: Path) -> None:
     assert same.unpriced == [f"{own}x"] and same.low_usd is None
     with pytest.raises(ValueError):
         comparing.compare_plan(settings, vid, [own, own])
+    # A subscription beside a paid model: its name, and the price of the other one.
+    codex = "codex-cli:gpt-5.5"
+    mixed = comparing.compare_plan(settings, vid, [own, codex])
+    assert mixed.quota == [codex] and mixed.unpriced == [] and (mixed.high_usd or 0) > 0
+    on_codex = settings.model_copy(update={"translate": ModelChoice.parse(codex)})
+    assert comparing.compare_plan(on_codex, vid, [own, codex]).sample_low_usd is None
 
 
 def _wait(client: TestClient, job: int) -> dict[str, Any]:
@@ -420,8 +426,6 @@ def test_same_model_id_on_two_providers_does_not_hit_cache(
 
 
 def test_compare_plan_excludes_translate_from_unpriced_and_bounds_budget(tmp_path: Path) -> None:
-    from yomiflow.usecases.config import ModelChoice
-
     settings, vid = _book(tmp_path)
     # Volume translate model is unpriced, but compare never runs it.
     settings = settings.model_copy(

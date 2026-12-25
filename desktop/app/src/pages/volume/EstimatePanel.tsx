@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { ErrorBox, Loading, Panel } from '../../components/ui'
+import { onlyQuota } from '../../lib/jobs/costQuestion'
 import { usePlan } from '../../lib/jobs/volume'
 import { canList } from '../settings/useConnections'
 import { money, planWords } from './plan'
@@ -50,6 +51,7 @@ export function EstimatePanel({ plan }: { plan: ReturnType<typeof usePlan> }) {
   useAutoFetchPrices(p?.unpriced)
   const { range, time, cap } = planWords(p, t, i18n.language)
   const hasUnpriced = Boolean(p && p.unpriced.length > 0)
+  const capCounts = p !== undefined && !onlyQuota(p) // a cap on money says nothing about a quota
   return (
     <Panel title={t('volume.estimate.title')}>
       {plan.isPending && <Loading />}
@@ -61,9 +63,13 @@ export function EstimatePanel({ plan }: { plan: ReturnType<typeof usePlan> }) {
             {time} · {p.model}
             {p.spent_usd > 0 && <> · {t('flow.spentSoFar', { usd: money(p.spent_usd, i18n.language) })}</>}
           </p>
-          <p className="text-ink-muted">
-            {hasUnpriced ? t('flow.unpricedCap') : cap ? t('flow.cap', { cap }) : t('flow.noCapNote')}
-          </p>
+          {capCounts && (
+            <p className="text-ink-muted">
+              {hasUnpriced ? t('flow.unpricedCap') : cap ? t('flow.cap', { cap }) : t('flow.noCapNote')}
+            </p>
+          )}
+          {p.quota.length > 0 && <p className="text-ink-muted">{t('flow.quotaNote', { models: p.quota.join(', ') })}</p>}
+          {cap && capCounts && !hasUnpriced && !p.local && <p className="text-ink-muted">{t('flow.capNote')}</p>}
           <p className="text-ink-muted">{t('flow.whoPays')}</p>
           {p.spares.length > 0 && <p className="text-ink-muted">{t('flow.spares', { models: p.spares.join(', ') })}</p>}
           {hasUnpriced && (

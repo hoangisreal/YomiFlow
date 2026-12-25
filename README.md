@@ -40,8 +40,9 @@ ngay trên KOReader, Moon+ Reader, Foliate hay Apple Books.
 
 <br>
 
-Không tài khoản, không máy chủ YomiFlow, không thu thập số liệu sử dụng. App báo giá trước mỗi bước tốn tiền và tự
-dừng ở trần ngân sách bạn đặt. Muốn không tốn đồng nào thì chạy model ngay trên máy bằng Ollama hoặc LM Studio.
+Không tài khoản, không máy chủ YomiFlow, không thu thập số liệu sử dụng. App ước tính giá trước mỗi bước tốn tiền và
+tự dừng ở trần ngân sách bạn đặt; model chưa rõ giá hay chạy bằng gói thuê bao thì app nói trước là trần không chặn
+được. Muốn không tốn đồng nào thì chạy model ngay trên máy bằng Ollama hoặc LM Studio.
 
 > [!IMPORTANT]
 > Chỉ dịch sách bạn sở hữu hợp pháp, để đọc riêng. Đừng phân phối bản dịch của sách còn bản quyền.
@@ -70,8 +71,9 @@ trích dẫn câu gốc để chống bịa. Bạn duyệt hoặc khóa từng d
 <td valign="top">
 
 ### Biết giá trước khi trả
-Ước tính chi phí và thời gian trước mỗi bước có phí, dừng ở trần ngân sách theo tập hoặc cả bộ. Lời dặn được giữ
-ổn định để tận dụng bộ nhớ đệm của nhà cung cấp. Dừng giữa chừng rồi chạy tiếp không mất đoạn đã dịch.
+Ước tính chi phí và thời gian trước mỗi bước có phí, dừng ở trần ngân sách theo tập hoặc cả bộ. Trần tính theo bảng
+giá app biết; hóa đơn của nhà cung cấp mới là số cuối cùng. Lời dặn được giữ ổn định để tận dụng bộ nhớ đệm của nhà
+cung cấp. Dừng giữa chừng rồi chạy tiếp không mất đoạn đã dịch.
 
 </td>
 <td valign="top">

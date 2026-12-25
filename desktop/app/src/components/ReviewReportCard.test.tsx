@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -9,13 +9,13 @@ import i18n from '../i18n'
 import type { AuditReport, ChapterAuditScore } from '../lib/ui/features'
 import { ReviewReportCard } from './ReviewReportCard'
 
-const api = vi.hoisted(() => ({ report: null as unknown }))
+const api = vi.hoisted(() => ({ report: null as unknown, start: vi.fn() }))
 
 vi.mock('../lib/ui/features', () => ({
   getReviewReport: vi.fn(async () => ({ report: api.report, actions: [] })),
 }))
 vi.mock('../lib/jobs/volume', () => ({
-  useStartJob: () => ({ mutate: vi.fn(), isPending: false, isError: false, error: null }),
+  useStartJob: () => ({ mutate: api.start, isPending: false, isError: false, error: null }),
 }))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: ReactNode }) => <a href="#x">{children}</a>,
@@ -37,7 +37,7 @@ const chapter = (id: number, n: number | null): ChapterAuditScore => ({
   ...scores(n),
 })
 
-async function show(report: Partial<AuditReport>) {
+async function show(report: Partial<AuditReport>, estimateUsd?: number | null) {
   api.report = {
     volume_id: 1,
     model: 'm',
@@ -57,7 +57,7 @@ async function show(report: Partial<AuditReport>) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <I18nextProvider i18n={i18n}>
-        <ReviewReportCard vid={1} busy={false} />
+        <ReviewReportCard vid={1} busy={false} estimateUsd={estimateUsd} />
       </I18nextProvider>
     </QueryClientProvider>,
   )
@@ -90,6 +90,17 @@ describe('ReviewReportCard', () => {
     await show({ ...scores(92), chapters: [chapter(1, 92)] })
     expect(await screen.findByText('92/100')).toBeInTheDocument()
     expect(screen.queryByText(/did not score/)).not.toBeInTheDocument()
+  })
+
+  it('quotes a price before the review, and none for a subscription or a local model', async () => {
+    for (const [usd, said] of [[0.018, '$0.018'], [0, null], [null, null]] as const) {
+      await show({ ...scores(90) }, usd)
+      fireEvent.click(await screen.findByRole('button', { name: i18n.t('review.rerun') }))
+      const ask = (api.start.mock.lastCall?.[0] as { ask: string } | undefined)?.ask
+      if (said) expect(ask).toContain(said)
+      else expect(ask).toBe(i18n.t('review.confirmAsk'))
+      cleanup()
+    }
   })
 
   it('says how many lines the automatic cycle retranslated', async () => {

@@ -8,6 +8,12 @@ describe('format', () => {
     expect(usd(0, 'en-US')).toBe('$0.00')
   })
 
+  it('never shows a cost above nothing as nothing', () => {
+    expect(usd(0.0002, 'en-US')).toBe('<$0.001')
+    expect(usd(0.0002, 'vi-VN')).toMatch(/^<0,001\sUS\$$/)
+    expect(usd(0.001, 'en-US')).toBe('$0.001')
+  })
+
   it('clamps percentages', () => {
     expect(percent(3, 4)).toBe(75)
     expect(percent(5, 0)).toBe(0)

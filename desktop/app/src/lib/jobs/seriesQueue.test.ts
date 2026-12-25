@@ -71,6 +71,13 @@ describe('series queue', () => {
     expect(unpriced[0]).toContain('x:y')
   })
 
+  it('quotes many small volumes as a small price, not as free', async () => {
+    await i18n.changeLanguage('en')
+    const [ask] = queueQuestions({ ...plan, low_usd: 0.0004, high_usd: 0.0441 }, i18n.t, 'en-US')
+    expect(ask).toContain('<$0.001–$0.044')
+    expect(ask).not.toContain(i18n.t('flow.free'))
+  })
+
   it('does not promise a per-volume cap stop when the cap is off', async () => {
     await i18n.changeLanguage('en')
     const off = { ...plan, cap_usd: null }

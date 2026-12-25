@@ -4,6 +4,8 @@
 export type Translate = (key: string, options: Record<string, unknown>) => string
 
 export function usd(value: number, locale = 'vi-VN'): string {
+  // A price too small for three decimals still is not nothing: "<0,001 US$", never "0,000 US$".
+  if (value > 0 && value < 0.001) return `<${usd(0.001, locale)}`
   const digits = value > 0 && value < 0.1 ? 3 : 2
   return new Intl.NumberFormat(locale, {
     style: 'currency',

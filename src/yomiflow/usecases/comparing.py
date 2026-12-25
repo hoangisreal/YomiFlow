@@ -96,12 +96,12 @@ def compare_plan(settings: Settings, volume_id: int, specs: Sequence[str]) -> Co
         volume_id=volume_id,
         chapter=sample.title,
         needs_prescan=needs_prescan,
-        low_usd=None if total is None else round(total * RANGE[0], 2),
-        high_usd=None if total is None else round(total * RANGE[1], 2),
-        sample_low_usd=None if trial is None else round(trial * RANGE[0], 2),
-        sample_high_usd=None if trial is None else round(trial * RANGE[1], 2),
+        low_usd=None if total is None else total * RANGE[0],
+        high_usd=None if total is None else total * RANGE[1],
+        sample_low_usd=None if trial is None else trial * RANGE[0],
+        sample_high_usd=None if trial is None else trial * RANGE[1],
         cap_usd=settings.budget_usd,
-        spent_usd=round(spent, 4),
+        spent_usd=spent,
         local=all(is_local(settings, c) for c in choices)
         and (
             not needs_prescan

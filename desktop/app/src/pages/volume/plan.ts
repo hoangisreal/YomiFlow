@@ -24,7 +24,7 @@ export function planWords(p: Plan | undefined, t: TFunction, lang: string) {
   // A local model costs nothing: say so rather than "0 US$–0 US$".
   const range = p?.local ? t('flow.local') : priceRange(p?.low_usd, p?.high_usd, p?.quota ?? [], t, lang)
   const time = p ? `${duration(p.low_minutes * 60, t)}–${duration(p.high_minutes * 60, t)}` : ''
-  const cap = p?.cap_usd ? money(p.cap_usd, lang) : null
+  const cap = p?.cap_usd == null ? null : money(p.cap_usd, lang) // 0 is a cap: nothing paid runs
   const trial = p?.local
     ? t('flow.local')
     : priceRange(p?.sample_low_usd, p?.sample_high_usd, p?.sample_quota ?? [], t, lang)

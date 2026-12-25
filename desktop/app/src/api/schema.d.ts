@@ -3543,6 +3543,9 @@ export interface components {
         /**
          * PipelinePlan
          * @description What the volume page shows before the one cost question.
+         *
+         *     Amounts are not rounded, here and in QueuePlan: whoever shows them rounds. Ten books of a
+         *     third of a cent, each rounded first, made a series that costs nothing.
          */
         PipelinePlan: {
             /** Cap Usd */

@@ -107,7 +107,11 @@ Progress = Callable[[float, str], None]
 
 
 class PipelinePlan(BaseModel):
-    """What the volume page shows before the one cost question."""
+    """What the volume page shows before the one cost question.
+
+    Amounts are not rounded, here and in QueuePlan: whoever shows them rounds. Ten books of a
+    third of a cent, each rounded first, made a series that costs nothing.
+    """
 
     volume_id: int
     mode: RunMode = "pipeline"
@@ -337,12 +341,12 @@ def plan(
         volume_id=volume_id,
         mode=mode,
         model=str(settings.translate),
-        low_usd=None if total is None else round(total * RANGE[0], 2),
-        high_usd=None if total is None else round(total * RANGE[1], 2),
-        low_minutes=round(minutes * RANGE[0], 1),
-        high_minutes=round(minutes * RANGE[1], 1),
+        low_usd=None if total is None else total * RANGE[0],
+        high_usd=None if total is None else total * RANGE[1],
+        low_minutes=minutes * RANGE[0],
+        high_minutes=minutes * RANGE[1],
         cap_usd=settings.budget_usd,
-        spent_usd=round(spent, 4),
+        spent_usd=spent,
         needs_prescan=needs_prescan,
         unpriced=[] if book_only else without_price(settings, planned),
         local=not spares and all(is_local(settings, c) for c in planned),
@@ -353,19 +357,19 @@ def plan(
         ready=not not_ready,
         not_ready=not_ready,
         sample_ready=sample_ready,
-        sample_low_usd=None if trial is None else round(trial * RANGE[0], 2),
-        sample_high_usd=None if trial is None else round(trial * RANGE[1], 2),
+        sample_low_usd=None if trial is None else trial * RANGE[0],
+        sample_high_usd=None if trial is None else trial * RANGE[1],
         step_usd={
-            "prescan": _usd(est.phase1_usd),
-            "translate": _usd(est.phase2_usd),
-            "pronoun-fix": None if whole is None else _usd(whole * FIX_RATIO),
-            "refine": None if refine_cost is None else _usd(refine_cost),
+            "prescan": est.phase1_usd,
+            "translate": est.phase2_usd,
+            "pronoun-fix": None if whole is None else whole * FIX_RATIO,
+            "refine": refine_cost,
             "auto-review": None
             if review_whole is None or uses_quota(settings, review_choice)
-            else _usd(review_whole * (EDITOR_REFINE_RATIO + AUTO_REVIEW_RATIO)),
+            else review_whole * (EDITOR_REFINE_RATIO + AUTO_REVIEW_RATIO),
             "resolve-issues": None
             if review_whole is None or uses_quota(settings, review_choice)
-            else _usd(review_whole * AUTO_REVIEW_RATIO),
+            else review_whole * AUTO_REVIEW_RATIO,
         },
         stage_models={
             "translate": str(settings.translate),
@@ -432,11 +436,11 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
             mode=mode,
             series_name=series.name,
             volumes=[v.id for v in todo],
-            low_usd=None if low is None else round(low, 2),
-            high_usd=None if high is None else round(high, 2),
-            low_minutes=round(sum(p.low_minutes for p in plans), 1),
-            high_minutes=round(sum(p.high_minutes for p in plans), 1),
-            spent_usd=round(spent, 4),
+            low_usd=low,
+            high_usd=high,
+            low_minutes=sum(p.low_minutes for p in plans),
+            high_minutes=sum(p.high_minutes for p in plans),
+            spent_usd=spent,
             cap_usd=settings.budget_usd,
             unpriced=sorted({m for p in plans for m in p.unpriced}),
             ready=not not_ready,
@@ -459,11 +463,11 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
         mode=mode,
         series_name=series.name,
         volumes=[v.id for v in todo],
-        low_usd=None if total is None else round(total * RANGE[0], 2),
-        high_usd=None if total is None else round(total * RANGE[1], 2),
-        low_minutes=round(minutes * RANGE[0], 1),
-        high_minutes=round(minutes * RANGE[1], 1),
-        spent_usd=round(spent, 4),
+        low_usd=None if total is None else total * RANGE[0],
+        high_usd=None if total is None else total * RANGE[1],
+        low_minutes=minutes * RANGE[0],
+        high_minutes=minutes * RANGE[1],
+        spent_usd=spent,
         cap_usd=settings.budget_usd,
         unpriced=without_price(settings, choices) if todo else [],
         ready=not not_ready,
@@ -472,10 +476,6 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
         spares=spares,
         quota=on_quota(settings, choices) if todo else [],
     )
-
-
-def _usd(value: float | None) -> float | None:
-    return None if value is None else round(value, 4)
 
 
 def step_costs(settings: Settings, volume_id: int) -> list[StepCost]:

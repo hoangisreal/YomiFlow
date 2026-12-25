@@ -13,6 +13,11 @@ import { initTheme } from './lib/ui/theme'
 
 initTheme()
 
+// All bundled fonts at once, while the page is empty. One that comes when its first character is
+// shown makes WebKit lay out the whole page anew: with 200 books, a jerk of a quarter second when
+// a drag shows its label.
+document.fonts.forEach((font) => void font.load().catch(() => undefined)) // text shows without it, too
+
 // A pending question is answered "no" whenever the router changes page (ConfirmProvider); a
 // reload of the same page (router.invalidate, the error screen's retry) keeps it.
 const onNavigate = (leave: () => void) =>

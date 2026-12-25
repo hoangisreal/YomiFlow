@@ -43,6 +43,7 @@ ALLOW = (
     "desktop/scripts/third_party_licenses.py",  # the desktop workflow runs it before bundling
     "desktop/scripts/lgpl_sources.py",  # the desktop workflow attaches LGPL sources with it
     "desktop/scripts/readme_demo_server.py",  # e2e/readme-shots.spec.ts draws docs/images/ with it
+    "scripts/support_status.py",  # docs/SUPPORT.md: which lines need a new run
     "scripts/set_version.py",  # AGENTS.md: the only way to change the version
     # tests/tooling/test_public_snapshot.py ships with tests/ and loads this script by path.
     "scripts/public_snapshot.py",
@@ -67,6 +68,7 @@ ALLOW = (
     "docs/CLI.md",
     "docs/INSTALL.md",
     "docs/LOCAL-MODELS.md",
+    "docs/SUPPORT.md",
     "docs/agents/SKILL.md",
     "README.md",
     "README.en.md",

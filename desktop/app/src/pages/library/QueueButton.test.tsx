@@ -80,7 +80,6 @@ describe('QueueButton', () => {
     show()
     const group = await screen.findByRole('group', { name: i18n.t('library.queueMode') })
     fireEvent.click(within(group).getByRole('button', { name: i18n.t('library.queueModes.pipeline') }))
-    await waitFor(() => expect(calls.some((c) => c.url === '/series/1/queue/plan?mode=pipeline')).toBe(true))
     fireEvent.click(screen.getByRole('button', { name: i18n.t('library.queue') }))
     const dialog = await screen.findByRole('dialog', { name: i18n.t('common.confirm') })
     expect(dialog).toHaveTextContent('stops at the first volume')
@@ -97,7 +96,8 @@ describe('QueueButton', () => {
   it('opens on the automatic queue, explains its scope and posts mode auto with the series budget', async () => {
     show()
     const group = await screen.findByRole('group', { name: i18n.t('library.queueMode') })
-    await waitFor(() => expect(calls.some((c) => c.url === '/series/1/queue/plan?mode=auto')).toBe(true))
+    // Every shelf has this button: a plan each when the app opens kept the covers waiting for seconds.
+    expect(calls).toEqual([])
     expect(within(group).getByRole('button', { name: i18n.t('library.queueModes.auto') })).toHaveAttribute('aria-pressed', 'true')
     fireEvent.click(screen.getByRole('button', { name: i18n.t('library.queue') }))
     const dialog = await screen.findByRole('dialog', { name: i18n.t('common.confirm') })

@@ -20,11 +20,12 @@ Volume: `Volume` picks the panel by state (`Start`, `Running`, `Finished`)
 
 Editor
 - `editor/Editor.tsx`: `Editor` · `editor/Reader.tsx`: `Reader` (read mode), `Paragraph`
-- `editor/SegmentRow.tsx`: `SegmentRow` (side by side) · `editor/TranslatorNote.tsx`: `TranslatorNote`
+- `editor/SegmentRow.tsx`: `SegmentRow` (side by side), `FarCells` (its text only, while out of view) ·
+  `editor/useNearView.ts`: `useNearView` · `editor/TranslatorNote.tsx`: `TranslatorNote`
 - `editor/Layers.tsx`: `Layers` (versions) · `editor/drafts.ts`: `useDrafts`, `afterSave` (unsaved edits)
 - `editor/EditorBar.tsx`: `EditorBar`, `ModeSwitch` · `editor/ChapterPager.tsx`: `ChapterPager`
 - `editor/nextIssue.ts`: `findNextIssueChapter` · `editor/TypoPanel.tsx`: `TypoPanel` · `editor/typo.ts`: `loadTypo`
-- `editor/style.ts`: `LAZY_ROW`, `EDIT_BOX`
+- `editor/style.ts`: `EDIT_BOX`
 
 Series notebook and address review
 - `bible/Bible.tsx`: `Bible` · `bible/CharacterCard.tsx`: `CharacterCard` · `bible/AddressLine.tsx`: `AddressLine`

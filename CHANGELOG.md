@@ -21,6 +21,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - A line edited while the book was being exported no longer counts as exported: automatic mode writes the book again.
 - Automatic mode no longer reports a clean finish when the exported book keeps lines in the original or the file check found something: the result names both and points to the Export section.
 - When a whole series is translated and reviewed and only EPUB files are left to write, automatic mode needs no connected model and no budget, and says that nothing is charged. If a line changes before the run is over, no model is called for it: you are asked again, with the cost.
+- Translating some lines again (one kind of finding, the missing lines, the characters changed in the notebook, a single step) now also says when another model may get the lines your translate model refuses or fails on. Before, only the questions about a whole volume or series named it.
 
 ## [0.4.0] — 2026-12-25
 

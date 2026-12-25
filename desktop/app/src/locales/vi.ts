@@ -1508,6 +1508,8 @@ export const vi = {
     export_stale:
       '{{segments}} đoạn còn bản dịch cũ (chưa dịch lại xong): dịch lại hoặc xác nhận xuất kèm bản cũ',
     export_missing: 'Chưa có bản xuất của tập {{volume}}',
+    export_damaged:
+      'Sách EPUB vừa tạo bị hỏng nên không được lưu ({{reason}}). Tệp xuất trước đó, nếu có, vẫn còn nguyên. Hãy thử xuất lại; nếu vẫn vậy, báo lỗi kèm dòng này.',
     export_save_failed: 'Không ghi được vào {{folder}} ({{reason}})',
     export_write_failed: 'Không ghi được {{path}} ({{reason}})',
     auto_export_locked: 'Đã dịch xong nhưng không ghi được {{path}} ({{reason}}). Đóng file nếu đang mở rồi xuất lại',

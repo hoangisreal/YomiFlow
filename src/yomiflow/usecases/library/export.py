@@ -26,7 +26,7 @@ from yomiflow.content.epub.css import clean_book, make_horizontal
 from yomiflow.content.epub.fonts import FontReport, fix_fonts
 from yomiflow.content.epub.footnotes import FootnoteWriter
 from yomiflow.content.epub.style import ExportStyle, StyleReport, apply_export_style
-from yomiflow.content.epub.validate import validate_epub
+from yomiflow.content.epub.validate import check_epub
 from yomiflow.content.segment.placeholder import (
     PlaceholderError,
     apply_translation,
@@ -42,6 +42,8 @@ from yomiflow.content.segment.structure import (
 from yomiflow.engines.lines import strip_note_codes, translator_note_of
 from yomiflow.engines.translate.parse import polish
 from yomiflow.infra.store import repo
+from yomiflow.infra.store.errors import StoreError
+from yomiflow.shared.errors import coded
 from yomiflow.shared.source_lang import SourceLang
 from yomiflow.usecases.library.epubcheck import epubcheck_report
 from yomiflow.usecases.library.importing import source_file
@@ -55,6 +57,10 @@ from yomiflow.usecases.library.toc import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class DamagedExportError(StoreError):
+    """The new EPUB is not one a reading app opens; the file that was there stays."""
 
 
 class ExportReport(BaseModel):
@@ -136,6 +142,11 @@ def export_volume(
 ) -> ExportReport:
     """Write the Vietnamese EPUB; ``bilingual`` keeps each English body paragraph above its
     translation (`epub/bilingual.py`)."""
+    # Before the first line is read: a change made while the book is being written is not in it.
+    read = {
+        repo.READ_AFTER: repo.last_event_id(conn),
+        repo.NEWEST_LINE: repo.last_change(conn, volume_id),
+    }
     vol = repo.get_volume(conn, volume_id)
     lang: SourceLang = "ja" if vol.source_lang == "ja" else "en"
     rows = repo.list_segments(conn, volume_id=volume_id)
@@ -287,10 +298,27 @@ def export_volume(
     if vol.ordinal > 0:
         book.set_series(vol.series_name, vol.ordinal)
     out.parent.mkdir(parents=True, exist_ok=True)
-    book.save(out)
+
+    def check(staged: Path) -> None:
+        structure, leaks = check_epub(staged)
+        # A chapter that is broken in the imported book too is not this export's doing, and reading
+        # apps have coped. Refusing it would keep the reader from the book they paid for.
+        source = check_epub(source_file(vol.source_path, books_dir)).structure if structure else []
+        known = {fault.place for fault in source}
+        if damage := [fault.text for fault in structure if fault.place not in known]:
+            raise coded(
+                DamagedExportError(
+                    f"sách EPUB vừa tạo bị hỏng nên không được lưu ({damage[0]}); tệp xuất trước "
+                    "đó, nếu có, vẫn còn nguyên"
+                ),
+                "export_damaged",
+                reason=damage[0],
+            )
+        report.validation_warnings = [*(fault.text for fault in structure), *leaks]
+
+    book.save(out, check=check)
     # Again now: writing replaced a link there, or changed the case of the name (Windows).
     report.output = str(out.resolve())
-    report.validation_warnings = validate_epub(out)
     if report.validation_warnings:
         logger.warning(
             "EPUB xuất ra có cảnh báo kiểm tra: %s", "; ".join(report.validation_warnings)
@@ -319,5 +347,5 @@ def export_volume(
         )
     if run_epubcheck:
         report.epubcheck = epubcheck_report(out, extra_env_names=extra_env_names)
-    repo.add_event(conn, volume_id=volume_id, kind="export", payload=report.model_dump())
+    repo.add_event(conn, volume_id=volume_id, kind="export", payload=report.model_dump() | read)
     return report

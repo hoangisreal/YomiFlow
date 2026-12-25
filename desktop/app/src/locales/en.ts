@@ -1575,6 +1575,8 @@ export const en: Dict = {
     export_stale:
       '{{segments}} segments still have an old translation (not yet retranslated after the notebook change): retranslate them or confirm exporting with the old text',
     export_missing: 'Volume {{volume}} has no export yet',
+    export_damaged:
+      'The new EPUB came out damaged, so it was not saved ({{reason}}). The file exported before, if any, is untouched. Try exporting again; if this keeps happening, report it with this line.',
     export_save_failed: 'Could not write to {{folder}} ({{reason}})',
     export_write_failed: 'Could not write {{path}} ({{reason}})',
     auto_export_locked: 'Translated, but {{path}} could not be written ({{reason}}). Close the file if it is open, then export again',

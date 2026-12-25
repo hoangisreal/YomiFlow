@@ -21,6 +21,7 @@ from yomiflow.infra.store.repo.bible import (
     load_bible_json,
     load_snapshot,
     note_bible_change,
+    open_start_over,
     pending_bible_changes,
     phase1_done,
     prescan_done,
@@ -68,6 +69,7 @@ from yomiflow.infra.store.repo.events import (
     number_vacated,
     renumberings_to,
     reset_since,
+    series_left,
 )
 from yomiflow.infra.store.repo.issues import (
     carry_dismissals,
@@ -384,6 +386,7 @@ __all__ = [
     "note_number_taken",
     "number_taken_since",
     "number_vacated",
+    "open_start_over",
     "pending_bible_changes",
     "phase1_done",
     "place_volumes",
@@ -407,6 +410,7 @@ __all__ = [
     "save_bible_json",
     "save_snapshot",
     "series_cost",
+    "series_left",
     "series_named",
     "series_positions",
     "set_human_translation",

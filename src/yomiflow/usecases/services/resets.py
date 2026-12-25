@@ -175,13 +175,14 @@ def _reset_text(conn: sqlite3.Connection, volume_id: int, ask: ResetAsk) -> tupl
         for c in repo.list_chapters(conn, volume_id)
         if ask.chapter_ids is None or c.id in ask.chapter_ids
     ]
+    unfinished = _starting_over(conn, volume_id)
     # Cached answers go with the text, or the next run would write the same lines back for free.
     repo.cache_forget(conn, segment_ids=lines)
     repo.delete_scene_turns(conn, [s.id for c in chapters for s in repo.list_scenes(conn, c)])
     hand = repo.remove_hand_edits(conn, segment_ids=lines) if ask.hand_edits else 0
     machine = repo.clear_machine_translations(conn, segment_ids=lines)
     repo.clear_qa_issues(conn, volume_id=volume_id, segment_ids=lines, whole=whole)
-    gone = {"lines": machine, "hand_edits": hand}
+    gone = {"lines": machine, "hand_edits": hand, "unfinished": unfinished}
     if whole:
         _forget_reading(conn, volume_id)
         _close_changes(conn, volume_id)
@@ -193,6 +194,22 @@ def _reset_text(conn: sqlite3.Connection, volume_id: int, ask: ResetAsk) -> tupl
         payload = {**gone, "chapters": chapters}
         repo.add_event(conn, volume_id=volume_id, kind=repo.CHAPTERS_RESET, payload=payload)
     return machine, hand
+
+
+def _starting_over(conn: sqlite3.Connection, volume_id: int) -> bool:
+    """Whether a start-over still has lines to do: the same request then goes on after the reset,
+    instead of marking what it already paid for again."""
+    asked = repo.open_start_over(conn, volume_id)
+    if asked is None:
+        return False
+    numbers = asked.payload.get("chapters")  # None: all of them
+    chapters = {
+        c.id for c in repo.list_chapters(conn, volume_id) if numbers is None or c.ordinal in numbers
+    }
+    lines = [
+        s.id for s in repo.list_segments(conn, volume_id=volume_id) if s.chapter_id in chapters
+    ]
+    return len(repo.settled(repo.get_translations(conn, lines))) < len(lines)
 
 
 def _forget_reading(conn: sqlite3.Connection, volume_id: int) -> None:

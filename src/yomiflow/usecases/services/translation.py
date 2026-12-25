@@ -320,7 +320,7 @@ def unfinished_start_over(
     would pay again for the lines it already translated. Lines that never had a translation
     count too: the same command asked for them."""
     with open_db(settings.db_path) as conn:
-        last = repo.latest_event_row(conn, volume_id=volume_id, kind=repo.START_OVER_EVENT)
+        last = repo.open_start_over(conn, volume_id)
         if last is None:
             return None
         asked = _start_over_asked(conn, settings, volume_id, how, chapter_ids)
@@ -329,14 +329,7 @@ def unfinished_start_over(
             for s in repo.list_segments(conn, volume_id=volume_id)
             if chapter_ids is None or s.chapter_id in chapter_ids
         ]
-        texts = repo.get_translations(conn, ids)
-        settled = len(repo.settled(texts))
-        resets = (repo.VOLUME_RESET, repo.CHAPTERS_RESET)
-        if settled == len(texts) and repo.reset_since(
-            conn, volume_id=volume_id, event_id=last.id, resets=resets
-        ):
-            return None  # that one had finished: what is missing now, a reset took away
-        left = len(ids) - settled
+        left = len(ids) - len(repo.settled(repo.get_translations(conn, ids)))
         reading = how == "reread" and not repo.phase1_done(conn, volume_id)
     if any(last.payload.get(k) != v for k, v in asked.items()) or not (left or reading):
         return None

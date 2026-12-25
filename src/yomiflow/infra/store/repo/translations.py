@@ -10,7 +10,7 @@ from collections.abc import Mapping, Sequence
 
 from yomiflow.infra.store.db import transaction
 from yomiflow.infra.store.errors import HumanLockedError, NotFoundError, StoreError
-from yomiflow.infra.store.repo.events import CHAPTERS_RESET, VOLUME_RESET
+from yomiflow.infra.store.repo.events import CHAPTERS_RESET, VOLUME_RESET, series_left
 from yomiflow.infra.store.repo.rows import (
     AttemptRow,
     ChapterProgress,
@@ -24,6 +24,7 @@ from yomiflow.infra.store.repo.rows import (
 )
 from yomiflow.infra.store.repo.runs import cache_put
 from yomiflow.infra.store.repo.segments import get_segment
+from yomiflow.infra.store.repo.volumes import get_volume
 
 MACHINE_ORIGINS = frozenset({"llm", "fallback", "cache"})
 # Short lines ("Yes.", "…!") recur with different speakers; only longer hand edits are reused
@@ -419,11 +420,12 @@ def remove_hand_edits(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -
     """
     with transaction(conn):
         rows = conn.execute(
-            "SELECT segment_id FROM translation WHERE human_locked = 1 "
-            "AND segment_id IN (SELECT value FROM json_each(?))",
+            "SELECT t.segment_id, s.volume_id, s.source_hash FROM translation t "
+            "JOIN segment s ON s.id = t.segment_id WHERE t.human_locked = 1 "
+            "AND t.segment_id IN (SELECT value FROM json_each(?))",
             (id_marks(segment_ids),),
         ).fetchall()
-        locked = id_marks([int(r[0]) for r in rows])
+        locked = id_marks([int(r["segment_id"]) for r in rows])
         # Unlock first: the triggers refuse to delete a locked row.
         conn.execute(
             "UPDATE translation SET human_locked = 0, locked_at = NULL "
@@ -436,15 +438,13 @@ def remove_hand_edits(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -
         )
         # Else the next run would put them back, from this volume or another one; or a move back
         # to a series the volume has left would (ADR-0028).
-        conn.execute(
-            "DELETE FROM human_override WHERE EXISTS (SELECT 1 FROM segment s "
-            "JOIN volume v ON v.id = s.volume_id "
-            "WHERE s.source_hash = human_override.source_hash "
-            "AND s.id IN (SELECT value FROM json_each(?)) "
-            "AND (v.series_id = human_override.series_id OR EXISTS (SELECT 1 FROM event e "
-            "WHERE e.volume_id = v.id AND e.kind = 'series.place' "
-            "AND json_extract(e.payload, '$.series_id') = human_override.series_id)))",
-            (locked,),
+        homes = {
+            vid: {get_volume(conn, vid).series_id} | series_left(conn, vid)
+            for vid in {int(r["volume_id"]) for r in rows}
+        }
+        conn.executemany(
+            "DELETE FROM human_override WHERE series_id = ? AND source_hash = ?",
+            [(sid, r["source_hash"]) for r in rows for sid in homes[int(r["volume_id"])]],
         )
     return len(rows)
 

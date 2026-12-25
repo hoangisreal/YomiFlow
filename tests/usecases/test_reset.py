@@ -278,6 +278,24 @@ def test_the_next_run_never_gets_the_old_answers_from_the_cache(
     assert mock.calls and cached == 0
 
 
+def test_a_deleted_hand_edit_is_forgotten_where_the_volume_was_before_a_reimport(
+    tmp_path: Path,
+) -> None:
+    settings, vol, _hand = _library(tmp_path)
+    with open_db(settings.db_path) as conn:
+        home = repo.get_volume(conn, vol)
+    away = services.Place(volume_id=vol, series_id=None, ordinal=1)
+    services.arrange_volumes(
+        settings, services.Arrangement(volumes=[away], new_series="Paper Moons")
+    )
+    new = services.reimport(settings, vol, force=True).volume_id
+    assert services.reset(settings, ResetAsk(volume_ids=[new], hand_edits=True)).hand_edits == 1
+    back = services.Place(volume_id=new, series_id=home.series_id, ordinal=home.ordinal)
+    services.arrange_volumes(settings, services.Arrangement(volumes=[back]))
+    with open_db(settings.db_path) as conn:
+        assert repo.apply_overrides(conn, volume_id=new) == 0
+
+
 def test_moving_a_volume_back_does_not_undo_its_reset(tmp_path: Path) -> None:
     settings, vol, hand = _library(tmp_path)
     with open_db(settings.db_path) as conn:
@@ -336,6 +354,28 @@ def test_a_finished_start_over_does_not_answer_for_lines_reset_later(
     assert services.unfinished_start_over(settings, vol) is None
     services.reset(settings, ask)
     assert services.unfinished_start_over(settings, vol) is None  # asked anew, not carried on
+
+
+def test_a_stopped_start_over_goes_on_after_what_was_left_of_it_is_reset(tmp_path: Path) -> None:
+    """Or the chapters it had finished would be paid for once more."""
+    settings, vol, _hand = _library(tmp_path)
+    services.start_over(settings, vol)
+    with open_db(settings.db_path) as conn:
+        first, *rest = [c.id for c in repo.list_chapters(conn, vol)]
+        lines = [s for s in repo.list_segments(conn, volume_id=vol) if s.chapter_id == first]
+        conn.execute("UPDATE translation SET flag = NULL")
+        repo.flag_restart(
+            conn,
+            segment_ids=[
+                s.id for s in repo.list_segments(conn, volume_id=vol) if s.chapter_id in rest
+            ],
+        )
+    services.reset(settings, ResetAsk(volume_ids=[vol], chapter_ids=rest))
+    left = services.unfinished_start_over(settings, vol)
+    assert left
+    new = services.reimport(settings, vol, force=True).volume_id
+    assert services.unfinished_start_over(settings, new) == left
+    assert set(_rows(settings, new)) and len(_rows(settings, new)) == len(lines)
 
 
 def test_nothing_of_the_old_text_is_offered_or_reported_after_a_reset(tmp_path: Path) -> None:

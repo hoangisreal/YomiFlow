@@ -258,6 +258,18 @@ def event_since(
     return row
 
 
+def series_left(conn: sqlite3.Connection, volume_id: int) -> set[int]:
+    """Every series this volume was moved out of, before a reimport gave it a new id too."""
+    rows = conn.execute(
+        "WITH RECURSIVE same(id) AS (SELECT ? UNION SELECT e.volume_id FROM event e "
+        "JOIN same ON e.kind = 'replaced' AND json_extract(e.payload, '$.by') = same.id) "
+        "SELECT DISTINCT json_extract(e.payload, '$.series_id') FROM event e "
+        "JOIN same ON e.volume_id = same.id WHERE e.kind = ?",
+        (volume_id, SERIES_PLACE),
+    ).fetchall()
+    return {int(r[0]) for r in rows}
+
+
 def reset_since(
     conn: sqlite3.Connection,
     *,

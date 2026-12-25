@@ -144,8 +144,8 @@ def _own_name(
     plain = export_filename(vol.series_name, vol.ordinal, bilingual=bilingual)
     base = plain
     if not _comes_first(conn, vol):
-        owner = repo.export_owner(conn, folder / plain, out_dir=settings.out_dir)
-        if owner == vol.id and (folder / plain).exists():
+        last = repo.export_to(conn, folder / plain, out_dir=settings.out_dir)
+        if last is not None and last.volume_id == vol.id and (folder / plain).exists():
             return plain  # written before the other series got this name
         base = _filename(_safe(vol.series_name, mark=True), vol.ordinal, bilingual=bilingual)
     stem = base.removesuffix(".epub")
@@ -176,12 +176,12 @@ def _may_write(
 ) -> bool:
     if not path.exists():
         return True
-    owner = repo.export_owner(conn, path, out_dir=settings.out_dir)
-    if owner is None:  # not a file of this library
+    last = repo.export_to(conn, path, out_dir=settings.out_dir)
+    if last is None or last.volume_id is None:  # not a file of this library
         return _is_last_export(conn, vol, path)
-    if owner == vol.id:
+    if last.volume_id == vol.id:
         return True
-    holder = repo.get_volume(conn, owner)
+    holder = repo.get_volume(conn, last.volume_id)
     # Numbers change hands (ADR-0028): a removed volume, or one that is called something else
     # now, has no more use for the name.
     own = {
@@ -248,8 +248,7 @@ def last_export(settings: Settings, volume_id: int) -> tuple[ExportView, Path | 
     with open_db(settings.db_path) as conn:
         vol = repo.get_volume(conn, volume_id)
         row = repo.event_since(conn, volume_id=volume_id, kind="export")
-        # Numbers change hands (ADR-0028): never serve another volume's book under this one.
-        lost = row is not None and repo.exported_over(conn, row)
+        path = None if row is None else _file_of(conn, settings, row)
         raw = None if row is None else row.payload
         names = [
             _own_name(conn, settings, vol, settings.out_dir, bilingual=bilingual)
@@ -261,22 +260,31 @@ def last_export(settings: Settings, volume_id: int) -> tuple[ExportView, Path | 
         file_name=names[0],
         file_name_bilingual=names[1],
     )
-    if view.report is None or lost:
+    if path is None or not path.resolve().is_relative_to(settings.out_dir.resolve()):
         return view, None
-    path = Path(view.report.output).resolve()
-    if path.is_relative_to(settings.out_dir.resolve()) and path.is_file():
-        view.downloadable = True
-        return view, path
-    return view, None
+    view.downloadable = True
+    return view, path.resolve()
 
 
-def export_current(conn: sqlite3.Connection, volume_id: int) -> bool:
-    """An EPUB of this volume was written after its newest change of a line."""
+def _file_of(conn: sqlite3.Connection, settings: Settings, export: repo.EventRow) -> Path | None:
+    """The book this export wrote, while it is there: numbers change hands (ADR-0028), and another
+    volume's book may have been written over it."""
+    path = Path(str(export.payload.get("output", "")))
+    if not path.is_file():  # the log of a library that was moved names the old folder
+        path = settings.out_dir / path.name
+    last = repo.export_to(conn, path, out_dir=settings.out_dir) if path.is_file() else None
+    return path if last is not None and last.id == export.id else None
+
+
+def export_current(conn: sqlite3.Connection, settings: Settings, volume_id: int) -> bool:
+    """The book of this volume is there, written after the newest change of a line."""
     # Lines that were taken away since leave no newer line behind.
     resets = (repo.VOLUME_RESET, repo.CHAPTERS_RESET)
     row = repo.event_since(conn, volume_id=volume_id, kind="export", resets=resets)
     newest = repo.last_change(conn, volume_id)
-    return row is not None and (newest is None or row.created_at >= newest)
+    if row is None or (newest is not None and row.created_at < newest):
+        return False
+    return _file_of(conn, settings, row) is not None
 
 
 def downloads_dir() -> Path:

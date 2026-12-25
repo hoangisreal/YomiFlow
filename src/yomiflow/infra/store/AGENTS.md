@@ -42,7 +42,7 @@
 - `repo/runs.py`: `cache_key`, `put_scene_turn`, `put_prescan`, `carry_prescan`
 - `repo/calls.py`: `record_llm_call`, `add_bad_reply`, `list_bad_replies`, `calls_of_job`,
   `volume_cost`, `totals_by_purpose`, `move_costs`
-- `repo/events.py`: `add_event`, `latest_event`, `export_owner`, `last_departure` (a volume that left a series),
+- `repo/events.py`: `add_event`, `latest_event`, `export_to`, `last_departure` (a volume that left a series),
   `number_taken_since`, `renumberings_to` (what an undo looks up), `event_since` (not from before a reset)
 - `repo/rules.py`: `insert_rule`
 - `repo/bible.py`: `load_bible_json`, `bible_approved`, `note_bible_change`, `pending_bible_changes`,

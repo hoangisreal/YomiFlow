@@ -111,7 +111,7 @@ def _queue_finished(
     if mode != "auto":
         return True
     # The run ends with the book: one that stopped before writing it still has that to do.
-    return auto_cycle_current(settings, vol.id) and export_current(conn, vol.id)
+    return auto_cycle_current(settings, vol.id) and export_current(conn, settings, vol.id)
 
 
 def _translated(conn: sqlite3.Connection, settings: Settings, vol: repo.VolumeRow) -> bool:
@@ -125,7 +125,7 @@ def only_export_left(settings: Settings, volume_id: int) -> bool:
     through the paid steps again would edit, and charge for, what is finished."""
     with open_db(settings.db_path) as conn:
         done = _translated(conn, settings, repo.get_volume(conn, volume_id))
-        exported = export_current(conn, volume_id)
+        exported = export_current(conn, settings, volume_id)
     return done and not exported and auto_cycle_current(settings, volume_id)
 
 

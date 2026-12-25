@@ -171,7 +171,7 @@ export function RunMonitor({
                   {t('flow.capShort', { cap: usd(cap, i18n.language) })} ·{' '}
                   {t('monitor.remaining', { usd: usd(Math.max(cap - spent, 0), i18n.language) })}
                 </p>
-                <Progress value={percent(spent, cap)} tone={active ? 'running' : 'done'} className="mt-2" />
+                <Progress value={cap > 0 ? percent(spent, cap) : 100} tone={active ? 'running' : 'done'} className="mt-2" />
               </>
             )}
             {p && !unpriced && cap === null && (

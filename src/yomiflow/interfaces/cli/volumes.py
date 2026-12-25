@@ -9,7 +9,13 @@ from pathlib import Path
 from typing import Any
 
 from yomiflow.interfaces.cli.common import _label, _source_lang
-from yomiflow.interfaces.cli.output import _not_segmented, _result, _say_warning, about_usd
+from yomiflow.interfaces.cli.output import (
+    _not_segmented,
+    _result,
+    _say_warning,
+    about_usd,
+    exact_usd,
+)
 from yomiflow.usecases.config import Settings
 
 
@@ -127,7 +133,9 @@ def _list(args: argparse.Namespace, settings: Settings) -> int:
             cost = repo.volume_cost(conn, v.id)
             dry = repo.count_dry_run(conn, v.id)
             state = "archived" if v.archived_at else _state(v.status, dry)
-            print(f"{v.id:>4}  {_label(v)}  [{state}]  {v.title}  ${cost.cost_usd:.3f}")
+            usd = cost.cost_usd
+            spent = "<$0.001" if 0 < usd < 0.001 else f"${usd:.3f}"
+            print(f"{v.id:>4}  {_label(v)}  [{state}]  {v.title}  {spent}")
             rows.append({**v.model_dump(mode="json"), "cost_usd": cost.cost_usd, "dry_run": dry})
     _result(rows)
     return 0
@@ -205,7 +213,7 @@ def _estimate_series(name: str, settings: Settings) -> int:
     print(
         f"series total ({s.series}, {len(s.volumes)} volumes): "
         f"{_usd_guess(s.total_usd, money)}, "
-        f"~{s.minutes:.0f} min; spent so far {s.spent_usd:.3f} USD"
+        f"~{s.minutes:.0f} min; spent so far {exact_usd(s.spent_usd)}"
     )
     if local:
         print(f"runs on this machine, free: {', '.join(local)}")

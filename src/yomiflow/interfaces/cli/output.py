@@ -101,8 +101,18 @@ _PROGRESS_EN: tuple[tuple[re.Pattern[str], str], ...] = (
 
 
 def about_usd(value: float) -> str:
-    """An estimate in words: a cost too small for three decimals is not shown as nothing."""
-    return "<0.001 USD" if 0 < value < 0.001 else f"~{value:.3f} USD"
+    """An estimate in words."""
+    return exact_usd(value) if 0 < value < 0.001 else f"~{exact_usd(value)}"
+
+
+def exact_usd(value: float) -> str:
+    """Money spent, or a cap: an amount too small for three decimals is not shown as nothing."""
+    return "<0.001 USD" if 0 < value < 0.001 else f"{value:.3f} USD"
+
+
+def cap_usd(value: float) -> str:
+    """A spending cap: cents, unless they would hide part of a small one."""
+    return exact_usd(value) if 0 < value < 0.1 else f"{value:.2f} USD"
 
 
 def _progress_en(msg: str) -> str:

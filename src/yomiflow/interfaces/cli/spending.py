@@ -6,7 +6,7 @@ import argparse
 import sys
 
 from yomiflow.infra.llm.profiles import PLAN_KINDS
-from yomiflow.interfaces.cli.output import _OUT, ExitCode, about_usd
+from yomiflow.interfaces.cli.output import _OUT, ExitCode, about_usd, cap_usd
 from yomiflow.usecases.config import ModelChoice, Settings
 
 # Commands that call a model: a terminal asks first, a script needs --budget or --yes (ADR-0012).
@@ -154,9 +154,9 @@ def _confirm_spend(args: argparse.Namespace, settings: Settings) -> bool:
     elif settings.budget_usd is None:
         parts.append("không đặt mức trần")
     else:
-        parts.append(f"mức trần {settings.budget_usd:.2f} USD mỗi tập, tính cả phần đã tiêu")
+        parts.append(f"mức trần {cap_usd(settings.budget_usd)} mỗi tập, tính cả phần đã tiêu")
     if getattr(args, "series_budget", None) is not None:
-        parts.append(f"mức trần cả bộ {args.series_budget:.2f} USD")
+        parts.append(f"mức trần cả bộ {cap_usd(args.series_budget)}")
     screen = sys.stderr if sys.stderr.isatty() else sys.stdout
     print(
         f"`{args.command}` tốn tiền hoặc hạn mức gói: {'; '.join(parts)}\ntiếp tục? [y/N] ",

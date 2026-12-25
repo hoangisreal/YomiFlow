@@ -9,10 +9,13 @@ import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
 from yomiflow.engines.translate.state import RunStats
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.cli import ExitCode
 from yomiflow.usecases import services
+from yomiflow.usecases.config import Settings
 
 
 class _Terminal(io.StringIO):
@@ -101,6 +104,23 @@ def test_an_estimate_too_small_for_three_decimals_is_not_shown_as_nothing(
     monkeypatch.setattr(cli.spending, "_spend_estimate", lambda *_a: (True, 2e-4))
     assert desk.type("n\n", "translate", "1") == ExitCode.USAGE
     assert "ước tính <0.001 USD" in capsys.readouterr().err
+
+
+def test_a_small_cap_or_small_spending_is_not_shown_as_nothing(
+    tmp_path: Path, desk: _Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    desk.type("n\n", "queue", "S", "--series-budget", "0.004")
+    err = capsys.readouterr().err
+    assert "mức trần cả bộ 0.004 USD" in err and "mức trần 5.00 USD mỗi tập" in err
+    with open_db(Settings(data_dir=tmp_path / "d").db_path) as conn:
+        repo.record_llm_call(
+            conn, volume_id=1, purpose="p", provider="p", model="m", cost_usd=0.0004
+        )
+        conn.commit()
+    assert cli.main([*desk.data, "list"]) == 0
+    assert "<$0.001" in capsys.readouterr().out
+    assert cli.main([*desk.data, "estimate", "--series", "S"]) == 0
+    assert "spent so far <0.001 USD" in capsys.readouterr().out
 
 
 def test_run_imports_first_then_asks_with_the_estimate(

@@ -29,6 +29,14 @@ describe('costQuestions', () => {
 })
 
 describe('autoQuestions', () => {
+  it('speaks of no price when only the EPUB is left to write', () => {
+    const p = { high_usd: 0, unpriced: [], quota: [], spares: ['gemini:g'], export_only: true }
+    const asks = autoQuestions(p, '0 đ', '1 min', '$5', t)
+    expect(asks).toHaveLength(1)
+    expect(asks[0]).toContain('Không gọi model nào')
+    for (const part of ['$5', '0 đ', 'gemini', 'tài khoản']) expect(asks[0]).not.toContain(part)
+  })
+
   it('asks once with the automatic range, time, cap and what it does', () => {
     const asks = autoQuestions({ high_usd: 2, unpriced: [], quota: [], spares: [] }, '$1–$2', '3–4 min', '$5', t)
     expect(asks).toHaveLength(1)

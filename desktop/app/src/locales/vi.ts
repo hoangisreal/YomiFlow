@@ -584,6 +584,7 @@ export const vi = {
       'Dịch tự động cả tập: ước tính {{range}} (~{{time}}). Chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn và để các chỗ còn lại cho bạn xem. Bắt đầu?',
     askAutoQuota:
       'Dịch tự động cả tập (~{{time}}), có dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi tiêu không dừng được phần này. Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, và để các chỗ còn lại cho bạn xem. Bắt đầu?',
+    askExport: 'Tập này đã dịch và soát xong, chỉ còn xuất EPUB. Không gọi model nào, không tốn tiền. Xuất?',
     noCap: 'không đặt trần',
     unpriced: 'chưa rõ giá',
     quota: 'dùng hạn mức gói',

@@ -68,7 +68,8 @@ export function QueueButton({ seriesId, volumes }: { seriesId: number; volumes: 
       return unwrap(
         await (await api()).POST('/api/v1/series/{series_id}/queue', {
           params: { path: { series_id: seriesId } },
-          body: { budget_usd: budget, mode },
+          // What the question said: refused if a volume needs a model by now.
+          body: { budget_usd: budget, mode, export_only: onlyBooks(plan) },
         }),
       )
     },

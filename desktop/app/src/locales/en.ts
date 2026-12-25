@@ -120,6 +120,10 @@ export const en: Dict = {
     queueCapHint: 'Counts the {{spent}} this series has already cost. Empty: only each volume’s own cap.',
     queueCapHintNoCap:
       'Counts the {{spent}} this series has already cost. Empty: no series limit (and no per-volume cap is set either).',
+    queueAskExport:
+      'The series “{{series}}” is translated and reviewed; only the EPUB of {{count}} volumes is left to write. No model is called and nothing is charged. Export?',
+    queueAskExport_one:
+      'The series “{{series}}” is translated and reviewed; only the EPUB of {{count}} volume is left to write. No model is called and nothing is charged. Export?',
     queueNothing: 'Every volume of this series is translated.',
     queueRunning: 'Translating the series: volume {{ordinal}} · {{pct}}%',
     openNotebook: 'Open the notebook of volume {{ordinal}}',
@@ -1587,6 +1591,8 @@ export const en: Dict = {
     export_stale:
       '{{segments}} segments still have an old translation (not yet retranslated after the notebook change): retranslate them or confirm exporting with the old text',
     export_missing: 'Volume {{volume}} has no export yet',
+    export_only_changed:
+      'The volume has changed since, so it needs a model again, not only its EPUB. Press the button again to see the cost.',
     export_damaged:
       'The new EPUB came out damaged, so it was not saved ({{reason}}). The file exported before, if any, is untouched. Try exporting again; if this keeps happening, report it with this line.',
     export_save_failed: 'Could not write to {{folder}} ({{reason}})',

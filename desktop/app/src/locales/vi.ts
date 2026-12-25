@@ -108,6 +108,8 @@ export const vi = {
     queueCapHint: 'Tính cả {{spent}} bộ này đã tiêu. Để trống: chỉ dùng trần của từng tập.',
     queueCapHintNoCap:
       'Tính cả {{spent}} bộ này đã tiêu. Để trống: không giới hạn (và chưa đặt trần cho từng tập).',
+    queueAskExport:
+      'Bộ “{{series}}” đã dịch và soát xong, chỉ còn xuất EPUB cho {{count}} tập. Không gọi model nào, không tốn tiền. Xuất?',
     queueNothing: 'Mọi tập của bộ này đã dịch xong.',
     queueRunning: 'Đang dịch cả bộ: tập {{ordinal}} · {{pct}}%',
     openNotebook: 'Mở sổ tay tập {{ordinal}}',
@@ -1518,6 +1520,8 @@ export const vi = {
     export_stale:
       '{{segments}} đoạn còn bản dịch cũ (chưa dịch lại xong): dịch lại hoặc xác nhận xuất kèm bản cũ',
     export_missing: 'Chưa có bản xuất của tập {{volume}}',
+    export_only_changed:
+      'Tập vừa có thay đổi nên lại cần model, không chỉ còn xuất EPUB. Hãy bấm lại để xem chi phí.',
     export_damaged:
       'Sách EPUB vừa tạo bị hỏng nên không được lưu ({{reason}}). Tệp xuất trước đó, nếu có, vẫn còn nguyên. Hãy thử xuất lại; nếu vẫn vậy, báo lỗi kèm dòng này.',
     export_save_failed: 'Không ghi được vào {{folder}} ({{reason}})',

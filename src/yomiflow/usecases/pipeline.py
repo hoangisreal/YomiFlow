@@ -142,6 +142,7 @@ class PipelinePlan(BaseModel):
     sample_quota: list[str] = []  # the same for a trial, which never reviews
     # "Try the first chapter": reading ahead (when needed) plus that chapter's translation. It
     # may start when only the review model, which it does not use, is missing.
+    export_only: bool = False  # automatic mode has only the EPUB left to write: no model runs
     sample_ready: bool = True
     sample_low_usd: float | None = None
     sample_high_usd: float | None = None
@@ -329,6 +330,8 @@ def plan(
     sample_ready = all(r.status == "ready" for r in readiness)
     if need_review:
         readiness.extend(services.review_readiness(settings))
+    if book_only:
+        readiness = []
     not_ready = [r for r in readiness if r.status != "ready"]
     trial_models = [
         settings.translate,
@@ -360,6 +363,7 @@ def plan(
         sample_quota=on_quota(settings, trial_models),
         ready=not not_ready,
         not_ready=not_ready,
+        export_only=book_only,
         sample_ready=sample_ready,
         sample_low_usd=None if trial is None else trial * RANGE[0],
         sample_high_usd=None if trial is None else trial * RANGE[1],
@@ -410,6 +414,14 @@ class QueuePlan(BaseModel):
     local: bool = False  # as in PipelinePlan
     spares: list[str] = []
     quota: list[str] = []
+    export_only: int = 0  # how many of the volumes only wait for their EPUB (automatic mode)
+
+
+def without_models(settings: Settings, volumes: Iterable[int], *, mode: RunMode) -> set[int]:
+    """The volumes of a series queue that only wait for their EPUB."""
+    if mode != "auto":
+        return set()
+    return {v for v in volumes if services.only_export_left(settings, v)}
 
 
 def queue_stages(settings: Settings, volumes: list[int]) -> tuple[services.PaidStage, ...]:
@@ -425,9 +437,11 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
     with open_db(settings.db_path) as conn:
         series = repo.get_series(conn, series_id)
         spent = repo.series_cost(conn, series_id)
-    stages = queue_stages(settings, [v.id for v in todo])
+    book_only = without_models(settings, [v.id for v in todo], mode=mode)
+    paid = [v.id for v in todo if v.id not in book_only]
+    stages = queue_stages(settings, paid)
     readiness = services.stage_readiness(settings, stages)
-    if mode == "auto" and todo:
+    if mode == "auto" and paid:
         readiness.extend(services.review_readiness(settings))
     not_ready = [r for r in readiness if r.status != "ready"]
     if mode == "auto":
@@ -449,6 +463,7 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
             unpriced=sorted({m for p in plans for m in p.unpriced}),
             ready=not not_ready,
             not_ready=not_ready,
+            export_only=len(book_only),
             local=all(p.local for p in plans),
             spares=sorted({m for p in plans for m in p.spares}),
             quota=sorted({m for p in plans for m in p.quota}),
@@ -623,6 +638,7 @@ def run_auto(
     settings: Settings,
     volume_id: int,
     *,
+    export_only: bool = False,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> AutoResult:
@@ -633,8 +649,19 @@ def run_auto(
     translate, and a partial notebook stops before it, as in pipeline mode; a few lines stay in the
     original and are listed. The run ends with the EPUB in the library's folder (ADR-0025); when
     that is all an earlier run left to do, it is all this one does.
+
+    ``export_only``: that is what the reader was told, so no key, price or budget was asked about.
+    When a line has changed since, the run stops instead of paying.
     """
-    book_only = services.only_export_left(settings, volume_id)
+    if export_only and not services.models_done(settings, volume_id):
+        raise coded(
+            PipelineError(
+                "tập vừa có thay đổi nên lại cần model, không chỉ còn xuất EPUB: hãy bấm lại để "
+                "xem chi phí"
+            ),
+            "export_only_changed",
+        )
+    book_only = export_only or services.only_export_left(settings, volume_id)
     steps: tuple[Step, ...] = ("qa", "export") if book_only else AUTO_STEPS
     total = len(steps)
     done: list[Step] = []
@@ -785,6 +812,7 @@ def run_auto_queue(
     series_id: int,
     *,
     only: Collection[int] | None = None,
+    export_only: Collection[int] = (),
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
     series_budget_usd: float | None = None,
@@ -794,6 +822,7 @@ def run_auto_queue(
 
     The series budget caps every volume and every run, as in the pipeline queue. A volume that
     stopped on failed lines or an error stops the queue and is reported with its cause.
+    ``export_only``: volumes the reader was told would only get their EPUB (:func:`run_auto`).
     """
     todo = services.queue_volumes(settings, series_id, mode="auto")
     if only is not None:
@@ -802,11 +831,17 @@ def run_auto_queue(
     for vol in todo:
         if services.queue_finished(settings, vol.id, mode="auto"):
             continue
+        # Writing the book costs nothing: a budget that is used up does not stop it.
+        book_only = vol.id in export_only or services.only_export_left(settings, vol.id)
         try:
-            run = services.within_series_budget(settings, series_id, vol.id, series_budget_usd)
+            run = (
+                settings
+                if book_only
+                else services.within_series_budget(settings, series_id, vol.id, series_budget_usd)
+            )
             if on_step is not None:
                 on_step(vol.id, "auto")
-            done = run_auto(run, vol.id, progress=progress, cancel=cancel)
+            done = run_auto(run, vol.id, export_only=book_only, progress=progress, cancel=cancel)
         except (LLMError, StoreError, PrescanCancelled, Cancelled) as exc:
             error = str(exc)
             if isinstance(exc, NotFoundError):

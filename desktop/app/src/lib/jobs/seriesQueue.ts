@@ -21,12 +21,18 @@ const QUEUE_FINISHED = new Set([
 
 type QueuePlan = Schemas['QueuePlan']
 
+/** Everything is translated and reviewed, only EPUB files are missing: no model, no price, no cap. */
+export function onlyBooks(p: Pick<QueuePlan, 'volumes' | 'export_only'>): boolean {
+  return p.volumes.length > 0 && p.export_only === p.volumes.length
+}
+
 /** The question asked before the queue starts (single calm confirmation even when a model has
  * no upfront price; spending is tracked via usage.cost if returned and capped by the provider). */
 export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string[] {
   const series = p.series_name
   const count = p.volumes.length
   const auto = p.mode === 'auto'
+  if (onlyBooks(p)) return [t('library.queueAskExport', { series, count })]
   if (p.unpriced.length > 0) {
     const models = p.unpriced.join(', ')
     const key = auto ? 'library.queueAskAutoUnpriced' : 'library.queueAskUnpriced'

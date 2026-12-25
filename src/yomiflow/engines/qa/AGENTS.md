@@ -22,7 +22,8 @@
   `called_words` (whom a line turns to by name), `_japanese_left` (replaces echo/english/length for `ja`),
   `regressions`
 - `pronouns.py`: `forbidden_pronouns`, `sentences` · `leftovers.py`: `english_leftovers`, `is_echo`, `keep_phrases`
-- `volume_checks.py`: `volume_issues`, `pronoun_flips`, `unresolved_issues`, `refine_pushback`
+- `volume_checks.py`: `volume_issues`, `pronoun_flips`, `unresolved_issues`, `refine_pushback`,
+  `spoken_pairs` (the pair the translation uses on purpose instead of the notebook's)
 
 | Finding | Where |
 |---|---|
@@ -34,7 +35,7 @@
 | `deviation` | a `p=` mark the line really uses; a mark the line does not follow is a `pronoun` finding |
 | `glossary` / `glossary_drift` | `active_glossary` / `volume_issues` |
 | `pronoun_flip` | `pronoun_flips`, `ADDRESS_REGISTER` |
-| `bible_suspect` | `volume_issues` and `refine_pushback` |
+| `bible_suspect` | `spoken_pairs`, else `refine_pushback` or `volume_issues`: one per pair |
 | `refine_unresolved` | `unresolved_issues` |
 | `translator_note_dup` | `translator_note_dupes` |
 

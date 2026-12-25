@@ -1,6 +1,6 @@
 # ADR-0004: Vietnamese address terms come from relation attributes and a rule table
 
-**Status:** accepted (2026-12-09, last extended 2026-12-22)
+**Status:** accepted (2026-12-09, last extended 2026-12-25)
 
 ## Context
 Prompt tuning fixed classmates but not pairs whose words depend on tone, and models cannot reliably check their own
@@ -25,6 +25,11 @@ honorific choices. Users want to pick a relation with a Vietnamese label, not wr
 - **The bible may be wrong:** when refine is refused in ≥ 4 segments for using another pair, QA raises
   `bible_suspect` and marks the edge. Nothing changes by itself: a refusal shows one side of the pair only. The
   pipeline pauses for review only when this volume has an unreviewed `doubt`.
+- **The translation may know better** (added 2026-12-25): when it marks another pair as "on purpose" (`|p=`) in ≥ 4
+  lines and ≥ 80% of the pair's lines with telling words use it, the notebook page offers that pair (`spoken_pairs`).
+  The marks propose, the text decides, so a mood (15 of 89 lines on a real volume) offers nothing. The user takes it or
+  keeps theirs; both pin the edge. Taking it offers no retranslation, as the lines already say so, and an edge from an
+  earlier volume gets a new anchor at this one. It never pauses a run.
 
 ## Consequences
 The table encodes light-novel conventions. In blind votes, pronoun fixing and refine against `modern` made a classic

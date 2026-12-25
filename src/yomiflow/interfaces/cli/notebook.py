@@ -74,6 +74,11 @@ def _bible(args: argparse.Namespace, settings: Settings) -> int:
                 f"{mark} {r.src_name} → {r.dst_name}{since}: {r.self_term}/{r.other_term}"
                 f" · {r.relation_label or '—'} · {r.source} · {r.lines} lượt"
             )
+            if (s := r.suggestion) is not None:
+                print(
+                    f"    bản dịch cố ý dùng {s.self_term}/{s.other_term} ở {s.lines}/{s.total} "
+                    "đoạn; nhận hay giữ cặp cũ: trang Sổ tay"
+                )
         print("sửa quan hệ: trang bible (web) hoặc PUT /api/v1/volumes/<id>/bible/address")
         return 0
     with open_db(settings.db_path) as conn:

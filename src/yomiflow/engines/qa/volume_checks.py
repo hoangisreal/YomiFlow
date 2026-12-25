@@ -6,15 +6,17 @@ import hashlib
 import re
 import sqlite3
 from collections import Counter
+from collections.abc import Collection
 from dataclasses import dataclass
 
 from yomiflow.content.bible.model import GROUP, Bible, Edge, edge_key
+from yomiflow.content.bible.terms import is_address_term
 from yomiflow.engines.lines import (
     parse_notes,
     translator_note_of,
 )
 from yomiflow.engines.qa.leftovers import plain
-from yomiflow.engines.qa.line_checks import QUOTES, Issue, active_glossary
+from yomiflow.engines.qa.line_checks import QUOTES, Issue, active_glossary, called_words
 from yomiflow.engines.qa.pronouns import forbidden_pronouns
 from yomiflow.infra.store import repo
 
@@ -28,8 +30,10 @@ def volume_issues(
     translations: dict[int, repo.TranslationRow],
     bible: Bible,
     seg_issues: list[Issue],
+    named: Collection[str] = (),
 ) -> list[Issue]:
-    """Cross-segment QA warnings: glossary adherence drift and frequently contradicted edges."""
+    """Cross-segment QA warnings: glossary adherence drift and frequently contradicted edges.
+    ``named``: pairs ("A→B") another finding already calls suspect."""
     out: list[Issue] = []
     # Glossary adherence across translated, unlocked segments (Trucheman measureGlossaryAdherence).
     active = [
@@ -64,7 +68,7 @@ def volume_issues(
             pair = iss.message.split(":", 1)[0].strip()
             pair_segs.setdefault(pair, set()).add(iss.segment_id)
     for pair, sids in sorted(pair_segs.items()):
-        if len(sids) >= BIBLE_SUSPECT_MIN_WARNINGS:
+        if len(sids) >= BIBLE_SUSPECT_MIN_WARNINGS and pair not in named:
             out.append(
                 Issue(
                     None,
@@ -274,6 +278,110 @@ def refine_pushback(conn: sqlite3.Connection, volume_id: int, bible: Bible) -> d
         for key, (pair, e) in sorted(found.items())
         if len(segs[key]) >= BIBLE_SUSPECT_MIN_WARNINGS
     }
+
+
+# Below this share the pair speaks both ways: a mood or a turn in the story, not a wrong entry.
+SPOKEN_PAIR_MIN_SHARE = 0.8
+
+
+@dataclass(frozen=True)
+class SpokenPair:
+    """Another pair of words the translation uses on purpose nearly every time an edge speaks."""
+
+    pair: str  # "A→B" as the pronoun check writes it
+    self_term: str
+    other_term: str
+    lines: int  # lines that speak so
+    total: int  # lines of the edge whose words are its own or these
+    noted: str  # the notebook's pair, "tao/mày"
+
+
+def _meant_pair(deviation: str | None) -> tuple[str, str] | None:
+    """The two words of a ``|p=tôi/cậu`` mark, None for anything else a model writes there."""
+    words = [w.strip().lower() for w in re.split(r"[/,]", deviation or "")]
+    return (words[0], words[1]) if len(words) == 2 and all(map(is_address_term, words)) else None
+
+
+def spoken_pairs(conn: sqlite3.Connection, volume_id: int, bible: Bible) -> dict[str, SpokenPair]:
+    """Edges (by ``edge_key``) the translation overrules on purpose, and the pair it uses.
+
+    The marks name the pair; the text decides. A line counts for the pair when its words are
+    that pair's and not the notebook's, against it the other way round, marked or not. Edges the
+    user pinned or worded are their decision; lines they edited are not the model's voice.
+    """
+    marked = conn.execute(
+        "SELECT count(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
+        "WHERE s.volume_id = ? AND t.human_locked = 0 AND t.notes LIKE '%|p=%'",
+        (volume_id,),
+    ).fetchone()[0]
+    if marked < BIBLE_SUSPECT_MIN_WARNINGS:
+        return {}  # most volumes: spare the address page from loading every line
+    volume = repo.get_volume(conn, volume_id)
+    chapters = {c.id: c.ordinal for c in repo.list_chapters(conn, volume_id)}
+    segs = repo.list_segments(conn, volume_id=volume_id)
+    ids = [s.id for s in segs]
+    translations = repo.get_translations(conn, ids)
+    speech: dict[int, list[str]] = {}
+    for u in repo.list_utterances(conn, ids):
+        if u.kind == "speech":
+            speech.setdefault(u.segment_id, []).append(u.text)
+
+    said: dict[str, list[tuple[int, str, str | None, dict[int, set[str]]]]] = {}
+    meant: dict[str, dict[tuple[str, str], set[int]]] = {}
+    found: dict[str, tuple[str, Edge]] = {}
+    for seg in segs:
+        tr = translations.get(seg.id)
+        if tr is None or tr.human_locked or not tr.notes:
+            continue
+        quotes = [q for q in QUOTES.findall(plain(tr.text)) if any(c.isalpha() for c in q)]
+        originals = speech.get(seg.id, [])
+        if len(quotes) != len(originals):
+            continue  # which quote is whose is unknown
+        at = (volume.ordinal, chapters.get(seg.chapter_id, 1), seg.ordinal)
+        for note in parse_notes(tr.notes):
+            sp, to = bible.character(note.speaker), bible.character(note.addressee)
+            if sp is None or (to is None and note.addressee != "*group"):
+                continue
+            dst = to.id if to else GROUP
+            e = bible.effective_edge(sp.id, dst, at)
+            if (
+                e is None
+                or e.status == "pinned"
+                or e.terms_from == "user"
+                or not 1 <= note.utterance <= len(quotes)
+            ):
+                continue
+            key = edge_key(e)
+            found[key] = (f"{sp.code}→{note.addressee}", e)
+            original = originals[note.utterance - 1] if volume.source_lang != "ja" else None
+            also = called_words(bible, sp.id, dst, at, original or "")
+            said.setdefault(key, []).append((seg.id, quotes[note.utterance - 1], original, also))
+            if (words := _meant_pair(note.deviation)) is not None:
+                meant.setdefault(key, {}).setdefault(words, set()).add(seg.id)
+
+    out: dict[str, SpokenPair] = {}
+    for key, candidates in sorted(meant.items()):
+        pair, e = found[key]
+        noted = f"{e.self_term}/{e.other_term}"
+        # Not only the pair marked most: weak models mark a mood and leave the usual words bare.
+        for (mine, theirs), marks in candidates.items():
+            if len(marks) < BIBLE_SUSPECT_MIN_WARNINGS or f"{mine}/{theirs}" == noted.lower():
+                continue
+            against: set[int] = set()  # one quote in other words speaks for its whole line
+            every: set[int] = set()
+            for sid, quote, original, also in said[key]:
+                off_table = forbidden_pronouns(quote, e.self_term, e.other_term, original, also)
+                off_pair = forbidden_pronouns(quote, mine, theirs, original, also)
+                if off_table or off_pair:
+                    every.add(sid)
+                    if off_pair:
+                        against.add(sid)
+            ours = every - against
+            if len(ours) < max(BIBLE_SUSPECT_MIN_WARNINGS, SPOKEN_PAIR_MIN_SHARE * len(every)):
+                continue
+            if key not in out or len(ours) > out[key].lines:
+                out[key] = SpokenPair(pair, mine, theirs, len(ours), len(every), noted)
+    return out
 
 
 TN_DUP = "translator_note_dup"

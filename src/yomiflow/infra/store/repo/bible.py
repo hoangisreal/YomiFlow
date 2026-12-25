@@ -67,11 +67,8 @@ BIBLE_REDONE = "bible.redone"  # {"characters": ids, "upto": last event id it co
 _READ_AHEAD_FIRST = ("pipeline", "sample", "series-queue")  # jobs that start with Phase 1
 
 
-def note_bible_change(conn: sqlite3.Connection, volume_id: int, characters: Sequence[str]) -> None:
-    """Remember characters whose scenes no longer match the notebook, and whether a job that may
-    hold the old notebook is writing (``running``)."""
-    if not characters:
-        return
+def job_holds_old_notebook(conn: sqlite3.Connection, volume_id: int) -> bool:
+    """Whether a running job may go on writing from the notebook as it was before a change."""
     row = conn.execute(
         "SELECT kind FROM job WHERE volume_id = ? AND status = 'running' LIMIT 1", (volume_id,)
     ).fetchone()
@@ -80,11 +77,20 @@ def note_bible_change(conn: sqlite3.Connection, volume_id: int, characters: Sequ
         row["kind"] == "prescan"
         or (row["kind"] in _READ_AHEAD_FIRST and not phase1_done(conn, volume_id))
     )
+    return row is not None and not reading
+
+
+def note_bible_change(conn: sqlite3.Connection, volume_id: int, characters: Sequence[str]) -> None:
+    """Remember characters whose scenes no longer match the notebook, and whether a job that may
+    hold the old notebook is writing (``running``)."""
+    if not characters:
+        return
+    running = job_holds_old_notebook(conn, volume_id)
     add_event(
         conn,
         volume_id=volume_id,
         kind=BIBLE_CHANGED,
-        payload={"characters": list(characters), "running": row is not None and not reading},
+        payload={"characters": list(characters), "running": running},
     )
 
 

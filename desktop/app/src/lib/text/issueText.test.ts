@@ -25,6 +25,11 @@ const SAMPLES: [string, string][] = [
     'Pair rin→ken: the editing pass wanted “anh, em” in 4 lines but the notebook has tớ/cậu. The notebook may be wrong: see this pair on the Notebook page',
   ],
   [
+    `Cặp xưng hô rin→ken: bản dịch chủ ý dùng tôi/cậu trong hầu hết lời thoại nhưng sổ tay ghi tao/mày — ${NOTEBOOK}`,
+    'Pair rin→ken: the translation uses tôi/cậu on purpose in most of their lines but the notebook has tao/mày. The notebook may be wrong: see this pair on the Notebook page',
+  ],
+  ['3#1 rin>ken cố ý dùng tôi/cậu', '3#1 rin>ken uses tôi/cậu on purpose'],
+  [
     `Cặp xưng hô rin→ken bị dịch khác sổ tay ở 5 đoạn — ${NOTEBOOK}`,
     'Pair rin→ken is translated differently from the notebook in 5 lines. The notebook may be wrong: see this pair on the Notebook page',
   ],

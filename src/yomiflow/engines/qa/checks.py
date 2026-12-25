@@ -15,6 +15,7 @@ from yomiflow.engines.qa.line_checks import LOST_TEXT, Issue, active_glossary, c
 from yomiflow.engines.qa.volume_checks import (
     pronoun_flips,
     refine_pushback,
+    spoken_pairs,
     translator_note_dupes,
     unresolved_issues,
     volume_issues,
@@ -90,8 +91,25 @@ def run_qa(
             i for i in translator_note_dupes(every, every_tr, chapters) if i.segment_id in checked
         ]
     if segment_ids is None:
-        issues += volume_issues(segs, translations, bible, issues)
+        # One finding per pair: the one that names the words to use says the most.
+        spoken = spoken_pairs(conn, volume_id, bible)
+        issues += volume_issues(
+            segs, translations, bible, issues, {p.pair for p in spoken.values()}
+        )
         issues += pronoun_flips(segs, translations, utts, bible, volume.ordinal, chapters)
+        issues += [
+            Issue(
+                None,
+                "warning",
+                "bible_suspect",
+                # No counts: a dismissal is bound to this text and must outlive one more line.
+                # "chủ ý": the app reads "… cố ý dùng …" back as a line's own "deviation" note.
+                f"Cặp xưng hô {p.pair}: bản dịch chủ ý dùng {p.self_term}/{p.other_term} trong "
+                f"hầu hết lời thoại nhưng sổ tay ghi {p.noted} — sổ tay có thể sai, xem cặp này "
+                "ở trang Sổ tay",
+            )
+            for p in spoken.values()
+        ]
         issues += [
             Issue(
                 None,
@@ -100,7 +118,8 @@ def run_qa(
                 f"Cặp xưng hô {p.pair}: {p.reason()} — sổ tay có thể sai, xem cặp này ở trang "
                 "Sổ tay",
             )
-            for p in refine_pushback(conn, volume_id, bible).values()
+            for key, p in refine_pushback(conn, volume_id, bible).items()
+            if key not in spoken
         ]
     # Last, so checks that read earlier findings (volume_issues) still see them.
     off = repo.qa_rules_off(conn, volume.series_id) & SWITCHABLE_CODES

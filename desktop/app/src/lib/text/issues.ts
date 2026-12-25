@@ -37,14 +37,14 @@ export interface CharacterLabel {
   name_vi?: string | null
 }
 
-/** Expand leading ``src→dst:`` character codes in QA messages to readable names while leaving
- * the underlying server/DB format untouched. */
+/** Expand leading ``src→dst:`` character codes in QA messages (``Pair src→dst`` in the notebook's
+ * own findings) to readable names while leaving the underlying server/DB format untouched. */
 export function readableIssueMessage(message: string, characters: readonly CharacterLabel[]): string {
-  const m = /^([^\s:;→]+)→([^\s:;→]+)(:\s*)/.exec(message)
+  const m = /^()([^\s:;→]+)→([^\s:;→]+)(:\s*)/.exec(message) ?? /^(Cặp xưng hô |Pair )([^\s:;→]+)→([^\s:;→]+)(:?\s*)/.exec(message)
   if (!m) return message
   const byCode = new Map(characters.map((c) => [c.code, c.name_vi?.trim() || c.name]))
-  const src = byCode.get(m[1])
-  const dst = byCode.get(m[2])
+  const src = byCode.get(m[2])
+  const dst = byCode.get(m[3])
   if (!src && !dst) return message
-  return `${src ?? m[1]} → ${dst ?? m[2]}${m[3]}${message.slice(m[0].length)}`
+  return `${m[1]}${src ?? m[2]} → ${dst ?? m[3]}${m[4]}${message.slice(m[0].length)}`
 }

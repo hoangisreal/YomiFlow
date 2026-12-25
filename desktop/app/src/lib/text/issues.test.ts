@@ -24,6 +24,9 @@ describe('code labels', () => {
     expect(readableIssueMessage('wn→bo: dùng “chị” nhưng bảng xưng hô là tớ/cậu', chars)).toBe(
       'Wakamatsuya no Oyaji → Tôi: dùng “chị” nhưng bảng xưng hô là tớ/cậu',
     )
+    expect(readableIssueMessage('Pair wn→bo is translated differently', chars)).toBe(
+      'Pair Wakamatsuya no Oyaji → Tôi is translated differently',
+    )
     expect(readableIssueMessage('xx→yy: giữ nguyên', chars)).toBe('xx→yy: giữ nguyên')
     expect(readableIssueMessage('Dấu ngoặc kép lệch cặp: 1 mở, 0 đóng', chars)).toBe(
       'Dấu ngoặc kép lệch cặp: 1 mở, 0 đóng',

@@ -7,7 +7,8 @@
 - `self_term`/`other_term` must pass `is_address_term`; names and honorifics belong in `call_name`.
 - New optional `Bible` fields stay out of the JSON at their default (`canonical_json`): the digest keys scene turns.
 - A use case that saves an edited bible calls `_note_changes` (`services/notebook.py`) in the same transaction: the
-  event `bible.changed` keeps the offer to retranslate until `bible.redone`.
+  event `bible.changed` keeps the offer to retranslate until `bible.redone`. Exception: `set_edge_words` taking the
+  words the lines already use.
 
 ## Files
 - `model.py`: `Bible` (`effective_edge`, `present_characters`, `digest`), `Character`, `Edge`, `GlossaryEntry`,

@@ -129,9 +129,30 @@
       "title": "Status",
       "type": "string"
      },
+     "suggestion": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AddressSuggestion"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "terms_from": {
       "title": "Terms From",
       "type": "string"
+     },
+     "volume": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Volume"
      }
     },
     "required": [
@@ -143,6 +164,7 @@
      "self_term",
      "other_term",
      "call_name",
+     "volume",
      "chapter",
      "relation",
      "relation_label",
@@ -151,9 +173,69 @@
      "status",
      "lines",
      "needs_review",
-     "doubt"
+     "doubt",
+     "suggestion"
     ],
     "title": "AddressRow",
+    "type": "object"
+   },
+   "AddressSuggestion": {
+    "description": "The pair this volume's translation uses on purpose instead of the notebook's.",
+    "properties": {
+     "lines": {
+      "title": "Lines",
+      "type": "integer"
+     },
+     "other_term": {
+      "title": "Other Term",
+      "type": "string"
+     },
+     "self_term": {
+      "title": "Self Term",
+      "type": "string"
+     },
+     "total": {
+      "title": "Total",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "self_term",
+     "other_term",
+     "lines",
+     "total"
+    ],
+    "title": "AddressSuggestion",
+    "type": "object"
+   },
+   "AddressWordsBody": {
+    "properties": {
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "other_term": {
+      "maxLength": 40,
+      "title": "Other Term",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "self_term": {
+      "maxLength": 40,
+      "title": "Self Term",
+      "type": "string"
+     }
+    },
+    "required": [
+     "key",
+     "self_term",
+     "other_term",
+     "revision"
+    ],
+    "title": "AddressWordsBody",
     "type": "object"
    },
    "Anchor": {
@@ -8619,6 +8701,59 @@
      }
     },
     "summary": "Address Put",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/address/words": {
+   "put": {
+    "description": "Give one edge its words: a row's ``suggestion`` to take it, the row's own pair to\nkeep that. 409 if the bible changed since ``revision``, 422 for an unknown edge key or\na word that is no Vietnamese term of address.",
+    "operationId": "address_words_put_api_v1_volumes__vid__bible_address_words_put",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AddressWordsBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RelationSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Address Words Put",
     "tags": [
      "v1"
     ]

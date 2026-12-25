@@ -47,6 +47,13 @@ class AddressBody(BaseModel):
     revision: str  # from GET .../bible/address; 409 if the bible changed since
 
 
+class AddressWordsBody(BaseModel):
+    key: str  # AddressRow.key
+    self_term: Annotated[str, Field(max_length=40)]
+    other_term: Annotated[str, Field(max_length=40)]
+    revision: str  # from GET .../bible/address; 409 if the bible changed since
+
+
 class StyleBody(BaseModel):
     address_style: AddressStyle  # modern light novel or classic novel convention
     revision: str  # from GET .../bible; 409 if the bible changed since
@@ -145,6 +152,17 @@ def add_routes(r: APIRouter, settings: Settings) -> None:
         return edit_call(
             lambda: services.set_edge_relation(
                 settings, vid, body.key, body.relation, revision=body.revision
+            )
+        )
+
+    @r.put("/volumes/{vid}/bible/address/words")
+    def address_words_put(vid: int, body: AddressWordsBody) -> services.RelationSaved:
+        """Give one edge its words: a row's ``suggestion`` to take it, the row's own pair to
+        keep that. 409 if the bible changed since ``revision``, 422 for an unknown edge key or
+        a word that is no Vietnamese term of address."""
+        return edit_call(
+            lambda: services.set_edge_words(
+                settings, vid, body.key, body.self_term, body.other_term, revision=body.revision
             )
         )
 

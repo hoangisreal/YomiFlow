@@ -10,6 +10,7 @@ from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import (
     GROUP,
     REFERENCE,
+    Anchor,
     Bible,
     Edge,
     Status,
@@ -18,6 +19,7 @@ from yomiflow.content.bible.model import (
     edge_key,
     take_rule,
 )
+from yomiflow.content.bible.terms import is_address_term
 from yomiflow.content.bible.xungho import (
     AGE_LABELS,
     BOND_LABELS,
@@ -27,7 +29,8 @@ from yomiflow.content.bible.xungho import (
     Rule,
     load_rules,
 )
-from yomiflow.engines.qa.volume_checks import refine_pushback
+from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.qa.volume_checks import refine_pushback, spoken_pairs
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.shared.errors import coded
@@ -41,6 +44,15 @@ def address_rules() -> list[Rule]:
     return load_rules(config_dir() / "xungho.toml")
 
 
+class AddressSuggestion(BaseModel):
+    """The pair this volume's translation uses on purpose instead of the notebook's."""
+
+    self_term: str
+    other_term: str
+    lines: int  # lines that speak so …
+    total: int  # … of the pair's lines whose words tell the two apart
+
+
 class AddressRow(BaseModel):
     """One address edge in the review list (ADR-0004)."""
 
@@ -52,7 +64,8 @@ class AddressRow(BaseModel):
     self_term: str
     other_term: str
     call_name: str
-    chapter: int | None  # where this way of talking starts; None = from the beginning
+    volume: int | None  # where this way of talking starts; None = from the beginning
+    chapter: int | None
     relation: Relation | None
     relation_label: str  # the relation in plain Vietnamese, "" when unknown
     terms_from: str
@@ -61,6 +74,7 @@ class AddressRow(BaseModel):
     lines: int  # how much the pair talks (Phase 1 map), to rank pairs
     needs_review: bool  # unreviewed and not decided by a rule, or doubted: look at these first
     doubt: str  # why this pair is doubted (honorific vs model…), "" when nothing is
+    suggestion: AddressSuggestion | None  # take it or keep the pair: ``set_edge_words``
 
 
 class AddressReview(BaseModel):
@@ -102,6 +116,12 @@ def address_rows(
     labels = {r.id: r.label for r in rules}
     # The editor's refused edits are a second voice against an edge (ADR-0004).
     pushback = {k: p.reason() for k, p in refine_pushback(conn, volume_id, bible).items()}
+    suggestions = {
+        k: AddressSuggestion(
+            self_term=p.self_term, other_term=p.other_term, lines=p.lines, total=p.total
+        )
+        for k, p in spoken_pairs(conn, volume_id, bible).items()
+    }
 
     def doubt(e: Edge) -> str:
         if e.status == "pinned" or e.terms_from == "user":
@@ -124,6 +144,7 @@ def address_rows(
             self_term=e.self_term,
             other_term=e.other_term,
             call_name=e.call_name,
+            volume=e.anchor.volume if e.anchor else None,
             chapter=e.anchor.chapter if e.anchor else None,
             relation=e.relation,
             relation_label=_relation_label(e.relation),
@@ -135,8 +156,11 @@ def address_rows(
             # those facts are doubted (an honorific overrode the model's reading).
             needs_review=e.status != "pinned"
             and e.terms_from != "user"
-            and (not e.terms_from.startswith("rule:") or bool(doubt(e))),
+            and (
+                not e.terms_from.startswith("rule:") or bool(doubt(e)) or edge_key(e) in suggestions
+            ),
             doubt=doubt(e),
+            suggestion=suggestions.get(edge_key(e)),
         )
         for e in bible.edges
     ]
@@ -170,6 +194,90 @@ def flagged_pairs(settings: Settings, volume_id: int) -> int:
     )
 
 
+def _edge_to_edit(old: Bible, key: str, revision: str | None) -> tuple[Bible, Edge]:
+    """A copy of the notebook and the one edge of it that ``key`` names; refuses a notebook that
+    moved on since ``revision``."""
+    if revision is not None and old.digest() != revision:
+        raise coded(
+            BibleConflictError("sổ tay đã đổi từ lúc bạn mở; tải lại rồi sửa tiếp"),
+            "bible_changed",
+        )
+    new = old.model_copy(deep=True)
+    found = [e for e in new.edges if edge_key(e) == key]
+    if not found:
+        raise coded(
+            ValueError(f"không có cặp xưng hô {key!r} trong sổ tay"),
+            "edge_missing",
+            key=key,
+        )
+    if len(found) > 1:
+        # Editing "the first" of two edges on one pair and anchor would be a guess.
+        raise coded(
+            ValueError(f"cặp xưng hô {key!r} bị trùng trong sổ tay; sửa ở bảng xưng hô trước"),
+            "edge_duplicate",
+            key=key,
+        )
+    return new, found[0]
+
+
+def set_edge_words(
+    settings: Settings,
+    volume_id: int,
+    key: str,
+    self_term: str,
+    other_term: str,
+    *,
+    revision: str | None,
+) -> RelationSaved:
+    """Give one edge the words the user picked, usually a row's ``suggestion``, or its own words
+    to keep them against one; either way the pair is settled.
+
+    An edge that came with an earlier volume keeps its words there: the new ones start with this
+    volume. The suggested pair is what the lines already say, so taking it offers no paid
+    retranslation; the free checks run again and name the few lines that differ."""
+    words = (self_term.strip().lower(), other_term.strip().lower())
+    rules = address_rules()
+    with open_db(settings.db_path) as conn:
+        vol = repo.get_volume(conn, volume_id)
+        with transaction(conn):
+            old = load_bible(conn, vol.series_id)
+            new, edge = _edge_to_edit(old, key, revision)
+            # Kept as stored: an imported notebook may hold a name or a capital letter.
+            keep = words == (edge.self_term.strip().lower(), edge.other_term.strip().lower())
+            if not keep and not all(map(is_address_term, words)):
+                raise coded(
+                    ValueError(f"không phải từ xưng hô tiếng Việt: {self_term!r}/{other_term!r}"),
+                    "address_words_invalid",
+                    words=f"{self_term}/{other_term}",
+                )
+            spoken = spoken_pairs(conn, volume_id, old).get(key)
+            start = Anchor(volume=vol.ordinal, chapter=1, segment=1)
+            if (
+                not keep
+                and vol.ordinal > 1
+                and edge.source_volume != vol.ordinal
+                and new.effective_edge(edge.src, edge.dst, start.key()) is edge
+                and edge.anchor != start
+            ):
+                edge = edge.model_copy(
+                    update={"anchor": start, "source_volume": vol.ordinal}, deep=True
+                )
+                new.edges.append(edge)
+            if not keep:
+                edge.self_term, edge.other_term = words
+            edge.terms_from, edge.status, edge.doubt = "user", "pinned", ""
+            save_bible(conn, vol.series_id, new)
+            saved = load_bible(conn, vol.series_id)
+            agreed = spoken is not None and words == (spoken.self_term, spoken.other_term)
+            # A running job goes on writing the old pair: its lines will need the offer.
+            quiet = keep or (agreed and not repo.job_holds_old_notebook(conn, volume_id))
+            changed = [] if quiet else _note_changes(conn, volume_id, old, saved)
+        run_qa(conn, volume_id)
+        saved_key = edge_key(edge)
+        row = next(r for r in address_rows(conn, volume_id, saved, rules) if r.key == saved_key)
+    return RelationSaved(revision=saved.digest(), changed_characters=changed, row=row)
+
+
 def set_edge_relation(
     settings: Settings,
     volume_id: int,
@@ -188,29 +296,7 @@ def set_edge_relation(
         vol = repo.get_volume(conn, volume_id)
         with transaction(conn):
             old = load_bible(conn, vol.series_id)
-            if revision is not None and old.digest() != revision:
-                raise coded(
-                    BibleConflictError("sổ tay đã đổi từ lúc bạn mở; tải lại rồi sửa tiếp"),
-                    "bible_changed",
-                )
-            new = old.model_copy(deep=True)
-            found = [e for e in new.edges if edge_key(e) == key]
-            if not found:
-                raise coded(
-                    ValueError(f"không có cặp xưng hô {key!r} trong sổ tay"),
-                    "edge_missing",
-                    key=key,
-                )
-            if len(found) > 1:
-                # Editing "the first" of two edges on one pair and anchor would be a guess.
-                raise coded(
-                    ValueError(
-                        f"cặp xưng hô {key!r} bị trùng trong sổ tay; sửa ở bảng xưng hô trước"
-                    ),
-                    "edge_duplicate",
-                    key=key,
-                )
-            edge = found[0]
+            new, edge = _edge_to_edit(old, key, revision)
             edge.relation = relation
             edge.doubt = ""  # the user looked and decided
             if (ruled := derive_terms(new, edge, rules)) is not None:

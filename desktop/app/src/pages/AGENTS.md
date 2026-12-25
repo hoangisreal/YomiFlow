@@ -7,7 +7,7 @@ Bookshelf and import
   saves, undoes every change of the shelf)
 - `library/Dialogs.tsx`: `Dialogs` (edit, move, merge, rename) · `library/Bars.tsx`: `ViewBar`, `SelectionBar`,
   `NoticeBar` · `library/Empty.tsx`: `EmptyLibrary` · `library/Removed.tsx`: `Removed`
-- `library/ImportSheet.tsx`: `ImportSheet` · `library/useWindowDrop.ts`: `useWindowDrop` (files from outside)
+- `library/useWindowDrop.ts`: `useWindowDrop` (files from outside; the import itself: `components/ImportSheet.tsx`)
 - `library/QueueButton.tsx`: `QueueButton`, `QueueNote`
 
 Volume: `Volume` picks the panel by state (`Start`, `Running`, `Finished`)

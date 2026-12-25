@@ -27,7 +27,7 @@ class Guess(NamedTuple):
 
 def series_key(name: str) -> str:
     """What two spellings of one series share: letters and digits, without case, marks and
-    punctuation ("Heroines!" and "heroines")."""
+    punctuation ("Lantern Days!" and "lantern days")."""
     plain = unicodedata.normalize("NFKD", name).casefold().replace("đ", "d")
     return "".join(ch for ch in plain if ch.isalnum())
 

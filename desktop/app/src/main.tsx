@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import './i18n'
 import './index.css'
 import { ConfirmProvider } from './components/ConfirmProvider'
+import { ImportProvider } from './components/ImportProvider'
 import { JobsProvider } from './components/JobsProvider'
 import { router } from './router'
 import { runSmokeIfAsked } from './lib/desktop/smoke'
@@ -31,7 +32,9 @@ createRoot(document.getElementById('root')!).render(
     <QueryClientProvider client={queryClient}>
       <JobsProvider>
         <ConfirmProvider onNavigate={onNavigate}>
-          <RouterProvider router={router} />
+          <ImportProvider>
+            <RouterProvider router={router} />
+          </ImportProvider>
         </ConfirmProvider>
       </JobsProvider>
     </QueryClientProvider>

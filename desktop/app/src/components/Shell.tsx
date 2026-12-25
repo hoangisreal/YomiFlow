@@ -16,6 +16,7 @@ import { isFoldShortcut, isSearchShortcut, leftPage, useSidebar } from '../lib/u
 import { badgeVersion, maybeAutoCheckUpdate, useUpdateState } from '../lib/desktop/update'
 import { BookCover } from './BookCover'
 import { BookIcon, BookOpenIcon, BooksIcon, InboxIcon, PencilIcon, PulseIcon, SearchIcon, SidebarIcon, SlidersIcon, UsersIcon } from './icons'
+import { ImportCard } from './ImportSheet'
 import { JobTray } from './JobTray'
 import { QuickSearch } from './QuickSearch'
 
@@ -152,7 +153,10 @@ export function Shell() {
         </nav>
         {vid !== null && <VolumeNav vid={vid} folded={folded} label={label} tip={tip} />}
         <Recent current={vid} folded={folded} label={label} tip={tip} />
-        <JobTray folded={folded} />
+        <div className="contents min-[900px]:mt-auto min-[900px]:flex min-[900px]:flex-col min-[900px]:gap-2">
+          <ImportCard folded={folded} />
+          <JobTray folded={folded} />
+        </div>
         <button
           type="button"
           onClick={toggle}

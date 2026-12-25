@@ -30,9 +30,9 @@ test('import a TXT book, search/filter the bookshelf, then remove and restore it
 
   const sheet = page.getByRole('dialog', { name: 'Add book' })
   await expect(sheet).toBeVisible()
-  await sheet.getByLabel('Series (empty: from the book title)').fill(title)
-  await sheet.getByLabel('Volume number (optional)').fill('1')
-  await sheet.getByRole('button', { name: 'Add book', exact: true }).click()
+  await sheet.getByRole('combobox', { name: 'Series', exact: true }).fill(title)
+  await sheet.getByLabel('Volume number').fill('1')
+  await sheet.getByRole('button', { name: 'Import 1 book' }).click()
   await expect(sheet).toBeHidden()
 
   const newBook = page.getByRole('main').getByRole('link', { name: new RegExp(title) })

@@ -1,6 +1,6 @@
 # `desktop/app/src/` — shared UI, hooks and pure logic (rules: `desktop/app/AGENTS.md`)
 
-The screens have their own guide, `pages/`.
+The screens have their own guide, `pages/`; the bookshelf's logic too, `lib/library/`.
 
 ## Files
 App
@@ -22,6 +22,7 @@ App
 - `components/IssueTools.tsx`: `QaRules`, `KeepForm` · `components/CoverageNotice.tsx`: `CoverageNotice`
 - `components/ExportStylePanel.tsx`: `ExportStylePanel` · `components/ReviewReportCard.tsx`: `ReviewReportCard`
 - `components/RunModeSwitch.tsx`: `RunModeSwitch`, `ModeOption`
+- `components/Menu.tsx`: `Menu` (actions at a point) · `components/FormDialog.tsx`: `FormDialog` (small modal form)
 - `components/ReferencePanel.tsx`: `ReferencePanel` · `components/NotConnected.tsx`: `NotConnected`
 
 `lib/`: each file is tested beside it
@@ -38,6 +39,8 @@ App
 - `lib/text/bible.ts`, `lib/text/reference.ts`, `lib/text/compare.ts`: wording of those pages
 - `lib/text/search.ts`: `search`, `fold`, `untelex` · `lib/text/format.ts`: `usd`, `duration`
 - `lib/ui/confirm.ts`, `lib/ui/theme.ts`, `lib/ui/sidebar.ts`, `lib/ui/recent.ts`: hooks
+- `lib/ui/drag.ts`: `usePointerDrag`, `ghostOf` (dragging inside the page; files from outside: `lib/ui/dropGuard.ts`)
+- `lib/ui/stable.ts`: `useStable` (a handler that keeps its identity)
 - `lib/ui/cover.ts`: `useCoverUrl` (scaled down once per size), `useNear`, `limiter`
 - `lib/ui/providerLogos.ts`: `logoFor` · `lib/ui/dropGuard.ts`: `guardFileDrops`
 - `lib/ui/features.ts`: export style and AI review · `lib/ui/secretStore.ts`, `lib/ui/share.ts`: Settings

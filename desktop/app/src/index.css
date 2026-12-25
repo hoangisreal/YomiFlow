@@ -286,6 +286,52 @@
     view-transition-name: book-cover;
   }
 
+  /* What is being dragged (lib/ui/drag): a copy that follows the pointer. The books under it do
+     not react to the pointer meanwhile: no lifted covers, and no style work for each one crossed. */
+  .drag-ghost {
+    position: fixed;
+    top: 0;
+    left: 0;
+    z-index: 60;
+    pointer-events: none;
+    will-change: transform;
+  }
+  .drag-ghost > :first-child {
+    opacity: 0.92;
+    box-shadow: var(--shadow-cover-lift);
+  }
+  .drag-ghost-count,
+  .drag-ghost-label {
+    position: absolute;
+    border-radius: 999px;
+    background: var(--color-moss);
+    color: var(--color-on-moss);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 24px;
+    white-space: nowrap;
+  }
+  .drag-ghost-count {
+    top: -10px;
+    right: -10px;
+    min-width: 24px;
+    padding: 0 7px;
+    text-align: center;
+  }
+  .drag-ghost-label {
+    bottom: -14px;
+    left: 0;
+    padding: 0 10px;
+  }
+  .dragging,
+  .dragging * {
+    cursor: grabbing;
+    user-select: none;
+  }
+  .dragging [data-drag] {
+    pointer-events: none;
+  }
+
   /* Each dialog names its own entrance (animate-pop, animate-sheet): a `dialog[open]` rule here
      would outrank those classes and turn the side sheet into a pop. */
   dialog::backdrop {

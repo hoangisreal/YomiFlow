@@ -3,7 +3,7 @@
 **Status:** accepted (2026-12-25)
 
 ## Context
-A volume got its series and number at import and kept them. A wrong guess ("Heroines" beside "Heroines!") split a
+A volume got its series and number at import and kept them. A wrong guess ("Lantern Days" beside "Lantern Days!") split a
 series in two, each with its own notebook. The number is not a label: narrators and address terms are anchored to it.
 
 ## Decision

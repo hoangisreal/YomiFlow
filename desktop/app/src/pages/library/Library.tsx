@@ -1,22 +1,36 @@
-// Bookshelf ("Tủ sách"): one shelf per series, each volume a cover.
-// Drop books anywhere in the window (or press "Add book") and a side sheet takes the details.
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+// Bookshelf ("Tủ sách"): one shelf per series, each volume a cover. Books and shelves are dragged
+// where they belong (useShelfDrag), or put there from the "⋯" menus (Dialogs).
+// Drop files anywhere in the window (or press "Add book") and a side sheet takes the details.
+import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { PlusIcon, SearchIcon } from '../../components/icons'
+import { Menu, type MenuAt } from '../../components/Menu'
 import { NotConnected } from '../../components/NotConnected'
 import { Button, ErrorBox, Page } from '../../components/ui'
 import { useBusyVolumes } from '../../lib/jobs/jobs'
 import { notReady, useReadiness } from '../../lib/jobs/readiness'
-import { byRecent, useRecent } from '../../lib/ui/recent'
+import { LIBRARY_FILTERS, matchesLibraryFilter, type LibraryFilter } from '../../lib/jobs/status'
+import type { Numbers } from '../../lib/library/arrange'
+import { useDragView, type Target } from '../../lib/library/dragView'
+import { movedTo, shelvesOf, span, type ShelfOf, type Volume } from '../../lib/library/shelves'
+import { useLibraryView } from '../../lib/library/view'
 import { matches } from '../../lib/text/search'
-import { matchesLibraryFilter, type LibraryFilter } from '../../lib/jobs/status'
+import { useRecent } from '../../lib/ui/recent'
+import { useStable } from '../../lib/ui/stable'
+import { NoticeBar, SelectionBar, ViewBar } from './Bars'
+import { Dialogs, type Open } from './Dialogs'
+import { EmptyLibrary, ShelvesSkeleton } from './Empty'
 import { ACCEPT, ImportSheet } from './ImportSheet'
-import { Shelf, ShelfBook, type Volume } from './Shelf'
+import { Removed } from './Removed'
+import { Books, Shelf, type ShelfActions } from './Shelf'
+import { useArrange } from './useArrange'
+import { useShelfDrag } from './useShelfDrag'
+import { useWindowDrop } from './useWindowDrop'
 
 const NO_BOOKS: Volume[] = [] // one array, so an empty library does not look new every time
-const FILTERS: readonly LibraryFilter[] = ['all', 'active', 'issues', 'done']
+const NONE: ReadonlySet<number> = new Set()
 
 export function Library() {
   const { t } = useTranslation()
@@ -25,8 +39,15 @@ export function Library() {
   const [files, setFiles] = useState<File[]>([])
   const [sheet, setSheet] = useState(false)
   const [added, setAdded] = useState<number | null>(null)
+  const [picked, setPicked] = useState<ReadonlySet<number>>(NONE)
+  const [lastPicked, setLastPicked] = useState(0)
+  const [menu, setMenu] = useState<MenuAt | null>(null)
+  const [dialog, setDialog] = useState<Open | null>(null)
   const picker = useRef<HTMLInputElement>(null)
+  const room = useRef<HTMLDivElement>(null)
   const busy = useBusyVolumes()
+  const { sort, layout, folded } = useLibraryView()
+  const recent = useRecent()
   const volumes = useQuery({
     queryKey: ['volumes'],
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes')),
@@ -34,40 +55,125 @@ export function Library() {
   // A first run lands here: say before the first book that translating needs a key.
   const missing = notReady(useReadiness().data)
 
-  const openWith = (picked: File[]) => {
-    setFiles(picked)
+  const openWith = (chosen: File[]) => {
+    setFiles(chosen)
     setSheet(true)
   }
   const dragging = useWindowDrop(openWith)
 
   const all = volumes.data ?? NO_BOOKS
-  const recent = useRecent()
-  const { searched, shown, filterCounts, multiShelves, standaloneVols } = useMemo(() => {
+  const arranging = useArrange(all)
+  const shelves = useMemo(() => shelvesOf(all, sort, recent), [all, sort, recent])
+  const { searched, shown, filterCounts, multi, lone } = useMemo(() => {
     const live = new Set(busy.split(','))
     const is = (v: Volume, f: LibraryFilter) => matchesLibraryFilter(v, live.has(String(v.id)), f)
     // Same matching as quick search: "ban dich" finds "Bản dịch".
     const searched = query.trim() ? all.filter((v) => matches(`${v.title} ${v.series_name}`, query)) : all
     const filterCounts = Object.fromEntries(
-      FILTERS.map((f) => [f, searched.filter((v) => is(v, f)).length]),
+      LIBRARY_FILTERS.map((f) => [f, searched.filter((v) => is(v, f)).length]),
     ) as Record<LibraryFilter, number>
-    const shown = searched.filter((v) => is(v, filter))
-    const bySeries = new Map<string, Volume[]>()
-    for (const v of shown) {
-      const shelf = bySeries.get(v.series_name)
-      if (shelf) shelf.push(v)
-      else bySeries.set(v.series_name, [v])
+    const shown = new Set(searched.filter((v) => is(v, filter)).map((v) => v.id))
+    // A series keeps its shelf however few of its volumes match.
+    const multi = shelves
+      .filter((s) => s.volumes.length > 1)
+      .map((shelf) => ({ shelf, books: shelf.volumes.filter((v) => shown.has(v.id)) }))
+      .filter(({ books }) => books.length > 0)
+    const lone = shelves.filter((s) => s.volumes.length === 1 && shown.has(s.volumes[0].id)).map((s) => s.volumes[0])
+    return { searched, shown, filterCounts, multi, lone }
+  }, [all, busy, filter, query, shelves])
+  const whole = shown.size === all.length // nothing is filtered out: the page shows every place
+
+  // What is gone or hidden is not selected any more, wherever that came from.
+  const selected = useMemo(() => {
+    const left = [...picked].filter((id) => shown.has(id))
+    return left.length === picked.size ? picked : new Set(left)
+  }, [picked, shown])
+  const clear = () => setPicked(NONE)
+  const selecting = selected.size > 0
+  useEffect(() => {
+    if (!selecting) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) setPicked(NONE)
     }
-    // The series opened last comes first (§4.6); the rest by name.
-    const allShelves = byRecent([...bySeries.entries()], recent)
-    return {
-      searched,
-      shown,
-      filterCounts,
-      multiShelves: allShelves.filter(([, vols]) => vols.length > 1),
-      standaloneVols: allShelves.filter(([, vols]) => vols.length === 1).flatMap(([, vols]) => vols),
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [selecting])
+
+  const onSelect = useStable((id: number, range: boolean) => {
+    const order = [...multi.flatMap(({ shelf, books }) => (folded.includes(shelf.id) ? [] : books)), ...lone].map((v) => v.id)
+    const next = new Set(selected)
+    if (range && selected.size > 0) span(order, lastPicked, id).forEach((v) => next.add(v))
+    else if (!next.delete(id)) next.add(id)
+    setPicked(next)
+    setLastPicked(id)
+  })
+  const after = (change: Promise<boolean>) => void arranging.told(change.then((done) => done && clear()))
+  const seriesSize = (id: number) => shelves.find((s) => s.id === id)?.volumes.length ?? 0
+  const canDetach = (ids: ReadonlySet<number>) => all.some((v) => ids.has(v.id) && seriesSize(v.series_id) > 1)
+  const detach = (ids: ReadonlySet<number>) =>
+    after(arranging.detach(new Set(all.filter((v) => ids.has(v.id) && seriesSize(v.series_id) > 1).map((v) => v.id))))
+
+  const onBookMenu = useStable((vol: Volume, x: number, y: number, from: HTMLElement) => {
+    // On a selected book the menu is about all of them, as dragging is.
+    const ids = selected.has(vol.id) ? selected : new Set([vol.id])
+    const one = ids.size === 1
+    setMenu({
+      x,
+      y,
+      from,
+      label: t('shelf.menuBook', { title: vol.title }),
+      items: [
+        ...(one ? [{ label: t('shelf.edit'), onPick: () => setDialog({ kind: 'edit', vol }) }] : []),
+        { label: t('shelf.move'), onPick: () => setDialog({ kind: 'move', ids }) },
+        ...(canDetach(ids) ? [{ label: t('shelf.detach'), onPick: () => detach(ids) }] : []),
+        ...(one ? [{ label: t(selected.has(vol.id) ? 'shelf.unselect' : 'shelf.select'), onPick: () => onSelect(vol.id, false) }] : []),
+        { label: t('library.remove'), danger: true, onPick: () => after(arranging.remove(ids)) },
+      ],
+    })
+  })
+  const onShelfMenu = useStable((shelf: ShelfOf, x: number, y: number, from: HTMLElement) => {
+    const order = multi.map((m) => m.shelf.id)
+    const at = order.indexOf(shelf.id)
+    const step = (to: number) => ({
+      disabled: !whole || to < 0 || to >= order.length,
+      onPick: () => void arranging.told(arranging.order(movedTo(order, shelf.id, to))),
+    })
+    setMenu({
+      x,
+      y,
+      from,
+      label: t('shelf.menuSeries', { series: shelf.name }),
+      items: [
+        { label: t('shelf.rename'), onPick: () => setDialog({ kind: 'rename', shelf }) },
+        { label: t('shelf.merge'), onPick: () => setDialog({ kind: 'merge', shelf }) },
+        { label: t('shelf.selectAll'), onPick: () => setPicked(new Set([...selected, ...shelf.volumes.map((v) => v.id)])) },
+        { label: t('shelf.up'), ...step(at - 1) },
+        { label: t('shelf.down'), ...step(at + 1) },
+      ],
+    })
+  })
+  const actions = useMemo<ShelfActions>(() => ({ onSelect, onBookMenu, onShelfMenu }), [onSelect, onBookMenu, onShelfMenu])
+  const closeMenu = useStable(() => setMenu(null))
+
+  const onBooks = (target: Target, ids: ReadonlySet<number>, numbers: Numbers) => {
+    if (target.kind === 'alone') return detach(ids)
+    if (target.kind === 'pair') {
+      const partner = all.find((v) => v.id === target.book)
+      if (partner) setDialog({ kind: 'create', ids, target: partner })
+      return
     }
-  }, [all, busy, filter, query, recent])
-  const seriesCount = new Set(all.map((v) => v.series_name)).size
+    const to = shelves.find((s) => s.id === target.series)
+    if (to) after(arranging.place(numbers, ids, to))
+  }
+  useShelfDrag(room, {
+    shelves,
+    selected,
+    canOrder: whole,
+    rows: layout === 'list',
+    onBooks,
+    onShelves: (ids) => void arranging.told(arranging.order(ids)),
+  })
+  const toLone = useDragView((v) => v.target?.kind === 'alone')
 
   return (
     <Page>
@@ -75,9 +181,7 @@ export function Library() {
         <div className="min-w-0">
           <h1 className="text-display">{t('library.title')}</h1>
           <p className="mt-1 text-sm text-ink-muted">
-            {all.length > 0
-              ? t('library.subtitle', { volumes: all.length, series: seriesCount })
-              : t('library.dropHint')}
+            {all.length > 0 ? t('library.subtitle', { volumes: all.length, series: shelves.length }) : t('library.dropHint')}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -107,37 +211,15 @@ export function Library() {
             aria-label={t('library.file')}
             accept={ACCEPT}
             onChange={(e) => {
-              const picked = Array.from(e.target.files ?? [])
+              const chosen = Array.from(e.target.files ?? [])
               e.target.value = '' // picking the same file again must fire onChange again
-              if (picked.length) openWith(picked)
+              if (chosen.length) openWith(chosen)
             }}
           />
         </div>
       </header>
 
-      {all.length > 0 && (
-        <div role="group" aria-label={t('library.title')} className="mb-6 flex flex-wrap gap-2">
-          {FILTERS.map((id) => {
-            const active = filter === id
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setFilter(id)}
-                className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-[13px] font-medium transition-colors duration-150 ${
-                  active
-                    ? 'border-moss bg-moss text-on-moss'
-                    : 'border-line bg-paper-raised text-ink-muted hover:bg-paper-sunk hover:text-ink'
-                }`}
-              >
-                <span>{t(`library.filters.${id}`)}</span>
-                <span className={`text-xs tabular-nums ${active ? 'opacity-85' : 'text-ink-muted'}`}>{filterCounts[id]}</span>
-              </button>
-            )
-          })}
-        </div>
-      )}
+      {all.length > 0 && <ViewBar filter={filter} counts={filterCounts} onFilter={setFilter} />}
       {missing.length > 0 && (
         <div className="mb-6">
           <NotConnected rows={missing} />
@@ -146,7 +228,7 @@ export function Library() {
       {volumes.isPending && <ShelvesSkeleton />}
       {volumes.isError && <ErrorBox error={volumes.error} onRetry={() => void volumes.refetch()} />}
       {volumes.data?.length === 0 && <EmptyLibrary onAdd={() => picker.current?.click()} />}
-      {all.length > 0 && shown.length === 0 && (
+      {all.length > 0 && shown.size === 0 && (
         <div className="flex flex-wrap items-center gap-3 py-10 text-ink-muted">
           <p>{query.trim() && searched.length === 0 ? t('library.noMatch', { q: query.trim() }) : t('library.noFilterMatch')}</p>
           {query.trim() && (
@@ -162,37 +244,71 @@ export function Library() {
         </div>
       )}
 
-      <div className="space-y-9">
-        {multiShelves.length > 0 && (
+      <div ref={room} className="space-y-9">
+        {multi.length > 0 && (
           <div className="flex flex-wrap items-start gap-x-14 gap-y-8">
-            {multiShelves.map(([series, vols], i) => (
-              <Shelf key={series} series={series} volumes={vols} index={i} added={added} />
+            {multi.map(({ shelf, books }, i) => (
+              <Shelf
+                key={shelf.id}
+                shelf={shelf}
+                shown={books}
+                index={i}
+                folded={folded.includes(shelf.id)}
+                canOrder={whole}
+                layout={layout}
+                selected={selected}
+                added={added}
+                actions={actions}
+              />
             ))}
           </div>
         )}
-        {standaloneVols.length > 0 && (
+        {lone.length > 0 && (
           <section
+            data-loose
             aria-label={t('library.standalone')}
-            className={`animate-rise stagger-${Math.min(multiShelves.length, 7)} max-w-full min-w-0`}
+            className={`animate-rise stagger-${Math.min(multi.length, 7)} max-w-full min-w-0`}
           >
-            {multiShelves.length > 0 && (
+            {multi.length > 0 && (
               <header className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-2 px-2">
                 <h2 className="text-heading">{t('library.standalone')}</h2>
-                <span className="text-xs text-ink-muted">{t('library.count', { count: standaloneVols.length })}</span>
+                <span className="text-xs text-ink-muted">{t('library.count', { count: lone.length })}</span>
               </header>
             )}
-            <ul className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-x-6 gap-y-7 border-b-[3px] border-shelf px-2 pb-4 shadow-shelf">
-              {standaloneVols.map((v) => (
-                <li key={v.id}>
-                  <ShelfBook vol={v} fresh={v.id === added} showSeries={v.series_name !== v.title} />
-                </li>
-              ))}
-            </ul>
+            <Books
+              wide
+              volumes={lone}
+              layout={layout}
+              selected={selected}
+              added={added}
+              actions={actions}
+              className={toLone ? 'rounded-t-lg outline-2 outline-offset-8 outline-moss/45' : ''}
+            />
           </section>
         )}
       </div>
 
       <Removed />
+
+      {(selecting || arranging.notice) && (
+        <div className="pointer-events-none sticky bottom-4 z-30 mt-8 flex flex-col items-center gap-2 max-[899px]:bottom-20">
+          {arranging.notice && <NoticeBar notice={arranging.notice} onUndo={arranging.undo} onDismiss={arranging.dismiss} />}
+          {selecting && (
+            <SelectionBar
+              count={selected.size}
+              canDetach={canDetach(selected)}
+              onMove={() => setDialog({ kind: 'move', ids: selected })}
+              onDetach={() => detach(selected)}
+              onRemove={() => after(arranging.remove(selected))}
+              onClear={clear}
+            />
+          )}
+        </div>
+      )}
+      {menu && <Menu at={menu} onClose={closeMenu} />}
+      {dialog && (
+        <Dialogs open={dialog} shelves={shelves} arranging={arranging} onClose={() => setDialog(null)} onDone={clear} />
+      )}
 
       {/* Never blocks the keyboard: pointer-events none, and "Add book" is always there. */}
       {dragging && (
@@ -217,133 +333,4 @@ export function Library() {
       />
     </Page>
   )
-}
-
-/** "Đã gỡ": removed volumes (nothing was deleted), each with a Restore button. Hidden when empty. */
-function Removed() {
-  const { t } = useTranslation()
-  const qc = useQueryClient()
-  const [open, setOpen] = useState(false)
-  const removed = useQuery({
-    queryKey: ['volumes', 'removed'],
-    queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes/removed')),
-  })
-  const restore = useMutation({
-    mutationFn: async (vid: number) =>
-      unwrap(await (await api()).POST('/api/v1/volumes/{vid}/restore', { params: { path: { vid } } })),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volumes'] }),
-  })
-  const rows = removed.data ?? []
-  if (rows.length === 0) return null
-  return (
-    <section className="mt-12 border-t border-line pt-4">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex min-h-11 items-center gap-2 text-sm font-medium text-ink-muted hover:text-ink"
-      >
-        {t('library.removed', { count: rows.length })} {open ? '−' : '+'}
-      </button>
-      {open && (
-        <ul className="mt-2 divide-y divide-line text-sm">
-          {rows.map((v) => (
-            <li key={v.id} className="flex flex-wrap items-center justify-between gap-3 py-2">
-              <span>
-                <span className="font-medium">{v.series_name}</span> · T{v.ordinal} · {v.title}
-              </span>
-              <Button size="sm" variant="ghost" disabled={restore.isPending} onClick={() => restore.mutate(v.id)}>
-                {t('library.restore')}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {restore.isError && <ErrorBox error={restore.error} />}
-    </section>
-  )
-}
-
-function ShelvesSkeleton() {
-  return (
-    <div className="flex flex-wrap gap-x-14 gap-y-8" aria-hidden>
-      {[0, 1].map((s) => (
-        <div key={s}>
-          <div className="shimmer mb-4 ml-2 h-6 w-40 rounded" />
-          <div className="flex gap-7 border-b-[3px] border-shelf px-2 pb-3.5">
-            {[0, 1, 2].map((b) => (
-              <div key={b} className="shimmer cover-radius aspect-[2/3] w-[104px] md:w-[120px]" />
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function EmptyLibrary({ onAdd }: { onAdd: () => void }) {
-  const { t } = useTranslation()
-  return (
-    <div className="flex flex-col items-center gap-5 py-16 text-center">
-      <svg viewBox="0 0 160 110" className="w-40 text-shelf" aria-hidden>
-        <rect x="34" y="22" width="22" height="78" rx="2" fill="#3E4A63" transform="rotate(-6 45 100)" />
-        <rect x="62" y="16" width="20" height="84" rx="2" fill="#2F5550" />
-        <rect x="86" y="26" width="24" height="74" rx="2" fill="#A35A5A" transform="rotate(8 98 100)" />
-        <rect x="14" y="100" width="132" height="4" rx="2" fill="currentColor" />
-      </svg>
-      <div>
-        <p className="text-heading">{t('library.emptyTitle')}</p>
-        <p className="mt-2 max-w-sm text-ink-muted">{t('library.empty')}</p>
-      </div>
-      <Button onClick={onAdd}>
-        <PlusIcon />
-        {t('library.import')}
-      </Button>
-    </div>
-  )
-}
-
-/** True while files are dragged over the window; calls onDrop with the dropped files. */
-function useWindowDrop(onDrop: (files: File[]) => void): boolean {
-  const [over, setOver] = useState(false)
-  const latest = useRef(onDrop)
-  useEffect(() => {
-    latest.current = onDrop
-  })
-  useEffect(() => {
-    let depth = 0 // dragenter/leave fire for every child crossed
-    const hasFiles = (e: DragEvent) => Boolean(e.dataTransfer?.types.includes('Files'))
-    const enter = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      depth += 1
-      setOver(true)
-    }
-    const leave = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      depth = Math.max(0, depth - 1)
-      if (depth === 0) setOver(false)
-    }
-    const overFn = (e: DragEvent) => {
-      if (hasFiles(e)) e.preventDefault() // allows the drop; otherwise the WebView opens the file
-    }
-    const drop = (e: DragEvent) => {
-      if (!hasFiles(e)) return
-      e.preventDefault()
-      depth = 0
-      setOver(false)
-      const dropped = Array.from(e.dataTransfer?.files ?? [])
-      if (dropped.length) latest.current(dropped)
-    }
-    window.addEventListener('dragenter', enter)
-    window.addEventListener('dragleave', leave)
-    window.addEventListener('dragover', overFn)
-    window.addEventListener('drop', drop)
-    return () => {
-      window.removeEventListener('dragenter', enter)
-      window.removeEventListener('dragleave', leave)
-      window.removeEventListener('dragover', overFn)
-      window.removeEventListener('drop', drop)
-    }
-  }, [])
-  return over
 }

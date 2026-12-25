@@ -177,6 +177,13 @@ def test_removing_a_look_alike_does_not_rename_the_other_series(
     assert _export(settings, first).name == names[0]
 
 
+def test_a_book_removed_before_any_export_leaves_no_mark(
+    settings: Settings, tmp_path: Path
+) -> None:
+    services.remove_volume(settings, _book(settings, tmp_path, "A:B"))
+    assert _export(settings, _book(settings, tmp_path, "A?B")).name == "A_B - T01 (vi).epub"
+
+
 def test_a_series_renamed_only_in_case_goes_on_with_its_file(
     settings: Settings, tmp_path: Path
 ) -> None:

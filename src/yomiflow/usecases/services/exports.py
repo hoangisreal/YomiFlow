@@ -154,11 +154,14 @@ def _own_name(
 
 
 def _comes_first(conn: sqlite3.Connection, vol: repo.VolumeRow) -> bool:
-    """No older series has a name that makes the same file name. Removed books count: a series
-    must not change its files' name, which the home-network catalog groups by, when one goes."""
+    """No older series has a name that makes the same file name. A removed book that was exported
+    counts: a series must not change its files' name, which the home-network catalog groups by,
+    when another goes."""
     key = _alike(vol.series_name)
     return not any(
-        v.series_id < vol.series_id and _alike(v.series_name) == key
+        v.series_id < vol.series_id
+        and _alike(v.series_name) == key
+        and (v.archived_at is None or repo.latest_event(conn, volume_id=v.id, kind="export"))
         for v in repo.list_volumes(conn, archived=True)
     )
 

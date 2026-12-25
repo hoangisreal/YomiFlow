@@ -79,7 +79,7 @@ def _reference_view(
         )
     )
     learned = repo.event_since(
-        conn, volume_id=vol.id, kind=REFERENCE_EVENT, reset=repo.NOTEBOOK_RESET
+        conn, volume_id=vol.id, kind=REFERENCE_EVENT, resets=(repo.NOTEBOOK_RESET,)
     )
     return ReferenceView(
         file_name=alignment.file_name,

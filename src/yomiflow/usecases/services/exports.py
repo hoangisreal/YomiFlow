@@ -182,9 +182,9 @@ def last_export(settings: Settings, volume_id: int) -> tuple[ExportView, Path | 
 
 def export_current(conn: sqlite3.Connection, volume_id: int) -> bool:
     """An EPUB of this volume was written after its newest change of a line."""
-    row = repo.event_since(conn, volume_id=volume_id, kind="export")
-    if row is not None and row.id < repo.newest_event_id(conn, volume_id, repo.CHAPTERS_RESET):
-        return False  # lines were taken away since, which leaves no newer line behind
+    # Lines that were taken away since leave no newer line behind.
+    resets = (repo.VOLUME_RESET, repo.CHAPTERS_RESET)
+    row = repo.event_since(conn, volume_id=volume_id, kind="export", resets=resets)
     newest = repo.last_change(conn, volume_id)
     return row is not None and (newest is None or row.created_at >= newest)
 

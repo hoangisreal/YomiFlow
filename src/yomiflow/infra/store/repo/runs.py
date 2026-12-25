@@ -35,11 +35,15 @@ def cache_put(
 
 
 def cache_forget(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> int:
-    """Drop the cached answers these lines were ever given, so that a model is asked again."""
+    """Drop the cached answers these lines were ever given, so that a model is asked again.
+
+    By source text: a reimport gives lines new ids, and what they were answered hangs on the old
+    ones. Another volume with the same line loses at most a cached answer, never its text."""
     return conn.execute(
-        "DELETE FROM translation_cache WHERE cache_key IN (SELECT cache_key "
-        "FROM translation_attempt WHERE cache_key IS NOT NULL "
-        "AND segment_id IN (SELECT value FROM json_each(?)))",
+        "DELETE FROM translation_cache WHERE cache_key IN (SELECT a.cache_key "
+        "FROM segment mine JOIN segment same ON same.source_hash = mine.source_hash "
+        "JOIN translation_attempt a ON a.segment_id = same.id WHERE a.cache_key IS NOT NULL "
+        "AND mine.id IN (SELECT value FROM json_each(?)))",
         (id_marks(segment_ids),),
     ).rowcount
 

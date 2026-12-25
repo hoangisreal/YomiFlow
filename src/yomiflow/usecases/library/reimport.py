@@ -270,9 +270,14 @@ def _reimport_prepared(
         segs = repo.list_segments(conn, volume_id=new_id)
         current = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
         report.untranslated = len(segs) - len(current)
-        if asked := repo.latest_event(conn, volume_id=volume_id, kind=repo.START_OVER_EVENT):
+        resets = (repo.VOLUME_RESET, repo.CHAPTERS_RESET)
+        if asked := repo.event_since(
+            conn, volume_id=volume_id, kind=repo.START_OVER_EVENT, resets=resets
+        ):
             # The marks of a start-over came along: so does what it asked for.
-            repo.add_event(conn, volume_id=new_id, kind=repo.START_OVER_EVENT, payload=asked)
+            repo.add_event(
+                conn, volume_id=new_id, kind=repo.START_OVER_EVENT, payload=asked.payload
+            )
         status = old.status
         if segs and not report.untranslated:
             status = "translated"

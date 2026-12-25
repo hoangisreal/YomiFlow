@@ -96,15 +96,15 @@ def reset(settings: Settings, ask: ResetAsk) -> ResetDone:
     with contextlib.ExitStack() as held:
         for vid in reset_volumes(settings, ask):
             held.enter_context(volume_lock(settings, vid))
-        with open_db(settings.db_path) as conn:
-            backup = _backup(conn, settings) if _hand_made(conn, ask) else None
-            with transaction(conn):
-                lines = removed = 0
-                for vid in _ids(ask) if ask.translations else []:
-                    machine, hand = _reset_text(conn, vid, ask)
-                    lines, removed = lines + machine, removed + hand
-                for sid in _series_of(conn, ask):
-                    _reset_notebook(conn, sid)
+        with open_db(settings.db_path) as conn, transaction(conn):
+            # Copied while nobody else can write: an edit saved meanwhile would be lost.
+            backup = _backup(settings) if _hand_made(conn, ask) else None
+            lines = removed = 0
+            for vid in _ids(ask) if ask.translations else []:
+                machine, hand = _reset_text(conn, vid, ask)
+                lines, removed = lines + machine, removed + hand
+            for sid in _series_of(conn, ask):
+                _reset_notebook(conn, sid)
     logger.info(
         "đặt lại %d tập: gỡ %d đoạn dịch máy, %d đoạn sửa tay; sổ tay: %s",
         len(_ids(ask)), lines, removed, ask.notebook,
@@ -160,9 +160,11 @@ def _hand_made(conn: sqlite3.Connection, ask: ResetAsk) -> bool:
     )
 
 
-def _backup(conn: sqlite3.Connection, settings: Settings) -> Path:
+def _backup(settings: Settings) -> Path:
     at = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
-    return backup_db(conn, settings.data_dir / "backups" / f"before-reset-{at}.db")
+    # A second connection: SQLite does not copy from the one that holds the write lock.
+    with open_db(settings.db_path) as reader:
+        return backup_db(reader, settings.data_dir / "backups" / f"before-reset-{at}.db")
 
 
 def _reset_text(conn: sqlite3.Connection, volume_id: int, ask: ResetAsk) -> tuple[int, int]:
@@ -182,6 +184,7 @@ def _reset_text(conn: sqlite3.Connection, volume_id: int, ask: ResetAsk) -> tupl
     gone = {"lines": machine, "hand_edits": hand}
     if whole:
         _forget_reading(conn, volume_id)
+        _close_changes(conn, volume_id)
         repo.set_volume_status(conn, volume_id, "imported")
         repo.add_event(conn, volume_id=volume_id, kind=repo.VOLUME_RESET, payload=gone)
     else:
@@ -199,6 +202,13 @@ def _forget_reading(conn: sqlite3.Connection, volume_id: int) -> None:
         repo.add_event(conn, volume_id=volume_id, kind=repo.PRESCAN_RESTART, payload={})
     if repo.get_volume(conn, volume_id).status == "prescanned":
         repo.set_volume_status(conn, volume_id, "imported")
+
+
+def _close_changes(conn: sqlite3.Connection, volume_id: int) -> None:
+    """No scene waits any more to be translated again after a change of the notebook."""
+    upto = repo.last_event_id(conn)
+    if waiting := repo.pending_bible_changes(conn, volume_id):
+        repo.close_bible_changes(conn, volume_id, waiting, upto=upto)
 
 
 def _reset_notebook(conn: sqlite3.Connection, series_id: int) -> None:
@@ -221,9 +231,7 @@ def _reset_notebook(conn: sqlite3.Connection, series_id: int) -> None:
         _forget_reading(conn, vol.id)
         if repo.bible_approved(conn, vol.id):
             repo.add_event(conn, volume_id=vol.id, kind="bible.review_needed", payload={})
-        upto = repo.last_event_id(conn)
-        if waiting := repo.pending_bible_changes(conn, vol.id):
-            repo.close_bible_changes(conn, vol.id, waiting, upto=upto)
+        _close_changes(conn, vol.id)
         repo.add_event(conn, volume_id=vol.id, kind=repo.NOTEBOOK_RESET, payload={})
 
 

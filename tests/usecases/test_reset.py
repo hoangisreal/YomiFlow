@@ -11,16 +11,16 @@ from support.pipeline import make_runner, make_translator, run_mock_prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible, save_bible
-from yomiflow.engines.translate.reviewer import AUDIT_EVENT
+from yomiflow.engines.translate.reviewer import AUDIT_EVENT, AUTO_FIX_EVENT
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import open_db
+from yomiflow.infra.store.db import backup_db, open_db
 from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.services import ResetAsk, translation
+from yomiflow.usecases.services import ResetAsk, resets, translation
 from yomiflow.usecases.services.exports import export_current
 from yomiflow.usecases.services.locks import volume_lock
 
@@ -245,3 +245,112 @@ def test_what_does_not_exist_or_makes_no_sense_changes_nothing(tmp_path: Path) -
     for bad in nonsense:
         with pytest.raises(ValueError):
             ResetAsk.model_validate(bad)
+
+
+@pytest.mark.parametrize("reimported", [False, True])
+def test_the_next_run_never_gets_the_old_answers_from_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reimported: bool
+) -> None:
+    settings, vol, _hand = _library(tmp_path)
+
+    def take_away(volume: int, *, by_reset: bool) -> None:
+        with open_db(settings.db_path) as conn:
+            chapters = [c.id for c in repo.list_chapters(conn, volume)]
+            lines = [s.id for s in repo.list_segments(conn, volume_id=volume)]
+            if not by_reset:
+                repo.delete_scene_turns(
+                    conn, [s.id for c in chapters for s in repo.list_scenes(conn, c)]
+                )
+                repo.clear_machine_translations(conn, segment_ids=lines)
+                return
+        services.reset(settings, ResetAsk(volume_ids=[volume], chapter_ids=chapters))
+
+    take_away(vol, by_reset=True)
+    _translate(settings, vol, monkeypatch)  # now the answers are cached under this run's keys
+    if reimported:
+        vol = services.reimport(settings, vol, force=True).volume_id
+    else:
+        take_away(vol, by_reset=False)
+        mock, cached = _translate(settings, vol, monkeypatch)
+        assert cached and not mock.calls  # what a reset has to prevent
+    take_away(vol, by_reset=True)
+    mock, cached = _translate(settings, vol, monkeypatch)
+    assert mock.calls and cached == 0
+
+
+def test_moving_a_volume_back_does_not_undo_its_reset(tmp_path: Path) -> None:
+    settings, vol, hand = _library(tmp_path)
+    with open_db(settings.db_path) as conn:
+        home = repo.get_volume(conn, vol)
+        assert repo.phase1_done(conn, vol) and repo.bible_approved(conn, vol)
+    away = services.Place(volume_id=vol, series_id=None, ordinal=1)
+    moved = services.arrange_volumes(
+        settings, services.Arrangement(volumes=[away], new_series="Paper Moons")
+    )
+    services.reset(settings, ResetAsk(volume_ids=[vol], hand_edits=True))
+    services.arrange_volumes(settings, services.Arrangement(volumes=moved.before))
+    with open_db(settings.db_path) as conn:
+        assert repo.get_volume(conn, vol).series_id == home.series_id
+        # Reading it ahead again asks for a new approval by itself.
+        assert not repo.phase1_done(conn, vol)
+        assert repo.apply_overrides(conn, volume_id=vol) == 0
+        assert repo.get_translations(conn, [hand]) == {}
+
+
+def test_an_edit_saved_while_the_backup_is_written_is_not_lost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vol, hand = _library(tmp_path)
+    other = next(i for i in _rows(settings, vol) if i != hand)
+    refused: list[bool] = []
+
+    def slow(conn: sqlite3.Connection, dest: Path) -> Path:
+        made = backup_db(conn, dest)
+        with open_db(settings.db_path) as editor:
+            editor.execute("PRAGMA busy_timeout = 50")
+            try:
+                repo.set_human_translation(editor, segment_id=other, text="Sửa đúng lúc đó.")
+            except sqlite3.OperationalError:
+                refused.append(True)
+        return made
+
+    monkeypatch.setattr(resets, "backup_db", slow)
+    done = services.reset(settings, ResetAsk(volume_ids=[vol], hand_edits=True))
+    assert refused == [True] and done.hand_edits == 1
+
+
+def test_a_finished_start_over_does_not_answer_for_lines_reset_later(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vol, _hand = _library(tmp_path)
+    services.start_over(settings, vol)
+    # Stopped before the first line: the same command goes on, whatever was reset meanwhile.
+    with open_db(settings.db_path) as conn:
+        chapter = repo.list_chapters(conn, vol)[1].id
+    ask = ResetAsk(volume_ids=[vol], chapter_ids=[chapter])
+    services.reset(settings, ask)
+    assert services.unfinished_start_over(settings, vol)
+    _translate(settings, vol, monkeypatch)
+    services.start_over(settings, vol)
+    _translate(settings, vol, monkeypatch)
+    assert services.unfinished_start_over(settings, vol) is None
+    services.reset(settings, ask)
+    assert services.unfinished_start_over(settings, vol) is None  # asked anew, not carried on
+
+
+def test_nothing_of_the_old_text_is_offered_or_reported_after_a_reset(tmp_path: Path) -> None:
+    settings, vol, hand = _library(tmp_path)
+    fix = {"segment_id": hand, "reason": "old", "round": 1}
+    with open_db(settings.db_path) as conn:
+        who = load_bible(conn, 1).characters[0].id
+        job = repo.start_job(conn, volume_id=vol, kind="translate")
+        repo.note_bible_change(conn, vol, [who])  # changed while it ran: counts whatever the text
+        repo.update_job(conn, job, status="done")
+        repo.add_event(conn, volume_id=vol, kind=AUTO_FIX_EVENT, payload=fix)
+        assert repo.pending_bible_changes(conn, vol) == [who]
+    services.reset(settings, ResetAsk(volume_ids=[vol]))
+    with open_db(settings.db_path) as conn:
+        assert repo.pending_bible_changes(conn, vol) == []
+        repo.add_event(conn, volume_id=vol, kind=AUTO_FIX_EVENT, payload={**fix, "reason": "new"})
+    view = services.last_review_report(settings, vol)
+    assert [a.reason for a in view.actions] == ["new"]

@@ -67,6 +67,7 @@ from yomiflow.infra.store.repo.events import (
     number_taken_since,
     number_vacated,
     renumberings_to,
+    reset_since,
 )
 from yomiflow.infra.store.repo.issues import (
     carry_dismissals,
@@ -400,6 +401,7 @@ __all__ = [
     "request_stop",
     "require_active",
     "reset_chapter_in_copy",
+    "reset_since",
     "resolve_qa_issue",
     "running_jobs",
     "save_bible_json",

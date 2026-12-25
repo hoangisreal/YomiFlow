@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from typing import Any
 
 from yomiflow.infra.store.db import transaction
@@ -90,11 +90,13 @@ def event_answering(conn: sqlite3.Connection, *, kind: str, event_id: int) -> Ev
     return None if row is None else _event_row(row)
 
 
-def list_events(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> list[dict[str, Any]]:
+def list_events(
+    conn: sqlite3.Connection, *, volume_id: int, kind: str, after_id: int = 0
+) -> list[dict[str, Any]]:
     """Payloads of every event of ``kind`` for a volume, oldest first."""
     rows = conn.execute(
-        "SELECT payload FROM event WHERE volume_id = ? AND kind = ? ORDER BY id",
-        (volume_id, kind),
+        "SELECT payload FROM event WHERE volume_id = ? AND kind = ? AND id > ? ORDER BY id",
+        (volume_id, kind, after_id),
     ).fetchall()
     return [json.loads(r["payload"]) for r in rows]
 
@@ -242,14 +244,28 @@ NOTEBOOK_RESET = "reset.notebook"  # one per volume of the series
 
 
 def event_since(
-    conn: sqlite3.Connection, *, volume_id: int, kind: str, reset: str = VOLUME_RESET
+    conn: sqlite3.Connection,
+    *,
+    volume_id: int,
+    kind: str,
+    resets: Sequence[str] = (VOLUME_RESET,),
 ) -> EventRow | None:
     """The newest event of ``kind`` unless the volume was reset after it: an export or a review
     of text that is gone says nothing about the volume any more."""
     row = latest_event_row(conn, volume_id=volume_id, kind=kind)
-    if row is None or row.id < newest_event_id(conn, volume_id, reset):
+    if row is None or reset_since(conn, volume_id=volume_id, event_id=row.id, resets=resets):
         return None
     return row
+
+
+def reset_since(
+    conn: sqlite3.Connection,
+    *,
+    volume_id: int,
+    event_id: int,
+    resets: Sequence[str] = (VOLUME_RESET,),
+) -> bool:
+    return any(newest_event_id(conn, volume_id, kind) > event_id for kind in resets)
 
 
 def newest_event_id(conn: sqlite3.Connection, volume_id: int, kind: str) -> int:

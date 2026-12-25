@@ -434,13 +434,17 @@ def remove_hand_edits(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -
             "DELETE FROM translation WHERE segment_id IN (SELECT value FROM json_each(?))",
             (locked,),
         )
-        # Else the next run would put them back, from this volume or another one.
+        # Else the next run would put them back, from this volume or another one; or a move back
+        # to a series the volume has left would (ADR-0028).
         conn.execute(
             "DELETE FROM human_override WHERE EXISTS (SELECT 1 FROM segment s "
-            "JOIN volume v ON v.id = s.volume_id WHERE v.series_id = human_override.series_id "
-            "AND s.source_hash = human_override.source_hash "
-            "AND s.id IN (SELECT value FROM json_each(?)))",
-            (id_marks(segment_ids),),
+            "JOIN volume v ON v.id = s.volume_id "
+            "WHERE s.source_hash = human_override.source_hash "
+            "AND s.id IN (SELECT value FROM json_each(?)) "
+            "AND (v.series_id = human_override.series_id OR EXISTS (SELECT 1 FROM event e "
+            "WHERE e.volume_id = v.id AND e.kind = 'series.place' "
+            "AND json_extract(e.payload, '$.series_id') = human_override.series_id)))",
+            (locked,),
         )
     return len(rows)
 

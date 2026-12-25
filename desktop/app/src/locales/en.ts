@@ -52,6 +52,21 @@ export const en: Dict = {
     title: 'Bookshelf',
     emptyTitle: 'Your shelf is empty',
     empty: 'Drop an EPUB, TXT or MOBI file on this window, or pick one. Books stay on your computer.',
+    sample: 'Look at a sample',
+    sampleHint:
+      'The sample is a short English story that comes with YomiFlow. It is not translated: read the original and see how a volume is laid out. Translating it needs an AI, as any book does.',
+    ways: {
+      title: 'When you want to translate',
+      api: 'With an API key',
+      apiHint: 'The text goes to the provider you choose, which charges your account there.',
+      local: 'On this computer',
+      localHint:
+        'Ollama or LM Studio runs the model here. No key and no charge, but it takes a strong computer. The text stays here unless you also set a spare model elsewhere.',
+      plan: 'With a subscription (advanced)',
+      planHint:
+        'Through the vendor’s own program you are signed in to. The text goes to that vendor and uses up your plan; YomiFlow cannot see how much is left.',
+      ask: 'Nothing to decide yet: look around first. Before a translation starts, YomiFlow says which model does it and what it is expected to cost, and waits for your yes.',
+    },
     dropHint: 'Drop EPUB, TXT or MOBI files on this window to add books.',
     import: 'Add book',
     file: 'Book file (EPUB, TXT; MOBI/AZW3/DOCX need Calibre)',
@@ -818,7 +833,7 @@ export const en: Dict = {
   },
   connect: {
     title: 'No AI connected yet',
-    body: 'The steps below need an AI that is ready before translating. In Settings: choose where keys are kept (or open the secret store), paste an API key, then press “Use this provider for every step” (or pick a model per step). Nothing has been spent.',
+    body: 'The steps below need an AI that is ready before translating. In Settings: choose where keys are kept (or open the secret store), paste an API key, then press “Use this provider for every step” (or pick a model per step). A model that runs on this computer (Ollama, LM Studio) needs no key. Nothing has been spent.',
     banner: 'Add an API key in Settings before translating a book.',
     suggest:
       'Not sure which? DeepSeek is cheap and good enough for a reading copy: a light-novel volume usually costs about 5,000–20,000 VND (0.2–0.7 USD); off-peak hours cost half.',

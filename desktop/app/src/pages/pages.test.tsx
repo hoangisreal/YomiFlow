@@ -51,6 +51,8 @@ const freshDb = () => ({
   jobs: [] as JobRow[],
   logs: {} as Record<number, Schemas['JobLogRow'][]>,
   translated: LINES,
+  empty: false, // nothing on the shelf yet
+  missing: [] as { stage: string; model: string; connection: string; label: string; status: string }[],
   leftOut: 0, // lines no model could translate
   pending: [] as string[],
   compare: null as Schemas['CompareRun'] | null,
@@ -88,6 +90,11 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     const row = db.segments[Number(saved[1]) - 1]
     row.translation = { ...row.translation, text: String(body?.text), origin: 'human', human_locked: true }
     return row
+  }
+  if (path === '/volumes' && db.empty) return []
+  if (method === 'POST' && path === '/imports/sample') {
+    db.empty = false
+    return { volume_id: 1, chapters: 1, segments: LINES, source_lang: 'en' }
   }
   if (path === '/volumes') return [{ ...volume, segments: LINES, translated: db.translated, open_issues: 0, exported: false, has_cover: false }]
   if (path === '/settings/budget') return body
@@ -153,7 +160,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     }),
     '/volumes/1/compare': () => ({ run: db.compare, series_last: null }),
     '/stage-models': () => ({ translate: 'a:one', prescan_map: 'a:one', prescan_reduce: 'a:one', fallback: null, translate_chain: ['c:three'] }),
-    '/readiness': () => [],
+    '/readiness': () => db.missing,
     '/fonts': () => [],
     '/settings/export-style': () => ({ font_preset: 'book', text_align: 'default' }),
   }
@@ -814,6 +821,43 @@ it('the reader shows an ampersand as one, not as its code', async () => {
   db.segments[0].translation.text = '<t1>Hỏi &amp; đáp</t1> &lt;3'
   await open('/v/1/editor', { chapter: 1 })
   expect(document.querySelector('#para-1 > p')).toHaveTextContent('Hỏi & đáp <3')
+})
+
+describe('an empty shelf', () => {
+  const key = { stage: 'translate', model: 'deepseek:x', connection: 'deepseek', label: 'DeepSeek', status: 'missing_key' }
+  beforeEach(() => {
+    db.empty = true
+    db.translated = 0
+  })
+
+  it.each(['en', 'vi'])('opens the sample with nothing connected, and starts nothing (%s)', async (lang) => {
+    await i18n.changeLanguage(lang)
+    db.missing = [key]
+    await open('/')
+    expect(screen.getByRole('heading', { name: i18n.t('library.ways.title') })).toBeVisible()
+    for (const way of ['api', 'local', 'plan']) expect(screen.getByText(i18n.t(`library.ways.${way}`))).toBeVisible()
+    // What it takes is said once, not as a warning above the shelf as well.
+    expect(screen.queryByText(i18n.t('connect.banner'))).toBeNull()
+    const sample = screen.getByRole('button', { name: i18n.t('library.sample') })
+    expect(sample).toHaveAccessibleDescription(i18n.t('library.sampleHint'))
+    fireEvent.click(sample)
+    await settle()
+    expect(router.state.location.pathname).toBe('/v/1')
+    expect(writes).toEqual([{ method: 'POST', path: '/imports/sample', body: null }])
+  })
+
+  it('does not explain a choice that was made', async () => {
+    await open('/')
+    expect(screen.getByRole('button', { name: 'Look at a sample' })).toBeVisible()
+    expect(screen.queryByText('When you want to translate')).toBeNull()
+  })
+
+  it('says that a chosen program is not running instead of offering the choice again', async () => {
+    db.missing = [{ ...key, model: 'ollama:x', connection: 'ollama', label: 'Ollama', status: 'not_running' }]
+    await open('/')
+    expect(screen.getByText('Ollama is not running')).toBeVisible()
+    expect(screen.queryByText('When you want to translate')).toBeNull()
+  })
 })
 
 describe('a file dropped on the window', () => {

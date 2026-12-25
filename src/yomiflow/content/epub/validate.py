@@ -18,14 +18,19 @@ from yomiflow.content.epub.markup import numeric_entities, parser, text_of
 _LEAKED_TAG = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
 
 
+class Fault(NamedTuple):
+    place: str  # the document, or the part of the archive
+    text: str  # changes with every rewrite of the document: it has line and column numbers
+
+
 class EpubIssues(NamedTuple):
-    structure: list[str]  # a reading app may refuse the book, or a chapter of it
+    structure: list[Fault]  # a reading app may refuse the book, or a chapter of it
     leaks: list[str]  # YomiFlow's own tags in the visible text: the book opens all the same
 
 
 def validate_epub(path: str | os.PathLike[str]) -> list[str]:
     structure, leaks = check_epub(path)
-    return [*structure, *leaks]
+    return [*(f.text for f in structure), *leaks]
 
 
 def check_epub(path: str | os.PathLike[str]) -> EpubIssues:
@@ -41,38 +46,41 @@ def check_epub(path: str | os.PathLike[str]) -> EpubIssues:
         with zipfile.ZipFile(target) as zf:
             infos = zf.infolist()
             if not infos:
-                return EpubIssues(["archive is empty"], [])
+                return EpubIssues([Fault("zip", "archive is empty")], [])
             first = infos[0]
             if first.filename != "mimetype":
-                issues.append(f"first zip entry is {first.filename!r}, expected 'mimetype'")
+                text = f"first zip entry is {first.filename!r}, expected 'mimetype'"
+                issues.append(Fault("mimetype", text))
             elif first.compress_type != zipfile.ZIP_STORED:
-                issues.append("mimetype entry must be stored uncompressed")
+                issues.append(Fault("mimetype", "mimetype entry must be stored uncompressed"))
             elif first.file_size != len(b"application/epub+zip") or (
                 read_entry(zf, first) != b"application/epub+zip"
             ):
-                issues.append("mimetype entry content is not 'application/epub+zip'")
+                text = "mimetype entry content is not 'application/epub+zip'"
+                issues.append(Fault("mimetype", text))
             for info in infos:
                 parts = info.filename.split("/")
                 if info.filename.startswith("/") or ".." in parts:
-                    issues.append(f"unsafe zip entry path: {info.filename!r}")
+                    text = f"unsafe zip entry path: {info.filename!r}"
+                    issues.append(Fault(info.filename, text))
     except (zipfile.BadZipFile, OSError) as exc:
-        return EpubIssues([f"cannot open zip: {exc}"], [])
+        return EpubIssues([Fault("zip", f"cannot open zip: {exc}")], [])
 
     try:
         book = EpubBook.open(target)
     except EpubError as exc:
-        issues.append(f"invalid EPUB container/OPF: {exc}")
+        issues.append(Fault("container", f"invalid EPUB container/OPF: {exc}"))
         return EpubIssues(issues, leaks)
 
     spine = book.spine_documents()
     if not spine:
-        issues.append("OPF spine has no readable XHTML documents")
+        issues.append(Fault("spine", "OPF spine has no readable XHTML documents"))
     for item in spine:
         try:
             # Strict parse without recovery: ``parse_xml`` silently repairs broken XHTML.
             root = etree.fromstring(numeric_entities(book.read_bytes(item.path)), parser())
         except (EpubError, etree.XMLSyntaxError) as exc:
-            issues.append(f"broken XML in {item.path}: {exc}")
+            issues.append(Fault(item.path, f"broken XML in {item.path}: {exc}"))
             continue
         if m := _LEAKED_TAG.search(text_of(root)):
             leaks.append(f"leaked placeholder {m.group(0)!r} in {item.path}")

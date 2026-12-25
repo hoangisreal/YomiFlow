@@ -301,9 +301,11 @@ def export_volume(
 
     def check(staged: Path) -> None:
         structure, leaks = check_epub(staged)
-        # What the imported book has too is not this export's doing, and reading apps have coped.
-        known = check_epub(source_file(vol.source_path, books_dir)).structure if structure else []
-        if damage := [issue for issue in structure if issue not in known]:
+        # A chapter that is broken in the imported book too is not this export's doing, and reading
+        # apps have coped. Refusing it would keep the reader from the book they paid for.
+        source = check_epub(source_file(vol.source_path, books_dir)).structure if structure else []
+        known = {fault.place for fault in source}
+        if damage := [fault.text for fault in structure if fault.place not in known]:
             raise coded(
                 DamagedExportError(
                     f"sách EPUB vừa tạo bị hỏng nên không được lưu ({damage[0]}); tệp xuất trước "
@@ -312,7 +314,7 @@ def export_volume(
                 "export_damaged",
                 reason=damage[0],
             )
-        report.validation_warnings = [*structure, *leaks]
+        report.validation_warnings = [*(fault.text for fault in structure), *leaks]
 
     book.save(out, check=check)
     # Again now: writing replaced a link there, or changed the case of the name (Windows).

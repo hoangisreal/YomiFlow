@@ -48,4 +48,8 @@ def epubcheck_report(path: Path, *, extra_env_names: Iterable[str] | None = None
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return f"epubcheck did not run: {exc}"
-    return (done.stdout + done.stderr).strip()[-4000:] or "OK"
+    said = (done.stdout + done.stderr).strip()[-4000:]
+    # Java killed, a broken wrapper: silence is not a clean book.
+    if done.returncode and said.upper() in ("", "OK"):
+        return f"epubcheck failed without saying why (exit code {done.returncode})"
+    return said or "OK"

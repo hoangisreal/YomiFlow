@@ -77,8 +77,9 @@ def _warn_export(report: ExportReport) -> None:
             "bản gốc; hãy sửa hoặc dịch lại các đoạn đó (danh sách ở mục failed).",
             stream=sys.stdout,
         )
-    for warning in report.validation_warnings:
-        _say_warning(f"tệp EPUB vừa xuất: {warning}", stream=sys.stdout)
+    for i, warning in enumerate(report.validation_warnings):
+        what = "lỗi có sẵn trong sách gốc" if i < report.source_faults else "tệp EPUB vừa xuất"
+        _say_warning(f"{what}: {warning}", stream=sys.stdout)
     if not report.epubcheck_ran:
         _say_warning("epubcheck không chạy được nên chưa kiểm tra tệp.", stream=sys.stdout)
     elif (report.epubcheck or "OK").strip().upper() != "OK":
@@ -99,6 +100,12 @@ def _warn_export(report: ExportReport) -> None:
 
 def _warn_stale(report: ExportReport) -> None:
     if not report.pipeline_stale:
+        if report.mismatched:
+            _say_warning(
+                f"{report.mismatched} đoạn không còn khớp với sách gốc và vẫn là bản gốc. "
+                "Hãy nhập lại tập (reimport).",
+                stream=sys.stdout,
+            )
         return
     if report.mismatched:
         _say_warning(

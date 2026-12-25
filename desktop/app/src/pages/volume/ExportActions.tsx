@@ -52,6 +52,8 @@ export function ExportActions({ s, primary = false }: { s: Summary; primary?: bo
     mutationFn: (forVid: number) => saveExport(forVid, (exported.data?.report?.output ?? '').split(/[\\/]/).pop() || 'book.epub'),
   })
   const savedPath = save.variables === vid ? save.data : null
+  const fileWarnings = exported.data?.report?.validation_warnings ?? []
+  const sourceFaults = exported.data?.report?.source_faults ?? 0
   const stale = s.stale ?? 0
   // Stale text (a failed re-translation kept the old version) is shipped only once confirmed;
   // the sidecar refuses it otherwise (409), so a count that changed meanwhile still stops here.
@@ -135,10 +137,16 @@ export function ExportActions({ s, primary = false }: { s: Summary; primary?: bo
       {(exported.data?.report?.failed ?? []).length > 0 && (
         <p className="text-amber">{t('volume.exportFailed', { count: exported.data?.report?.failed?.length })}</p>
       )}
-      {(exported.data?.report?.validation_warnings ?? []).length > 0 && (
+      {fileWarnings.length > sourceFaults && (
         <div className="text-amber">
           {t('volume.exportFileWarnings')}
-          <Details label={t('volume.exportFileDetails')} text={exported.data?.report?.validation_warnings?.join('\n') ?? ''} />
+          <Details label={t('volume.exportFileDetails')} text={fileWarnings.slice(sourceFaults).join('\n')} />
+        </div>
+      )}
+      {sourceFaults > 0 && (
+        <div className="text-ink-muted">
+          {t('volume.exportSourceFaults')}
+          <Details label={t('volume.exportFileDetails')} text={fileWarnings.slice(0, sourceFaults).join('\n')} />
         </div>
       )}
       {(exported.data?.report?.long_untranslated ?? 0) > 0 && (

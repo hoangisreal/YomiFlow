@@ -305,6 +305,7 @@ export const vi = {
     exportFailed:
       '{{count}} đoạn có bản dịch không khớp thẻ định dạng của sách nên vẫn là bản gốc trong bản xuất. Hãy sửa hoặc dịch lại các đoạn đó rồi xuất lại.',
     exportFileWarnings: 'Tệp vừa xuất mở được nhưng có chỗ cần xem lại.',
+    exportSourceFaults: 'Sách gốc nhập vào đã có sẵn lỗi định dạng; bản xuất giữ nguyên chỗ đó.',
     exportFileDetails: 'Xem chi tiết',
     exportUntranslated: '{{count}} đoạn chưa dịch vẫn để nguyên bản gốc trong bản xuất.',
     exportLong:

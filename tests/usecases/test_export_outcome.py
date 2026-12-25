@@ -107,6 +107,7 @@ def test_a_fault_the_source_book_already_has_does_not_stop_the_export(
     report = services.export(settings, vid, bilingual=bilingual)
     assert report.applied and len(report.validation_warnings) == 1
     assert "a.xhtml" in report.validation_warnings[0]
+    assert (report.source_faults, report.new_warnings) == (1, 0)  # nothing for the reader to do
 
 
 def _hand_edit(settings: Settings, vid: int) -> None:
@@ -175,6 +176,13 @@ def test_the_automatic_run_says_what_its_book_still_lacks(
 
     assert cli.main(["--data-dir", str(settings.data_dir), "export", str(vid)]) == 0
     assert "1 đoạn có bản dịch không khớp thẻ định dạng" in capsys.readouterr().out
+    with open_db(settings.db_path) as conn:
+        conn.execute(
+            "UPDATE segment SET source_hash = 'x' WHERE id = (SELECT MAX(id) FROM segment)"
+        )
+        conn.commit()
+    assert cli.main(["--data-dir", str(settings.data_dir), "export", str(vid)]) == 0
+    assert "1 đoạn không còn khớp với sách gốc" in capsys.readouterr().out
 
 
 def test_the_automatic_run_passes_on_a_warning_about_the_file(

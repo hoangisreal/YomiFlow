@@ -333,6 +333,7 @@ export const en: Dict = {
     exportFailed_one:
       '{{count}} segment has a translation that does not fit the formatting tags of the book, so it stays in the original language in the export. Edit or retranslate it, then export again.',
     exportFileWarnings: 'The exported file opens, but something in it needs a look.',
+    exportSourceFaults: 'The imported book already has formatting faults; the export keeps them as they are.',
     exportFileDetails: 'Show details',
     exportUntranslated: '{{count}} segments are not translated yet and stay in the original language in the export.',
     exportUntranslated_one: '{{count}} segment is not translated yet and stays in the original language in the export.',

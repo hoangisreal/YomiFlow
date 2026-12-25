@@ -65,11 +65,11 @@ export const vi = {
       apiHint: 'Chữ trong sách được gửi tới nhà cung cấp bạn chọn, tiền trừ vào tài khoản của bạn ở đó.',
       local: 'Chạy trên máy này',
       localHint:
-        'Ollama hoặc LM Studio chạy model ngay tại đây. Không cần khóa, không tốn tiền, nhưng cần máy mạnh. Chữ trong sách ở lại máy, trừ khi bạn chọn thêm model dự phòng ở nơi khác.',
+        'Ollama hoặc LM Studio chạy model ngay tại đây. Không cần khóa, không tốn tiền, nhưng cần máy mạnh. Nếu bạn cũng lưu khóa Gemini, cảnh bị model từ chối sẽ được gửi sang đó; tắt được trong Cài đặt. Model “cloud” của Ollama không chạy trên máy này.',
       plan: 'Dùng gói thuê bao (nâng cao)',
       planHint:
         'Qua chương trình chính hãng mà bạn đã đăng nhập. Chữ trong sách được gửi tới hãng đó và trừ vào hạn mức gói; YomiFlow không biết gói còn bao nhiêu.',
-      ask: 'Chưa cần chọn gì, bạn cứ xem trước. Trước khi dịch, YomiFlow cho biết model nào làm và ước tính chi phí, rồi chờ bạn đồng ý.',
+      ask: 'Chưa cần chọn gì, bạn cứ xem trước. Trước khi dịch, YomiFlow ước tính chi phí, hoặc nói rõ khi không biết giá, rồi chờ bạn đồng ý.',
     },
     dropHint: 'Kéo tệp EPUB, TXT, MOBI vào cửa sổ này để thêm sách.',
     import: 'Thêm sách',

@@ -61,11 +61,11 @@ export const en: Dict = {
       apiHint: 'The text goes to the provider you choose, which charges your account there.',
       local: 'On this computer',
       localHint:
-        'Ollama or LM Studio runs the model here. No key and no charge, but it takes a strong computer. The text stays here unless you also set a spare model elsewhere.',
+        'Ollama or LM Studio runs the model here. No key and no charge, but it takes a strong computer. If you also save a Gemini key, scenes the model refuses go there; you can turn that off in Settings. Ollama’s “cloud” models do not run on this computer.',
       plan: 'With a subscription (advanced)',
       planHint:
         'Through the vendor’s own program you are signed in to. The text goes to that vendor and uses up your plan; YomiFlow cannot see how much is left.',
-      ask: 'Nothing to decide yet: look around first. Before a translation starts, YomiFlow says which model does it and what it is expected to cost, and waits for your yes.',
+      ask: 'Nothing to decide yet: look around first. Before a translation starts, YomiFlow estimates the cost, or says so when it cannot, and waits for your yes.',
     },
     dropHint: 'Drop EPUB, TXT or MOBI files on this window to add books.',
     import: 'Add book',

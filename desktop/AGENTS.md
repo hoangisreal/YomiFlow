@@ -4,9 +4,10 @@ The React UI has its own guide, `desktop/app/`.
 
 ## Rules
 - The shell starts the Python sidecar, hands it a token over stdin and waits for `READY <port>`.
-- Commands (`sidecar_info`, `update_check`, `update_install`, `notify`) are mirrored in `lib/desktop/sidecar.ts`
-  and `lib/desktop/desktop.ts`: change both sides.
-- The capabilities file allows no file system or shell plugin.
+- Commands (`sidecar_info`, `update_check`, `update_install`, `notify`, `dropped_files`, `dropped_file`) are mirrored
+  in `lib/desktop/sidecar.ts`, `lib/desktop/desktop.ts` and `lib/desktop/drops.ts`: change both sides.
+- The capabilities file allows no file system or shell plugin. The page never sends a path: files dropped on Linux are
+  read by their number in the list the shell made.
 - The Rust version in CI equals `src-tauri/rust-toolchain.toml`. Running from source: `CONTRIBUTING.md`.
 - Python package data ships through `--collect-data=yomiflow` in `sidecar/build.py`.
 - A new bundled dependency needs a licence text (`licenses/`), or `scripts/third_party_licenses.py` fails.
@@ -17,7 +18,8 @@ Shell
 - `src-tauri/src/sidecar.rs`: `Sidecar`, `sidecar_info`, `start_sidecar`, `stop_sidecar`, `health_check`
 - `src-tauri/src/updater.rs`: `update_check`, `update_install`, `UpdateInfo`, `updater_enabled`,
   `classify_update_error`
-- `src-tauri/src/sidecar/tests.rs`, `src-tauri/src/updater/tests.rs`: tests without a window
+- `src-tauri/src/dropped.rs`: `Dropped`, `dropped_files`, `dropped_file` (Linux, where WebKitGTK hides dropped files)
+- `src-tauri/src/sidecar/tests.rs`, `src-tauri/src/updater/tests.rs`, `src-tauri/src/dropped/tests.rs`: no window
 
 Sidecar and scripts
 - `sidecar/build.py`: `main` (PyInstaller) · `sidecar/entry.py`: its entry point

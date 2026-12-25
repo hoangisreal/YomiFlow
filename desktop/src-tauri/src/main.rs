@@ -8,14 +8,16 @@
 //! the WebView. Shutdown closes the child's stdin, which makes the sidecar exit; if the shell
 //! crashes, the OS closes the pipe for us, so the sidecar never outlives the shell.
 
+mod dropped;
 mod sidecar;
 mod updater;
 
 use std::time::Duration;
 
-use tauri::{AppHandle, Manager, RunEvent};
+use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
+use dropped::Dropped;
 use sidecar::{start_sidecar, stop_sidecar, Sidecar};
 use updater::CachedUpdate;
 
@@ -62,6 +64,14 @@ fn main() {
             std::process::exit(3);
         });
     }
+    let mut context = tauri::generate_context!();
+    if cfg!(target_os = "linux") {
+        // The page is not told about dropped files there (`dropped.rs`). Elsewhere it is, and the
+        // shell taking the drop would keep them from it.
+        for window in &mut context.config_mut().app.windows {
+            window.drag_drop_enabled = true;
+        }
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
@@ -71,17 +81,25 @@ fn main() {
             updater::update_status,
             updater::update_check,
             updater::update_install,
-            notify
+            notify,
+            dropped::dropped_files,
+            dropped::dropped_file
         ])
+        .on_window_event(|window, event| {
+            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+                window.state::<Dropped>().take(paths);
+            }
+        })
         .setup(|app| {
             // Never fails and never waits: a setup error makes Tauri panic, which closed the
             // app silently; `sidecar_info` reports a failed start to the page instead.
             app.manage(Sidecar::default());
             app.manage(CachedUpdate::default());
+            app.manage(Dropped::default());
             start_sidecar(app.handle().clone());
             Ok(())
         })
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building YomiFlow");
     app.run(|handle, event| {
         if let RunEvent::Exit = event {

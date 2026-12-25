@@ -1,4 +1,6 @@
 // Files dropped on the window, with those inside dropped folders.
+import { listDropped, readDropped } from '../desktop/drops'
+
 export const ACCEPT = '.epub,.txt,.mobi,.azw3,.docx,.fb2,.odt,.rtf'
 const KINDS = ACCEPT.split(',')
 // A folder dropped by mistake (a whole disk) must not be walked to its end.
@@ -13,8 +15,17 @@ export const isBook = (name: string) =>
 export const canPickFolder = (agent = navigator.userAgent) =>
   !(agent.includes('Linux') && agent.includes('AppleWebKit') && !agent.includes('Chrom'))
 
+/** A file the shell holds: its contents are read when its turn comes, not all at once. */
+export interface ShellFile {
+  name: string
+  open: () => Promise<File>
+}
+export type BookFile = File | ShellFile
+
+export const opened = async (file: BookFile) => (file instanceof File ? file : file.open())
+
 export interface Found {
-  files: File[]
+  files: BookFile[]
   cut: boolean // there were more than the app takes at once
 }
 
@@ -33,6 +44,17 @@ export function filesOf(data: DataTransfer): Promise<Found> {
   const plain = Array.from(data.files)
   if (!entries.some((e) => e?.isDirectory)) return Promise.resolve({ files: plain, cut: false })
   return walk(entries.filter((e) => e !== null))
+}
+
+/** The same for a drop that the shell took. */
+export async function shellFiles(): Promise<Found> {
+  const { files, cut } = await listDropped()
+  const books = files
+    .map(({ id, path }) => ({ id, path, name: path.slice(path.lastIndexOf('/') + 1) }))
+    .filter(({ path, name }) => !path.includes('/') || isBook(name))
+    .sort((a, b) => byName(a.path, b.path))
+    .map(({ id, name }) => ({ name, open: () => readDropped(id, name) }))
+  return { files: books.slice(0, MAX_BOOKS), cut: cut || books.length > MAX_BOOKS }
 }
 
 async function walk(roots: FileSystemEntry[]): Promise<Found> {

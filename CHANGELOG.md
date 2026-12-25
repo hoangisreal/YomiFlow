@@ -15,6 +15,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Changed
 - The bookshelf scrolls smoothly with many books: covers are scaled down to the size they are shown at and loaded as they come near, and a running translation redraws only its own book. In the Linux app covers are scaled beside the page, and books passing under a resting pointer no longer play their hover effect.
 
+### Fixed
+- The Linux app takes files and folders dropped from a file manager again. Recent WebKitGTK versions no longer tell the app about them, and dropping one replaced the app with a list of files.
+
 ## [0.3.3] — 2026-12-25
 
 ### Added

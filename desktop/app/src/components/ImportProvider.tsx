@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, unwrapVoid, upload } from '../api/client'
-import { ACCEPT, booksOf, canPickFolder, type Found } from '../lib/library/dropped'
+import { ACCEPT, booksOf, canPickFolder, opened, type Found } from '../lib/library/dropped'
 import { importQueue, type Incoming } from '../lib/library/importQueue'
 import { ImportsContext, type Imports } from '../lib/library/imports'
 import type { Volume } from '../lib/library/shelves'
@@ -18,7 +18,8 @@ export function ImportProvider({ children }: { children: ReactNode }) {
   const folder = useRef<HTMLInputElement>(null)
   const [queue] = useState(() =>
     importQueue({
-      read: (file) => {
+      read: async (book) => {
+        const file = await opened(book)
         const form = new FormData()
         form.set('file', file, file.name)
         return upload<Incoming>('/api/v1/imports', form)

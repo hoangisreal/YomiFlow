@@ -1,6 +1,6 @@
 # ADR-0011: One token-guarded local API (`/api/v1` + SSE) for the app and `serve`
 
-**Status:** accepted (2026-12-09, last extended 2026-12-22)
+**Status:** accepted (2026-12-09, last extended 2026-12-25)
 
 ## Context
 Loopback, Origin checks and CORS cannot tell programs on one machine apart. A local server without authentication is
@@ -23,7 +23,8 @@ open to any of them, and to pages that use DNS rebinding.
   `{"detail", "code", "params"}` (`shared/errors.py`). `detail` stays Vietnamese for the CLI and unknown codes.
 - **Writes are guarded:** the bible needs the `revision` it was read at (409 when stale), a bad placeholder is 422, an
   archived volume 409. Bulk actions recompute their targets on the server. Downloads come from `out/` only, and
-  `/open-link` takes https only; the page never names a path.
+  `/open-link` takes https only; the page never names a path. That holds in the shell too: on Linux, where WebKitGTK
+  hides dropped files from the page, the shell lists what was dropped and hands out those files by number.
 - Migrations start with a backup through SQLite's backup API, renamed once whole.
 
 ## Consequences

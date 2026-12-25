@@ -182,7 +182,7 @@ describe('files dropped on a shelf', () => {
 
 describe('doubts', () => {
   it('names what is unclear about each book', async () => {
-    const read = async (f: File) =>
+    const read = async (f: { name: string }) =>
       f.name === 'same' ? incoming({ volume: 9, same_book: { volume_id: 1, series_name: 'S', ordinal: 9 } }) : incoming({ volume: Number(f.name) || null })
     const { q, settled, keys } = setup({ read })
     q.add(['1', '2', '2', '3', 'none', 'same', '6'].map(file))

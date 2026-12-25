@@ -12,5 +12,5 @@
 - `geometry.ts`: `gapAt`, `edgeSpeed` · `shelves.ts`: `shelvesOf` (order), `span`, `nameAlone`, `sharedName`
 - `dragView.ts`: `showDrag`, `useDragView`, `bookLook` (a store: what is shown while dragging)
 - `importQueue.ts`: `importQueue` (reads, waits, imports one at a time), `doubts` · `imports.ts`: `useImports`
-- `dropped.ts`: `filesOf` (dropped files and folders), `booksOf`, `ACCEPT`
+- `dropped.ts`: `filesOf` (dropped files and folders), `shellFiles` (the same on Linux), `booksOf`, `ACCEPT`
 - `view.ts`: `useLibraryView`, `toggleFolded` (a store in localStorage: order, layout, folded shelves)

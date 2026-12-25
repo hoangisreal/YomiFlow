@@ -9,8 +9,8 @@ This file is canonical for every coding agent; each `CLAUDE.md` only imports the
    source file there. Claude Code loads it when you open a file there; other agents open it themselves.
 2. Open only the region you need: `grep -n "def export_volume" src/yomiflow/usecases/library/export.py`, then
    read from that line.
-3. Never read whole, always grep then a range: `src/yomiflow/engines/translate/prompt.py`, `locales/vi.ts`,
-   `locales/en.ts`, `pages/pages.test.tsx` (in `desktop/app/src/`).
+3. Never read whole, always grep then a range: `engines/translate/prompt.py`, `usecases/pipeline.py` (in
+   `src/yomiflow/`), `locales/vi.ts`, `locales/en.ts`, `pages/pages.test.tsx` (in `desktop/app/src/`).
 4. Generated, never open or hand-edit: `desktop/app/openapi.json`, `desktop/app/src/api/schema.d.ts` (one type:
    `grep -n -A20 " JobRow: {"`), `uv.lock`, the pnpm and Cargo lockfiles. Skip `desktop/licenses/`.
 

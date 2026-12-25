@@ -55,6 +55,12 @@ def add_routes(r: APIRouter, settings: Settings) -> None:
         finally:
             tmp.unlink(missing_ok=True)
 
+    @r.post("/imports/sample")
+    def import_sample() -> services.Imported:
+        """Put YomiFlow's own short English story on the shelf, to look around with. Not translated,
+        and no model is called. Asked again, it answers with the copy that is there."""
+        return import_call(lambda: services.import_sample(settings))
+
     @r.get(
         "/imports/{incoming_id}/cover",
         response_class=Response,

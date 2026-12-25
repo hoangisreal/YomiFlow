@@ -7211,6 +7211,28 @@
     ]
    }
   },
+  "/api/v1/imports/sample": {
+   "post": {
+    "description": "Put YomiFlow's own short English story on the shelf, to look around with. Not translated,\nand no model is called. Asked again, it answers with the copy that is there.",
+    "operationId": "import_sample_api_v1_imports_sample_post",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Imported"
+        }
+       }
+      },
+      "description": "Successful Response"
+     }
+    },
+    "summary": "Import Sample",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
   "/api/v1/imports/{incoming_id}": {
    "delete": {
     "description": "Forget a waiting book.",

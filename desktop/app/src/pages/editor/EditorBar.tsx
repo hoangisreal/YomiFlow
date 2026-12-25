@@ -44,7 +44,7 @@ export function EditorBar({ vol, chapter, children }: { vol: VolumeRow; chapter:
         >
           <ArrowLeftIcon />
         </Link>
-        <BookCover volumeId={vol.id} seriesName={vol.series_name} ordinal={vol.ordinal} size="thumb" />
+        <BookCover volumeId={vol.id} bookHash={vol.source_sha256} seriesName={vol.series_name} ordinal={vol.ordinal} size="thumb" />
         <div className="min-w-0 flex-1 basis-40">
           <p className="truncate text-xs text-ink-muted">
             {vol.series_name} · {t('cover.volume', { n: vol.ordinal })}

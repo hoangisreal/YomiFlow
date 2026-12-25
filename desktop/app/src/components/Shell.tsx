@@ -285,7 +285,7 @@ function Recent({ current, label, tip }: SectionProps & { current: number | null
           className={`${NAV} h-12 px-2`}
           title={tip(`${v.title} · ${v.series_name}`)}
         >
-          <BookCover volumeId={v.id} seriesName={v.series_name} ordinal={v.ordinal} hasCover={v.has_cover} size="thumb" className="w-7!" />
+          <BookCover volumeId={v.id} bookHash={v.source_sha256} seriesName={v.series_name} ordinal={v.ordinal} hasCover={v.has_cover} size="thumb" className="w-7!" />
           <span className={`text-[13px] ${label}`}>{v.title}</span>
         </Link>
       ))}

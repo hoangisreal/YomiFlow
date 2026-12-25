@@ -27,7 +27,7 @@ export function VolumeCrumb({ vid, title, actions }: { vid: number; title: strin
       >
         <ArrowLeftIcon />
       </Link>
-      {vol && <BookCover volumeId={vid} seriesName={vol.series_name} ordinal={vol.ordinal} size="thumb" />}
+      {vol && <BookCover volumeId={vid} bookHash={vol.source_sha256} seriesName={vol.series_name} ordinal={vol.ordinal} size="thumb" />}
       <div className="min-w-0 flex-1 basis-48">
         {vol && (
           <Overline>

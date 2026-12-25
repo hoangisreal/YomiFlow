@@ -17,6 +17,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Long chapters in the Linux app: reading and the side-by-side view scroll smoothly, side by side opens more than twice as fast, and typing in it no longer lags.
 - Picking up a book no longer makes the Linux app stall for up to a quarter of a second, nor does its label when it first shows.
 - With many series, the covers show about a second sooner when the app opens: the cost of translating a series is worked out when you ask for it, no longer for every shelf at the start.
+- The app remembers the small covers it made, so from the second start on scrolling along the shelves for the first time is smoother as well.
 
 ### Fixed
 - The Linux app takes files and folders dropped from a file manager again. Recent WebKitGTK versions no longer tell the app about them, and dropping one replaced the app with a list of files.

@@ -21,6 +21,7 @@ const SHADOW: Record<Size, string> = {
 
 export function BookCover({
   volumeId,
+  bookHash,
   seriesName,
   ordinal,
   size,
@@ -28,6 +29,7 @@ export function BookCover({
   className = '',
 }: {
   volumeId: number
+  bookHash: string // the volume's `source_sha256`
   seriesName: string
   ordinal: number
   size: Size
@@ -36,7 +38,7 @@ export function BookCover({
 }) {
   const box = useRef<HTMLDivElement>(null)
   const near = useNear(box)
-  const cover = useCoverUrl(volumeId, size === 'hero' ? 'large' : 'small', hasCover && near)
+  const cover = useCoverUrl(volumeId, bookHash, size === 'hero' ? 'large' : 'small', hasCover && near)
   const [loaded, setLoaded] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const url = cover.data ?? null

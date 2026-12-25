@@ -155,3 +155,33 @@ test('unknown volume route shows a friendly error instead of crashing', async ({
   await expect(page.getByText(/Not found/i)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Retry' })).toBeVisible()
 })
+
+test('a small cover is kept for the next start of the app', async ({ page }) => {
+  // The fixture books have no cover: say the shelf's have one, and count how often it is read.
+  let read = 0
+  const picture = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 400
+    canvas.height = 600
+    canvas.getContext('2d')?.fillRect(0, 0, 400, 600)
+    return canvas.toDataURL('image/png').split(',')[1]!
+  })
+  await page.route('**/api/v1/volumes', async (route) => {
+    const response = await route.fetch()
+    const books = (await response.json()) as object[]
+    await route.fulfill({ response, json: books.slice(0, 1).map((book) => ({ ...book, has_cover: true })) })
+  })
+  await page.route('**/api/v1/volumes/*/cover', async (route) => {
+    read += 1
+    await route.fulfill({ contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: Buffer.from(picture, 'base64') })
+  })
+  const shown = page.locator('[data-cover] img')
+  await page.goto('/')
+  await expect(shown).toBeVisible()
+  expect(read).toBeGreaterThan(0)
+  await page.waitForTimeout(300) // the store writes beside the page
+  const before = read
+  await page.reload()
+  await expect(shown).toBeVisible()
+  expect(read).toBe(before)
+})

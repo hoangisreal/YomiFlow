@@ -36,7 +36,8 @@ def _export(settings: Settings, vid: int, *, bilingual: bool = False) -> Path:
     """The file, after checking that it is what the page announced and offers now."""
     before = services.last_export(settings, vid)[0]
     out = Path(services.export(settings, vid, bilingual=bilingual).output)
-    assert out.name == (before.file_name_bilingual if bilingual else before.file_name)
+    announced = before.file_name_bilingual if bilingual else before.file_name
+    assert os.path.normcase(out.name) == os.path.normcase(announced)  # on Windows, in any case
     view, path = services.last_export(settings, vid)
     assert view.downloadable and path == out.resolve()
     return out

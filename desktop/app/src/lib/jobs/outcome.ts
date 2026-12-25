@@ -43,7 +43,13 @@ export function stoppedOnErrors(job: JobOutcome): boolean {
 const LINE_JOBS = new Set(['segments', 'scene', 'bible-retranslate', 'pronoun-fix', 'refine', 'resolve-issues'])
 
 // Whole runs that ended with something for the reader (auto_done_open: jobs of older versions).
-const RUN_LEFT_WORK = new Set(['auto_done_open', 'auto_exported_open', 'auto_exported_missing', 'pipeline_done_missing'])
+const RUN_LEFT_WORK = new Set([
+  'auto_done_open',
+  'auto_exported_open',
+  'auto_exported_missing',
+  'auto_exported_check',
+  'pipeline_done_missing',
+])
 
 /**
  * What the "done" screen says about the volume's last job: a failure, a stop or a job that did

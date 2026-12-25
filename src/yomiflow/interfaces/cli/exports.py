@@ -71,6 +71,18 @@ def _warn_export(report: ExportReport) -> None:
             "nằm lại ở tập cũ và phần đó phải dịch lại (tốn thêm tiền).",
             stream=sys.stdout,
         )
+    if report.failed:
+        _say_warning(
+            f"{len(report.failed)} đoạn có bản dịch không khớp thẻ định dạng của sách nên vẫn là "
+            "bản gốc; hãy sửa hoặc dịch lại các đoạn đó (danh sách ở mục failed).",
+            stream=sys.stdout,
+        )
+    for warning in report.validation_warnings:
+        _say_warning(f"tệp EPUB vừa xuất: {warning}", stream=sys.stdout)
+    if not report.epubcheck_ran:
+        _say_warning("epubcheck không chạy được nên chưa kiểm tra tệp.", stream=sys.stdout)
+    elif (report.epubcheck or "OK").strip().upper() != "OK":
+        _say_warning("epubcheck báo lỗi hoặc cảnh báo (xem mục epubcheck).", stream=sys.stdout)
     if report.dry_run:
         _say_warning(
             f"{report.dry_run} đoạn chỉ là bản chép tiếng Anh của --dry-run, chưa phải bản "

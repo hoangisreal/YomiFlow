@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed
+- The export says more about its result: lines whose translation does not fit the formatting of the book, warnings about the written file, and "Not checked" when epubcheck could not run (it used to read as "Warnings or errors"). `yomiflow export` and `yomiflow run` print the same warnings.
+
 ### Fixed
 - The EPUB check no longer says "Passed" when epubcheck stopped with an error and gave no message.
 - A run is called local ("runs on this machine") only when no other model can get its lines. If a model elsewhere may take over the lines your translate model refuses or fails on, the estimate and the question before a run name it, in the app and on the command line, and say that it is not in the estimate. A script that runs `translate`, `run` or `queue` on a local model needs `--budget` or `--yes` when such a paid model is set.
@@ -13,6 +16,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Automatic mode for a whole series no longer skips a finished volume whose EPUB was deleted or written over by another volume: it writes the book again, without calling a model. After the library folder was moved, finished books can be downloaded again.
 - An export that comes out damaged is not saved any more: the EPUB is checked before it replaces the one exported before, which stays as it was.
 - A line edited while the book was being exported no longer counts as exported: automatic mode writes the book again.
+- Automatic mode no longer reports a clean finish when the exported book keeps lines in the original or the file check found something: the result names both and points to the Export section.
 
 ## [0.4.0] — 2026-12-25
 

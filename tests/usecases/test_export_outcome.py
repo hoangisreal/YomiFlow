@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -15,6 +16,8 @@ from yomiflow.content.epub.validate import check_epub
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import StoreError
+from yomiflow.interfaces import cli
+from yomiflow.interfaces.web.jobs.kinds import job_fn
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings
@@ -139,3 +142,72 @@ def test_a_change_made_while_the_book_is_written_is_not_taken_for_exported(
         assert _current(settings, vid)
     else:  # of text that is gone: nothing to offer
         assert services.last_export(settings, vid)[0].report is None
+
+
+def _spoil(settings: Settings, vid: int) -> None:
+    """One stored line whose tags do not fit its paragraph, as an old version could leave."""
+    with open_db(settings.db_path) as conn:
+        line = repo.list_segments(conn, volume_id=vid)[0]
+        repo.set_human_translation(conn, segment_id=line.id, text="Dòng này.")
+        conn.execute(
+            "UPDATE translation SET text = '<t9>Dòng này.</t9>' WHERE segment_id = ?", (line.id,)
+        )
+        conn.commit()
+
+
+def test_the_automatic_run_says_what_its_book_still_lacks(
+    library: tuple[Settings, int], capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings, vid = library
+    run = job_fn(settings, vid, "auto")
+    assert run(lambda _f, _m: None, threading.Event()).code == "auto_exported_open"
+    _spoil(settings, vid)
+    out = run(lambda _f, _m: None, threading.Event())
+    assert out.code == "auto_exported_check"
+    assert (out.data["left"], out.data["warnings"]) == (1, 0) and out.data["file"]
+
+    with open_db(settings.db_path) as conn:
+        sid = repo.get_volume(conn, vid).series_id
+    queue = pipeline.run_auto_queue(settings, sid)
+    assert queue.translated == [] and services.queue_volumes(settings, sid, mode="auto") == []
+    next(settings.out_dir.iterdir()).unlink()
+    assert pipeline.run_auto_queue(settings, sid).to_check == [vid]
+
+    assert cli.main(["--data-dir", str(settings.data_dir), "export", str(vid)]) == 0
+    assert "1 đoạn có bản dịch không khớp thẻ định dạng" in capsys.readouterr().out
+
+
+def test_the_automatic_run_passes_on_a_warning_about_the_file(
+    library: tuple[Settings, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vid = library
+    report = services.export(settings, vid).model_copy(update={"validation_warnings": ["w"]})
+    monkeypatch.setattr(services, "export", lambda *_a, **_k: report)
+    out = job_fn(settings, vid, "auto")(lambda _f, _m: None, threading.Event())
+    assert (out.code, out.data["left"], out.data["warnings"]) == ("auto_exported_check", 0, 1)
+
+
+@pytest.mark.parametrize(
+    ("said", "ran", "shown"),
+    [
+        ("OK", True, ""),
+        ("ERROR(RSC-005): c.xhtml(3,4): bad", True, "epubcheck báo lỗi hoặc cảnh báo"),
+        ("epubcheck did not run: timed out", False, "epubcheck không chạy được"),
+        ("epubcheck skipped: no usable launcher", False, "epubcheck không chạy được"),
+    ],
+)
+def test_an_epubcheck_that_did_not_run_found_nothing(
+    library: tuple[Settings, int],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    said: str,
+    ran: bool,
+    shown: str,
+) -> None:
+    settings, vid = library
+    monkeypatch.setattr("yomiflow.usecases.library.export.epubcheck_report", lambda *_a, **_k: said)
+    assert cli.main(["--data-dir", str(settings.data_dir), "export", str(vid)]) == 0
+    text = capsys.readouterr().out
+    assert shown in text and ("cảnh báo: epubcheck" in text) == bool(shown)
+    report = services.last_export(settings, vid)[0].report
+    assert report is not None and (report.epubcheck, report.epubcheck_ran) == (said, ran)

@@ -2988,6 +2988,11 @@ export interface components {
             dry_run: number;
             /** Epubcheck */
             epubcheck?: string | null;
+            /**
+             * Epubcheck Ran
+             * @default true
+             */
+            epubcheck_ran: boolean;
             /** Failed */
             failed?: string[];
             /** Fonts */

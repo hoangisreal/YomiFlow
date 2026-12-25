@@ -2250,6 +2250,11 @@
       ],
       "title": "Epubcheck"
      },
+     "epubcheck_ran": {
+      "default": true,
+      "title": "Epubcheck Ran",
+      "type": "boolean"
+     },
      "failed": {
       "items": {
        "type": "string"

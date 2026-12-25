@@ -115,7 +115,11 @@ export function ExportActions({ s, primary = false }: { s: Summary; primary?: bo
         )}
       </div>
       {exported.data?.report && (
-        <ExportReportView applied={exported.data.report.applied} check={exported.data.report.epubcheck ?? null} />
+        <ExportReportView
+          applied={exported.data.report.applied}
+          check={exported.data.report.epubcheck ?? null}
+          ran={exported.data.report.epubcheck_ran ?? true}
+        />
       )}
       {(exported.data?.report?.style?.warnings ?? []).map((w, i) => (
         <p key={i} className="text-amber">
@@ -127,6 +131,15 @@ export function ExportActions({ s, primary = false }: { s: Summary; primary?: bo
       )}
       {(exported.data?.report?.untranslated ?? 0) > 0 && (
         <p className="text-amber">{t('volume.exportUntranslated', { count: exported.data?.report?.untranslated })}</p>
+      )}
+      {(exported.data?.report?.failed ?? []).length > 0 && (
+        <p className="text-amber">{t('volume.exportFailed', { count: exported.data?.report?.failed?.length })}</p>
+      )}
+      {(exported.data?.report?.validation_warnings ?? []).length > 0 && (
+        <div className="text-amber">
+          {t('volume.exportFileWarnings')}
+          <Details label={t('volume.exportFileDetails')} text={exported.data?.report?.validation_warnings?.join('\n') ?? ''} />
+        </div>
       )}
       {(exported.data?.report?.long_untranslated ?? 0) > 0 && (
         <p className="text-amber">
@@ -165,38 +178,32 @@ export function ExportActions({ s, primary = false }: { s: Summary; primary?: bo
   )
 }
 
-function ExportReportView({ applied, check }: { applied: number; check: string | null }) {
+function ExportReportView({ applied, check, ran }: { applied: number; check: string | null; ran: boolean }) {
   const { t } = useTranslation()
   if (!check) {
     return <p className="text-ink-muted">{t('volume.exported', { applied, check: '—' })}</p>
   }
   const ok = check.trim().toUpperCase() === 'OK'
-  if (ok) {
-    return (
-      <div className="flex flex-wrap items-center gap-2 text-ink-muted">
-        <span>{t('volume.exportedShort', { applied })}</span>
-        <StatusChip tone="done">
-          {t('volume.epubcheckLabel')}: {t('volume.epubcheckOk')}
-        </StatusChip>
-      </div>
-    )
-  }
   return (
     <div className="space-y-1.5 text-ink-muted">
       <div className="flex flex-wrap items-center gap-2">
         <span>{t('volume.exportedShort', { applied })}</span>
-        <StatusChip tone="running">
-          {t('volume.epubcheckLabel')}: {t('volume.epubcheckIssues')}
+        <StatusChip tone={ok ? 'done' : ran ? 'running' : 'idle'}>
+          {t('volume.epubcheckLabel')}: {t(ok ? 'volume.epubcheckOk' : ran ? 'volume.epubcheckIssues' : 'volume.epubcheckNotRun')}
         </StatusChip>
       </div>
-      <details className="text-xs">
-        <summary className="cursor-pointer font-medium text-ink-muted hover:text-ink">
-          {t('volume.epubcheckDetails')}
-        </summary>
-        <pre className="mt-1.5 max-h-48 overflow-auto rounded-lg border border-line bg-paper p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-ink-muted">
-          {check}
-        </pre>
-      </details>
+      {!ok && <Details label={t('volume.epubcheckDetails')} text={check} />}
     </div>
+  )
+}
+
+function Details({ label, text }: { label: string; text: string }) {
+  return (
+    <details className="text-xs">
+      <summary className="cursor-pointer font-medium text-ink-muted hover:text-ink">{label}</summary>
+      <pre className="mt-1.5 max-h-48 overflow-auto rounded-lg border border-line bg-paper p-2.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all text-ink-muted">
+        {text}
+      </pre>
+    </details>
   )
 }

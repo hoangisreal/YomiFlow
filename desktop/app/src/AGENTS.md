@@ -1,4 +1,4 @@
-# `desktop/app/src/` — shared UI, hooks and pure logic (rules: `desktop/app/AGENTS.md`)
+# `desktop/app/src/` — shared UI, hooks and pure logic
 
 The screens have their own guide, `pages/`; the bookshelf's logic too, `lib/library/`.
 
@@ -43,7 +43,8 @@ App
 - `lib/ui/confirm.ts`, `lib/ui/theme.ts`, `lib/ui/sidebar.ts`, `lib/ui/recent.ts`: hooks
 - `lib/ui/drag.ts`: `usePointerDrag`, `ghostOf` (inside the page)
 - `lib/ui/stable.ts`: `useStable` (a handler that keeps its identity)
-- `lib/ui/cover.ts`: `useCoverUrl` (scaled down once per size), `useNear`, `limiter`
+- `lib/ui/cover.ts`: `useCoverUrl`, `useNear`, `limiter` · `lib/ui/coverScale.ts`: `scaler` (in `lib/ui/coverWorker.ts`)
+- `lib/ui/hover.ts`: `markHover`
 - `lib/ui/providerLogos.ts`: `logoFor` · `lib/ui/dropGuard.ts`: `guardFileDrops`
 - `lib/ui/features.ts`: export style and AI review · `lib/ui/secretStore.ts`, `lib/ui/share.ts`: Settings
 - `lib/desktop/sidecar.ts`: `sidecar` (address and token) · `lib/desktop/desktop.ts`: `notify`, `checkUpdate`

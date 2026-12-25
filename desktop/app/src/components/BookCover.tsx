@@ -48,8 +48,8 @@ export function BookCover({
       ref={box}
       className={`book-spine ${size === 'hero' ? 'book-spine-wide' : ''} cover-radius relative aspect-[2/3] shrink-0 overflow-hidden ${WIDTH[size]} ${SHADOW[size]} ${className}`}
     >
-      {/* Only a cover on its way shimmers: a hundred waiting below the fold would keep the page busy. */}
-      {pending && <div className={near ? 'shimmer absolute inset-0' : 'absolute inset-0 bg-paper-sunk'} aria-hidden />}
+      {/* On a shelf covers come in dozens while it scrolls: each shimmer and fade there costs frames. */}
+      {pending && <div className={size === 'hero' ? 'shimmer absolute inset-0' : 'absolute inset-0 bg-paper-sunk'} aria-hidden />}
       {!pending && !showImage && <GeneratedCover seriesName={seriesName} ordinal={ordinal} size={size} />}
       {showImage && (
         <img
@@ -58,7 +58,7 @@ export function BookCover({
           decoding="async"
           onLoad={() => setLoaded(url)}
           onError={() => setFailed(url)}
-          className={`absolute inset-0 size-full object-cover transition-opacity duration-250 ${loaded === url ? 'opacity-100' : 'opacity-0'}`}
+          className={`absolute inset-0 size-full object-cover ${size === 'hero' ? 'transition-opacity duration-250' : ''} ${loaded === url ? 'opacity-100' : 'opacity-0'}`}
         />
       )}
     </div>

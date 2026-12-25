@@ -6,6 +6,7 @@ import { useQuery, useQueryClient, type QueryCache } from '@tanstack/react-query
 import { useEffect, useState, type RefObject } from 'react'
 import { ApiError } from '../../api/client'
 import { sidecar } from '../desktop/sidecar'
+import { scaler } from './coverScale'
 
 // Not under ['volume', vid]: every finished job invalidates that prefix, and the cover of a book
 // never changes for the same volume id (a reimport makes a new volume).
@@ -39,21 +40,7 @@ export function limiter(max: number) {
 
 export const inTurn = limiter(4)
 
-/** The picture at `width` pixels; the original when this WebView cannot scale it. */
-async function scaled(image: Blob, width: number): Promise<Blob> {
-  try {
-    const bitmap = await createImageBitmap(image, { resizeWidth: width, resizeQuality: 'high' })
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = Math.round((bitmap.height * width) / bitmap.width)
-    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    bitmap.close()
-    const small = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/webp', 0.9))
-    return small ?? image
-  } catch {
-    return image
-  }
-}
+const scaled = scaler(() => new Worker(new URL('./coverWorker.ts', import.meta.url), { type: 'module' }))
 
 /** An object URL of a cover of the API at `cssWidth`, or null when there is none. The caller
  * revokes it. */
@@ -63,7 +50,8 @@ export async function loadCover(path: string, cssWidth: number): Promise<string 
   if (res.status === 404) return null
   if (!res.ok) throw new ApiError(res.status, res.statusText)
   const width = Math.ceil(cssWidth * Math.max(1, window.devicePixelRatio))
-  return URL.createObjectURL(await scaled(await res.blob(), width))
+  const image = await res.blob()
+  return URL.createObjectURL((await scaled(image, width)) ?? image) // the original if nothing can scale it
 }
 
 async function fetchCover(vid: number, scale: CoverScale): Promise<string | null> {

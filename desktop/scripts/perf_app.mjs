@@ -107,9 +107,9 @@ async function waitForDriver() {
   }
 }
 
-function quit(pid) {
+function quit(pid, signal = 'SIGTERM') {
   try {
-    process.kill(pid)
+    process.kill(pid, signal)
   } catch (err) {
     if (err.code !== 'ESRCH') throw err // gone already
   }
@@ -219,7 +219,7 @@ wait
 async function measure({ app, scenario, library, novel, env, profile, block }, dir) {
   const result = path.join(dir, 'result.json')
   const capture = path.join(dir, 'run.syscap')
-  rmSync(result, { force: true })
+  for (const old of [result, `${capture}.pid`]) rmSync(old, { force: true })
   let binary = app
   if (profile) {
     binary = path.join(dir, 'profiled')
@@ -247,6 +247,14 @@ async function measure({ app, scenario, library, novel, env, profile, block }, d
   const late = setTimeout(() => process.kill(-child.pid, 'SIGKILL'), DEADLINE_S * 1000)
   await new Promise((ok, no) => child.on('close', ok).on('error', no))
   clearTimeout(late)
+  // Stopped at the deadline: sysprof and the app are a group of their own (see `wrapper`) and
+  // would stay.
+  if (!existsSync(result) && existsSync(`${capture}.pid`)) {
+    const pid = Number(readFileSync(`${capture}.pid`, 'utf8'))
+    quit(-pid)
+    await gone(pid)
+    quit(-pid, 'SIGKILL')
+  }
   if (!existsSync(result)) throw new Error('the run ended without a result; PERF_VERBOSE=1 shows its output')
   const found = JSON.parse(readFileSync(result, 'utf8'))
   if (found.error) throw new Error(found.error)
@@ -254,10 +262,13 @@ async function measure({ app, scenario, library, novel, env, profile, block }, d
   return found
 }
 
+async function gone(pid) {
+  for (let tries = 0; existsSync(`/proc/${pid}`) && tries < 100; tries += 1) await sleep(200)
+}
+
 /** sysprof writes the capture after the app is gone. */
 async function finished(capture) {
-  const pid = Number(readFileSync(`${capture}.pid`, 'utf8'))
-  for (let tries = 0; existsSync(`/proc/${pid}`) && tries < 100; tries += 1) await sleep(200)
+  await gone(Number(readFileSync(`${capture}.pid`, 'utf8')))
   if (!existsSync(capture) || statSync(capture).size < 1000) throw new Error('sysprof left no capture')
   return capture
 }

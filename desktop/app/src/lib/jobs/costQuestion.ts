@@ -6,6 +6,7 @@ type PlanPrice = {
   unpriced: string[]
   quota: string[]
   spares: string[]
+  export_only?: boolean
 }
 
 /** The question, after the models elsewhere that may get refused or failed lines: they are not in
@@ -58,6 +59,7 @@ export function costQuestions(p: PlanPrice, range: string, cap: string | null, t
 /**
  * The question for the automatic mode: same one-cost-question rule as the pipeline, worded with
  * the automatic run's range, time and cap (the plan already prices its AI review and redo pass).
+ * Only the EPUB left to write: no model, no price, no cap.
  */
 export function autoQuestions(
   p: PlanPrice,
@@ -66,6 +68,7 @@ export function autoQuestions(
   cap: string | null,
   t: TFunction,
 ): string[] {
+  if (p.export_only) return [t('flow.askExport')]
   if (onlyQuota(p)) return [withSpares(t('flow.askAutoQuota', { models: p.quota.join(', '), time }), p.spares, t)]
   const ask =
     p.unpriced.length > 0

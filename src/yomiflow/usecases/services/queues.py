@@ -143,6 +143,17 @@ def models_done(settings: Settings, volume_id: int) -> bool:
     return done and auto_cycle_current(settings, volume_id)
 
 
+def export_only_changed() -> StoreError:
+    """The reader was told that only the EPUB is left, at no cost, and that is no longer so."""
+    return coded(
+        StoreError(
+            "tập vừa có thay đổi nên lại cần model, không chỉ còn xuất EPUB: hãy bấm lại để "
+            "xem chi phí"
+        ),
+        "export_only_changed",
+    )
+
+
 def run_series_queue(
     settings: Settings,
     series_id: int,

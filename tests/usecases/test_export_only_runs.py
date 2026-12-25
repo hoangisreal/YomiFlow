@@ -8,11 +8,14 @@ import time
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
+from yomiflow.infra.store.errors import StoreError
+from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.kinds import job_fn, start_checked
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.interfaces.web.jobs.series import start_series_queue
@@ -104,7 +107,7 @@ def test_a_line_changed_since_the_question_does_not_turn_it_into_a_paid_run(
     settings, _sid, (vid, _other) = series
     run = job_fn(settings, vid, "auto", export_only=True)
     _needs_review(settings, vid)
-    with pytest.raises(pipeline.PipelineError) as refused:
+    with pytest.raises(StoreError) as refused:
         run(lambda _f, _m: None, threading.Event())
     assert (code_of(refused.value) or ("",))[0] == "export_only_changed"
     assert _books(settings) == 0
@@ -155,3 +158,40 @@ def test_a_volume_changed_while_the_series_is_written_is_not_paid_for(
     result = pipeline.run_auto_queue(settings, sid, export_only=free, on_step=on_step)
     assert (result.translated, result.failed) == ([first], second)
     assert (code_of(result.cause or Exception()) or ("",))[0] == "export_only_changed"
+
+
+def test_a_line_changed_while_the_book_is_written_is_not_paid_for(
+    series: tuple[Settings, int, list[int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, _sid, (vid, _other) = series
+    checked = services.qa
+
+    def edited_meanwhile(settings: Settings, volume_id: int) -> object:
+        _needs_review(settings, volume_id)
+        return checked(settings, volume_id)
+
+    monkeypatch.setattr(services, "qa", edited_meanwhile)
+    # ``series`` makes any model call fail. The book is what was asked for; the review is not.
+    assert pipeline.run_auto(settings, vid, export_only=True).file
+    assert _books(settings) == 1
+    assert not services.models_done(settings, vid)  # asked about, with its price, the next time
+
+
+def test_a_change_between_the_question_and_the_answer_is_refused(
+    series: tuple[Settings, int, list[int]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, sid, (first, second) = series
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "k")  # nothing but the promise stops the run
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    queue, jobs = f"/api/v1/series/{sid}/queue", f"/api/v1/volumes/{second}/jobs"
+    assert client.get(f"/api/v1/volumes/{second}/plan?mode=auto").json()["export_only"]
+    _needs_review(settings, second)
+    for url, body in (
+        (queue, {"mode": "auto", "export_only": True}),
+        (jobs, {"kind": "auto", "export_only": True}),
+    ):
+        res = client.post(url, json=body)
+        assert (res.status_code, res.json()["code"]) == (409, "export_only_changed")
+    res = client.post(f"/api/v1/volumes/{first}/jobs", json={"kind": "auto", "export_only": True})
+    assert res.status_code == 200, res.text
+    assert _ended(settings, res.json()["job_id"]) == "done"

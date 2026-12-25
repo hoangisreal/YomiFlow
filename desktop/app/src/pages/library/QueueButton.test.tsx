@@ -10,6 +10,7 @@ import { ConfirmProvider } from '../../components/ConfirmProvider'
 import { QueueButton, QueueNote } from './QueueButton'
 import type { Volume } from '../../lib/library/shelves'
 
+let onlyBooks = false // the plan of a series with nothing left but its EPUBs
 const calls: { method: string; url: string; body: unknown }[] = []
 
 vi.mock('../../lib/desktop/sidecar', () => ({ sidecar: async () => ({ base: 'http://127.0.0.1:1', token: 't' }) }))
@@ -35,6 +36,7 @@ beforeAll(() => {
 beforeEach(async () => {
   await i18n.changeLanguage('en')
   calls.length = 0
+  onlyBooks = false
   vi.stubGlobal('fetch', async (req: Request) => {
     const url = new URL(req.url)
     const path = url.pathname.replace('/api/v1', '')
@@ -44,7 +46,7 @@ beforeEach(async () => {
     if (req.method === 'GET' && path === '/series/1/queue/plan') {
       const auto = url.searchParams.get('mode') === 'auto'
       out = auto
-        ? { ...plan, mode: 'auto', low_usd: 2, high_usd: 3 }
+        ? { ...plan, mode: 'auto', ...(onlyBooks ? { low_usd: 0, high_usd: 0, export_only: 2 } : { low_usd: 2, high_usd: 3 }) }
         : { ...plan, mode: 'pipeline' }
     } else if (req.method === 'POST' && path === '/series/1/queue') {
       out = { job_id: 1, already_running: false }
@@ -111,8 +113,21 @@ describe('QueueButton', () => {
       expect(calls.at(-1)).toMatchObject({
         method: 'POST',
         url: '/series/1/queue',
-        body: { mode: 'auto', budget_usd: 4 },
+        body: { mode: 'auto', budget_usd: 4, export_only: false },
       }),
+    )
+  })
+
+  it('asks for no budget when only EPUBs are left, and holds the server to what it said', async () => {
+    onlyBooks = true
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('library.queue') }))
+    const dialog = await screen.findByRole('dialog', { name: i18n.t('common.confirm') })
+    expect(dialog).toHaveTextContent('nothing is charged')
+    expect(within(dialog).queryByRole('textbox')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: i18n.t('common.confirm') }))
+    await waitFor(() =>
+      expect(calls.at(-1)).toMatchObject({ method: 'POST', body: { mode: 'auto', budget_usd: null, export_only: true } }),
     )
   })
 })

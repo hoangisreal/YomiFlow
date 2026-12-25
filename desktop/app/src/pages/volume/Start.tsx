@@ -109,7 +109,8 @@ export function Start({
                       ask: p
                         ? autoQuestions(p, range, time, cap, t)
                         : t('flow.askAutoNoCap', { range, time }),
-                      budget: p?.cap_usd,
+                      budget: p?.export_only ? null : p?.cap_usd,
+                      export_only: p?.export_only, // what the question said: refused if it changed since
                     })
                   : start.mutate({
                       kind: 'pipeline',

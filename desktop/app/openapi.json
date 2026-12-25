@@ -2989,6 +2989,11 @@
       "title": "Characters",
       "type": "array"
      },
+     "export_only": {
+      "default": false,
+      "title": "Export Only",
+      "type": "boolean"
+     },
      "issue": {
       "anyOf": [
        {
@@ -4156,6 +4161,11 @@
        }
       ],
       "title": "Budget Usd"
+     },
+     "export_only": {
+      "default": false,
+      "title": "Export Only",
+      "type": "boolean"
      },
      "mode": {
       "default": "pipeline",

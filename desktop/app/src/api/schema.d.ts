@@ -3319,6 +3319,11 @@ export interface components {
              * @default []
              */
             characters: string[];
+            /**
+             * Export Only
+             * @default false
+             */
+            export_only: boolean;
             /** Issue */
             issue?: string | null;
             /**
@@ -3762,6 +3767,11 @@ export interface components {
         QueueBody: {
             /** Budget Usd */
             budget_usd?: number | null;
+            /**
+             * Export Only
+             * @default false
+             */
+            export_only: boolean;
             /**
              * Mode
              * @default pipeline

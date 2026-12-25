@@ -628,6 +628,8 @@ export const en: Dict = {
       'Translate the whole volume automatically: about {{range}} (~{{time}}). No upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
     askAutoQuota:
       'Translate the whole volume automatically (~{{time}}), using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
+    askExport:
+      'This volume is translated and reviewed; only its EPUB is left to write. No model is called and nothing is charged. Export?',
     noCap: 'no cap set',
     unpriced: 'price unknown',
     quota: "your plan's quota",

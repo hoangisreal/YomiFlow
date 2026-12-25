@@ -654,13 +654,7 @@ def run_auto(
     When a line has changed since, the run stops instead of paying.
     """
     if export_only and not services.models_done(settings, volume_id):
-        raise coded(
-            PipelineError(
-                "tập vừa có thay đổi nên lại cần model, không chỉ còn xuất EPUB: hãy bấm lại để "
-                "xem chi phí"
-            ),
-            "export_only_changed",
-        )
+        raise services.export_only_changed()
     book_only = export_only or services.only_export_left(settings, volume_id)
     steps: tuple[Step, ...] = ("qa", "export") if book_only else AUTO_STEPS
     total = len(steps)
@@ -728,7 +722,8 @@ def run_auto(
             book = _export(settings, volume_id)
         else:
             qa_open = len(services.qa(settings, volume_id))
-            if not services.auto_cycle_current(settings, volume_id):
+            # A line edited since this run began does not turn writing the book into a paid review.
+            if not book_only and not services.auto_cycle_current(settings, volume_id):
                 say(0.05, "tổng duyệt AI")
                 review = services.auto_review(
                     settings,

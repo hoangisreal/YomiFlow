@@ -180,13 +180,16 @@ def start_series_queue(
     series_id: int,
     budget_usd: float | None,
     mode: pipeline.RunMode = "pipeline",
+    *,
+    told_free: bool = False,
 ) -> tuple[int, bool]:
     """Start (or return the running) queue of a series → ``(job id, created)``.
 
     NotFoundError for an unknown series; StoreError (409) when the series has no volume left
     or one of its volumes already runs a job; ModelNotReadyError when a model it needs has no
     key yet. Automatic mode also needs the review model and the volume's notebook approval is
-    given by the run itself (ADR-0025)."""
+    given by the run itself (ADR-0025). ``told_free``: the reader was asked about writing EPUBs
+    only, so a volume that needs a model by now is refused (``export_only_changed``)."""
     with open_db(settings.db_path) as conn:
         repo.get_series(conn, series_id)
         volumes = sorted(repo.list_volumes(conn, series_id=series_id), key=lambda v: v.ordinal)
@@ -198,6 +201,8 @@ def start_series_queue(
     todo = services.queue_volumes(settings, series_id, mode=mode)
     book_only = pipeline.without_models(settings, [v.id for v in todo], mode=mode)
     paid = [v.id for v in todo if v.id not in book_only]
+    if told_free and paid:
+        raise services.export_only_changed()
     services.require_ready(settings, pipeline.queue_stages(settings, paid))
     if mode == "auto" and paid:
         services.require_review_ready(settings)

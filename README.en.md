@@ -275,7 +275,8 @@ Paid commands always ask before they spend; `--dry-run` is a free rehearsal. Eve
 ## Security and privacy
 
 - **Book text leaves your machine only when you start a step that uses AI**, and only to the providers you chose,
-  spare models included if you set any. With local models alone, nothing goes out. Automatic 24-hour update checks are
+  spare models included (with a Gemini key saved, refused scenes go there unless you turn that off). With local models
+  alone and no spare, nothing goes out. Automatic 24-hour update checks are
   **off by default** (checking manually or opting in via Settings on updater-enabled builds only fetches `latest.json`
   from GitHub Releases over HTTPS). The app sends no usage analytics or automatic crash reports.
 - **API keys** live in the OS keychain, a vault encrypted with a master password (Argon2id + AES-256-GCM), or the

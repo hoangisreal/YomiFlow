@@ -20,6 +20,8 @@ OFFICIAL, EXPERIMENTAL = "Chính thức", "Thử nghiệm"
 COLUMNS = 6  # what, level, real run, automated tests, code it depends on, limits
 RUN = re.compile(r"(\d{4}-\d{2}-\d{2}) · v(\d+\.\d+\.\d+) · `([0-9a-f]{7,40})`")
 CODE = re.compile(r"`([^`]+)`")
+# The app's own version in tauri.conf.json and the Cargo files: a release is not a change of code.
+VERSION_LINE = r'^(  "version": |version = )"[0-9.]+"'
 
 
 @dataclass(frozen=True)
@@ -52,8 +54,9 @@ def rows(text: str) -> list[Row]:
 
 def changed(repo: Path, row: Row) -> list[str]:
     """The files the line depends on that changed since its run. ValueError: git cannot tell."""
+    compare = ["diff", "--name-only", f"-I{VERSION_LINE}", f"{row.commit}..HEAD"]
     done = subprocess.run(
-        ["git", "-C", str(repo), "diff", "--name-only", f"{row.commit}..HEAD", "--", *row.paths],
+        ["git", "-C", str(repo), *compare, "--", *row.paths],
         capture_output=True,
         text=True,
         encoding="utf-8",

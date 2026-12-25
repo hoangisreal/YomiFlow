@@ -262,7 +262,8 @@ Lệnh có phí luôn hỏi trước khi tiêu tiền; `--dry-run` chạy thử 
 ## Bảo mật và quyền riêng tư
 
 - **Chữ trong sách chỉ rời máy khi bạn cho chạy một bước dùng AI**, và chỉ tới các nhà cung cấp bạn chọn, kể cả model
-  dự phòng nếu bạn đặt. Chạy hoàn toàn bằng model trên máy thì không có chữ nào ra ngoài. Tự động kiểm tra cập nhật mỗi 24
+  dự phòng (có khóa Gemini thì cảnh bị từ chối được gửi sang đó, trừ khi bạn tắt). Chạy hoàn toàn bằng model trên máy,
+  không có model dự phòng, thì không có chữ nào ra ngoài. Tự động kiểm tra cập nhật mỗi 24
   giờ **mặc định tắt** (nếu bạn bấm kiểm tra hoặc bật trong Cài đặt trên bản có updater, app chỉ tải `latest.json` từ
   GitHub Releases qua HTTPS). App không gửi số liệu sử dụng hay báo lỗi tự động.
 - **Khóa API** nằm trong kho khóa của hệ điều hành, kho mã hóa bằng mật khẩu chủ (Argon2id + AES-256-GCM) hoặc chỉ

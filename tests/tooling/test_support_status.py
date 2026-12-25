@@ -79,6 +79,19 @@ def test_only_a_change_to_its_own_code_asks_for_a_new_run(repo: Path) -> None:
     assert _problem(repo, text.replace("Chính thức", "Thử nghiệm")) is None
 
 
+def test_a_new_version_number_alone_asks_for_no_new_run(repo: Path) -> None:
+    lock = '[[package]]\nname = "tauri"\nversion = "{}"\nchecksum = "{}"\n'
+    conf = '{{\n  "version": "{}",\n  "identifier": "x"\n}}\n'
+    _commit(repo, "app/Cargo.lock", lock.format("2.1.0", "aa"))
+    sha = _commit(repo, "app/tauri.conf.json", conf.format("0.5.0"))
+    run = f"2027-01-31 · v0.5.0 · `{sha}`"
+    text = _table("Chính thức", run, code="`app`")
+    _commit(repo, "app/tauri.conf.json", conf.format("0.5.1"))
+    assert _problem(repo, text) is None
+    _commit(repo, "app/Cargo.lock", lock.format("2.2.0", "bb"))  # a dependency brings its checksum
+    assert _problem(repo, text) == f"run it again, changed since {sha}: app/Cargo.lock"
+
+
 @pytest.mark.parametrize("run", ["chưa ghi", "2027-01-31, bản mới nhất", "v0.5.0 · `1a2b3c4`"])
 def test_official_needs_a_dated_run(repo: Path, run: str) -> None:
     assert "no dated run" in str(_problem(repo, _table("Chính thức", run)))

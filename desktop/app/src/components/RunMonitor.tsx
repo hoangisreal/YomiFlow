@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../api/client'
 import { ACTIVE, useJobs, useStopJob, type JobEvent } from '../lib/jobs/jobs'
 import { useJobLog } from '../lib/jobs/jobLog'
-import { activity, modelInUse } from '../lib/jobs/monitor'
+import { activity, modelInUse, spending } from '../lib/jobs/monitor'
 import { jobMessage } from '../lib/jobs/outcome'
 import { progressText } from '../lib/jobs/progress'
 import { planMode, usePlan } from '../lib/jobs/volume'
@@ -60,7 +60,8 @@ export function RunMonitor({
   const cost = job.volume_cost ?? s?.cost
   const spent = job.volume_cost_usd ?? cost?.cost_usd ?? 0
   const cap = p?.cap_usd ?? null
-  const unpriced = Boolean(p && p.unpriced.length > 0 && spent === 0)
+  const { headline, uncounted } = spending(job.job.kind, p, spent)
+  const unpriced = headline !== 'spent'
   const kind = t(`volume.actions.${job.job.kind}`, { defaultValue: job.job.kind })
   const state = job.job.status
   const status = t(`jobs.status.${state}`, { defaultValue: state })
@@ -158,9 +159,12 @@ export function RunMonitor({
           <div className="rounded-xl bg-paper-sunk px-3 py-2">
             <p className="font-medium tabular-nums">
               {unpriced
-                ? t('flow.spentByProvider')
+                ? t(headline === 'provider' ? 'flow.spentByProvider' : 'flow.quota')
                 : t('flow.spent', { usd: usd(spent, i18n.language) })}
             </p>
+            {uncounted.length > 0 && (
+              <p className="text-xs text-ink-muted">{t('flow.uncounted', { models: uncounted.join(', ') })}</p>
+            )}
             {p && !unpriced && cap !== null && (
               <>
                 <p className="text-xs text-ink-muted tabular-nums">

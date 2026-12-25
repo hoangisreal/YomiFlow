@@ -315,7 +315,9 @@ def _reference(args: argparse.Namespace, settings: Settings) -> int:
         print(f"tập {vid} chưa có bản dịch tham khảo: `yomiflow reference {vid} add <tệp>`")
     else:
         st = view.stats
-        cost = f"~{view.learn_usd:.2f} USD" if view.learn_usd is not None else "chưa rõ giá"
+        cost = "chưa rõ giá" if view.learn_usd is None else f"~{view.learn_usd:.2f} USD"
+        if view.learn_quota is not None:
+            cost = f"dùng hạn mức gói thuê bao của {view.learn_quota}"
         print(
             f"{view.file_name}: {st.chapters_matched}/{st.chapters_en} chương, "
             f"{st.share:.0%} đoạn căn chắc chắn; học: {view.learn_calls} lần gọi, {cost}"

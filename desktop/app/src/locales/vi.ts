@@ -88,6 +88,8 @@ export const vi = {
       'Dịch cả bộ “{{series}}”: {{count}} tập chưa xong, ước tính {{range}} cho đọc trước và dịch (~{{time}}). Các tập chạy lần lượt; hàng đợi dừng ở tập đầu tiên có sổ tay chưa duyệt để bạn xem nhân vật và xưng hô. Chưa đặt trần chi phí cho từng tập. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     queueAskUnpriced:
       'Dịch cả bộ “{{series}}” ({{count}} tập chưa xong): chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Bắt đầu?',
+    queueAskQuota:
+      'Dịch cả bộ “{{series}}” ({{count}} tập chưa xong, ~{{time}}), có dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi phí không dừng được phần này. Các tập chạy lần lượt; hàng đợi dừng ở tập đầu tiên có sổ tay chưa duyệt. Bắt đầu?',
     queueMode: 'Chế độ dịch cả bộ',
     queueModes: { pipeline: 'Từng bước', auto: 'Tự động' },
     queueModeHints: {
@@ -100,6 +102,8 @@ export const vi = {
       'Dịch tự động cả bộ “{{series}}”: {{count}} tập, ước tính {{range}} (~{{time}}). Chế độ tự động tự duyệt sổ tay từng tập, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, gồm cả tập đã dịch nhưng chưa tổng duyệt AI, và để các chỗ còn lại cho bạn xem. Chưa đặt trần chi phí cho từng tập. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     queueAskAutoUnpriced:
       'Dịch tự động cả bộ “{{series}}” ({{count}} tập): chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn và để các chỗ còn lại cho bạn xem. Bắt đầu?',
+    queueAskAutoQuota:
+      'Dịch tự động cả bộ “{{series}}” ({{count}} tập, ~{{time}}), có dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi phí không dừng được phần này. Chế độ tự động tự duyệt sổ tay từng tập, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, và để các chỗ còn lại cho bạn xem. Bắt đầu?',
     queueCap: 'Ngân sách cả bộ (tùy chọn)',
     queueCapHint: 'Tính cả {{spent}} bộ này đã tiêu. Để trống: chỉ dùng trần của từng tập.',
     queueCapHintNoCap:
@@ -527,6 +531,7 @@ export const vi = {
     start: 'Dịch lại cả tập',
     ask: 'Dịch lại cả tập từ đầu: ước tính {{range}} (~{{time}}), tự dừng khi tập này đã tiêu tổng cộng {{cap}}, tính cả các lần dịch trước. Đoạn sửa tay được giữ nguyên. Bắt đầu?',
     askUnpriced: 'Dịch lại cả tập (~{{time}}). App không biết trước giá của {{models}} nên không tự dừng theo hạn mức; hãy xem hạn mức ở tài khoản nhà cung cấp. Đoạn sửa tay được giữ. Bắt đầu?',
+    askQuota: 'Dịch lại cả tập từ đầu (~{{time}}), có dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi tiêu không dừng được phần này. Đoạn sửa tay được giữ nguyên. Bắt đầu?',
     askNoCap: 'Dịch lại cả tập từ đầu: ước tính {{range}} (~{{time}}), không đặt trần chi tiêu. Đoạn sửa tay được giữ nguyên. Bắt đầu?',
   },
   flow: {
@@ -539,6 +544,8 @@ export const vi = {
     trialAgain: 'Duyệt xong? Tiếp tục dịch thử chương đầu',
     tryAsk:
       'Dịch thử: đọc trước cả tập để biết nhân vật và xưng hô (nếu chưa đọc), rồi chỉ dịch chương đầu. Ước tính {{range}}, trừ vào tài khoản nhà cung cấp AI của bạn. Khi dịch cả tập, chương này được giữ lại. Bắt đầu?',
+    tryAskQuota:
+      'Dịch thử: đọc trước cả tập để biết nhân vật và xưng hô (nếu chưa đọc), rồi chỉ dịch chương đầu, dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi tiêu không dừng được phần này. Khi dịch cả tập, chương này được giữ lại. Bắt đầu?',
     ask: 'Dịch cả tập: ước tính {{range}}, tự dừng nếu vượt {{cap}}. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     askNoCap:
       'Dịch cả tập: ước tính {{range}}, không đặt trần chi tiêu. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
@@ -546,6 +553,8 @@ export const vi = {
       'Dịch cả tập: chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Bắt đầu?',
     askUnpricedAgain:
       'Hỏi lại một lần: app không đếm được tiền {{models}} tiêu. Nên đặt giới hạn chi tiêu ngay trên trang của nhà cung cấp AI. Vẫn dịch?',
+    askQuota:
+      'Dịch cả tập, có dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi tiêu không dừng được phần này. Bắt đầu?',
     modeLabel: 'Chế độ dịch',
     modes: { pipeline: 'Từng bước', auto: 'Tự động' },
     modeHints: {
@@ -561,14 +570,20 @@ export const vi = {
       'Dịch tự động cả tập: ước tính {{range}} (~{{time}}), không đặt trần chi tiêu. Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, và để các chỗ còn lại cho bạn xem. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     askAutoUnpriced:
       'Dịch tự động cả tập: ước tính {{range}} (~{{time}}). Chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn và để các chỗ còn lại cho bạn xem. Bắt đầu?',
+    askAutoQuota:
+      'Dịch tự động cả tập (~{{time}}), có dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi tiêu không dừng được phần này. Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, và để các chỗ còn lại cho bạn xem. Bắt đầu?',
     noCap: 'không đặt trần',
     unpriced: 'chưa rõ giá',
+    quota: 'dùng hạn mức gói',
     local: '0 đ · chạy trên máy này',
     free: '0 đ',
     estimate: 'Ước tính {{range}} · {{time}} · {{model}}',
     spentSoFar: 'đã tiêu {{usd}}',
     cap: 'Dừng nếu vượt {{cap}}',
     unpricedCap: 'Giới hạn chi tiêu theo tài khoản nhà cung cấp AI',
+    quotaNote: 'Phần của {{models}} dùng hạn mức gói thuê bao, không tính ra tiền: phần đó không có trong ước tính, và trần chi tiêu không dừng được.',
+    capNote: 'Trần tính theo bảng giá YomiFlow biết; hóa đơn của nhà cung cấp mới là số cuối cùng.',
+    uncounted: 'Chưa gồm phần của {{models}}: YomiFlow không đếm được',
     spares: 'Đoạn mà model dịch từ chối hoặc làm lỗi có thể được gửi sang {{models}} để dịch thay; phần đó chưa có trong ước tính.',
     spentByProvider: 'Chi phí theo dõi ở nhà cung cấp',
     noCapNote: 'Chưa đặt trần chi tiêu (đặt ở Cài đặt → Ngân sách mỗi tập)',
@@ -667,6 +682,8 @@ export const vi = {
     readAhead: 'Gồm cả bước đọc trước cả tập (chưa đọc lần nào); sổ tay này dùng lại khi dịch cả tập.',
     notReady: 'Chưa chạy được: {{model}} ({{status}}). Mở Cài đặt → Kết nối AI để kết nối.',
     start: 'Bắt đầu so sánh',
+    askQuota: 'So sánh {{count}} model: dịch chương “{{chapter}}” {{count}} lần, mỗi model một lần, dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi tiêu không dừng được phần này. Bản dịch của tập giữ nguyên. Bắt đầu?',
+    askUnpriced: 'So sánh {{count}} model: dịch chương “{{chapter}}” {{count}} lần, mỗi model một lần. Chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn. Bản dịch của tập giữ nguyên. Bắt đầu?',
     ask: 'So sánh {{count}} model: dịch chương “{{chapter}}” {{count}} lần, mỗi model một lần. Ước tính {{range}}, trừ vào tài khoản nhà cung cấp AI của bạn. Bản dịch của tập giữ nguyên. Bắt đầu?',
     running: 'Đang so sánh: {{step}}',
     stepPrescan: 'đọc trước',
@@ -1287,6 +1304,8 @@ export const vi = {
     learn: 'Học tên, thuật ngữ, xưng hô',
     learnHint:
       'Mục học được vào sổ tay ở trạng thái “AI đề xuất”, kèm câu trích làm bằng chứng; mục bạn đã sửa hay chốt không bị ghi đè. Có mục mới thì sổ tay cần duyệt lại trước khi dịch.',
+    learnAskQuota:
+      'Gửi trích đoạn bản dịch cho nhà cung cấp AI để học tên, thuật ngữ và xưng hô? Khoảng {{calls}} lần gọi, dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi tiêu không dừng được phần này.',
     learnAsk:
       'Gửi trích đoạn bản dịch cho nhà cung cấp AI để học tên, thuật ngữ và xưng hô? Khoảng {{calls}} lần gọi, {{cost}}, trừ vào tài khoản nhà cung cấp AI của bạn.',
     examples: 'Văn mẫu',

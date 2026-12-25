@@ -34,6 +34,7 @@ const plan = {
   cap_usd: 5,
   unpriced: [],
   spares: [],
+  quota: [] as string[],
   ready: true,
   not_ready: [],
   local: false,
@@ -119,6 +120,21 @@ describe('series queue', () => {
     // Automatic mode never stops for review, even if an old code were reported.
     const review = row(4, 3, SERIES_AUTO, 'done', 'queue_review', { volume_id: 3, ordinal: 1 })
     expect(queueStop(byId(review), [3, 4])).toMatchObject({ volumeId: 3, page: 'volume' })
+  })
+
+  it('promises no stop at a cap when a subscription does the work', async () => {
+    await i18n.changeLanguage('en')
+    for (const mode of ['pipeline', 'auto'] as const) {
+      const [ask] = queueQuestions({ ...plan, mode, low_usd: 0, high_usd: 0, quota: ['codex-cli:g'] }, i18n.t, 'en-US')
+      expect(ask).toContain('subscription quota of codex-cli:g')
+      expect(ask).toContain('cannot stop this part')
+      expect(ask).not.toMatch(/stops at its own cost cap|usage\.cost/)
+      const one = queueQuestions({ ...plan, mode, volumes: [3], low_usd: 0, high_usd: 0, quota: ['c:g'] }, i18n.t, 'en-US')
+      expect(one[0]).toMatch(/\(1 (unfinished )?volume, /)
+      const [mixed] = queueQuestions({ ...plan, mode, quota: ['codex-cli:g'] }, i18n.t, 'en-US')
+      expect(mixed).toContain('$0.85–$1.30')
+      expect(mixed).toContain('codex-cli:g')
+    }
   })
 
   it('says each outcome in both languages', async () => {

@@ -1298,6 +1298,13 @@
       "title": "Not Ready",
       "type": "array"
      },
+     "quota": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Quota",
+      "type": "array"
+     },
      "ready": {
       "title": "Ready",
       "type": "boolean"
@@ -1352,6 +1359,7 @@
      "spent_usd",
      "local",
      "unpriced",
+     "quota",
      "ready",
      "not_ready"
     ],
@@ -2036,6 +2044,13 @@
        }
       ],
       "title": "Phase2 Usd"
+     },
+     "quota": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Quota",
+      "type": "array"
      },
      "source_tokens": {
       "title": "Source Tokens",
@@ -3712,6 +3727,14 @@
       "title": "Not Ready",
       "type": "array"
      },
+     "quota": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Quota",
+      "type": "array"
+     },
      "ready": {
       "title": "Ready",
       "type": "boolean"
@@ -3737,6 +3760,14 @@
        }
       ],
       "title": "Sample Low Usd"
+     },
+     "sample_quota": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Sample Quota",
+      "type": "array"
      },
      "sample_ready": {
       "default": true,
@@ -4189,6 +4220,14 @@
       "title": "Not Ready",
       "type": "array"
      },
+     "quota": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Quota",
+      "type": "array"
+     },
      "ready": {
       "title": "Ready",
       "type": "boolean"
@@ -4318,6 +4357,17 @@
      "learn_input_tokens": {
       "title": "Learn Input Tokens",
       "type": "integer"
+     },
+     "learn_quota": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Learn Quota"
      },
      "learn_usd": {
       "anyOf": [

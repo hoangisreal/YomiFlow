@@ -45,8 +45,9 @@ Reader, Foliate or Apple Books.
 
 <br>
 
-No account, no YomiFlow server, no usage analytics. The app quotes a price before every paid step and stops at the
-budget cap you set. To spend nothing at all, run a model on your own machine with Ollama or LM Studio.
+No account, no YomiFlow server, no usage analytics. The app estimates the price before every paid step and
+stops at the budget cap you set; for a model of unknown price or one on a subscription, it says beforehand that the cap
+cannot stop it. To spend nothing at all, run a model on your own machine with Ollama or LM Studio.
 
 > [!IMPORTANT]
 > Only translate books you legally own, for your own reading. Don't distribute translations of copyrighted books.
@@ -76,8 +77,9 @@ lock each line; later volumes inherit what you approved.
 <td valign="top">
 
 ### Know the price before you pay
-Cost and time estimates before each paid step, and a budget cap per volume or per series. Prompts are kept stable so
-the provider's cache can be reused. Stop halfway and resume later without losing translated segments.
+Cost and time estimates before each paid step, and a budget cap per volume or per series. The cap counts by the
+prices the app knows; your provider's bill is the final figure. Prompts are kept stable so the provider's cache can be
+reused. Stop halfway and resume later without losing translated segments.
 
 </td>
 <td valign="top">

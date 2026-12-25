@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { NotConnected } from '../../components/NotConnected'
 import { RunModeSwitch } from '../../components/RunModeSwitch'
 import { Button, ErrorBox } from '../../components/ui'
-import { withSpares } from '../../lib/jobs/costQuestion'
+import { onlyQuota, withQuota, withSpares } from '../../lib/jobs/costQuestion'
 import { usePlan, useStartJob } from '../../lib/jobs/volume'
 import { AUTO_KINDS, planWords, type Summary } from './plan'
 
@@ -24,9 +24,11 @@ export function StartOver({ s }: { s: Summary }) {
   const p = open ? plan.data : undefined
   const { range, time, cap } = planWords(p, t, i18n.language)
   // Spending the app cannot count is not stopped by its cap: never promise that.
-  const ask = p?.unpriced.length
+  const priced = p?.unpriced.length
     ? t('startOver.askUnpriced', { models: p.unpriced.join(', '), time })
     : t(cap ? 'startOver.ask' : 'startOver.askNoCap', { range, time, cap })
+  const ask =
+    p && onlyQuota(p) ? t('startOver.askQuota', { models: p.quota.join(', '), time }) : withQuota(priced, p?.quota, t)
   if (s.translated === 0) return null
   return (
     <div className="w-full">

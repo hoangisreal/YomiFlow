@@ -2643,6 +2643,8 @@ export interface components {
             needs_prescan: boolean;
             /** Not Ready */
             not_ready: components["schemas"]["StageReadiness"][];
+            /** Quota */
+            quota: string[];
             /** Ready */
             ready: boolean;
             /** Sample High Usd */
@@ -2904,6 +2906,8 @@ export interface components {
             phase2_minutes: number;
             /** Phase2 Usd */
             phase2_usd: number | null;
+            /** Quota */
+            quota?: string[];
             /** Source Tokens */
             source_tokens: number;
             /** Unpriced */
@@ -3568,12 +3572,22 @@ export interface components {
             needs_prescan: boolean;
             /** Not Ready */
             not_ready: components["schemas"]["StageReadiness"][];
+            /**
+             * Quota
+             * @default []
+             */
+            quota: string[];
             /** Ready */
             ready: boolean;
             /** Sample High Usd */
             sample_high_usd?: number | null;
             /** Sample Low Usd */
             sample_low_usd?: number | null;
+            /**
+             * Sample Quota
+             * @default []
+             */
+            sample_quota: string[];
             /**
              * Sample Ready
              * @default true
@@ -3768,6 +3782,11 @@ export interface components {
             mode: "pipeline" | "auto";
             /** Not Ready */
             not_ready: components["schemas"]["StageReadiness"][];
+            /**
+             * Quota
+             * @default []
+             */
+            quota: string[];
             /** Ready */
             ready: boolean;
             /** Series Id */
@@ -3818,6 +3837,8 @@ export interface components {
             learn_calls: number;
             /** Learn Input Tokens */
             learn_input_tokens: number;
+            /** Learn Quota */
+            learn_quota?: string | null;
             /** Learn Usd */
             learn_usd: number | null;
             /** Learned At */

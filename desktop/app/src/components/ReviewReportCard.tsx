@@ -4,6 +4,7 @@ import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { getReviewReport } from '../lib/ui/features'
 import { useStartJob } from '../lib/jobs/volume'
+import { usd } from '../lib/text/format'
 import { Button, ErrorBox, Panel, Progress, StatusChip } from './ui'
 
 interface Props {
@@ -13,7 +14,7 @@ interface Props {
 }
 
 export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const startJob = useStartJob(vid)
 
   const query = useQuery({
@@ -23,8 +24,8 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
 
   const runReview = () => {
     const ask =
-      estimateUsd != null
-        ? t('review.confirmAskCost', { cost: `$${estimateUsd.toFixed(2)}` })
+      estimateUsd // null or 0: no price known, or none to pay
+        ? t('review.confirmAskCost', { cost: usd(estimateUsd, i18n.language) })
         : t('review.confirmAsk')
     startJob.mutate({ kind: 'auto-review', ask })
   }

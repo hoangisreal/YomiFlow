@@ -12,13 +12,21 @@ from collections.abc import Sequence
 from pydantic import BaseModel
 
 from yomiflow.infra.llm.price_cache import cached_prices_for
-from yomiflow.infra.llm.profiles import PLAN_KINDS, vendor_of
+from yomiflow.infra.llm.profiles import vendor_of
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.shared.errors import coded
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings
-from yomiflow.usecases.estimate import is_local, phase2_cost
+from yomiflow.usecases.estimate import (
+    costs_no_money,
+    is_local,
+    money_left,
+    on_quota,
+    phase2_cost,
+    uses_quota,
+    without_price,
+)
 from yomiflow.usecases.pipeline import LABELS, RANGE, PipelineError, Progress, _needs_prescan
 
 # Share of the bar for reading ahead when a comparison has to do it first (the rest is split
@@ -33,7 +41,7 @@ class ComparePlan(BaseModel):
     volume_id: int
     chapter: str  # the sample chapter every model translates
     needs_prescan: bool
-    low_usd: float | None  # None: a model without a known price (subscription or unpriced)
+    low_usd: float | None  # None: a model without a known price; a subscription (quota) adds 0
     high_usd: float | None
     # One trial chapter with the volume's own translate model, to compare the price with.
     sample_low_usd: float | None
@@ -42,13 +50,14 @@ class ComparePlan(BaseModel):
     spent_usd: float
     local: bool  # every model (and reading ahead, when needed) runs on this machine
     unpriced: list[str]
+    quota: list[str]  # models on a subscription, which no cap counts or stops
     ready: bool
     not_ready: list[services.StageReadiness]
 
 
 def _chapter_cost(settings: Settings, choice: ModelChoice, tokens: float) -> float | None:
-    """Phase 2 price of ``tokens`` source tokens with one model (0 on this machine)."""
-    if is_local(settings, choice):
+    """Phase 2 price of ``tokens`` source tokens with one model (0: none of it is money)."""
+    if costs_no_money(settings, choice):
         return 0.0
     profile = settings.providers.get(choice.provider)
     return phase2_cost(
@@ -60,11 +69,6 @@ def _chapter_cost(settings: Settings, choice: ModelChoice, tokens: float) -> flo
     )
 
 
-def _is_plan(settings: Settings, choice: ModelChoice) -> bool:
-    profile = settings.providers.get(choice.provider)
-    return profile is not None and profile.kind in PLAN_KINDS
-
-
 def compare_plan(settings: Settings, volume_id: int, specs: Sequence[str]) -> ComparePlan:
     """What :func:`compare` will cost, from the same estimate as the volume plan."""
     choices = services.compare_routes(specs)
@@ -73,29 +77,21 @@ def compare_plan(settings: Settings, volume_id: int, specs: Sequence[str]) -> Co
     with open_db(settings.db_path) as conn:
         spent = repo.volume_cost(conn, volume_id).cost_usd
     needs_prescan = _needs_prescan(settings, volume_id)
-    p1 = est.phase1_usd if needs_prescan else 0.0
+    p1 = money_left(settings, est)[0] if needs_prescan else 0.0
     tokens = est.source_tokens * sample.share
     sides = [_chapter_cost(settings, c, tokens) for c in choices]
     own = _chapter_cost(settings, settings.translate, tokens)
     total = None if p1 is None or None in sides else p1 + sum(c or 0.0 for c in sides)
-    trial = None if p1 is None or own is None else p1 + own
+    no_trial = p1 is None or own is None or uses_quota(settings, settings.translate)
+    trial = None if no_trial else (p1 or 0.0) + (own or 0.0)
     readiness = services.compare_readiness(settings, choices)
     if needs_prescan:
         readiness += services.stage_readiness(settings, services.PRESCAN_STAGES)
-    # Exclude subscription providers (quota, not money) and settings.translate (never called).
+    # Not settings.translate: a comparison never calls it for itself.
     stages = [
         *((settings.prescan_map, settings.prescan_reduce) if needs_prescan else ()),
         *choices,
     ]
-    unpriced = sorted(
-        {
-            str(c)
-            for c in stages
-            if not _is_plan(settings, c)
-            and not is_local(settings, c)
-            and _chapter_cost(settings, c, max(1.0, tokens)) is None
-        }
-    )
     return ComparePlan(
         volume_id=volume_id,
         chapter=sample.title,
@@ -111,7 +107,8 @@ def compare_plan(settings: Settings, volume_id: int, specs: Sequence[str]) -> Co
             not needs_prescan
             or all(is_local(settings, c) for c in (settings.prescan_map, settings.prescan_reduce))
         ),
-        unpriced=unpriced,
+        unpriced=without_price(settings, stages),
+        quota=on_quota(settings, stages),
         ready=all(r.status == "ready" for r in readiness),
         not_ready=[r for r in readiness if r.status != "ready"],
     )

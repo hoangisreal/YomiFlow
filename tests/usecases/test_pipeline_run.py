@@ -13,7 +13,7 @@ from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.usecases import pipeline, services
-from yomiflow.usecases.config import Settings
+from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.library.importing import import_epub
 
 
@@ -106,6 +106,79 @@ def test_a_plan_on_a_local_model_is_free_and_says_where_it_runs(tmp_path: Path) 
     plan = pipeline.plan(local, vid)
     assert plan.local and plan.low_usd == 0 and plan.high_usd == 0 and plan.unpriced == []
     assert not pipeline.plan(settings, vid).local  # echo is a dry run, not a local model
+
+
+def test_a_plan_tells_an_unknown_price_from_a_subscription_and_from_nothing(
+    tmp_path: Path,
+) -> None:
+    # The app asks "stops past $5" when no model is unpriced: that has to be true.
+    codex, unknown = "codex-cli:gpt-5.5", "openrouter:some/model"
+    dry, vid = _volume(tmp_path)
+    priced = dry.all_on("deepseek", "deepseek-flash")
+    with open_db(dry.db_path) as conn:
+        series = conn.execute("SELECT id FROM series").fetchone()[0]
+
+    def said(settings: Settings, mode: services.QueueMode) -> tuple[list[str], list[str], bool]:
+        plan = pipeline.plan(settings, vid, mode=mode)
+        queue = pipeline.queue_plan(settings, series, mode=mode)
+        assert not plan.local and plan.sample_quota == [m for m in plan.quota if m == codex_only]
+        if mode == "auto":  # the step-by-step queue does not review
+            assert (queue.unpriced, queue.quota) == (plan.unpriced, plan.quota)
+            assert (queue.low_usd is None) == (plan.low_usd is None)
+        return plan.unpriced, plan.quota, plan.low_usd is not None
+
+    codex_only = None
+    # Not even for the offline test model, which has no price either.
+    for mode in ("pipeline", "auto"):
+        assert said(dry, mode) == (["echo:echo"], [], False)
+    assert said(priced, "pipeline") == ([], [], True)
+    alone = pipeline.plan(priced, vid).high_usd or 0
+    for review, unpriced, quota in ((unknown, [unknown], []), (codex, [], [codex])):
+        mixed = priced.model_copy(update={"review": ModelChoice.parse(review)})
+        assert said(mixed, "auto") == (unpriced, quota, not unpriced)
+        # Step by step, the review model runs only when the settings ask for it.
+        assert said(mixed, "pipeline") == ([], [], True)
+        for on in ({"auto_review": True}, {"refine_mode": "editor"}):
+            assert said(mixed.model_copy(update=on), "pipeline") == (unpriced, quota, not unpriced)
+    # The money of the models beside a subscription is still quoted, and the cap covers it.
+    helped = priced.model_copy(update={"review": ModelChoice.parse(codex), "auto_review": True})
+    assert (pipeline.plan(helped, vid).high_usd or 0) >= alone > 0
+    codex_only = codex
+    whole = dry.all_on("codex-cli", "gpt-5.5")
+    assert said(whole, "pipeline") == ([], [codex], True)
+    only = pipeline.plan(whole, vid)
+    assert only.high_usd == 0 == only.sample_high_usd
+    assert not any(only.step_usd.values()) and only.step_usd["auto-review"] is None
+
+
+def test_a_subscription_is_not_priced_by_a_model_of_the_same_name(tmp_path: Path) -> None:
+    dry, vid = _volume(tmp_path)
+    plan = pipeline.plan(dry.all_on("agy", "gemini-3.8-flash"), vid)
+    assert (plan.low_usd, plan.high_usd, plan.quota) == (0, 0, ["agy:gemini-3.8-flash"])
+
+
+@pytest.mark.parametrize(
+    ("reader", "unpriced"), [("codex-cli:g", []), ("openrouter:x/y", ["openrouter:x/y"])]
+)
+def test_a_retry_of_failed_reading_names_its_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reader: str, unpriced: list[str]
+) -> None:
+    # Read ahead once, but some chapters failed: the run and the queue read those again.
+    dry, vid = _volume(tmp_path)
+    services.prescan(dry, vid)
+    monkeypatch.setattr(services, "prescan_map_failures", lambda *_a: [1])
+    settings = dry.all_on("deepseek", "deepseek-flash").model_copy(
+        update={"prescan_map": ModelChoice.parse(reader)}
+    )
+    monkeypatch.setattr("yomiflow.infra.store.repo.prescan_done", lambda *_a, **_k: object())
+    with open_db(settings.db_path) as conn:
+        series = conn.execute("SELECT id FROM series").fetchone()[0]
+    quota = [] if unpriced else [reader]
+    monkeypatch.setattr(pipeline, "phase1_cost", lambda *_a, **_k: None if unpriced else 3.0)
+    for plan in (pipeline.plan(settings, vid), pipeline.queue_plan(settings, series)):
+        assert (plan.unpriced, plan.quota) == (unpriced, quota)
+        # Its price is in the range: "0" would read as "only the subscription works here".
+        assert plan.high_usd is None if unpriced else (plan.high_usd or 0) > 3
 
 
 def test_api_plan_job_and_step_costs(tmp_path: Path) -> None:

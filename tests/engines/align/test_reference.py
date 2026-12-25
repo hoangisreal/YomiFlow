@@ -140,6 +140,11 @@ def test_add_aligns_and_keeps_the_file_local(tmp_path: Path) -> None:
     assert view.stats.chapters_en == 3 and view.stats.chapters_matched == 2
     assert view.stats.share >= 0.5 and not view.stale
     assert view.learn_calls >= 1 and view.learn_usd is None  # echo has no price
+    assert view.learn_quota is None
+    codex = settings.model_copy(update={"prescan_map": ModelChoice.parse("codex-cli:gpt-5.5")})
+    on_plan = services.reference_view(codex, vid)
+    assert on_plan is not None and on_plan.learn_quota == "codex-cli:gpt-5.5"
+    assert on_plan.learn_usd is None
     saved = load_alignment(settings.data_dir, vid)
     assert saved is not None and reference_path(settings.data_dir, vid).is_file()
     assert [c.en_ordinal for c in saved.chapters] == [1, 2, 3]

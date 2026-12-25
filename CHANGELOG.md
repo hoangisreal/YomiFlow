@@ -7,6 +7,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Fixed
 - The EPUB check no longer says "Passed" when epubcheck stopped with an error and gave no message.
 - A run is called local ("runs on this machine") only when no other model can get its lines. If a model elsewhere may take over the lines your translate model refuses or fails on, the estimate and the question before a run name it, in the app and on the command line, and say that it is not in the estimate. A script that runs `translate`, `run` or `queue` on a local model needs `--budget` or `--yes` when such a paid model is set.
+- A model on a subscription plan is no longer shown as "price unknown". The estimate, the question before a run, the monitor and the model comparison name it, quote only what the other models cost, and say that the spending cap cannot count or stop its quota. An AI review model of unknown price is named in a step-by-step run too, when the settings turn AI review on.
 
 ## [0.4.0] — 2026-12-25
 

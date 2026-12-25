@@ -11,6 +11,7 @@ figure is a guide, not a quote: a model that writes longer or caches less will d
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Literal
 
@@ -50,6 +51,7 @@ class Estimate(BaseModel):
     phase1_minutes: float
     phase2_minutes: float
     unpriced: list[str] = Field(default_factory=list)  # "provider:model" without a known price
+    quota: list[str] = Field(default_factory=list)  # on a subscription: no money, no cap either
     phase1_done: bool = False  # the notebook exists: Phase 1 costs nothing more
     dry_run: bool = False  # every stage on the offline echo provider: free and instant
     local: list[str] = Field(default_factory=list)  # stages on a model running on this machine
@@ -90,10 +92,41 @@ def serial_seconds_per_ktok(conn: sqlite3.Connection, choice: ModelChoice) -> fl
     return s.latency_ms / 1000 / s.output_tokens * P2_OUT
 
 
-def _plan(settings: Settings, choice: ModelChoice) -> bool:
+def uses_quota(settings: Settings, choice: ModelChoice) -> bool:
     """A subscription: its quota is not money, so the budget has nothing to count."""
     profile = settings.providers.get(choice.provider)
     return profile is not None and profile.kind in PLAN_KINDS
+
+
+def costs_no_money(settings: Settings, choice: ModelChoice) -> bool:
+    """On this machine, or on a subscription (which still uses up its quota)."""
+    return is_local(settings, choice) or uses_quota(settings, choice)
+
+
+def without_price(
+    settings: Settings, models: Iterable[ModelChoice], now: datetime | None = None
+) -> list[str]:
+    """Those of ``models`` whose cost nobody can say beforehand: the reason for a missing price."""
+    return sorted(
+        {
+            str(c)
+            for c in models
+            if not costs_no_money(settings, c)
+            and price_for(
+                c.model,
+                now,
+                _extra(settings, c),
+                _vendor(settings, c),
+                fetched=_fetched(settings, c),
+            )
+            is None
+        }
+    )
+
+
+def on_quota(settings: Settings, models: Iterable[ModelChoice]) -> list[str]:
+    """Those of ``models`` that run on a subscription."""
+    return sorted({str(c) for c in models if uses_quota(settings, c)})
 
 
 def _cost(
@@ -134,14 +167,22 @@ def phase2_cost(
 
 
 def phase1_cost(
-    settings: Settings, source_tokens: int, *, now: datetime | None = None
+    settings: Settings,
+    source_tokens: int,
+    *,
+    now: datetime | None = None,
+    plan_usd: float | None = None,
 ) -> float | None:
-    """Cost of one full Phase 1 run (cast + map + reduce); None if a model has no price."""
+    """Cost of one full Phase 1 run (cast + map + reduce); None if a model has no price.
+
+    ``plan_usd`` stands for a stage on a subscription: 0 leaves the money of the others."""
     k = source_tokens / 1000
     m, r = settings.prescan_map, settings.prescan_reduce
     map_usd = (
         0.0
         if is_local(settings, m)
+        else plan_usd
+        if uses_quota(settings, m)
         else _cost(
             m.model,
             k * P1_MAP_MISS + P1_CAST[0],
@@ -156,6 +197,8 @@ def phase1_cost(
     reduce_usd = (
         0.0
         if is_local(settings, r)
+        else plan_usd
+        if uses_quota(settings, r)
         else _cost(
             r.model,
             *P1_REDUCE,
@@ -166,6 +209,17 @@ def phase1_cost(
         )
     )
     return None if map_usd is None or reduce_usd is None else map_usd + reduce_usd
+
+
+def money_left(settings: Settings, est: Estimate) -> tuple[float | None, float | None]:
+    """Phase 1 and Phase 2 of ``est`` in money alone: what a subscription does adds nothing.
+
+    The estimate says None there. A plan names the subscription and still has to say what the
+    paid models beside it cost."""
+    p1 = est.phase1_usd
+    if p1 is None:
+        p1 = phase1_cost(settings, est.source_tokens, plan_usd=0.0)
+    return p1, 0.0 if uses_quota(settings, settings.translate) else est.phase2_usd
 
 
 def estimate_volume(
@@ -204,6 +258,8 @@ def estimate_volume(
     p2 = (
         0.0
         if dry or is_local(settings, t)
+        else None
+        if uses_quota(settings, t)
         else phase2_cost(
             t.model,
             todo,
@@ -214,25 +270,6 @@ def estimate_volume(
         )
     )
     stages = [*((m, r) if p1_needed else ()), *(() if dry else (t,))]
-    unpriced = sorted(
-        {
-            str(c)
-            for c in stages
-            if not _plan(settings, c)
-            and not is_local(settings, c)
-            and _cost(
-                c.model,
-                1,
-                1,
-                1,
-                now,
-                _extra(settings, c),
-                _vendor(settings, c),
-                fetched=_fetched(settings, c),
-            )
-            is None
-        }
-    )
     profile = settings.providers.get(t.provider)
     limit = (profile.parallel_limit() if profile is not None else None) or settings.concurrency
     parallel = max(1, min(settings.concurrency, limit, chapters_left or 1))
@@ -250,7 +287,8 @@ def estimate_volume(
             else 0.0
         ),
         phase2_minutes=0.0 if dry else k_todo * serial / parallel / 60,
-        unpriced=unpriced,
+        unpriced=without_price(settings, stages, now),
+        quota=on_quota(settings, stages),
         phase1_done=p1_done is not None,
         dry_run=dry,
         local=sorted({str(c) for c in stages if is_local(settings, c)}),

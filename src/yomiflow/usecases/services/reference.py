@@ -32,6 +32,7 @@ from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings
+from yomiflow.usecases.estimate import uses_quota
 from yomiflow.usecases.services.locks import _locked
 from yomiflow.usecases.services.notebook import BibleConflictError, BibleSaved
 from yomiflow.usecases.services.runners import (
@@ -57,6 +58,7 @@ class ReferenceView(BaseModel):
     learn_calls: int  # what learning would send: calls and tokens, priced when known
     learn_input_tokens: int
     learn_usd: float | None
+    learn_quota: str | None = None  # the model, when it runs on a subscription: no price then
     learned_at: str | None  # the last learn run, if any
     examples: int  # style examples the series has now
 
@@ -70,9 +72,10 @@ def _reference_view(
     profile = settings.providers.get(choice.provider)
     extra, vendor = (profile.prices if profile else None), vendor_of(profile)
     fetched = cached_prices_for(settings.price_cache_file, choice.provider) or None
+    on_plan = uses_quota(settings, choice)
     usd = (
         None
-        if price_for(choice.model, extra=extra, vendor=vendor, fetched=fetched) is None
+        if on_plan or price_for(choice.model, extra=extra, vendor=vendor, fetched=fetched) is None
         else round(
             estimate_cost(choice.model, tokens_in, tokens_out, extra, vendor, fetched=fetched),
             4,
@@ -89,6 +92,7 @@ def _reference_view(
         learn_calls=calls,
         learn_input_tokens=tokens_in,
         learn_usd=usd,
+        learn_quota=str(choice) if on_plan else None,
         learned_at=None if learned is None else learned.payload.get("at"),
         examples=len(load_bible(conn, vol.series_id).style_examples),
     )

@@ -107,3 +107,45 @@ export function modelInUse(
       return null
   }
 }
+
+interface PlanCost extends PlanModels {
+  unpriced: string[]
+  quota: string[]
+  high_usd: number | null
+  sample_quota?: string[]
+  sample_high_usd?: number | null
+}
+
+const WHOLE_RUNS = new Set(['pipeline', 'auto', 'series-queue', 'series-auto'])
+const STAGE_KEYS: Partial<Record<Stage, string[]>> = {
+  prescan: ['prescan_map', 'prescan_reduce'],
+  translate: ['translate'],
+  'pronoun-fix': ['translate'],
+  refine: ['refine'],
+  review: ['review'],
+}
+
+/** What a job's spending line may say. ``uncounted``: models it uses whose cost the figure lacks.
+ * ``headline``: what to say while the ledger has no money yet ("quota": there will be none, so no
+ * cap either). A plan is about the whole run: a trial or a single step is judged by its own
+ * models, not by one it never calls. */
+export function spending(
+  kind: string,
+  p: PlanCost | undefined,
+  spent: number,
+): { headline: 'spent' | 'provider' | 'quota'; uncounted: string[] } {
+  if (!p) return { headline: 'spent', uncounted: [] }
+  const whole = WHOLE_RUNS.has(kind)
+  const trial = kind === 'sample'
+  const step = trial ? [] : (STAGE_KEYS[KIND_STAGE[kind] ?? 'other'] ?? [])
+  const used = new Set(step.map((key) => p.stage_models?.[key]))
+  const quota = whole ? p.quota : trial ? (p.sample_quota ?? []) : p.quota.filter((m) => used.has(m))
+  // A trial has a price when its models do; the list of the unknown ones is the whole run's.
+  const unknown = whole || (trial && p.sample_high_usd == null) ? p.unpriced : p.unpriced.filter((m) => used.has(m))
+  const uncounted = [...unknown, ...quota]
+  if (spent > 0) return { headline: 'spent', uncounted }
+  if (unknown.length > 0) return { headline: 'provider', uncounted }
+  const high = whole ? p.high_usd : p.sample_high_usd
+  const free = whole || trial ? high === 0 : [...used].every((m) => m !== undefined && quota.includes(m))
+  return { headline: quota.length > 0 && free ? 'quota' : 'spent', uncounted }
+}

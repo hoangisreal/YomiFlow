@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { JobRow } from './jobs'
-import { activity, modelInUse } from './monitor'
+import { activity, modelInUse, spending } from './monitor'
 
 const job = (kind: string, message: string, startedAt = '2026-12-24T10:00:00.000Z'): JobRow =>
   ({
@@ -73,5 +73,44 @@ describe('monitor activity', () => {
     const before = { model: 'openai:old', at: '2026-12-24T09:55:00.000Z' }
     expect(modelInUse(row, models, during)).toBe('openai:route')
     expect(modelInUse(row, models, before)).toBe('deepseek:translate')
+  })
+})
+
+describe('spending', () => {
+  const codex = ['codex-cli:g']
+  const mixed = { unpriced: [], quota: codex, high_usd: 2, sample_quota: [], sample_high_usd: 1 }
+
+  it('keeps the money and its cap when a subscription does only part of the run', () => {
+    expect(spending('auto', mixed, 0)).toEqual({ headline: 'spent', uncounted: codex })
+    expect(spending('series-auto', mixed, 1)).toEqual({ headline: 'spent', uncounted: codex })
+  })
+
+  it('says quota only when nothing in the job costs money', () => {
+    const all = { ...mixed, high_usd: 0, sample_quota: codex, sample_high_usd: 0 }
+    expect(spending('pipeline', all, 0)).toEqual({ headline: 'quota', uncounted: codex })
+    expect(spending('sample', all, 0)).toEqual({ headline: 'quota', uncounted: codex })
+  })
+
+  it('does not blame a model that a trial or a single step never calls', () => {
+    for (const kind of ['sample', 'translate']) {
+      expect(spending(kind, mixed, 0)).toEqual({ headline: 'spent', uncounted: [] })
+    }
+  })
+
+  it('judges a step or a trial by the models it uses', () => {
+    const stage_models = { translate: 'codex-cli:g', prescan_map: 'deepseek:f', prescan_reduce: 'codex-cli:g', review: 'x:y' }
+    const p = { ...mixed, stage_models, unpriced: ['x:y'], high_usd: null }
+    expect(spending('translate', p, 0)).toEqual({ headline: 'quota', uncounted: codex })
+    expect(spending('prescan', p, 0)).toEqual({ headline: 'spent', uncounted: codex })
+    expect(spending('auto-review', p, 0)).toEqual({ headline: 'provider', uncounted: ['x:y'] })
+    expect(spending('sample', p, 0)).toEqual({ headline: 'spent', uncounted: [] })
+    expect(spending('sample', { ...p, sample_high_usd: null }, 0).headline).toBe('provider')
+  })
+
+  it('leaves an unknown price to the provider until some of it is known', () => {
+    const unknown = { ...mixed, unpriced: ['x:y'], high_usd: null }
+    expect(spending('auto', unknown, 0)).toEqual({ headline: 'provider', uncounted: ['x:y', ...codex] })
+    expect(spending('auto', unknown, 0.2).headline).toBe('spent')
+    expect(spending('auto', undefined, 0)).toEqual({ headline: 'spent', uncounted: [] })
   })
 })

@@ -665,6 +665,7 @@ it('side by side, a save does not scroll back to the line the link named', async
   vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function scroll(this: Element) {
     if (this.id.startsWith('seg-')) scrolled.push(this.id)
   })
+  vi.stubGlobal('IntersectionObserver', undefined) // nothing is laid out here: every line counts as near
   await open('/v/1/editor', { chapter: 1, segment: 1 })
   fireEvent.click(await screen.findByText(i18n.t('reader.side')))
   await settle()
@@ -703,6 +704,7 @@ describe('what is typed in the editor is never dropped without a word', () => {
   }
 
   it('keeps the words typed while a line is being saved', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined) // nothing is laid out here: every line counts as near
     await open('/v/1/editor', { chapter: 1 })
     fireEvent.click(await screen.findByText(i18n.t('reader.side')))
     const release = hold('/segments/2')

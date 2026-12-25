@@ -10,7 +10,6 @@ import { SegmentRow } from './SegmentRow'
 import { TypoPanel } from './TypoPanel'
 import { type Draft, type Drafts, isUnsaved, type SegmentView, type SetDraft } from './drafts'
 import { findNextIssueChapter } from './nextIssue'
-import { LAZY_ROW } from './style'
 import { loadTypo, type Typo, TYPO_KEY } from './typo'
 
 export function Reader({
@@ -194,9 +193,7 @@ const Paragraph = memo(function Paragraph({
   const flag = v.issues.length > 0
   const toggle = () => setOpen(isOpen ? null : sid)
   return (
-    // The -ml-3 sits on this box, not on the <p>: content-visibility clips what overflows the
-    // box, so a closed paragraph lost the left edge of its tint and sat 12px off the open one.
-    <div id={`para-${sid}`} className={`-ml-3 ${isOpen ? '' : LAZY_ROW}`}>
+    <div id={`para-${sid}`} className="-ml-3">
       <p
         role="button"
         tabIndex={0}

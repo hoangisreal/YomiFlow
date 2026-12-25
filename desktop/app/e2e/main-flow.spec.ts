@@ -97,8 +97,7 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
   await page.getByRole('link', { name: 'Open the whole translation to read and edit' }).click()
   // The reader shows the book; clicking a paragraph opens its source and edit box.
   await page.locator('[id^="para-"] > p').first().click()
-  // Closed paragraphs are painted lazily (content-visibility), which clips whatever overflows
-  // their box: the tint must sit inside it, or it loses its left edge and looks shifted.
+  // The tint sits inside the paragraph's box, or it looks shifted beside the open one.
   const para = page.locator('[id^="para-"]').nth(2)
   const [boxLeft, tintLeft] = await para.evaluate((el) => [
     el.getBoundingClientRect().left,

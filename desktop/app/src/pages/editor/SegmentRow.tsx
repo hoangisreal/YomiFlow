@@ -10,23 +10,10 @@ import { estimateRows, plainChapterTitle } from '../../lib/jobs/volume'
 import { Layers } from './Layers'
 import { TranslatorNote } from './TranslatorNote'
 import { afterSave, type Draft, type SegmentView, type SetDraft } from './drafts'
-import { EDIT_BOX, LAZY_ROW } from './style'
+import { EDIT_BOX } from './style'
+import { useNearView } from './useNearView'
 
-// Memoised for the side-by-side rows: every row gets the same stable setDraft and its own draft
-// object, which stays the same object while another row is being typed in.
-export const SegmentRow = memo(function SegmentRow({
-  view,
-  vid,
-  focused,
-  edit,
-  setDraft,
-  noteEdit,
-  setNoteDraft,
-  onNext,
-  notesOn,
-  showRuby = true,
-  lazy = false,
-}: {
+type RowProps = {
   view: SegmentView
   vid: number
   focused: boolean
@@ -37,8 +24,71 @@ export const SegmentRow = memo(function SegmentRow({
   onNext?: () => void
   notesOn: boolean
   showRuby?: boolean
-  lazy?: boolean
-}) {
+}
+
+// Memoised for the side-by-side rows: every row gets the same stable setDraft and its own draft
+// object, which stays the same object while another row is being typed in.
+export const SegmentRow = memo(function SegmentRow({ lazy = false, ...row }: RowProps & { lazy?: boolean }) {
+  const { view, edit, noteEdit, showRuby = true } = row
+  const ref = useRef<HTMLLIElement>(null)
+  const { near, height } = useNearView(ref, lazy)
+  // Once used, a row stays whole: it may hold a running save, an error or an open history.
+  const [used, setUsed] = useState<'no' | 'yes' | 'to type in'>('no')
+  const whole = near || row.focused || edit !== null || noteEdit !== null || used !== 'no'
+  const dirty = edit !== null && edit.text !== (view.translation?.text ?? '')
+  return (
+    <li
+      ref={ref}
+      id={`seg-${view.segment.id}`}
+      onFocus={() => used === 'no' && setUsed(whole ? 'yes' : 'to type in')}
+      onPointerDown={() => whole && used === 'no' && setUsed('yes')}
+      onClick={() => whole && used === 'no' && setUsed('yes')} // a screen reader presses without a pointer
+      className={`grid grid-cols-2 gap-7 rounded-xl px-3 py-4 transition-colors duration-150 ${dirty ? 'bg-paper-raised ring-1 ring-amber' : 'hover:bg-paper-sunk/60'}`}
+    >
+      {whole ? <RowCells {...row} focused={row.focused || used === 'to type in'} /> : <FarCells view={view} showRuby={showRuby} height={height} />}
+    </li>
+  )
+})
+
+// A row out of view: its text only. Thousands of text boxes with their buttons took seconds to
+// build and made typing lag. Not `content-visibility: auto`: in WebKitGTK every such row is a layer,
+// gone through again for each frame, and scrolling fell to a quarter of the frames.
+function FarCells({ view, showRuby, height }: { view: SegmentView; showRuby: boolean; height?: number }) {
+  return (
+    <>
+      <SourceText view={view} showRuby={showRuby} />
+      <div className="flex min-w-0 items-start">
+        {/* Ctrl+Enter in the row above can land here: focus makes the row whole. */}
+        <p tabIndex={-1} data-far className="text-reading-vi mb-[94px] min-w-0 flex-1 border border-transparent p-3 whitespace-pre-wrap">
+          {view.translation?.text}
+        </p>
+        {/* As tall as the whole row was (32px are the row's own padding): the lines below stay put. */}
+        {height !== undefined && <svg aria-hidden width="0" height={height - 32} className="shrink-0" />}
+      </div>
+    </>
+  )
+}
+
+function SourceText({ view, showRuby }: { view: SegmentView; showRuby: boolean }) {
+  return (
+    <p className="text-reading-en whitespace-pre-wrap text-ink-muted">
+      {showRuby ? view.segment.plain_text : plainChapterTitle(view.segment.plain_text)}
+    </p>
+  )
+}
+
+function RowCells({
+  view,
+  vid,
+  focused,
+  edit,
+  setDraft,
+  noteEdit,
+  setNoteDraft,
+  onNext,
+  notesOn,
+  showRuby = true,
+}: RowProps) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const tr = view.translation
@@ -88,20 +138,15 @@ export const SegmentRow = memo(function SegmentRow({
         return
       }
       if (dirty) save.mutate({ sent: text })
-      const next = e.currentTarget.closest('li')?.nextElementSibling?.querySelector('textarea')
+      const next = e.currentTarget.closest('li')?.nextElementSibling?.querySelector<HTMLElement>('textarea, [data-far]')
       next?.focus()
     }
   }
 
   return (
-    <li
-      id={`seg-${view.segment.id}`}
-      className={`grid grid-cols-2 gap-7 rounded-xl px-3 py-4 transition-colors duration-150 ${dirty ? 'bg-paper-raised ring-1 ring-amber' : 'hover:bg-paper-sunk/60'} ${lazy && !dirty && !focused ? LAZY_ROW : ''}`}
-    >
+    <>
       <div className="min-w-0 space-y-2">
-        <p className="text-reading-en whitespace-pre-wrap text-ink-muted">
-          {showRuby ? view.segment.plain_text : plainChapterTitle(view.segment.plain_text)}
-        </p>
+        <SourceText view={view} showRuby={showRuby} />
         {/* The save is checked against these tags (422 otherwise), so they stay one click away. */}
         {hasTags && (
           <>
@@ -179,6 +224,6 @@ export const SegmentRow = memo(function SegmentRow({
         )}
         {tr && <Layers sid={view.segment.id} vid={vid} current={tr.text} />}
       </div>
-    </li>
+    </>
   )
-})
+}

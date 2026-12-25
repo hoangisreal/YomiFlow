@@ -196,7 +196,7 @@ const SCENARIOS = {
     await step('next chapter', () => open(second, '[id^=para-]'))
     await step('side by side', async () => {
       await page('document.querySelectorAll("[role=group] > button[aria-pressed]")[1].click()')
-      await until('the rows', 'return document.querySelectorAll("li textarea").length > 1000')
+      await until('the rows', 'return document.querySelectorAll("[id^=seg-]").length > 1000 && !!document.querySelector("li textarea")')
     })
     await sleep(500)
     await step('scroll, side by side', wheel)

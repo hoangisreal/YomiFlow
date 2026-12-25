@@ -252,9 +252,9 @@ def test_the_plan_prices_two_trials_from_the_estimate(tmp_path: Path) -> None:
     plan = comparing.compare_plan(settings, vid, [own, "deepseek:deepseek-v4-pro"])
     volume = pipeline.plan(settings, vid)
     assert plan.chapter == "Chapter One" and plan.needs_prescan
-    assert (plan.sample_low_usd, plan.sample_high_usd) == (
-        volume.sample_low_usd,
-        volume.sample_high_usd,
+    # The same guess from two formulas (one counts whole tokens): equal to a reader.
+    assert (plan.sample_low_usd, plan.sample_high_usd) == pytest.approx(
+        (volume.sample_low_usd, volume.sample_high_usd), rel=1e-3
     )
     assert plan.low_usd is not None and plan.high_usd is not None
     assert plan.sample_low_usd is not None and plan.low_usd >= plan.sample_low_usd

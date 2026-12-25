@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from yomiflow.interfaces.cli.common import _label, _source_lang
-from yomiflow.interfaces.cli.output import _not_segmented, _result, _say_warning
+from yomiflow.interfaces.cli.output import _not_segmented, _result, _say_warning, about_usd
 from yomiflow.usecases.config import Settings
 
 
@@ -181,10 +181,10 @@ def _backup(args: argparse.Namespace, settings: Settings) -> int:
 def _usd_guess(v: float | None, money: float | None = None) -> str:
     """``money``: what is left of it without the subscriptions (None: a price is unknown)."""
     if v is not None:
-        return f"~{v:.3f} USD"
+        return about_usd(v)
     if money is None:
         return "no price known"
-    return f"~{money:.3f} USD and a subscription's quota" if money else "a subscription's quota"
+    return f"{about_usd(money)} and a subscription's quota" if money else "a subscription's quota"
 
 
 def _estimate_series(name: str, settings: Settings) -> int:

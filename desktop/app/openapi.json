@@ -3655,7 +3655,7 @@
     "type": "object"
    },
    "PipelinePlan": {
-    "description": "What the volume page shows before the one cost question.",
+    "description": "What the volume page shows before the one cost question.\n\nAmounts are not rounded, here and in QueuePlan: whoever shows them rounds. Ten books of a\nthird of a cent, each rounded first, made a series that costs nothing.",
     "properties": {
      "cap_usd": {
       "anyOf": [

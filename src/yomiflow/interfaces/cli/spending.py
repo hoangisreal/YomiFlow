@@ -6,7 +6,7 @@ import argparse
 import sys
 
 from yomiflow.infra.llm.profiles import PLAN_KINDS
-from yomiflow.interfaces.cli.output import _OUT, ExitCode
+from yomiflow.interfaces.cli.output import _OUT, ExitCode, about_usd
 from yomiflow.usecases.config import ModelChoice, Settings
 
 # Commands that call a model: a terminal asks first, a script needs --budget or --yes (ADR-0012).
@@ -143,7 +143,7 @@ def _confirm_spend(args: argparse.Namespace, settings: Settings) -> bool:
         parts.append(
             "chưa ước tính được: model chưa có giá hoặc dùng hạn mức gói, mức trần không chặn được"
             if usd is None
-            else f"ước tính ~{usd:.3f} USD (để tham khảo, không phải báo giá)"
+            else f"ước tính {about_usd(usd)} (để tham khảo, không phải báo giá)"
         )
     spares = spare_models(settings) if args.command in {"translate", "run", "queue"} else []
     if spares:

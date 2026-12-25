@@ -76,10 +76,7 @@ def _reference_view(
     usd = (
         None
         if on_plan or price_for(choice.model, extra=extra, vendor=vendor, fetched=fetched) is None
-        else round(
-            estimate_cost(choice.model, tokens_in, tokens_out, extra, vendor, fetched=fetched),
-            4,
-        )
+        else estimate_cost(choice.model, tokens_in, tokens_out, extra, vendor, fetched=fetched)
     )
     learned = repo.event_since(
         conn, volume_id=vol.id, kind=REFERENCE_EVENT, resets=(repo.NOTEBOOK_RESET,)

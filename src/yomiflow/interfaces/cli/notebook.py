@@ -16,6 +16,7 @@ from yomiflow.interfaces.cli.output import (
     _result,
     _say_error,
     _say_warning,
+    about_usd,
 )
 from yomiflow.usecases.config import Settings
 
@@ -315,7 +316,7 @@ def _reference(args: argparse.Namespace, settings: Settings) -> int:
         print(f"tập {vid} chưa có bản dịch tham khảo: `yomiflow reference {vid} add <tệp>`")
     else:
         st = view.stats
-        cost = "chưa rõ giá" if view.learn_usd is None else f"~{view.learn_usd:.2f} USD"
+        cost = "chưa rõ giá" if view.learn_usd is None else about_usd(view.learn_usd)
         if view.learn_quota is not None:
             cost = f"dùng hạn mức gói thuê bao của {view.learn_quota}"
         print(

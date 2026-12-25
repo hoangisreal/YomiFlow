@@ -14,6 +14,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.estimate import Estimate
 from yomiflow.usecases.library.importing import import_epub
 
 
@@ -96,7 +97,7 @@ def test_plan_prices_fix_and_refine_on_a_translated_volume(
     plan = pipeline.plan(settings, vid)
     assert not plan.needs_prescan
     whole = est.source_tokens / 1000 * pipeline.FIX_REFINE_RATIO
-    assert plan.low_usd == round(whole * pipeline.RANGE[0], 2) and plan.high_usd
+    assert plan.low_usd == pytest.approx(whole * pipeline.RANGE[0]) and plan.high_usd
 
 
 def test_a_plan_on_a_local_model_is_free_and_says_where_it_runs(tmp_path: Path) -> None:
@@ -106,6 +107,65 @@ def test_a_plan_on_a_local_model_is_free_and_says_where_it_runs(tmp_path: Path) 
     plan = pipeline.plan(local, vid)
     assert plan.local and plan.low_usd == 0 and plan.high_usd == 0 and plan.unpriced == []
     assert not pipeline.plan(settings, vid).local  # echo is a dry run, not a local model
+
+
+def _small_series(tmp_path: Path, books: int = 10) -> tuple[Settings, int, list[int]]:
+    """Books of a few lines each, on a priced model, already read ahead."""
+    settings = Settings(data_dir=tmp_path / "d").all_on("deepseek", "deepseek-flash")
+    settings.ensure_dirs()
+    vols = []
+    with open_db(settings.db_path) as conn:
+        for n in range(1, books + 1):
+            chapters = [Chapter("c.xhtml", "C", f"<p>Book {n} is short.</p>{SCENE_BREAK_BODY}")]
+            epub = build_epub(tmp_path / f"b{n}.epub", chapters, title=f"Small {n}")
+            vols.append(import_epub(conn, epub, books_dir=settings.books_dir, series="S"))
+        series = int(conn.execute("SELECT id FROM series").fetchone()[0])
+    return settings, series, vols
+
+
+@pytest.mark.parametrize("mode", ["pipeline", "auto"])
+def test_many_small_volumes_are_not_free_together(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: services.QueueMode
+) -> None:
+    # Each price was rounded to the cent before the sum: ten small books cost "0 to 0 USD".
+    monkeypatch.setattr(pipeline, "_needs_prescan", lambda *_a: False)
+    settings, series, vols = _small_series(tmp_path)
+    real = services.estimate
+
+    def read_ahead(s: Settings, v: int, **kw: object) -> Estimate:
+        return real(s, v, **kw).model_copy(update={"phase1_usd": 0.0})  # type: ignore[arg-type]
+
+    monkeypatch.setattr(services, "estimate", read_ahead)
+    plans = [pipeline.plan(settings, v, mode="auto") for v in vols]
+    assert all(p.high_usd and 0 < p.high_usd < 0.005 for p in plans)  # under half a cent each
+    assert all((p.sample_low_usd or 0) > 0 and (p.step_usd["translate"] or 0) > 0 for p in plans)
+    queue = pipeline.queue_plan(settings, series, mode=mode)
+    assert queue.low_usd and queue.high_usd and queue.low_minutes > 0
+    each = [real(settings, v).phase2_usd or 0.0 for v in vols]
+    if mode == "auto":
+        assert queue.high_usd == pytest.approx(sum(p.high_usd or 0.0 for p in plans))
+        assert queue.high_minutes == pytest.approx(sum(p.high_minutes for p in plans))
+    else:
+        assert queue.high_usd == pytest.approx(sum(each) * pipeline.RANGE[1])
+
+
+def test_one_volume_without_a_price_leaves_the_series_without_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only one volume is still to be read ahead, by a model of unknown price.
+    settings, series, vols = _small_series(tmp_path, 3)
+    settings = settings.model_copy(update={"prescan_map": ModelChoice.parse("openrouter:x/y")})
+    monkeypatch.setattr(
+        "yomiflow.infra.store.repo.prescan_done",
+        lambda _conn, v, **_k: None if v == vols[1] else object(),
+    )
+    monkeypatch.setattr(services, "prescan_map_failures", lambda *_a: [])
+    assert (pipeline.plan(settings, vols[0]).high_usd or 0) > 0
+    assert pipeline.plan(settings, vols[1]).high_usd is None
+    for mode in ("pipeline", "auto"):
+        queue = pipeline.queue_plan(settings, series, mode=mode)
+        assert queue.low_usd is None and queue.high_usd is None
+        assert queue.unpriced == ["openrouter:x/y"]
 
 
 def test_a_plan_tells_an_unknown_price_from_a_subscription_and_from_nothing(

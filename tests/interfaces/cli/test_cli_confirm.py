@@ -81,7 +81,7 @@ def test_yes_starts_the_command(desk: _Desk, answer: str) -> None:
     ("argv", "shown"),
     [
         (["prescan", "1"], "ước tính ~0."),
-        (["translate", "1"], "ước tính ~0."),
+        (["translate", "1"], "ước tính <0.001 USD"),  # a book of a few lines
         (["queue", "S"], "ước tính ~0."),
         (["fix-pronouns", "1"], "mức trần 5.00 USD"),  # no estimate: the cap from the config
         (["probe"], "0.05 USD"),
@@ -93,6 +93,14 @@ def test_the_question_says_what_it_may_cost(
     assert desk.type("n\n", *argv) == ExitCode.USAGE
     assert shown in capsys.readouterr().err
     assert desk.paid == []
+
+
+def test_an_estimate_too_small_for_three_decimals_is_not_shown_as_nothing(
+    desk: _Desk, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cli.spending, "_spend_estimate", lambda *_a: (True, 2e-4))
+    assert desk.type("n\n", "translate", "1") == ExitCode.USAGE
+    assert "ước tính <0.001 USD" in capsys.readouterr().err
 
 
 def test_run_imports_first_then_asks_with_the_estimate(

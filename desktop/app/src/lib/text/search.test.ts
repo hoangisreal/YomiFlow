@@ -99,9 +99,13 @@ describe('Vietnamese typing', () => {
 describe('speed', () => {
   it('ranks thousands of prepared names well within a frame budget per keystroke', () => {
     const names = Array.from({ length: 5000 }, (_, i) => prepare(`vendor-${i % 40}/model-${i}-instruct-${i % 7}b`))
-    const t0 = performance.now()
-    for (const q of ['m', 'mo', 'model 49', 'instruct 3b', 'vndr 12']) search(names, q, (p) => p)
-    expect((performance.now() - t0) / 5).toBeLessThan(60)
+    // The fastest of five rounds: a busy machine only ever adds time, slow code is slow in each.
+    const rounds = Array.from({ length: 5 }, () => {
+      const t0 = performance.now()
+      for (const q of ['m', 'mo', 'model 49', 'instruct 3b', 'vndr 12']) search(names, q, (p) => p)
+      return (performance.now() - t0) / 5
+    })
+    expect(Math.min(...rounds)).toBeLessThan(60)
   })
 })
 

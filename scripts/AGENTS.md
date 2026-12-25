@@ -7,7 +7,8 @@
   `CONTRIBUTING.md`.
 - CI on pull requests and `main` (`.github/workflows/tests.yml`): pytest on Linux, Windows, macOS (always pass
   `encoding="utf-8"`), ruff, mypy, frontend with `gen:api` diff and Playwright, cargo fmt/clippy/test, audits.
-- `.github/workflows/desktop.yml` builds installers on a `v*` tag; the two `*-shots.yml` run by hand.
+- `.github/workflows/desktop.yml` builds installers: a `v*` tag makes a draft release, a run by hand only a test
+  build ("Test builds" in `CONTRIBUTING.md`). The two `*-shots.yml` run by hand.
 - Install Ubuntu packages only through `.github/workflows/ci_apt_install.sh`, never `apt-get` directly.
 - Third-party actions are pinned to commit SHAs.
 - A new bundled dependency needs a licence text (`desktop/licenses/`).

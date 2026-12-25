@@ -94,3 +94,49 @@ def test_desktop_workflow_runs_rust_shell_tests_before_building_installers() -> 
     pinned = re.search(r'channel = "([\d.]+)"', toolchain)
     assert pinned is not None and f"toolchain: {pinned.group(1)}" in tests_wf
     assert "cargo test --manifest-path desktop/src-tauri/Cargo.toml --locked" in tests_wf
+
+
+def _step(job: str, name: str) -> str:
+    step = _job(job).split(f"- name: {name}", 1)[1]
+    return re.split(r"^      - ", step, maxsplit=1, flags=re.M)[0]
+
+
+def test_only_a_pushed_tag_makes_a_draft_and_nothing_publishes_it() -> None:
+    triggers = WORKFLOW.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert re.findall(r"^  (\w+):", triggers, re.M) == ["workflow_dispatch", "push"]
+    assert 'tags: ["v*"]' in triggers and "branches" not in triggers
+    tag_only = "    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')\n"
+    assert tag_only in _job("release") and tag_only in _job("tests")
+    # Every other job may only read, so a test build cannot touch a release.
+    assert WORKFLOW.count("contents: write") == _job("release").count("contents: write") == 1
+    assert WORKFLOW.count("gh release") == 1 and "--draft" in _step("release", "Create draft")
+
+
+def test_a_test_build_says_which_commit_and_run_it_came_from() -> None:
+    # Two test builds of one version were both `yomiflow-Linux-X64`: a report could not say
+    # which commit it was about.
+    label = _step("build", "Label a test build")
+    assert "if: github.event_name != 'push'" in label
+    for part in ("tauri.conf.json", "GITHUB_SHA::7", "GITHUB_RUN_ID", "PREVIEW.txt"):
+        assert part in label
+    build = _job("build")
+    assert build.index("Name the release files") < build.index("Label a test build")
+    assert build.index("Label a test build") < build.index("name: yomiflow-")
+    # The app's own version stays what the files say: a label is not a version.
+    assert "set_version.py" not in label
+
+
+def test_artifact_names_do_not_collide_and_reach_the_draft() -> None:
+    names = re.findall(
+        r"uses: actions/upload-artifact@.*?\n          name: (\S.*?)\n", WORKFLOW, re.S
+    )
+    assert names == [
+        "lgpl-manifest-${{ runner.arch }}",
+        "yomiflow-${{ steps.label.outputs.prefix }}${{ runner.os }}-${{ runner.arch }}",
+        "yomiflow-lgpl-sources",
+    ]
+    # Empty on a tag, so the draft gets the names it always had.
+    assert re.search(r"^          pattern: yomiflow-\*", _job("release"), re.M)
+    assert re.search(r"^          pattern: lgpl-manifest-\*", _job("lgpl-sources"), re.M)
+    runners = re.search(r"inputs\.os \|\| '(\[.*?\])'", _job("build"))
+    assert runners is not None and len(set(json.loads(runners.group(1)))) == 6

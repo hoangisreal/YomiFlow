@@ -1,8 +1,9 @@
 # Desktop installers: Tauri shell + frozen Python sidecar, smoke-tested on each runner.
 # A `v*` tag builds 3 OSes × x64/arm64 (ADR-0013) and attaches
 # uniformly named files, SHA256SUMS.txt and, when the updater key is set, latest.json to a draft
-# GitHub Release for the maintainer to review and publish. Manual dispatch builds the runners
-# asked for (default 3: macOS minutes are expensive). Third-party actions are pinned to SHAs.
+# GitHub Release for the maintainer to review and publish. Manual dispatch makes a test build on
+# the runners asked for (default 3: macOS minutes are expensive): artifacts named after the
+# commit and the run, never a release. Third-party actions are pinned to SHAs.
 #
 # Updater signing is opt-in: secret TAURI_SIGNING_PRIVATE_KEY (+ _PASSWORD) and repository
 # variables UPDATER_PUBKEY and UPDATER_ENDPOINT. Without them the build is the same, minus the
@@ -195,9 +196,28 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+      # The app itself keeps its version (a second scheme would confuse the updater and the
+      # database): the artifact's name and a note inside it tell two test builds apart.
+      - name: Label a test build (version, commit, run)
+        id: label
+        if: github.event_name != 'push'
+        env:
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          ver=$(node -p 'require("./desktop/src-tauri/tauri.conf.json").version')
+          echo "prefix=v${ver}-${GITHUB_SHA::7}-run${GITHUB_RUN_ID}-" >> "$GITHUB_OUTPUT"
+          {
+            echo "YomiFlow test build, not a release."
+            echo "Made after version: $ver (the app shows this number)"
+            echo "Commit: $GITHUB_SHA ($BRANCH)"
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo "Use an empty data folder: see \"Test builds\" in CONTRIBUTING.md."
+          } > dist/PREVIEW.txt
+          cat dist/PREVIEW.txt
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: yomiflow-${{ runner.os }}-${{ runner.arch }}
+          name: yomiflow-${{ steps.label.outputs.prefix }}${{ runner.os }}-${{ runner.arch }}
           path: dist/*
           if-no-files-found: error
           retention-days: 3

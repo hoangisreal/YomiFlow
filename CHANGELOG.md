@@ -9,6 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed
 - The export says more about its result: lines whose translation does not fit the formatting of the book, warnings about the written file, and "Not checked" when epubcheck could not run (it used to read as "Warnings or errors"). `yomiflow export` and `yomiflow run` print the same warnings.
+- The privacy page says in full what leaves your computer and when: the text of the step you run, lines handed to a spare model, excerpts of a translation you learn from, and the question which models a provider has (no book text). Nothing new is sent. A new page, `docs/SUPPORT.md`, says which installers, providers and formats have been run for real and which are still experimental.
 
 ### Fixed
 - The EPUB check no longer says "Passed" when epubcheck stopped with an error and gave no message.

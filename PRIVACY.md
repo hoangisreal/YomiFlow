@@ -11,14 +11,29 @@
   `sudo apt remove yomi-flow`) không xóa ba thứ này, cũng không xóa thư mục của khung hiển thị (ngôn ngữ, giao
   diện, các tập mở gần đây, ảnh bìa thu nhỏ); cách xóa hẳn từng thứ: mục "Gỡ cài đặt" của
   [`docs/INSTALL.md`](docs/INSTALL.md#gỡ-cài-đặt).
-- Nhật ký chạy được ghi trong thư mục dữ liệu, đã che API key.
+- Nhật ký chạy được ghi trong thư mục dữ liệu, đã che API key. Nhật ký có thể chứa tên sách và đường dẫn trên máy bạn,
+  nên đừng đăng nguyên tệp lên nơi công khai.
 
 ## Cái gì rời khỏi máy
-- **Chỉ văn bản sách bạn yêu cầu dịch**, gửi tới **nhà cung cấp AI do bạn chọn** (DeepSeek, Gemini, OpenAI,
-  Anthropic, OpenRouter… qua API của họ, hoặc agent chính chủ của gói subscription). Chính sách dữ liệu của nhà cung
-  cấp đó áp dụng cho phần văn bản ấy; hãy đọc nó trước khi dùng. Model chạy cục bộ (Ollama, LM Studio) không gửi gì
-  ra ngoài.
-- Ứng dụng không gửi số liệu sử dụng, báo lỗi tự động hay định danh máy cho bất kỳ ai.
+- **Chữ trong sách, khi bạn cho chạy một bước dùng AI** (đọc trước, dịch, dịch thử, so sánh model, sửa xưng hô, biên
+  tập, tổng duyệt AI). Phần sách của bước đó, cùng phần sổ tay và bản dịch mà bước cần, được gửi tới **nhà cung cấp AI
+  do bạn chọn** (DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter… qua API của họ). Đọc trước gửi chữ của cả tập, kể cả
+  khi bạn chỉ dịch thử một chương. Chính sách dữ liệu của nhà cung cấp đó áp dụng cho phần này; hãy đọc nó trước khi
+  dùng.
+- **Model dự phòng:** nếu bạn đặt, những đoạn mà model chính từ chối hoặc làm lỗi được gửi tới model dự phòng. Model
+  chính chạy trên máy bạn mà model dự phòng ở nơi khác thì các đoạn đó rời máy; app nêu tên model ấy trước khi chạy.
+- **Model chạy trên máy** (Ollama, LM Studio) mà không có model dự phòng ở nơi khác: không có chữ nào ra ngoài.
+- **Gói subscription** (`codex`, `agy`, `claude`): chữ trong sách đi qua công cụ chính chủ của hãng. Công cụ đó có thể
+  tự gửi thêm dữ liệu sử dụng theo chính sách của hãng; YomiFlow không điều khiển được việc này.
+- **Bản dịch có sẵn mà bạn đưa vào để học:** app ghép nó với sách ngay trên máy. Khi bạn bấm học, các trích đoạn gồm
+  cả bản gốc lẫn bản dịch ấy được gửi tới model đọc trước. Nếu giữ ví dụ văn phong (tối đa 5 cặp đoạn), mỗi lượt dịch
+  về sau đều gửi kèm chúng.
+- **Hỏi danh sách model, không kèm chữ nào của sách:** khi bạn lưu khóa, chọn model, hoặc mở một tập dùng model chưa
+  rõ giá, app hỏi nhà cung cấp có những model nào và giá bao nhiêu. Yêu cầu đó mang khóa API của bạn. "Thử model"
+  trong Cài đặt thì gửi một câu mẫu viết sẵn trong app.
+- Ứng dụng không gửi số liệu sử dụng, báo lỗi tự động hay định danh máy cho bất kỳ ai. Nút **Lưu nhật ký để báo lỗi**
+  (mục Theo dõi) chỉ ghi một tệp vào thư mục Tải xuống: phiên bản, hệ máy, các bước, mã lỗi; không có khóa API, chữ của
+  sách, tên sách hay tên nhân vật. Tệp chỉ rời máy khi bạn tự gửi.
 - **Kiểm tra cập nhật (tùy chọn):** mặc định tắt tự động kiểm tra nền. Khi bạn bấm kiểm tra thủ công hoặc bật
   tự kiểm tra mỗi 24 giờ trong **Cài đặt → Cập nhật** (trên bản phát hành bật updater), app tải tệp
   `latest.json` từ GitHub Releases qua HTTPS (chỉ có siêu dữ liệu HTTP/IP chuẩn, không gửi sách, khóa hay
@@ -35,14 +50,19 @@
 
 ---
 
-**Summary (English):** YomiFlow runs on your machine. No telemetry, no YomiFlow account, no YomiFlow server.
-Your books, translations and logs stay in the local data directory; the web view's folder
-keeps small copies of the covers. Uninstalling leaves that directory, the config
-directory, the web view's folder and the keys in the OS keyring (service `YomiFlow`) in place; docs/INSTALL.md ("Gỡ cài đặt") says how
-to remove each. Only the text you ask to translate is sent,
-and only to the AI provider you picked; that provider's data policy applies to it. Update checks (manual, or
-optional every 24h when enabled in Settings → Updates on updater-enabled builds) only fetch `latest.json` from
-GitHub Releases over HTTPS—off by default, no book data or telemetry, never auto-installed. API keys live in the OS
-keyring, a password-encrypted vault, or the session only. They are never written to config, argv or logs.
-"Send books to your reader (OPDS)" is off by default; when you turn it on, only the exported books (`out/`) are
-shared on the local network, read-only and behind a PIN, until you turn it off or close the app.
+**Summary (English):** YomiFlow runs on your machine. No telemetry, no YomiFlow account, no YomiFlow server. Your
+books, translations and logs stay in the local data directory; the web view's folder keeps small copies of the covers.
+Uninstalling leaves that directory, the config directory, the web view's folder and the keys in the OS keyring
+(service `YomiFlow`) in place; docs/INSTALL.md ("Gỡ cài đặt") says how to remove each. Book text is sent only when you
+start a step that uses AI, with the notebook and earlier lines that step needs, and only to the AI providers you
+picked; their data policies apply. Reading ahead sends the whole volume. A spare model you set gets the lines the
+first one refuses or fails on, also when the first one runs on your machine. Learning from a translation you already
+have sends excerpts of both texts, and style examples you keep go along with every later translate request.
+Subscription tools (`codex`, `agy`, `claude`) are the vendor's own programs and may send usage data of their own.
+Asking a provider which models it has and what they cost carries your API key and no book text. "Save a report of this
+run" only writes a file, without keys, book text or names, for you to share or not. Update checks (manual, or optional
+every 24h when enabled in Settings → Updates on updater-enabled builds) only fetch `latest.json` from GitHub Releases
+over HTTPS—off by default, no book data or telemetry, never auto-installed. API keys live in the OS keyring, a
+password-encrypted vault, or the session only. They are never written to config, argv or logs. "Send books to your
+reader (OPDS)" is off by default; when you turn it on, only the exported books (`out/`) are shared on the local
+network, read-only and behind a PIN, until you turn it off or close the app.

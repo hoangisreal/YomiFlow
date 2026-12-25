@@ -22,6 +22,7 @@ Talks only to the local API (`web/`). File maps: `src/AGENTS.md` (shared code) a
   for `pnpm --dir desktop/app dev`.
 - `pnpm --dir desktop/app e2e` needs Chromium (`PW_CHROMIUM=/usr/bin/chromium`) and runs on the echo model.
 - Bookshelf speed with 200 books, scrolling and dragging: `PERF=1 pnpm --dir desktop/app e2e library-perf` prints
-  frame times.
+  frame times in Chromium. What the Linux app does (shelf, editor, start-up), also before and after a change:
+  `node desktop/scripts/perf_app.mjs`, with `--compare` for a second build and `--profile` for where the time goes.
 
 ADRs: 0011, 0013.

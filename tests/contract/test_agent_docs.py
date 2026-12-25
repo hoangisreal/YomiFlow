@@ -73,8 +73,8 @@ _CODE_DIRS = (
     "bench",
     "tests",
 )
-_CODE_SUFFIXES = frozenset({".py", ".ts", ".tsx", ".rs", ".sql", ".css"})
-_FILE_SUFFIX = re.compile(r"\.(py|md|tsx?|rs|sql|toml|json|css|ya?ml|lock)$")
+_CODE_SUFFIXES = frozenset({".py", ".ts", ".tsx", ".mjs", ".rs", ".sql", ".css"})
+_FILE_SUFFIX = re.compile(r"\.(py|md|tsx?|mjs|rs|sql|toml|json|css|ya?ml|lock)$")
 # Files and folders of the user's machine or build output: named in the docs, not in the repo.
 _NOT_IN_REPO = frozenset(
     {

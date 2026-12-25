@@ -1,13 +1,16 @@
 """Translated lines. Every write to one in the library is here, behind the ``human_locked``
-guard; only ``runs.reset_chapter_in_copy`` drops locked lines, and only in a scratch copy."""
+guard. Locked lines are dropped by ``remove_hand_edits``, when the reader asked for just that, and
+by ``runs.reset_chapter_in_copy``, only in a scratch copy."""
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Mapping, Sequence
 
 from yomiflow.infra.store.db import transaction
 from yomiflow.infra.store.errors import HumanLockedError, NotFoundError, StoreError
+from yomiflow.infra.store.repo.events import CHAPTERS_RESET, VOLUME_RESET, series_left
 from yomiflow.infra.store.repo.rows import (
     AttemptRow,
     ChapterProgress,
@@ -21,6 +24,7 @@ from yomiflow.infra.store.repo.rows import (
 )
 from yomiflow.infra.store.repo.runs import cache_put
 from yomiflow.infra.store.repo.segments import get_segment
+from yomiflow.infra.store.repo.volumes import get_volume
 
 MACHINE_ORIGINS = frozenset({"llm", "fallback", "cache"})
 # Short lines ("Yes.", "…!") recur with different speakers; only longer hand edits are reused
@@ -407,6 +411,54 @@ def clear_machine_translations(conn: sqlite3.Connection, *, segment_ids: Sequenc
     return cur.rowcount
 
 
+def remove_hand_edits(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> int:
+    """Drop the reader's own lines and forget them for the whole series; how many.
+
+    Only for a reset in which the reader ticked that box and confirmed it (ADR-0007), after a
+    backup: no run and no other use case may call it. What was typed stays in the history
+    (``translation_attempt``).
+    """
+    with transaction(conn):
+        rows = conn.execute(
+            "SELECT t.segment_id, s.volume_id, s.source_hash FROM translation t "
+            "JOIN segment s ON s.id = t.segment_id WHERE t.human_locked = 1 "
+            "AND t.segment_id IN (SELECT value FROM json_each(?))",
+            (id_marks(segment_ids),),
+        ).fetchall()
+        locked = id_marks([int(r["segment_id"]) for r in rows])
+        # Unlock first: the triggers refuse to delete a locked row.
+        conn.execute(
+            "UPDATE translation SET human_locked = 0, locked_at = NULL "
+            "WHERE segment_id IN (SELECT value FROM json_each(?))",
+            (locked,),
+        )
+        conn.execute(
+            "DELETE FROM translation WHERE segment_id IN (SELECT value FROM json_each(?))",
+            (locked,),
+        )
+        # Else the next run would put them back, from this volume or another one; or a move back
+        # to a series the volume has left would (ADR-0028).
+        homes = {
+            vid: {get_volume(conn, vid).series_id} | series_left(conn, vid)
+            for vid in {int(r["volume_id"]) for r in rows}
+        }
+        conn.executemany(
+            "DELETE FROM human_override WHERE series_id = ? AND source_hash = ?",
+            [(sid, r["source_hash"]) for r in rows for sid in homes[int(r["volume_id"])]],
+        )
+    return len(rows)
+
+
+def count_lines(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> tuple[int, int]:
+    """(machine lines, hand-edited lines) stored for these segments."""
+    row = conn.execute(
+        "SELECT COALESCE(SUM(human_locked = 0), 0), COALESCE(SUM(human_locked = 1), 0) "
+        "FROM translation WHERE segment_id IN (SELECT value FROM json_each(?))",
+        (id_marks(segment_ids),),
+    ).fetchone()
+    return int(row[0]), int(row[1])
+
+
 # What the offline `echo` provider records as the model: its output is the English source.
 DRY_RUN_MODEL = "echo"
 
@@ -529,16 +581,39 @@ def list_attempts(conn: sqlite3.Connection, segment_id: int) -> list[AttemptRow]
 
 def last_failures(conn: sqlite3.Connection, volume_id: int) -> dict[int, str]:
     """Why the newest try failed, per segment of the volume that has no translation at all, or
-    only the old text a start-over could not replace."""
+    only the old text a start-over could not replace. Tries from before a reset do not count: the
+    line is simply not translated yet."""
     rows = conn.execute(
-        "SELECT a.segment_id, a.error, MAX(a.id) FROM translation_attempt a "
+        "SELECT a.segment_id, s.chapter_id, a.created_at, a.error, MAX(a.id) "
+        "FROM translation_attempt a "
         "JOIN segment s ON s.id = a.segment_id LEFT JOIN translation t ON t.segment_id = s.id "
         "WHERE s.volume_id = ? AND a.valid = 0 AND (t.segment_id IS NULL OR (t.flag = ? AND "
         "a.id = (SELECT MAX(id) FROM translation_attempt WHERE segment_id = s.id))) "
         "GROUP BY a.segment_id",
         (volume_id, RESTART_FLAG),
     ).fetchall()
-    return {int(r["segment_id"]): str(r["error"]) for r in rows if r["error"]}
+    whole, chapters = _reset_times(conn, volume_id) if rows else ("", {})
+    return {
+        int(r["segment_id"]): str(r["error"])
+        for r in rows
+        if r["error"] and r["created_at"] > max(whole, chapters.get(int(r["chapter_id"]), ""))
+    }
+
+
+def _reset_times(conn: sqlite3.Connection, volume_id: int) -> tuple[str, dict[int, str]]:
+    """When the whole volume and when each chapter was last reset ("" = never)."""
+    whole = ""
+    chapters: dict[int, str] = {}
+    for r in conn.execute(
+        "SELECT kind, payload, created_at FROM event WHERE volume_id = ? AND kind IN (?, ?) "
+        "ORDER BY id",
+        (volume_id, VOLUME_RESET, CHAPTERS_RESET),
+    ):
+        if r["kind"] == VOLUME_RESET:
+            whole = str(r["created_at"])
+        else:
+            chapters.update(dict.fromkeys(json.loads(r["payload"])["chapters"], r["created_at"]))
+    return whole, chapters
 
 
 def failed_tries(

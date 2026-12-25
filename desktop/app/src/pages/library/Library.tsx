@@ -111,6 +111,12 @@ export function Library() {
   const detach = (ids: ReadonlySet<number>) =>
     after(arranging.detach(new Set(all.filter((v) => ids.has(v.id) && seriesSize(v.series_id) > 1).map((v) => v.id))))
 
+  const resetBooks = (ids: ReadonlySet<number>) => {
+    const books = all.filter((v) => ids.has(v.id))
+    const title = books.length === 1 ? t('reset.titleBook', { title: books[0].title }) : t('reset.titleBooks', { n: books.length })
+    setDialog({ kind: 'reset', title, volumes: books.map((v) => v.id) })
+  }
+
   const onBookMenu = useStable((vol: Volume, x: number, y: number, from: HTMLElement) => {
     // On a selected book the menu is about all of them, as dragging is.
     const ids = selected.has(vol.id) ? selected : new Set([vol.id])
@@ -125,6 +131,7 @@ export function Library() {
         { label: t('shelf.move'), onPick: () => setDialog({ kind: 'move', ids }) },
         ...(canDetach(ids) ? [{ label: t('shelf.detach'), onPick: () => detach(ids) }] : []),
         ...(one ? [{ label: t(selected.has(vol.id) ? 'shelf.unselect' : 'shelf.select'), onPick: () => onSelect(vol.id, false) }] : []),
+        { label: t('reset.open'), onPick: () => resetBooks(ids) },
         { label: t('library.remove'), danger: true, onPick: () => after(arranging.remove(ids)) },
       ],
     })
@@ -147,6 +154,15 @@ export function Library() {
         { label: t('shelf.selectAll'), onPick: () => setPicked(new Set([...selected, ...shelf.volumes.map((v) => v.id)])) },
         { label: t('shelf.up'), ...step(at - 1) },
         { label: t('shelf.down'), ...step(at + 1) },
+        {
+          label: t('reset.openSeries'),
+          onPick: () =>
+            setDialog({
+              kind: 'reset',
+              title: t('reset.titleSeries', { series: shelf.name }),
+              volumes: shelf.volumes.map((v) => v.id),
+            }),
+        },
       ],
     })
   })
@@ -288,6 +304,7 @@ export function Library() {
               canDetach={canDetach(selected)}
               onMove={() => setDialog({ kind: 'move', ids: selected })}
               onDetach={() => detach(selected)}
+              onReset={() => resetBooks(selected)}
               onRemove={() => after(arranging.remove(selected))}
               onClear={clear}
             />

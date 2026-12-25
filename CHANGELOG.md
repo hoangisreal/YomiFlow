@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The bookshelf can be sorted (opened lately, your own order, name, newest import, translated share), shown as a list, and its shelves folded.
 - Check books before they are imported: files you add show in a table with their cover, title, series and volume number to correct, one series can be set for all of them, and a file that is on the shelf already or a number in use is pointed out. Series are recognised however the book spells them.
 - Drop files on a series to import them straight into it; only a book in doubt is asked about. Add a whole folder by dropping it, or with "Choose folder" (not in the Linux app, whose file dialog cannot choose one). Imports go on while you use other pages, and a card in the sidebar shows how far they are.
+- Reset: take a whole series, single volumes, chosen chapters or a series' notebook back to how they were after the import, from the "⋯" menus, the selection bar or the volume page. Nothing is translated and no model is called. Lines edited by hand stay unless you tick them too and confirm; before those or a notebook go, the data is backed up and the app says where. Exported files, the reference translation and the amount spent stay.
 
 ### Changed
 - The bookshelf scrolls smoothly with many books: covers are scaled down to the size they are shown at and loaded as they come near, and a running translation redraws only its own book.

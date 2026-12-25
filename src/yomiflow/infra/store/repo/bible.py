@@ -7,8 +7,15 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from typing import Any
 
-from yomiflow.infra.store.repo.events import add_event, latest_event, newest_event_id
-from yomiflow.infra.store.repo.rows import one_row
+from yomiflow.infra.store.repo.events import (
+    CHAPTERS_RESET,
+    VOLUME_RESET,
+    add_event,
+    latest_event,
+    latest_event_row,
+    newest_event_id,
+)
+from yomiflow.infra.store.repo.rows import EventRow, one_row
 
 
 # ------------------------------------------------------------------ bible JSON + snapshots
@@ -143,6 +150,20 @@ def pending_bible_changes(conn: sqlite3.Connection, volume_id: int) -> list[str]
 
 PRESCAN_RESTART = "prescan.restart"  # the reader asked to read the volume ahead again
 START_OVER_EVENT = "translate.start_over"
+
+
+def open_start_over(conn: sqlite3.Connection, volume_id: int) -> EventRow | None:
+    """The latest start-over, unless a reset came after its last line: what is missing then was
+    taken away on purpose. Each reset records whether one was still going on (``unfinished``)."""
+    last = latest_event_row(conn, volume_id=volume_id, kind=START_OVER_EVENT)
+    if last is None:
+        return None
+    kinds = (VOLUME_RESET, CHAPTERS_RESET)
+    found = [latest_event_row(conn, volume_id=volume_id, kind=kind) for kind in kinds]
+    since = [e for e in found if e is not None and e.id > last.id]
+    if since and not max(since, key=lambda e: e.id).payload.get("unfinished"):
+        return None
+    return last
 
 
 def phase1_done(conn: sqlite3.Connection, volume_id: int) -> bool:

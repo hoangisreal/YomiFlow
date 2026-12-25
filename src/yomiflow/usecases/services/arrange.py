@@ -132,7 +132,7 @@ def _arrange(conn: sqlite3.Connection, change: Arrangement) -> Arranged:
     )
     for vid in sorted(moved):
         if vid in came_back:
-            _resume_phase1(conn, vid, came_back[vid].payload)
+            _resume_phase1(conn, vid, _state_left(conn, came_back[vid]))
         elif target[vid] not in carried:
             forget_phase1(conn, vid)
     return Arranged(
@@ -397,9 +397,17 @@ def _restore_notebook(
         repo.save_bible_json(conn, series_id, repo.load_snapshot(conn, digest))
     for left in _departures_of(conn, renumbering):
         if str(left.volume_id) not in renumbering.payload["before"]:
-            repo.add_event(
-                conn, volume_id=left.volume_id, kind=repo.SERIES_PLACE, payload=left.payload
-            )
+            state = _state_left(conn, left)
+            repo.add_event(conn, volume_id=left.volume_id, kind=repo.SERIES_PLACE, payload=state)
+
+
+def _state_left(conn: sqlite3.Connection, left: repo.EventRow) -> dict[str, Any]:
+    """What a volume had when it left a series. Reset since then, it has not been read ahead."""
+    if left.volume_id is None or not repo.reset_since(
+        conn, volume_id=left.volume_id, event_id=left.id
+    ):
+        return left.payload
+    return {**left.payload, "prescan": None, "approved": False, "status": "imported"}
 
 
 def _resume_phase1(conn: sqlite3.Connection, volume_id: int, state: Mapping[str, Any]) -> None:

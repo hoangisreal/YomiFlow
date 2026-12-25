@@ -568,6 +568,48 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/reset": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset
+         * @description Take volumes, chapters or the notebooks of their series back to how they were after
+         *     the import; calls no model. Hand edits go only with ``hand_edits``. 409 while a volume
+         *     it touches is at work.
+         */
+        post: operations["reset_api_v1_reset_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reset/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Preview
+         * @description What a reset would take away: machine lines, hand edits, notebook entries.
+         */
+        post: operations["reset_preview_api_v1_reset_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/rules/{rule_id}": {
         parameters: {
             query?: never;
@@ -3438,6 +3480,21 @@ export interface components {
             /** Text */
             text: string;
         };
+        /** NotebookLoss */
+        NotebookLoss: {
+            /** Characters */
+            characters: number;
+            /** Pairs */
+            pairs: number;
+            /** Series Id */
+            series_id: number;
+            /** Series Name */
+            series_name: string;
+            /** Terms */
+            terms: number;
+            /** Volumes */
+            volumes: number;
+        };
         /**
          * NotebookUsage
          * @description Per-entry line counts for one volume, plus names nested inside other entries' names.
@@ -3852,6 +3909,51 @@ export interface components {
             segment_id: number;
             /** Volume Id */
             volume_id: number;
+        };
+        /**
+         * ResetAsk
+         * @description What to take back. ``notebook`` is about the whole series of each volume.
+         */
+        ResetAsk: {
+            /** Chapter Ids */
+            chapter_ids?: number[] | null;
+            /**
+             * Hand Edits
+             * @default false
+             */
+            hand_edits: boolean;
+            /**
+             * Notebook
+             * @default false
+             */
+            notebook: boolean;
+            /**
+             * Translations
+             * @default true
+             */
+            translations: boolean;
+            /** Volume Ids */
+            volume_ids: number[];
+        };
+        /** ResetDone */
+        ResetDone: {
+            /** Backup */
+            backup: string | null;
+            /** Hand Edits */
+            hand_edits: number;
+            /** Lines */
+            lines: number;
+        };
+        /** ResetPreview */
+        ResetPreview: {
+            /** Hand Edits */
+            hand_edits: number;
+            /** Lines */
+            lines: number;
+            /** Notebooks */
+            notebooks: components["schemas"]["NotebookLoss"][];
+            /** Spent Usd */
+            spent_usd: number;
         };
         /** ReviewActionLog */
         ReviewActionLog: {
@@ -5566,6 +5668,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["StageReadiness"][];
+                };
+            };
+        };
+    };
+    reset_api_v1_reset_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetAsk"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetDone"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_preview_api_v1_reset_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetAsk"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetPreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

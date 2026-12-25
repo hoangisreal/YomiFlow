@@ -1,4 +1,5 @@
-"""Rearranging the shelf: volumes between series, their numbers, series names and order."""
+"""Rearranging the shelf (volumes between series, their numbers, series names and order), and
+taking books back to untranslated."""
 
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
@@ -33,6 +34,23 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
         none. ``before`` of the answer, sent back, undoes it. 409 (coded) for a number already
         taken, a book the series already has, or a volume of these series at work."""
         return store_call(lambda: arrange(body))
+
+    @r.post("/reset/preview")
+    def reset_preview(body: services.ResetAsk) -> services.ResetPreview:
+        """What a reset would take away: machine lines, hand edits, notebook entries."""
+        return store_call(lambda: services.reset_preview(settings, body))
+
+    @r.post("/reset")
+    def reset(body: services.ResetAsk) -> services.ResetDone:
+        """Take volumes, chapters or the notebooks of their series back to how they were after
+        the import; calls no model. Hand edits go only with ``hand_edits``. 409 while a volume
+        it touches is at work."""
+
+        def run() -> services.ResetDone:
+            with manager.idle_volumes(services.reset_volumes(settings, body)):
+                return services.reset(settings, body)
+
+        return store_call(run)
 
     @r.patch("/series/{series_id}")
     def series_rename(series_id: int, body: SeriesName) -> repo.SeriesRow:

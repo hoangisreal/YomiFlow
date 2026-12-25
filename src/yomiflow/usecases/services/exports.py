@@ -71,7 +71,7 @@ def export(
             target = out
         else:
             place = settings.out_dir if out is None else out
-            target = place / _own_name(conn, vol, place, bilingual=bilingual)
+            target = place / _own_name(conn, settings, vol, place, bilingual=bilingual)
         effective_style = settings.export_style if style is None else style
         return export_volume(
             conn,
@@ -128,7 +128,12 @@ def _filename(series: str, ordinal: int, *, bilingual: bool) -> str:
 
 
 def _own_name(
-    conn: sqlite3.Connection, vol: repo.VolumeRow, folder: Path, *, bilingual: bool
+    conn: sqlite3.Connection,
+    settings: Settings,
+    vol: repo.VolumeRow,
+    folder: Path,
+    *,
+    bilingual: bool,
 ) -> str:
     """What this volume's book is called in ``folder``.
 
@@ -139,20 +144,22 @@ def _own_name(
     plain = export_filename(vol.series_name, vol.ordinal, bilingual=bilingual)
     base = plain
     if not _comes_first(conn, vol):
-        if repo.export_owner(conn, folder / plain) == vol.id and (folder / plain).exists():
+        owner = repo.export_owner(conn, folder / plain, out_dir=settings.out_dir)
+        if owner == vol.id and (folder / plain).exists():
             return plain  # written before the other series got this name
         base = _filename(_safe(vol.series_name, mark=True), vol.ordinal, bilingual=bilingual)
     stem = base.removesuffix(".epub")
     names = (base if n == 1 else f"{stem} ({n}).epub" for n in itertools.count(1))
-    return next(name for name in names if _may_write(conn, vol, folder / name))
+    return next(name for name in names if _may_write(conn, settings, vol, folder / name))
 
 
 def _comes_first(conn: sqlite3.Connection, vol: repo.VolumeRow) -> bool:
-    """No older series on the shelf has a name that makes the same file name."""
+    """No older series has a name that makes the same file name. Removed books count: a series
+    must not change its files' name, which the home-network catalog groups by, when one goes."""
     key = _alike(vol.series_name)
     return not any(
         v.series_id < vol.series_id and _alike(v.series_name) == key
-        for v in repo.list_volumes(conn)
+        for v in repo.list_volumes(conn, archived=True)
     )
 
 
@@ -161,12 +168,14 @@ def _alike(series: str) -> str:
     return unicodedata.normalize("NFC", _safe(series)).casefold()
 
 
-def _may_write(conn: sqlite3.Connection, vol: repo.VolumeRow, path: Path) -> bool:
+def _may_write(
+    conn: sqlite3.Connection, settings: Settings, vol: repo.VolumeRow, path: Path
+) -> bool:
     if not path.exists():
         return True
-    owner = repo.export_owner(conn, path)
+    owner = repo.export_owner(conn, path, out_dir=settings.out_dir)
     if owner is None:  # not a file of this library
-        return False
+        return _is_last_export(conn, vol, path)
     if owner == vol.id:
         return True
     holder = repo.get_volume(conn, owner)
@@ -178,6 +187,15 @@ def _may_write(conn: sqlite3.Connection, vol: repo.VolumeRow, path: Path) -> boo
         for both in (False, True)
     }
     return holder.archived_at is not None or _NUMBERED.sub(".epub", path.name) not in own
+
+
+def _is_last_export(conn: sqlite3.Connection, vol: repo.VolumeRow, path: Path) -> bool:
+    """Windows and macOS find the file of "Abc" under "ABC" too, once the series is renamed."""
+    last = repo.latest_event(conn, volume_id=vol.id, kind="export") or {}
+    try:
+        return path.samefile(str(last.get("output", "")))
+    except OSError:  # gone
+        return False
 
 
 _NUMBERED = re.compile(r" \(\d+\)\.epub$")
@@ -231,7 +249,7 @@ def last_export(settings: Settings, volume_id: int) -> tuple[ExportView, Path | 
         lost = row is not None and repo.exported_over(conn, row)
         raw = None if row is None else row.payload
         names = [
-            _own_name(conn, vol, settings.out_dir, bilingual=bilingual)
+            _own_name(conn, settings, vol, settings.out_dir, bilingual=bilingual)
             for bilingual in (False, True)
         ]
     view = ExportView(

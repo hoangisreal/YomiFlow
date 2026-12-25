@@ -208,17 +208,25 @@ def exported_over(conn: sqlite3.Connection, export: EventRow) -> bool:
     return row is not None
 
 
-def export_owner(conn: sqlite3.Connection, path: Path) -> int | None:
+def export_owner(conn: sqlite3.Connection, path: Path, *, out_dir: Path) -> int | None:
     """The volume whose export was the last one written to ``path``; None: YomiFlow has not
-    written it. A library that was moved keeps the old folder in its log: the name decides."""
+    written it.
+
+    A library that was moved keeps its old folder in the log. In its ``out_dir``, and only there, a
+    file is known by the end of its path too: elsewhere a file that merely has the name of an
+    export is somebody's own."""
     output = "json_extract(payload, '$.output')"
-    row = conn.execute(
-        "SELECT volume_id FROM event WHERE kind = 'export' AND volume_id IS NOT NULL "
-        f"AND ({output} = :path OR substr({output}, -length(:unix)) = :unix "
-        f"OR substr({output}, -length(:win)) = :win) "
-        f"ORDER BY {output} = :path DESC, id DESC LIMIT 1",
-        {"path": str(path), "unix": f"/{path.name}", "win": f"\\{path.name}"},
-    ).fetchone()
+    select = "SELECT volume_id FROM event WHERE kind = 'export' AND volume_id IS NOT NULL AND "
+    newest = " ORDER BY id DESC LIMIT 1"
+    path = path.resolve()  # as the export wrote it down
+    row = conn.execute(f"{select}{output} = ?{newest}", (str(path),)).fetchone()
+    if row is None and path.parent == out_dir.resolve():
+        ends = {sep: f"{sep}{out_dir.name}{sep}{path.name}" for sep in "/\\"}
+        row = conn.execute(
+            f"{select}(substr({output}, -length(:unix)) = :unix "
+            f"OR substr({output}, -length(:win)) = :win){newest}",
+            {"unix": ends["/"], "win": ends["\\"]},
+        ).fetchone()
     return None if row is None else int(row[0])
 
 

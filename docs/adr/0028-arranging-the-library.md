@@ -37,5 +37,7 @@ series in two, each with its own notebook. The number is not a label: narrators 
 - Files already exported keep their old name and number until the next export. An export overwritten by another
   volume's is no longer offered.
 - Series whose names differ only in signs a file name cannot carry export to different files: the later one gets a mark
-  after its name. A file in the folder that YomiFlow did not write is never replaced; the export gets a number.
+  after its name. A book exported before the other series took the name keeps its file.
+- The export log says whose file it is, by its path. A file the log does not know is not written over: the export gets
+  a number. Only a file the reader names with `-o` is.
 - Rules and switched-off checks belong to the series and do not move with a volume.

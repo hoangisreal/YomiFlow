@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -108,6 +109,85 @@ def test_a_moved_library_still_knows_its_own_files(settings: Settings, tmp_path:
     moved = settings.model_copy(update={"data_dir": tmp_path / "moved"})
     settings.data_dir.rename(moved.data_dir)
     assert _export(moved, vid).name == name
+
+
+def test_a_file_elsewhere_with_the_name_of_an_export_is_not_ours(
+    settings: Settings, tmp_path: Path
+) -> None:
+    vid = _book(settings, tmp_path, "S")
+    name = _export(settings, vid).name
+    usb = tmp_path / "usb"
+    usb.mkdir()
+    (usb / name).write_bytes(b"corrected by hand")
+    first = services.export(settings, vid, usb).output
+    assert Path(first).name == "S - T01 (vi) (2).epub"
+    assert services.export(settings, vid, usb).output == first
+    assert (usb / name).read_bytes() == b"corrected by hand"
+
+
+@pytest.mark.parametrize("way", ["relative", "symlink"])
+def test_a_folder_reached_another_way_keeps_the_owners_of_its_files(
+    settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, way: str
+) -> None:
+    older, newer = _book(settings, tmp_path, "Other"), _book(settings, tmp_path, "A?B")
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "usb").mkdir()
+    out = Path("usb")
+    if way == "symlink":
+        out = tmp_path / "link"
+        try:
+            out.symlink_to(tmp_path / "usb", target_is_directory=True)
+        except OSError:
+            pytest.skip("no symlinks on this system")
+    kept = Path(services.export(settings, newer, out).output)
+    before = kept.read_bytes()
+    with open_db(settings.db_path) as conn:
+        conn.execute("UPDATE series SET name = 'A:B' WHERE name = 'Other'")
+        conn.commit()
+    _export(settings, older)  # the log's newest file of that name is this one, elsewhere
+    assert services.export(settings, older, out).output != str(kept)
+    assert kept.read_bytes() == before
+
+
+def test_an_export_elsewhere_does_not_take_over_a_moved_library(
+    settings: Settings, tmp_path: Path
+) -> None:
+    older, newer = _book(settings, tmp_path, "Other"), _book(settings, tmp_path, "A?B")
+    name = _export(settings, newer).name
+    moved = settings.model_copy(update={"data_dir": tmp_path / "moved"})
+    settings.data_dir.rename(moved.data_dir)
+    before = (moved.out_dir / name).read_bytes()
+    with open_db(moved.db_path) as conn:
+        conn.execute("UPDATE series SET name = 'A:B' WHERE name = 'Other'")
+        conn.commit()
+    services.export(moved, older, tmp_path / "usb")
+    assert _export(moved, older).name != name
+    assert (moved.out_dir / name).read_bytes() == before
+
+
+def test_removing_a_look_alike_does_not_rename_the_other_series(
+    settings: Settings, tmp_path: Path
+) -> None:
+    first = _book(settings, tmp_path, "A:B")
+    second = [_book(settings, tmp_path, "A?B", n) for n in (1, 2)]
+    names = [_export(settings, vid).name for vid in (first, *second)]
+    services.remove_volume(settings, first)
+    assert [_export(settings, vid).name for vid in second] == names[1:]
+    services.restore_volume(settings, first)
+    assert _export(settings, first).name == names[0]
+
+
+def test_a_series_renamed_only_in_case_goes_on_with_its_file(
+    settings: Settings, tmp_path: Path
+) -> None:
+    vid = _book(settings, tmp_path, "Abc")
+    old = _export(settings, vid)
+    with open_db(settings.db_path) as conn:
+        conn.execute("UPDATE series SET name = 'ABC'")
+        conn.commit()
+    # Windows and macOS find the old file under the new name; here a second name does the same.
+    os.link(old, old.with_name("ABC - T01 (vi).epub"))
+    assert _export(settings, vid).name == "ABC - T01 (vi).epub"
 
 
 def test_a_folder_given_to_the_command_line_is_no_exception(

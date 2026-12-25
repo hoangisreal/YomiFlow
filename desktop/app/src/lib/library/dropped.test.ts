@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
-import { booksOf, filesOf, isBook } from './dropped'
+import { booksOf, canPickFolder, filesOf, isBook } from './dropped'
 
 const file = (name: string) => new File(['x'], name)
 const leaf = (name: string) =>
@@ -50,6 +50,14 @@ it('stops at a limit and says so', async () => {
   expect([found.files.length, found.cut]).toEqual([300, true])
   expect(booksOf(many.map(file))).toMatchObject({ cut: true })
   expect(booksOf([file('b.jpg'), file('b.epub')])).toMatchObject({ files: [{ name: 'b.epub' }], cut: false })
+})
+
+it('offers to choose a folder where the file dialog can', () => {
+  const kit = (os: string, rest: string) => canPickFolder(`Mozilla/5.0 (${os}) AppleWebKit/605.1.15 (KHTML, like Gecko) ${rest}`)
+  expect(kit('X11; Linux x86_64', 'Version/26.0 Safari/605.1.15')).toBe(false)
+  expect(kit('X11; Linux x86_64', 'Chrome/140.0.0.0 Safari/537.36')).toBe(true)
+  expect(kit('Macintosh; Intel Mac OS X 10_15_7', '')).toBe(true)
+  expect(kit('Windows NT 10.0; Win64; x64', 'Chrome/140.0.0.0 Safari/537.36 Edg/140.0.0.0')).toBe(true)
 })
 
 it('knows a book by its ending', () => {

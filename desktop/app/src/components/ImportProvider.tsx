@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, unwrapVoid, upload } from '../api/client'
-import { ACCEPT, booksOf, type Found } from '../lib/library/dropped'
+import { ACCEPT, booksOf, canPickFolder, type Found } from '../lib/library/dropped'
 import { importQueue, type Incoming } from '../lib/library/importQueue'
 import { ImportsContext, type Imports } from '../lib/library/imports'
 import type { Volume } from '../lib/library/shelves'
@@ -45,7 +45,7 @@ export function ImportProvider({ children }: { children: ReactNode }) {
           if (books.files.length) queue.add(books.files, into)
         }),
       pickFiles: () => files.current?.click(),
-      pickFolder: () => folder.current?.click(),
+      pickFolder: canPickFolder() ? () => folder.current?.click() : null,
       show: () => setOpen(true),
     }),
     [queue],

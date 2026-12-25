@@ -196,9 +196,11 @@ export function Library() {
               />
             </label>
           )}
-          <Button variant="ghost" onClick={pickFolder}>
-            {t('imports.pickFolder')}
-          </Button>
+          {pickFolder && (
+            <Button variant="ghost" onClick={pickFolder}>
+              {t('imports.pickFolder')}
+            </Button>
+          )}
           <Button onClick={pickFiles}>
             <PlusIcon />
             {t('library.import')}

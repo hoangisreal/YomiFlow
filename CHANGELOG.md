@@ -9,7 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - A "⋯" menu (or right click) on books and series: edit title, series and volume number, move, rename, merge, take out of the series, remove. Select several books with Ctrl or Shift and do it to all of them.
 - The bookshelf can be sorted (opened lately, your own order, name, newest import, translated share), shown as a list, and its shelves folded.
 - Check books before they are imported: files you add show in a table with their cover, title, series and volume number to correct, one series can be set for all of them, and a file that is on the shelf already or a number in use is pointed out. Series are recognised however the book spells them.
-- Drop files on a series to import them straight into it; only a book in doubt is asked about. Add a whole folder by dropping it or with "Choose folder". Imports go on while you use other pages, and a card in the sidebar shows how far they are.
+- Drop files on a series to import them straight into it; only a book in doubt is asked about. Add a whole folder by dropping it, or with "Choose folder" (not in the Linux app, whose file dialog cannot choose one). Imports go on while you use other pages, and a card in the sidebar shows how far they are.
 
 ### Changed
 - The bookshelf scrolls smoothly with many books: covers are scaled down to the size they are shown at and loaded as they come near, and a running translation redraws only its own book.

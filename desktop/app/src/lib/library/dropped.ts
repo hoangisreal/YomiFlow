@@ -8,6 +8,11 @@ const MAX_ENTRIES = 20_000
 export const isBook = (name: string) =>
   !name.startsWith('.') && KINDS.some((kind) => name.toLowerCase().endsWith(kind))
 
+/** WebKitGTK (the app on Linux) asks for files even when the page wants a folder: its file dialog
+ * is never told. Dropping a folder does not go through that dialog. */
+export const canPickFolder = (agent = navigator.userAgent) =>
+  !(agent.includes('Linux') && agent.includes('AppleWebKit') && !agent.includes('Chrom'))
+
 export interface Found {
   files: File[]
   cut: boolean // there were more than the app takes at once

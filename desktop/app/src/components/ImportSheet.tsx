@@ -78,9 +78,11 @@ export function ImportSheet({ note, onClose }: { note: 'cut' | 'none' | null; on
           <Button variant="ghost" size="sm" onClick={pickFiles}>
             {t('imports.moreFiles')}
           </Button>
-          <Button variant="ghost" size="sm" onClick={pickFolder}>
-            {t('imports.pickFolder')}
-          </Button>
+          {pickFolder && (
+            <Button variant="ghost" size="sm" onClick={pickFolder}>
+              {t('imports.pickFolder')}
+            </Button>
+          )}
           <Button variant="quiet" size="icon" aria-label={t('common.close')} onClick={onClose}>
             <XIcon />
           </Button>

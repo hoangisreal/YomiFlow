@@ -8,7 +8,7 @@ export interface Imports {
   /** Add files. `into`: the series whose shelf they were dropped on. */
   take: (found: Promise<Found>, into?: string | null) => void
   pickFiles: () => void
-  pickFolder: () => void
+  pickFolder: (() => void) | null // null: this system's file dialog cannot choose one
   show: () => void // the table of waiting books
 }
 

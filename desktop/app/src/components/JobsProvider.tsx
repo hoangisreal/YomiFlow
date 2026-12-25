@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { notify } from '../lib/desktop/desktop'
-import { ACTIVE, JobsContext, movedFrom, type JobEvent, type JobRow, type JobsState, type RouteEvent } from '../lib/jobs/jobs'
+import { ACTIVE, JobsContext, jobsStore, movedFrom, type JobEvent, type JobRow, type RouteEvent } from '../lib/jobs/jobs'
 import { jobMessage, needsReview } from '../lib/jobs/outcome'
 import { sidecar } from '../lib/desktop/sidecar'
 import { streamEvents } from '../lib/jobs/sse'
@@ -33,7 +33,7 @@ function parseJsonEvent<T>(kind: string, raw: string): T | null {
 export function JobsProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient()
   const { t } = useTranslation()
-  const [state, setState] = useState<JobsState>({ jobs: {}, routes: {}, ended: {} })
+  const [store] = useState(jobsStore)
   // Read through a ref: a language switch must not reopen the stream (and forget which jobs
   // were running, so their end would not be notified).
   const tRef = useRef(t)
@@ -60,7 +60,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
             seen.set(data.job.id, data.job.status)
             // Watched finishing in this session (the first snapshot also lists old jobs).
             const ended = before !== undefined && ACTIVE.has(before) && !ACTIVE.has(data.job.status)
-            setState((s) => ({
+            store.update((s) => ({
               ...s,
               jobs: { ...s.jobs, [data.job.id]: data },
               ended: ended ? { ...s.ended, [data.job.id]: true } : s.ended,
@@ -95,7 +95,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
           } else if (ev.event === 'route') {
             const data = parseJsonEvent<RouteEvent>('route', ev.data)
             if (!data) return
-            setState((s) => ({ ...s, routes: { ...s.routes, [data.volume_id]: data } }))
+            store.update((s) => ({ ...s, routes: { ...s.routes, [data.volume_id]: data } }))
           }
         },
       })
@@ -103,7 +103,7 @@ export function JobsProvider({ children }: { children: ReactNode }) {
       console.warn('no job stream', err)
     })
     return () => ctrl.abort()
-  }, [qc])
+  }, [qc, store])
 
-  return <JobsContext.Provider value={state}>{children}</JobsContext.Provider>
+  return <JobsContext.Provider value={store}>{children}</JobsContext.Provider>
 }

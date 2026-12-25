@@ -26,12 +26,12 @@ export interface FilterInput extends StatusInput {
 
 /** Filter chips on the bookshelf: running or partially translated = active; open warnings =
  * issues; every segment translated = done. */
-export function matchesLibraryFilter(vol: FilterInput, job: JobEvent | undefined, filter: LibraryFilter): boolean {
+export function matchesLibraryFilter(vol: FilterInput, busy: boolean, filter: LibraryFilter): boolean {
   if (filter === 'all') return true
   const done = vol.segments > 0 && vol.translated >= vol.segments
   if (filter === 'issues') return Boolean(vol.open_issues)
-  if (filter === 'done') return done && !job
-  if (filter === 'active') return Boolean(job) || (!done && vol.translated > 0) || vol.status === 'prescanned' || vol.status === 'translating'
+  if (filter === 'done') return done && !busy
+  if (filter === 'active') return busy || (!done && vol.translated > 0) || vol.status === 'prescanned' || vol.status === 'translating'
   return true
 }
 

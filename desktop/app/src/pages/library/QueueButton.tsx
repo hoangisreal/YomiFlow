@@ -8,7 +8,7 @@ import { RunModeSwitch, type ModeOption } from '../../components/RunModeSwitch'
 import { Button, ErrorBox } from '../../components/ui'
 import { useConfirm } from '../../lib/ui/confirm'
 import { usd } from '../../lib/text/format'
-import { ACTIVE, useJobs } from '../../lib/jobs/jobs'
+import { ACTIVE, useJobs, useJobsValue } from '../../lib/jobs/jobs'
 import { jobMessage } from '../../lib/jobs/outcome'
 import type { StageReadiness } from '../../lib/jobs/readiness'
 import { latestQueueJob, queueQuestions, queueStop } from '../../lib/jobs/seriesQueue'
@@ -22,12 +22,13 @@ export function QueueButton({ seriesId, volumes }: { seriesId: number; volumes: 
   const { t, i18n } = useTranslation()
   const confirm = useConfirm()
   const qc = useQueryClient()
-  const { jobs } = useJobs()
   const [mode, setMode] = useState<RunMode>('auto')
   const [missing, setMissing] = useState<StageReadiness[]>([])
   const [nothing, setNothing] = useState(false)
   const ids = volumes.map((v) => v.id)
-  const busy = Object.values(jobs).some((e) => ids.includes(e.job.volume_id) && ACTIVE.has(e.job.status))
+  const busy = useJobsValue(({ jobs }) =>
+    Object.values(jobs).some((e) => ids.includes(e.job.volume_id) && ACTIVE.has(e.job.status)),
+  )
   // Switching mode fetches that mode's plan; a click refreshes it once more before the question.
   const plans = useQuery({
     queryKey: ['series', seriesId, 'queue-plan', mode],

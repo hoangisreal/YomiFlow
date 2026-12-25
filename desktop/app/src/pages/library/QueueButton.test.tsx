@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../../i18n'
-import { JobsContext, type JobEvent, type JobRow } from '../../lib/jobs/jobs'
+import { JobsContext, jobsStore, type JobEvent, type JobRow } from '../../lib/jobs/jobs'
 import { ConfirmProvider } from '../../components/ConfirmProvider'
 import { QueueButton, QueueNote } from './QueueButton'
 import type { Volume } from './Shelf'
@@ -127,7 +127,7 @@ describe('QueueNote', () => {
     volume_cost: { calls: 0, input_tokens: 0, output_tokens: 0, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0 },
   })
   const withJobs = (jobs: Record<number, JobEvent>) => (
-    <JobsContext.Provider value={{ jobs, routes: {}, ended: {} }}>
+    <JobsContext.Provider value={jobsStore({ jobs })}>
       <I18nextProvider i18n={i18n}>
         <QueueNote volumes={volumes} />
       </I18nextProvider>

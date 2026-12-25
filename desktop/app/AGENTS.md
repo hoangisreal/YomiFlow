@@ -20,5 +20,6 @@ Talks only to the local API (`web/`). File maps: `src/AGENTS.md` (shared code) a
 - Browser development: `yomiflow serve --origin http://localhost:5173` with `VITE_API_BASE` and `VITE_API_TOKEN`
   for `pnpm --dir desktop/app dev`.
 - `pnpm --dir desktop/app e2e` needs Chromium (`PW_CHROMIUM=/usr/bin/chromium`) and runs on the echo model.
+- Bookshelf speed with 200 books: `PERF=1 pnpm --dir desktop/app e2e library-perf` prints frame times.
 
 ADRs: 0011, 0013.

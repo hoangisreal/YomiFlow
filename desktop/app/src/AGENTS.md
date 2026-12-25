@@ -25,7 +25,8 @@ App
 - `components/ReferencePanel.tsx`: `ReferencePanel` · `components/NotConnected.tsx`: `NotConnected`
 
 `lib/`: each file is tested beside it
-- `lib/jobs/jobs.ts`: `JobEvent`, `useVolumeJob`, `useStopJob` · `lib/jobs/sse.ts`: `SseParser`, `streamEvents`
+- `lib/jobs/jobs.ts`: `JobEvent`, `useVolumeJob`, `useJobsValue` (renders only on that value), `useStopJob`
+- `lib/jobs/sse.ts`: `SseParser`, `streamEvents`
 - `lib/jobs/jobLog.ts`: `useJobLog`, `mergeLog` · `lib/jobs/monitor.ts`: `activity`, `modelInUse`
 - `lib/jobs/volume.ts`: `PAID`, `usePlan` · `lib/jobs/status.ts`: `volumeStatus`
 - `lib/jobs/outcome.ts`: `jobMessage`, `finishedNotice` (a kind that rewrites lines joins `LINE_JOBS`)
@@ -36,7 +37,8 @@ App
 - `lib/text/issueText.ts`, `lib/text/issues.ts`, `lib/text/issuePage.ts`: QA findings
 - `lib/text/bible.ts`, `lib/text/reference.ts`, `lib/text/compare.ts`: wording of those pages
 - `lib/text/search.ts`: `search`, `fold`, `untelex` · `lib/text/format.ts`: `usd`, `duration`
-- `lib/ui/confirm.ts`, `lib/ui/theme.ts`, `lib/ui/sidebar.ts`, `lib/ui/recent.ts`, `lib/ui/cover.ts`: hooks
+- `lib/ui/confirm.ts`, `lib/ui/theme.ts`, `lib/ui/sidebar.ts`, `lib/ui/recent.ts`: hooks
+- `lib/ui/cover.ts`: `useCoverUrl` (scaled down once per size), `useNear`, `limiter`
 - `lib/ui/providerLogos.ts`: `logoFor` · `lib/ui/dropGuard.ts`: `guardFileDrops`
 - `lib/ui/features.ts`: export style and AI review · `lib/ui/secretStore.ts`, `lib/ui/share.ts`: Settings
 - `lib/desktop/sidecar.ts`: `sidecar` (address and token) · `lib/desktop/desktop.ts`: `notify`, `checkUpdate`

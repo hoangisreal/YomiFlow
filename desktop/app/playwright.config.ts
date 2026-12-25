@@ -5,6 +5,10 @@ import { defineConfig } from '@playwright/test'
 const API = 'http://127.0.0.1:8765'
 const TOKEN = 'e2e-' + 't'.repeat(28) // desktop/scripts/e2e_server.py; test-only
 
+// README_SHOTS (e2e/readme-shots.spec.ts) needs the demo library, PERF (e2e/library-perf.spec.ts) a
+// large one, and every other spec the fixture.
+const SERVER = process.env.README_SHOTS ? 'readme_demo_server' : process.env.PERF ? 'perf_library_server' : 'e2e_server'
+
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
@@ -19,8 +23,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      // README_SHOTS (e2e/readme-shots.spec.ts) needs the demo library instead of the fixture.
-      command: `uv run --project ../.. python ../scripts/${process.env.README_SHOTS ? 'readme_demo_server' : 'e2e_server'}.py --port 8765`,
+      command: `uv run --project ../.. python ../scripts/${SERVER}.py --port 8765`,
       url: `${API}/api/v1/health`,
       reuseExistingServer: false,
       timeout: 120_000,

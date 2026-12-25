@@ -17,18 +17,18 @@ describe('library status filters', () => {
   const empty = { status: 'imported', segments: 0, translated: 0, open_issues: 0 }
 
   it('classifies books into all, active, issues and done', () => {
-    expect(matchesLibraryFilter(imported, undefined, 'all')).toBe(true)
-    expect(matchesLibraryFilter(imported, undefined, 'active')).toBe(false)
-    expect(matchesLibraryFilter(prescanned, undefined, 'active')).toBe(true)
-    expect(matchesLibraryFilter(partial, undefined, 'active')).toBe(true)
-    expect(matchesLibraryFilter(warned, undefined, 'issues')).toBe(true)
-    expect(matchesLibraryFilter(warned, undefined, 'done')).toBe(true)
-    expect(matchesLibraryFilter(done, undefined, 'done')).toBe(true)
-    expect(matchesLibraryFilter(done, undefined, 'issues')).toBe(false)
+    expect(matchesLibraryFilter(imported, false, 'all')).toBe(true)
+    expect(matchesLibraryFilter(imported, false, 'active')).toBe(false)
+    expect(matchesLibraryFilter(prescanned, false, 'active')).toBe(true)
+    expect(matchesLibraryFilter(partial, false, 'active')).toBe(true)
+    expect(matchesLibraryFilter(warned, false, 'issues')).toBe(true)
+    expect(matchesLibraryFilter(warned, false, 'done')).toBe(true)
+    expect(matchesLibraryFilter(done, false, 'done')).toBe(true)
+    expect(matchesLibraryFilter(done, false, 'issues')).toBe(false)
     // A running job marks a finished book active and not done; 0-segment books are never done.
-    expect(matchesLibraryFilter(done, makeJob(), 'done')).toBe(false)
-    expect(matchesLibraryFilter(done, makeJob(), 'active')).toBe(true)
-    expect(matchesLibraryFilter(empty, undefined, 'done')).toBe(false)
+    expect(matchesLibraryFilter(done, true, 'done')).toBe(false)
+    expect(matchesLibraryFilter(done, true, 'active')).toBe(true)
+    expect(matchesLibraryFilter(empty, false, 'done')).toBe(false)
   })
 })
 

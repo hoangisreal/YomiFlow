@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { useEffect, useRef, type MouseEvent } from 'react'
+import { memo, useEffect, useRef, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Schemas } from '../../api/client'
 import { BookCover } from '../../components/BookCover'
@@ -33,7 +33,8 @@ export function Shelf({ series, volumes, index, added }: { series: string; volum
   )
 }
 
-export function ShelfBook({ vol, fresh, showSeries = false }: { vol: Volume; fresh: boolean; showSeries?: boolean }) {
+/** Memoised: the shelf renders again whenever any job moves on, its other books do not. */
+export const ShelfBook = memo(function ShelfBook({ vol, fresh, showSeries = false }: { vol: Volume; fresh: boolean; showSeries?: boolean }) {
   const { t } = useTranslation()
   const job = useVolumeJob(vol.id)
   const status = volumeStatus(vol, job, t)
@@ -69,4 +70,4 @@ export function ShelfBook({ vol, fresh, showSeries = false }: { vol: Volume; fre
       </StatusChip>
     </Link>
   )
-}
+})

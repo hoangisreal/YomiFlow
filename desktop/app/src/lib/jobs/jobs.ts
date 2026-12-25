@@ -1,7 +1,7 @@
 // One live view of every job, fed by the sidecar's SSE stream (`components/JobsProvider`); other
 // screens read it here and their queries are refreshed when a job of their volume changes.
 import { useMutation, useMutationState } from '@tanstack/react-query'
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import { api, unwrap, type Schemas } from '../../api/client'
 
 export type JobRow = Schemas['JobRow']
@@ -28,18 +28,61 @@ export interface JobsState {
   ended: Record<number, true>
 }
 
-export const JobsContext = createContext<JobsState>({ jobs: {}, routes: {}, ended: {} })
+/** The state outside React: the stream ticks twice a second, and only what shows the job that
+ * changed renders again, not every book on the shelf. */
+export interface JobsStore {
+  get: () => JobsState
+  update: (change: (s: JobsState) => JobsState) => void
+  subscribe: (listener: () => void) => () => void
+}
+
+export function jobsStore(initial: Partial<JobsState> = {}): JobsStore {
+  let state: JobsState = { jobs: {}, routes: {}, ended: {}, ...initial }
+  const listeners = new Set<() => void>()
+  return {
+    get: () => state,
+    update: (change) => {
+      state = change(state)
+      listeners.forEach((l) => l())
+    },
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+  }
+}
+
+export const JobsContext = createContext<JobsStore>(jobsStore())
 
 export const ACTIVE = new Set(['queued', 'running'])
 
+/** One value read from the live jobs; renders again only when that value changes, so `select`
+ * returns a primitive or an object of the state itself, never a new one. */
+export function useJobsValue<T>(select: (s: JobsState) => T): T {
+  const store = useContext(JobsContext)
+  return useSyncExternalStore(store.subscribe, () => select(store.get()))
+}
+
 export function useJobs(): JobsState {
-  return useContext(JobsContext)
+  return useJobsValue((s) => s)
 }
 
 /** The live job of a volume (queued/running), if any. */
 export function useVolumeJob(volumeId: number): JobEvent | undefined {
-  const { jobs } = useJobs()
-  return Object.values(jobs).find((e) => e.job.volume_id === volumeId && ACTIVE.has(e.job.status))
+  return useJobsValue(({ jobs }) =>
+    Object.values(jobs).find((e) => e.job.volume_id === volumeId && ACTIVE.has(e.job.status)),
+  )
+}
+
+/** Ids of the volumes with a live job, sorted and joined by commas (a string compares by value). */
+export function useBusyVolumes(): string {
+  return useJobsValue(({ jobs }) =>
+    Object.values(jobs)
+      .filter((e) => ACTIVE.has(e.job.status))
+      .map((e) => e.job.volume_id)
+      .sort((a, b) => a - b)
+      .join(),
+  )
 }
 
 /** Stop a job. It ends only once the scene at work is saved, a minute or more with a slow model:

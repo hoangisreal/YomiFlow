@@ -1,13 +1,13 @@
 // Bookshelf ("Tủ sách"): one shelf per series, each volume a cover.
 // Drop books anywhere in the window (or press "Add book") and a side sheet takes the details.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { PlusIcon, SearchIcon } from '../../components/icons'
 import { NotConnected } from '../../components/NotConnected'
 import { Button, ErrorBox, Page } from '../../components/ui'
-import { ACTIVE, useJobs } from '../../lib/jobs/jobs'
+import { useBusyVolumes } from '../../lib/jobs/jobs'
 import { notReady, useReadiness } from '../../lib/jobs/readiness'
 import { byRecent, useRecent } from '../../lib/ui/recent'
 import { matches } from '../../lib/text/search'
@@ -15,6 +15,7 @@ import { matchesLibraryFilter, type LibraryFilter } from '../../lib/jobs/status'
 import { ACCEPT, ImportSheet } from './ImportSheet'
 import { Shelf, ShelfBook, type Volume } from './Shelf'
 
+const NO_BOOKS: Volume[] = [] // one array, so an empty library does not look new every time
 const FILTERS: readonly LibraryFilter[] = ['all', 'active', 'issues', 'done']
 
 export function Library() {
@@ -25,7 +26,7 @@ export function Library() {
   const [sheet, setSheet] = useState(false)
   const [added, setAdded] = useState<number | null>(null)
   const picker = useRef<HTMLInputElement>(null)
-  const { jobs } = useJobs()
+  const busy = useBusyVolumes()
   const volumes = useQuery({
     queryKey: ['volumes'],
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes')),
@@ -39,24 +40,33 @@ export function Library() {
   }
   const dragging = useWindowDrop(openWith)
 
-  const all = volumes.data ?? []
-  const liveJob = (vid: number) =>
-    Object.values(jobs).find((e) => e.job.volume_id === vid && ACTIVE.has(e.job.status))
-  // Same matching as quick search: "ban dich" finds "Bản dịch".
-  const searched = query.trim() ? all.filter((v) => matches(`${v.title} ${v.series_name}`, query)) : all
-  const filterCounts: Record<LibraryFilter, number> = {
-    all: searched.length,
-    active: searched.filter((v) => matchesLibraryFilter(v, liveJob(v.id), 'active')).length,
-    issues: searched.filter((v) => matchesLibraryFilter(v, liveJob(v.id), 'issues')).length,
-    done: searched.filter((v) => matchesLibraryFilter(v, liveJob(v.id), 'done')).length,
-  }
-  const shown = filter === 'all' ? searched : searched.filter((v) => matchesLibraryFilter(v, liveJob(v.id), filter))
-  const bySeries = new Map<string, Volume[]>()
-  for (const v of shown) bySeries.set(v.series_name, [...(bySeries.get(v.series_name) ?? []), v])
-  // The series opened last comes first (§4.6); the rest by name.
-  const allShelves = byRecent([...bySeries.entries()], useRecent())
-  const multiShelves = allShelves.filter(([, vols]) => vols.length > 1)
-  const standaloneVols = allShelves.filter(([, vols]) => vols.length === 1).flatMap(([, vols]) => vols)
+  const all = volumes.data ?? NO_BOOKS
+  const recent = useRecent()
+  const { searched, shown, filterCounts, multiShelves, standaloneVols } = useMemo(() => {
+    const live = new Set(busy.split(','))
+    const is = (v: Volume, f: LibraryFilter) => matchesLibraryFilter(v, live.has(String(v.id)), f)
+    // Same matching as quick search: "ban dich" finds "Bản dịch".
+    const searched = query.trim() ? all.filter((v) => matches(`${v.title} ${v.series_name}`, query)) : all
+    const filterCounts = Object.fromEntries(
+      FILTERS.map((f) => [f, searched.filter((v) => is(v, f)).length]),
+    ) as Record<LibraryFilter, number>
+    const shown = searched.filter((v) => is(v, filter))
+    const bySeries = new Map<string, Volume[]>()
+    for (const v of shown) {
+      const shelf = bySeries.get(v.series_name)
+      if (shelf) shelf.push(v)
+      else bySeries.set(v.series_name, [v])
+    }
+    // The series opened last comes first (§4.6); the rest by name.
+    const allShelves = byRecent([...bySeries.entries()], recent)
+    return {
+      searched,
+      shown,
+      filterCounts,
+      multiShelves: allShelves.filter(([, vols]) => vols.length > 1),
+      standaloneVols: allShelves.filter(([, vols]) => vols.length === 1).flatMap(([, vols]) => vols),
+    }
+  }, [all, busy, filter, query, recent])
   const seriesCount = new Set(all.map((v) => v.series_name)).size
 
   return (

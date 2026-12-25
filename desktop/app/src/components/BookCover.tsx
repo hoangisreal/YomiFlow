@@ -1,9 +1,9 @@
 // A book cover: the EPUB's own image when it has one, otherwise
 // a generated SVG cover in the series' colour. SVG fill attributes are not styles, so the CSP
 // (style-src 'self') leaves them alone.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { COVER_TONES, toneIndex, useCoverUrl, wrapTitle } from '../lib/ui/cover'
+import { COVER_TONES, toneIndex, useCoverUrl, useNear, wrapTitle } from '../lib/ui/cover'
 
 type Size = 'thumb' | 'shelf' | 'hero'
 
@@ -34,7 +34,9 @@ export function BookCover({
   hasCover?: boolean
   className?: string
 }) {
-  const cover = useCoverUrl(volumeId, hasCover)
+  const box = useRef<HTMLDivElement>(null)
+  const near = useNear(box)
+  const cover = useCoverUrl(volumeId, size === 'hero' ? 'large' : 'small', hasCover && near)
   const [loaded, setLoaded] = useState<string | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
   const url = cover.data ?? null
@@ -43,16 +45,17 @@ export function BookCover({
 
   return (
     <div
+      ref={box}
       className={`book-spine ${size === 'hero' ? 'book-spine-wide' : ''} cover-radius relative aspect-[2/3] shrink-0 overflow-hidden ${WIDTH[size]} ${SHADOW[size]} ${className}`}
     >
-      {pending && <div className="shimmer absolute inset-0" aria-hidden />}
+      {/* Only a cover on its way shimmers: a hundred waiting below the fold would keep the page busy. */}
+      {pending && <div className={near ? 'shimmer absolute inset-0' : 'absolute inset-0 bg-paper-sunk'} aria-hidden />}
       {!pending && !showImage && <GeneratedCover seriesName={seriesName} ordinal={ordinal} size={size} />}
       {showImage && (
         <img
           src={url}
           alt=""
           decoding="async"
-          loading="lazy"
           onLoad={() => setLoaded(url)}
           onError={() => setFailed(url)}
           className={`absolute inset-0 size-full object-cover transition-opacity duration-250 ${loaded === url ? 'opacity-100' : 'opacity-0'}`}

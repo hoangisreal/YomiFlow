@@ -14,9 +14,15 @@ series in two, each with its own notebook. The number is not a label: narrators 
   notebook is paid.
 - **A new number is followed in the notebook** (`remap_volumes`).
 - **The notebook a volume leaves is not touched**, so moving it back restores Phase 1 and the approval for free. Once
-  its old number goes to another volume, narrators anchored to it are dropped and its terms belong to no volume.
-  `series.place` events record who left and which numbers were taken.
-- A series that moves in as a whole brings its notebook when the target has none.
+  its old number goes to another volume, narrators anchored to it are dropped and its terms belong to no volume; an
+  import or a restored volume takes a number in the same way. `series.place` events record who left and which numbers
+  were taken.
+- **Undo restores the notebook itself.** What was released has no volume to follow back, so `series.renumbered` events
+  point to a snapshot from before. It is used only when the numbers return exactly and nobody changed the notebook
+  since; otherwise the entries follow the numbers. A removed volume has no part in it: once its number was taken, it
+  is read ahead again when restored, also when that was undone.
+- A series that moves in as a whole brings its notebook when the target has none, settings included. That copy goes
+  when every volume it came with has left, unless somebody worked on it.
 - Hand edits are remembered in the new series as well; an edit that series already has wins.
 - Nothing moves while a volume of either series is at work: a run reads its number and notebook once, at the start.
 - An emptied series keeps its row and notebook, and gives up its name when another series wants it.

@@ -9,7 +9,7 @@ from __future__ import annotations
 import contextlib
 import sqlite3
 import unicodedata
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from pydantic import BaseModel, Field, model_validator
@@ -22,6 +22,7 @@ from yomiflow.infra.store.errors import AlreadyImportedError, StoreError, Volume
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import MAX_VOLUME
+from yomiflow.usecases.library.numbers import forget_phase1
 from yomiflow.usecases.services.locks import volume_lock
 
 # A volume whose notebook went along to a series without one; ``digest`` tells whether that copy
@@ -108,11 +109,18 @@ def _arrange(conn: sqlite3.Connection, change: Arrangement) -> Arranged:
 
     moved = {vid for vid, v in old.items() if v.series_id != target[vid]}
     came_back = _returns(conn, before, places, moved)
-    _leave(conn, before, old, moved)
-    carried = _carry_notebooks(conn, before, old, places, moved - set(came_back))
+    undone = {sid: e for sid in touched if (e := _undone(conn, sid, before, places))}
+    for sid, change_event in undone.items():
+        for left in _departures_of(conn, change_event):
+            if left.volume_id in moved and target[left.volume_id] == sid:
+                came_back[left.volume_id] = left
+    _leave(conn, before, old, moved, keep=undone)
+    carried = _carry_notebooks(conn, before, old, places, moved - set(came_back), keep=undone)
     for sid in touched:
-        if sid not in carried:
-            _renumber_notebook(conn, sid, before[sid], places, came_back)
+        if sid in undone:
+            _restore_notebook(conn, sid, undone[sid])
+        elif sid not in carried:
+            _renumber_notebook(conn, sid, before, places, came_back)
     for vid in sorted(moved):
         repo.copy_overrides(conn, volume_id=vid, to_series=target[vid])
     repo.place_volumes(
@@ -126,7 +134,7 @@ def _arrange(conn: sqlite3.Connection, change: Arrangement) -> Arranged:
         if vid in came_back:
             _resume_phase1(conn, vid, came_back[vid].payload)
         elif target[vid] not in carried:
-            _forget_phase1(conn, vid, old[vid].status)
+            forget_phase1(conn, vid)
     return Arranged(
         before=[
             Place(volume_id=v.id, series_id=v.series_id, ordinal=v.ordinal, title=v.title)
@@ -196,11 +204,18 @@ def _leave(
     conn: sqlite3.Connection,
     before: Mapping[int, Sequence[repo.VolumeRow]],
     old: Mapping[int, repo.VolumeRow],
-    moved: Iterable[int],
+    moved: Collection[int],
+    *,
+    keep: Collection[int],
 ) -> None:
-    """Record what each departing volume had, so moving it back restores it without paying."""
-    for vid in moved:
+    """Record what each departing volume had, so moving it back restores it without paying.
+
+    ``keep``: series that get an earlier notebook back. What it says about a volume is under the
+    number of an earlier departure, not under the one it leaves now."""
+    for vid in sorted(moved):
         v = old[vid]
+        if v.series_id in keep:
+            continue
         done = repo.phase1_done(conn, vid)
         prescan = repo.latest_event(conn, volume_id=vid, kind="prescan.done") if done else None
         repo.note_departure(
@@ -214,18 +229,29 @@ def _leave(
                 "status": v.status,
             },
         )
-        # A notebook that only came along with this volume does not stay behind as if it were
-        # the series' own, unless somebody worked on it.
-        came = repo.latest_event(conn, volume_id=vid, kind=CARRIED)
-        if came is None or came["series_id"] != v.series_id:
-            continue
-        stay = [w for w in before[v.series_id] if w.id not in moved]
-        if stay and load_bible(conn, v.series_id).digest() == came["digest"]:
-            repo.delete_bible(conn, v.series_id)
+    # A notebook that only came along with volumes which have all left does not stay behind as if
+    # it were the series' own, unless somebody worked on it.
+    for sid in sorted({old[vid].series_id for vid in moved} - set(keep)):
+        stay = [w.id for w in before[sid] if w.id not in moved]
+        digests = {_came_with(conn, w.id, sid) for w in before[sid] if w.id in moved} - {None}
+        if (
+            stay
+            and not any(_came_with(conn, vid, sid) for vid in stay)
+            and load_bible(conn, sid).digest() in digests
+        ):
+            repo.delete_bible(conn, sid)
+            repo.note_number_taken(conn, series_id=sid, ordinal=None)
+
+
+def _came_with(conn: sqlite3.Connection, volume_id: int, series_id: int) -> str | None:
+    """The digest of the notebook this volume brought to the series it is in, if it did."""
+    came = repo.latest_event(conn, volume_id=volume_id, kind=CARRIED)
+    return str(came["digest"]) if came and came["series_id"] == series_id else None
 
 
 def _is_empty(bible: Bible) -> bool:
-    return not (bible.characters or bible.edges or bible.glossary or bible.style_notes)
+    """Nothing in it that the reader or Phase 1 chose, the settings included."""
+    return bible == Bible(series=bible.series)
 
 
 def _carry_notebooks(
@@ -234,6 +260,8 @@ def _carry_notebooks(
     old: Mapping[int, repo.VolumeRow],
     places: Mapping[int, tuple[int, int]],
     moved: Iterable[int],
+    *,
+    keep: Collection[int],
 ) -> set[int]:
     """A series without a notebook takes over that of a series which moves in as a whole; returns
     the series that did. Two such series at once: neither notebook would be right for both."""
@@ -242,6 +270,8 @@ def _carry_notebooks(
         arriving.setdefault(places[vid][0], set()).add(old[vid].series_id)
     carried = set()
     for sid, sources in arriving.items():
+        if sid in keep:
+            continue
         whole = [
             src
             for src in sources
@@ -265,47 +295,116 @@ def _carry_notebooks(
 def _renumber_notebook(
     conn: sqlite3.Connection,
     series_id: int,
-    before: Sequence[repo.VolumeRow],
+    before: Mapping[int, Sequence[repo.VolumeRow]],
     places: Mapping[int, tuple[int, int]],
     came_back: Mapping[int, repo.EventRow],
 ) -> None:
     """Follow new numbers in the notebook of one series, and drop what belonged to a volume that
     left once its number goes to another one."""
-    held = {v.ordinal for v in before}
-    moves = {
-        v.ordinal: places[v.id][1]
-        for v in before
-        if v.id in places and places[v.id][0] == series_id and places[v.id][1] != v.ordinal
-    }
+    layout, after = _layouts(before, places, series_id)
+    held = {number for vid, number in layout.items() if vid in after}  # by volumes that stay
+    moves = {n: after[vid] for vid, n in layout.items() if vid in after and after[vid] != n}
     back = {
         int(came_back[vid].payload["ordinal"]): number
         for vid, (sid, number) in places.items()
         if sid == series_id and vid in came_back
     }
     final = {number for sid, number in places.values() if sid == series_id}
-    taken = final - held - set(back)
-    for number in sorted(taken | set(moves)):
-        repo.note_number_taken(conn, series_id=series_id, ordinal=number)
-    if repo.load_bible_json(conn, series_id) is None:
+    # Entries for a number nobody had were brought in on purpose (``numbers.take_number``).
+    taken = {
+        n
+        for n in final - held - set(back)
+        if repo.number_vacated(conn, series_id=series_id, ordinal=n)
+    }
+    if not taken and all(n == to for n, to in {**moves, **back}.items()):
         return
     bible = load_bible(conn, series_id)
     remapped = remap_volumes(bible, {**moves, **back}, taken)
-    if remapped != bible:
+    changed = remapped != bible
+    if changed:
+        repo.save_snapshot(
+            conn, series_id=series_id, digest=bible.digest(), data=bible.canonical_json()
+        )
         repo.save_bible_json(conn, series_id, remapped.canonical_json())
+    left = repo.departures(conn, series_id=series_id, ordinals=taken | set(moves))
+    returned = [came_back[vid].id for vid in after if vid not in layout and vid in came_back]
+    for number in sorted(taken | set(moves)):
+        repo.note_number_taken(conn, series_id=series_id, ordinal=number)
+    repo.add_event(
+        conn,
+        volume_id=None,
+        kind=repo.SERIES_RENUMBERED,
+        payload={
+            "series_id": series_id,
+            "before": _as_json(layout),
+            "after": _as_json(after),
+            "snapshot": bible.digest() if changed else None,
+            "digest_after": remapped.digest(),
+            "departures": sorted({e.id for e in left} | set(returned)),
+        },
+    )
 
 
-def _forget_phase1(conn: sqlite3.Connection, volume_id: int, status: str) -> None:
-    """The new series' notebook knows nothing of this volume: read it ahead before translating.
-    The chapters' own checkpoints stay, so only the merge into the notebook is paid again."""
-    if repo.phase1_done(conn, volume_id):
-        repo.add_event(conn, volume_id=volume_id, kind=repo.PRESCAN_RESTART, payload={})
-    if status == "prescanned":
-        repo.set_volume_status(conn, volume_id, "imported")
+def _layouts(
+    before: Mapping[int, Sequence[repo.VolumeRow]],
+    places: Mapping[int, tuple[int, int]],
+    series_id: int,
+) -> tuple[dict[int, int], dict[int, int]]:
+    """The numbers in one series by volume id: now, and once everything is in its place."""
+    now = {v.id: v.ordinal for v in before[series_id]}
+    after = {vid: n for vid, n in now.items() if vid not in places}
+    after |= {vid: n for vid, (sid, n) in places.items() if sid == series_id}
+    return now, after
+
+
+def _as_json(layout: Mapping[int, int]) -> dict[str, int]:
+    return {str(vid): number for vid, number in sorted(layout.items())}
+
+
+def _undone(
+    conn: sqlite3.Connection,
+    series_id: int,
+    before: Mapping[int, Sequence[repo.VolumeRow]],
+    places: Mapping[int, tuple[int, int]],
+) -> repo.EventRow | None:
+    """The renumbering this change takes back exactly, with a notebook nobody changed since.
+    Following the numbers again would not do: what was released has no volume to follow."""
+    now, after = _layouts(before, places, series_id)
+    if now == after:
+        return None
+    digest = load_bible(conn, series_id).digest()
+    for event in repo.renumberings_to(conn, series_id=series_id, digest=digest):
+        if (event.payload["after"], event.payload["before"]) == (_as_json(now), _as_json(after)):
+            return event
+    return None
+
+
+def _departures_of(conn: sqlite3.Connection, renumbering: repo.EventRow) -> list[repo.EventRow]:
+    return [
+        repo.get_event(conn, eid, kind=repo.SERIES_PLACE)
+        for eid in renumbering.payload["departures"]
+    ]
+
+
+def _restore_notebook(
+    conn: sqlite3.Connection,
+    series_id: int,
+    renumbering: repo.EventRow,
+) -> None:
+    """Put back the notebook from before a renumbering; volumes that had left by then find their
+    entries again when they return."""
+    if (digest := renumbering.payload["snapshot"]) is not None:
+        repo.save_bible_json(conn, series_id, repo.load_snapshot(conn, digest))
+    for left in _departures_of(conn, renumbering):
+        if str(left.volume_id) not in renumbering.payload["before"]:
+            repo.add_event(
+                conn, volume_id=left.volume_id, kind=repo.SERIES_PLACE, payload=left.payload
+            )
 
 
 def _resume_phase1(conn: sqlite3.Connection, volume_id: int, state: Mapping[str, Any]) -> None:
     if state.get("prescan") is None:
-        return _forget_phase1(conn, volume_id, repo.get_volume(conn, volume_id).status)
+        return forget_phase1(conn, volume_id)
     repo.add_event(conn, volume_id=volume_id, kind="prescan.done", payload=state["prescan"])
     if state.get("approved"):
         repo.add_event(conn, volume_id=volume_id, kind="bible.approved", payload={})

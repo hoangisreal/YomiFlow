@@ -17,6 +17,7 @@ from yomiflow.shared.source_lang import SourceLang
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.estimate import Estimate, estimate_volume
 from yomiflow.usecases.library.importing import source_file
+from yomiflow.usecases.library.numbers import forget_phase1, take_number
 from yomiflow.usecases.library.reimport import ReimportReport, reimport_volume
 from yomiflow.usecases.services.locks import _locked, volume_lock
 from yomiflow.usecases.services.reference import _carry_reference
@@ -131,9 +132,11 @@ def remove_volume(settings: Settings, volume_id: int) -> repo.VolumeRow:
         transaction(conn),
     ):
         repo.require_active(conn, volume_id)
-        ordinal = repo.get_volume(conn, volume_id).ordinal  # archiving frees it; restore reuses it
+        vol = repo.get_volume(conn, volume_id)
+        # Archiving frees the number; restore reuses it.
+        place = {"ordinal": vol.ordinal, "series_id": vol.series_id}
         repo.archive_volume(conn, volume_id)
-        repo.add_event(conn, volume_id=volume_id, kind="removed", payload={"ordinal": ordinal})
+        repo.add_event(conn, volume_id=volume_id, kind="removed", payload=place)
         return repo.get_volume(conn, volume_id)
 
 
@@ -186,13 +189,23 @@ def restore_volume(settings: Settings, volume_id: int) -> repo.VolumeRow:
                 volume=twin.id,
                 ordinal=twin.ordinal,
             )
-        removed = repo.latest_event(conn, volume_id=volume_id, kind="removed") or {}
+        removed = repo.latest_event_row(conn, volume_id=volume_id, kind="removed")
         taken = {v.ordinal for v in active}
-        ordinal = int(removed.get("ordinal") or 0)
-        if ordinal < 1 or ordinal in taken:
-            ordinal = max(taken, default=0) + 1
+        was = int(removed.payload.get("ordinal") or 0) if removed else 0
+        ordinal = max(taken, default=0) + 1 if was < 1 or was in taken else was
+        lost = (
+            removed is None
+            or ordinal != was
+            or repo.number_taken_since(
+                conn, series_id=vol.series_id, ordinal=was, after_id=removed.id
+            )
+        )
+        if lost:
+            take_number(conn, series_id=vol.series_id, ordinal=ordinal)
         repo.unarchive_volume(conn, volume_id, ordinal=ordinal)
         repo.add_event(conn, volume_id=volume_id, kind="restored", payload={"ordinal": ordinal})
+        if lost:  # its notebook entries went with its number (ADR-0028)
+            forget_phase1(conn, volume_id)
         return repo.get_volume(conn, volume_id)
 
 

@@ -41,8 +41,10 @@ from yomiflow.infra.store.repo.calls import (
 )
 from yomiflow.infra.store.repo.events import (
     SERIES_PLACE,
+    SERIES_RENUMBERED,
     SUGGESTION_DISMISSED,
     add_event,
+    departures,
     dismiss_suggestion,
     dismissed_suggestions,
     event_answering,
@@ -57,6 +59,9 @@ from yomiflow.infra.store.repo.events import (
     list_events,
     note_departure,
     note_number_taken,
+    number_taken_since,
+    number_vacated,
+    renumberings_to,
 )
 from yomiflow.infra.store.repo.issues import (
     carry_dismissals,
@@ -226,6 +231,7 @@ __all__ = [
     "REVIEW_EVENTS",
     "SCRATCH_SUFFIX",
     "SERIES_PLACE",
+    "SERIES_RENUMBERED",
     "START_OVER_EVENT",
     "STOP_EVENT",
     "SUGGESTION_DISMISSED",
@@ -286,6 +292,7 @@ __all__ = [
     "delete_bible",
     "delete_rule",
     "delete_scene_turns",
+    "departures",
     "discard_dry_run",
     "dismiss_suggestion",
     "dismissed_suggestions",
@@ -357,6 +364,8 @@ __all__ = [
     "note_bible_change",
     "note_departure",
     "note_number_taken",
+    "number_taken_since",
+    "number_vacated",
     "pending_bible_changes",
     "phase1_done",
     "place_volumes",
@@ -367,6 +376,7 @@ __all__ = [
     "record_attempt",
     "record_llm_call",
     "rename_series",
+    "renumberings_to",
     "replace_qa_issues",
     "replace_unlocked_text",
     "request_stop",

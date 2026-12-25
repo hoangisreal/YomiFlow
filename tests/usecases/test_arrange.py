@@ -3,6 +3,8 @@ was paid for survives a move and its undo."""
 
 from __future__ import annotations
 
+import random
+import sqlite3
 from pathlib import Path
 
 import pytest
@@ -131,8 +133,12 @@ def test_remap_follows_swapped_numbers() -> None:
 
 def test_remap_releases_a_number_that_goes_to_another_volume() -> None:
     out = remap_volumes(_notebook("S", 1, 2), {}, {2})
-    assert [e.source_volume for e in out.edges] == [1, None]
+    # Released terms come first: at the same place, a volume's own terms win.
+    assert [e.source_volume for e in out.edges] == [None, 1]
     assert [p.volume for p in out.pov] == [1]
+    taken = remap_volumes(_notebook("S", 1, 2), {2: 1}, {1})
+    in_force = taken.effective_edge("rin", "tomo", (1, 9, 9))
+    assert in_force is not None and in_force.source_volume == 1
 
 
 # ------------------------------------------------------------------ numbers
@@ -206,6 +212,260 @@ def test_a_lone_volume_takes_its_notebook_along(settings: Settings, tmp_path: Pa
     assert _load(settings, t).characters == []
     assert _load(settings, s) == _notebook("Alone", 1)
     assert _shelf(settings) == {"Alone": [(1, a)], "T": [(1, b)]}
+
+
+def test_a_notebook_stays_while_a_volume_it_came_with_does(
+    settings: Settings, tmp_path: Path
+) -> None:
+    a, b = _book(settings, tmp_path, "S", 1), _book(settings, tmp_path, "S", 2)
+    u = _save(settings, "U", _notebook("U", 1))
+    s = _save(settings, "S", _notebook("S", 1, 2))
+    for vid in (a, b):
+        _read_ahead(settings, vid)
+    n = _move(settings, (a, None, 1), (b, None, 2), new="N").series_id
+    assert n != s
+    _move(settings, (a, u, 2))
+    assert _state(settings, b) == (True, True, "prescanned")
+    assert _load(settings, n) == _notebook("S", 1, 2)
+
+
+def test_moving_undoing_and_moving_again_brings_the_notebook_again(
+    settings: Settings, tmp_path: Path
+) -> None:
+    a, b = _book(settings, tmp_path, "Alone", 1), _book(settings, tmp_path, "T", 1)
+    _save(settings, "Alone", _notebook("Alone", 1))
+    _read_ahead(settings, a)
+    with open_db(settings.db_path) as conn:
+        t = repo.get_volume(conn, b).series_id
+    done = _move(settings, (a, t, 2))
+    services.arrange_volumes(settings, Arrangement(volumes=done.before))
+    _move(settings, (a, t, 2))
+    assert _state(settings, a) == (True, True, "prescanned")
+    assert [e.source_volume for e in _load(settings, t).edges] == [2]
+
+
+def test_a_series_with_settings_keeps_them(settings: Settings, tmp_path: Path) -> None:
+    a, _b = _book(settings, tmp_path, "Alone", 1), _book(settings, tmp_path, "T", 1)
+    _save(settings, "Alone", _notebook("Alone", 1))
+    chosen = Bible(series="T", address_style="classic", translator_notes=True)
+    t = _save(settings, "T", chosen)
+    _read_ahead(settings, a)
+    done = _move(settings, (a, t, 2))
+    assert _load(settings, t) == chosen
+    assert _state(settings, a)[0] is False  # read ahead with this notebook
+    services.arrange_volumes(settings, Arrangement(volumes=done.before))
+    assert _load(settings, t) == chosen
+
+
+@pytest.mark.parametrize("at_once", [True, False])
+def test_undoing_step_by_step_restores_every_entry(
+    settings: Settings, tmp_path: Path, at_once: bool
+) -> None:
+    a, b = _book(settings, tmp_path, "S", 1), _book(settings, tmp_path, "S", 2)
+    t = _save(settings, "T", _notebook("T", 1))
+    s = _save(settings, "S", _notebook("S", 1, 2))
+    _read_ahead(settings, a)
+    if at_once:
+        steps = [_move(settings, (a, t, 1), (b, s, 1))]
+    else:
+        steps = [_move(settings, (a, t, 1)), _move(settings, (b, s, 1))]
+    assert [p.volume for p in _load(settings, s).pov] == [1]
+    for step in reversed(steps):
+        services.arrange_volumes(settings, Arrangement(volumes=step.before))
+    assert _load(settings, s) == _notebook("S", 1, 2)
+    assert _state(settings, a) == (True, True, "prescanned")
+    assert _shelf(settings) == {"S": [(1, a), (2, b)]}
+
+
+@pytest.mark.parametrize("undo", [True, False])
+def test_a_volume_back_under_another_number_keeps_its_entries(
+    settings: Settings, tmp_path: Path, undo: bool
+) -> None:
+    a, _b = _book(settings, tmp_path, "S", 1), _book(settings, tmp_path, "S", 2)
+    t, u = _save(settings, "T", _notebook("T", 1)), _save(settings, "U", _notebook("U", 1))
+    s = _save(settings, "S", _notebook("S", 1, 2))
+    _read_ahead(settings, a)
+    steps = [_move(settings, (a, t, 1)), _move(settings, (a, s, 5))]
+    assert [p.volume for p in _load(settings, s).pov] == [5, 2]
+    if undo:
+        for step in reversed(steps):
+            services.arrange_volumes(settings, Arrangement(volumes=step.before))
+    else:
+        _move(settings, (a, u, 1))
+        _move(settings, (a, s, 1))
+    assert _load(settings, s) == _notebook("S", 1, 2)
+    assert _state(settings, a) == (True, True, "prescanned")
+
+
+def test_volumes_that_return_swapped_keep_their_own_entries(
+    settings: Settings, tmp_path: Path
+) -> None:
+    _a, b, c = (_book(settings, tmp_path, "S", n) for n in (1, 2, 3))
+    t = _save(settings, "T", _notebook("T", 1))
+    bible = _notebook("S", 1, 2, 3)
+    bible.pov[1].character = "tomo"
+    s = _save(settings, "S", bible)
+    for vid in (b, c):
+        _read_ahead(settings, vid)
+    _move(settings, (b, t, 1), (c, t, 2))
+    _move(settings, (b, s, 3), (c, s, 2))
+    assert {p.volume: p.character for p in _load(settings, s).pov} == {
+        1: "rin",
+        2: "rin",
+        3: "tomo",
+    }
+    assert _state(settings, b)[0] and _state(settings, c)[0]
+
+
+def test_a_notebook_brought_in_first_waits_for_its_volumes(
+    settings: Settings, tmp_path: Path
+) -> None:
+    a = _book(settings, tmp_path, "T", 1)
+    _book(settings, tmp_path, "T", 2)
+    services.remove_volume(settings, a)
+    services.restore_volume(settings, a)
+    s = _save(settings, "S", _notebook("S", 1, 2, 3))
+    _move(settings, (a, s, 3))
+    assert [p.volume for p in _load(settings, s).pov] == [1, 2, 3]
+    _book(settings, tmp_path, "S", 1)  # ``a`` was number 1 once, but in another series
+    assert [p.volume for p in _load(settings, s).pov] == [1, 2, 3]
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_no_volume_ever_gets_the_entries_of_another(
+    settings: Settings, tmp_path: Path, seed: int
+) -> None:
+    """Random moves, undos, removals, restores and runs of Phase 1. A volume marks its entries
+    with its id (as the chapter): one that is read ahead has exactly its own."""
+    rng = random.Random(seed)
+    series = [_save(settings, name, _notebook(name)) for name in ("S", "T", "U")]
+    vols = [
+        _book(settings, tmp_path, name, n, text=f"{name}{n} words.")
+        for name, n in (("S", 1), ("S", 2), ("S", 3), ("T", 1), ("T", 2), ("U", 1))
+    ]
+    undo: list[list[Place]] = []
+
+    def read(conn: sqlite3.Connection, vid: int) -> None:
+        v = repo.get_volume(conn, vid)
+        bible = load_bible(conn, v.series_id)
+        bible.pov = [p for p in bible.pov if p.volume != v.ordinal]
+        bible.edges = [e for e in bible.edges if e.source_volume != v.ordinal]
+        bible.pov.append(ScenePov(volume=v.ordinal, chapter=vid, scene=0, character="rin"))
+        edge = _edge(v.ordinal)
+        edge.evidence = [str(vid)]
+        bible.edges.append(edge)
+        save_bible(conn, v.series_id, bible)
+        repo.add_event(conn, volume_id=vid, kind="prescan.done", payload={})
+
+    log: list[object] = []
+    for _ in range(30):
+        shelf = {v.id: v for v in services.library(settings)}
+        gone = [vid for vid in vols if vid not in shelf]
+        op = rng.choice(["move", "move", "move", "undo", "undo", "read", "read", "archive"])
+        if op == "undo" and undo:
+            change = undo.pop()
+        elif op == "read":
+            with open_db(settings.db_path) as conn:
+                read(conn, vid := rng.choice(list(shelf)))
+            log.append(("read", vid))
+            continue
+        elif op == "archive":
+            if gone:
+                services.restore_volume(settings, gone[0])
+            else:
+                services.remove_volume(settings, rng.choice(list(shelf)))
+            log.append(("archive", gone))
+            continue
+        else:
+            some = rng.sample(sorted(shelf), rng.randint(1, min(3, len(shelf))))
+            to = rng.choice(series)
+            stay = {v.ordinal for v in shelf.values() if v.series_id == to and v.id not in some}
+            free = [n for n in range(1, 7) if n not in stay]
+            numbers = rng.sample(free, len(some)) if len(free) >= len(some) else []
+            change = [
+                Place(volume_id=v, series_id=to, ordinal=n)
+                for v, n in zip(some, numbers, strict=False)
+            ]
+            if not change:
+                continue
+        log.append((op, [(p.volume_id, p.series_id, p.ordinal) for p in change]))
+        try:
+            done = services.arrange_volumes(settings, Arrangement(volumes=change))
+        except StoreError as err:  # an undo whose place was taken meanwhile
+            assert op == "undo", err
+            continue
+        if op != "undo":
+            undo.append(done.before)
+        with open_db(settings.db_path) as conn:
+            for v in repo.list_volumes(conn):
+                bible = load_bible(conn, v.series_id)
+                marks = [p.chapter for p in bible.pov if p.volume == v.ordinal]
+                marks += [int(e.evidence[0]) for e in bible.edges if e.source_volume == v.ordinal]
+                own = [v.id, v.id] if repo.phase1_done(conn, v.id) else []
+                assert marks in (own, [v.id, v.id]), (v.id, log)
+
+
+def test_undo_does_not_drop_what_was_added_since(settings: Settings, tmp_path: Path) -> None:
+    a, b = _book(settings, tmp_path, "S", 1), _book(settings, tmp_path, "S", 2)
+    t = _save(settings, "T", _notebook("T", 1))
+    s = _save(settings, "S", _notebook("S", 1, 2))
+    done = _move(settings, (a, t, 1), (b, s, 1))
+    bible = _load(settings, s)
+    bible.style_notes = "Giọng kể gần gũi."
+    _save(settings, "S", bible)
+    services.arrange_volumes(settings, Arrangement(volumes=done.before))
+    kept = _load(settings, s)
+    assert kept.style_notes == "Giọng kể gần gũi."
+    assert [p.volume for p in kept.pov] == [2]
+
+
+def test_a_newcomer_pushed_out_again_leaves_nothing_to_the_next(
+    settings: Settings, tmp_path: Path
+) -> None:
+    a = _book(settings, tmp_path, "S", 1)
+    x = _book(settings, tmp_path, "T", 1)
+    _book(settings, tmp_path, "T", 2)
+    s, t = _save(settings, "S", _notebook("S", 1)), _save(settings, "T", _notebook("T", 1, 2))
+    _move(settings, (x, s, 1), (a, s, 2))
+    bible = _load(settings, s)
+    bible.pov.append(ScenePov(volume=1, chapter=1, scene=0, character="tomo"))  # x read ahead
+    _save(settings, "S", bible)
+    _move(settings, (x, t, 1), (a, s, 1))
+    assert [(p.volume, p.character) for p in _load(settings, s).pov] == [(1, "rin")]
+
+
+# ------------------------------------------------------------------ import, remove, restore
+def test_an_import_under_a_vacated_number_starts_clean(settings: Settings, tmp_path: Path) -> None:
+    a, _b = _book(settings, tmp_path, "S", 1), _book(settings, tmp_path, "S", 2)
+    t = _save(settings, "T", _notebook("T", 1))
+    s = _save(settings, "S", _notebook("S", 1, 2, 3))
+    _read_ahead(settings, a)
+    _move(settings, (a, t, 1))
+    new = _book(settings, tmp_path, "S", 1, text="Another first volume.")
+    assert [p.volume for p in _load(settings, s).pov] == [2, 3]
+    # The number went through other hands, so its first holder is read ahead again.
+    services.remove_volume(settings, new)
+    _move(settings, (a, s, 1))
+    assert _state(settings, a)[0] is False
+    # Nobody ever had number 3: its entries were there before the book on purpose.
+    _book(settings, tmp_path, "S", 3)
+    assert [p.volume for p in _load(settings, s).pov] == [2, 3]
+
+
+def test_a_restored_volume_whose_number_went_is_read_ahead_again(
+    settings: Settings, tmp_path: Path
+) -> None:
+    a, b, c = (_book(settings, tmp_path, "S", n) for n in (1, 2, 3))
+    s = _save(settings, "S", _notebook("S", 1, 2, 3))
+    _read_ahead(settings, a)
+    services.remove_volume(settings, a)
+    assert services.restore_volume(settings, a).ordinal == 1
+    assert _state(settings, a) == (True, True, "prescanned")  # nobody took it: as it was
+    services.remove_volume(settings, a)
+    _move(settings, (b, s, 1), (c, s, 2))
+    assert services.restore_volume(settings, a).ordinal == 3
+    assert _state(settings, a) == (False, True, "imported")
+    assert [p.volume for p in _load(settings, s).pov] == [1, 2]
 
 
 def test_a_translated_volume_stays_done_and_keeps_hand_edits(

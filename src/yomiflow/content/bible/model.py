@@ -339,9 +339,12 @@ def remap_volumes(bible: Bible, moves: Mapping[int, int], released: Collection[i
 
     ``released``: numbers of volumes no longer in the series that now go to another one. What
     Phase 1 said about them must not pass for the newcomer's: narrators are dropped, and terms
-    stay as the series' own, from no volume in particular.
+    stay as the series' own, from no volume in particular. Their anchor is now a place in the
+    newcomer and follows it; the newcomer's own terms win at the same place.
     """
     out = bible.model_copy(deep=True)
+    # The later edge wins a tie (``effective_edge``).
+    out.edges.sort(key=lambda e: e.source_volume not in released)
     for edge in [*out.edges, *out.proposals]:
         if edge.anchor is not None and edge.anchor.volume in moves:
             edge.anchor = edge.anchor.model_copy(update={"volume": moves[edge.anchor.volume]})

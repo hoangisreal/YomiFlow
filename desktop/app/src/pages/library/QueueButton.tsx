@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -29,24 +29,16 @@ export function QueueButton({ seriesId, volumes }: { seriesId: number; volumes: 
   const busy = useJobsValue(({ jobs }) =>
     Object.values(jobs).some((e) => ids.includes(e.job.volume_id) && ACTIVE.has(e.job.status)),
   )
-  // Switching mode fetches that mode's plan; a click refreshes it once more before the question.
-  const plans = useQuery({
-    queryKey: ['series', seriesId, 'queue-plan', mode],
-    queryFn: async () =>
-      unwrap(
-        await (await api()).GET('/api/v1/series/{series_id}/queue/plan', {
-          params: { path: { series_id: seriesId }, query: { mode } },
-        }),
-      ),
-  })
   const start = useMutation({
     mutationFn: async () => {
       setMissing([])
       setNothing(false)
-      const fresh = await plans.refetch()
-      if (fresh.isError) throw fresh.error
-      const plan = fresh.data
-      if (!plan) return null
+      // Only now: it estimates every volume, and each shelf has this button.
+      const plan = unwrap(
+        await (await api()).GET('/api/v1/series/{series_id}/queue/plan', {
+          params: { path: { series_id: seriesId }, query: { mode } },
+        }),
+      )
       if (!plan.ready) {
         setMissing(plan.not_ready)
         return null

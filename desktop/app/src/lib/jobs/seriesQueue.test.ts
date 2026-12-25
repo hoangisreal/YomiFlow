@@ -39,6 +39,7 @@ const plan = {
   not_ready: [],
   local: false,
   mode: 'pipeline' as const,
+  export_only: 0,
 }
 
 describe('series queue', () => {
@@ -53,6 +54,17 @@ describe('series queue', () => {
     expect(ask).toContain('$0.85–$1.30')
     expect(queueQuestions({ ...plan, unpriced: ['x:y'] }, i18n.t, 'en-US')).toHaveLength(1)
     expect(queueQuestions({ ...plan, local: true }, i18n.t, 'en-US')[0]).toContain(i18n.t('flow.local'))
+  })
+
+  it('says that only books are left to write, without a price or a cap', async () => {
+    await i18n.changeLanguage('en')
+    const books = { ...plan, mode: 'auto' as const, low_usd: 0, high_usd: 0, spares: ['x:y'], export_only: 2 }
+    const [ask, ...rest] = queueQuestions(books, i18n.t, 'en-US')
+    expect(rest).toEqual([])
+    expect(ask).toContain('No model is called')
+    expect(ask).not.toMatch(/\$|x:y/)
+    // One volume still needs a model: the usual question, for the whole queue.
+    expect(queueQuestions({ ...books, high_usd: 1, export_only: 1 }, i18n.t, 'en-US')[0]).toContain('$')
   })
 
   it('asks in automatic mode with the automatic scope', async () => {

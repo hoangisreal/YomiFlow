@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Collection
 
 from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.engines.translate.state import Cancelled
@@ -40,6 +41,8 @@ def series_queue_fn(
     budget_usd: float | None,
     move: MoveTo,
     mode: pipeline.RunMode = "pipeline",
+    *,
+    export_only: Collection[int] = (),
 ) -> JobFn:
     """The app's "translate whole series": :func:`services.run_series_queue` without
     auto-approve (the stop for notebook review is the point) in pipeline mode, or
@@ -88,6 +91,7 @@ def series_queue_fn(
                 series_budget_usd=budget_usd,
                 on_step=on_step,
                 only=held,
+                export_only=export_only,
             )
         else:
             res = services.run_series_queue(
@@ -192,14 +196,18 @@ def start_series_queue(
     if running is not None:
         return running, False
     todo = services.queue_volumes(settings, series_id, mode=mode)
-    services.require_ready(settings, pipeline.queue_stages(settings, [v.id for v in todo]))
-    if mode == "auto" and todo:
+    book_only = pipeline.without_models(settings, [v.id for v in todo], mode=mode)
+    paid = [v.id for v in todo if v.id not in book_only]
+    services.require_ready(settings, pipeline.queue_stages(settings, paid))
+    if mode == "auto" and paid:
         services.require_review_ready(settings)
     first = (todo or volumes)[0].id
     return manager.start_series(
         series_id,
         [v.id for v in volumes],
         first,
-        lambda move: series_queue_fn(settings, series_id, todo, budget_usd, move, mode),
+        lambda move: series_queue_fn(
+            settings, series_id, todo, budget_usd, move, mode, export_only=book_only
+        ),
         kind=SERIES_AUTO if mode == "auto" else SERIES_QUEUE,
     )

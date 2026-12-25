@@ -25,6 +25,7 @@ Docs leave the layer out: `store/` is `infra/store/`.
 - `usecases/library/importing.py`: `import_epub` → `prepare_import` → `store_volume`; `source_file`, `book_language`
 - `usecases/library/reimport.py`: `reimport_volume`, `_carry_phase1`, `_rebuild_turns`
 - `usecases/library/naming.py`: `guess_place` (series and volume a book seems to belong to)
+- `usecases/library/sample.py`: `CHAPTERS`, `write_sample` (the project's own English story; never add a translation)
 - `usecases/library/numbers.py`: `take_number`, `forget_phase1` (a volume number that changes hands, ADR-0028)
 - `usecases/library/export.py`: `export_volume`, `_source_segments` · `usecases/library/toc.py`: `translate_toc`
 - `usecases/library/replace.py`: `find_replacements`, `apply_replacements`

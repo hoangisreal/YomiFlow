@@ -16,7 +16,7 @@
 ## Files
 - `__init__.py`: re-exports every use case
 - `locks.py`: `volume_lock` · `runners.py`: `volume_budget`, `make_runner`, `offpeak_gate`, `RetryNotice`
-- `volumes.py`: `import_book`, `reimport`, `library`, `volume_summary`, `estimate`, `remove_volume`
+- `volumes.py`: `import_book`, `import_sample`, `reimport`, `library`, `volume_summary`, `estimate`, `remove_volume`
 - `incoming.py`: `stage_book`, `import_incoming`, `sweep_incoming` (books waiting to be imported)
 - `arrange.py`: `arrange_volumes` (move, renumber, retitle; its answer undoes it), `merge_plan`, `rename_series`,
   `order_series`

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Literal
 
 from pydantic import BaseModel
@@ -11,12 +12,12 @@ from yomiflow.content.epub.cover import has_cover
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
-from yomiflow.infra.store.errors import StoreError
+from yomiflow.infra.store.errors import AlreadyImportedError, StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.shared.source_lang import SourceLang
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.estimate import Estimate, estimate_volume
-from yomiflow.usecases.library.importing import source_file
+from yomiflow.usecases.library.importing import file_sha256, source_file
 from yomiflow.usecases.library.numbers import forget_phase1, take_number
 from yomiflow.usecases.library.reimport import ReimportReport, reimport_volume
 from yomiflow.usecases.services.locks import _locked, volume_lock
@@ -58,12 +59,37 @@ def import_book(
             source_name=source_name,
             source_lang=source_lang,
         )
+    return _imported(settings, vid)
+
+
+def _imported(settings: Settings, vid: int) -> Imported:
+    with open_db(settings.db_path) as conn:
         return Imported(
             volume_id=vid,
             chapters=len(repo.list_chapters(conn, vid)),
             segments=len(repo.list_segments(conn, volume_id=vid)),
             source_lang=repo.get_volume(conn, vid).source_lang,
         )
+
+
+def import_sample(settings: Settings) -> Imported:
+    """Put the sample book on the shelf, or find the one that is there, wherever it was moved.
+
+    Source text only: it goes in as any other book and waits for a real model.
+    """
+    from yomiflow.usecases.library.sample import write_sample
+
+    with TemporaryDirectory(prefix="yomiflow-sample-") as tmp:
+        book = write_sample(Path(tmp))
+        digest = file_sha256(book)
+        with open_db(settings.db_path) as conn:
+            same = [v.id for v in repo.list_volumes(conn) if v.source_sha256 == digest]
+        if same:
+            return _imported(settings, same[0])
+        try:
+            return import_book(settings, book)
+        except AlreadyImportedError as err:  # a second click was quicker
+            return _imported(settings, err.volume_id)
 
 
 class SeriesLine(Estimate):

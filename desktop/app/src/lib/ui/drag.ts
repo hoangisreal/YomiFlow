@@ -24,27 +24,47 @@ export function usePointerDrag(root: RefObject<HTMLElement | null>, begin: Begin
   useEffect(() => {
     const el = root.current
     if (!el) return
-    let stop: (() => void) | null = null
+    let press: Press | null = null
+    const shield = shieldOver(el.closest('main'))
     const down = (e: PointerEvent) => {
       const from = e.target instanceof Element ? e.target : null
-      if (stop || !from || !e.isPrimary || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return
+      if (press || !from || !e.isPrimary || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey) return
       if (!from.closest('[data-drag]') || from.closest('button, input, select, [role=menu]')) return
-      stop = track(from, e, (...at) => latest.current(...at), () => (stop = null))
+      press = track(from, e, (...at) => latest.current(...at), shield, () => (press = null))
     }
     // Covers and links would start the browser's own drag.
     const native = (e: Event) => e.preventDefault()
+    // For good, not from press to release: with every pointer, wheel or touch listener that comes to
+    // the window or leaves it, WebKitGTK computes the style of the whole page anew (80 ms and more
+    // with 200 books).
+    const move = (e: PointerEvent) => press?.move(e)
+    const up = (e: PointerEvent) => press?.up(e)
+    const cancel = () => press?.cancel()
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
     el.addEventListener('pointerdown', down)
     el.addEventListener('dragstart', native)
     return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
       el.removeEventListener('pointerdown', down)
       el.removeEventListener('dragstart', native)
-      stop?.()
+      press?.cancel()
+      shield.remove()
     }
   }, [root])
 }
 
-/** Follows one press until it ends; returns how to cancel it. */
-function track(from: Element, press: PointerEvent, begin: Begin, done: () => void): () => void {
+interface Press {
+  move: (e: PointerEvent) => void
+  up: (e: PointerEvent) => void
+  cancel: () => void
+}
+
+/** Follows one press until it ends. */
+function track(from: Element, press: PointerEvent, begin: Begin, shield: HTMLElement, done: () => void): Press {
   const touch = press.pointerType === 'touch'
   const view = from.closest('main')
   let [x, y] = [press.clientX, press.clientY]
@@ -52,7 +72,6 @@ function track(from: Element, press: PointerEvent, begin: Begin, done: () => voi
   let frame = 0
   let moved = true
   let hold = 0
-  let shield: HTMLElement | null = null
 
   const tick = () => {
     if (!drag) return
@@ -70,15 +89,12 @@ function track(from: Element, press: PointerEvent, begin: Begin, done: () => voi
   const start = () => {
     drag = begin(from, press.clientX, press.clientY)
     if (!drag) return finish(false)
-    shield = shieldOver(view)
+    shield.hidden = false
     frame = requestAnimationFrame(tick)
   }
   const finish = (dropped: boolean) => {
     window.clearTimeout(hold)
     cancelAnimationFrame(frame)
-    window.removeEventListener('pointermove', move)
-    window.removeEventListener('pointerup', up)
-    window.removeEventListener('pointercancel', cancel)
     window.removeEventListener('blur', cancel)
     window.removeEventListener('keydown', key, true)
     window.removeEventListener('touchmove', still)
@@ -87,7 +103,7 @@ function track(from: Element, press: PointerEvent, begin: Begin, done: () => voi
     drag = null
     done()
     if (!ended) return
-    shield?.remove()
+    shield.hidden = true
     // Letting go over a link must not open it.
     window.addEventListener('click', swallow, true)
     window.setTimeout(() => window.removeEventListener('click', swallow, true), 50)
@@ -122,9 +138,6 @@ function track(from: Element, press: PointerEvent, begin: Begin, done: () => voi
   const noMenu = (e: Event) => {
     if (drag) e.preventDefault() // a long press opens the context menu too
   }
-  window.addEventListener('pointermove', move)
-  window.addEventListener('pointerup', up)
-  window.addEventListener('pointercancel', cancel)
   window.addEventListener('blur', cancel)
   window.addEventListener('keydown', key, true)
   window.addEventListener('contextmenu', noMenu, true)
@@ -132,7 +145,7 @@ function track(from: Element, press: PointerEvent, begin: Begin, done: () => voi
     window.addEventListener('touchmove', still, { passive: false })
     hold = window.setTimeout(start, HOLD_MS)
   }
-  return cancel
+  return { move, up, cancel }
 }
 
 /** Lies over the page while something is dragged: one cursor, and nothing below reacts to the
@@ -141,6 +154,7 @@ function track(from: Element, press: PointerEvent, begin: Begin, done: () => voi
 function shieldOver(view: HTMLElement | null): HTMLElement {
   const shield = document.createElement('div')
   shield.className = 'drag-shield'
+  shield.hidden = true // until a drag starts; it listens to the wheel, so it stays in the page
   // It has no scrolling parent of its own.
   shield.addEventListener('wheel', (e) => view?.scrollBy(0, e.deltaMode === 1 ? e.deltaY * LINE : e.deltaY), { passive: true })
   document.body.append(shield)

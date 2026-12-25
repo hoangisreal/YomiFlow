@@ -15,6 +15,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Changed
 - The bookshelf scrolls smoothly with many books: covers are scaled down to the size they are shown at and loaded as they come near, and a running translation redraws only its own book. In the Linux app covers are scaled beside the page, and books passing under a resting pointer no longer play their hover effect.
 - Long chapters in the Linux app: reading and the side-by-side view scroll smoothly, side by side opens more than twice as fast, and typing in it no longer lags.
+- Picking up a book no longer makes the Linux app stall for up to a quarter of a second, nor does its label when it first shows.
 
 ### Fixed
 - The Linux app takes files and folders dropped from a file manager again. Recent WebKitGTK versions no longer tell the app about them, and dropping one replaced the app with a list of files.

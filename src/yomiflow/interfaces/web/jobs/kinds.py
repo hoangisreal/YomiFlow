@@ -250,6 +250,14 @@ def job_fn(
                 f"dịch lại {auto.redo_written}, còn {auto.open_issues} chỗ cần xem"
             )
             # auto_done and auto_done_open are jobs from before the run exported the book itself.
+            if auto.to_check:
+                auto_counts |= {"left": auto.left, "warnings": auto.warnings}
+                return Outcome(
+                    "auto_exported_check",
+                    f"đã xuất {auto.file}, cần xem lại: {auto.left} đoạn giữ nguyên bản gốc, "
+                    f"{auto.warnings} cảnh báo về tệp: {did}",
+                    auto_counts,
+                )
             if auto.failed:
                 auto_counts["failed"] = auto.failed
                 return Outcome(

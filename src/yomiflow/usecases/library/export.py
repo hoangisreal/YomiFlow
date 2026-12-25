@@ -45,7 +45,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.shared.source_lang import SourceLang
-from yomiflow.usecases.library.epubcheck import epubcheck_report
+from yomiflow.usecases.library.epubcheck import NOT_RUN, epubcheck_report
 from yomiflow.usecases.library.importing import source_file
 from yomiflow.usecases.library.toc import (
     TOC_TITLE_MAX,
@@ -76,7 +76,9 @@ class ExportReport(BaseModel):
     mismatched: int = 0
     fonts: dict[str, list[str]] = Field(default_factory=dict)
     validation_warnings: list[str] = Field(default_factory=list)
+    source_faults: int = 0  # the first ones of them: the imported book has them too
     epubcheck: str | None = None
+    epubcheck_ran: bool = True  # False: installed, but it could not be started or finished
     pipeline: int = PIPELINE_VERSION
     imported_pipeline: int = PIPELINE_VERSION
     pipeline_stale: bool = False  # imported by another pipeline: reimport before trusting export
@@ -86,6 +88,16 @@ class ExportReport(BaseModel):
     bilingual: bool = False  # English original kept above each translated body paragraph
     bilingual_pairs: int = 0  # paragraphs shown in both languages
     style: StyleReport | None = None  # embedded font / typography applied on export (ADR-0022)
+
+    @property
+    def left_in_original(self) -> int:
+        """Lines of the book without their translation, whatever the reason (a dry run has none)."""
+        return self.untranslated + self.mismatched + len(self.failed)
+
+    @property
+    def new_warnings(self) -> int:
+        """Those about this export; the reader can do nothing about the faults of the source."""
+        return len(self.validation_warnings) - self.source_faults
 
 
 _BCP47 = re.compile(r"^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$")
@@ -315,6 +327,7 @@ def export_volume(
                 reason=damage[0],
             )
         report.validation_warnings = [*(fault.text for fault in structure), *leaks]
+        report.source_faults = len(structure)
 
     book.save(out, check=check)
     # Again now: writing replaced a link there, or changed the case of the name (Windows).
@@ -347,5 +360,6 @@ def export_volume(
         )
     if run_epubcheck:
         report.epubcheck = epubcheck_report(out, extra_env_names=extra_env_names)
+        report.epubcheck_ran = not (report.epubcheck or "").startswith(NOT_RUN)
     repo.add_event(conn, volume_id=volume_id, kind="export", payload=report.model_dump() | read)
     return report

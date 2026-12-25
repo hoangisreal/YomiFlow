@@ -2250,6 +2250,11 @@
       ],
       "title": "Epubcheck"
      },
+     "epubcheck_ran": {
+      "default": true,
+      "title": "Epubcheck Ran",
+      "type": "boolean"
+     },
      "failed": {
       "items": {
        "type": "string"
@@ -2300,6 +2305,11 @@
       "default": false,
       "title": "Pipeline Stale",
       "type": "boolean"
+     },
+     "source_faults": {
+      "default": 0,
+      "title": "Source Faults",
+      "type": "integer"
      },
      "stale": {
       "default": 0,

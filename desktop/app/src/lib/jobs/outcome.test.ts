@@ -107,6 +107,7 @@ describe('finishedNotice', () => {
     ['the exported file is named once', job({ kind: 'auto', outcome: 'auto_exported' }), true, 'done'],
     ['and not again later', job({ kind: 'auto', outcome: 'auto_exported' }), false, null],
     ['segments left in the original stay in view', job({ kind: 'auto', outcome: 'auto_exported_missing' }), false, 'attention'],
+    ['a book that needs a look stays in view', job({ kind: 'auto', outcome: 'auto_exported_check' }), false, 'attention'],
     ['also after the pipeline', job({ kind: 'pipeline', outcome: 'pipeline_done_missing' }), false, 'attention'],
     ['failed lines in automatic mode still stop the run', job({ kind: 'auto', outcome: 'pipeline_failed' }), true, 'attention'],
     ['a running job has its own panel', job({ status: 'running', outcome: null }), true, null],

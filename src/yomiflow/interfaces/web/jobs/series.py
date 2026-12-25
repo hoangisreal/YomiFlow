@@ -102,6 +102,17 @@ def series_queue_fn(
         done = len(res.translated)
         at = res.waiting_for if res.waiting_for is not None else res.failed
         if at is None:
+            if res.to_check:
+                return Outcome(
+                    "queue_auto_done_check",
+                    f"tự động xong cả bộ: {done} tập, {len(res.to_check)} sách cần xem lại",
+                    {
+                        "translated": done,
+                        "open": res.open_issues,
+                        "failed": res.missing,
+                        "books": len(res.to_check),
+                    },
+                )
             if res.missing:
                 left = f"còn {res.missing} đoạn chưa dịch được"
                 if mode == "auto":

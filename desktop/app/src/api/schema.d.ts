@@ -2988,6 +2988,11 @@ export interface components {
             dry_run: number;
             /** Epubcheck */
             epubcheck?: string | null;
+            /**
+             * Epubcheck Ran
+             * @default true
+             */
+            epubcheck_ran: boolean;
             /** Failed */
             failed?: string[];
             /** Fonts */
@@ -3026,6 +3031,11 @@ export interface components {
              * @default false
              */
             pipeline_stale: boolean;
+            /**
+             * Source Faults
+             * @default 0
+             */
+            source_faults: number;
             /**
              * Stale
              * @default 0

@@ -94,3 +94,22 @@ The API contract is snapshotted: after changing `/api/v1`, run
 To release (maintainer): `uv run python scripts/set_version.py X.Y.Z`, regenerate the API snapshot (see Checks),
 rename `[Unreleased]` to `[X.Y.Z] — YYYY-MM-DD` under a new empty one, merge that as its own pull request, run the
 `desktop` workflow by hand, then tag `vX.Y.Z`. The tag builds a draft release to review and publish.
+
+## Test builds
+To try a change before it is released, without making a release:
+
+- **Maintainer**: run the `desktop` workflow by hand on the branch and choose the runners. Each one leaves an
+  artifact such as `yomiflow-v0.4.0-1a2b3c4-run123456-Linux-X64`: the version it was made after, the commit and the
+  run. It is kept for 3 days and never becomes a release or an update.
+- **Volunteer**: signed in to GitHub, open the run, download the artifact for your system and unpack it. `PREVIEW.txt`
+  says what it is. Do not open your real library with it: an older YomiFlow may not open it afterwards. Close
+  YomiFlow, then start the test build with an empty data folder and books you may lose:
+  - Linux: `chmod +x YomiFlow_*.AppImage`, then `YOMIFLOW_DATA_DIR="$HOME/yomiflow-test" ./YomiFlow_*.AppImage`
+  - Windows (PowerShell): unpack `YomiFlow_*_Portable.zip`, then
+    `$env:YOMIFLOW_DATA_DIR = "$HOME\yomiflow-test"; .\YomiFlow\YomiFlow.exe`. The `_Setup.exe` replaces the
+    YomiFlow you have.
+  - macOS: use another macOS user account. The first start has to be allowed in System Settings
+    ([`docs/INSTALL.md`](docs/INSTALL.md)), and that start would open your real library.
+- **Report** the name of the artifact, your system, what you did and what you saw. No books, keys or whole logs.
+
+Settings and API keys are shared with the YomiFlow you have; only the library is separate.

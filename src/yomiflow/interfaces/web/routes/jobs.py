@@ -38,6 +38,9 @@ class QueueBody(BaseModel):
     budget_usd: Annotated[float | None, Field(gt=0, le=100_000)] = None
     # "auto": the full automatic pipeline per volume, notebook approved (ADR-0025).
     mode: pipeline.RunMode = "pipeline"
+    # The reader was told that only EPUBs are left to write and nothing is charged; 409 when a
+    # volume needs a model by now.
+    export_only: bool = False
 
 
 class JobStarted(BaseModel):
@@ -138,7 +141,14 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
         volume (job kind ``series-auto``, ADR-0025). 409 when a volume of the series runs a job
         or a model is not connected; while it runs, volume jobs of the series get 409 too."""
         job_id, created = store_call(
-            lambda: start_series_queue(manager, settings, series_id, body.budget_usd, body.mode)
+            lambda: start_series_queue(
+                manager,
+                settings,
+                series_id,
+                body.budget_usd,
+                body.mode,
+                told_free=body.export_only,
+            )
         )
         return JobStarted(job_id=job_id, already_running=not created)
 

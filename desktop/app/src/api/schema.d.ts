@@ -3560,6 +3560,11 @@ export interface components {
         PipelinePlan: {
             /** Cap Usd */
             cap_usd: number | null;
+            /**
+             * Export Only
+             * @default false
+             */
+            export_only: boolean;
             /** High Minutes */
             high_minutes: number;
             /** High Usd */
@@ -3758,6 +3763,11 @@ export interface components {
             /** Budget Usd */
             budget_usd?: number | null;
             /**
+             * Export Only
+             * @default false
+             */
+            export_only: boolean;
+            /**
              * Mode
              * @default pipeline
              * @enum {string}
@@ -3774,6 +3784,11 @@ export interface components {
         QueuePlan: {
             /** Cap Usd */
             cap_usd: number | null;
+            /**
+             * Export Only
+             * @default 0
+             */
+            export_only: number;
             /** High Minutes */
             high_minutes: number;
             /** High Usd */

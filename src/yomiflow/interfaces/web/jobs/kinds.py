@@ -67,6 +67,7 @@ def job_fn(
     review_characters: bool = False,
     compare: CompareSpec | None = None,
     start_over: services.StartOver | None = None,
+    export_only: bool = False,
 ) -> JobFn:
     """The work behind a job kind, for ``/api/v1`` (serve, sidecar)."""
     if (
@@ -227,7 +228,9 @@ def job_fn(
                 {"chapter": run.chapter, "run": run.run_id, "models": len(run.labels)},
             )
         if kind == "auto":
-            auto = pipeline.run_auto(settings, vid, progress=progress, cancel=cancel)
+            auto = pipeline.run_auto(
+                settings, vid, export_only=export_only, progress=progress, cancel=cancel
+            )
             if auto.stopped_on_errors:
                 return Outcome(
                     "pipeline_failed",
@@ -351,6 +354,7 @@ def start_checked(
     UnknownJobError."""
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, vid)
+    export_only = kind == "auto" and start_over is None and services.only_export_left(settings, vid)
     fn = job_fn(
         settings,
         vid,
@@ -361,11 +365,12 @@ def start_checked(
         review_characters=review_characters,
         compare=compare,
         start_over=start_over,
+        export_only=export_only,
     )
     if compare is not None:
         # Identical, free or malformed models are refused even while another job runs.
         choices = services.compare_routes(compare.routes)
-    if manager.running(vid) is None:
+    if manager.running(vid) is None and not export_only:
         # A missing key would only fail inside the job, after the cost question; say it now.
         # A running job is returned as is below, whatever its models.
         stages = _stages_for(settings, vid, kind)

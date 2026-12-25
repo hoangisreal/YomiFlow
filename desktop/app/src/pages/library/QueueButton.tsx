@@ -11,7 +11,7 @@ import { usd } from '../../lib/text/format'
 import { ACTIVE, useJobs, useJobsValue } from '../../lib/jobs/jobs'
 import { jobMessage } from '../../lib/jobs/outcome'
 import type { StageReadiness } from '../../lib/jobs/readiness'
-import { latestQueueJob, queueQuestions, queueStop } from '../../lib/jobs/seriesQueue'
+import { latestQueueJob, onlyBooks, queueQuestions, queueStop } from '../../lib/jobs/seriesQueue'
 import type { RunMode } from '../../lib/jobs/volume'
 import type { Volume } from '../../lib/library/shelves'
 
@@ -51,7 +51,7 @@ export function QueueButton({ seriesId, volumes }: { seriesId: number; volumes: 
       const questions = queueQuestions(plan, t, i18n.language)
       for (const [i, q] of questions.entries()) {
         const cap =
-          i === questions.length - 1
+          i === questions.length - 1 && !onlyBooks(plan)
             ? {
                 label: t('library.queueCap'),
                 hint: t(
@@ -68,7 +68,8 @@ export function QueueButton({ seriesId, volumes }: { seriesId: number; volumes: 
       return unwrap(
         await (await api()).POST('/api/v1/series/{series_id}/queue', {
           params: { path: { series_id: seriesId } },
-          body: { budget_usd: budget, mode },
+          // What the question said: refused if a volume needs a model by now.
+          body: { budget_usd: budget, mode, export_only: onlyBooks(plan) },
         }),
       )
     },

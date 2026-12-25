@@ -3678,6 +3678,11 @@
       ],
       "title": "Cap Usd"
      },
+     "export_only": {
+      "default": false,
+      "title": "Export Only",
+      "type": "boolean"
+     },
      "high_minutes": {
       "title": "High Minutes",
       "type": "number"
@@ -4152,6 +4157,11 @@
       ],
       "title": "Budget Usd"
      },
+     "export_only": {
+      "default": false,
+      "title": "Export Only",
+      "type": "boolean"
+     },
      "mode": {
       "default": "pipeline",
       "enum": [
@@ -4178,6 +4188,11 @@
        }
       ],
       "title": "Cap Usd"
+     },
+     "export_only": {
+      "default": 0,
+      "title": "Export Only",
+      "type": "integer"
      },
      "high_minutes": {
       "title": "High Minutes",

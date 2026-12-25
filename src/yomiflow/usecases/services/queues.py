@@ -132,9 +132,26 @@ def only_export_left(settings: Settings, volume_id: int) -> bool:
     """An automatic run got through its review and stopped before the book was written: going
     through the paid steps again would edit, and charge for, what is finished."""
     with open_db(settings.db_path) as conn:
-        done = _translated(conn, settings, repo.get_volume(conn, volume_id))
         exported = export_current(conn, settings, volume_id)
-    return done and not exported and auto_cycle_current(settings, volume_id)
+    return not exported and models_done(settings, volume_id)
+
+
+def models_done(settings: Settings, volume_id: int) -> bool:
+    """Nothing in the volume waits for a model: translated, and reviewed by the automatic mode."""
+    with open_db(settings.db_path) as conn:
+        done = _translated(conn, settings, repo.get_volume(conn, volume_id))
+    return done and auto_cycle_current(settings, volume_id)
+
+
+def export_only_changed() -> StoreError:
+    """The reader was told that only the EPUB is left, at no cost, and that is no longer so."""
+    return coded(
+        StoreError(
+            "tập vừa có thay đổi nên lại cần model, không chỉ còn xuất EPUB: hãy bấm lại để "
+            "xem chi phí"
+        ),
+        "export_only_changed",
+    )
 
 
 def run_series_queue(

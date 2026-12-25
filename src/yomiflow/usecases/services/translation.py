@@ -21,6 +21,7 @@ from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.services.app_settings import review_model
 from yomiflow.usecases.services.locks import _locked, volume_lock
 from yomiflow.usecases.services.quality import qa_chapters
+from yomiflow.usecases.services.readiness import can_start
 from yomiflow.usecases.services.routes import _live_route, _record_switch
 from yomiflow.usecases.services.runners import (
     Progress,
@@ -173,6 +174,36 @@ def _say_skipped(msg: str, choice: ModelChoice, exc: Exception, *, chosen: bool)
     logger.info(msg, choice, exc)
 
 
+def _refusal_fallback(settings: Settings) -> ModelChoice | None:
+    """Where a refused scene goes; a model of the same family would refuse it as well."""
+    tr, fb = settings.translate, settings.fallback
+    if fb is None or model_family(fb.provider, fb.model, settings.providers) == model_family(
+        tr.provider, tr.model, settings.providers
+    ):
+        return None
+    return fb
+
+
+def _line_rescuer(settings: Settings) -> ModelChoice | None:
+    """The review model also gets the few lines the whole route failed on."""
+    reviewer = review_model(settings)
+    dry = settings.translate.provider == repo.DRY_RUN_MODEL
+    return None if dry or reviewer.model.endswith(":free") else reviewer
+
+
+def spare_models(settings: Settings, *, ready_only: bool = True) -> list[ModelChoice]:
+    """Models that get lines only when the translate model refuses, fails or runs dry.
+
+    What :func:`translator` hands the engine beside the translate model, so a plan can name them
+    before the run. One that cannot start here (no key, not running) is left out there, and here
+    unless ``ready_only`` is off: before the secret store is open nobody knows who has a key."""
+    if settings.translate.provider == repo.DRY_RUN_MODEL:
+        return []  # the echo double refuses nothing
+    found = [*settings.translate_chain, _refusal_fallback(settings), _line_rescuer(settings)]
+    spares = dict.fromkeys(c for c in found if c is not None and c != settings.translate)
+    return [c for c in spares if not ready_only or can_start(settings, c)]
+
+
 def translator(
     settings: Settings,
     volume_id: int,
@@ -183,16 +214,13 @@ def translator(
     with open_db(settings.db_path) as conn:
         budget = volume_budget(conn, settings, volume_id)
     tr = settings.translate
-    fb = settings.fallback
-    for choice in (tr, fb):
+    for choice in (tr, settings.fallback):
         if choice is not None and choice.model.endswith(":free"):
             # ADR-0008: Phase 2 must not depend on rate-limited free tiers.
             raise _free_refused(ProviderError, choice, "bước dịch")
     notice = RetryNotice(progress)
     fallback = None
-    if fb is not None and model_family(fb.provider, fb.model, settings.providers) != model_family(
-        tr.provider, tr.model, settings.providers
-    ):
+    if (fb := _refusal_fallback(settings)) is not None:
         try:
             fallback = (make_runner(fb, settings, volume_id, budget, notice), fb.model)
         except (MissingAPIKeyError, LocalServerDownError) as exc:
@@ -216,8 +244,7 @@ def translator(
         family = model_family(choice.provider, choice.model, settings.providers)
         chain.append(RouteEntry(runner, choice.model, family))
     rescuers: list[RouteEntry] = []
-    reviewer = review_model(settings)
-    if tr.provider != repo.DRY_RUN_MODEL and not reviewer.model.endswith(":free"):
+    if (reviewer := _line_rescuer(settings)) is not None:
         # Optional: without it, lines the route fails on stay for the reader to see. Its profile
         # may be gone or broken, which only a step that needs it has to report.
         try:

@@ -62,7 +62,7 @@ const freshDb = () => ({
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
     volume_id: 1, model: 'deepseek:x', low_usd: 0.1, high_usd: 0.2, low_minutes: 1, high_minutes: 2, cap_usd: 5,
-    spent_usd: 0, needs_prescan: false, unpriced: [], ready: true, sample_ready: true, not_ready: [] as never[], local: false,
+    spent_usd: 0, needs_prescan: false, unpriced: [], spares: [] as string[], translate_spares: [] as string[], ready: true, sample_ready: true, not_ready: [] as never[], local: false,
     sample_low_usd: 0.1, sample_high_usd: 0.1, step_usd: {},
     mode: 'pipeline',
   },
@@ -623,6 +623,25 @@ it('the start question says that a cap typed there holds for every volume', asyn
     fireEvent.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))
     await settle()
   }
+})
+
+it('a run on this machine names the models elsewhere that may get its failed lines', async () => {
+  db.translated = 0
+  db.plan = { ...db.plan, model: 'ollama:qwen3', low_usd: 0, high_usd: 0, spares: ['gemini:g'], translate_spares: ['gemini:g', 'review:r'] }
+  await open('/v/1')
+  const said = i18n.t('flow.spares', { models: 'gemini:g' })
+  expect((await screen.findAllByText(said))[0]).toBeInTheDocument()
+  expect(screen.queryByText(new RegExp(i18n.t('flow.local')))).toBeNull()
+  // A trial never reviews: the review model, priced in the whole run, is a spare there.
+  const trial = i18n.t('flow.spares', { models: 'gemini:g, review:r' })
+  for (const [name, names] of [[i18n.t('flow.try'), trial], [i18n.t('flow.startAuto'), said]] as const) {
+    fireEvent.click(await screen.findByRole('button', { name: new RegExp(`^${name}`) }))
+    const dialog = await screen.findByRole('dialog', { name: i18n.t('common.confirm') })
+    expect(dialog).toHaveTextContent(names)
+    fireEvent.click(within(dialog).getByRole('button', { name: i18n.t('common.cancel') }))
+    await settle()
+  }
+  expect(writes).toEqual([]) // a "no" starts nothing
 })
 
 it('a stored rule that is skipped on every line says so and why', async () => {

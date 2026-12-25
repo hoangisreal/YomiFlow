@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 - The EPUB check no longer says "Passed" when epubcheck stopped with an error and gave no message.
+- A run is called local ("runs on this machine") only when no other model can get its lines. If a model elsewhere may take over the lines your translate model refuses or fails on, the estimate and the question before a run name it, in the app and on the command line, and say that it is not in the estimate. A script that runs `translate`, `run` or `queue` on a local model needs `--budget` or `--yes` when such a paid model is set.
 
 ## [0.4.0] — 2026-12-25
 

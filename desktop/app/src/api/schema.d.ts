@@ -3579,6 +3579,11 @@ export interface components {
              * @default true
              */
             sample_ready: boolean;
+            /**
+             * Spares
+             * @default []
+             */
+            spares: string[];
             /** Spent Usd */
             spent_usd: number;
             /**
@@ -3595,6 +3600,11 @@ export interface components {
             step_usd: {
                 [key: string]: number | null;
             };
+            /**
+             * Translate Spares
+             * @default []
+             */
+            translate_spares: string[];
             /** Unpriced */
             unpriced: string[];
             /** Volume Id */
@@ -3764,6 +3774,11 @@ export interface components {
             series_id: number;
             /** Series Name */
             series_name: string;
+            /**
+             * Spares
+             * @default []
+             */
+            spares: string[];
             /** Spent Usd */
             spent_usd: number;
             /** Unpriced */

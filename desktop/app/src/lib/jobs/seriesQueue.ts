@@ -5,6 +5,7 @@
 import type { TFunction } from 'i18next'
 import type { Schemas } from '../../api/client'
 import { duration, usd } from '../text/format'
+import { withSpares } from './costQuestion'
 import { ACTIVE, type JobEvent, type JobRow } from './jobs'
 
 export const SERIES_QUEUE = 'series-queue'
@@ -23,7 +24,7 @@ export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string
   if (p.unpriced.length > 0) {
     const models = p.unpriced.join(', ')
     const key = auto ? 'library.queueAskAutoUnpriced' : 'library.queueAskUnpriced'
-    return [t(key, { series, count, models })]
+    return [withSpares(t(key, { series, count, models }), p.spares, t)]
   }
   const priced = p.low_usd !== null && p.high_usd !== null
   const range = p.local
@@ -42,7 +43,7 @@ export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string
       : auto
         ? 'library.queueAskAuto'
         : 'library.queueAsk'
-  return [t(key, { series, count, range, time })]
+  return [withSpares(t(key, { series, count, range, time }), p.spares, t)]
 }
 
 /** The newest series job of these volumes (pipeline or automatic). */

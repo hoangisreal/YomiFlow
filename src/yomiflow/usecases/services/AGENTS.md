@@ -7,6 +7,7 @@
   `probe_model` is the exception: no volume, its own small cap.
 - After writing translations run `run_qa`, with `segment_ids` when few lines changed.
 - Refuse `:free` models (`_free_refused`). A fallback of the same family as the main model is dropped.
+- A plan names every model a run may turn to: a new one the engine can fall back on joins `spare_models`.
 - Stop is a `threading.Event` named `cancel`. Off-peak waiting: `offpeak_gate`, or the engine's `offpeak_only`.
 - Call through the package (`services.translate(…)`): no module has a use case's name. A test that fakes a function
   another use case calls patches the module that calls it.
@@ -22,9 +23,9 @@
 - `resets.py`: `reset`, `reset_preview` (back to untranslated; the only place where hand edits go)
 - `phase1.py`: `prescan`, `approve_bible` · `queues.py`: `run_series_queue`, `run_queue`, `queue_volumes`
   (per mode), `within_series_budget`
-- `translation.py`: `translator`, `translate`, `start_over` (marks lines, calls no model), `unfinished_start_over`,
-  `too_many_failed` (when failed lines stop a run), `fix_pronouns`, `retranslate_segments`,
-  `redo_segments` (lock-free), `retranslate_for_bible`
+- `translation.py`: `translator`, `spare_models` (who gets refused or failed lines), `translate`, `start_over` (marks
+  lines, calls no model), `unfinished_start_over`, `too_many_failed` (when failed lines stop a run), `fix_pronouns`,
+  `retranslate_segments`, `redo_segments` (lock-free), `retranslate_for_bible`
 - `routes.py`: `route_view`, `switch_route` (model of a running job)
 - `review.py`: `refine`, `auto_review` (with bounded `redo_rounds`), `resolve_issues`, `auto_cycle_current` ·
   `compare.py`: `compare_models`

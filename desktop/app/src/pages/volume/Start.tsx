@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { NotConnected } from '../../components/NotConnected'
 import { RunModeSwitch, type ModeOption } from '../../components/RunModeSwitch'
 import { Button, ErrorBox } from '../../components/ui'
-import { autoQuestions, costQuestions } from '../../lib/jobs/costQuestion'
+import { autoQuestions, costQuestions, withSpares } from '../../lib/jobs/costQuestion'
 import { written } from '../../lib/jobs/finished'
 import { usePlan, useStartJob, type RunMode } from '../../lib/jobs/volume'
 import { LastRun } from './LastRun'
@@ -34,7 +34,12 @@ export function Start({
   const auto = mode === 'auto'
   const label = started ? t('flow.continue') : auto ? t('flow.startAuto') : t('flow.start')
   // A trial reads ahead (paid, when the notebook is new) and translates one chapter: its own price.
-  const tryChapter = () => start.mutate({ kind: 'sample', review_characters: review, ask: t('flow.tryAsk', { range: trial }) })
+  const tryChapter = () =>
+    start.mutate({
+      kind: 'sample',
+      review_characters: review,
+      ask: withSpares(t('flow.tryAsk', { range: trial }), p?.translate_spares, t),
+    })
   const modeOptions: ModeOption<RunMode>[] = [
     { value: 'auto', label: t('flow.modes.auto'), hint: t('flow.modeHints.auto') },
     { value: 'pipeline', label: t('flow.modes.pipeline'), hint: t('flow.modeHints.pipeline') },

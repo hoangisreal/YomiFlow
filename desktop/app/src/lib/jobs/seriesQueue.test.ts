@@ -33,6 +33,7 @@ const plan = {
   spent_usd: 0,
   cap_usd: 5,
   unpriced: [],
+  spares: [],
   ready: true,
   not_ready: [],
   local: false,

@@ -42,8 +42,15 @@ def _spends(
     refine_mode: str | None = None,
     *,
     override_model: bool = False,
+    ready_only: bool = False,
 ) -> bool:
-    """True when a model this command uses costs money or plan quota."""
+    """True when a model this command uses, or may turn to, costs money or plan quota.
+
+    ``ready_only`` leaves out a spare model that cannot start here. Off by default: the gate for
+    scripts asks before the secret store is open, when nobody knows who has a key."""
+    from yomiflow.usecases.services import spare_models
+
+    whole = [settings.translate, *spare_models(settings, ready_only=ready_only)]
     route = [
         settings.translate,
         *settings.translate_chain,
@@ -64,8 +71,9 @@ def _spends(
         "review": [settings.translate]
         if override_model
         else [settings.review or settings.prescan_reduce],
-        "run": route + prescan,
-        "queue": route + prescan,
+        "translate": whole,
+        "run": whole + prescan,
+        "queue": whole + prescan,
     }.get(command, route)
     for choice in choices:
         profile = settings.providers.get(choice.provider)
@@ -76,9 +84,13 @@ def _spends(
     return False
 
 
-def _will_spend(args: argparse.Namespace, settings: Settings) -> bool:
+def _will_spend(args: argparse.Namespace, settings: Settings, *, ready_only: bool = False) -> bool:
     return _spends(
-        settings, args.command, getattr(args, "mode", None), override_model=bool(args.model)
+        settings,
+        args.command,
+        getattr(args, "mode", None),
+        override_model=bool(args.model),
+        ready_only=ready_only,
     )
 
 
@@ -121,9 +133,9 @@ def _confirm_spend(args: argparse.Namespace, settings: Settings) -> bool:
         spec = args.probe_model or args.model
         choice = ModelChoice.parse(spec) if spec else settings.translate
         settings = settings.all_on(choice.provider, choice.model)
-    if not _will_spend(args, settings):
+    if not _will_spend(args, settings, ready_only=True):
         return True
-    from yomiflow.usecases.services import PROBE_BUDGET_USD
+    from yomiflow.usecases.services import PROBE_BUDGET_USD, spare_models
 
     parts: list[str] = []
     has_estimate, usd = _spend_estimate(args, settings)
@@ -133,6 +145,10 @@ def _confirm_spend(args: argparse.Namespace, settings: Settings) -> bool:
             if usd is None
             else f"ước tính ~{usd:.3f} USD (để tham khảo, không phải báo giá)"
         )
+    spares = spare_models(settings) if args.command in {"translate", "run", "queue"} else []
+    if spares:
+        names = ", ".join(map(str, spares))
+        parts.append(f"câu model dịch từ chối hoặc làm lỗi có thể gửi sang {names}, chưa ước tính")
     if args.command == "probe":
         parts.append(f"một lần gọi, mức trần {PROBE_BUDGET_USD:.2f} USD")
     elif settings.budget_usd is None:

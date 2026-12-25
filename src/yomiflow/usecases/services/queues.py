@@ -99,6 +99,12 @@ def queue_volumes(
         return [v for v in volumes if not _queue_finished(conn, settings, v, mode=mode)]
 
 
+def queue_finished(settings: Settings, volume_id: int, *, mode: QueueMode) -> bool:
+    """Asked again when the queue reaches the volume: the reader may have finished it meanwhile."""
+    with open_db(settings.db_path) as conn:
+        return _queue_finished(conn, settings, repo.get_volume(conn, volume_id), mode=mode)
+
+
 def _queue_finished(
     conn: sqlite3.Connection,
     settings: Settings,

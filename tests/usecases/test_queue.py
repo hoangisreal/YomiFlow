@@ -367,6 +367,23 @@ def test_a_finished_volume_whose_book_is_gone_gets_only_its_book_again(tmp_path:
         assert [repo.volume_cost(conn, v).calls for v in (v1, v2)] == calls  # nothing was paid
 
 
+def test_a_volume_finished_while_the_queue_runs_is_left_alone(tmp_path: Path) -> None:
+    settings, (v1, v2) = _series(tmp_path)
+    with open_db(settings.db_path) as conn:
+        sid = repo.get_volume(conn, v1).series_id
+    pipeline.run_auto_queue(settings, sid)
+    for book in settings.out_dir.iterdir():
+        book.unlink()
+    begun: list[int] = []
+
+    def on_step(vid: int, _step: services.QueueStep) -> None:
+        begun.append(vid)
+        services.export(settings, v2)  # by hand, from its page
+
+    assert pipeline.run_auto_queue(settings, sid, on_step=on_step).translated == [v1]
+    assert begun == [v1]  # the second one would have gone through the paid steps again
+
+
 def test_a_book_written_outside_the_library_counts_while_it_is_there(tmp_path: Path) -> None:
     settings, (v1,) = _series(tmp_path, volumes=1)
     with open_db(settings.db_path) as conn:

@@ -42,7 +42,8 @@
 - `repo/calls.py`: `record_llm_call`, `add_bad_reply`, `list_bad_replies`, `calls_of_job`,
   `volume_cost`, `totals_by_purpose`, `move_costs`
 - `repo/events.py`: `add_event`, `latest_event` · `repo/rules.py`: `insert_rule`
-- `repo/bible.py`: `load_bible_json`, `bible_approved`, `note_bible_change`, `pending_bible_changes`
+- `repo/bible.py`: `load_bible_json`, `bible_approved`, `note_bible_change`, `pending_bible_changes`,
+  `job_holds_old_notebook`
 - `repo/issues.py`: `replace_qa_issues`, `list_qa_issues`, `resolve_qa_issue`, `carry_dismissals`
 - `repo/jobs.py`: `start_job`, `update_job`, `fail_stale_job`, `request_stop`, `job_page`, `list_job_log`
 

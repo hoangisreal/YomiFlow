@@ -1014,6 +1014,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/bible/address/words": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Address Words Put
+         * @description Give one edge its words: a row's ``suggestion`` to take it, the row's own pair to
+         *     keep that. 409 if the bible changed since ``revision``, 422 for an unknown edge key or
+         *     a word that is no Vietnamese term of address.
+         */
+        put: operations["address_words_put_api_v1_volumes__vid__bible_address_words_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/bible/approve": {
         parameters: {
             query?: never;
@@ -1936,8 +1958,36 @@ export interface components {
              * @enum {string}
              */
             status: "proposed" | "confirmed" | "pinned";
+            suggestion: components["schemas"]["AddressSuggestion"] | null;
             /** Terms From */
             terms_from: string;
+            /** Volume */
+            volume: number | null;
+        };
+        /**
+         * AddressSuggestion
+         * @description The pair this volume's translation uses on purpose instead of the notebook's.
+         */
+        AddressSuggestion: {
+            /** Lines */
+            lines: number;
+            /** Other Term */
+            other_term: string;
+            /** Self Term */
+            self_term: string;
+            /** Total */
+            total: number;
+        };
+        /** AddressWordsBody */
+        AddressWordsBody: {
+            /** Key */
+            key: string;
+            /** Other Term */
+            other_term: string;
+            /** Revision */
+            revision: string;
+            /** Self Term */
+            self_term: string;
         };
         /** Anchor */
         Anchor: {
@@ -6215,6 +6265,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AddressBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RelationSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    address_words_put_api_v1_volumes__vid__bible_address_words_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddressWordsBody"];
             };
         };
         responses: {

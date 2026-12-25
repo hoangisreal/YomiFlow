@@ -61,6 +61,11 @@ export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem;
           <span className="text-ink-muted">{readableIssueMessage(issueText(issue.message, t), characters)}</span>
         </span>
         <span className="flex shrink-0 gap-3">
+          {issue.code === 'bible_suspect' && (
+            <Link className={LINK} to="/v/$vid/bible" params={{ vid: String(vid) }}>
+              {t('flow.openNotebook')}
+            </Link>
+          )}
           <button type="button" title={t('flow.ignoreHint')} className={LINK} disabled={ignore.isPending} onClick={() => ignore.mutate()}>
             {t('flow.ignore')}
           </button>

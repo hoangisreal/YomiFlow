@@ -12,6 +12,7 @@ from __future__ import annotations
 from yomiflow.usecases.services.address import (
     AddressReview,
     AddressRow,
+    AddressSuggestion,
     RelationSaved,
     StyleSaved,
     address_review,
@@ -20,6 +21,7 @@ from yomiflow.usecases.services.address import (
     flagged_pairs,
     set_address_style,
     set_edge_relation,
+    set_edge_words,
 )
 from yomiflow.usecases.services.app_settings import (
     BudgetNow,
@@ -331,6 +333,7 @@ __all__ = [
     "SUGGESTION_LIMIT",
     "AddressReview",
     "AddressRow",
+    "AddressSuggestion",
     "BibleConflictError",
     "BibleSaved",
     "BibleView",
@@ -531,6 +534,7 @@ __all__ = [
     "set_claude_plan",
     "set_connection_secret",
     "set_edge_relation",
+    "set_edge_words",
     "set_export_style",
     "set_qa_rule",
     "set_review_settings",

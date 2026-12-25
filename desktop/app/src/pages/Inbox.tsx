@@ -191,6 +191,10 @@ export function Inbox() {
                   >
                     {t('inbox.goto')}
                   </Link>
+                ) : i.code === 'bible_suspect' ? (
+                  <Link className="shrink-0 font-medium text-moss underline-offset-4 hover:underline" to="/v/$vid/bible" params={{ vid: String(vid) }}>
+                    {t('flow.openNotebook')}
+                  </Link>
                 ) : (
                   <span className="shrink-0 text-ink-muted">{t('inbox.volumeLevel')}</span>
                 )}

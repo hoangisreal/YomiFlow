@@ -52,6 +52,19 @@ export function AddressLine({
       ),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }),
   })
+  // The translation's own pair, or the notebook's again: both settle the question.
+  const words = useMutation({
+    mutationFn: async (pair: { self_term: string; other_term: string }) =>
+      unwrap(
+        await (await api()).PUT('/api/v1/volumes/{vid}/bible/address/words', {
+          params: { path: { vid } },
+          body: { key: row.key, self_term: pair.self_term, other_term: pair.other_term, revision },
+        }),
+      ),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }),
+  })
+  const offer = row.suggestion
+  const said = (pair: { self_term: string; other_term: string }) => ({ words: `${pair.self_term} / ${pair.other_term}` })
   const select = <K extends keyof Relation>(field: K, choices: Relation[K][]) => (
     <select
       aria-label={t(`bible.relationPart.${String(field)}`, { defaultValue: String(field) })}
@@ -68,10 +81,11 @@ export function AddressLine({
   )
   const dirty = JSON.stringify(rel) !== JSON.stringify(row.relation ?? { bond: 'unknown', age: 'unknown', tone: 'unknown' })
   return (
-    <tr className={`border-b border-line align-top transition-colors duration-150 ${dirty ? 'bg-paper-sunk' : 'hover:bg-paper-sunk/60'}`}>
+    <>
+    <tr className={`${offer ? '' : 'border-b border-line'} align-top transition-colors duration-150 ${dirty ? 'bg-paper-sunk' : 'hover:bg-paper-sunk/60'}`}>
       <td className="py-3 pr-4">
         <span className="font-medium">{row.src_name}</span> <span className="text-ink-muted">→</span> {row.dst_name}
-        {row.chapter !== null && <span className="block text-xs text-ink-muted">{t('bible.from', { n: row.chapter })}</span>}
+        {row.chapter !== null && <span className="block text-xs text-ink-muted">{t('bible.from', { volume: row.volume, n: row.chapter })}</span>}
         {row.doubt && <span className="block text-xs text-amber">{row.doubt}</span>}
       </td>
       <td className="py-3 pr-4">
@@ -99,7 +113,7 @@ export function AddressLine({
             {t(`bible.status.${row.status}`, { defaultValue: row.status })}
           </StatusChip>
         )}
-        {!dirty && row.doubt && (
+        {!dirty && !offer && row.doubt && (
           // Agreeing with the relation as it stands is a decision too: it clears the doubt.
           <Button variant="ghost" onClick={() => save.mutate()} disabled={save.isPending}>
             {t('bible.keepRelation')}
@@ -113,5 +127,23 @@ export function AddressLine({
         {save.isError && <ErrorBox error={save.error} />}
       </td>
     </tr>
+    {offer && (
+      // A row of its own: the columns are too narrow for a sentence and two buttons.
+      <tr className="border-b border-line">
+        <td colSpan={4} className="pb-3">
+          <span className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <span className="text-amber">{t('bible.spoken', { ...said(offer), lines: offer.lines, total: offer.total })}</span>
+            <Button size="sm" onClick={() => words.mutate(offer)} disabled={dirty || words.isPending}>
+              {t('bible.takeWords', said(offer))}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => words.mutate(row)} disabled={dirty || words.isPending}>
+              {t('bible.keepWords', said(row))}
+            </Button>
+          </span>
+          {words.isError && <ErrorBox error={words.error} />}
+        </td>
+      </tr>
+    )}
+    </>
   )
 }

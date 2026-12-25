@@ -56,6 +56,21 @@ export const vi = {
     title: 'Tủ sách',
     emptyTitle: 'Tủ sách còn trống',
     empty: 'Kéo một tệp EPUB, TXT hoặc MOBI vào cửa sổ này, hoặc chọn từ máy. Sách ở lại trên máy bạn.',
+    sample: 'Xem sách mẫu',
+    sampleHint:
+      'Sách mẫu là một truyện ngắn tiếng Anh đi kèm YomiFlow, chưa dịch: bạn đọc bản gốc và xem một tập được trình bày ra sao. Muốn dịch thì vẫn cần kết nối AI như mọi sách khác.',
+    ways: {
+      title: 'Khi bạn muốn dịch',
+      api: 'Dùng khóa API',
+      apiHint: 'Chữ trong sách được gửi tới nhà cung cấp bạn chọn, tiền trừ vào tài khoản của bạn ở đó.',
+      local: 'Chạy trên máy này',
+      localHint:
+        'Ollama hoặc LM Studio chạy model ngay tại đây. Không cần khóa, không tốn tiền, nhưng cần máy mạnh. Chữ trong sách ở lại máy, trừ khi bạn chọn thêm model dự phòng ở nơi khác.',
+      plan: 'Dùng gói thuê bao (nâng cao)',
+      planHint:
+        'Qua chương trình chính hãng mà bạn đã đăng nhập. Chữ trong sách được gửi tới hãng đó và trừ vào hạn mức gói; YomiFlow không biết gói còn bao nhiêu.',
+      ask: 'Chưa cần chọn gì, bạn cứ xem trước. Trước khi dịch, YomiFlow cho biết model nào làm và ước tính chi phí, rồi chờ bạn đồng ý.',
+    },
     dropHint: 'Kéo tệp EPUB, TXT, MOBI vào cửa sổ này để thêm sách.',
     import: 'Thêm sách',
     file: 'Tệp sách (EPUB, TXT; MOBI/AZW3/DOCX cần Calibre)',
@@ -768,7 +783,7 @@ export const vi = {
   },
   connect: {
     title: 'Chưa kết nối AI',
-    body: 'Các bước dưới đây cần một AI sẵn sàng trước khi dịch. Trong Cài đặt: chọn nơi lưu khóa (hoặc mở kho bí mật), dán khóa API, rồi bấm “Dùng nhà cung cấp này cho mọi bước” (hoặc chọn model cho từng bước). Chưa tốn đồng nào.',
+    body: 'Các bước dưới đây cần một AI sẵn sàng trước khi dịch. Trong Cài đặt: chọn nơi lưu khóa (hoặc mở kho bí mật), dán khóa API, rồi bấm “Dùng nhà cung cấp này cho mọi bước” (hoặc chọn model cho từng bước). Model chạy trên máy này (Ollama, LM Studio) thì không cần khóa. Chưa tốn đồng nào.',
     banner: 'Thêm khóa API trong Cài đặt trước khi dịch sách.',
     // Figures: estimate.py for a 50k–100k-token volume on deepseek-flash, ~26,000 đ/USD (2026-12).
     suggest:

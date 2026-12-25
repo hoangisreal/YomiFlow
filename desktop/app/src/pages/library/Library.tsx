@@ -11,7 +11,7 @@ import { Menu, type MenuAt } from '../../components/Menu'
 import { NotConnected } from '../../components/NotConnected'
 import { Button, ErrorBox, Page } from '../../components/ui'
 import { useBusyVolumes } from '../../lib/jobs/jobs'
-import { notReady, useReadiness } from '../../lib/jobs/readiness'
+import { notReady, stoppedApps, useReadiness } from '../../lib/jobs/readiness'
 import { LIBRARY_FILTERS, matchesLibraryFilter, type LibraryFilter } from '../../lib/jobs/status'
 import type { Numbers } from '../../lib/library/arrange'
 import { useDragView, type Target } from '../../lib/library/dragView'
@@ -54,8 +54,8 @@ export function Library() {
     queryKey: ['volumes'],
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes')),
   })
-  // A first run lands here: say before the first book that translating needs a key.
   const missing = notReady(useReadiness().data)
+  const onlyStopped = stoppedApps(missing).only
 
   const all = volumes.data ?? NO_BOOKS
   const seriesName = (id: number | null) => all.find((v) => v.series_id === id)?.series_name ?? null
@@ -229,14 +229,16 @@ export function Library() {
       </header>
 
       {all.length > 0 && <ViewBar filter={filter} counts={filterCounts} onFilter={setFilter} />}
-      {missing.length > 0 && (
+      {/* On an empty shelf the page itself says what translating takes; a chosen program that is only
+          not started is said there too. */}
+      {missing.length > 0 && (all.length > 0 || onlyStopped) && (
         <div className="mb-6">
           <NotConnected rows={missing} />
         </div>
       )}
       {volumes.isPending && <ShelvesSkeleton />}
       {volumes.isError && <ErrorBox error={volumes.error} onRetry={() => void volumes.refetch()} />}
-      {volumes.data?.length === 0 && <EmptyLibrary onAdd={pickFiles} />}
+      {volumes.data?.length === 0 && <EmptyLibrary onAdd={pickFiles} connected={missing.length === 0 || onlyStopped} />}
       {all.length > 0 && shown.size === 0 && (
         <div className="flex flex-wrap items-center gap-3 py-10 text-ink-muted">
           <p>{query.trim() && searched.length === 0 ? t('library.noMatch', { q: query.trim() }) : t('library.noFilterMatch')}</p>

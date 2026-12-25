@@ -6,7 +6,7 @@ Bookshelf and import
 - `library/useShelfDrag.ts`: `useShelfDrag` (what is dragged where) · `library/useArrange.ts`: `useArrange` (asks,
   saves, undoes every change of the shelf)
 - `library/Dialogs.tsx`: `Dialogs` (edit, move, merge, rename) · `library/Bars.tsx`: `ViewBar`, `SelectionBar`,
-  `NoticeBar` · `library/Empty.tsx`: `EmptyLibrary` · `library/Removed.tsx`: `Removed`
+  `NoticeBar` · `library/Empty.tsx`: `EmptyLibrary` (the first run) · `library/Removed.tsx`: `Removed`
 - `library/useWindowDrop.ts`: `useWindowDrop` (files from outside; the import itself: `components/ImportSheet.tsx`)
 - `library/QueueButton.tsx`: `QueueButton`, `QueueNote`
 

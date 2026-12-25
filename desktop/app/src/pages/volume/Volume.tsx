@@ -137,7 +137,7 @@ function CoverColumn({ s, busy }: { s: Summary; busy: boolean }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const v = s.volume
-  const cover = useCoverUrl(v.id)
+  const cover = useCoverUrl(v.id, 'large')
   const remove = useMutation({
     mutationFn: async () =>
       unwrap(await (await api()).DELETE('/api/v1/volumes/{vid}', { params: { path: { vid: v.id } } })),

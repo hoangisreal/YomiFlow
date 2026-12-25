@@ -1,26 +1,71 @@
 // The volume's own cover image (GET /volumes/{vid}/cover) as an object URL. The request needs
 // the bearer token, so a plain <img src> cannot fetch it; the CSP allows img-src blob:.
+// Books carry covers of several megapixels: each is scaled down once, off the main thread, to the
+// size it is shown at, or a shelf of them makes scrolling stutter.
 import { useQuery, useQueryClient, type QueryCache } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useState, type RefObject } from 'react'
 import { ApiError } from '../../api/client'
 import { sidecar } from '../desktop/sidecar'
 
 // Not under ['volume', vid]: every finished job invalidates that prefix, and the cover of a book
 // never changes for the same volume id (a reimport makes a new volume).
-export const coverKey = (vid: number) => ['cover', vid] as const
+export const coverKey = (vid: number, scale: CoverScale) => ['cover', vid, scale] as const
 
-const urls = new Map<number, string>()
+/** `small` for shelves and thumbnails, `large` for the volume page. */
+export type CoverScale = 'small' | 'large'
 
-async function fetchCover(vid: number): Promise<string | null> {
+const CSS_WIDTH: Record<CoverScale, number> = { small: 120, large: 232 }
+
+const urls = new Map<string, string>()
+const urlKey = (vid: number, scale: CoverScale) => `${vid}/${scale}`
+
+/** At most `max` tasks at a time, the rest in order: a long shelf must not read and decode
+ * every book at once. */
+export function limiter(max: number) {
+  let running = 0
+  const waiting: (() => void)[] = []
+  return async <T>(task: () => Promise<T>): Promise<T> => {
+    if (running >= max) await new Promise<void>((go) => waiting.push(go))
+    else running += 1
+    try {
+      return await task()
+    } finally {
+      const next = waiting.shift()
+      if (next) next() // takes over this place
+      else running -= 1
+    }
+  }
+}
+
+const inTurn = limiter(4)
+
+/** The picture at `width` pixels; the original when this WebView cannot scale it. */
+async function scaled(image: Blob, width: number): Promise<Blob> {
+  try {
+    const bitmap = await createImageBitmap(image, { resizeWidth: width, resizeQuality: 'high' })
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = Math.round((bitmap.height * width) / bitmap.width)
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+    bitmap.close()
+    const small = await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/webp', 0.9))
+    return small ?? image
+  } catch {
+    return image
+  }
+}
+
+async function fetchCover(vid: number, scale: CoverScale): Promise<string | null> {
   const { base, token } = await sidecar()
   const res = await fetch(`${base}/api/v1/volumes/${vid}/cover`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   if (res.status === 404) return null
   if (!res.ok) throw new ApiError(res.status, res.statusText)
-  const url = URL.createObjectURL(await res.blob())
-  const old = urls.get(vid)
-  urls.set(vid, url)
+  const width = Math.ceil(CSS_WIDTH[scale] * Math.max(1, window.devicePixelRatio))
+  const url = URL.createObjectURL(await scaled(await res.blob(), width))
+  const old = urls.get(urlKey(vid, scale))
+  urls.set(urlKey(vid, scale), url)
   if (old) setTimeout(() => URL.revokeObjectURL(old), 1_000) // let the old <img> swap first
   return url
 }
@@ -33,28 +78,52 @@ function revokeOnRemove(cache: QueryCache): void {
   if (watched.has(cache)) return
   watched.add(cache)
   cache.subscribe((event) => {
-    const [kind, vid] = event.query.queryKey as readonly unknown[]
-    if (event.type !== 'removed' || kind !== 'cover' || typeof vid !== 'number') return
-    const url = urls.get(vid)
+    const [kind, vid, scale] = event.query.queryKey as readonly unknown[]
+    if (event.type !== 'removed' || kind !== 'cover') return
+    const key = urlKey(vid as number, scale as CoverScale)
+    const url = urls.get(key)
     if (url) URL.revokeObjectURL(url)
-    urls.delete(vid)
+    urls.delete(key)
   })
 }
 
 /** null = the book has no usable cover (draw the generated one); undefined while loading. */
-export function useCoverUrl(vid: number, enabled = true) {
-  const cache = useQueryClient().getQueryCache()
+export function useCoverUrl(vid: number, scale: CoverScale, enabled = true) {
+  const qc = useQueryClient()
+  const cache = qc.getQueryCache()
   useEffect(() => {
     revokeOnRemove(cache)
   }, [cache])
   return useQuery({
-    queryKey: coverKey(vid),
-    queryFn: () => fetchCover(vid),
+    queryKey: coverKey(vid, scale),
+    queryFn: () => inTurn(() => fetchCover(vid, scale)),
+    // The cover that grows out of the shelf keeps its picture until the sharper one is there.
+    placeholderData: () => (scale === 'large' ? qc.getQueryData<string | null>(coverKey(vid, 'small')) : undefined),
     enabled: enabled && Number.isFinite(vid),
     staleTime: Infinity,
     gcTime: 30 * 60_000,
     retry: false,
   })
+}
+
+const near = new WeakMap<Element, () => void>()
+let watcher: IntersectionObserver | null = null
+
+/** True once the element has come within a screen or so of view. */
+export function useNear(ref: RefObject<Element | null>): boolean {
+  const [seen, setSeen] = useState(typeof IntersectionObserver === 'undefined')
+  useEffect(() => {
+    const el = ref.current
+    if (seen || !el) return
+    watcher ??= new IntersectionObserver(
+      (entries) => entries.forEach((e) => e.isIntersecting && near.get(e.target)?.()),
+      { rootMargin: '800px' },
+    )
+    near.set(el, () => setSeen(true))
+    watcher.observe(el)
+    return () => watcher?.unobserve(el)
+  }, [ref, seen])
+  return seen
 }
 
 /** 8 colour pairs (background / lighter circle) for generated covers, by series. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { COVER_TONES, toneIndex, wrapTitle } from './cover'
+import { COVER_TONES, limiter, toneIndex, wrapTitle } from './cover'
 
 describe('toneIndex', () => {
   it('is stable and in range', () => {
@@ -24,5 +24,28 @@ describe('wrapTitle', () => {
   })
   it('keeps an empty title empty', () => {
     expect(wrapTitle('   ')).toEqual([])
+  })
+})
+
+describe('limiter', () => {
+  it('runs a few at a time, in order, and goes on after a failure', async () => {
+    const inTurn = limiter(2)
+    const started: number[] = []
+    let running = 0
+    let most = 0
+    const tasks = [0, 1, 2, 3, 4].map((n) =>
+      inTurn(async () => {
+        started.push(n)
+        most = Math.max(most, ++running)
+        await Promise.resolve()
+        running -= 1
+        if (n === 1) throw new Error('no cover')
+        return n
+      }),
+    )
+    const results = await Promise.allSettled(tasks)
+    expect(started).toEqual([0, 1, 2, 3, 4])
+    expect(most).toBe(2)
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled', 'fulfilled', 'fulfilled'])
   })
 })

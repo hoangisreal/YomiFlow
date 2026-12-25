@@ -192,8 +192,9 @@ def test_a_series_renamed_only_in_case_goes_on_with_its_file(
     with open_db(settings.db_path) as conn:
         conn.execute("UPDATE series SET name = 'ABC'")
         conn.commit()
-    # Windows and macOS find the old file under the new name; here a second name does the same.
-    os.link(old, old.with_name("ABC - T01 (vi).epub"))
+    renamed = old.with_name("ABC - T01 (vi).epub")
+    if not renamed.exists():  # Windows and macOS find the old file under the new name already
+        os.link(old, renamed)
     assert _export(settings, vid).name == "ABC - T01 (vi).epub"
 
 

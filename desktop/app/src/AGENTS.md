@@ -41,10 +41,9 @@ App
 - `lib/text/bible.ts`, `lib/text/reference.ts`, `lib/text/compare.ts`: wording
 - `lib/text/search.ts`: `search`, `fold`, `untelex` · `lib/text/format.ts`: `usd`, `duration`
 - `lib/ui/confirm.ts`, `lib/ui/theme.ts`, `lib/ui/sidebar.ts`, `lib/ui/recent.ts`: hooks
-- `lib/ui/drag.ts`: `usePointerDrag`, `ghostOf` (inside the page)
-- `lib/ui/stable.ts`: `useStable` (handlers)
-- `lib/ui/cover.ts`: `useCoverUrl`, `useNear`, `limiter` · `lib/ui/coverScale.ts`: `scaler` (in `lib/ui/coverWorker.ts`)
-- `lib/ui/hover.ts`: `markHover`
+- `lib/ui/drag.ts`: `usePointerDrag`, `ghostOf` · `lib/ui/stable.ts`: `useStable`
+- `lib/ui/cover.ts`: `useCoverUrl`, `useNear` · `lib/ui/coverScale.ts`: `scaler` (in `lib/ui/coverWorker.ts`)
+- `lib/ui/coverStore.ts`: `keptCover` · `lib/ui/hover.ts`: `markHover`
 - `lib/ui/providerLogos.ts`: `logoFor` · `lib/ui/dropGuard.ts`: `guardFileDrops`
 - `lib/ui/features.ts`: export style and AI review · `lib/ui/secretStore.ts`, `lib/ui/share.ts`: Settings
 - `lib/desktop/sidecar.ts`: `sidecar` (address and token) · `lib/desktop/desktop.ts`: `notify`, `checkUpdate`

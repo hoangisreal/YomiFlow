@@ -222,6 +222,7 @@ const ShelfBook = memo(function ShelfBook({
         >
           <BookCover
             volumeId={vol.id}
+            bookHash={vol.source_sha256}
             seriesName={vol.series_name}
             ordinal={vol.ordinal}
             hasCover={vol.has_cover}

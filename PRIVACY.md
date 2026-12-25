@@ -9,7 +9,7 @@
 - Cài đặt và kho key mã hóa nằm ở thư mục config (Linux `~/.config/yomiflow`; Windows, macOS: chung thư mục dữ
   liệu); key và token lưu trong kho khóa của máy nằm dưới tên dịch vụ `YomiFlow`. Gỡ app (kể cả
   `sudo apt remove yomi-flow`) không xóa ba thứ này, cũng không xóa thư mục của khung hiển thị (ngôn ngữ, giao
-  diện, các tập mở gần đây); cách xóa hẳn từng thứ: mục "Gỡ cài đặt" của
+  diện, các tập mở gần đây, ảnh bìa thu nhỏ); cách xóa hẳn từng thứ: mục "Gỡ cài đặt" của
   [`docs/INSTALL.md`](docs/INSTALL.md#gỡ-cài-đặt).
 - Nhật ký chạy được ghi trong thư mục dữ liệu, đã che API key.
 
@@ -36,7 +36,8 @@
 ---
 
 **Summary (English):** YomiFlow runs on your machine. No telemetry, no YomiFlow account, no YomiFlow server.
-Your books, translations and logs stay in the local data directory. Uninstalling leaves that directory, the config
+Your books, translations and logs stay in the local data directory; the web view's folder
+keeps small copies of the covers. Uninstalling leaves that directory, the config
 directory, the web view's folder and the keys in the OS keyring (service `YomiFlow`) in place; docs/INSTALL.md ("Gỡ cài đặt") says how
 to remove each. Only the text you ask to translate is sent,
 and only to the AI provider you picked; that provider's data policy applies to it. Update checks (manual, or

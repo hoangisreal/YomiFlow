@@ -7,6 +7,7 @@ import { useEffect, useState, type RefObject } from 'react'
 import { ApiError } from '../../api/client'
 import { sidecar } from '../desktop/sidecar'
 import { scaler } from './coverScale'
+import { coverId, keepCover, keptCover } from './coverStore'
 
 // Not under ['volume', vid]: every finished job invalidates that prefix, and the cover of a book
 // never changes for the same volume id (a reimport makes a new volume).
@@ -42,21 +43,36 @@ export const inTurn = limiter(4)
 
 const scaled = scaler(() => new Worker(new URL('./coverWorker.ts', import.meta.url), { type: 'module' }))
 
-/** An object URL of a cover of the API at `cssWidth`, or null when there is none. The caller
- * revokes it. */
-export async function loadCover(path: string, cssWidth: number): Promise<string | null> {
+const pixels = (cssWidth: number) => Math.ceil(cssWidth * Math.max(1, window.devicePixelRatio))
+
+/** A cover of the API as it is, and scaled down to `width` (null: nothing here can). */
+async function readCover(path: string, width: number): Promise<{ image: Blob; small: Blob | null } | null> {
   const { base, token } = await sidecar()
   const res = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` } })
   if (res.status === 404) return null
   if (!res.ok) throw new ApiError(res.status, res.statusText)
-  const width = Math.ceil(cssWidth * Math.max(1, window.devicePixelRatio))
   const image = await res.blob()
-  return URL.createObjectURL((await scaled(image, width)) ?? image) // the original if nothing can scale it
+  return { image, small: await scaled(image, width) }
 }
 
-async function fetchCover(vid: number, scale: CoverScale): Promise<string | null> {
-  const url = await loadCover(`/api/v1/volumes/${vid}/cover`, CSS_WIDTH[scale])
-  if (url === null) return null
+/** An object URL of a cover of the API at `cssWidth`, or null when there is none. The caller
+ * revokes it. */
+export async function loadCover(path: string, cssWidth: number): Promise<string | null> {
+  const cover = await readCover(path, pixels(cssWidth))
+  return cover && URL.createObjectURL(cover.small ?? cover.image)
+}
+
+async function fetchCover(vid: number, bookHash: string, scale: CoverScale): Promise<string | null> {
+  const width = pixels(CSS_WIDTH[scale])
+  const id = coverId(bookHash, width)
+  let picture = await keptCover(id)
+  if (!picture) {
+    const cover = await readCover(`/api/v1/volumes/${vid}/cover`, width)
+    if (!cover) return null
+    if (cover.small) void keepCover(id, cover.small)
+    picture = cover.small ?? cover.image
+  }
+  const url = URL.createObjectURL(picture)
   const old = urls.get(urlKey(vid, scale))
   urls.set(urlKey(vid, scale), url)
   if (old) setTimeout(() => URL.revokeObjectURL(old), 1_000) // let the old <img> swap first
@@ -81,7 +97,7 @@ function revokeOnRemove(cache: QueryCache): void {
 }
 
 /** null = the book has no usable cover (draw the generated one); undefined while loading. */
-export function useCoverUrl(vid: number, scale: CoverScale, enabled = true) {
+export function useCoverUrl(vid: number, bookHash: string, scale: CoverScale, enabled = true) {
   const qc = useQueryClient()
   const cache = qc.getQueryCache()
   useEffect(() => {
@@ -89,7 +105,7 @@ export function useCoverUrl(vid: number, scale: CoverScale, enabled = true) {
   }, [cache])
   return useQuery({
     queryKey: coverKey(vid, scale),
-    queryFn: () => inTurn(() => fetchCover(vid, scale)),
+    queryFn: () => inTurn(() => fetchCover(vid, bookHash, scale)),
     // The cover that grows out of the shelf keeps its picture until the sharper one is there.
     placeholderData: () => (scale === 'large' ? qc.getQueryData<string | null>(coverKey(vid, 'small')) : undefined),
     enabled: enabled && Number.isFinite(vid),

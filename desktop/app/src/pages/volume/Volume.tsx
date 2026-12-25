@@ -139,7 +139,7 @@ function CoverColumn({ s, busy }: { s: Summary; busy: boolean }) {
   const navigate = useNavigate()
   const v = s.volume
   const [resetting, setResetting] = useState(false)
-  const cover = useCoverUrl(v.id, 'large')
+  const cover = useCoverUrl(v.id, v.source_sha256, 'large')
   const remove = useMutation({
     mutationFn: async () =>
       unwrap(await (await api()).DELETE('/api/v1/volumes/{vid}', { params: { path: { vid: v.id } } })),
@@ -150,7 +150,7 @@ function CoverColumn({ s, busy }: { s: Summary; busy: boolean }) {
   })
   return (
     <div className="flex w-[164px] shrink-0 flex-col gap-3 max-md:items-center lg:w-[232px]">
-      <BookCover volumeId={v.id} seriesName={v.series_name} ordinal={v.ordinal} size="hero" className="vt-cover" />
+      <BookCover volumeId={v.id} bookHash={v.source_sha256} seriesName={v.series_name} ordinal={v.ordinal} size="hero" className="vt-cover" />
       {cover.data && <p className="text-xs text-ink-muted">{t('cover.fromEpub')}</p>}
       <div className="flex flex-col items-start max-md:items-center">
         <Button variant="quiet" size="sm" className="-ml-3.5" disabled={busy} onClick={() => setResetting(true)}>

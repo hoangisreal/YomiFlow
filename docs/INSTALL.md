@@ -108,7 +108,7 @@ Gỡ app **không** xóa những thứ sau; muốn xóa hẳn thì xóa từng t
    `~/.config/yomiflow`, xóa luôn).
 3. **Dữ liệu** (sách, bản dịch, sổ tay, nhật ký): Windows `%LOCALAPPDATA%\YomiFlow`, macOS
    `~/Library/Application Support/YomiFlow`, Linux `~/.local/share/YomiFlow`.
-4. **Dữ liệu của khung hiển thị** (ngôn ngữ, giao diện, cỡ chữ, các tập mở gần đây), đặt theo mã ứng dụng
+4. **Dữ liệu của khung hiển thị** (ngôn ngữ, giao diện, cỡ chữ, các tập mở gần đây, ảnh bìa thu nhỏ), đặt theo mã ứng dụng
    `io.github.hoangisreal.yomiflow`: Windows `%LOCALAPPDATA%\io.github.hoangisreal.yomiflow`; macOS
    `~/Library/WebKit/io.github.hoangisreal.yomiflow` và `~/Library/Caches/io.github.hoangisreal.yomiflow`; Linux
    `~/.local/share/io.github.hoangisreal.yomiflow` và `~/.cache/io.github.hoangisreal.yomiflow`.

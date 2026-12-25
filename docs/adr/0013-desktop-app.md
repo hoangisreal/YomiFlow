@@ -17,6 +17,9 @@
 - **Second mode:** ADR-0025 adds an automatic one-click mode beside this pipeline; the default and its gates stay.
 - **Look:** paper and ink tokens with a dark mode, embedded Literata and Be Vietnam Pro, covers from the EPUB, icons
   drawn as SVG with no icon package.
+- **Covers** are scaled down in the WebView and kept there (IndexedDB, by the book file's SHA-256 and the width), not
+  in the data folder: only a cache, bounded, and without it each cover is made anew. A WebView that
+  makes no WebP (macOS) keeps none (#129).
 - **UI limits:** the CSP is `style-src 'self'`, so no inline `style`: data picks predefined classes or SVG attributes.
   Every string goes through `i18n.ts`. Animations are ≤ 450 ms, off under `prefers-reduced-motion`, and use
   `fill-mode: backwards` (`both` renders blank in screenshots). WCAG AA: contrast 4.5:1, targets of 44 px, visible

@@ -680,6 +680,21 @@
     "title": "Body_fonts_upload_api_v1_fonts_post",
     "type": "object"
    },
+   "Body_import_stage_api_v1_imports_post": {
+    "properties": {
+     "file": {
+      "contentMediaType": "application/octet-stream",
+      "format": "binary",
+      "title": "File",
+      "type": "string"
+     }
+    },
+    "required": [
+     "file"
+    ],
+    "title": "Body_import_stage_api_v1_imports_post",
+    "type": "object"
+   },
    "Body_reference_add_api_v1_volumes__vid__reference_post": {
     "properties": {
      "file": {
@@ -2671,6 +2686,66 @@
     "title": "HTTPValidationError",
     "type": "object"
    },
+   "ImportAs": {
+    "description": "Where the reader put it. A blank series is guessed; no volume: the next free one.",
+    "properties": {
+     "encoding": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Encoding"
+     },
+     "series": {
+      "default": "",
+      "maxLength": 300,
+      "title": "Series",
+      "type": "string"
+     },
+     "source_lang": {
+      "default": "auto",
+      "enum": [
+       "auto",
+       "en",
+       "ja"
+      ],
+      "title": "Source Lang",
+      "type": "string"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "volume": {
+      "anyOf": [
+       {
+        "maximum": 9999.0,
+        "minimum": 1.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Volume"
+     }
+    },
+    "title": "ImportAs",
+    "type": "object"
+   },
    "Imported": {
     "properties": {
      "chapters": {
@@ -2697,6 +2772,78 @@
      "segments"
     ],
     "title": "Imported",
+    "type": "object"
+   },
+   "Incoming": {
+    "description": "A book that waits, and where it seems to belong.",
+    "properties": {
+     "has_cover": {
+      "title": "Has Cover",
+      "type": "boolean"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "epub",
+       "txt",
+       "calibre"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "known_series": {
+      "title": "Known Series",
+      "type": "boolean"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "same_book": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/SameBook"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "series": {
+      "title": "Series",
+      "type": "string"
+     },
+     "title": {
+      "title": "Title",
+      "type": "string"
+     },
+     "volume": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Volume"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "kind",
+     "title",
+     "series",
+     "known_series",
+     "volume",
+     "same_book",
+     "has_cover"
+    ],
+    "title": "Incoming",
     "type": "object"
    },
    "IssueItem": {
@@ -4813,6 +4960,29 @@
     "title": "RulesView",
     "type": "object"
    },
+   "SameBook": {
+    "properties": {
+     "ordinal": {
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "series_name": {
+      "title": "Series Name",
+      "type": "string"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "volume_id",
+     "series_name",
+     "ordinal"
+    ],
+    "title": "SameBook",
+    "type": "object"
+   },
    "SavedExport": {
     "properties": {
      "path": {
@@ -6746,6 +6916,179 @@
      }
     },
     "summary": "Health",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/imports": {
+   "post": {
+    "description": "Keep a book until it is imported (24 hours at most) and say what it seems to be:\ntitle, series, number, and whether this very file is on the shelf. 422 not a usable\nbook, 413 too large.",
+    "operationId": "import_stage_api_v1_imports_post",
+    "requestBody": {
+     "content": {
+      "multipart/form-data": {
+       "schema": {
+        "$ref": "#/components/schemas/Body_import_stage_api_v1_imports_post"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Incoming"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import Stage",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/imports/{incoming_id}": {
+   "delete": {
+    "description": "Forget a waiting book.",
+    "operationId": "import_drop_api_v1_imports__incoming_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "incoming_id",
+      "required": true,
+      "schema": {
+       "title": "Incoming Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import Drop",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/imports/{incoming_id}/commit": {
+   "post": {
+    "description": "Import a waiting book. After a refusal it keeps waiting, to be corrected.",
+    "operationId": "import_commit_api_v1_imports__incoming_id__commit_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "incoming_id",
+      "required": true,
+      "schema": {
+       "title": "Incoming Id",
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ImportAs"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Imported"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import Commit",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/imports/{incoming_id}/cover": {
+   "get": {
+    "description": "The cover of a waiting book; 404 when it has none.",
+    "operationId": "import_cover_api_v1_imports__incoming_id__cover_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "incoming_id",
+      "required": true,
+      "schema": {
+       "title": "Incoming Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "image/gif": {},
+       "image/jpeg": {},
+       "image/png": {},
+       "image/webp": {}
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Import Cover",
     "tags": [
      "v1"
     ]

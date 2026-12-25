@@ -1430,6 +1430,7 @@ export const en: Dict = {
     source_lang_mismatch: 'Volume {{volume}} was imported with another source language; to change it, reimport that volume with the new one',
     volume_no_text: 'This volume has no text to translate',
     check_required: 'This check cannot be switched off',
+    import_gone: 'This book is no longer waiting to be imported; add the file again',
     volume_not_archived: 'This volume is not under Removed',
     volume_removed: 'This volume was removed; restore it under Removed in the Library',
     link_refused: 'Only https links can be opened',

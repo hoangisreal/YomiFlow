@@ -1370,6 +1370,7 @@ export const vi = {
     source_lang_mismatch: 'Tập {{volume}} đã được nhập với ngôn ngữ gốc khác; muốn đổi, hãy nhập lại tập đó với ngôn ngữ mới',
     volume_no_text: 'Tập này không có chữ để dịch',
     check_required: 'Không tắt được mục soát này',
+    import_gone: 'Sách này không còn trong hàng chờ nhập; hãy thêm lại tệp',
     volume_not_archived: 'Tập này không nằm trong mục Đã gỡ',
     volume_removed: 'Tập này đã bị gỡ; khôi phục ở mục Đã gỡ của Thư viện',
     link_refused: 'Chỉ mở được link https',

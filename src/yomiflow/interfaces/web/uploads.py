@@ -43,7 +43,7 @@ def save_upload(
     return path
 
 
-UPLOAD_PATHS = frozenset({"/api/v1/volumes/import", "/api/v1/fonts"})
+UPLOAD_PATHS = frozenset({"/api/v1/volumes/import", "/api/v1/imports", "/api/v1/fonts"})
 # Uploads under a volume id: a reference translation (ADR-0017).
 _UPLOAD_PATTERN = re.compile(r"/api/v1/volumes/\d+/reference")
 MAX_JSON_BODY = 8 << 20  # bytes

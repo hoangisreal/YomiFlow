@@ -1,18 +1,15 @@
 """The shelf: volumes, chapters, import, covers, what a run would cost."""
 
-import sqlite3
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, Header, HTTPException, Response, UploadFile
 
 from yomiflow.content.epub.cover import COVER_TYPES, read_cover
-from yomiflow.content.epub.errors import EpubError
-from yomiflow.content.formats.errors import FormatError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
-from yomiflow.infra.store.errors import StoreError
-from yomiflow.interfaces.web.errors import http_error, job_running, store_call
+from yomiflow.interfaces.web.errors import job_running, store_call
 from yomiflow.interfaces.web.jobs.manager import JobManager
+from yomiflow.interfaces.web.routes.imports import import_call
 from yomiflow.interfaces.web.uploads import save_upload
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import Settings
@@ -54,25 +51,18 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
         ``source_lang`` is the book's language; ``auto`` reads it from the book (ADR-0018)."""
         tmp = save_upload(settings.data_dir, file)
         try:
-            return services.import_book(
-                settings,
-                tmp,
-                series=series.strip(),
-                volume=volume,
-                title=title or None,
-                encoding=encoding or None,
-                source_name=file.filename or None,
-                source_lang=None if source_lang == "auto" else source_lang,
+            return import_call(
+                lambda: services.import_book(
+                    settings,
+                    tmp,
+                    series=series.strip(),
+                    volume=volume,
+                    title=title or None,
+                    encoding=encoding or None,
+                    source_name=file.filename or None,
+                    source_lang=None if source_lang == "auto" else source_lang,
+                )
             )
-        except (EpubError, FormatError) as err:
-            raise http_error(422, err) from None
-        except StoreError as err:
-            raise http_error(409, err) from None
-        except sqlite3.IntegrityError:
-            # Another import took the same series or volume number between the checks and
-            # the write; SQLite's own text ("UNIQUE constraint failed: …") means nothing here.
-            detail = "sách hoặc số tập này vừa được nhập ở nơi khác; tải lại thư viện rồi thử lại"
-            raise http_error(409, None, detail, "import_conflict") from None
         finally:
             tmp.unlink(missing_ok=True)
 

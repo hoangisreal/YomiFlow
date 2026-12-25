@@ -203,6 +203,88 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Stage
+         * @description Keep a book until it is imported (24 hours at most) and say what it seems to be:
+         *     title, series, number, and whether this very file is on the shelf. 422 not a usable
+         *     book, 413 too large.
+         */
+        post: operations["import_stage_api_v1_imports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{incoming_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Import Drop
+         * @description Forget a waiting book.
+         */
+        delete: operations["import_drop_api_v1_imports__incoming_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{incoming_id}/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Commit
+         * @description Import a waiting book. After a refusal it keeps waiting, to be corrected.
+         */
+        post: operations["import_commit_api_v1_imports__incoming_id__commit_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/{incoming_id}/cover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Import Cover
+         * @description The cover of a waiting book; 404 when it has none.
+         */
+        get: operations["import_cover_api_v1_imports__incoming_id__cover_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/issues/{iid}/resolve": {
         parameters: {
             query?: never;
@@ -2273,6 +2355,14 @@ export interface components {
              */
             file: string;
         };
+        /** Body_import_stage_api_v1_imports_post */
+        Body_import_stage_api_v1_imports_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
         /** Body_reference_add_api_v1_volumes__vid__reference_post */
         Body_reference_add_api_v1_volumes__vid__reference_post: {
             /**
@@ -3071,6 +3161,29 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * ImportAs
+         * @description Where the reader put it. A blank series is guessed; no volume: the next free one.
+         */
+        ImportAs: {
+            /** Encoding */
+            encoding?: string | null;
+            /**
+             * Series
+             * @default
+             */
+            series: string;
+            /**
+             * Source Lang
+             * @default auto
+             * @enum {string}
+             */
+            source_lang: "auto" | "en" | "ja";
+            /** Title */
+            title?: string | null;
+            /** Volume */
+            volume?: number | null;
+        };
         /** Imported */
         Imported: {
             /** Chapters */
@@ -3084,6 +3197,32 @@ export interface components {
             source_lang: string;
             /** Volume Id */
             volume_id: number;
+        };
+        /**
+         * Incoming
+         * @description A book that waits, and where it seems to belong.
+         */
+        Incoming: {
+            /** Has Cover */
+            has_cover: boolean;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "epub" | "txt" | "calibre";
+            /** Known Series */
+            known_series: boolean;
+            /** Name */
+            name: string;
+            same_book: components["schemas"]["SameBook"] | null;
+            /** Series */
+            series: string;
+            /** Title */
+            title: string;
+            /** Volume */
+            volume: number | null;
         };
         /** IssueItem */
         IssueItem: {
@@ -3920,6 +4059,15 @@ export interface components {
             rules: components["schemas"]["RuleView"][];
             /** Series Id */
             series_id: number;
+        };
+        /** SameBook */
+        SameBook: {
+            /** Ordinal */
+            ordinal: number;
+            /** Series Name */
+            series_name: string;
+            /** Volume Id */
+            volume_id: number;
         };
         /** SavedExport */
         SavedExport: {
@@ -4858,6 +5006,137 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    import_stage_api_v1_imports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_stage_api_v1_imports_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Incoming"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_drop_api_v1_imports__incoming_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incoming_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_commit_api_v1_imports__incoming_id__commit_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incoming_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportAs"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Imported"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_cover_api_v1_imports__incoming_id__cover_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                incoming_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/gif": unknown;
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/webp": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

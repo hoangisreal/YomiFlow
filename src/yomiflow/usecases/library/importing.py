@@ -264,14 +264,14 @@ _VOL_SUFFIX = re.compile(
 MAX_VOLUME = 9999
 # "Vol. 3", "Volume 03", "v12" (file names), "Book 2", "Tập 4", "#7": a word of its own, then
 # the number; 0 is never a volume number.
-_VOL_NUMBER = re.compile(
+VOL_NUMBER = re.compile(
     r"(?<![^\W_])(?:vol(?:ume)?|book|tập|v|#)[\s._-]*0*([1-9]\d{0,3})(?!\d)", re.IGNORECASE
 )
 
 
 def guess_volume_number(text: str) -> int | None:
     """The volume number a book's title or file name states, if any."""
-    m = _VOL_NUMBER.search(text)
+    m = VOL_NUMBER.search(text)
     return int(m.group(1)) if m else None
 
 

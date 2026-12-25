@@ -37,7 +37,7 @@ export function limiter(max: number) {
   }
 }
 
-const inTurn = limiter(4)
+export const inTurn = limiter(4)
 
 /** The picture at `width` pixels; the original when this WebView cannot scale it. */
 async function scaled(image: Blob, width: number): Promise<Blob> {
@@ -55,15 +55,20 @@ async function scaled(image: Blob, width: number): Promise<Blob> {
   }
 }
 
-async function fetchCover(vid: number, scale: CoverScale): Promise<string | null> {
+/** An object URL of a cover of the API at `cssWidth`, or null when there is none. The caller
+ * revokes it. */
+export async function loadCover(path: string, cssWidth: number): Promise<string | null> {
   const { base, token } = await sidecar()
-  const res = await fetch(`${base}/api/v1/volumes/${vid}/cover`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
+  const res = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` } })
   if (res.status === 404) return null
   if (!res.ok) throw new ApiError(res.status, res.statusText)
-  const width = Math.ceil(CSS_WIDTH[scale] * Math.max(1, window.devicePixelRatio))
-  const url = URL.createObjectURL(await scaled(await res.blob(), width))
+  const width = Math.ceil(cssWidth * Math.max(1, window.devicePixelRatio))
+  return URL.createObjectURL(await scaled(await res.blob(), width))
+}
+
+async function fetchCover(vid: number, scale: CoverScale): Promise<string | null> {
+  const url = await loadCover(`/api/v1/volumes/${vid}/cover`, CSS_WIDTH[scale])
+  if (url === null) return null
   const old = urls.get(urlKey(vid, scale))
   urls.set(urlKey(vid, scale), url)
   if (old) setTimeout(() => URL.revokeObjectURL(old), 1_000) // let the old <img> swap first

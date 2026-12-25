@@ -8,6 +8,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '../api/client'
 import { ConfirmProvider } from '../components/ConfirmProvider'
+import { ImportProvider } from '../components/ImportProvider'
 import { JobsProvider } from '../components/JobsProvider'
 import i18n from '../i18n'
 import type { JobRow } from '../lib/jobs/jobs'
@@ -171,7 +172,9 @@ async function open(to: string, search: Record<string, number> = {}) {
     <QueryClientProvider client={qc}>
       <JobsProvider>
         <ConfirmProvider>
-          <RouterProvider router={router} />
+          <ImportProvider>
+            <RouterProvider router={router} />
+          </ImportProvider>
         </ConfirmProvider>
       </JobsProvider>
     </QueryClientProvider>,

@@ -16,6 +16,7 @@ export function SearchSelect({
   placeholder,
   typedLabel,
   empty,
+  keepTyped = false,
   className = '',
 }: {
   value: string
@@ -25,6 +26,7 @@ export function SearchSelect({
   placeholder?: string
   typedLabel: (typed: string) => string // "Use “x”" row for a name that is not listed
   empty: string // shown when nothing matches and nothing is typed
+  keepTyped?: boolean // leaving the field takes what is typed, as a plain input does
   className?: string
 }) {
   const listId = useId()
@@ -33,7 +35,8 @@ export function SearchSelect({
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState<string | null>(null) // null: showing the value, not typing
   const [at, setAt] = useState(0)
-  const prepared = useMemo(() => options.map((o): [string, Prepared] => [o, prepare(o)]), [options])
+  // Only an open list searches: a table may show hundreds of these.
+  const prepared = useMemo(() => (open ? options.map((o): [string, Prepared] => [o, prepare(o)]) : []), [open, options])
   const typed = (query ?? '').trim()
   const found = useMemo(() => {
     if (!typed) return prepared.map(([o]) => ({ option: o, ranges: [] as [number, number][] }))
@@ -100,6 +103,7 @@ export function SearchSelect({
         onBlur={() => {
           const same = options.find((o) => o.toLowerCase() === typed.toLowerCase())
           if (same && query !== null) pick(same)
+          else if (keepTyped && typed) pick(typed)
           else close()
         }}
         onKeyDown={(e) => {

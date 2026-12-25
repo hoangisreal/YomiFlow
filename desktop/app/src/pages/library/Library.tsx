@@ -1,6 +1,7 @@
 // Bookshelf ("Tủ sách"): one shelf per series, each volume a cover. Books and shelves are dragged
 // where they belong (useShelfDrag), or put there from the "⋯" menus (Dialogs).
-// Drop files anywhere in the window (or press "Add book") and a side sheet takes the details.
+// Files dropped on a shelf go into its series; dropped anywhere else, or chosen, they are shown first
+// (ImportProvider).
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +15,8 @@ import { notReady, useReadiness } from '../../lib/jobs/readiness'
 import { LIBRARY_FILTERS, matchesLibraryFilter, type LibraryFilter } from '../../lib/jobs/status'
 import type { Numbers } from '../../lib/library/arrange'
 import { useDragView, type Target } from '../../lib/library/dragView'
+import { filesOf } from '../../lib/library/dropped'
+import { useImportQueue, useImports } from '../../lib/library/imports'
 import { movedTo, shelvesOf, span, type ShelfOf, type Volume } from '../../lib/library/shelves'
 import { useLibraryView } from '../../lib/library/view'
 import { matches } from '../../lib/text/search'
@@ -22,7 +25,6 @@ import { useStable } from '../../lib/ui/stable'
 import { NoticeBar, SelectionBar, ViewBar } from './Bars'
 import { Dialogs, type Open } from './Dialogs'
 import { EmptyLibrary, ShelvesSkeleton } from './Empty'
-import { ACCEPT, ImportSheet } from './ImportSheet'
 import { Removed } from './Removed'
 import { Books, Shelf, type ShelfActions } from './Shelf'
 import { useArrange } from './useArrange'
@@ -36,14 +38,14 @@ export function Library() {
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<LibraryFilter>('all')
-  const [files, setFiles] = useState<File[]>([])
-  const [sheet, setSheet] = useState(false)
-  const [added, setAdded] = useState<number | null>(null)
+  const { queue, take, pickFiles, pickFolder } = useImports()
+  const last = useImportQueue((q) => q.last)
+  const [before] = useState(() => queue.get().last)
+  const added = last === before ? null : last // imported while this page is open: scrolled to
   const [picked, setPicked] = useState<ReadonlySet<number>>(NONE)
   const [lastPicked, setLastPicked] = useState(0)
   const [menu, setMenu] = useState<MenuAt | null>(null)
   const [dialog, setDialog] = useState<Open | null>(null)
-  const picker = useRef<HTMLInputElement>(null)
   const room = useRef<HTMLDivElement>(null)
   const busy = useBusyVolumes()
   const { sort, layout, folded } = useLibraryView()
@@ -55,13 +57,9 @@ export function Library() {
   // A first run lands here: say before the first book that translating needs a key.
   const missing = notReady(useReadiness().data)
 
-  const openWith = (chosen: File[]) => {
-    setFiles(chosen)
-    setSheet(true)
-  }
-  const dragging = useWindowDrop(openWith)
-
   const all = volumes.data ?? NO_BOOKS
+  const seriesName = (id: number | null) => all.find((v) => v.series_id === id)?.series_name ?? null
+  const dropping = useWindowDrop((data, shelf) => take(filesOf(data), seriesName(shelf)))
   const arranging = useArrange(all)
   const shelves = useMemo(() => shelvesOf(all, sort, recent), [all, sort, recent])
   const { searched, shown, filterCounts, multi, lone } = useMemo(() => {
@@ -198,24 +196,15 @@ export function Library() {
               />
             </label>
           )}
-          <Button onClick={() => picker.current?.click()}>
+          {pickFolder && (
+            <Button variant="ghost" onClick={pickFolder}>
+              {t('imports.pickFolder')}
+            </Button>
+          )}
+          <Button onClick={pickFiles}>
             <PlusIcon />
             {t('library.import')}
           </Button>
-          <input
-            ref={picker}
-            type="file"
-            multiple
-            className="sr-only"
-            tabIndex={-1}
-            aria-label={t('library.file')}
-            accept={ACCEPT}
-            onChange={(e) => {
-              const chosen = Array.from(e.target.files ?? [])
-              e.target.value = '' // picking the same file again must fire onChange again
-              if (chosen.length) openWith(chosen)
-            }}
-          />
         </div>
       </header>
 
@@ -227,7 +216,7 @@ export function Library() {
       )}
       {volumes.isPending && <ShelvesSkeleton />}
       {volumes.isError && <ErrorBox error={volumes.error} onRetry={() => void volumes.refetch()} />}
-      {volumes.data?.length === 0 && <EmptyLibrary onAdd={() => picker.current?.click()} />}
+      {volumes.data?.length === 0 && <EmptyLibrary onAdd={pickFiles} />}
       {all.length > 0 && shown.size === 0 && (
         <div className="flex flex-wrap items-center gap-3 py-10 text-ink-muted">
           <p>{query.trim() && searched.length === 0 ? t('library.noMatch', { q: query.trim() }) : t('library.noFilterMatch')}</p>
@@ -311,26 +300,16 @@ export function Library() {
       )}
 
       {/* Never blocks the keyboard: pointer-events none, and "Add book" is always there. */}
-      {dragging && (
-        <div className="pointer-events-none fixed inset-0 z-50 flex animate-fade-fast items-center justify-center bg-paper/90 p-8">
-          <div className="flex size-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-moss text-moss">
-            <PlusIcon className="size-10" />
-            <p className="text-heading">{t('library.dropHere')}</p>
-          </div>
+      {dropping && (
+        <div className="pointer-events-none fixed inset-2 z-50 flex animate-fade-fast items-end justify-center rounded-2xl border-2 border-dashed border-moss p-6">
+          <p className="flex items-center gap-2 rounded-full bg-moss px-5 py-3 text-sm font-medium text-on-moss shadow-lg">
+            <PlusIcon />
+            {dropping.shelf === null
+              ? t('imports.dropAnywhere')
+              : t('imports.dropOnShelf', { series: seriesName(dropping.shelf) })}
+          </p>
         </div>
       )}
-
-      <ImportSheet
-        open={sheet}
-        files={files}
-        onFiles={setFiles}
-        onClose={() => setSheet(false)}
-        onImported={(id) => {
-          setSheet(false)
-          setFiles([])
-          setAdded(id)
-        }}
-      />
     </Page>
   )
 }

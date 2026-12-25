@@ -73,18 +73,24 @@ def _calibre_env() -> dict[str, str]:
     return env
 
 
-def convert(src: Path, dst: Path, *, timeout: float = TIMEOUT_S) -> Path:
-    """Convert ``src`` to EPUB at ``dst``; typed errors for missing Calibre, DRM and failures."""
+def require_calibre(suffix: str) -> str:
+    """The path of ``ebook-convert``; a typed error when a file like this needs it."""
     exe = find_ebook_convert()
     if exe is None:
         raise coded(
             UnsupportedFormatError(
-                f"định dạng {src.suffix or '(không đuôi)'} cần Calibre (ebook-convert) để "
+                f"định dạng {suffix or '(không đuôi)'} cần Calibre (ebook-convert) để "
                 "chuyển sang EPUB; cài Calibre từ calibre-ebook.com rồi thử lại"
             ),
             "calibre_missing",
-            ext=src.suffix,
+            ext=suffix,
         )
+    return exe
+
+
+def convert(src: Path, dst: Path, *, timeout: float = TIMEOUT_S) -> Path:
+    """Convert ``src`` to EPUB at ``dst``; typed errors for missing Calibre, DRM and failures."""
+    exe = require_calibre(src.suffix)
     dst.parent.mkdir(parents=True, exist_ok=True)
     argv = [exe, str(src), str(dst)]
     if sys.platform == "win32" and exe.lower().endswith((".bat", ".cmd")):

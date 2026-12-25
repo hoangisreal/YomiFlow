@@ -18,6 +18,7 @@ from yomiflow.interfaces.web.routes import (
     checks,
     events,
     export,
+    imports,
     jobs,
     library,
     notebook,
@@ -25,6 +26,7 @@ from yomiflow.interfaces.web.routes import (
     volumes,
 )
 from yomiflow.interfaces.web.uploads import UploadLimit
+from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 
 
@@ -33,6 +35,7 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
     share = sharing or OpdsShare(settings.out_dir, settings.opds_port)
     # First match wins and the snapshot follows this order: keep it.
     library.add_routes(r, settings, manager)
+    imports.add_routes(r, settings)
     volumes.add_routes(r, settings, manager)
     jobs.add_routes(r, settings, manager)
     notebook.add_routes(r, settings)
@@ -48,6 +51,7 @@ def install(app: FastAPI, settings: Settings, manager: JobManager) -> None:
     """Mount the v1 routes and their error handling on ``serve`` or the sidecar."""
     # Kept on the app so `serve` stops sharing when it shuts down.
     app.state.opds_share = OpdsShare(settings.out_dir, settings.opds_port)
+    services.sweep_incoming(settings)
     app.include_router(router(settings, manager, app.state.opds_share))
     app.add_exception_handler(RequestValidationError, on_validation_error)
     app.add_exception_handler(StarletteHTTPException, on_http_error)

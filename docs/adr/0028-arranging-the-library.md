@@ -26,6 +26,10 @@ series in two, each with its own notebook. The number is not a label: narrators 
 - Hand edits are remembered in the new series as well; an edit that series already has wins.
 - Nothing moves while a volume of either series is at work: a run reads its number and notebook once, at the start.
 - An emptied series keeps its row and notebook, and gives up its name when another series wants it.
+- **A book waits before it is imported.** `POST /imports` keeps the file in `<data>/staging` and answers with a guess:
+  title, series (compared with the shelf without case, marks and punctuation), number, and whether this very file is on
+  the shelf. The reader corrects it; only the commit writes to the library. Books left waiting for 24 hours are removed
+  when the app starts.
 - `series.position` is the order the reader gave the shelf. How the shelf is sorted and shown is a setting of the app.
 
 ## Consequences

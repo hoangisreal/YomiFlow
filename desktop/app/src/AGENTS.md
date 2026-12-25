@@ -13,11 +13,12 @@ App
 - `components/ui.tsx`: `Button`, `Panel`, `Badge`, `ErrorBox`, `Segmented`, `Page`, `INPUT`, `SELECT`
 - `components/icons.tsx`: hand-drawn icons · `components/ProviderIcon.tsx`: `ProviderIcon`
 - `components/Shell.tsx`: `Shell` (navigation) · `components/JobTray.tsx`: `JobTray` (running jobs)
-- `components/RunMonitor.tsx`: `RunMonitor` (shared live monitor: phase, cost, tokens, models, persisted log)
-- `components/RunDetails.tsx`: `StepUsage`, `JobCalls`, `FailedLines`, `ReportTools` (parts of the monitor)
+- `components/RunMonitor.tsx`: `RunMonitor` (shared live monitor)
+- `components/RunDetails.tsx`: `StepUsage`, `JobCalls`, `FailedLines`, `ReportTools`
 - `components/JobsProvider.tsx`: `JobsProvider`, the one SSE stream; screens read it through `lib/jobs/jobs.ts`
 - `components/ConfirmProvider.tsx`: `ConfirmProvider` · `components/PageError.tsx`: `PageError`
 - `components/QuickSearch.tsx`: `QuickSearch` (Ctrl/⌘+K) · `components/SearchSelect.tsx`: `SearchSelect`
+- `components/ImportProvider.tsx`: `ImportProvider` · `components/ImportSheet.tsx`: `ImportSheet`, `ImportCard`
 - `components/BookCover.tsx`: `BookCover` · `components/VolumeCrumb.tsx`: `VolumeCrumb`
 - `components/IssueTools.tsx`: `QaRules`, `KeepForm` · `components/CoverageNotice.tsx`: `CoverageNotice`
 - `components/ExportStylePanel.tsx`: `ExportStylePanel` · `components/ReviewReportCard.tsx`: `ReviewReportCard`

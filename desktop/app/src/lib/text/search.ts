@@ -84,6 +84,9 @@ function prepared(text: string): Prepared {
 /** Damerau–Levenshtein distance, giving up past `max`. */
 function distance(a: string, b: string, max: number): number {
   if (Math.abs(a.length - b.length) > max) return max + 1
+  // Each letter of `a` that `b` lacks costs an edit: most words are ruled out here, without tables.
+  let missing = 0
+  for (let i = 0; i < a.length; i++) if (!b.includes(a[i]) && ++missing > max) return max + 1
   let prev2: number[] = []
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j)
   for (let i = 1; i <= a.length; i++) {

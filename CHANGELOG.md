@@ -11,6 +11,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The price of a whole series adds the exact estimate of each volume. Many small volumes, each rounded to the cent first, could show as "$0.00–$0.00". A cost too small to show is now "<$0.001", not zero, and a spending cap of 0 is shown as a cap of 0, not as "no cap".
 - Two series whose names differ only in signs a file name cannot carry ("A:B" and "A?B") no longer export into one file, where the second book replaced the first. The later series gets a short mark in its file names. An export no longer replaces a file in the export folder that YomiFlow did not write: it gets a number instead.
 - Automatic mode for a whole series no longer skips a finished volume whose EPUB was deleted or written over by another volume: it writes the book again, without calling a model. After the library folder was moved, finished books can be downloaded again.
+- An export that comes out damaged is not saved any more: the EPUB is checked before it replaces the one exported before, which stays as it was.
+- A line edited while the book was being exported no longer counts as exported: automatic mode writes the book again.
 
 ## [0.4.0] — 2026-12-25
 

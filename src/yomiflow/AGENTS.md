@@ -19,7 +19,7 @@ Docs leave the layer out: `store/` is `infra/store/`.
 - Order inside `export_volume` (a bug usually belongs to one step): `_source_segments` (open → `clean_book` →
   `segment_book`) → per segment match, `strip_note_codes`, `polish`, `apply_translation` → footnotes →
   `translate_toc` → `fix_fonts` → `set_language` → `make_horizontal` (ja) → bilingual copies →
-  `apply_export_style` → identifier, title, series → `save` → `validate_epub` → optional epubcheck.
+  `apply_export_style` → identifier, title, series → `save` (`check_epub` before the old file is replaced) → optional epubcheck.
 
 ## Files
 - `usecases/library/importing.py`: `import_epub` → `prepare_import` → `store_volume`; `source_file`, `book_language`

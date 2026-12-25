@@ -76,6 +76,7 @@ class ExportReport(BaseModel):
     mismatched: int = 0
     fonts: dict[str, list[str]] = Field(default_factory=dict)
     validation_warnings: list[str] = Field(default_factory=list)
+    source_faults: int = 0  # the first ones of them: the imported book has them too
     epubcheck: str | None = None
     epubcheck_ran: bool = True  # False: installed, but it could not be started or finished
     pipeline: int = PIPELINE_VERSION
@@ -92,6 +93,11 @@ class ExportReport(BaseModel):
     def left_in_original(self) -> int:
         """Lines of the book without their translation, whatever the reason (a dry run has none)."""
         return self.untranslated + self.mismatched + len(self.failed)
+
+    @property
+    def new_warnings(self) -> int:
+        """Those about this export; the reader can do nothing about the faults of the source."""
+        return len(self.validation_warnings) - self.source_faults
 
 
 _BCP47 = re.compile(r"^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{2,8})*$")
@@ -321,6 +327,7 @@ def export_volume(
                 reason=damage[0],
             )
         report.validation_warnings = [*(fault.text for fault in structure), *leaks]
+        report.source_faults = len(structure)
 
     book.save(out, check=check)
     # Again now: writing replaced a link there, or changed the case of the name (Windows).

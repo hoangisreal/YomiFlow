@@ -737,7 +737,7 @@ def run_auto(
         failed=failed,
         file=Path(book.output).name if book is not None else "",
         left=book.left_in_original if book is not None else 0,
-        warnings=len(book.validation_warnings) if book is not None else 0,
+        warnings=book.new_warnings if book is not None else 0,
         to_check=book is not None and _needs_a_look(book, failed),
         fixed=review.auto_fixed if review is not None else 0,
         dismissed=review.auto_dismissed if review is not None else 0,
@@ -752,7 +752,7 @@ def run_auto(
 
 
 def _needs_a_look(book: ExportReport, failed: int) -> bool:
-    apart = book.mismatched or book.failed or book.validation_warnings
+    apart = book.mismatched or book.failed or book.new_warnings
     return bool(apart or (book.left_in_original and not failed))
 
 

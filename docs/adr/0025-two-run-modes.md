@@ -37,8 +37,9 @@ the volume/series budget and the `human_locked` guard.
 ## Consequences
 - The API snapshot carries `mode` on plans and queue bodies; new outcome codes `auto_done`, `auto_done_open`,
   `queue_auto_done`; runs that export end with `auto_exported`, `auto_exported_open` or `auto_exported_missing` instead,
-  and a pipeline or queue that went past failed lines with a `…_missing` code; the audit report
-  gains `auto_cycle`, `redo_rounds`, `redo_written` (no migration).
+  and a pipeline or queue that went past failed lines with a `…_missing` code; a book that lacks anything else ends
+  with `auto_exported_check` or `queue_auto_done_check` (faults of the source book and epubcheck do not count); the
+  audit report gains `auto_cycle`, `redo_rounds`, `redo_written` (no migration).
 - The redo pass runs inside the reviewer's volume lock through a lock-free `redo_segments` helper shared with
   `retranslate_segments`.
 - Estimator gains `AUTO_REDO_RATIO` (a guide, to calibrate from recorded calls); `AUTO_REVIEW_RATIO` applies in

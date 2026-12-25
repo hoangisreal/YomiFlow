@@ -3032,6 +3032,11 @@ export interface components {
              */
             pipeline_stale: boolean;
             /**
+             * Source Faults
+             * @default 0
+             */
+            source_faults: number;
+            /**
              * Stale
              * @default 0
              */

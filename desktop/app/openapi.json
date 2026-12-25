@@ -2306,6 +2306,11 @@
       "title": "Pipeline Stale",
       "type": "boolean"
      },
+     "source_faults": {
+      "default": 0,
+      "title": "Source Faults",
+      "type": "integer"
+     },
      "stale": {
       "default": 0,
       "title": "Stale",

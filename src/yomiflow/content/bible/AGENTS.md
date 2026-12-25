@@ -12,7 +12,7 @@
 
 ## Files
 - `model.py`: `Bible` (`effective_edge`, `present_characters`, `digest`), `Character`, `Edge`, `GlossaryEntry`,
-  `merge_bibles`, `_same_person`, `established_edges`, `bible_problems`, `changed_characters`; prompt rendering
+  `merge_bibles`, `remap_volumes` (volumes that change number), `_same_person`, `established_edges`, `bible_problems`, `changed_characters`; prompt rendering
   `render_characters`, `render_glossary`, `render_edges`, `split_noun_bank`
 - `xungho.py`: `Relation`, `load_rules` (shipped table + the user's own file), `is_elder`, `known_gender`,
   `resolve`
@@ -23,4 +23,4 @@
 - `style_presets.py`: `BUILTIN`, `save_preset`
 - `io.py`: `load_bible`, `save_bible`, `freeze`
 
-Use cases: `services/address.py`, `services/notebook.py`. Tests: `tests/content/bible/`. ADRs: 0003, 0004, 0014.
+Use cases: `services/address.py`, `services/notebook.py`. Tests: `tests/content/bible/`. ADRs: 0003, 0004, 0014, 0028.

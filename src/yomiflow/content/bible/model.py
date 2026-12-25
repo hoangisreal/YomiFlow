@@ -13,7 +13,7 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Collection, Mapping, Sequence
 from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -156,6 +156,15 @@ class Bible(_Model):
     style_examples: list[StyleExample] = Field(default_factory=list, exclude_if=lambda v: not v)
 
     # ---------------------------------------------------------------- lookups
+    def volumes_named(self) -> set[int]:
+        """Every volume number an entry refers to."""
+        edges = [*self.edges, *self.proposals]
+        return (
+            {e.anchor.volume for e in edges if e.anchor is not None}
+            | {e.source_volume for e in edges if e.source_volume is not None}
+            | {p.volume for p in self.pov}
+        )
+
     def by_id(self, ref: str) -> Character | None:
         return next((c for c in self.characters if c.id == ref), None)
 
@@ -323,6 +332,30 @@ def apply_style(bible: Bible, style: AddressStyle, rules: Sequence[Rule]) -> lis
     for proposal in bible.proposals:
         rederive(bible, proposal, rules)
     return [edge for edge in bible.edges if rederive(bible, edge, rules)]
+
+
+def remap_volumes(bible: Bible, moves: Mapping[int, int], released: Collection[int] = ()) -> Bible:
+    """A copy whose entries follow volumes to their new numbers (old number → new number).
+
+    ``released``: numbers of volumes no longer in the series that now go to another one. What
+    Phase 1 said about them must not pass for the newcomer's: narrators are dropped, and terms
+    stay as the series' own, from no volume in particular. Their anchor is now a place in the
+    newcomer and follows it; the newcomer's own terms win at the same place.
+    """
+    out = bible.model_copy(deep=True)
+    # The later edge wins a tie (``effective_edge``).
+    out.edges.sort(key=lambda e: e.source_volume not in released)
+    for edge in [*out.edges, *out.proposals]:
+        if edge.anchor is not None and edge.anchor.volume in moves:
+            edge.anchor = edge.anchor.model_copy(update={"volume": moves[edge.anchor.volume]})
+        if edge.source_volume in released:
+            edge.source_volume = None
+        elif edge.source_volume is not None:
+            edge.source_volume = moves.get(edge.source_volume, edge.source_volume)
+    out.pov = [p for p in out.pov if p.volume not in released]
+    for pov in out.pov:
+        pov.volume = moves.get(pov.volume, pov.volume)
+    return out
 
 
 def established_edges(bible: Bible, volume: int) -> list[str]:

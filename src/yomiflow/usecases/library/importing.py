@@ -36,6 +36,7 @@ from yomiflow.infra.store.db import transaction
 from yomiflow.infra.store.errors import AlreadyImportedError, VolumeTakenError
 from yomiflow.shared.errors import coded
 from yomiflow.shared.source_lang import SourceLang, detect
+from yomiflow.usecases.library.numbers import take_number
 
 logger = logging.getLogger(__name__)
 
@@ -398,6 +399,7 @@ def _import_prepared(
                 volume=volume,
                 series=series_name,
             )
+        take_number(conn, series_id=series_id, ordinal=volume)
         vol_id, _rows = store_volume(
             conn, prep, series_id=series_id, ordinal=volume, title=title or prep.title
         )

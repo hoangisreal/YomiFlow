@@ -7,7 +7,7 @@ import logging
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -248,6 +248,27 @@ class JobManager:
                 raise coded(
                     services.SettingsBusyError("đang có job chạy; đổi cài đặt sau khi job xong"),
                     "settings_busy_job",
+                )
+            yield
+
+    @contextmanager
+    def idle_volumes(self, volume_ids: Iterable[int]) -> Iterator[None]:
+        """Hold off new jobs while the library is rearranged; refuses (coded StoreError) when
+        one of these volumes is at work, as its run reads the notebook and number it began with."""
+        with self._lock:
+            busy = next((v for v in volume_ids if v in self._running), None)
+            if busy is not None:
+                with open_db(self.db_path) as conn:
+                    vol = repo.get_volume(conn, busy)
+                raise coded(
+                    StoreError(
+                        f"tập {vol.ordinal} “{vol.title}” của bộ {vol.series_name!r} đang có việc "
+                        "chạy; đợi xong hoặc dừng nó rồi thử lại"
+                    ),
+                    "series_volume_busy",
+                    ordinal=vol.ordinal,
+                    title=vol.title,
+                    series=vol.series_name,
                 )
             yield
 

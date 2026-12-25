@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Collection
 from typing import Any
 
 from yomiflow.infra.store.db import transaction
@@ -96,6 +97,112 @@ def list_events(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> list[
         (volume_id, kind),
     ).fetchall()
     return [json.loads(r["payload"]) for r in rows]
+
+
+# Who held a volume number of a series, kept so a volume moved back finds its notebook entries
+# (ADR-0028): a departure, or (without a volume) the number going to another volume.
+SERIES_PLACE = "series.place"
+
+
+def note_departure(
+    conn: sqlite3.Connection,
+    *,
+    volume_id: int,
+    series_id: int,
+    ordinal: int,
+    state: dict[str, Any],
+) -> None:
+    payload = {**state, "series_id": series_id, "ordinal": ordinal}
+    add_event(conn, volume_id=volume_id, kind=SERIES_PLACE, payload=payload)
+
+
+def note_number_taken(conn: sqlite3.Connection, *, series_id: int, ordinal: int | None) -> None:
+    """The notebook entries of this number are its new holder's now; None: of every number (the
+    notebook itself went)."""
+    payload = {"series_id": series_id, "ordinal": ordinal}
+    add_event(conn, volume_id=None, kind=SERIES_PLACE, payload=payload)
+
+
+def last_departure(conn: sqlite3.Connection, *, volume_id: int, series_id: int) -> EventRow | None:
+    """How this volume last left that series, unless its number there had another holder since."""
+    of_series = "WHERE e.kind = ? AND json_extract(e.payload, '$.series_id') = ? "
+    row = conn.execute(
+        _EVENT_SELECT + of_series + "AND e.volume_id = ? ORDER BY e.id DESC LIMIT 1",
+        (SERIES_PLACE, series_id, volume_id),
+    ).fetchone()
+    if row is None:
+        return None
+    left = _event_row(row)
+    number = int(left.payload["ordinal"])
+    gone = number_taken_since(conn, series_id=series_id, ordinal=number, after_id=left.id)
+    return None if gone else left
+
+
+def number_taken_since(
+    conn: sqlite3.Connection, *, series_id: int, ordinal: int, after_id: int
+) -> bool:
+    """Another volume held this number after that event, or the notebook went."""
+    row = conn.execute(
+        "SELECT 1 FROM event WHERE kind = ? AND id > ? "
+        "AND json_extract(payload, '$.series_id') = ? "
+        "AND (json_extract(payload, '$.ordinal') = ? "
+        "OR json_extract(payload, '$.ordinal') IS NULL) LIMIT 1",
+        (SERIES_PLACE, after_id, series_id, ordinal),
+    ).fetchone()
+    return row is not None
+
+
+def departures(
+    conn: sqlite3.Connection, *, series_id: int, ordinals: Collection[int]
+) -> list[EventRow]:
+    """The volumes that left the series from one of these numbers and may still come back to
+    their notebook entries."""
+    rows = conn.execute(
+        "SELECT DISTINCT volume_id FROM event WHERE kind = ? AND volume_id IS NOT NULL "
+        "AND json_extract(payload, '$.series_id') = ? ORDER BY volume_id",
+        (SERIES_PLACE, series_id),
+    ).fetchall()
+    found = (last_departure(conn, volume_id=r[0], series_id=series_id) for r in rows)
+    return [left for left in found if left is not None and left.payload["ordinal"] in ordinals]
+
+
+def number_vacated(conn: sqlite3.Connection, *, series_id: int, ordinal: int) -> bool:
+    """A volume that left the series, or was removed, had this number: the notebook may still
+    hold entries about it."""
+    row = conn.execute(
+        "SELECT 1 FROM event e LEFT JOIN volume v ON v.id = e.volume_id "
+        "WHERE json_extract(e.payload, '$.ordinal') = ? AND e.volume_id IS NOT NULL "
+        "AND ((e.kind = ? AND json_extract(e.payload, '$.series_id') = ?) "
+        "OR (e.kind = 'removed' "
+        "AND COALESCE(json_extract(e.payload, '$.series_id'), v.series_id) = ?)) LIMIT 1",
+        (ordinal, SERIES_PLACE, series_id, series_id),
+    ).fetchone()
+    return row is not None
+
+
+# New numbers in a series: its volumes' numbers and its notebook, before and after.
+SERIES_RENUMBERED = "series.renumbered"
+
+
+def renumberings_to(conn: sqlite3.Connection, *, series_id: int, digest: str) -> list[EventRow]:
+    """The renumberings that left this notebook, newest first."""
+    rows = conn.execute(
+        _EVENT_SELECT + "WHERE e.kind = ? AND json_extract(e.payload, '$.series_id') = ? "
+        "AND json_extract(e.payload, '$.digest_after') = ? ORDER BY e.id DESC",
+        (SERIES_RENUMBERED, series_id, digest),
+    ).fetchall()
+    return [_event_row(r) for r in rows]
+
+
+def exported_over(conn: sqlite3.Connection, export: EventRow) -> bool:
+    """Another volume's later export was written to the same file (names follow series and
+    number, which can change hands)."""
+    row = conn.execute(
+        "SELECT 1 FROM event WHERE kind = ? AND id > ? AND volume_id != ? "
+        "AND json_extract(payload, '$.output') = ? LIMIT 1",
+        (export.kind, export.id, export.volume_id, export.payload.get("output")),
+    ).fetchone()
+    return row is not None
 
 
 # A dismissed rule suggestion is a series-wide choice kept in the event log, not a table of its

@@ -25,6 +25,11 @@ def save_bible_json(conn: sqlite3.Connection, series_id: int, data: str) -> None
     )
 
 
+def delete_bible(conn: sqlite3.Connection, series_id: int) -> None:
+    """Take a series' notebook away; frozen snapshots of it stay."""
+    conn.execute("DELETE FROM bible WHERE series_id = ?", (series_id,))
+
+
 def save_snapshot(conn: sqlite3.Connection, *, series_id: int, digest: str, data: str) -> None:
     conn.execute(
         "INSERT OR IGNORE INTO bible_snapshot (hash, series_id, data) VALUES (?, ?, ?)",

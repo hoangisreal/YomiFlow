@@ -161,14 +161,17 @@ def last_export(settings: Settings, volume_id: int) -> tuple[ExportView, Path | 
     """
     with open_db(settings.db_path) as conn:
         vol = repo.get_volume(conn, volume_id)
-        raw = repo.latest_event(conn, volume_id=volume_id, kind="export")
+        row = repo.latest_event_row(conn, volume_id=volume_id, kind="export")
+        # Numbers change hands (ADR-0028): never serve another volume's book under this one.
+        lost = row is not None and repo.exported_over(conn, row)
+        raw = None if row is None else row.payload
     view = ExportView(
         report=None if raw is None else ExportReport.model_validate(raw),
         downloadable=False,
         file_name=export_filename(vol.series_name, vol.ordinal),
         file_name_bilingual=export_filename(vol.series_name, vol.ordinal, bilingual=True),
     )
-    if view.report is None:
+    if view.report is None or lost:
         return view, None
     path = Path(view.report.output).resolve()
     if path.is_relative_to(settings.out_dir.resolve()) and path.is_file():

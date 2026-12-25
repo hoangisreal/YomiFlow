@@ -1,7 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { Button, ErrorBox } from '../../components/ui'
-import { withSpares } from '../../lib/jobs/costQuestion'
 import { stepPrice, usePlan, useStartJob } from '../../lib/jobs/volume'
 import { STEP_KEYS, type Summary } from './plan'
 import { StartOver } from './StartOver'
@@ -23,7 +22,7 @@ export function StepActions({ s, disabled }: { s: Summary; disabled: boolean }) 
             variant="ghost"
             size="sm"
             disabled={disabled || start.isPending}
-            onClick={() => start.mutate({ kind, ask: kind === 'translate' ? withSpares(ask, plan?.translate_spares, t) : ask })}
+            onClick={() => start.mutate({ kind, ask })}
           >
             {t(`volume.actions.${kind}`)}
             {price && <span className="font-normal text-ink-muted">{price}</span>}

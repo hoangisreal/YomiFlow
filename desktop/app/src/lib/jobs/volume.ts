@@ -1,10 +1,11 @@
 // Hooks shared by the volume screens.
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../../api/client'
 import { useConfirm } from '../ui/confirm'
 import { usd } from '../text/format'
+import { withSpares } from './costQuestion'
 
 export type JobKind = Schemas['JobBody']['kind']
 /** Every kind a job row can carry: the volume kinds plus the series queues (lib/seriesQueue). */
@@ -14,6 +15,10 @@ export type RunMode = 'pipeline' | 'auto'
 
 // Kinds that call an AI model: always confirmed first ("say what it costs", ADR-0013).
 const PAID = new Set<JobKind>(['prescan', 'translate', 'refine', 'pronoun-fix', 'auto-review', 'resolve-issues', 'scene', 'bible-retranslate', 'segments', 'pipeline', 'auto', 'sample', 'reference-learn'])
+
+// Kinds that translate lines without a plan on screen: a spare model may get some of them. A whole
+// run, a trial and the series queue name the spares in their own questions.
+const TRANSLATES = new Set<JobKind>(['translate', 'pronoun-fix', 'auto-review', 'resolve-issues', 'scene', 'bible-retranslate', 'segments'])
 
 export function useVid(): number {
   const { vid } = useParams({ strict: false }) as { vid?: string }
@@ -38,7 +43,12 @@ export function useStartJob(vid: number) {
       ...job
     }: Partial<Schemas['JobBody']> & { kind: JobKind; ask?: string | string[]; budget?: number | null }) => {
       if (PAID.has(job.kind)) {
-        const questions = Array.isArray(ask) ? ask : [ask ?? t('volume.paid')]
+        const questions = Array.isArray(ask) ? [...ask] : [ask ?? t('volume.paid')]
+        if (TRANSLATES.has(job.kind)) {
+          // Asked now: the models may have been changed in Settings since the page loaded.
+          const plan = await qc.fetchQuery({ ...planQuery(vid), staleTime: 0 })
+          questions[0] = withSpares(questions[0], plan.translate_spares, t)
+        }
         for (const [i, q] of questions.entries()) {
           const last = i === questions.length - 1
           const opts = last && budget != null ? { budget: { usd: budget, save: saveBudget } } : undefined
@@ -73,15 +83,18 @@ export function planMode(runningKind: string | undefined, chosen: RunMode): RunM
   return runningKind === 'auto' || runningKind === 'series-auto' ? 'auto' : 'pipeline'
 }
 
-/** What the one-button run (and each paid step) will cost, take and stop at. */
-export function usePlan(vid: number, mode: RunMode = 'pipeline', startOver?: 'keep' | 'reread') {
-  return useQuery({
+const planQuery = (vid: number, mode: RunMode = 'pipeline', startOver?: 'keep' | 'reread') =>
+  queryOptions({
     queryKey: ['volume', vid, 'plan', mode, startOver ?? null],
     queryFn: async () =>
       unwrap(
         await (await api()).GET('/api/v1/volumes/{vid}/plan', { params: { path: { vid }, query: { mode, start_over: startOver } } }),
       ),
   })
+
+/** What the one-button run (and each paid step) will cost, take and stop at. */
+export function usePlan(vid: number, mode: RunMode = 'pipeline', startOver?: 'keep' | 'reread') {
+  return useQuery(planQuery(vid, mode, startOver))
 }
 
 type StepPrices = { step_usd?: Record<string, number | null> } | undefined

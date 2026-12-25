@@ -553,6 +553,31 @@ it('a book done but for a few lines is finished, says how many, and can try them
   expect(await screen.findByText(i18n.t('flow.retryMissingAsk', { count: 1 }))).toBeVisible()
 })
 
+it('every question that sends lines to be translated again names the spare models of that moment', async () => {
+  db.translated = LINES - 1
+  db.leftOut = 1
+  db.pending = ['rin']
+  const asked = async (button: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: button }))
+    const dialog = await screen.findByRole('dialog', { name: i18n.t('common.confirm') })
+    const said = dialog.textContent
+    fireEvent.click(within(dialog).getByRole('button', { name: i18n.t('common.cancel') }))
+    await settle()
+    return said
+  }
+  await open('/v/1')
+  const retry = i18n.t('flow.retryMissing', { count: 1 })
+  expect(await asked(retry)).not.toContain('gemini:g')
+  db.plan = { ...db.plan, translate_spares: ['gemini:g'] } // chosen in Settings since
+  const said = i18n.t('flow.spares', { models: 'gemini:g' })
+  expect(await asked(retry)).toContain(said)
+  fireEvent.click(await screen.findByText(i18n.t('volume.more')))
+  expect(await asked(i18n.t('volume.actions.pronoun-fix'))).toContain(said)
+  expect(await asked(i18n.t('volume.actions.refine'))).not.toContain(said) // never leaves its model
+  await go('/v/1/bible')
+  expect(await asked(i18n.t('bible.retranslate'))).toContain(said)
+})
+
 it('starting over says what stays, prices the notebook choice, and asks once', async () => {
   db.jobs = [jobRow({ kind: 'auto', outcome: 'auto_exported', outcome_data: {} })]
   await open('/v/1')

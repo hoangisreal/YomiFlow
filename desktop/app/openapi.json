@@ -2989,11 +2989,6 @@
       "title": "Characters",
       "type": "array"
      },
-     "export_only": {
-      "default": false,
-      "title": "Export Only",
-      "type": "boolean"
-     },
      "issue": {
       "anyOf": [
        {

@@ -50,15 +50,13 @@ export function useStartJob(vid: number) {
         segment_ids: [],
         note: '',
         review_characters: false,
-        export_only: false,
         ...job,
       }
       return unwrap(
         await (await api()).POST('/api/v1/volumes/{vid}/jobs', { params: { path: { vid } }, body }),
       )
     },
-    // Also after a refusal: the volume changed since, and the next question needs its new price.
-    onSettled: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }),
   })
 }
 

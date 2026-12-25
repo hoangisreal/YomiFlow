@@ -180,18 +180,23 @@ def test_a_line_changed_while_the_book_is_written_is_not_paid_for(
 def test_a_change_between_the_question_and_the_answer_is_refused(
     series: tuple[Settings, int, list[int]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings, sid, (first, second) = series
+    settings, sid, (_first, second) = series
     monkeypatch.setenv("DEEPSEEK_API_KEY", "k")  # nothing but the promise stops the run
     client = TestClient(base_url="http://localhost", app=create_app(settings))
-    queue, jobs = f"/api/v1/series/{sid}/queue", f"/api/v1/volumes/{second}/jobs"
-    assert client.get(f"/api/v1/volumes/{second}/plan?mode=auto").json()["export_only"]
+    queue = f"/api/v1/series/{sid}/queue"
+    assert client.get(f"{queue}/plan?mode=auto").json()["export_only"] == 2
     _needs_review(settings, second)
-    for url, body in (
-        (queue, {"mode": "auto", "export_only": True}),
-        (jobs, {"kind": "auto", "export_only": True}),
-    ):
-        res = client.post(url, json=body)
-        assert (res.status_code, res.json()["code"]) == (409, "export_only_changed")
-    res = client.post(f"/api/v1/volumes/{first}/jobs", json={"kind": "auto", "export_only": True})
+    res = client.post(queue, json={"mode": "auto", "export_only": True})
+    assert (res.status_code, res.json()["code"]) == (409, "export_only_changed")
+    assert _books(settings) == 0
+
+
+def test_a_series_with_only_books_left_starts_as_told(
+    series: tuple[Settings, int, list[int]],
+) -> None:
+    settings, sid, _volumes = series
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    res = client.post(f"/api/v1/series/{sid}/queue", json={"mode": "auto", "export_only": True})
     assert res.status_code == 200, res.text
     assert _ended(settings, res.json()["job_id"]) == "done"
+    assert _books(settings) == 2

@@ -13,7 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Reset: take a whole series, single volumes, chosen chapters or a series' notebook back to how they were after the import, from the "⋯" menus, the selection bar or the volume page. Nothing is translated and no model is called. Lines edited by hand stay unless you tick them too and confirm; before those or a notebook go, the data is backed up and the app says where. Exported files, the reference translation and the amount spent stay.
 
 ### Changed
-- The bookshelf scrolls smoothly with many books: covers are scaled down to the size they are shown at and loaded as they come near, and a running translation redraws only its own book.
+- The bookshelf scrolls smoothly with many books: covers are scaled down to the size they are shown at and loaded as they come near, and a running translation redraws only its own book. In the Linux app covers are scaled beside the page, and books passing under a resting pointer no longer play their hover effect.
 
 ## [0.3.3] — 2026-12-25
 

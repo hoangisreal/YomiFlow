@@ -286,8 +286,8 @@
     view-transition-name: book-cover;
   }
 
-  /* What is being dragged (lib/ui/drag): a copy that follows the pointer. The books under it do
-     not react to the pointer meanwhile: no lifted covers, and no style work for each one crossed. */
+  /* What is being dragged (lib/ui/drag): a copy that follows the pointer, over a shield that keeps
+     the books from reacting to it. */
   .drag-ghost {
     position: fixed;
     top: 0;
@@ -323,13 +323,12 @@
     left: 0;
     padding: 0 10px;
   }
-  .dragging,
-  .dragging * {
+  .drag-shield {
+    position: fixed;
+    inset: 0;
+    z-index: 55;
     cursor: grabbing;
     user-select: none;
-  }
-  .dragging [data-drag] {
-    pointer-events: none;
   }
 
   /* Each dialog names its own entrance (animate-pop, animate-sheet): a `dialog[open]` rule here

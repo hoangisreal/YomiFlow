@@ -12,6 +12,7 @@ export interface Drag {
 export type Begin = (from: Element, x: number, y: number) => Drag | null
 
 const THRESHOLD = 6 // px a mouse travels before a press becomes a drag, not a click
+const LINE = 40 // px a wheel that counts in lines scrolls for each
 const HOLD_MS = 250 // a finger rests this long first: moving at once scrolls the page
 
 /** Lets anything marked `data-drag` inside `root` be dragged. Esc cancels. */
@@ -51,6 +52,7 @@ function track(from: Element, press: PointerEvent, begin: Begin, done: () => voi
   let frame = 0
   let moved = true
   let hold = 0
+  let shield: HTMLElement | null = null
 
   const tick = () => {
     if (!drag) return
@@ -68,7 +70,7 @@ function track(from: Element, press: PointerEvent, begin: Begin, done: () => voi
   const start = () => {
     drag = begin(from, press.clientX, press.clientY)
     if (!drag) return finish(false)
-    document.documentElement.classList.add('dragging')
+    shield = shieldOver(view)
     frame = requestAnimationFrame(tick)
   }
   const finish = (dropped: boolean) => {
@@ -85,7 +87,7 @@ function track(from: Element, press: PointerEvent, begin: Begin, done: () => voi
     drag = null
     done()
     if (!ended) return
-    document.documentElement.classList.remove('dragging')
+    shield?.remove()
     // Letting go over a link must not open it.
     window.addEventListener('click', swallow, true)
     window.setTimeout(() => window.removeEventListener('click', swallow, true), 50)
@@ -131,6 +133,18 @@ function track(from: Element, press: PointerEvent, begin: Begin, done: () => voi
     hold = window.setTimeout(start, HOLD_MS)
   }
   return cancel
+}
+
+/** Lies over the page while something is dragged: one cursor, and nothing below reacts to the
+ * pointer. A class on the page would do it too, but makes every element in it compute its style
+ * anew, which the reader sees as a jerk when the drag starts. */
+function shieldOver(view: HTMLElement | null): HTMLElement {
+  const shield = document.createElement('div')
+  shield.className = 'drag-shield'
+  // It has no scrolling parent of its own.
+  shield.addEventListener('wheel', (e) => view?.scrollBy(0, e.deltaMode === 1 ? e.deltaY * LINE : e.deltaY), { passive: true })
+  document.body.append(shield)
+  return shield
 }
 
 const clamp = (n: number, max: number) => Math.max(0, Math.min(n, max))

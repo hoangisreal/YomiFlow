@@ -20,6 +20,7 @@ import { useImportQueue, useImports } from '../../lib/library/imports'
 import { movedTo, shelvesOf, span, type ShelfOf, type Volume } from '../../lib/library/shelves'
 import { useLibraryView } from '../../lib/library/view'
 import { matches } from '../../lib/text/search'
+import { markHover } from '../../lib/ui/hover'
 import { useRecent } from '../../lib/ui/recent'
 import { useStable } from '../../lib/ui/stable'
 import { NoticeBar, SelectionBar, ViewBar } from './Bars'
@@ -87,6 +88,10 @@ export function Library() {
     return left.length === picked.size ? picked : new Set(left)
   }, [picked, shown])
   const clear = () => setPicked(NONE)
+  useEffect(() => {
+    const page = room.current?.closest('main')
+    return page && room.current ? markHover(room.current, page, '[data-book]') : undefined
+  }, [])
   const selecting = selected.size > 0
   useEffect(() => {
     if (!selecting) return

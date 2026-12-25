@@ -186,7 +186,7 @@ const ShelfBook = memo(function ShelfBook({
     e.currentTarget.querySelector('[data-cover]')?.classList.add('vt-cover')
   }
   const mark = look === 'before' || look === 'last' || (list && look === 'pair')
-  const tools = selecting || selected ? '' : 'opacity-0 group-hover/book:opacity-100 focus-visible:opacity-100'
+  const tools = selecting || selected ? '' : 'opacity-0 group-data-hover/book:opacity-100 focus-visible:opacity-100'
 
   return (
     <li
@@ -217,7 +217,7 @@ const ShelfBook = memo(function ShelfBook({
           className={
             list
               ? 'rounded'
-              : `transition duration-250 ease-out-soft group-hover:-translate-y-1.5 group-hover:-rotate-[1.5deg] group-focus-visible:-translate-y-1.5 group-focus-visible:-rotate-[1.5deg] [&>div]:transition-shadow [&>div]:duration-250 group-hover:[&>div]:shadow-cover-lift group-focus-visible:[&>div]:shadow-cover-lift ${selected || look === 'pair' ? 'cover-radius outline-3 outline-offset-2 outline-moss' : ''}`
+              : `transition duration-250 ease-out-soft group-data-hover/book:-translate-y-1.5 group-data-hover/book:-rotate-[1.5deg] group-focus-visible:-translate-y-1.5 group-focus-visible:-rotate-[1.5deg] [&>div]:transition-shadow [&>div]:duration-250 group-data-hover/book:[&>div]:shadow-cover-lift group-focus-visible:[&>div]:shadow-cover-lift ${selected || look === 'pair' ? 'cover-radius outline-3 outline-offset-2 outline-moss' : ''}`
           }
         >
           <BookCover
@@ -271,7 +271,7 @@ const ShelfBook = memo(function ShelfBook({
         aria-haspopup="menu"
         aria-label={t('shelf.menuBook', { title: vol.title })}
         onClick={(e) => openUnder(e, (x, y, from) => actions.onBookMenu(vol, x, y, from))}
-        className={`flex size-7 items-center justify-center rounded-full border border-line bg-paper-raised/95 text-ink-muted transition-opacity duration-150 hover:text-ink ${list ? 'shrink-0' : 'absolute top-1.5 left-[70px] md:left-[86px]'} ${list ? '' : 'opacity-0 group-hover/book:opacity-100 focus-visible:opacity-100'}`}
+        className={`flex size-7 items-center justify-center rounded-full border border-line bg-paper-raised/95 text-ink-muted transition-opacity duration-150 hover:text-ink ${list ? 'shrink-0' : 'absolute top-1.5 left-[70px] md:left-[86px]'} ${list ? '' : 'opacity-0 group-data-hover/book:opacity-100 focus-visible:opacity-100'}`}
       >
         <MoreIcon />
       </button>

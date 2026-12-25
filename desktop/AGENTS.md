@@ -25,7 +25,10 @@ Sidecar and scripts
 - `sidecar/build.py`: `main` (PyInstaller) · `sidecar/entry.py`: its entry point
 - `scripts/openapi.py`: `schema` (API snapshot the frontend types come from)
 - `scripts/e2e_server.py`: sidecar with the echo model for Playwright
-- `scripts/perf_library_server.py`: `noisy_png` (200 invented books with full-size covers, to measure the shelf)
+- `scripts/perf_library_server.py`: `add_books`, `add_long_novel` (200 invented books with full-size covers and a novel
+  with 2,000-line chapters; `--build DIR` only writes them)
+- `scripts/perf_app.mjs`: `SCENARIOS`, `measure` (frame times of the real Linux app on a hidden display; by hand, not in
+  CI; its options are at the top) · `scripts/perf_marks.mjs`: `pageMarks`, `breakdown` (reads its sysprof capture)
 - `scripts/readme_demo_server.py`: `demo_reply` (invented library for README screenshots)
 - `scripts/smoke.py`: `run`, `wait_gone` (built app starts, talks to the sidecar, leaves no orphan)
 - `scripts/release_manifest.py`: `checksums`, `manifest`, `verify_signature` (updater manifest)

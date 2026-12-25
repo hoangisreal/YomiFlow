@@ -105,3 +105,47 @@ def test_a_running_job_holds_its_whole_series(settings: Settings) -> None:
     finally:
         release.set()
         manager.close()
+
+
+def test_reset_shows_what_goes_and_refuses_nonsense(client: TestClient) -> None:
+    vid = _cards(client)["S", 1]["id"]
+    ask = {"volume_ids": [vid], "notebook": True}
+    seen = client.post("/api/v1/reset/preview", json=ask)
+    assert seen.status_code == 200
+    # The notebook is the series': its other volume is read ahead again too.
+    assert [n["volumes"] for n in seen.json()["notebooks"]] == [2]
+    assert client.post("/api/v1/reset", json=ask).json() == {
+        "lines": 0,
+        "hand_edits": 0,
+        "backup": None,
+    }
+    for body, want in (
+        ({"volume_ids": [999]}, 404),
+        ({"volume_ids": [vid], "chapter_ids": [999]}, 404),
+        ({"volume_ids": []}, 422),
+        ({"volume_ids": [vid], "translations": False}, 422),
+    ):
+        for path in ("/api/v1/reset/preview", "/api/v1/reset"):
+            assert client.post(path, json=body).status_code == want, (path, body)
+    client.delete(f"/api/v1/volumes/{vid}")
+    assert client.post("/api/v1/reset", json={"volume_ids": [vid]}).status_code == 409
+
+
+def test_a_reset_holds_off_jobs_of_every_volume_it_touches(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cards = services.library(settings)
+    first, second = (v.id for v in cards if v.series_name == "S")
+    asked: list[list[int]] = []
+    real = JobManager.idle_volumes
+
+    def idle(self: JobManager, volume_ids: list[int]) -> object:
+        asked.append(list(volume_ids))
+        return real(self, volume_ids)
+
+    monkeypatch.setattr(JobManager, "idle_volumes", idle)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    for notebook in (False, True):
+        body = {"volume_ids": [first], "notebook": notebook}
+        assert client.post("/api/v1/reset", json=body).status_code == 200
+    assert asked == [[first], [first, second]]

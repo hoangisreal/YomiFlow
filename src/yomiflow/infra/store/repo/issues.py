@@ -38,6 +38,23 @@ def carry_dismissals(
 
 
 # ------------------------------------------------------------------ QA inbox
+def clear_qa_issues(
+    conn: sqlite3.Connection, *, volume_id: int, segment_ids: Sequence[int], whole: bool
+) -> None:
+    """Forget the findings, dismissed ones too, about lines that have no translation any more;
+    ``whole``: and those about the volume."""
+    conn.execute(
+        "DELETE FROM qa_issue WHERE volume_id = ? AND segment_id IN "
+        "(SELECT value FROM json_each(?)) "
+        "AND segment_id NOT IN (SELECT segment_id FROM translation)",
+        (volume_id, id_marks(segment_ids)),
+    )
+    if whole:
+        conn.execute(
+            "DELETE FROM qa_issue WHERE volume_id = ? AND segment_id IS NULL", (volume_id,)
+        )
+
+
 def qa_rules_off(conn: sqlite3.Connection, series_id: int) -> frozenset[str]:
     """QA check codes the reader switched off for this series."""
     rows = conn.execute("SELECT code FROM qa_rule_off WHERE series_id = ?", (series_id,))

@@ -4,6 +4,7 @@
 - stdlib `sqlite3`; every value is a `?`/`:name` parameter, never f-string SQL.
 - Writes happen inside `transaction` (`BEGIN IMMEDIATE`). Machine text has one write path,
   `write_machine_translation`; the hand-edit lock is guarded there, in its SQL condition and by a trigger.
+  Only `remove_hand_edits` drops locked lines: a reset the reader confirmed, after a backup (ADR-0007).
 - `translation_attempt` is append-only; archive a volume instead of deleting.
 - `repo/` returns pydantic models, never `sqlite3.Row`; errors are the classes in `errors.py`.
 - Each thread opens its own connection (`open_db`). A full disk is one coded error: `is_disk_full`, `disk_full_named`.
@@ -36,13 +37,13 @@
 - `repo/volumes.py`: `create_volume`, `require_active`, `archive_volume`, `get_or_create_series`, `place_volumes`
 - `repo/segments.py`: `list_segments`, `list_utterances`, `list_scenes`, `list_active_chapters`
 - `repo/translations.py`: `write_machine_translation`, `set_human_translation`, `unlock_translation`, `flag_stale`,
-  `flag_restart`, `settled`, `editable`, `carry_translation`, `apply_overrides`, `discard_dry_run`, `last_change`,
+  `flag_restart`, `settled`, `editable`, `carry_translation`, `apply_overrides`, `remove_hand_edits`, `discard_dry_run`, `last_change`,
   `failed_tries`, `last_failures` (why a line has no translation)
 - `repo/runs.py`: `cache_key`, `put_scene_turn`, `put_prescan`, `carry_prescan`
 - `repo/calls.py`: `record_llm_call`, `add_bad_reply`, `list_bad_replies`, `calls_of_job`,
   `volume_cost`, `totals_by_purpose`, `move_costs`
 - `repo/events.py`: `add_event`, `latest_event`, `last_departure` (a volume that left a series),
-  `number_taken_since`, `renumberings_to` (what an undo looks up)
+  `number_taken_since`, `renumberings_to` (what an undo looks up), `event_since` (not from before a reset)
 - `repo/rules.py`: `insert_rule`
 - `repo/bible.py`: `load_bible_json`, `bible_approved`, `note_bible_change`, `pending_bible_changes`,
   `job_holds_old_notebook`

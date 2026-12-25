@@ -34,6 +34,16 @@ def cache_put(
     )
 
 
+def cache_forget(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> int:
+    """Drop the cached answers these lines were ever given, so that a model is asked again."""
+    return conn.execute(
+        "DELETE FROM translation_cache WHERE cache_key IN (SELECT cache_key "
+        "FROM translation_attempt WHERE cache_key IS NOT NULL "
+        "AND segment_id IN (SELECT value FROM json_each(?)))",
+        (id_marks(segment_ids),),
+    ).rowcount
+
+
 def cache_clear(conn: sqlite3.Connection) -> int:
     # The cache holds machine text only, so clearing it can never touch a hand edit.
     return conn.execute("DELETE FROM translation_cache").rowcount
@@ -47,8 +57,8 @@ def reset_chapter_in_copy(conn: sqlite3.Connection, chapter_id: int) -> None:
     """Make a chapter untranslated again, hand edits included, in a scratch COPY of the
     database (a model comparison translates it there from nothing).
 
-    This is the one place that drops ``human_locked`` text, so it checks which file it is
-    writing: the real database is refused before anything is touched.
+    It drops ``human_locked`` text without asking, so it checks which file it is writing: the
+    real database is refused before anything is touched.
     """
     files = [str(r["file"]) for r in conn.execute("PRAGMA database_list") if r["name"] == "main"]
     if not files or not files[0].endswith(SCRATCH_SUFFIX):

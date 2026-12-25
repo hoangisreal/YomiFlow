@@ -78,7 +78,9 @@ def _reference_view(
             4,
         )
     )
-    learned = repo.latest_event(conn, volume_id=vol.id, kind=REFERENCE_EVENT)
+    learned = repo.event_since(
+        conn, volume_id=vol.id, kind=REFERENCE_EVENT, reset=repo.NOTEBOOK_RESET
+    )
     return ReferenceView(
         file_name=alignment.file_name,
         added_at=alignment.added_at,
@@ -87,7 +89,7 @@ def _reference_view(
         learn_calls=calls,
         learn_input_tokens=tokens_in,
         learn_usd=usd,
-        learned_at=(learned or {}).get("at"),
+        learned_at=None if learned is None else learned.payload.get("at"),
         examples=len(load_bible(conn, vol.series_id).style_examples),
     )
 

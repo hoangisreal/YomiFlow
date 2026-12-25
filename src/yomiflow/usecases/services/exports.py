@@ -161,7 +161,7 @@ def last_export(settings: Settings, volume_id: int) -> tuple[ExportView, Path | 
     """
     with open_db(settings.db_path) as conn:
         vol = repo.get_volume(conn, volume_id)
-        row = repo.latest_event_row(conn, volume_id=volume_id, kind="export")
+        row = repo.event_since(conn, volume_id=volume_id, kind="export")
         # Numbers change hands (ADR-0028): never serve another volume's book under this one.
         lost = row is not None and repo.exported_over(conn, row)
         raw = None if row is None else row.payload
@@ -182,7 +182,9 @@ def last_export(settings: Settings, volume_id: int) -> tuple[ExportView, Path | 
 
 def export_current(conn: sqlite3.Connection, volume_id: int) -> bool:
     """An EPUB of this volume was written after its newest change of a line."""
-    row = repo.latest_event_row(conn, volume_id=volume_id, kind="export")
+    row = repo.event_since(conn, volume_id=volume_id, kind="export")
+    if row is not None and row.id < repo.newest_event_id(conn, volume_id, repo.CHAPTERS_RESET):
+        return False  # lines were taken away since, which leaves no newer line behind
     newest = repo.last_change(conn, volume_id)
     return row is not None and (newest is None or row.created_at >= newest)
 

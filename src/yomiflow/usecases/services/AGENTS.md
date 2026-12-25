@@ -19,6 +19,7 @@
 - `incoming.py`: `stage_book`, `import_incoming`, `sweep_incoming` (books waiting to be imported)
 - `arrange.py`: `arrange_volumes` (move, renumber, retitle; its answer undoes it), `merge_plan`, `rename_series`,
   `order_series`
+- `resets.py`: `reset`, `reset_preview` (back to untranslated; the only place where hand edits go)
 - `phase1.py`: `prescan`, `approve_bible` · `queues.py`: `run_series_queue`, `run_queue`, `queue_volumes`
   (per mode), `within_series_budget`
 - `translation.py`: `translator`, `translate`, `start_over` (marks lines, calls no model), `unfinished_start_over`,

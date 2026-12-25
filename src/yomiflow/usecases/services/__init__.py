@@ -211,6 +211,15 @@ from yomiflow.usecases.services.reference import (
     set_style_examples,
     style_examples,
 )
+from yomiflow.usecases.services.resets import (
+    NotebookLoss,
+    ResetAsk,
+    ResetDone,
+    ResetPreview,
+    reset,
+    reset_preview,
+    reset_volumes,
+)
 from yomiflow.usecases.services.review import (
     REFINE_MAX_OUTPUT,
     REFINE_TEMPERATURE,
@@ -390,6 +399,7 @@ __all__ = [
     "ModelNotReadyError",
     "ModelsPinnedError",
     "NestedNameView",
+    "NotebookLoss",
     "NotebookUsage",
     "PaidStage",
     "Place",
@@ -406,6 +416,9 @@ __all__ = [
     "ReplaceApplied",
     "ReplacePreview",
     "ReplaceQuery",
+    "ResetAsk",
+    "ResetDone",
+    "ResetPreview",
     "RetryNotice",
     "ReviewSettingsView",
     "RouteError",
@@ -540,6 +553,9 @@ __all__ = [
     "require_ready",
     "require_review_ready",
     "rerun_qa",
+    "reset",
+    "reset_preview",
+    "reset_volumes",
     "resolve_issue",
     "resolve_issues",
     "restore_attempt",

@@ -235,6 +235,23 @@ def dismissed_suggestions(conn: sqlite3.Connection, series_id: int) -> set[tuple
     return {(str(r["old"]), str(r["new"])) for r in rows}
 
 
+# The reader took a volume (or some chapters) back to untranslated, or a series' notebook away.
+VOLUME_RESET = "reset.volume"  # {"lines", "hand_edits": removed ones}
+CHAPTERS_RESET = "reset.chapters"  # the same and {"chapters": ids}
+NOTEBOOK_RESET = "reset.notebook"  # one per volume of the series
+
+
+def event_since(
+    conn: sqlite3.Connection, *, volume_id: int, kind: str, reset: str = VOLUME_RESET
+) -> EventRow | None:
+    """The newest event of ``kind`` unless the volume was reset after it: an export or a review
+    of text that is gone says nothing about the volume any more."""
+    row = latest_event_row(conn, volume_id=volume_id, kind=kind)
+    if row is None or row.id < newest_event_id(conn, volume_id, reset):
+        return None
+    return row
+
+
 def newest_event_id(conn: sqlite3.Connection, volume_id: int, kind: str) -> int:
     row = conn.execute(
         "SELECT MAX(id) FROM event WHERE volume_id = ? AND kind = ?", (volume_id, kind)

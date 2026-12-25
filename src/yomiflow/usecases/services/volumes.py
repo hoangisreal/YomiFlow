@@ -285,7 +285,7 @@ def library(settings: Settings) -> list[VolumeCard]:
         positions = repo.series_positions(conn)
         for vol in repo.list_volumes(conn):
             total, done, issues = repo.volume_progress(conn, vol.id)
-            exported = repo.latest_event(conn, volume_id=vol.id, kind="export") is not None
+            exported = repo.event_since(conn, volume_id=vol.id, kind="export") is not None
             rows.append((vol, total, done, issues, exported))
     # Covers are looked up after the connection is closed: it reads zips, not the DB.
     return [

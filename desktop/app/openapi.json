@@ -3485,6 +3485,44 @@
     "title": "NoteBody",
     "type": "object"
    },
+   "NotebookLoss": {
+    "properties": {
+     "characters": {
+      "title": "Characters",
+      "type": "integer"
+     },
+     "pairs": {
+      "title": "Pairs",
+      "type": "integer"
+     },
+     "series_id": {
+      "title": "Series Id",
+      "type": "integer"
+     },
+     "series_name": {
+      "title": "Series Name",
+      "type": "string"
+     },
+     "terms": {
+      "title": "Terms",
+      "type": "integer"
+     },
+     "volumes": {
+      "title": "Volumes",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "series_id",
+     "series_name",
+     "characters",
+     "pairs",
+     "terms",
+     "volumes"
+    ],
+    "title": "NotebookLoss",
+    "type": "object"
+   },
    "NotebookUsage": {
     "description": "Per-entry line counts for one volume, plus names nested inside other entries' names.",
     "properties": {
@@ -4526,6 +4564,117 @@
      "after"
     ],
     "title": "Replacement",
+    "type": "object"
+   },
+   "ResetAsk": {
+    "description": "What to take back. ``notebook`` is about the whole series of each volume.",
+    "properties": {
+     "chapter_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "maxItems": 5000,
+        "minItems": 1,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Chapter Ids"
+     },
+     "hand_edits": {
+      "default": false,
+      "title": "Hand Edits",
+      "type": "boolean"
+     },
+     "notebook": {
+      "default": false,
+      "title": "Notebook",
+      "type": "boolean"
+     },
+     "translations": {
+      "default": true,
+      "title": "Translations",
+      "type": "boolean"
+     },
+     "volume_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "title": "Volume Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "volume_ids"
+    ],
+    "title": "ResetAsk",
+    "type": "object"
+   },
+   "ResetDone": {
+    "properties": {
+     "backup": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Backup"
+     },
+     "hand_edits": {
+      "title": "Hand Edits",
+      "type": "integer"
+     },
+     "lines": {
+      "title": "Lines",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "lines",
+     "hand_edits",
+     "backup"
+    ],
+    "title": "ResetDone",
+    "type": "object"
+   },
+   "ResetPreview": {
+    "properties": {
+     "hand_edits": {
+      "title": "Hand Edits",
+      "type": "integer"
+     },
+     "lines": {
+      "title": "Lines",
+      "type": "integer"
+     },
+     "notebooks": {
+      "items": {
+       "$ref": "#/components/schemas/NotebookLoss"
+      },
+      "title": "Notebooks",
+      "type": "array"
+     },
+     "spent_usd": {
+      "title": "Spent Usd",
+      "type": "number"
+     }
+    },
+    "required": [
+     "lines",
+     "hand_edits",
+     "notebooks",
+     "spent_usd"
+    ],
+    "title": "ResetPreview",
     "type": "object"
    },
    "ReviewActionLog": {
@@ -7722,6 +7871,90 @@
      }
     },
     "summary": "Readiness",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/reset": {
+   "post": {
+    "description": "Take volumes, chapters or the notebooks of their series back to how they were after\nthe import; calls no model. Hand edits go only with ``hand_edits``. 409 while a volume\nit touches is at work.",
+    "operationId": "reset_api_v1_reset_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ResetAsk"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ResetDone"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reset",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/reset/preview": {
+   "post": {
+    "description": "What a reset would take away: machine lines, hand edits, notebook entries.",
+    "operationId": "reset_preview_api_v1_reset_preview_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ResetAsk"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ResetPreview"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Reset Preview",
     "tags": [
      "v1"
     ]

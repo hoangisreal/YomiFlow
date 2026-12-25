@@ -5,6 +5,12 @@
 ## Decision
 - **Hand edits (`human_locked`) are never overwritten**: a guard in the transaction, a SQL condition and a trigger.
   Locks spread to other volumes by `source_hash` only for sentences of 40 characters or more.
+- **The reader may take a volume back to untranslated** (added 2026-12-25): the whole series, volumes, chapters or the
+  notebook, without calling a model. Hand edits stay by default. They go only when the reader ticks that box and
+  confirms a second time with the number of lines, through `remove_hand_edits` alone. The database is copied to
+  `<data>/backups/` first whenever hand edits or a notebook go. Cached answers of the lines go too, or the next run
+  would write the old text back. What was spent still counts, and exported files, the history of each line and an
+  added reference translation stay.
 - **QA warns and changes nothing.** It is negative: only pronouns the active edge forbids are flagged, with filters
   for third persons and nouns (`anh ấy`, `cô giáo`, `bà con`); a dropped pronoun is fine.
 - **The source settles what the Vietnamese leaves open** (changed 2026-12-24): `mình`/`ta` counts only when the

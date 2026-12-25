@@ -790,8 +790,10 @@ def audit_volume_quality(
 
 def load_review_report(conn: sqlite3.Connection, volume_id: int) -> ReviewReportView:
     """Return latest ``AuditReport`` plus recent auto-fix / auto-dismiss / escalated actions."""
-    latest = repo.latest_event(conn, volume_id=volume_id, kind=AUDIT_EVENT)
-    report = AuditReport.model_validate(latest) if latest else None
+    latest = repo.event_since(conn, volume_id=volume_id, kind=AUDIT_EVENT)
+    if latest is None and repo.newest_event_id(conn, volume_id, repo.VOLUME_RESET):
+        return ReviewReportView(report=None, actions=[])  # what it did is gone with the text
+    report = AuditReport.model_validate(latest.payload) if latest else None
     actions: list[ReviewActionLog] = []
     for event_kind, action_name in (
         (AUTO_FIX_EVENT, "fix"),

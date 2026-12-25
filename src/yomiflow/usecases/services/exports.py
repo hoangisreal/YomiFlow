@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import itertools
+import re
 import sqlite3
+import unicodedata
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import BinaryIO
@@ -58,14 +61,17 @@ def export(
                 "export_stale",
                 segments=stale,
             )
-        name = export_filename(vol.series_name, vol.ordinal, bilingual=bilingual)
         # A folder given as the output gets the usual file name inside it, like cp does; a path
         # that does not exist and is not an .epub is a folder to create (`-o out/`); an existing
         # file is overwritten as before, whatever its name.
         folder = out is not None and (
             out.is_dir() or (not out.exists() and out.suffix.lower() != ".epub")
         )
-        target = (out / name if folder else out) if out else settings.out_dir / name
+        if out is not None and not folder:
+            target = out
+        else:
+            place = settings.out_dir if out is None else out
+            target = place / _own_name(conn, vol, place, bilingual=bilingual)
         effective_style = settings.export_style if style is None else style
         return export_volume(
             conn,
@@ -112,23 +118,82 @@ def font_delete(settings: Settings, font_id: str) -> None:
 def export_filename(series: str, ordinal: int, *, bilingual: bool = False) -> str:
     """``Lantern Guild - T01 (vi).epub``; the bilingual book gets its own name so it never
     overwrites the plain Vietnamese one in the same folder."""
+    return _filename(_safe(series), ordinal, bilingual=bilingual)
+
+
+def _filename(series: str, ordinal: int, *, bilingual: bool) -> str:
     # Two digits so file managers list T02 before T10.
     suffix = " (song ngữ)" if bilingual else ""
-    return f"{_safe(series)} - T{ordinal:02d} (vi){suffix}.epub"
+    return f"{series} - T{ordinal:02d} (vi){suffix}.epub"
 
+
+def _own_name(
+    conn: sqlite3.Connection, vol: repo.VolumeRow, folder: Path, *, bilingual: bool
+) -> str:
+    """What this volume's book is called in ``folder``.
+
+    Series that differ only in signs a file name cannot carry ("A:B", "A?B") come out alike: the
+    one that came first keeps the plain name, the others get a mark, the same for all their
+    volumes. Whatever the name, a file that is another book's, or that YomiFlow did not write,
+    is not replaced: this book gets a number after its name."""
+    plain = export_filename(vol.series_name, vol.ordinal, bilingual=bilingual)
+    base = plain
+    if not _comes_first(conn, vol):
+        if repo.export_owner(conn, folder / plain) == vol.id and (folder / plain).exists():
+            return plain  # written before the other series got this name
+        base = _filename(_safe(vol.series_name, mark=True), vol.ordinal, bilingual=bilingual)
+    stem = base.removesuffix(".epub")
+    names = (base if n == 1 else f"{stem} ({n}).epub" for n in itertools.count(1))
+    return next(name for name in names if _may_write(conn, vol, folder / name))
+
+
+def _comes_first(conn: sqlite3.Connection, vol: repo.VolumeRow) -> bool:
+    """No older series on the shelf has a name that makes the same file name."""
+    key = _alike(vol.series_name)
+    return not any(
+        v.series_id < vol.series_id and _alike(v.series_name) == key
+        for v in repo.list_volumes(conn)
+    )
+
+
+def _alike(series: str) -> str:
+    """Windows and macOS see one name in "Abc" and "ABC"."""
+    return unicodedata.normalize("NFC", _safe(series)).casefold()
+
+
+def _may_write(conn: sqlite3.Connection, vol: repo.VolumeRow, path: Path) -> bool:
+    if not path.exists():
+        return True
+    owner = repo.export_owner(conn, path)
+    if owner is None:  # not a file of this library
+        return False
+    if owner == vol.id:
+        return True
+    holder = repo.get_volume(conn, owner)
+    # Numbers change hands (ADR-0028): a removed volume, or one that is called something else
+    # now, has no more use for the name.
+    own = {
+        _filename(_safe(holder.series_name, mark=mark), holder.ordinal, bilingual=both)
+        for mark in (False, True)
+        for both in (False, True)
+    }
+    return holder.archived_at is not None or _NUMBERED.sub(".epub", path.name) not in own
+
+
+_NUMBERED = re.compile(r" \(\d+\)\.epub$")
 
 # File systems take names of 255 bytes; the rest is for the volume, the suffixes and " (2)".
 _MAX_NAME_BYTES = 200
 
 
-def _safe(name: str) -> str:
+def _safe(name: str, *, mark: bool = False) -> str:
     safe = "".join(c if c.isalnum() or c in " -_." else "_" for c in name).strip() or "book"
-    if len(safe.encode()) <= _MAX_NAME_BYTES:
+    if len(safe.encode()) <= _MAX_NAME_BYTES and not mark:
         return safe
     # Cut, with a mark of the whole name: two long names that start alike are two files.
-    mark = f"_{hashlib.sha256(name.encode()).hexdigest()[:6]}"
-    cut = safe.encode()[: _MAX_NAME_BYTES - len(mark)].decode(errors="ignore")
-    return cut.rstrip() + mark
+    end = f"_{hashlib.sha256(name.encode()).hexdigest()[:6]}"
+    cut = safe.encode()[: _MAX_NAME_BYTES - len(end)].decode(errors="ignore")
+    return cut.rstrip() + end
 
 
 class FoldersView(BaseModel):
@@ -165,11 +230,15 @@ def last_export(settings: Settings, volume_id: int) -> tuple[ExportView, Path | 
         # Numbers change hands (ADR-0028): never serve another volume's book under this one.
         lost = row is not None and repo.exported_over(conn, row)
         raw = None if row is None else row.payload
+        names = [
+            _own_name(conn, vol, settings.out_dir, bilingual=bilingual)
+            for bilingual in (False, True)
+        ]
     view = ExportView(
         report=None if raw is None else ExportReport.model_validate(raw),
         downloadable=False,
-        file_name=export_filename(vol.series_name, vol.ordinal),
-        file_name_bilingual=export_filename(vol.series_name, vol.ordinal, bilingual=True),
+        file_name=names[0],
+        file_name_bilingual=names[1],
     )
     if view.report is None or lost:
         return view, None

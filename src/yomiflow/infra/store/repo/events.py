@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Collection, Sequence
+from pathlib import Path
 from typing import Any
 
 from yomiflow.infra.store.db import transaction
@@ -205,6 +206,20 @@ def exported_over(conn: sqlite3.Connection, export: EventRow) -> bool:
         (export.kind, export.id, export.volume_id, export.payload.get("output")),
     ).fetchone()
     return row is not None
+
+
+def export_owner(conn: sqlite3.Connection, path: Path) -> int | None:
+    """The volume whose export was the last one written to ``path``; None: YomiFlow has not
+    written it. A library that was moved keeps the old folder in its log: the name decides."""
+    output = "json_extract(payload, '$.output')"
+    row = conn.execute(
+        "SELECT volume_id FROM event WHERE kind = 'export' AND volume_id IS NOT NULL "
+        f"AND ({output} = :path OR substr({output}, -length(:unix)) = :unix "
+        f"OR substr({output}, -length(:win)) = :win) "
+        f"ORDER BY {output} = :path DESC, id DESC LIMIT 1",
+        {"path": str(path), "unix": f"/{path.name}", "win": f"\\{path.name}"},
+    ).fetchone()
+    return None if row is None else int(row[0])
 
 
 # A dismissed rule suggestion is a series-wide choice kept in the event log, not a table of its

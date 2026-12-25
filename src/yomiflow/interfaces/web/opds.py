@@ -98,8 +98,11 @@ SECURITY_HEADERS = {
     "Cache-Control": "no-store",
 }
 
-# What services.export names a file: "<series> - T02 (vi).epub", "… (vi) (song ngữ).epub".
-_EXPORT_NAME = re.compile(r"^(?P<series>.+?) - T(?P<ordinal>\d{1,4}) \(vi\)(?: \(song ngữ\))?$")
+# What services.export names a file: "<series> - T02 (vi).epub", "… (vi) (song ngữ).epub", and
+# "… (vi) (2).epub" when the name was taken.
+_EXPORT_NAME = re.compile(
+    r"^(?P<series>.+?) - T(?P<ordinal>\d{1,4}) \(vi\)(?: \(song ngữ\))?(?: \(\d+\))?$"
+)
 _BOOK_ID = re.compile(r"^[0-9a-f]{16}$")
 _SERIES_ID = re.compile(r"^[0-9a-f]{12}$")
 # Characters XML 1.0 cannot carry: a stray one in a title would make the whole feed invalid.

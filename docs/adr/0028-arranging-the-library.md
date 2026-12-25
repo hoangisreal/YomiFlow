@@ -36,4 +36,6 @@ series in two, each with its own notebook. The number is not a label: narrators 
 - A changed notebook changes its digest: the next run of a half-translated volume misses the cache once.
 - Files already exported keep their old name and number until the next export. An export overwritten by another
   volume's is no longer offered.
+- Series whose names differ only in signs a file name cannot carry export to different files: the later one gets a mark
+  after its name. A file in the folder that YomiFlow did not write is never replaced; the export gets a number.
 - Rules and switched-off checks belong to the series and do not move with a volume.

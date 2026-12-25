@@ -7,6 +7,8 @@ export function FormDialog({
   title,
   submitLabel,
   canSubmit = true,
+  danger = false,
+  onlyClose = false,
   onSubmit,
   onClose,
   children,
@@ -14,6 +16,8 @@ export function FormDialog({
   title: string
   submitLabel: string
   canSubmit?: boolean
+  danger?: boolean // the button takes something away
+  onlyClose?: boolean // nothing to decide any more: one button
   onSubmit: () => Promise<boolean> // false: not done, stay open (the reader said no)
   onClose: () => void
   children: ReactNode
@@ -66,10 +70,12 @@ export function FormDialog({
           </div>
         )}
         <div className="mt-6 flex justify-end gap-2">
-          <Button variant="ghost" disabled={pending} onClick={onClose}>
-            {t('common.cancel')}
-          </Button>
-          <Button type="submit" disabled={!canSubmit || pending} pending={pending}>
+          {!onlyClose && (
+            <Button variant="ghost" disabled={pending} onClick={onClose}>
+              {t('common.cancel')}
+            </Button>
+          )}
+          <Button type="submit" variant={danger ? 'danger' : 'primary'} disabled={!canSubmit || pending} pending={pending}>
             {submitLabel}
           </Button>
         </div>

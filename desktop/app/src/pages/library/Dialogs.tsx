@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormDialog } from '../../components/FormDialog'
+import { ResetDialog } from '../../components/ResetDialog'
 import { SearchSelect } from '../../components/SearchSelect'
 import { INPUT } from '../../components/ui'
 import { addTo } from '../../lib/library/arrange'
@@ -14,6 +15,7 @@ export type Open =
   | { kind: 'merge'; shelf: ShelfOf }
   | { kind: 'rename'; shelf: ShelfOf }
   | { kind: 'create'; ids: ReadonlySet<number>; target: Volume }
+  | { kind: 'reset'; title: string; volumes: number[] }
 
 export function Dialogs({
   open,
@@ -31,6 +33,8 @@ export function Dialogs({
   const { t } = useTranslation()
   const props = { shelves, arranging, onClose, onDone }
   switch (open.kind) {
+    case 'reset':
+      return <ResetDialog title={open.title} volumes={open.volumes} onClose={onClose} onDone={onDone} />
     case 'edit':
       return <Edit {...props} vol={open.vol} />
     case 'move':

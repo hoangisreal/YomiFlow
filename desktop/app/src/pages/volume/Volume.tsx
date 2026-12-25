@@ -11,6 +11,7 @@ import { api, unwrap } from '../../api/client'
 import { BookCover } from '../../components/BookCover'
 import { CoverageNotice } from '../../components/CoverageNotice'
 import { ArrowLeftIcon } from '../../components/icons'
+import { ResetDialog } from '../../components/ResetDialog'
 import { ReviewReportCard } from '../../components/ReviewReportCard'
 import { Button, ErrorBox, Loading, Overline, Page, Panel } from '../../components/ui'
 import { useConfirm } from '../../lib/ui/confirm'
@@ -122,7 +123,7 @@ export function Volume() {
               </Panel>
             </div>
           )}
-          <Contents s={s} />
+          <Contents s={s} busy={Boolean(job)} />
           <SubLinks vid={v.id} issues={s.open_issues} />
         </div>
       </div>
@@ -137,6 +138,7 @@ function CoverColumn({ s, busy }: { s: Summary; busy: boolean }) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const v = s.volume
+  const [resetting, setResetting] = useState(false)
   const cover = useCoverUrl(v.id, 'large')
   const remove = useMutation({
     mutationFn: async () =>
@@ -150,7 +152,10 @@ function CoverColumn({ s, busy }: { s: Summary; busy: boolean }) {
     <div className="flex w-[164px] shrink-0 flex-col gap-3 max-md:items-center lg:w-[232px]">
       <BookCover volumeId={v.id} seriesName={v.series_name} ordinal={v.ordinal} size="hero" className="vt-cover" />
       {cover.data && <p className="text-xs text-ink-muted">{t('cover.fromEpub')}</p>}
-      <div>
+      <div className="flex flex-col items-start max-md:items-center">
+        <Button variant="quiet" size="sm" className="-ml-3.5" disabled={busy} onClick={() => setResetting(true)}>
+          {t('reset.open')}
+        </Button>
         <Button
           variant="quietDanger"
           size="sm"
@@ -162,6 +167,13 @@ function CoverColumn({ s, busy }: { s: Summary; busy: boolean }) {
         </Button>
       </div>
       {remove.isError && <ErrorBox error={remove.error} />}
+      {resetting && (
+        <ResetDialog
+          title={t('reset.titleBook', { title: v.title })}
+          volumes={[v.id]}
+          onClose={() => setResetting(false)}
+        />
+      )}
     </div>
   )
 }

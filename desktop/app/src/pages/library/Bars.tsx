@@ -68,6 +68,7 @@ export function SelectionBar({
   canDetach,
   onMove,
   onDetach,
+  onReset,
   onRemove,
   onClear,
 }: {
@@ -75,6 +76,7 @@ export function SelectionBar({
   canDetach: boolean
   onMove: () => void
   onDetach: () => void
+  onReset: () => void
   onRemove: () => void
   onClear: () => void
 }) {
@@ -90,6 +92,9 @@ export function SelectionBar({
           {t('shelf.detach')}
         </Button>
       )}
+      <Button size="sm" variant="ghost" onClick={onReset}>
+        {t('reset.open')}
+      </Button>
       <Button size="sm" variant="quietDanger" onClick={onRemove}>
         {t('library.remove')}
       </Button>

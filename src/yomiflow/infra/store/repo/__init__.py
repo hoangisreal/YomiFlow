@@ -42,7 +42,9 @@ from yomiflow.infra.store.repo.calls import (
 )
 from yomiflow.infra.store.repo.events import (
     CHAPTERS_RESET,
+    NEWEST_LINE,
     NOTEBOOK_RESET,
+    READ_AFTER,
     SERIES_PLACE,
     SERIES_RENUMBERED,
     SUGGESTION_DISMISSED,
@@ -237,10 +239,12 @@ __all__ = [
     "CHAPTERS_RESET",
     "DRY_RUN_MODEL",
     "MACHINE_ORIGINS",
+    "NEWEST_LINE",
     "NOTEBOOK_RESET",
     "OLD_TEXT_FLAGS",
     "OVERRIDE_MIN_CHARS",
     "PRESCAN_RESTART",
+    "READ_AFTER",
     "RESTART_FLAG",
     "REVIEW_EVENTS",
     "SCRATCH_SUFFIX",

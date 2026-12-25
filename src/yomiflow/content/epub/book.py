@@ -14,6 +14,7 @@ import posixpath
 import re
 import secrets
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from urllib.parse import quote, unquote
@@ -616,8 +617,13 @@ class EpubBook:
         # tostring() on the ElementTree keeps the DOCTYPE and top-level comments/PIs.
         return etree.tostring(tree, encoding="utf-8", xml_declaration=True)
 
-    def save(self, out: str | os.PathLike[str]) -> Path:
-        """Write the book; ``mimetype`` first and stored, other entries in original order."""
+    def save(
+        self, out: str | os.PathLike[str], *, check: Callable[[Path], None] | None = None
+    ) -> Path:
+        """Write the book; ``mimetype`` first and stored, other entries in original order.
+
+        ``check`` sees the finished file before it takes the place of the one at ``out``: when it
+        raises, that one stays as it was."""
         out_path = Path(out)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         order = [n for n in self._order if n != "mimetype"]
@@ -650,6 +656,8 @@ class EpubBook:
                         zf.writestr(info, payload)
                     else:
                         zf.writestr(entry.info, payload, compress_type=entry.info.compress_type)
+            if check is not None:
+                check(Path(tmp))
             os.replace(tmp, out_path)
         except BaseException:
             Path(tmp).unlink(missing_ok=True)

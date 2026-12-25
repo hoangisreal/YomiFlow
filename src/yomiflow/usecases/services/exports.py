@@ -281,8 +281,11 @@ def export_current(conn: sqlite3.Connection, settings: Settings, volume_id: int)
     # Lines that were taken away since leave no newer line behind.
     resets = (repo.VOLUME_RESET, repo.CHAPTERS_RESET)
     row = repo.event_since(conn, volume_id=volume_id, kind="export", resets=resets)
+    if row is None:
+        return False
     newest = repo.last_change(conn, volume_id)
-    if row is None or (newest is not None and row.created_at < newest):
+    held = row.payload.get(repo.NEWEST_LINE, row.created_at)  # not kept before 0.5.0
+    if newest is not None and (held is None or held < newest):
         return False
     return _file_of(conn, settings, row) is not None
 

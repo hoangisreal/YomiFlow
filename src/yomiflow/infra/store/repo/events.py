@@ -218,6 +218,11 @@ def export_to(conn: sqlite3.Connection, path: Path, *, out_dir: Path) -> EventRo
     return None if row is None else _event_row(row)
 
 
+# In an export's payload: the newest event, and the time of the newest line, when it began to read.
+READ_AFTER = "read_after"
+NEWEST_LINE = "newest_line"
+
+
 # A dismissed rule suggestion is a series-wide choice kept in the event log, not a table of its
 # own: it is append-only like the log, and needs no migration.
 SUGGESTION_DISMISSED = "rule_suggestion_dismissed"
@@ -264,7 +269,11 @@ def event_since(
     """The newest event of ``kind`` unless the volume was reset after it: an export or a review
     of text that is gone says nothing about the volume any more."""
     row = latest_event_row(conn, volume_id=volume_id, kind=kind)
-    if row is None or reset_since(conn, volume_id=volume_id, event_id=row.id, resets=resets):
+    if row is None:
+        return None
+    # An export is recorded once the file is there; what counts is when it read the lines.
+    seen = int(row.payload.get(READ_AFTER, row.id))
+    if reset_since(conn, volume_id=volume_id, event_id=seen, resets=resets):
         return None
     return row
 

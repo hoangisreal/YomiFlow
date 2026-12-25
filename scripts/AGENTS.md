@@ -3,7 +3,8 @@
 ## Rules
 - The version lives in eight files. Change it only with `uv run python scripts/set_version.py X.Y.Z`, then
   regenerate the OpenAPI snapshot, which embeds it. A tag also needs a dated `CHANGELOG.md` heading. Tagging and
-  publishing are the maintainer's. Which number comes next: "Version numbers" in `CONTRIBUTING.md`.
+  publishing are the maintainer's. Which number comes next: `set_version.py --suggest`, by "Version numbers" in
+  `CONTRIBUTING.md`.
 - CI on pull requests and `main` (`.github/workflows/tests.yml`): pytest on Linux, Windows, macOS (always pass
   `encoding="utf-8"`), ruff, mypy, frontend with `gen:api` diff and Playwright, cargo fmt/clippy/test, audits.
 - `.github/workflows/desktop.yml` builds installers on a `v*` tag; the two `*-shots.yml` run by hand.
@@ -15,7 +16,7 @@
   to `docs/BENCHMARK.md`.
 
 ## Files
-- `set_version.py`: `set_version`, `versions`, `changelog_problem`
+- `set_version.py`: `set_version`, `versions`, `changelog_problem`, `suggest`
 - `public_snapshot.py`: `ALLOW`, `scan` (secrets, private words, links to docs that do not ship), `select`
 - `pre-push`: hook that runs the public-tree scan
 - `bench/run_bench.py`: `run_config`, `write_report` (same chapters, several models)

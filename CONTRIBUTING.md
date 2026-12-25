@@ -72,10 +72,15 @@ The API contract is snapshotted: after changing `/api/v1`, run
 
 | Next version | When `[Unreleased]` holds |
 |---|---|
-| Patch, `0.2.0` → `0.2.1` | only Fixed and Security: nothing to learn, nothing to change |
-| Minor, `0.2.1` → `0.3.0` | anything under Added, Changed, Deprecated or Removed |
+| Patch, `0.2.0` → `0.2.1` | only Fixed, Security, and Changed lines that start with **Performance:** or **Quality:**: nothing to learn, nothing to change |
+| Minor, `0.2.1` → `0.3.0` | anything under Added, Deprecated or Removed, and any other Changed line, however small |
 | Major, `1.4.0` → `2.0.0` | from 1.0 on, a break of the promise below; until then a break is a minor version, and its changelog line starts with **Breaking:** and says what to do |
 
+- **Performance:** and **Quality:** are for the same feature working faster or better. If the reader has to do
+  or expect something else, leave the marker out.
+- `uv run python scripts/set_version.py --suggest` reads the section by this table and names the lines that
+  decided (`--json` for scripts). It writes nothing, and exits 1 when a person has to look at the section first.
+  The maintainer decides; a release under another number says why in its pull request.
 - **The promise** covers what others build on: CLI commands, flags, exit codes and `--json` fields
   (`docs/agents/SKILL.md`), `config.toml` keys and environment variables, and the data folder, which a newer
   version always opens. It does not cover `/api/v1` (the app and its core ship together), Python modules, prompts

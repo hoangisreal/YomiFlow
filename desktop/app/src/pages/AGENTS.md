@@ -2,8 +2,13 @@
 
 ## Files
 Bookshelf and import
-- `library/Library.tsx`: `Library` · `library/Shelf.tsx`: `Shelf`, `ShelfBook` · `library/ImportSheet.tsx`:
-  `ImportSheet` · `library/QueueButton.tsx`: `QueueButton`, `QueueNote`
+- `library/Library.tsx`: `Library` (selection, menus) · `library/Shelf.tsx`: `Shelf`, `Books`, `ShelfBook`
+- `library/useShelfDrag.ts`: `useShelfDrag` (what is dragged where) · `library/useArrange.ts`: `useArrange` (asks,
+  saves, undoes every change of the shelf)
+- `library/Dialogs.tsx`: `Dialogs` (edit, move, merge, rename) · `library/Bars.tsx`: `ViewBar`, `SelectionBar`,
+  `NoticeBar` · `library/Empty.tsx`: `EmptyLibrary` · `library/Removed.tsx`: `Removed`
+- `library/ImportSheet.tsx`: `ImportSheet` · `library/useWindowDrop.ts`: `useWindowDrop` (files from outside)
+- `library/QueueButton.tsx`: `QueueButton`, `QueueNote`
 
 Volume: `Volume` picks the panel by state (`Start`, `Running`, `Finished`)
 - `volume/Volume.tsx`: `Volume`, `CoverColumn` · `volume/plan.ts`: `STEP_KEYS`, `planWords`, `money`

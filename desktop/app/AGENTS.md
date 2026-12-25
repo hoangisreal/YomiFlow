@@ -4,7 +4,8 @@ Talks only to the local API (`web/`). File maps: `src/AGENTS.md` (shared code) a
 
 ## Rules
 - The shipped CSP is `style-src 'self'`: no inline `style={{…}}`, no injected `<style>`. Tailwind classes and the
-  tokens in `src/index.css`; data-driven looks are predefined classes or SVG attributes.
+  tokens in `src/index.css`; data-driven looks are predefined classes or SVG attributes. One exception, which the CSP
+  allows: `el.style.transform` set on the element itself, for what follows the pointer (`lib/ui/drag.ts`, `Menu`).
 - Every visible string is in `locales/vi.ts` and `locales/en.ts`. Read them cheaply:
   `grep -rn "pipeline_review" src/locales`; top-level groups `grep -nE "^  [a-zA-Z]+: \{"`.
 - Confirm through `useConfirm`, never `window.confirm`; a paid job always asks with its cost first.
@@ -20,6 +21,7 @@ Talks only to the local API (`web/`). File maps: `src/AGENTS.md` (shared code) a
 - Browser development: `yomiflow serve --origin http://localhost:5173` with `VITE_API_BASE` and `VITE_API_TOKEN`
   for `pnpm --dir desktop/app dev`.
 - `pnpm --dir desktop/app e2e` needs Chromium (`PW_CHROMIUM=/usr/bin/chromium`) and runs on the echo model.
-- Bookshelf speed with 200 books: `PERF=1 pnpm --dir desktop/app e2e library-perf` prints frame times.
+- Bookshelf speed with 200 books, scrolling and dragging: `PERF=1 pnpm --dir desktop/app e2e library-perf` prints
+  frame times.
 
 ADRs: 0011, 0013.

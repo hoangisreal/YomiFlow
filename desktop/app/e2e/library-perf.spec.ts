@@ -75,3 +75,39 @@ test('200 books: first covers and scrolling', async ({ page }) => {
   console.log(JSON.stringify({ shelvesMs, coversMs, scroll, cpuS: { task, script, layout }, coverPx }))
   expect(coversMs).toBeLessThan(50_000)
 })
+
+test('200 books: dragging a book across the shelves', async ({ page }) => {
+  await page.goto('/')
+  const books = page.locator('[data-book]')
+  await expect(books.first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('[data-cover] img').first()).toBeVisible({ timeout: 30_000 })
+  await page.waitForTimeout(3_000) // covers near the view settle
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Performance.enable')
+  const box = (await books.nth(1).boundingBox())!
+  await page.mouse.move(box.x + 40, box.y + 40)
+  const before = await cpu(cdp)
+  const start = await frames(page, async () => {
+    await page.mouse.down()
+    await page.mouse.move(box.x + 60, box.y + 50, { steps: 4 })
+    await expect(page.locator('.drag-ghost')).toBeVisible()
+  })
+  const inside = await frames(page, async () => {
+    for (let i = 0; i < 240; i += 1) {
+      await page.mouse.move(300 + ((i * 23) % 800), 300 + 150 * Math.sin(i / 9))
+      await page.waitForTimeout(8)
+    }
+  })
+  // Held at the bottom edge, where the page scrolls by itself.
+  const scrolling = await frames(page, async () => {
+    for (let i = 0; i < 120; i += 1) {
+      await page.mouse.move(400 + ((i * 17) % 500), 790)
+      await page.waitForTimeout(16)
+    }
+  })
+  const [task, script, layout] = (await cpu(cdp)).map((s, i) => Number((s - before[i]).toFixed(2)))
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  console.log(JSON.stringify({ start, inside, scrolling, cpuS: { task, script, layout } }))
+  expect(inside.over50).toBeLessThan(5)
+})

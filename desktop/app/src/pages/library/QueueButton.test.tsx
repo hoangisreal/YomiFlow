@@ -8,7 +8,7 @@ import i18n from '../../i18n'
 import { JobsContext, jobsStore, type JobEvent, type JobRow } from '../../lib/jobs/jobs'
 import { ConfirmProvider } from '../../components/ConfirmProvider'
 import { QueueButton, QueueNote } from './QueueButton'
-import type { Volume } from './Shelf'
+import type { Volume } from '../../lib/library/shelves'
 
 const calls: { method: string; url: string; body: unknown }[] = []
 

@@ -26,7 +26,7 @@ This file is canonical for every coding agent; each `CLAUDE.md` only imports the
 | `infra/` | providers, prices, API keys, operating system | 0008 0009 0010 0027 |
 | `infra/`: `store/` | queries, migrations | 0001 0007 |
 | `desktop/` | Tauri shell, frozen sidecar, installers | 0011 0013 |
-| `desktop/app/` `desktop/app/src/` `pages/` | React UI: rules · shared code · screens | 0013 |
+| `desktop/app/` `desktop/app/src/` `pages/` `lib/library/` | React UI: rules · shared code · screens · bookshelf | 0013 0028 |
 | `scripts/` | version, CI, public tree, benchmarks | 0013 0015 |
 | `tests/` | mirrors `src/yomiflow/` by area | |
 

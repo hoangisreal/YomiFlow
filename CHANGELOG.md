@@ -4,6 +4,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- Arrange the bookshelf by dragging: drop a cover between two volumes to renumber it, on another shelf to move it there, on a lone book to make a series of the two, or among the lone books to take it out of its series. Drag a series' name to order the shelves. The new numbers show while you drag, other volumes are renumbered only after you agree, and Undo takes the last change back. Translations and hand edits stay with the book, and the notebook follows the new numbers.
+- A "⋯" menu (or right click) on books and series: edit title, series and volume number, move, rename, merge, take out of the series, remove. Select several books with Ctrl or Shift and do it to all of them.
+- The bookshelf can be sorted (opened lately, your own order, name, newest import, translated share), shown as a list, and its shelves folded.
+
 ### Changed
 - The bookshelf scrolls smoothly with many books: covers are scaled down to the size they are shown at and loaded as they come near, and a running translation redraws only its own book.
 

@@ -17,7 +17,8 @@ const TONE: Record<string, ChipTone> = {
   translated: 'done',
 }
 
-export type LibraryFilter = 'all' | 'active' | 'issues' | 'done'
+export const LIBRARY_FILTERS = ['all', 'active', 'issues', 'done'] as const
+export type LibraryFilter = (typeof LIBRARY_FILTERS)[number]
 
 export interface FilterInput extends StatusInput {
   segments: number

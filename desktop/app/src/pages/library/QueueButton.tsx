@@ -13,7 +13,7 @@ import { jobMessage } from '../../lib/jobs/outcome'
 import type { StageReadiness } from '../../lib/jobs/readiness'
 import { latestQueueJob, queueQuestions, queueStop } from '../../lib/jobs/seriesQueue'
 import type { RunMode } from '../../lib/jobs/volume'
-import type { Volume } from './Shelf'
+import type { Volume } from '../../lib/library/shelves'
 
 /** "Dịch cả bộ" (ADR-0021): the plan's cost question (and an optional series budget), then
  * one series job. Pipeline stops at the first notebook not yet approved; automatic mode runs

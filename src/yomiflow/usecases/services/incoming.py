@@ -129,6 +129,7 @@ def import_incoming(
 ) -> Imported:
     """Import a waiting book as the reader left it. One that fails keeps waiting."""
     folder = _folder(settings, incoming_id)
+    os.utime(folder)  # another window that starts now must not sweep it away meanwhile
     done = import_book(
         settings,
         folder / "book",

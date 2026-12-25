@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,6 +15,7 @@ from yomiflow.content.formats import calibre
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
+from yomiflow.usecases.services import incoming
 
 API = "/api/v1/imports"
 
@@ -138,3 +140,19 @@ def test_dropped_and_forgotten_books_leave_nothing(
     create_app(settings)  # the app starts again
     assert [f.name for f in _waiting(settings)] == [fresh["id"]]
     assert services.sweep_incoming(settings, older_than_s=-1) == 1
+
+
+def test_a_book_being_imported_is_not_swept(
+    client: TestClient, settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    book = _stage(client, _epub(tmp_path, "A"))
+    day_ago = time.time() - 25 * 3600
+    os.utime(settings.data_dir / "staging" / str(book["id"]), (day_ago, day_ago))
+    real = services.import_book
+
+    def slow(*args: Any, **kwargs: Any) -> services.Imported:
+        create_app(settings)  # a second window starts while the import runs
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(incoming, "import_book", slow)
+    assert client.post(f"{API}/{book['id']}/commit", json={}).status_code == 201

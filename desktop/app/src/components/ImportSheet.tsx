@@ -104,6 +104,7 @@ export function ImportSheet({ note, onClose }: { note: 'cut' | 'none' | null; on
                 placeholder={t('shelf.seriesPlaceholder')}
                 typedLabel={(name) => t('shelf.newSeries', { name })}
                 empty={t('shelf.noSeries')}
+                keepTyped
                 className="w-72 max-w-full"
               />
             </div>
@@ -185,7 +186,14 @@ const Row = memo(function Row({
   const edit = (patch: Edit) => queue.edit(new Set([key]), patch)
   const same = incoming?.same_book
   return (
-    <li aria-label={item.name} className="flex items-start gap-3 py-4 first:pt-0">
+    <li
+      aria-label={item.name}
+      // Enter confirms what was typed; only the button imports every book.
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault()
+      }}
+      className="flex items-start gap-3 py-4 first:pt-0"
+    >
       <input
         type="checkbox"
         checked={item.chosen}
@@ -247,7 +255,9 @@ const Row = memo(function Row({
             <p className={BLOCKING.has(doubt) && item.chosen ? 'text-rust' : 'text-amber'}>
               {doubt === 'same_book' && same
                 ? t('imports.doubt.same_book', { series: same.series_name, n: same.ordinal })
-                : t(`imports.doubt.${doubt}`, { series: item.series, n: item.volume })}
+                : doubt === 'other_series'
+                  ? t('imports.doubt.other_series', { series: incoming?.series })
+                  : t(`imports.doubt.${doubt}`, { series: item.series, n: item.volume })}
             </p>
           )}
         </div>

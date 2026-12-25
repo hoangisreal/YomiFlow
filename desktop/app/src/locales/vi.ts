@@ -134,6 +134,7 @@ export const vi = {
       twice: 'Hai sách trong danh sách cùng là “{{series}}” tập {{n}}.',
       number: 'Số tập là số nguyên từ 1 đến 9999.',
       same_book: 'Đúng tệp này đã có trên kệ: “{{series}}” tập {{n}}.',
+      other_series: 'Sách này có vẻ thuộc bộ “{{series}}”.',
       no_number: 'Không rõ số tập; để trống thì sách lấy số trống kế tiếp.',
     },
     note: {

@@ -146,6 +146,7 @@ export const en: Dict = {
       twice: 'Two books in this list are “{{series}}” volume {{n}}.',
       number: 'A volume number is a whole number from 1 to 9999.',
       same_book: 'This very file is on the shelf already: “{{series}}” volume {{n}}.',
+      other_series: 'This book seems to belong to “{{series}}”.',
       no_number: 'The volume number is not clear; left empty, the book takes the next free one.',
     },
     note: {

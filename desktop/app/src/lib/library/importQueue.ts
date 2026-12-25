@@ -19,7 +19,8 @@ export interface ImportItem {
   volume: string // as typed; empty: the next free number
   chosen: boolean
   error: string | null
-  direct: boolean // dropped on a shelf: imported without asking when nothing is in doubt
+  into: string | null // the series whose shelf it was dropped on
+  direct: boolean // such a book is imported without asking when nothing is in doubt
 }
 
 export type Edit = Partial<Pick<ImportItem, 'title' | 'series' | 'volume' | 'chosen'>>
@@ -47,7 +48,7 @@ export interface ImportIo {
   onDoubt: () => void // a book dropped on a shelf needs the reader after all
 }
 
-export type Doubt = 'taken' | 'twice' | 'number' | 'same_book' | 'no_number'
+export type Doubt = 'taken' | 'twice' | 'number' | 'same_book' | 'other_series' | 'no_number'
 /** Doubts that the import would refuse, or that would put two books in one place. */
 export const BLOCKING: ReadonlySet<Doubt> = new Set<Doubt>(['taken', 'twice', 'number'])
 
@@ -72,6 +73,9 @@ export function doubts(items: readonly ImportItem[], books: readonly Place[]): M
     else if (i.incoming.same_book) found.set(i.key, 'same_book')
     else if (typed && taken.has(at)) found.set(i.key, 'taken')
     else if (counts(i) && (wanted.get(at) ?? 0) > 1) found.set(i.key, 'twice')
+    // Let go over the wrong shelf: it names another series that is there too.
+    else if (i.into !== null && i.series === i.into && i.incoming.known_series && i.incoming.series !== i.into)
+      found.set(i.key, 'other_series')
     else if (!typed) found.set(i.key, 'no_number')
   }
   return found
@@ -106,10 +110,9 @@ export function importQueue(io: ImportIo) {
   }
   const discard = (id: string) => void io.drop(id).catch(() => undefined) // the core sweeps what is left
 
-  async function read(key: number, into: string | null) {
+  async function read(key: number) {
     const file = files.get(key)
     if (!file || !item(key)) return
-    change(key, { state: 'reading', error: null })
     let incoming: Incoming
     try {
       incoming = await io.read(file)
@@ -125,7 +128,7 @@ export function importQueue(io: ImportIo) {
       state: 'ready',
       incoming,
       title: incoming.title,
-      series: into ?? incoming.series,
+      series: now.into ?? incoming.series,
       volume: incoming.volume === null ? '' : String(incoming.volume),
       chosen: incoming.same_book === null,
     })
@@ -209,11 +212,12 @@ export function importQueue(io: ImportIo) {
           volume: '',
           chosen: true,
           error: null,
+          into,
           direct: into !== null,
         }
       })
       set({ items: [...state.items, ...added], total: state.total + added.length })
-      added.forEach(({ key }) => void reading(() => read(key, into)))
+      added.forEach(({ key }) => void reading(() => read(key)))
     },
     edit(keys: ReadonlySet<number>, patch: Edit) {
       set({ items: state.items.map((i) => (keys.has(i.key) ? { ...i, ...patch } : i)) })
@@ -221,7 +225,10 @@ export function importQueue(io: ImportIo) {
     start,
     /** Read a file again that could not be read. */
     reread(key: number) {
-      if (item(key)?.state === 'failed') void reading(() => read(key, null))
+      const failed = item(key)
+      if (failed?.state !== 'failed' || failed.incoming) return
+      change(key, { state: 'reading', error: null })
+      void reading(() => read(key))
     },
     /** Books that wait for their turn wait for an answer again. */
     hold() {

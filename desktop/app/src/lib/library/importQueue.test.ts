@@ -146,6 +146,30 @@ describe('files dropped on a shelf', () => {
     expect([q.get().items[0].state, commits.length]).toEqual(['ready', 0])
   })
 
+  it('ask when the book names another series on the shelf', async () => {
+    const other = async () => incoming({ series: 'Quiet Bay', known_series: true, volume: 7 })
+    const { q, io, commits, settled, keys } = setup({ read: other })
+    q.add([file('7.epub')], 'Harbour')
+    await settled()
+    expect(io.onDoubt).toHaveBeenCalledOnce()
+    expect(doubts(q.get().items, []).get(keys()[0])).toBe('other_series')
+    expect([q.get().items[0].series, commits.length]).toEqual(['Harbour', 0])
+    q.edit(new Set(keys()), { series: 'Quiet Bay' })
+    expect(doubts(q.get().items, []).size).toBe(0)
+  })
+
+  it('keep their shelf when they are read again, once however often it is asked', async () => {
+    const read = vi.fn<ImportIo['read']>().mockRejectedValueOnce(new Error('no')).mockResolvedValue(incoming({ volume: 2 }))
+    const { q, settled, keys } = setup({ read })
+    q.add([file('2.epub')], 'Harbour')
+    await settled()
+    q.reread(keys()[0])
+    q.reread(keys()[0])
+    await settled()
+    expect(q.get().items[0]).toMatchObject({ state: 'ready', series: 'Harbour' })
+    expect(read).toHaveBeenCalledTimes(2)
+  })
+
   it('ask when the import is refused or the file is broken', async () => {
     const refused = setup({ commit: async () => Promise.reject(new Error('no')) })
     refused.q.add([file('2.epub')], 'Harbour')

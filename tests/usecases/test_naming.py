@@ -39,6 +39,15 @@ def test_a_name_without_letters_matches_nothing() -> None:
     assert guess_place("???", "???.epub", None, ["!!!"]).known is False
 
 
+def test_series_that_differ_only_in_marks_are_told_apart() -> None:
+    shelf = ["Star Club!", "Star Club!!", "C++", "C"]
+    assert guess_place("Star Club!! Vol. 3", "a.epub", None, shelf) == Guess("Star Club!!", True, 3)
+    assert guess_place("C Vol. 1", "a.epub", None, shelf) == Guess("C", True, 1)
+    # Neither is meant for certain: the reader decides.
+    assert guess_place("Star Club Vol. 3", "a.epub", None, shelf) == Guess("Star Club", False, 3)
+    assert guess_place("バラの庭 #2", "a.epub", None, ["ハラの庭"]).known is False
+
+
 def test_japanese_names_keep_their_letters() -> None:
     assert guess_place("灯台の日々 #2", "a.epub", None, ["灯台の日々"]) == Guess(
         "灯台の日々", True, 2

@@ -300,7 +300,12 @@ export const vi = {
     epubcheckLabel: 'Kiểm tra EPUB',
     epubcheckOk: 'Đạt',
     epubcheckIssues: 'Có cảnh báo/lỗi',
+    epubcheckNotRun: 'Chưa kiểm tra (epubcheck không chạy được)',
     epubcheckDetails: 'Xem chi tiết epubcheck',
+    exportFailed:
+      '{{count}} đoạn có bản dịch không khớp thẻ định dạng của sách nên vẫn là bản gốc trong bản xuất. Hãy sửa hoặc dịch lại các đoạn đó rồi xuất lại.',
+    exportFileWarnings: 'Tệp vừa xuất mở được nhưng có chỗ cần xem lại.',
+    exportFileDetails: 'Xem chi tiết',
     exportUntranslated: '{{count}} đoạn chưa dịch vẫn để nguyên bản gốc trong bản xuất.',
     exportLong:
       '{{count}} đoạn trong số đó quá dài nên thường dịch lỗi. Nhập lại tập bằng lệnh "yomiflow reimport {{vid}}" để cắt ngắn chúng; các đoạn ngắn giữ nguyên bản dịch.',
@@ -427,11 +432,15 @@ export const vi = {
         'Đã dịch xong và xuất “{{file}}”: dịch {{written}} đoạn, AI sửa {{fixed}}, bỏ qua {{dismissed}}, dịch lại {{redo_written}}, còn {{open}} chỗ cần xem',
       auto_exported_missing:
         'Đã xuất “{{file}}”, nhưng còn {{failed}} đoạn chưa model nào dịch được nên giữ nguyên bản gốc: dịch {{written}} đoạn, AI sửa {{fixed}}, còn {{open}} chỗ cần xem',
+      auto_exported_check:
+        'Đã xuất “{{file}}” nhưng cần xem lại: {{left}} đoạn giữ nguyên bản gốc, {{warnings}} cảnh báo về tệp; phần Xuất EPUB của tập nói rõ từng loại. Đã dịch {{written}} đoạn, AI sửa {{fixed}}, còn {{open}} chỗ cần xem',
       queue_auto_done: 'Tự động xong cả bộ: {{translated}} tập, còn {{open}} chỗ cần xem',
       queue_done_missing:
         'Xong cả bộ: lần này dịch thêm {{translated}} tập. Còn {{failed}} đoạn chưa dịch được, đang giữ nguyên bản gốc; bấm Dịch cả bộ để thử lại',
       queue_auto_done_missing:
         'Tự động xong cả bộ: {{translated}} tập, còn {{open}} chỗ cần xem. Có {{failed}} đoạn chưa dịch được, đang giữ nguyên bản gốc; bấm Dịch cả bộ để thử lại',
+      queue_auto_done_check:
+        'Tự động xong cả bộ: {{translated}} tập, còn {{open}} chỗ cần xem, {{failed}} đoạn chưa dịch được. Số sách vừa xuất cần xem lại: {{books}} (có đoạn giữ nguyên bản gốc hoặc có cảnh báo về tệp); xem phần Xuất EPUB của từng tập',
     },
   },
   monitor: {

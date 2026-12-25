@@ -51,6 +51,7 @@ from yomiflow.usecases.estimate import (
     uses_quota,
     without_price,
 )
+from yomiflow.usecases.library.export import ExportReport
 
 
 class PipelineError(StoreError):
@@ -179,6 +180,9 @@ class AutoResult(BaseModel):
     failed: int  # as in PipelineResult
     stopped_on_errors: bool = False
     file: str = ""  # name of the exported EPUB
+    left: int = 0  # lines that book keeps in the original, ``failed`` included
+    warnings: int = 0  # what the check of the written file found
+    to_check: bool = False  # the book lacks something that ``failed`` does not tell
     fixed: int = 0
     dismissed: int = 0
     escalated: int = 0
@@ -639,7 +643,7 @@ def run_auto(
     if book_only:
         with open_db(settings.db_path) as conn:
             failed = len(repo.last_failures(conn, volume_id))
-    file = ""
+    book: ExportReport | None = None
     scale = sum(AUTO_WEIGHT[s] for s in steps)
     review: AuditReport | None = None
     qa_open: int | None = None
@@ -694,7 +698,7 @@ def run_auto(
                 cancel=cancel,
             )
         elif step == "export":
-            file = _export(settings, volume_id)
+            book = _export(settings, volume_id)
         else:
             qa_open = len(services.qa(settings, volume_id))
             if not services.auto_cycle_current(settings, volume_id):
@@ -731,7 +735,10 @@ def run_auto(
         steps_done=done,
         written=written,
         failed=failed,
-        file=file,
+        file=Path(book.output).name if book is not None else "",
+        left=book.left_in_original if book is not None else 0,
+        warnings=len(book.validation_warnings) if book is not None else 0,
+        to_check=book is not None and _needs_a_look(book, failed),
         fixed=review.auto_fixed if review is not None else 0,
         dismissed=review.auto_dismissed if review is not None else 0,
         escalated=review.escalated if review is not None else 0,
@@ -744,10 +751,15 @@ def run_auto(
     )
 
 
-def _export(settings: Settings, volume_id: int) -> str:
-    """Write the volume's EPUB into the library's folder; its file name."""
+def _needs_a_look(book: ExportReport, failed: int) -> bool:
+    apart = book.mismatched or book.failed or book.validation_warnings
+    return bool(apart or (book.left_in_original and not failed))
+
+
+def _export(settings: Settings, volume_id: int) -> ExportReport:
+    """Write the volume's EPUB into the library's folder."""
     try:
-        return Path(services.export(settings, volume_id).output).name
+        return services.export(settings, volume_id)
     except OSError as exc:
         path, reason = str(exc.filename or settings.out_dir), str(exc.strerror or exc)
         if isinstance(exc, PermissionError):  # the last export is open in a reader (Windows)
@@ -810,6 +822,8 @@ def run_auto_queue(
         result.translated.append(vol.id)
         result.open_issues += done.open_issues
         result.missing += done.failed
+        if done.to_check:
+            result.to_check.append(vol.id)
     return result
 
 

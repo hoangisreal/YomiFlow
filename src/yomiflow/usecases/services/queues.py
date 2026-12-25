@@ -36,6 +36,8 @@ class QueueResult(BaseModel):
     open_issues: int = Field(default=0, exclude=True)
     # Lines left in the original in the volumes that went through all the same; app-only too.
     missing: int = Field(default=0, exclude=True)
+    # Volumes whose new book has a warning of its own, seen in their Export section; app-only.
+    to_check: list[int] = Field(default_factory=list, exclude=True)
     # The exception behind ``failed``, so the CLI can give it its own exit code (budget,
     # quota, key); not serialized.
     cause: Exception | None = Field(default=None, exclude=True)

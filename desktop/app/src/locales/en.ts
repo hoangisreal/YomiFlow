@@ -326,7 +326,14 @@ export const en: Dict = {
     epubcheckLabel: 'EPUB check',
     epubcheckOk: 'Passed',
     epubcheckIssues: 'Warnings or errors',
+    epubcheckNotRun: 'Not checked (epubcheck could not run)',
     epubcheckDetails: 'Show epubcheck details',
+    exportFailed:
+      '{{count}} segments have a translation that does not fit the formatting tags of the book, so they stay in the original language in the export. Edit or retranslate them, then export again.',
+    exportFailed_one:
+      '{{count}} segment has a translation that does not fit the formatting tags of the book, so it stays in the original language in the export. Edit or retranslate it, then export again.',
+    exportFileWarnings: 'The exported file opens, but something in it needs a look.',
+    exportFileDetails: 'Show details',
     exportUntranslated: '{{count}} segments are not translated yet and stay in the original language in the export.',
     exportUntranslated_one: '{{count}} segment is not translated yet and stays in the original language in the export.',
     exportLong:
@@ -467,11 +474,15 @@ export const en: Dict = {
         'Translated and exported “{{file}}”: translated {{written}} segments, AI fixed {{fixed}}, dismissed {{dismissed}}, retranslated {{redo_written}}, remaining findings: {{open}}',
       auto_exported_missing:
         'Exported “{{file}}”, but no model could translate {{failed}} segments, so they keep the original: translated {{written}} segments, AI fixed {{fixed}}, remaining findings: {{open}}',
+      auto_exported_check:
+        'Exported “{{file}}”, but it needs a look: segments that keep the original: {{left}}, warnings about the file: {{warnings}}; the EPUB export section of the volume explains them. Translated {{written}} segments, AI fixed {{fixed}}, remaining findings: {{open}}',
       queue_auto_done: 'Series automatic run done: {{translated}} volumes, remaining findings: {{open}}',
       queue_done_missing:
         'Series done; volumes translated this run: {{translated}}. {{failed}} segments could not be translated and keep the original; press Translate whole series to retry them',
       queue_auto_done_missing:
         'Series automatic run done: {{translated}} volumes, remaining findings: {{open}}. {{failed}} segments could not be translated and keep the original; press Translate whole series to retry them',
+      queue_auto_done_check:
+        'Series automatic run done: {{translated}} volumes, remaining findings: {{open}}, segments not translated: {{failed}}. Exported books that need a look: {{books}} (segments left in the original, or a warning about the file); see the EPUB export section of each volume',
     },
   },
   monitor: {

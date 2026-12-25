@@ -16,6 +16,8 @@
 - `__init__.py`: re-exports every use case
 - `locks.py`: `volume_lock` · `runners.py`: `volume_budget`, `make_runner`, `offpeak_gate`, `RetryNotice`
 - `volumes.py`: `import_book`, `reimport`, `library`, `volume_summary`, `estimate`, `remove_volume`
+- `arrange.py`: `arrange_volumes` (move, renumber, retitle; its answer undoes it), `merge_plan`, `rename_series`,
+  `order_series`
 - `phase1.py`: `prescan`, `approve_bible` · `queues.py`: `run_series_queue`, `run_queue`, `queue_volumes`
   (per mode), `within_series_budget`
 - `translation.py`: `translator`, `translate`, `start_over` (marks lines, calls no model), `unfinished_start_over`,
@@ -36,4 +38,4 @@
 - `secret_store.py`: `use_secret_store`, `unlock_vault`, `setup_secret_backend`
 - `app_settings.py`: `set_stage_models`, `set_budget` · `readiness.py`: `stage_readiness`, `require_ready`
 
-Tests: `tests/usecases/`, `tests/interfaces/`, `tests/contract/test_coded_errors.py`. ADRs: 0012, 0013, 0020, 0021.
+Tests: `tests/usecases/`, `tests/interfaces/`, `tests/contract/test_coded_errors.py`. ADRs: 0012, 0013, 0020, 0021, 0028.

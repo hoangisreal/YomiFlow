@@ -384,6 +384,18 @@ def apply_overrides(conn: sqlite3.Connection, *, volume_id: int) -> int:
     return len(rows)
 
 
+def copy_overrides(conn: sqlite3.Connection, *, volume_id: int, to_series: int) -> None:
+    """Remember the volume's hand edits in another series too; what that series has stays."""
+    conn.execute(
+        "INSERT OR IGNORE INTO human_override (series_id, source_hash, text, created_at) "
+        "SELECT ?, o.source_hash, o.text, o.created_at FROM human_override o "
+        "JOIN volume v ON v.series_id = o.series_id "
+        "WHERE v.id = ? AND o.source_hash IN "
+        "(SELECT source_hash FROM segment WHERE volume_id = v.id)",
+        (to_series, volume_id),
+    )
+
+
 def clear_machine_translations(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> int:
     """Forget machine output (e.g. before a re-translation); locked rows are never touched."""
     with transaction(conn):

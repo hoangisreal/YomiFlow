@@ -263,11 +263,13 @@ class VolumeCard(repo.VolumeRow):
     open_issues: int
     exported: bool
     has_cover: bool
+    series_position: int | None = None  # where the reader put the series on the shelf
 
 
 def library(settings: Settings) -> list[VolumeCard]:
     with open_db(settings.db_path) as conn:
         rows = []
+        positions = repo.series_positions(conn)
         for vol in repo.list_volumes(conn):
             total, done, issues = repo.volume_progress(conn, vol.id)
             exported = repo.latest_event(conn, volume_id=vol.id, kind="export") is not None
@@ -283,6 +285,7 @@ def library(settings: Settings) -> list[VolumeCard]:
             has_cover=has_cover(
                 source_file(vol.source_path, settings.books_dir), vol.source_sha256
             ),
+            series_position=positions.get(vol.series_id),
         )
         for vol, total, done, issues, exported in rows
     ]

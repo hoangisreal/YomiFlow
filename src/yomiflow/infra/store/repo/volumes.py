@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import unicodedata
+from collections.abc import Sequence
 
 from yomiflow.infra.store.db import transaction
 from yomiflow.infra.store.errors import NotFoundError, StoreError
@@ -49,6 +50,33 @@ def duplicate_series(conn: sqlite3.Connection) -> list[list[SeriesRow]]:
         key = unicodedata.normalize("NFC", row["name"]).casefold()
         groups.setdefault(key, []).append(SeriesRow(**dict(row)))
     return [g for g in groups.values() if len(g) > 1]
+
+
+def series_named(conn: sqlite3.Connection, name: str) -> list[SeriesRow]:
+    """Every series whose name looks the same, ignoring case and NFC/NFD."""
+    wanted = unicodedata.normalize("NFC", name).casefold()
+    return [
+        s for s in list_series(conn) if unicodedata.normalize("NFC", s.name).casefold() == wanted
+    ]
+
+
+def rename_series(conn: sqlite3.Connection, series_id: int, name: str) -> None:
+    conn.execute("UPDATE series SET name = ? WHERE id = ?", (name, series_id))
+
+
+def set_series_positions(conn: sqlite3.Connection, series_ids: Sequence[int]) -> None:
+    """Shelf order: these series first, in this order; the others lose their place."""
+    conn.execute("UPDATE series SET position = NULL WHERE position IS NOT NULL")
+    conn.executemany(
+        "UPDATE series SET position = ? WHERE id = ?",
+        [(at, sid) for at, sid in enumerate(series_ids, start=1)],
+    )
+
+
+def series_positions(conn: sqlite3.Connection) -> dict[int, int]:
+    """Place on the shelf by series id, for the series that have one."""
+    rows = conn.execute("SELECT id, position FROM series WHERE position IS NOT NULL").fetchall()
+    return {int(r["id"]): int(r["position"]) for r in rows}
 
 
 def get_series(conn: sqlite3.Connection, series_id: int) -> SeriesRow:
@@ -109,6 +137,21 @@ def list_volumes(
         (int(archived), series_id, series_id),
     ).fetchall()
     return [VolumeRow(**dict(r)) for r in rows]
+
+
+def place_volumes(conn: sqlite3.Connection, places: Sequence[tuple[int, int, int, str]]) -> None:
+    """Set (volume id, series id, number, title) of several volumes at once.
+
+    Through numbers nobody has, as the unique (series, number) is checked row by row: two
+    volumes that swap numbers would collide halfway. Archived volumes use ``-id``.
+    """
+    conn.executemany(
+        "UPDATE volume SET ordinal = -1000000000 - id WHERE id = ?", [(p[0],) for p in places]
+    )
+    conn.executemany(
+        "UPDATE volume SET series_id = ?, ordinal = ?, title = ? WHERE id = ?",
+        [(sid, ordinal, title, vid) for vid, sid, ordinal, title in places],
+    )
 
 
 def set_volume_status(conn: sqlite3.Connection, volume_id: int, status: str) -> None:

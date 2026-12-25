@@ -665,6 +665,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/series/order": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Series Order
+         * @description The order of the series on the shelf; those left out come after.
+         */
+        put: operations["series_order_api_v1_series_order_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/series/{series_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Series Rename
+         * @description Rename a series; 409 ``series_name_taken`` when another one on the shelf has it.
+         */
+        patch: operations["series_rename_api_v1_series__series_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/series/{series_id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Series Merge
+         * @description Move every volume of a series into another one, which keeps its notebook.
+         */
+        post: operations["series_merge_api_v1_series__series_id__merge_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/series/{series_id}/queue": {
         parameters: {
             query?: never;
@@ -896,6 +956,28 @@ export interface paths {
         get: operations["volumes_api_v1_volumes_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/arrange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Volumes Arrange
+         * @description Move volumes to a series (or a ``new_series``), renumber or retitle them: all or
+         *     none. ``before`` of the answer, sent back, undoes it. 409 (coded) for a number already
+         *     taken, a book the series already has, or a volume of these series at work.
+         */
+        post: operations["volumes_arrange_api_v1_volumes_arrange_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2006,6 +2088,20 @@ export interface components {
              * @default 1
              */
             volume: number;
+        };
+        /** Arranged */
+        Arranged: {
+            /** Before */
+            before: components["schemas"]["Place"][];
+            /** Series Id */
+            series_id: number;
+        };
+        /** Arrangement */
+        Arrangement: {
+            /** New Series */
+            new_series?: string | null;
+            /** Volumes */
+            volumes: components["schemas"]["Place"][];
         };
         /** AttemptRow */
         AttemptRow: {
@@ -3170,6 +3266,11 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** MergeInto */
+        MergeInto: {
+            /** Into */
+            into: number;
+        };
         /** ModelListView */
         ModelListView: {
             /** Models */
@@ -3300,6 +3401,20 @@ export interface components {
             };
             /** Unpriced */
             unpriced: string[];
+            /** Volume Id */
+            volume_id: number;
+        };
+        /**
+         * Place
+         * @description Where a volume belongs. ``series_id`` None: the series named by ``new_series``.
+         */
+        Place: {
+            /** Ordinal */
+            ordinal: number;
+            /** Series Id */
+            series_id?: number | null;
+            /** Title */
+            title?: string | null;
             /** Volume Id */
             volume_id: number;
         };
@@ -3903,6 +4018,23 @@ export interface components {
             /** Translator Note */
             translator_note?: string | null;
         };
+        /** SeriesName */
+        SeriesName: {
+            /** Name */
+            name: string;
+        };
+        /** SeriesOrder */
+        SeriesOrder: {
+            /** Series Ids */
+            series_ids: number[];
+        };
+        /** SeriesRow */
+        SeriesRow: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+        };
         /** SetupBody */
         SetupBody: {
             /** Backend */
@@ -4274,6 +4406,8 @@ export interface components {
             series_id: number;
             /** Series Name */
             series_name: string;
+            /** Series Position */
+            series_position?: number | null;
             /**
              * Source Lang
              * @default en
@@ -5524,6 +5658,107 @@ export interface operations {
             };
         };
     };
+    series_order_api_v1_series_order_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesOrder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    series_rename_api_v1_series__series_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SeriesName"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeriesRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    series_merge_api_v1_series__series_id__merge_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                series_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeInto"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Arranged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     series_queue_api_v1_series__series_id__queue_post: {
         parameters: {
             query?: never;
@@ -6037,6 +6272,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VolumeCard"][];
+                };
+            };
+        };
+    };
+    volumes_arrange_api_v1_volumes_arrange_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Arrangement"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Arranged"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

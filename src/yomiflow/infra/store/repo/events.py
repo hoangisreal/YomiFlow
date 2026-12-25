@@ -98,6 +98,58 @@ def list_events(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> list[
     return [json.loads(r["payload"]) for r in rows]
 
 
+# Who held a volume number of a series, kept so a volume moved back finds its notebook entries
+# (ADR-0028): a departure, or (without a volume) the number going to another volume.
+SERIES_PLACE = "series.place"
+
+
+def note_departure(
+    conn: sqlite3.Connection,
+    *,
+    volume_id: int,
+    series_id: int,
+    ordinal: int,
+    state: dict[str, Any],
+) -> None:
+    payload = {**state, "series_id": series_id, "ordinal": ordinal}
+    add_event(conn, volume_id=volume_id, kind=SERIES_PLACE, payload=payload)
+
+
+def note_number_taken(conn: sqlite3.Connection, *, series_id: int, ordinal: int) -> None:
+    payload = {"series_id": series_id, "ordinal": ordinal}
+    add_event(conn, volume_id=None, kind=SERIES_PLACE, payload=payload)
+
+
+def last_departure(conn: sqlite3.Connection, *, volume_id: int, series_id: int) -> EventRow | None:
+    """How this volume last left that series, unless its number there had another holder since."""
+    of_series = "WHERE e.kind = ? AND json_extract(e.payload, '$.series_id') = ? "
+    row = conn.execute(
+        _EVENT_SELECT + of_series + "AND e.volume_id = ? ORDER BY e.id DESC LIMIT 1",
+        (SERIES_PLACE, series_id, volume_id),
+    ).fetchone()
+    if row is None:
+        return None
+    left = _event_row(row)
+    later = conn.execute(
+        "SELECT 1 FROM event e "
+        + of_series
+        + "AND json_extract(e.payload, '$.ordinal') = ? AND e.id > ? LIMIT 1",
+        (SERIES_PLACE, series_id, left.payload["ordinal"], left.id),
+    ).fetchone()
+    return left if later is None else None
+
+
+def exported_over(conn: sqlite3.Connection, export: EventRow) -> bool:
+    """Another volume's later export was written to the same file (names follow series and
+    number, which can change hands)."""
+    row = conn.execute(
+        "SELECT 1 FROM event WHERE kind = ? AND id > ? AND volume_id != ? "
+        "AND json_extract(payload, '$.output') = ? LIMIT 1",
+        (export.kind, export.id, export.volume_id, export.payload.get("output")),
+    ).fetchone()
+    return row is not None
+
+
 # A dismissed rule suggestion is a series-wide choice kept in the event log, not a table of its
 # own: it is append-only like the log, and needs no migration.
 SUGGESTION_DISMISSED = "rule_suggestion_dismissed"

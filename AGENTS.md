@@ -17,8 +17,8 @@ This file is canonical for every coding agent; each `CLAUDE.md` only imports the
 | Folder with an `AGENTS.md` | What is there | ADRs |
 |---|---|---|
 | `src/yomiflow/` | layers, import and export, pipeline, settings, estimate, sidecar | 0001 0011 0024 |
-| `interfaces/`: `cli/` `web/` | command line · `/api/v1`, jobs, SSE, OPDS | 0011 0012 0016 0021 |
-| `usecases/`: `services/` | use cases | 0013 0020 |
+| `interfaces/`: `cli/` `web/` | command line · `/api/v1`, jobs, SSE, OPDS | 0011 0012 0016 0021 0028 |
+| `usecases/`: `services/` | use cases | 0013 0020 0028 |
 | `engines/` | Phase 1, reference translation | 0003 0017 |
 | `engines/`: `translate/` `qa/` | prompts, engine, refine, AI review · checks, false positives | 0005 0006 0007 0014 0023 |
 | `content/` | EPUB in and out, segments, placeholders, input formats | 0001 0002 0018 0019 0022 |

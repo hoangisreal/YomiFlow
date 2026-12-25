@@ -33,7 +33,7 @@
 - `errors.py`: `StoreError`, `NotFoundError`, `HumanLockedError`, `DiskFullError`, `is_disk_full`, `disk_full_named`
 `repo/`: callers write `repo.get_volume(…)`; a new public name joins `repo/__init__.py`
 - `repo/rows.py`: every `…Row` model, `one_row`, `id_marks`, `nfc`
-- `repo/volumes.py`: `create_volume`, `require_active`, `archive_volume`, `get_or_create_series`
+- `repo/volumes.py`: `create_volume`, `require_active`, `archive_volume`, `get_or_create_series`, `place_volumes`
 - `repo/segments.py`: `list_segments`, `list_utterances`, `list_scenes`, `list_active_chapters`
 - `repo/translations.py`: `write_machine_translation`, `set_human_translation`, `unlock_translation`, `flag_stale`,
   `flag_restart`, `settled`, `editable`, `carry_translation`, `apply_overrides`, `discard_dry_run`, `last_change`,
@@ -41,7 +41,8 @@
 - `repo/runs.py`: `cache_key`, `put_scene_turn`, `put_prescan`, `carry_prescan`
 - `repo/calls.py`: `record_llm_call`, `add_bad_reply`, `list_bad_replies`, `calls_of_job`,
   `volume_cost`, `totals_by_purpose`, `move_costs`
-- `repo/events.py`: `add_event`, `latest_event` · `repo/rules.py`: `insert_rule`
+- `repo/events.py`: `add_event`, `latest_event`, `last_departure` (a volume that left a series)
+- `repo/rules.py`: `insert_rule`
 - `repo/bible.py`: `load_bible_json`, `bible_approved`, `note_bible_change`, `pending_bible_changes`,
   `job_holds_old_notebook`
 - `repo/issues.py`: `replace_qa_issues`, `list_qa_issues`, `resolve_qa_issue`, `carry_dismissals`

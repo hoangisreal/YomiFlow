@@ -19,6 +19,7 @@ from yomiflow.interfaces.web.routes import (
     events,
     export,
     jobs,
+    library,
     notebook,
     segments,
     volumes,
@@ -31,6 +32,7 @@ def router(settings: Settings, manager: JobManager, sharing: OpdsShare | None = 
     r = APIRouter(prefix="/api/v1", tags=["v1"])
     share = sharing or OpdsShare(settings.out_dir, settings.opds_port)
     # First match wins and the snapshot follows this order: keep it.
+    library.add_routes(r, settings, manager)
     volumes.add_routes(r, settings, manager)
     jobs.add_routes(r, settings, manager)
     notebook.add_routes(r, settings)

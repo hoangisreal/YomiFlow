@@ -36,3 +36,4 @@ code, older wording in `git log`.
 | [0025](0025-two-run-modes.md) | Two run modes: the readable pipeline and the automatic one-click run |
 | [0026](0026-run-monitor-and-job-log.md) | Persisted job log and one shared run monitor |
 | [0027](0027-errors-and-call-log.md) | Errors name the step, the model and the vendor's words; bad replies stay in the database |
+| [0028](0028-arranging-the-library.md) | The reader arranges the library; the notebooks follow |

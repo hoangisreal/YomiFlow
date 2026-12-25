@@ -20,14 +20,14 @@
 ## Files
 - `api_v1.py`: `router` (puts the areas together), `install`
 - `routes/` has one module per area, each with `add_routes`; find a route with `grep -rn '@r\.' routes/`:
-  `routes/volumes.py` (shelf, import, covers, costs), `routes/jobs.py` (runs, log, queue, compare, route),
-  `routes/notebook.py`, `routes/segments.py` (lines, find and replace), `routes/checks.py` (issues, QA rules,
+  `routes/volumes.py` (shelf, import, covers, costs), `routes/library.py` (move, renumber, series),
+  `routes/jobs.py` (runs, log, queue, compare, route), `routes/notebook.py`, `routes/segments.py` (lines, find and replace), `routes/checks.py` (issues, QA rules,
   replacement rules), `routes/export.py`, `routes/events.py` (SSE), `routes/app_settings.py` (connections, keys,
   budgets, sharing)
 - `errors.py`: `http_error`, `store_call`, `edit_call`, `call`, `on_validation_error` (typed error → status + code),
   `CatchCrash` (anything else → a 500 with a reference to the log)
 - `uploads.py`: `UploadLimit`, `UPLOAD_PATHS`, `save_upload`
-- `jobs/manager.py`: `JobManager` (one job per volume; `start_series`), `JobLock`, `Outcome`
+- `jobs/manager.py`: `JobManager` (one job per volume; `start_series`, `idle_volumes`), `JobLock`, `Outcome`
 - `jobs/kinds.py`: `JobKind`, `job_fn` (what each kind does), `start_checked` · `jobs/series.py`: `series_queue_fn`
   (pipeline and automatic modes), `start_series_queue`
 - `jobs/watch.py`: `JobWatcher`, `JobEvent` (rows + cost → SSE events)

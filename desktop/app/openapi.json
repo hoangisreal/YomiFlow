@@ -259,6 +259,57 @@
     "title": "Anchor",
     "type": "object"
    },
+   "Arranged": {
+    "properties": {
+     "before": {
+      "items": {
+       "$ref": "#/components/schemas/Place"
+      },
+      "title": "Before",
+      "type": "array"
+     },
+     "series_id": {
+      "title": "Series Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "before",
+     "series_id"
+    ],
+    "title": "Arranged",
+    "type": "object"
+   },
+   "Arrangement": {
+    "properties": {
+     "new_series": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "New Series"
+     },
+     "volumes": {
+      "items": {
+       "$ref": "#/components/schemas/Place"
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "title": "Volumes",
+      "type": "array"
+     }
+    },
+    "required": [
+     "volumes"
+    ],
+    "title": "Arrangement",
+    "type": "object"
+   },
    "AttemptRow": {
     "properties": {
      "created_at": {
@@ -3207,6 +3258,19 @@
     "title": "LinkBody",
     "type": "object"
    },
+   "MergeInto": {
+    "properties": {
+     "into": {
+      "title": "Into",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "into"
+    ],
+    "title": "MergeInto",
+    "type": "object"
+   },
    "ModelListView": {
     "properties": {
      "models": {
@@ -3548,6 +3612,50 @@
      "not_ready"
     ],
     "title": "PipelinePlan",
+    "type": "object"
+   },
+   "Place": {
+    "description": "Where a volume belongs. ``series_id`` None: the series named by ``new_series``.",
+    "properties": {
+     "ordinal": {
+      "maximum": 9999.0,
+      "minimum": 1.0,
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "series_id": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Series Id"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "maxLength": 500,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "volume_id": {
+      "title": "Volume Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "volume_id",
+     "ordinal"
+    ],
+    "title": "Place",
     "type": "object"
    },
    "PresetApplyBody": {
@@ -5006,6 +5114,55 @@
     "title": "SegmentView",
     "type": "object"
    },
+   "SeriesName": {
+    "properties": {
+     "name": {
+      "maxLength": 300,
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "title": "SeriesName",
+    "type": "object"
+   },
+   "SeriesOrder": {
+    "properties": {
+     "series_ids": {
+      "items": {
+       "type": "integer"
+      },
+      "maxItems": 5000,
+      "title": "Series Ids",
+      "type": "array"
+     }
+    },
+    "required": [
+     "series_ids"
+    ],
+    "title": "SeriesOrder",
+    "type": "object"
+   },
+   "SeriesRow": {
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "integer"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "SeriesRow",
+    "type": "object"
+   },
    "SetupBody": {
     "properties": {
      "backend": {
@@ -5903,6 +6060,17 @@
      "series_name": {
       "title": "Series Name",
       "type": "string"
+     },
+     "series_position": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Series Position"
      },
      "source_lang": {
       "default": "en",
@@ -7726,6 +7894,147 @@
     ]
    }
   },
+  "/api/v1/series/order": {
+   "put": {
+    "description": "The order of the series on the shelf; those left out come after.",
+    "operationId": "series_order_api_v1_series_order_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SeriesOrder"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Series Order",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/series/{series_id}": {
+   "patch": {
+    "description": "Rename a series; 409 ``series_name_taken`` when another one on the shelf has it.",
+    "operationId": "series_rename_api_v1_series__series_id__patch",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "series_id",
+      "required": true,
+      "schema": {
+       "title": "Series Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SeriesName"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SeriesRow"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Series Rename",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/series/{series_id}/merge": {
+   "post": {
+    "description": "Move every volume of a series into another one, which keeps its notebook.",
+    "operationId": "series_merge_api_v1_series__series_id__merge_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "series_id",
+      "required": true,
+      "schema": {
+       "title": "Series Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MergeInto"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Arranged"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Series Merge",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
   "/api/v1/series/{series_id}/queue": {
    "post": {
     "description": "Translate the series volume by volume (job kind ``series-queue``), stopping at the\nfirst notebook not yet approved; ``mode=\"auto\"`` runs the full automatic pipeline per\nvolume (job kind ``series-auto``, ADR-0025). 409 when a volume of the series runs a job\nor a model is not connected; while it runs, volume jobs of the series get 409 too.",
@@ -8363,6 +8672,48 @@
      }
     },
     "summary": "Volumes",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/arrange": {
+   "post": {
+    "description": "Move volumes to a series (or a ``new_series``), renumber or retitle them: all or\nnone. ``before`` of the answer, sent back, undoes it. 409 (coded) for a number already\ntaken, a book the series already has, or a volume of these series at work.",
+    "operationId": "volumes_arrange_api_v1_volumes_arrange_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/Arrangement"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/Arranged"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Volumes Arrange",
     "tags": [
      "v1"
     ]

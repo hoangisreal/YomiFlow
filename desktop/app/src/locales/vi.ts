@@ -569,6 +569,7 @@ export const vi = {
     spentSoFar: 'đã tiêu {{usd}}',
     cap: 'Dừng nếu vượt {{cap}}',
     unpricedCap: 'Giới hạn chi tiêu theo tài khoản nhà cung cấp AI',
+    spares: 'Đoạn mà model dịch từ chối hoặc làm lỗi có thể được gửi sang {{models}} để dịch thay; phần đó chưa có trong ước tính.',
     spentByProvider: 'Chi phí theo dõi ở nhà cung cấp',
     noCapNote: 'Chưa đặt trần chi tiêu (đặt ở Cài đặt → Ngân sách mỗi tập)',
     whoPays: 'tiền trừ vào tài khoản AI của bạn, không qua YomiFlow',

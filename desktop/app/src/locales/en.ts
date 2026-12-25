@@ -605,6 +605,7 @@ export const en: Dict = {
     spentSoFar: 'spent {{usd}} so far',
     cap: 'Stops past {{cap}}',
     unpricedCap: 'Spending limit managed by your AI provider',
+    spares: 'Lines the translate model refuses or fails on may be sent to {{models}} instead; that is not in the estimate.',
     spentByProvider: 'Cost tracked by provider',
     noCapNote: 'No spending cap set (Settings → Budget per volume)',
     whoPays: 'charged to your AI account, not through YomiFlow',

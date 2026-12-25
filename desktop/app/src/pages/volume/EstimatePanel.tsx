@@ -65,6 +65,7 @@ export function EstimatePanel({ plan }: { plan: ReturnType<typeof usePlan> }) {
             {hasUnpriced ? t('flow.unpricedCap') : cap ? t('flow.cap', { cap }) : t('flow.noCapNote')}
           </p>
           <p className="text-ink-muted">{t('flow.whoPays')}</p>
+          {p.spares.length > 0 && <p className="text-ink-muted">{t('flow.spares', { models: p.spares.join(', ') })}</p>}
           {hasUnpriced && (
             <p className="text-ink-muted">{t('volume.estimate.unpriced', { models: p.unpriced.join(', ') })}</p>
           )}

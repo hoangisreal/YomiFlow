@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterable
 from pathlib import Path
 from typing import Literal
 
@@ -38,7 +38,7 @@ from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases import services
-from yomiflow.usecases.config import Settings
+from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.estimate import SECONDS_PER_KTOK, is_local, phase2_cost
 
 
@@ -113,7 +113,14 @@ class PipelinePlan(BaseModel):
     # the page shows the way to Settings instead of a cost question for a run that cannot start.
     ready: bool
     not_ready: list[services.StageReadiness]
-    local: bool = False  # every model it needs runs on this machine: no money at all
+    # Every model it needs, or may turn to, runs on this machine: no money, and no text leaves it.
+    local: bool = False
+    # Models elsewhere that get lines only when the translate model refuses or fails on them
+    # (chain, refusal fallback, review model). They are not in the estimate.
+    spares: list[str] = []
+    # The same for a trial or the translate step alone. The whole run may use the review model
+    # anyway, so it is no spare there; here nothing else calls it.
+    translate_spares: list[str] = []
     # "Try the first chapter": reading ahead (when needed) plus that chapter's translation. It
     # may start when only the review model, which it does not use, is missing.
     sample_ready: bool = True
@@ -181,6 +188,13 @@ def _stages(needs_prescan: bool) -> tuple[services.PaidStage, ...]:
 def paid_stages(settings: Settings, volume_id: int) -> tuple[services.PaidStage, ...]:
     """The models a run of this volume needs (pronoun fix and refine use the translate one)."""
     return _stages(_needs_prescan(settings, volume_id))
+
+
+def _spares(settings: Settings, planned: Iterable[ModelChoice]) -> list[str]:
+    """The models elsewhere that a run may turn to, beyond the ``planned`` ones."""
+    known = set(planned)
+    spares = services.spare_models(settings)
+    return [str(c) for c in spares if c not in known and not is_local(settings, c)]
 
 
 def plan(
@@ -283,6 +297,12 @@ def plan(
         readiness.extend(services.review_readiness(settings))
     not_ready = [r for r in readiness if r.status != "ready"]
     review_unpriced = mode == "auto" and review_whole is None and not review_local
+    planned = [
+        settings.translate,
+        *((settings.prescan_map, settings.prescan_reduce) if needs_prescan else ()),
+        *((review_choice,) if need_review else ()),
+    ]
+    spares = [] if book_only else _spares(settings, planned)
     try:
         share = services.sample_chapter(settings, volume_id).share
     except ValueError:  # no text at all
@@ -302,12 +322,9 @@ def plan(
         unpriced=[]
         if book_only
         else sorted({*est.unpriced, *([str(review_choice)] if review_unpriced else [])}),
-        local=on_machine
-        and (
-            not needs_prescan
-            or all(is_local(settings, c) for c in (settings.prescan_map, settings.prescan_reduce))
-        )
-        and (not need_review or review_local),
+        local=not spares and all(is_local(settings, c) for c in planned),
+        spares=spares,
+        translate_spares=_spares(settings, [settings.translate]),
         ready=not not_ready,
         not_ready=not_ready,
         sample_ready=sample_ready,
@@ -357,7 +374,8 @@ class QueuePlan(BaseModel):
     unpriced: list[str]
     ready: bool
     not_ready: list[services.StageReadiness]
-    local: bool = False
+    local: bool = False  # as in PipelinePlan
+    spares: list[str] = []
 
 
 def queue_stages(settings: Settings, volumes: list[int]) -> tuple[services.PaidStage, ...]:
@@ -378,7 +396,6 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
     if mode == "auto" and todo:
         readiness.extend(services.review_readiness(settings))
     not_ready = [r for r in readiness if r.status != "ready"]
-    choices = [settings.translate, settings.prescan_map, settings.prescan_reduce]
     if mode == "auto":
         plans = [plan(settings, v.id, mode="auto") for v in todo]
         priced = all(p.low_usd is not None and p.high_usd is not None for p in plans)
@@ -399,12 +416,17 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
             ready=not not_ready,
             not_ready=not_ready,
             local=all(p.local for p in plans),
+            spares=sorted({m for p in plans for m in p.spares}),
         )
     ests = [services.estimate(settings, v.id) for v in todo]
     costs = [(e.phase1_usd, e.phase2_usd) for e in ests]
     priced = all(a is not None and b is not None for a, b in costs)
     total = sum((a or 0.0) + (b or 0.0) for a, b in costs) if priced else None
     minutes = sum(e.phase1_minutes + e.phase2_minutes for e in ests)
+    choices = [settings.translate]
+    if set(services.PRESCAN_STAGES) & set(stages):
+        choices += [settings.prescan_map, settings.prescan_reduce]
+    spares = _spares(settings, choices)
     return QueuePlan(
         series_id=series.id,
         mode=mode,
@@ -419,7 +441,8 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
         unpriced=sorted({m for e in ests for m in e.unpriced}),
         ready=not not_ready,
         not_ready=not_ready,
-        local=all(is_local(settings, c) for c in choices),
+        local=not spares and all(is_local(settings, c) for c in choices),
+        spares=spares,
     )
 
 

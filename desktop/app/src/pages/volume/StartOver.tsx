@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { NotConnected } from '../../components/NotConnected'
 import { RunModeSwitch } from '../../components/RunModeSwitch'
 import { Button, ErrorBox } from '../../components/ui'
+import { withSpares } from '../../lib/jobs/costQuestion'
 import { usePlan, useStartJob } from '../../lib/jobs/volume'
 import { AUTO_KINDS, planWords, type Summary } from './plan'
 
@@ -57,7 +58,7 @@ export function StartOver({ s }: { s: Summary }) {
                   kind,
                   start_over: how,
                   budget: p?.cap_usd,
-                  ask,
+                  ask: withSpares(ask, p?.spares, t),
                 })
               }
             >

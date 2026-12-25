@@ -3743,6 +3743,14 @@
       "title": "Sample Ready",
       "type": "boolean"
      },
+     "spares": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Spares",
+      "type": "array"
+     },
      "spent_usd": {
       "title": "Spent Usd",
       "type": "number"
@@ -3769,6 +3777,14 @@
       "default": {},
       "title": "Step Usd",
       "type": "object"
+     },
+     "translate_spares": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Translate Spares",
+      "type": "array"
      },
      "unpriced": {
       "items": {
@@ -4184,6 +4200,14 @@
      "series_name": {
       "title": "Series Name",
       "type": "string"
+     },
+     "spares": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Spares",
+      "type": "array"
      },
      "spent_usd": {
       "title": "Spent Usd",

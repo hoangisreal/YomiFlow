@@ -121,6 +121,11 @@ def _as_translate(settings: Settings, choice: ModelChoice) -> Settings:
     return settings.model_copy(update={"translate": choice})
 
 
+def can_start(settings: Settings, choice: ModelChoice) -> bool:
+    """Whether this model could answer here at all: key present, program installed or running."""
+    return stage_readiness(_as_translate(settings, choice), ("translate",))[0].status == "ready"
+
+
 def compare_readiness(settings: Settings, choices: Sequence[ModelChoice]) -> list[StageReadiness]:
     """Whether each compared model can run here (key, store, binary), like a translate step."""
     return [r for c in choices for r in stage_readiness(_as_translate(settings, c), ("translate",))]

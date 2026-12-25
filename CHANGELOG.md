@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.3.3] — 2026-12-25
+
 ### Added
 - When the translation deliberately uses other terms of address than the notebook for a pair nearly every time ("tôi/cậu" where it says "tao/mày"), the notebook page offers those words: take them or keep the pair with one click. Taking them needs no new translation. A pair that came with an earlier volume changes from this volume on.
 

@@ -197,27 +197,15 @@ def renumberings_to(conn: sqlite3.Connection, *, series_id: int, digest: str) ->
     return [_event_row(r) for r in rows]
 
 
-def exported_over(conn: sqlite3.Connection, export: EventRow) -> bool:
-    """Another volume's later export was written to the same file (names follow series and
-    number, which can change hands)."""
-    row = conn.execute(
-        "SELECT 1 FROM event WHERE kind = ? AND id > ? AND volume_id != ? "
-        "AND json_extract(payload, '$.output') = ? LIMIT 1",
-        (export.kind, export.id, export.volume_id, export.payload.get("output")),
-    ).fetchone()
-    return row is not None
-
-
-def export_owner(conn: sqlite3.Connection, path: Path, *, out_dir: Path) -> int | None:
-    """The volume whose export was the last one written to ``path``; None: YomiFlow has not
-    written it.
+def export_to(conn: sqlite3.Connection, path: Path, *, out_dir: Path) -> EventRow | None:
+    """The last export that was written to ``path``; None: YomiFlow has not written it.
 
     A library that was moved keeps its old folder in the log. In its ``out_dir``, and only there, a
     file is known by the end of its path too: elsewhere a file that merely has the name of an
     export is somebody's own."""
-    output = "json_extract(payload, '$.output')"
-    select = "SELECT volume_id FROM event WHERE kind = 'export' AND volume_id IS NOT NULL AND "
-    newest = " ORDER BY id DESC LIMIT 1"
+    output = "json_extract(e.payload, '$.output')"
+    select = f"{_EVENT_SELECT}WHERE e.kind = 'export' AND e.volume_id IS NOT NULL AND "
+    newest = " ORDER BY e.id DESC LIMIT 1"
     path = path.resolve()  # as the export wrote it down
     row = conn.execute(f"{select}{output} = ?{newest}", (str(path),)).fetchone()
     if row is None and path.parent == out_dir.resolve():
@@ -227,7 +215,7 @@ def export_owner(conn: sqlite3.Connection, path: Path, *, out_dir: Path) -> int 
             f"OR substr({output}, -length(:win)) = :win){newest}",
             {"unix": ends["/"], "win": ends["\\"]},
         ).fetchone()
-    return None if row is None else int(row[0])
+    return None if row is None else _event_row(row)
 
 
 # A dismissed rule suggestion is a series-wide choice kept in the event log, not a table of its

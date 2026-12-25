@@ -788,6 +788,8 @@ def run_auto_queue(
         todo = [v for v in todo if v.id in only]
     result = services.QueueResult()
     for vol in todo:
+        if services.queue_finished(settings, vol.id, mode="auto"):
+            continue
         try:
             run = services.within_series_budget(settings, series_id, vol.id, series_budget_usd)
             if on_step is not None:

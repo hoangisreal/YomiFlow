@@ -108,7 +108,7 @@ def test_a_whole_volume_is_as_after_the_import_but_for_hand_edits(
     assert services.last_review_report(settings, vol).report is None
     with open_db(settings.db_path) as conn:
         assert not repo.phase1_done(conn, vol)
-        assert not export_current(conn, vol)
+        assert not export_current(conn, settings, vol)
         assert [_count(conn, t) for t in ("cache", "turns", "prescan")] == [0, 0, 0]
         assert [i.segment_id for i in repo.list_qa_issues(conn, volume_id=vol)] == [hand]
         assert _count(conn, "attempts") == attempts  # what was written can still be read
@@ -154,7 +154,7 @@ def test_one_chapter_leaves_the_others_alone(
     with open_db(settings.db_path) as conn:
         assert repo.phase1_done(conn, vol) and repo.bible_approved(conn, vol)
         assert 0 < _count(conn, "turns") < turns
-        assert not export_current(conn, vol)
+        assert not export_current(conn, settings, vol)
     _mock, cached = _translate(settings, vol, monkeypatch)
     after = _rows(settings, vol)
     assert cached == 0 and set(after) == set(before)

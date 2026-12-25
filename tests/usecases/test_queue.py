@@ -1,5 +1,6 @@
 """Translate a whole series in volume order: Phase 1, wait for bible approval, Phase 2."""
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -323,6 +324,86 @@ def test_auto_queue_writes_the_book_an_earlier_run_could_not(
     with open_db(settings.db_path) as conn:
         assert repo.volume_cost(conn, v1).calls == before  # only the book was left to do
     assert len(list(settings.out_dir.glob("*.epub"))) == 2
+
+
+def test_a_finished_volume_whose_book_is_gone_gets_only_its_book_again(tmp_path: Path) -> None:
+    settings, (v1, v2) = _series(tmp_path)
+    with open_db(settings.db_path) as conn:
+        sid = repo.get_volume(conn, v1).series_id
+
+    def left(at: Settings = settings) -> list[int]:
+        todo = [v.id for v in services.queue_volumes(at, sid, mode="auto")]
+        for vid in (v1, v2):  # the page offers the book exactly while the queue counts it
+            assert services.last_export(at, vid)[0].downloadable == (vid not in todo)
+            assert services.only_export_left(at, vid) == (vid in todo)
+        return todo
+
+    pipeline.run_auto_queue(settings, sid)
+    with open_db(settings.db_path) as conn:
+        calls = [repo.volume_cost(conn, v).calls for v in (v1, v2)]
+    first, second = sorted(settings.out_dir.glob("*.epub"))
+    assert left() == []
+
+    first.unlink()
+    assert left() == [v1]
+    assert pipeline.run_auto_queue(settings, sid).translated == [v1]
+    assert first.is_file() and left() == []
+
+    services.export(settings, v2, first)  # the reader names the file: it is written over
+    assert left() == [v1]
+    first.unlink()
+    assert left() == [v1, v2]
+    assert pipeline.run_auto_queue(settings, sid).translated == [v1, v2]
+    assert first.is_file() and second.is_file() and left() == []
+
+    # The log of a library that was moved still names the old folder.
+    moved = settings.model_copy(update={"data_dir": tmp_path / "moved"})
+    # Copied: Windows moves no folder with a database that this process may still have open.
+    shutil.copytree(settings.data_dir, moved.data_dir, ignore=shutil.ignore_patterns("*-shm"))
+    for book in (first, second):
+        book.unlink()
+    assert left(moved) == []
+    with open_db(moved.db_path) as conn:
+        repo.add_event(conn, volume_id=v1, kind="export", payload={"output": "a\0b"})
+        conn.commit()
+    assert left(moved) == [v1]
+    with open_db(moved.db_path) as conn:
+        assert [repo.volume_cost(conn, v).calls for v in (v1, v2)] == calls  # nothing was paid
+
+
+def test_a_volume_finished_while_the_queue_runs_is_left_alone(tmp_path: Path) -> None:
+    settings, (v1, v2) = _series(tmp_path)
+    with open_db(settings.db_path) as conn:
+        sid = repo.get_volume(conn, v1).series_id
+    pipeline.run_auto_queue(settings, sid)
+    for book in settings.out_dir.iterdir():
+        book.unlink()
+    begun: list[int] = []
+
+    def on_step(vid: int, _step: services.QueueStep) -> None:
+        begun.append(vid)
+        services.export(settings, v2)  # by hand, from its page
+
+    assert pipeline.run_auto_queue(settings, sid, on_step=on_step).translated == [v1]
+    assert begun == [v1]  # the second one would have gone through the paid steps again
+
+
+def test_a_book_written_outside_the_library_counts_while_it_is_there(tmp_path: Path) -> None:
+    settings, (v1,) = _series(tmp_path, volumes=1)
+    with open_db(settings.db_path) as conn:
+        sid = repo.get_volume(conn, v1).series_id
+    pipeline.run_auto_queue(settings, sid)
+    out = tmp_path / "usb" / "mine.epub"
+    services.export(settings, v1, out)
+    assert services.queue_volumes(settings, sid, mode="auto") == []
+    assert not services.last_export(settings, v1)[0].downloadable  # never served over HTTP
+    # The drive is unplugged: the older file of that name in the library is not that book.
+    out = Path(services.export(settings, v1, tmp_path / "usb").output)
+    [older] = settings.out_dir.glob("*.epub")
+    assert out.name == older.name
+    out.unlink()
+    assert [v.id for v in services.queue_volumes(settings, sid, mode="auto")] == [v1]
+    assert not services.last_export(settings, v1)[0].downloadable
 
 
 def test_auto_queue_stops_at_a_volume_with_failed_lines(

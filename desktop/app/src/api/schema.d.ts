@@ -534,8 +534,9 @@ export interface paths {
         put?: never;
         /**
          * Probe
-         * @description One real, paid call (≤ 0.05 USD) translating a fixed line with ``model`` (default:
-         *     the translate model): format, latency, tokens and cost. The UI asks before calling.
+         * @description One real, paid call (≤ 0.05 USD, 0.20 when it thinks) translating a fixed line with
+         *     ``model`` (default: the translate model): format, latency, tokens and cost. The UI asks
+         *     before calling.
          */
         post: operations["probe_api_v1_probe_post"];
         delete?: never;
@@ -3692,6 +3693,8 @@ export interface components {
         ProbeBody: {
             /** Model */
             model?: string | null;
+            /** Thinking */
+            thinking?: ("off" | "low" | "medium" | "high") | null;
         };
         /**
          * ProbeView

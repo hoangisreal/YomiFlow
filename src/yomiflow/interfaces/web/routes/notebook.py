@@ -10,6 +10,7 @@ from yomiflow.content.bible.xungho import AddressStyle, Relation
 from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.formats.errors import FormatError
 from yomiflow.engines.align.reader import MAX_REFERENCE_BYTES
+from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.errors import edit_call, http_error, store_call
@@ -34,6 +35,7 @@ class PresetApplyBody(BaseModel):
 
 class ProbeBody(BaseModel):
     model: str | None = None  # "provider:model"; default the translate model
+    thinking: Thinking | None = None  # default: the level this model would translate at
 
 
 class BibleBody(BaseModel):
@@ -243,9 +245,10 @@ def add_routes(r: APIRouter, settings: Settings) -> None:
 
     @r.post("/probe")
     def probe(body: ProbeBody) -> services.ProbeView:
-        """One real, paid call (≤ 0.05 USD) translating a fixed line with ``model`` (default:
-        the translate model): format, latency, tokens and cost. The UI asks before calling."""
-        return edit_call(lambda: services.probe_model(settings, body.model))
+        """One real, paid call (≤ 0.05 USD, 0.20 when it thinks) translating a fixed line with
+        ``model`` (default: the translate model): format, latency, tokens and cost. The UI asks
+        before calling."""
+        return edit_call(lambda: services.probe_model(settings, body.model, body.thinking))
 
     @r.get("/termsets")
     def termsets_list() -> list[services.TermsetView]:

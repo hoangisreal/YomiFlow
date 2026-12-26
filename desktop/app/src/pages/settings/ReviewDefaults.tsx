@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { api, unwrap } from '../../api/client'
 import { Card, ErrorBox, Loading, Segmented } from '../../components/ui'
+import { effortOf, reviewModel } from '../../lib/jobs/stages'
 import { getReviewSettings, saveReviewSettings, type RefineMode } from '../../lib/ui/features'
 
 export function ReviewDefaults() {
@@ -11,6 +13,14 @@ export function ReviewDefaults() {
   const query = useQuery({
     queryKey: ['review-settings'],
     queryFn: getReviewSettings,
+  })
+  const stages = useQuery({
+    queryKey: ['stage-models'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/stage-models')),
+  })
+  const run = useQuery({
+    queryKey: ['thinking'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/settings/thinking')),
   })
   const save = useMutation({
     mutationFn: saveReviewSettings,
@@ -48,6 +58,17 @@ export function ReviewDefaults() {
             <span className="block text-xs text-ink-muted">{t('review.autoReviewHint')}</span>
           </span>
         </label>
+        {stages.data && run.data && (
+          <div className="space-y-1">
+            <p className="text-ink-muted">
+              {t('review.runsOn', {
+                model: reviewModel(stages.data),
+                level: t(`effort.levels.${effortOf(stages.data, 'review', run.data.thinking)}`),
+              })}
+            </p>
+            {reviewModel(stages.data) === stages.data.translate && <p className="text-amber">{t('review.sameModel')}</p>}
+          </div>
+        )}
         {savedNotice && <p className="text-xs text-moss">{t('review.saved')}</p>}
         {save.isError && <ErrorBox error={save.error} />}
       </div>

@@ -3939,6 +3939,23 @@
        }
       ],
       "title": "Model"
+     },
+     "thinking": {
+      "anyOf": [
+       {
+        "enum": [
+         "off",
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Thinking"
      }
     },
     "title": "ProbeBody",
@@ -7972,7 +7989,7 @@
   },
   "/api/v1/probe": {
    "post": {
-    "description": "One real, paid call (≤ 0.05 USD) translating a fixed line with ``model`` (default:\nthe translate model): format, latency, tokens and cost. The UI asks before calling.",
+    "description": "One real, paid call (≤ 0.05 USD, 0.20 when it thinks) translating a fixed line with\n``model`` (default: the translate model): format, latency, tokens and cost. The UI asks\nbefore calling.",
     "operationId": "probe_api_v1_probe_post",
     "requestBody": {
      "content": {

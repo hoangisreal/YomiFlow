@@ -5,7 +5,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Added
-- Reasoning effort can be set for each step in `config.toml` (`[effort]`): reading ahead, merging the notebook, translating, editing, the AI review, and every spare model on its own. There are four levels, the same for every provider: `off`, `low`, `medium` (new) and `high`. A level the model does not have becomes the nearest lower one it has. Without levels, every step runs as before.
+- Reasoning effort can be set for each step, in Settings or in `config.toml` (`[effort]`): reading ahead, merging the notebook, translating, editing, the AI review, and every spare model on its own. There are four levels, the same for every provider: `off`, `low`, `medium` (new) and `high`. A level the model does not have becomes the nearest lower one it has. Without levels, every step runs as before. The one setting for the whole run is gone from Settings; its level shows at the steps that followed it.
+- Settings has a row for the model of the AI review, which could be set in `config.toml` only, and warns when it is also the translate model. "Test" tries a model at the effort picked beside it, with room to think.
 
 ### Changed
 - `off` means `low` on every model that cannot stop reasoning. On OpenAI's API, the o-series, the first GPT-5 and GPT-6 used the vendor's own default instead, which can be higher, and GPT-5.1 and later 5.x are now told not to reason.

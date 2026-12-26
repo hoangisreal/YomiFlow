@@ -15,12 +15,13 @@ from yomiflow.engines.lines import check_line
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.parse import parse_output
 from yomiflow.infra.llm.runtime import LLMRunner
-from yomiflow.infra.llm.types import LLMRequest, Message, Usage
+from yomiflow.infra.llm.types import LLMRequest, Message, Thinking, Usage
 
 PROBE_SOURCE = (
     "“You’re <t1>late</t1> again,” Mina said, tapping her watch. “The last train won’t wait.”"
 )
-PROBE_MAX_OUTPUT = 400  # one line plus notes; also caps what a runaway answer can cost
+# One line plus notes, with thinking on top; also caps what a runaway answer can cost.
+PROBE_MAX_OUTPUT: dict[Thinking, int] = {"off": 400, "low": 2_000, "medium": 4_000, "high": 6_000}
 
 
 @dataclass(frozen=True)
@@ -33,7 +34,7 @@ class ProbeResult:
     usage: Usage
 
 
-def probe_request(model: str) -> LLMRequest:
+def probe_request(model: str, thinking: Thinking = "off") -> LLMRequest:
     bible = Bible(series="Thử model")
     return LLMRequest(
         model=model,
@@ -54,14 +55,15 @@ def probe_request(model: str) -> LLMRequest:
             Message(role="assistant", content=prompt.ACK),
             Message(role="user", content=prompt.scene_request(1, [1], [])),
         ),
-        max_output_tokens=PROBE_MAX_OUTPUT,
+        thinking=thinking,
+        max_output_tokens=PROBE_MAX_OUTPUT[thinking],
     )
 
 
-def probe(runner: LLMRunner, model: str) -> ProbeResult:
+def probe(runner: LLMRunner, model: str, thinking: Thinking = "off") -> ProbeResult:
     """One call; provider errors propagate (the caller words them), format problems do not."""
     started = time.monotonic()
-    result = runner.complete(probe_request(model), purpose="probe")
+    result = runner.complete(probe_request(model, thinking), purpose="probe")
     elapsed = result.latency_ms or int((time.monotonic() - started) * 1000)
     line = parse_output(result.text).get(1)
     if line is None:

@@ -2,6 +2,7 @@
 // next: a book's own is several megapixels to read and decode. Only a cache: without a store, or
 // with a broken one, every cover is made anew.
 const MAX = 2000 // covers of some 10 KB; past that it starts afresh
+const VERSION = 2 // goes up when covers are scaled another way: those kept so far are dropped
 const PATIENCE_MS = 1000 // a store that does not answer must not hold the covers back
 const KIND = 'image/webp' // a WebView without it makes PNG, ten times the size: not worth keeping
 
@@ -16,8 +17,11 @@ function store(): Promise<IDBDatabase | null> {
   opened ??= new Promise((done) => {
     setTimeout(() => done(null), PATIENCE_MS)
     try {
-      const ask = indexedDB.open('covers', 1)
-      ask.onupgradeneeded = () => ask.result.createObjectStore('scaled')
+      const ask = indexedDB.open('covers', VERSION)
+      ask.onupgradeneeded = () => {
+        if (ask.result.objectStoreNames.contains('scaled')) ask.result.deleteObjectStore('scaled')
+        ask.result.createObjectStore('scaled')
+      }
       ask.onsuccess = () => done(ask.result)
       ask.onerror = () => done(null)
     } catch {

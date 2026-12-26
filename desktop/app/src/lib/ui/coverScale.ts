@@ -13,23 +13,39 @@ export interface Scaled {
 const KIND = 'image/webp'
 const QUALITY = 0.9
 
+/** The widths to go through from a picture `from` wide down to `to`: `to` doubled as often as it
+ * fits, then half of the one before. A canvas mixes only the four nearest pixels of its source, so
+ * one step of more than half skips pixels, and thin lines come out jagged. WebKitGTK also takes
+ * `resizeQuality` and `imageSmoothingQuality` without doing anything about it. */
+export function widths(from: number, to: number): number[] {
+  const steps = [to]
+  while (steps[0]! * 2 <= from) steps.unshift(steps[0]! * 2)
+  return steps
+}
+
+const blank = (width: number, height: number) =>
+  typeof document === 'undefined'
+    ? new OffscreenCanvas(width, height)
+    : Object.assign(document.createElement('canvas'), { width, height })
+
 export async function scale(image: Blob, width: number): Promise<Blob | null> {
-  const bitmap = await createImageBitmap(image, { resizeWidth: width, resizeQuality: 'high' })
+  const bitmap = await createImageBitmap(image)
   const height = Math.round((bitmap.height * width) / bitmap.width)
+  let small = blank(0, 0)
   try {
-    if (typeof document === 'undefined') {
-      const canvas = new OffscreenCanvas(width, height)
-      canvas.getContext('2d')?.drawImage(bitmap, 0, 0, width, height)
-      return await canvas.convertToBlob({ type: KIND, quality: QUALITY })
+    let from: CanvasImageSource = bitmap
+    for (const w of widths(bitmap.width, width)) {
+      small = blank(w, (height * w) / width)
+      const canvas = small.getContext('2d') as CanvasRenderingContext2D | null
+      canvas?.drawImage(from, 0, 0, small.width, small.height)
+      from = small
     }
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, width, height)
-    return await new Promise<Blob | null>((done) => canvas.toBlob(done, KIND, QUALITY))
   } finally {
     bitmap.close()
   }
+  if ('convertToBlob' in small) return small.convertToBlob({ type: KIND, quality: QUALITY })
+  const canvas = small
+  return new Promise((done) => canvas.toBlob(done, KIND, QUALITY))
 }
 
 /** Asks a worker, and does it here for good once the worker turns out to be of no use. */

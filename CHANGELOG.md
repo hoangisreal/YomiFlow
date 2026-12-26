@@ -11,6 +11,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - `off` means `low` on every model that cannot stop reasoning. On OpenAI's API, the o-series, the first GPT-5 and GPT-6 used the vendor's own default instead, which can be higher, and GPT-5.1 and later 5.x are now told not to reason.
 
 ### Fixed
+- Covers on the bookshelf and the volume page are smooth in the Linux app. Large ones were shrunk by skipping pixels, so lines and lettering came out jagged. Covers kept from before are made again.
 - The spending cap of a volume now holds through the whole AI review of automatic mode. What its pass that translates lines again had spent was not counted by the checks after it, so together they could go past the cap.
 
 ## [0.5.0] — 2026-12-26

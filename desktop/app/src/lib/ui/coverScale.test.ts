@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { scaler, type ScaleAsk } from './coverScale'
+import { scaler, widths, type ScaleAsk } from './coverScale'
 
 const image = new Blob(['picture'])
 const small = new Blob(['small'])
@@ -50,4 +50,11 @@ it('does without workers, and says so when nothing can scale the picture', async
   }
   expect(await scaler(none, async () => small)(image, 120)).toBe(small)
   expect(await scaler(none, async () => Promise.reject(new Error('broken')))(image, 120)).toBeNull()
+})
+
+it('never shrinks a cover by more than half in one step, which left jagged lines', () => {
+  expect(widths(1500, 120)).toEqual([960, 480, 240, 120])
+  expect(widths(240, 120)).toEqual([240, 120])
+  expect(widths(200, 120)).toEqual([120])
+  expect(widths(80, 120)).toEqual([120]) // a small one is drawn larger, as before
 })

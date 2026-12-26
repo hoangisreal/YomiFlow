@@ -88,3 +88,23 @@ it('does not keep a picture of another kind, which would be large', async () => 
   await keepCover(coverId('bbb', 120), cover())
   await vi.waitFor(() => expect([...kept.keys()]).toEqual(['bbb/120']))
 })
+
+it('drops the covers an older version of the app scaled', async () => {
+  const names = new Set(['scaled'])
+  const db = {
+    objectStoreNames: { contains: (name: string) => names.has(name) },
+    deleteObjectStore: (name: string) => names.delete(name),
+    createObjectStore: (name: string) => (names.has(name) ? expect.unreachable() : names.add(name)),
+    transaction: () => ({ objectStore: () => ({ get: () => ask(undefined) }) }),
+  }
+  const open = vi.fn((_name: string, _version: number) => {
+    const request = ask(db) as ReturnType<typeof ask> & { onupgradeneeded?: () => void }
+    queueMicrotask(() => request.onupgradeneeded?.())
+    return request
+  })
+  vi.stubGlobal('indexedDB', { open })
+  const { keptCover } = await start()
+  expect(await keptCover('aaa/120')).toBeNull()
+  expect(open.mock.calls[0]![1]).toBeGreaterThan(1)
+  expect(names.has('scaled')).toBe(true)
+})

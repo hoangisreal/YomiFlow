@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { Card, ErrorBox, Loading, Segmented } from '../../components/ui'
 import { effortOf, reviewModel } from '../../lib/jobs/stages'
-import { getReviewSettings, saveReviewSettings, type RefineMode } from '../../lib/ui/features'
+import { getReviewSettings, saveReviewSettings, type RefineMode, type ReviewDepth } from '../../lib/ui/features'
 
 export function ReviewDefaults() {
   const { t } = useTranslation()
@@ -46,6 +46,18 @@ export function ReviewDefaults() {
             { value: 'editor', label: t('review.refineModes.editor') },
           ]}
         />
+        <div className="space-y-1">
+          <Segmented
+            label={t('review.depth')}
+            value={data.review_depth ?? 'sample'}
+            onChange={(v) => save.mutate({ ...data, review_depth: v as ReviewDepth })}
+            options={[
+              { value: 'sample', label: t('review.depths.sample') },
+              { value: 'whole', label: t('review.depths.whole') },
+            ]}
+          />
+          <p className="text-xs text-ink-muted">{t('review.depthHint')}</p>
+        </div>
         <label className="flex cursor-pointer items-start gap-3">
           <input
             type="checkbox"

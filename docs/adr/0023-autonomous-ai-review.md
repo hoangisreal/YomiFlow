@@ -18,7 +18,20 @@ verify an edit before trusting the evaluator that asked for it, and leave clean 
   - `dismiss`: closes the finding by fingerprint and records the reason.
   - `escalate`: leaves it open for the reader.
 - **Consistency check**, only when volume-level findings are open; it recommends and changes nothing.
-- **Audit:** up to 12 lines per chapter scored on terminology (0.3), address (0.3) and style (0.4).
+- **How much is read** (`review_depth`, added 2026-12-26): `sample`, the default and the audit below, or `whole`.
+- **Whole read** (`translate/reading.py`): every translated line against its source, in parts of at most 40 lines cut
+  between scenes where possible, chapters in parallel. The answer is a list of errors: line, kind (`meaning`,
+  `address`, `term`, `style`), `major` or `minor`, the wrong words quoted, a suggested line. It **changes no text**.
+  - A finding whose quote is not in the line it names is dropped: that is the check on an evaluator that makes things
+    up. Hand-edited lines and lines changed since are left out of the report and of its verdict.
+  - It gives counts and coverage, no 0-100 score: the scores of the sample stayed at 92-93 on seven real reviews that
+    fixed nothing.
+  - Each part is an `event` row keyed by the exact request, model, effort and `READ_VERSION`, so a stopped run goes on
+    where it was and only what changed is read again. Four failed parts in a row end the reading. A volume read in
+    part does not count as reviewed (`auto_cycle_current`): the next automatic run does the rest of the reading and
+    nothing else, and one that gets no further settles it, for some models refuse some scenes for good. A volume
+    reviewed before this existed counts.
+- **Audit of a sample:** up to 12 lines per chapter scored on terminology (0.3), address (0.3) and style (0.4).
 - **A score is never made up.** A chapter whose audit fails has none and is counted in `chapters_unscored`. `ready`
   needs 80% of the sampled chapters scored, `minor_review` 50%.
 - Reports are `event` rows, so there is no migration.
@@ -26,6 +39,14 @@ verify an edit before trusting the evaluator that asked for it, and leave clean 
   findings before the audit; the report marks that cycle.
 
 ## Consequences
-- Prompt changes bump `RESOLVE_VERSION`, `CONSISTENCY_VERSION` or `AUDIT_VERSION`.
+- Prompt changes bump `RESOLVE_VERSION`, `CONSISTENCY_VERSION`, `AUDIT_VERSION` or `READ_VERSION`.
+- Whole read measured on 2026-12-26 with `bench/story_bench.py review` (three self-written stories, one of them
+  Japanese and never looked at while the prompt was written; every line read clean and with two sets of planted
+  errors): `gemini-helium-low` found 129 of 131 major errors and all 21 minor ones, with 4 false alarms in 670 clean
+  lines, none called major. The planted errors are plain ones (a negation, a number, the wrong pronoun), so this is an
+  upper bound for a real book.
+- On one real volume (2,339 lines, translated by the same model) it named 27 lines, none major. Read by hand, about 22
+  were right: a time of day turned round, idioms taken word for word, the wrong pronoun in narration. The sample
+  audits of that library had named none.
 - Before `auto_review` or `refine_mode = "editor"` (about 5× the cost, ADR-0006) becomes a default, run a blind
   comparison (`bench/blind_pack.py`).

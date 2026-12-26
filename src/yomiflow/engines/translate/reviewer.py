@@ -39,6 +39,7 @@ from yomiflow.engines.translate.parse import (
     polish,
     refine_problem,
 )
+from yomiflow.engines.translate.reading import ReadResult, still_open
 from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
@@ -76,6 +77,7 @@ W_STYLE = 0.4
 # Share of the sampled chapters the model must have scored before a verdict may say this much.
 READY_SCORED_SHARE = 0.8
 MINOR_REVIEW_SCORED_SHARE = 0.5
+MINOR_REVIEW_MAJORS = 0.01  # major findings per line read
 
 BATCH_TARGET_LIMIT = 12
 CONTEXT_RADIUS = 2
@@ -166,6 +168,13 @@ class AuditReport(BaseModel):
     auto_cycle: bool = False
     redo_rounds: int = 0
     redo_written: int = 0
+    # Set when every line was read: the counts of its findings stand in place of the scores.
+    read: ReadResult | None = None
+
+    @property
+    def unseen(self) -> int:
+        """What the reading left for the reader, beside the open QA findings."""
+        return self.read.to_see if self.read is not None else 0
 
 
 class ReviewActionLog(BaseModel):
@@ -200,6 +209,16 @@ def _verdict_for(overall: int | None, open_errors: int, scored_share: float = 1.
     if overall >= 82 and open_errors == 0 and scored_share >= READY_SCORED_SHARE:
         return "ready"
     if overall >= 65 and open_errors <= 5:
+        return "minor_review"
+    return "needs_attention"
+
+
+def _read_verdict(read: ReadResult, open_errors: int) -> Verdict:
+    majors = read.count("major")
+    if not read.findings and open_errors == 0 and read.complete:
+        return "ready"
+    enough = read.lines_read >= READY_SCORED_SHARE * read.lines_total
+    if enough and majors <= MINOR_REVIEW_MAJORS * read.lines_read and open_errors <= 5:
         return "minor_review"
     return "needs_attention"
 
@@ -650,10 +669,13 @@ def audit_volume_quality(
     auto_cycle: bool = False,
     redo_rounds: int = 0,
     redo_written: int = 0,
+    read: ReadResult | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> AuditReport:
-    """Compute MAS-LitEval chapter & volume scores and persist them in ``review.audit`` event."""
+    """Compute MAS-LitEval chapter & volume scores and persist them in ``review.audit`` event.
+
+    With ``read`` (every line was read) no chapter is scored: a sample would say less."""
     actions = actions or []
     consistency_findings = consistency_findings or []
     with open_db(db_path) as conn:
@@ -677,7 +699,7 @@ def audit_volume_quality(
     sys_prompt = prompt.audit_system_prompt(bible, lang)
     ch_scores: list[ChapterAuditScore] = []
     sampled = unscored = 0  # chapters the model was asked about, and those it did not score
-    for idx, ch in enumerate(chapters, start=1):
+    for idx, ch in enumerate(chapters if read is None else [], start=1):
         if cancel is not None and cancel.is_set():
             raise Cancelled
         if progress is not None:
@@ -748,7 +770,9 @@ def audit_volume_quality(
         )
 
     term_avg = cons_avg = style_avg = overall = None
-    if not sampled or unscored < sampled:  # else only textless chapters' computed scores are left
+    if read is None and (
+        not sampled or unscored < sampled
+    ):  # else only textless chapters' computed scores are left
         term_avg = _average([c.terminology_score for c in ch_scores])
         cons_avg = _average([c.consistency_score for c in ch_scores])
         style_avg = _average([c.style_score for c in ch_scores])
@@ -757,12 +781,16 @@ def audit_volume_quality(
     report = AuditReport(
         volume_id=volume_id,
         model=model,
-        ran_at=datetime.now(UTC).isoformat(),
+        ran_at=read.started_at if read is not None else datetime.now(UTC).isoformat(),
         overall_score=overall,
         terminology_score=term_avg,
         consistency_score=cons_avg,
         style_score=style_avg,
-        verdict=_verdict_for(overall, open_errors, 1 - unscored / max(1, sampled)),
+        verdict=(
+            _verdict_for(overall, open_errors, 1 - unscored / max(1, sampled))
+            if read is None
+            else _read_verdict(read, open_errors)
+        ),
         rounds_run=rounds_run,
         editor_edits=editor_edits,
         auto_fixed=sum(1 for a in actions if a.action == "fix"),
@@ -777,6 +805,7 @@ def audit_volume_quality(
         auto_cycle=auto_cycle,
         redo_rounds=redo_rounds,
         redo_written=redo_written,
+        read=read,
     )
     with open_db(db_path) as conn, transaction(conn):
         repo.add_event(
@@ -788,11 +817,30 @@ def audit_volume_quality(
     return report
 
 
+def add_rest_of_reading(db_path: Path, report: AuditReport, read: ReadResult) -> AuditReport:
+    """The report of a cycle whose reading was not finished, with what was read since."""
+    assert report.read is not None
+    stuck = not read.complete and read.lines_read <= report.read.lines_read
+    done = report.model_copy(
+        update={"read": read.model_copy(update={"stuck": stuck}), "ran_at": read.started_at}
+    )
+    done.verdict = _read_verdict(read, report.open_errors)
+    with open_db(db_path) as conn, transaction(conn):
+        repo.add_event(
+            conn, volume_id=report.volume_id, kind=AUDIT_EVENT, payload=done.model_dump()
+        )
+    return done
+
+
 def load_review_report(conn: sqlite3.Connection, volume_id: int) -> ReviewReportView:
     """Return latest ``AuditReport`` plus recent auto-fix / auto-dismiss / escalated actions."""
     latest = repo.event_since(conn, volume_id=volume_id, kind=AUDIT_EVENT)
     reset = repo.newest_event_id(conn, volume_id, repo.VOLUME_RESET)  # that text is gone
     report = AuditReport.model_validate(latest.payload) if latest else None
+    if report is not None and report.read is not None:
+        trs = repo.get_translations(conn, [f.segment_id for f in report.read.findings])
+        report.read = still_open(report.read, trs)
+        report.verdict = _read_verdict(report.read, report.open_errors)
     actions: list[ReviewActionLog] = []
     for event_kind, action_name in (
         (AUTO_FIX_EVENT, "fix"),

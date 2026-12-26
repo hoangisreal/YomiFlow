@@ -42,6 +42,8 @@ const FORMS: [RegExp, string, (m: RegExpExecArray) => Record<string, number>][] 
     'resolveScene',
     (m) => ({ round: Number(m[1]), rounds: Number(m[2]), done: Number(m[3]), total: Number(m[4]) }),
   ],
+  [/^đọc soát cả tập$/, 'reading', () => ({})],
+  [/^đọc soát phần (\d+)\/(\d+)$/, 'readingPart', (m) => ({ done: Number(m[1]), total: Number(m[2]) })],
   [/^chấm chương (\d+)\/(\d+)$/, 'scoringChapter', (m) => ({ done: Number(m[1]), total: Number(m[2]) })],
 ]
 

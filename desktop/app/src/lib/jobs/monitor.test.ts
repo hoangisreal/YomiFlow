@@ -55,6 +55,7 @@ describe('monitor activity', () => {
     expect(activity(job('translate', 'model bận, thử lại lần 2/3')).retrying).toBe(true)
     expect(modelInUse(job('qa', 'bắt đầu'), models)).toBeNull()
     expect(modelInUse(job('auto-review', 'chấm điểm chất lượng'), models)).toBe('anthropic:review')
+    expect(modelInUse(job('auto-review', 'đọc soát phần 1/9'), models)).toBe('anthropic:review')
   })
 
   it('follows the nested review sub-progress and leaves comparison models alone', () => {

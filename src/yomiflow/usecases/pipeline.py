@@ -48,6 +48,7 @@ from yomiflow.usecases.estimate import (
     on_quota,
     phase1_cost,
     phase2_cost,
+    read_cost,
     uses_quota,
     without_price,
 )
@@ -96,6 +97,8 @@ FIX_RATIO = 0.25
 REFINE_RATIO = 0.55
 EDITOR_REFINE_RATIO = 1.0  # ADR-0006: editor mode costs substantially more than session
 AUTO_REVIEW_RATIO = 0.35  # Auto-Resolve + consistency + MAS-LitEval audit (ADR-0023)
+# Reading a whole volume took two thirds of the time of its translation, call for call (helium).
+READ_TIME_RATIO = 0.65
 # Automatic mode's bounded redo pass prices as a share of a full translation: a guide, not a
 # quote (ADR-0025), to be calibrated from recorded calls like the other ratios.
 AUTO_REDO_RATIO = 0.2
@@ -273,6 +276,11 @@ def plan(
             fetched=cached_prices_for(settings.price_cache_file, review_choice.provider),
         )
     )
+    # Reading every line replaces the audit of a sample, whose small share stays in the ratio.
+    whole_read = settings.review_depth == "whole"
+    read_usd = read_cost(settings, review_choice, est.source_tokens) if whole_read else 0.0
+    known = review_whole is not None and read_usd is not None
+    checking = (review_whole or 0.0) * AUTO_REVIEW_RATIO + (read_usd or 0.0) if known else None
     refine_cost = (
         None
         if whole is None
@@ -283,13 +291,9 @@ def plan(
         else review_whole * EDITOR_REFINE_RATIO
     )
     need_review = settings.auto_review or settings.refine_mode == "editor" or mode == "auto"
-    auto_review_cost = (
-        0.0
-        if not need_review
-        else None
-        if review_whole is None
-        else review_whole * AUTO_REVIEW_RATIO
-    )
+    # With an editor and no AI review the run uses the review model, but only to edit.
+    reviews = settings.auto_review or mode == "auto"
+    auto_review_cost = checking if reviews else 0.0
     redo_cost = (
         0.0
         if mode != "auto"
@@ -321,6 +325,7 @@ def plan(
     if mode == "auto":
         # The AI review and the bounded redo pass add wall time; same guide ratios as the cost.
         minutes += whole_minutes * (AUTO_REVIEW_RATIO + AUTO_REDO_RATIO * AUTO_REDO_ROUNDS)
+    minutes += whole_minutes * READ_TIME_RATIO if reviews and whole_read else 0.0
     book_only = (
         mode == "auto" and start_over is None and services.only_export_left(settings, volume_id)
     )
@@ -373,8 +378,8 @@ def plan(
             "pronoun-fix": None if whole is None else whole * FIX_RATIO,
             "refine": refine_cost,
             "auto-review": None
-            if review_whole is None or uses_quota(settings, review_choice)
-            else review_whole * (EDITOR_REFINE_RATIO + AUTO_REVIEW_RATIO),
+            if review_whole is None or checking is None or uses_quota(settings, review_choice)
+            else review_whole * EDITOR_REFINE_RATIO + checking,
             "resolve-issues": None
             if review_whole is None or uses_quota(settings, review_choice)
             else review_whole * AUTO_REVIEW_RATIO,
@@ -746,7 +751,8 @@ def run_auto(
         review = services.last_review_report(settings, volume_id).report
     # A skipped cycle reports the audit's counts, but the open count follows the QA it just ran
     # (a QA rule may have changed since that audit without rewriting any line).
-    open_issues = (
+    unseen = review.unseen if review is not None else 0
+    open_issues = unseen + (
         qa_open
         if skipped_cycle and qa_open is not None
         else review.open_issues

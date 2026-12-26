@@ -397,6 +397,8 @@ export const vi = {
       resolveFix: 'Tự sửa: {{detail}}',
       resolveScene: 'Lượt {{round}}/{{rounds}}: cảnh {{done}}/{{total}}',
       scoringChapter: 'Chấm điểm chương {{done}}/{{total}}',
+      reading: 'Đang đọc soát cả tập…',
+      readingPart: 'Đọc soát phần {{done}}/{{total}}',
     },
     outcome: {
       prescan: 'Sổ tay: {{characters}} nhân vật, {{edges}} cặp xưng hô',
@@ -411,6 +413,8 @@ export const vi = {
       refine: 'Biên tập lại: sửa {{written}} đoạn, lỗi {{failed}}',
       auto_review:
         'Tổng duyệt AI: {{score}}/100 · sửa {{fixed}}, bỏ qua {{dismissed}}, còn {{open}}',
+      auto_review_read:
+        'Tổng duyệt AI: đọc {{read}}/{{lines}} dòng, {{major}} lỗi nặng, {{minor}} lỗi nhẹ · sửa {{fixed}}, bỏ qua {{dismissed}}, còn {{open}}',
       auto_review_partial:
         'Tổng duyệt AI: {{score}}/100 · sửa {{fixed}}, bỏ qua {{dismissed}}, còn {{open}} · {{unscored}} chương model chưa chấm được',
       auto_review_unscored:
@@ -1645,11 +1649,16 @@ export const vi = {
   },
   review: {
     title: 'AI Tổng duyệt & Tự sửa',
-    subtitle: 'Biên tập độc lập, tự xử lý cảnh báo QA tối đa 2 lượt (có bảo vệ chống sửa hỏng) và chấm điểm chất lượng theo khung MAS-LitEval.',
+    subtitle: 'Biên tập độc lập, tự xử lý cảnh báo QA tối đa 2 lượt (có bảo vệ chống sửa hỏng), rồi đọc bản dịch: chấm điểm theo mẫu, hoặc đọc hết tập và chỉ ra từng dòng sai.',
     runButton: 'Chạy AI Tổng duyệt',
     rerun: 'Tổng duyệt lại',
-    confirmAsk: 'Chạy AI Tổng duyệt & Tự sửa cho tập này? Bước này sẽ gọi model biên tập để rà soát, tự sửa lỗi QA và chấm điểm chất lượng.',
-    confirmAskCost: 'Chạy AI Tổng duyệt & Tự sửa (ước tính khoảng {{cost}})? Bước này sẽ gọi model biên tập để rà soát, tự sửa lỗi QA và chấm điểm chất lượng.',
+    confirmAsk: 'Chạy AI Tổng duyệt & Tự sửa cho tập này? Bước này sẽ gọi model biên tập để rà soát, tự sửa lỗi QA, rồi {{depth}}.',
+    confirmAskCost: 'Chạy AI Tổng duyệt & Tự sửa (ước tính khoảng {{cost}})? Bước này sẽ gọi model biên tập để rà soát, tự sửa lỗi QA, rồi {{depth}}.',
+    askDepth: {
+      sample: 'chấm điểm theo vài dòng mẫu của mỗi chương',
+      whole: 'đọc hết tập và liệt kê từng dòng sai',
+      unknown: 'đọc lại bản dịch',
+    },
     resolveInboxButton: 'Để AI tự xử lý cảnh báo',
     resolveInboxAsk: 'Chạy vòng lặp AI tự sửa / xác nhận báo nhầm cho các cảnh báo QA đang mở (tối đa 2 lượt, không ghi đè dòng đã sửa tay)?',
     summaryCounts: 'Đã sửa {{fixed}} · bỏ qua báo nhầm {{dismissed}} · cần xem {{escalated}} · đang mở {{open}}',
@@ -1657,6 +1666,21 @@ export const vi = {
     consistencyTitle: 'Nhận xét nhất quán toàn tập',
     chaptersToggle: 'Xem điểm chi tiết từng chương ({{count}})',
     notScored: 'Chưa chấm điểm',
+    readCounts: '{{major}} lỗi nặng · {{minor}} lỗi nhẹ',
+    readCoverage: 'Đã đọc {{read}}/{{lines}} dòng ({{percent}}%).',
+    readPartial: 'Phần còn lại model chưa trả lời được; chạy lại để đọc tiếp đúng phần đó.',
+    readClosed: '{{count}} lỗi đã liệt kê không còn nữa vì dòng đó đã được sửa.',
+    readClean: 'Không tìm thấy dòng nào sai.',
+    readNote: 'Tổng duyệt chỉ chỉ ra lỗi, chưa sửa dòng nào trong danh sách này. Model cũng có thể báo nhầm.',
+    readLine: 'Chương {{chapter}}, dòng {{line}}',
+    readSuggestion: 'Đề nghị:',
+    readMinorToggle: 'Xem lỗi nhẹ ({{count}})',
+    kind: {
+      meaning: 'Sai nghĩa',
+      address: 'Xưng hô',
+      term: 'Thuật ngữ',
+      style: 'Câu văn',
+    },
     unscoredNote: 'Model chưa chấm được {{count}}/{{total}} chương; các chương này không tính vào điểm. Chạy lại để chấm.',
     actionsToggle: 'Xem nhật ký AI đã xử lý ({{count}})',
     verdict: {
@@ -1683,8 +1707,14 @@ export const vi = {
       session: 'Model dịch tự soát (nên dùng)',
       editor: 'Model duyệt soát lại từ đầu (chỉ khi nó mạnh hơn model dịch; model yếu hơn làm bản dịch dở đi)',
     },
+    depth: 'Tổng duyệt đọc bao nhiêu',
+    depths: {
+      sample: 'Đọc mẫu',
+      whole: 'Đọc cả tập',
+    },
+    depthHint: 'Đọc mẫu xem 12 dòng mỗi chương rồi cho điểm. Đọc cả tập đối chiếu mọi dòng với nguyên văn và chỉ ra từng dòng sai, không cho điểm; cách này tốn hơn, câu hỏi trước khi chạy có ghi giá.',
     autoReviewToggle: 'Tổng duyệt AI cả khi dịch từng bước',
-    autoReviewHint: 'Sau khi dịch và soát lỗi xong, tự động xử lý cảnh báo QA, rà nhất quán và chấm điểm toàn tập.',
+    autoReviewHint: 'Sau khi dịch và soát lỗi xong, tự động xử lý cảnh báo QA, rà nhất quán và đọc lại bản dịch.',
     saved: 'Đã lưu cài đặt tổng duyệt',
   },
 }

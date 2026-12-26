@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { getReviewReport } from '../lib/ui/features'
+import { getReviewReport, getReviewSettings, type ReadFinding, type ReadResult } from '../lib/ui/features'
 import { useStartJob } from '../lib/jobs/volume'
 import { usd } from '../lib/text/format'
 import { Button, ErrorBox, Panel, Progress, StatusChip } from './ui'
@@ -22,11 +22,14 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
     queryFn: () => getReviewReport(vid),
   })
 
+  const settings = useQuery({ queryKey: ['review-settings'], queryFn: getReviewSettings })
+  const depth = t(`review.askDepth.${settings.data?.review_depth ?? 'unknown'}`)
+
   const runReview = () => {
     const ask =
       estimateUsd // null or 0: no price known, or none to pay
-        ? t('review.confirmAskCost', { cost: usd(estimateUsd, i18n.language) })
-        : t('review.confirmAsk')
+        ? t('review.confirmAskCost', { cost: usd(estimateUsd, i18n.language), depth })
+        : t('review.confirmAsk', { depth })
     startJob.mutate({ kind: 'auto-review', ask })
   }
 
@@ -64,7 +67,14 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
           <div className="space-y-4 border-t border-line pt-4">
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-2xl font-semibold tabular-nums">
-                {report.overall_score == null ? t('review.notScored') : `${report.overall_score}/100`}
+                {report.read
+                  ? t('review.readCounts', {
+                      major: report.read.findings?.filter((f) => f.severity === 'major').length ?? 0,
+                      minor: report.read.findings?.filter((f) => f.severity === 'minor').length ?? 0,
+                    })
+                  : report.overall_score == null
+                    ? t('review.notScored')
+                    : `${report.overall_score}/100`}
               </span>
               <StatusChip tone={verdictTone}>
                 {t(`review.verdict.${report.verdict}`)}
@@ -78,6 +88,8 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
                 })}
               </span>
             </div>
+
+            {report.read && <WholeRead vid={vid} read={report.read} />}
 
             {report.redo_written > 0 && (
               <p className="text-xs text-ink-muted">{t('review.redoCount', { count: report.redo_written })}</p>
@@ -182,6 +194,74 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
         )}
       </div>
     </Panel>
+  )
+}
+
+function WholeRead({ vid, read }: { vid: number; read: ReadResult }) {
+  const { t } = useTranslation()
+  const { lines_read = 0, lines_total = 0, closed = 0, findings = [] } = read
+  const major = findings.filter((f) => f.severity === 'major')
+  const minor = findings.filter((f) => f.severity === 'minor')
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-ink-muted">
+        {t('review.readCoverage', {
+          read: lines_read,
+          lines: lines_total,
+          percent: lines_total ? Math.floor((100 * lines_read) / lines_total) : 100,
+        })}{' '}
+        {lines_read < lines_total && `${t('review.readPartial')} `}
+        {closed > 0 && t('review.readClosed', { count: closed })}
+      </p>
+      {findings.length === 0 && closed === 0 && lines_read > 0 && <p>{t('review.readClean')}</p>}
+      {findings.length > 0 && <p className="text-xs text-ink-muted">{t('review.readNote')}</p>}
+      <Findings vid={vid} findings={major} />
+      {minor.length > 0 && (
+        <details open={major.length === 0}>
+          <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
+            {t('review.readMinorToggle', { count: minor.length })}
+          </summary>
+          <Findings vid={vid} findings={minor} />
+        </details>
+      )}
+    </div>
+  )
+}
+
+function Findings({ vid, findings }: { vid: number; findings: ReadFinding[] }) {
+  const { t } = useTranslation()
+  if (findings.length === 0) return null
+  return (
+    <ul className="mt-2 max-h-96 space-y-2 overflow-auto pr-1">
+      {findings.map((f) => (
+        <li
+          key={`${f.segment_id}-${f.kind}`}
+          className="space-y-1 rounded-lg border border-line bg-paper/50 p-2.5"
+        >
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <StatusChip tone={f.severity === 'major' ? 'error' : 'running'}>
+              {t(`review.kind.${f.kind}`)}
+            </StatusChip>
+            <Link
+              to="/v/$vid/editor"
+              params={{ vid: String(vid) }}
+              search={{ segment: f.segment_id }}
+              className="font-medium text-moss underline-offset-4 hover:underline"
+            >
+              {t('review.readLine', { chapter: f.chapter, line: f.ordinal })}
+            </Link>
+          </div>
+          <p>
+            “{f.quote}” <span className="text-ink-muted">{f.reason}</span>
+          </p>
+          {f.suggestion && (
+            <p className="text-xs text-ink-muted">
+              {t('review.readSuggestion')} {f.suggestion}
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
   )
 }
 

@@ -2318,6 +2318,7 @@ export interface components {
             overall_score: number | null;
             /** Ran At */
             ran_at: string;
+            read?: components["schemas"]["ReadResult"] | null;
             /**
              * Redo Rounds
              * @default 0
@@ -3871,6 +3872,79 @@ export interface components {
             /** Volumes */
             volumes: number[];
         };
+        /** ReadFinding */
+        ReadFinding: {
+            /** Chapter */
+            chapter: number;
+            /** Chapter Id */
+            chapter_id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "meaning" | "address" | "term" | "style";
+            /**
+             * Line Hash
+             * @default
+             */
+            line_hash: string;
+            /** Ordinal */
+            ordinal: number;
+            /** Quote */
+            quote: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Segment Id */
+            segment_id: number;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "major" | "minor";
+            /**
+             * Suggestion
+             * @default
+             */
+            suggestion: string;
+        };
+        /** ReadResult */
+        ReadResult: {
+            /**
+             * Closed
+             * @default 0
+             */
+            closed: number;
+            /**
+             * Dropped
+             * @default 0
+             */
+            dropped: number;
+            /** Findings */
+            findings?: components["schemas"]["ReadFinding"][];
+            /**
+             * Lines Read
+             * @default 0
+             */
+            lines_read: number;
+            /**
+             * Lines Total
+             * @default 0
+             */
+            lines_total: number;
+            /**
+             * Started At
+             * @default
+             */
+            started_at: string;
+            /**
+             * Stuck
+             * @default false
+             */
+            stuck: boolean;
+        };
         /** ReferenceRemoved */
         ReferenceRemoved: {
             /** Removed */
@@ -4108,6 +4182,12 @@ export interface components {
              * @enum {string}
              */
             refine_mode: "editor" | "session";
+            /**
+             * Review Depth
+             * @default sample
+             * @enum {string}
+             */
+            review_depth: "sample" | "whole";
         };
         /** RouteBody */
         RouteBody: {

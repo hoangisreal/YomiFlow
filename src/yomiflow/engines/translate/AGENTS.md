@@ -21,7 +21,7 @@
 | `COMPACT_FORMAT_RULES` | `COMPACT_SUFFIX` (ends `COMPACT_TAGS_PROMPT_VERSION`) |
 | `REFINE_GUIDE` / `self_review_request` | `REFINE_PROMPT_VERSION` / `REVIEW_VERSION` |
 | `redo_request` / `pronoun_fix_system_prompt` | `REDO_VERSION` / `PRONOUN_FIX_STANDALONE_VERSION` |
-| resolve / consistency / audit system prompt | `RESOLVE_VERSION` / `CONSISTENCY_VERSION` / `AUDIT_VERSION` |
+| resolve / consistency / audit / whole-read prompt | `RESOLVE_VERSION` / `CONSISTENCY_VERSION` / `AUDIT_VERSION` / `READ_VERSION` |
 | a `*_JA` text only | its entry in `JA_VERSIONS` |
 
 `tests/engines/prescan/test_japanese_pipeline.py` pins the hash of the main English prompts.
@@ -41,7 +41,8 @@
 - `prompt.py`: `system_prompt`, `chapter_message`, `scene_request`, `repair_request`, `pronoun_fix_request`
 - `parse.py`: `parse_output`, `length_problem`, `refine_problem`, `polish`, `parse_reply_text` (one stored line:
   `lines.py`)
-- `reviewer.py`: `resolve_open_issues`, `review_volume_consistency`, `audit_volume_quality`
+- `reviewer.py`: `resolve_open_issues`, `review_volume_consistency`, `audit_volume_quality` · `reading.py`:
+  `read_volume` (every line, reports errors by line and writes no text), `still_open`
 - `rules.py`: `apply_rules`, `apply_rules_to_volume`, `problem_of` · `regex_safety.py`: `is_unsafe`
 - `suggest.py`: `suggest` (rules and terms from repeated hand edits)
 - `probe.py`: `probe` (one paid test line) · `dryrun.py`: `echo_reply` (offline provider answers)

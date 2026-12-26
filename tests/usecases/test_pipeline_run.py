@@ -14,7 +14,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.usecases import pipeline, services
 from yomiflow.usecases.config import ModelChoice, Settings
-from yomiflow.usecases.estimate import Estimate
+from yomiflow.usecases.estimate import Estimate, read_cost
 from yomiflow.usecases.library.importing import import_epub
 
 
@@ -98,6 +98,47 @@ def test_plan_prices_fix_and_refine_on_a_translated_volume(
     assert not plan.needs_prescan
     whole = est.source_tokens / 1000 * pipeline.FIX_REFINE_RATIO
     assert plan.low_usd == pytest.approx(whole * pipeline.RANGE[0]) and plan.high_usd
+
+
+def test_plan_prices_reading_every_line_apart_from_a_sample(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pipeline, "_needs_prescan", lambda *_a: False)
+    settings, _, (vid, *_) = _small_series(tmp_path, books=1)
+    settings.review = settings.translate
+    sample = pipeline.plan(settings, vid, mode="auto")
+    settings.review_depth = "whole"
+    whole = pipeline.plan(settings, vid, mode="auto")
+
+    tokens = services.estimate(settings, vid).source_tokens
+    read = read_cost(settings, settings.translate, tokens)
+    assert read
+    before, after = sample.step_usd["auto-review"], whole.step_usd["auto-review"]
+    assert before is not None and after is not None
+    assert after - before == pytest.approx(read)
+    assert sample.low_usd is not None and whole.low_usd is not None
+    assert whole.low_usd - sample.low_usd == pytest.approx(read * pipeline.RANGE[0])
+    assert whole.low_minutes > sample.low_minutes
+    assert whole.step_usd["resolve-issues"] == sample.step_usd["resolve-issues"]
+
+
+def test_a_run_with_an_editor_and_no_ai_review_is_not_charged_for_reading(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(pipeline, "_needs_prescan", lambda *_a: False)
+    settings, _, (vid, *_) = _small_series(tmp_path, books=1)
+    settings.review = settings.translate
+    settings.refine_mode = "editor"
+    before = pipeline.plan(settings, vid)
+    settings.review_depth = "whole"
+    after = pipeline.plan(settings, vid)
+    assert (after.low_usd, after.low_minutes) == (before.low_usd, before.low_minutes)
+
+    settings.auto_review = True
+    reviewed = pipeline.plan(settings, vid)
+    assert reviewed.low_usd is not None and after.low_usd is not None
+    assert reviewed.low_usd > after.low_usd
+    assert reviewed.low_minutes > after.low_minutes
 
 
 def test_a_plan_on_a_local_model_is_free_and_says_where_it_runs(tmp_path: Path) -> None:

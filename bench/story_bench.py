@@ -1,12 +1,14 @@
-"""Run every step on the stories in ``bench/stories/`` and count what each reasoning level costs.
+"""Measure the steps on the stories in ``bench/stories/``: what each reasoning level costs, and
+how many planted errors the AI review finds.
 
 The stories were written for this project, with errors planted in a copy of their translation, so
 both they and what a model answers may be shown to anyone.
 
-Usage (a model that costs money or quota needs --yes; every story and model has its own budget):
+Usage (a model that costs money or quota needs --yes; every run has its own budget):
     uv run python bench/story_bench.py tokens --yes \
         --config agy:gemini-helium-low --config agy:gemini-helium-high
     uv run python bench/story_bench.py tokens --yes --config deepseek:deepseek-flash@medium
+    uv run python bench/story_bench.py review --yes --config agy:gemini-helium-medium
 Offline: --config echo:echo (and no --yes).
 
 Outputs (gitignored): bench/out/stories/.
@@ -31,6 +33,7 @@ from typing import Any, Literal, cast, get_args
 
 from yomiflow.content.bible.io import save_bible
 from yomiflow.content.bible.model import Bible, Character, Edge, GlossaryEntry
+from yomiflow.engines.translate.reading import ReadFinding, read_volume
 from yomiflow.infra.llm.keys import install_log_redaction
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
@@ -38,6 +41,8 @@ from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings, StepEffort
 from yomiflow.usecases.library.importing import import_epub
+from yomiflow.usecases.services.review import read_cap
+from yomiflow.usecases.services.runners import RetryNotice, make_runner, volume_budget
 
 STORIES = Path(__file__).parent / "stories"
 OUT = Path(__file__).parent / "out" / "stories"
@@ -347,6 +352,120 @@ def tokens(
     return results
 
 
+# ---------------------------------------------------------------- errors found by the review
+@dataclass(slots=True)
+class Found:
+    """Lines, not findings: two findings on one line count once."""
+
+    major: int = 0
+    major_found: int = 0
+    minor: int = 0
+    minor_found: int = 0
+    clean: int = 0
+    false_alarms: int = 0
+    false_majors: int = 0  # false alarms the model called major
+    unread: int = 0
+    dropped: int = 0  # findings whose quote is not in the line
+    notes: list[str] = field(default_factory=list)  # what was missed or wrongly reported
+
+    def add(self, other: Found) -> None:
+        for name in self.__dataclass_fields__:
+            setattr(self, name, getattr(self, name) + getattr(other, name))
+
+
+def judge(
+    pairs: list[tuple[repo.SegmentRow, Line]], findings: list[ReadFinding], errors: ErrorSet
+) -> Found:
+    by_segment: dict[int, list[ReadFinding]] = defaultdict(list)
+    for finding in findings:
+        by_segment[finding.segment_id].append(finding)
+    found = Found()
+    for seg, line in pairs:
+        wrong = line.planted.get(errors)
+        hits = by_segment.get(seg.id, [])
+        # A remark about style is no sign that a wrong meaning was seen.
+        seen = [h for h in hits if h.kind != "style" or (wrong and wrong.kind == "style")]
+        said = " / ".join(f"{h.severity} {h.kind} “{h.quote}”: {h.reason}" for h in hits)
+        if wrong is None:
+            found.clean += 1
+            if hits:
+                found.false_alarms += 1
+                found.false_majors += any(h.severity == "major" for h in hits)
+                found.notes.append(f"FALSE [{seg.ordinal}] {line.source} | {line.text} << {said}")
+            continue
+        level = "major" if wrong.major else "minor"
+        setattr(found, level, getattr(found, level) + 1)
+        if seen:
+            setattr(found, f"{level}_found", getattr(found, f"{level}_found") + 1)
+        else:
+            found.notes.append(f"MISSED {level} {wrong.kind} [{seg.ordinal}] {wrong.text}")
+    return found
+
+
+def read_story_volume(settings: Settings, story: Story, errors: ErrorSet) -> Found:
+    volume_id = import_translated(settings, story, errors)
+    with open_db(settings.db_path) as conn:
+        budget = volume_budget(conn, settings, volume_id)
+        pairs = segments_of(conn, volume_id, story)
+    choice = services.review_model(settings)
+    level = settings.effort.review or "off"
+    result = read_volume(
+        settings.db_path,
+        make_runner(choice, settings, volume_id, budget, RetryNotice(None), thinking=level),
+        choice.model,
+        volume_id,
+        thinking=level,
+        max_output_tokens=read_cap(settings, level),
+        concurrency=settings.concurrency,
+    )
+    found = judge(pairs, result.findings, errors)
+    found.unread = result.lines_total - result.lines_read
+    found.dropped = result.dropped
+    return found
+
+
+def _share(part: int, whole: int) -> str:
+    return f"{part}/{whole} ({100 * part / whole:.0f}%)" if whole else "-"
+
+
+def review_table(results: dict[str, Found]) -> str:
+    lines = [
+        "| Model | Major found | Minor found | False alarms per 100 clean lines | "
+        "of them major | Unread | Dropped |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for name, f in results.items():
+        per = 100 / max(f.clean, 1)
+        lines.append(
+            f"| `{name}` | {_share(f.major_found, f.major)} | {_share(f.minor_found, f.minor)} | "
+            f"{f.false_alarms * per:.1f} ({f.false_alarms} of {f.clean}) | "
+            f"{f.false_majors * per:.1f} | {f.unread} | {f.dropped} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def review(
+    base: Settings, stories: list[Story], configs: list[Config], budget_usd: float
+) -> dict[str, Found]:
+    """Each story three times: clean, and with each set of planted errors."""
+    results: dict[str, Found] = {}
+    for config in configs:
+        total = Found()
+        sets: tuple[ErrorSet, ...] = (0, 1, 2)
+        for story in stories:
+            for errors in sets:
+                data = OUT / "review" / config.name / f"{story.name}-{errors}"
+                shutil.rmtree(data, ignore_errors=True)
+                found = read_story_volume(config.settings(base, data, budget_usd), story, errors)
+                found.notes = [f"{story.name}-{errors} {n}" for n in found.notes]
+                total.add(found)
+            print(review_table({f"{config.name} +{story.name}": total}), flush=True)
+        results[config.name] = total
+        notes = OUT / "review" / config.name / "notes.txt"
+        notes.write_text("\n".join(total.notes) + "\n", encoding="utf-8")
+    return results
+
+
 # ---------------------------------------------------------------- command line
 def load_stories(names: list[str] | None) -> list[Story]:
     paths = [STORIES / f"{n}.txt" for n in names] if names else sorted(STORIES.glob("*.txt"))
@@ -357,10 +476,15 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("command", choices=["tokens"])
+    parser.add_argument("command", choices=["tokens", "review"])
     parser.add_argument("--config", action="append", required=True, help="provider:model[@level]")
     parser.add_argument("--story", action="append", help="file name without .txt (default: all)")
-    parser.add_argument("--budget", type=float, default=0.5, help="USD per story and model")
+    parser.add_argument(
+        "--budget",
+        type=float,
+        default=0.5,
+        help="USD per run: tokens makes one for each story and model, review three",
+    )
     parser.add_argument("--yes", action="store_true", help="allow calls that cost money or quota")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s: %(message)s")
@@ -369,8 +493,12 @@ def main(argv: list[str] | None = None) -> int:
     if any(c.choice.provider != "echo" for c in configs) and not args.yes:
         print("refusing calls that cost money or quota without --yes")
         return 2
-    results = tokens(Settings.load(), load_stories(args.story), configs, args.budget)
-    (OUT / "tokens.md").write_text(tokens_table(results), encoding="utf-8")
+    base, stories = Settings.load(), load_stories(args.story)
+    if args.command == "tokens":
+        table = tokens_table(tokens(base, stories, configs, args.budget))
+    else:
+        table = review_table(review(base, stories, configs, args.budget))
+    (OUT / f"{args.command}.md").write_text(table, encoding="utf-8")
     return 0
 
 

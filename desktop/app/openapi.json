@@ -445,6 +445,16 @@
       "title": "Ran At",
       "type": "string"
      },
+     "read": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ReadResult"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "redo_rounds": {
       "default": 0,
       "title": "Redo Rounds",
@@ -4420,6 +4430,117 @@
     "title": "QueuePlan",
     "type": "object"
    },
+   "ReadFinding": {
+    "properties": {
+     "chapter": {
+      "title": "Chapter",
+      "type": "integer"
+     },
+     "chapter_id": {
+      "title": "Chapter Id",
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "meaning",
+       "address",
+       "term",
+       "style"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "line_hash": {
+      "default": "",
+      "title": "Line Hash",
+      "type": "string"
+     },
+     "ordinal": {
+      "title": "Ordinal",
+      "type": "integer"
+     },
+     "quote": {
+      "title": "Quote",
+      "type": "string"
+     },
+     "reason": {
+      "default": "",
+      "title": "Reason",
+      "type": "string"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     },
+     "severity": {
+      "enum": [
+       "major",
+       "minor"
+      ],
+      "title": "Severity",
+      "type": "string"
+     },
+     "suggestion": {
+      "default": "",
+      "title": "Suggestion",
+      "type": "string"
+     }
+    },
+    "required": [
+     "segment_id",
+     "chapter_id",
+     "chapter",
+     "ordinal",
+     "kind",
+     "severity",
+     "quote"
+    ],
+    "title": "ReadFinding",
+    "type": "object"
+   },
+   "ReadResult": {
+    "properties": {
+     "closed": {
+      "default": 0,
+      "title": "Closed",
+      "type": "integer"
+     },
+     "dropped": {
+      "default": 0,
+      "title": "Dropped",
+      "type": "integer"
+     },
+     "findings": {
+      "items": {
+       "$ref": "#/components/schemas/ReadFinding"
+      },
+      "title": "Findings",
+      "type": "array"
+     },
+     "lines_read": {
+      "default": 0,
+      "title": "Lines Read",
+      "type": "integer"
+     },
+     "lines_total": {
+      "default": 0,
+      "title": "Lines Total",
+      "type": "integer"
+     },
+     "started_at": {
+      "default": "",
+      "title": "Started At",
+      "type": "string"
+     },
+     "stuck": {
+      "default": false,
+      "title": "Stuck",
+      "type": "boolean"
+     }
+    },
+    "title": "ReadResult",
+    "type": "object"
+   },
    "ReferenceRemoved": {
     "properties": {
      "removed": {
@@ -4976,6 +5097,15 @@
        "session"
       ],
       "title": "Refine Mode",
+      "type": "string"
+     },
+     "review_depth": {
+      "default": "sample",
+      "enum": [
+       "sample",
+       "whole"
+      ],
+      "title": "Review Depth",
       "type": "string"
      }
     },

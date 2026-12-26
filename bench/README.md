@@ -14,4 +14,6 @@ cài sẵn: sai nghĩa, sai xưng hô, sai thuật ngữ, văn dịch máy. Khô
 
 - `story_bench.py tokens`: chạy đọc trước, dịch, biên tập và tổng duyệt trên cả ba truyện, rồi đếm token suy luận
   của từng bước ở mỗi mức. Lệnh gọi model thật cần `--yes`; `--config echo:echo` chạy thử offline.
+- `story_bench.py review`: đọc soát từng truyện ở bản sạch và ở hai bộ lỗi, rồi đếm lỗi tìm được và báo nhầm. Dòng
+  sót và dòng báo nhầm nằm trong `out/stories/review/<model>/notes.txt`.
 - Đầu ra: `out/stories/`.

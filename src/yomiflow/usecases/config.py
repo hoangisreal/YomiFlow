@@ -79,6 +79,7 @@ RUN_KEYS = (
     "dynamic_bible",
     "compact_tags",
     "auto_review",
+    "review_depth",
     "claude_plan",
 )
 
@@ -137,6 +138,8 @@ class Settings(BaseModel):
     # Opt-in compact utterance-tag prompt (p2-v8-compact) for blind A/B cost testing.
     compact_tags: bool = False
     auto_review: bool = False
+    # What the AI review reads: a few lines of each chapter, scored, or every line (ADR-0023).
+    review_depth: Literal["sample", "whole"] = "sample"
     # The user read the warning and wants Claude Code on their Claude plan (ADR-0009).
     claude_plan: bool = False
     # Default EPUB export typography & embedded font (ADR-0022).
@@ -346,7 +349,9 @@ def _read_toml(path: Path) -> dict[str, Any]:
 APP_SETTINGS_NAME = "app-settings.json"
 APP_SECTIONS = frozenset({"providers", "models", "run", "effort", "export"})
 # Run settings the app may set (the rest stays in config.toml).
-APP_RUN_KEYS = frozenset({"budget_usd", "thinking", "refine_mode", "auto_review", "claude_plan"})
+APP_RUN_KEYS = frozenset(
+    {"budget_usd", "thinking", "refine_mode", "auto_review", "review_depth", "claude_plan"}
+)
 # Transport and pricing only. kind is always "openai"; the key's secret-store entry is derived
 # from the name, so a file edit cannot make us read another variable (``HOME``, a cloud key).
 APP_PROVIDER_FIELDS = frozenset(

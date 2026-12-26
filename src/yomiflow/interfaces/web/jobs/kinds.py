@@ -150,6 +150,20 @@ def job_fn(
                 f"sửa {rep.auto_fixed + rep.editor_edits}, "
                 f"bỏ qua {rep.auto_dismissed}, còn {rep.open_issues}"
             )
+            if rep.read is not None:
+                majors, minors = rep.read.count("major"), rep.read.count("minor")
+                numbers |= {
+                    "major": majors,
+                    "minor": minors,
+                    "read": rep.read.lines_read,
+                    "lines": rep.read.lines_total,
+                }
+                return Outcome(
+                    "auto_review_read",
+                    f"tổng duyệt AI: đọc {rep.read.lines_read}/{rep.read.lines_total} dòng, "
+                    f"{majors} lỗi nặng, {minors} lỗi nhẹ · {did}",
+                    numbers,
+                )
             missed = rep.chapters_unscored
             if missed:
                 numbers["unscored"] = missed

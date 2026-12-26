@@ -219,6 +219,7 @@ def auto_review(
                 settings,
                 volume_id,
                 ids,
+                budget=budget,
                 progress=(
                     (lambda f, m: progress(redo_start + redo_span * f, m))
                     if progress is not None

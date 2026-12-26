@@ -13,6 +13,7 @@ from yomiflow.engines.translate.engine import Translator
 from yomiflow.engines.translate.state import RouteEntry, RunStats
 from yomiflow.infra.llm.base import model_family
 from yomiflow.infra.llm.errors import LocalServerDownError, MissingAPIKeyError, ProviderError
+from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import StoreError
@@ -70,12 +71,14 @@ def redo_segments(
     *,
     issue_code: str | None = None,
     note: str = "",
+    budget: Budget | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> RunStats:
     """Lock-free core of :func:`retranslate_segments`, shared with the AI review's redo pass.
 
-    The caller must hold the volume lock (``retranslate_segments`` and ``auto_review`` do).
+    The caller must hold the volume lock (``retranslate_segments`` and ``auto_review`` do), and
+    passes its own ``budget`` when it goes on spending afterwards.
     """
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, volume_id)
@@ -112,7 +115,7 @@ def redo_segments(
         problems[sid] = list(dict.fromkeys(reasons)) or [REDO_DEFAULT_REASON]
     if not problems:
         return skipped
-    eng = translator(settings, volume_id, progress=progress, cancel=cancel)
+    eng = translator(settings, volume_id, budget=budget, progress=progress, cancel=cancel)
     with _live_route(volume_id, eng):
         stats = eng.fix_lines(volume_id, problems, mode="redo")
     stats = stats.model_copy(
@@ -208,11 +211,15 @@ def translator(
     settings: Settings,
     volume_id: int,
     *,
+    budget: Budget | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> Translator:
-    with open_db(settings.db_path) as conn:
-        budget = volume_budget(conn, settings, volume_id)
+    """``budget``: the running job's own, when this is one of its passes; two of them would let
+    each pass spend up to the cap without seeing what the other spent."""
+    if budget is None:
+        with open_db(settings.db_path) as conn:
+            budget = volume_budget(conn, settings, volume_id)
     tr = settings.translate
     for choice in (tr, settings.fallback):
         if choice is not None and choice.model.endswith(":free"):

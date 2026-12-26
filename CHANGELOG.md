@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-26
+
 ### Fixed
 - A scene the model answers with nothing no longer stops the whole run with an internal error. In a chapter long enough to be translated in several parts, the part after such a scene could not start; now the scene is reported as untranslated and the run goes on.
 - The bilingual export no longer says that the original is English: it keeps the original of Japanese books too.

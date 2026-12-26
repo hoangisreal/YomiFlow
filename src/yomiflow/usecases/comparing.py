@@ -16,7 +16,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.shared.errors import coded
 from yomiflow.usecases import services
-from yomiflow.usecases.config import Settings, effort_for, spare_effort
+from yomiflow.usecases.config import Settings, effort_for
 from yomiflow.usecases.estimate import (
     is_local,
     on_quota,
@@ -63,10 +63,7 @@ def compare_plan(
     efforts: Sequence[Thinking | None] = (),
 ) -> ComparePlan:
     """What :func:`compare` will cost, from the same estimate as the volume plan."""
-    sides = [
-        (choice, effort or spare_effort(settings, choice))
-        for choice, effort in services.compare_routes(specs, efforts)
-    ]
+    sides = services.compare_routes(settings, specs, efforts)
     choices = [choice for choice, _ in sides]
     est = services.estimate(settings, volume_id)
     sample = services.sample_chapter(settings, volume_id)
@@ -140,7 +137,8 @@ def compare(
     as "Lượt 1", "Lượt 2"…, never A or B. A flagged address pair does not stop it: every side gets
     the same notebook, and the reader still reviews it later.
     """
-    count = len(services.compare_routes(specs, efforts))  # a bad list fails before anything is paid
+    # A bad list fails before anything is paid.
+    count = len(services.compare_routes(settings, specs, efforts))
     if budget_usd is not None:
         with open_db(settings.db_path) as conn:
             spent = repo.volume_cost(conn, volume_id).cost_usd

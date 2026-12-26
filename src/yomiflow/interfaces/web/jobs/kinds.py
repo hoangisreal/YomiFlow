@@ -386,7 +386,8 @@ def start_checked(
     )
     if compare is not None:
         # Identical, free or malformed models are refused even while another job runs.
-        choices = [r.choice for r in services.compare_routes(compare.routes, compare.efforts)]
+        routes = services.compare_routes(settings, compare.routes, compare.efforts)
+        choices = [r.choice for r in routes]
     if manager.running(vid) is None and not export_only:
         # A missing key would only fail inside the job, after the cost question; say it now.
         # A running job is returned as is below, whatever its models.

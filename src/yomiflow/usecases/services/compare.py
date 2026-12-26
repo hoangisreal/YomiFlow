@@ -104,7 +104,7 @@ COMPARE_MIN = 2
 
 class CompareRoute(NamedTuple):
     choice: ModelChoice
-    effort: Thinking | None  # None: the level this model would translate at
+    effort: Thinking
 
 
 class CompareSide(BaseModel):
@@ -169,9 +169,10 @@ class CompareState(BaseModel):
 
 
 def compare_routes(
-    specs: Sequence[str], efforts: Sequence[Thinking | None] = ()
+    settings: Settings, specs: Sequence[str], efforts: Sequence[Thinking | None] = ()
 ) -> list[CompareRoute]:
-    """The sides of a comparison, ``efforts`` in the order of ``specs`` (missing: None).
+    """The sides of a comparison, ``efforts`` in the order of ``specs`` (missing or None: the
+    level that model would translate at, which may be the one of another side).
 
     ValueError (422) for a bad or free model, one named twice at the same effort, or for fewer
     than two or more than six."""
@@ -201,7 +202,7 @@ def compare_routes(
             raise coded(ValueError(str(err)), "compare_bad_model", model=spec) from None
         if choice.model.endswith(":free"):
             raise _free_refused(ValueError, choice, "bước dịch")
-        route = CompareRoute(choice, effort)
+        route = CompareRoute(choice, effort or spare_effort(settings, choice))
         if route in routes:
             raise coded(
                 ValueError(f"mỗi model và mức suy luận chỉ chọn một lần ({choice} bị trùng)"),
@@ -302,10 +303,7 @@ def compare_models(
     A model that stops for good drops out with its reason, and the budget running out drops
     those still to come: what the others wrote is paid for. Fewer than two left is an error.
     """
-    routes = [
-        CompareRoute(choice, effort or spare_effort(settings, choice))
-        for choice, effort in compare_routes(specs, efforts)
-    ]
+    routes = compare_routes(settings, specs, efforts)
     sample = sample_chapter(settings, volume_id)
     with open_db(settings.db_path) as conn:
         budget = volume_budget(conn, settings, volume_id)
@@ -326,7 +324,6 @@ def compare_models(
         # otherwise tell which side is the dearer model before the reader has judged.
         for n, route in enumerate(_shuffled(routes)):
             choice, effort = route
-            assert effort is not None  # filled in above
             if cancel is not None and cancel.is_set():
                 raise Cancelled
             with open_db(scratch) as conn:

@@ -2940,8 +2940,18 @@ export interface components {
              * @default false
              */
             phase1_done: boolean;
+            /**
+             * Phase1 Failed
+             * @default 0
+             */
+            phase1_failed: number;
             /** Phase1 Minutes */
             phase1_minutes: number;
+            /**
+             * Phase1 Tokens
+             * @default 0
+             */
+            phase1_tokens: number;
             /** Phase1 Usd */
             phase1_usd: number | null;
             /** Phase2 Minutes */

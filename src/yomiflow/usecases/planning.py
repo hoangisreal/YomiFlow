@@ -20,12 +20,10 @@ from yomiflow.usecases.estimate import (
     P2_OUT,
     READ_OUT,
     SECONDS_PER_KTOK,
-    Estimate,
     ReasoningStep,
     is_local,
     money_left,
     on_quota,
-    phase1_cost,
     read_cost,
     reading_ahead,
     reasoning_cost,
@@ -128,19 +126,6 @@ def _needs_prescan(settings: Settings, volume_id: int) -> bool:
     return none or bool(services.prescan_map_failures(settings, volume_id))
 
 
-def _money_left(
-    settings: Settings, volume_id: int, est: Estimate
-) -> tuple[float | None, float | None]:
-    """:func:`money_left`, with the chapters a finished reading ahead still has to retry."""
-    p1, p2 = money_left(settings, est)
-    if est.phase1_done and (failed := len(services.prescan_map_failures(settings, volume_id))):
-        with open_db(settings.db_path) as conn:
-            chapters = len(repo.list_chapters(conn, volume_id))
-        again = round(est.source_tokens * min(1.0, failed / max(1, chapters)))
-        p1 = phase1_cost(settings, again, plan_usd=0.0)
-    return p1, p2
-
-
 def _stages(needs_prescan: bool) -> tuple[services.PaidStage, ...]:
     # Reading ahead's two models matter only while it still has work to do.
     return ("translate", *(services.PRESCAN_STAGES if needs_prescan else ()))
@@ -169,7 +154,7 @@ def plan(
     with open_db(settings.db_path) as conn:
         spent = repo.volume_cost(conn, volume_id).cost_usd
     needs_prescan = start_over == "reread" or _needs_prescan(settings, volume_id)
-    phase1_usd, phase2_usd = _money_left(settings, volume_id, est)
+    phase1_usd, phase2_usd = money_left(settings, est)
     p1 = phase1_usd if needs_prescan else 0.0
     # Pronoun fix and refine read the whole volume, not only what is left to translate: price
     # them on every source token (an already refined scene is skipped, so this errs high).
@@ -417,7 +402,7 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
             reasoning=any(p.reasoning for p in plans),
         )
     ests = [services.estimate(settings, v.id) for v in todo]
-    costs = [_money_left(settings, e.volume_id, e) for e in ests]
+    costs = [money_left(settings, e) for e in ests]
     priced = all(a is not None and b is not None for a, b in costs)
     total = sum((a or 0.0) + (b or 0.0) for a, b in costs) if priced else None
     minutes = sum(e.phase1_minutes + e.phase2_minutes for e in ests)

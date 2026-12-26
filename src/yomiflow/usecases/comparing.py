@@ -19,15 +19,15 @@ from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings, effort_for
 from yomiflow.usecases.estimate import (
     is_local,
+    money_left,
     on_quota,
     reading_ahead,
     reasons,
     translate_cost,
-    uses_quota,
     without_price,
 )
 from yomiflow.usecases.pipeline import LABELS, PipelineError, Progress
-from yomiflow.usecases.planning import RANGE, _money_left, _needs_prescan
+from yomiflow.usecases.planning import RANGE, _needs_prescan
 
 # Share of the bar for reading ahead when a comparison has to do it first (the rest is split
 # between the sides).
@@ -43,7 +43,8 @@ class ComparePlan(BaseModel):
     needs_prescan: bool
     low_usd: float | None  # None: a model without a known price; a subscription (quota) adds 0
     high_usd: float | None
-    # One trial chapter with the volume's own translate model, to compare the price with.
+    # One trial chapter with the volume's own translate model, to compare the price with (None:
+    # a model without a known price, or a subscription does some of it).
     sample_low_usd: float | None
     sample_high_usd: float | None
     cap_usd: float | None
@@ -70,20 +71,22 @@ def compare_plan(
     with open_db(settings.db_path) as conn:
         spent = repo.volume_cost(conn, volume_id).cost_usd
     needs_prescan = _needs_prescan(settings, volume_id)
-    p1 = _money_left(settings, volume_id, est)[0] if needs_prescan else 0.0
+    p1 = money_left(settings, est)[0] if needs_prescan else 0.0
     tokens = est.source_tokens * sample.share
     costs = [translate_cost(settings, choice, tokens, level=level) for choice, level in sides]
     own_level = effort_for(settings, "translate")
     own = translate_cost(settings, settings.translate, tokens, level=own_level)
     total = None if p1 is None or None in costs else p1 + sum(c or 0.0 for c in costs)
-    no_trial = p1 is None or own is None or uses_quota(settings, settings.translate)
+    # Next to a subscription the money alone is no price of a trial: it could even be 0.
+    first = (settings.prescan_map, settings.prescan_reduce) if needs_prescan else ()
+    no_trial = p1 is None or own is None or bool(on_quota(settings, [*first, settings.translate]))
     trial = None if no_trial else (p1 or 0.0) + (own or 0.0)
     readiness = services.compare_readiness(settings, choices)
     if needs_prescan:
         readiness += services.stage_readiness(settings, services.PRESCAN_STAGES)
     # Not settings.translate: a comparison never calls it for itself.
     stages = [
-        *((settings.prescan_map, settings.prescan_reduce) if needs_prescan else ()),
+        *first,
         *choices,
     ]
     return ComparePlan(

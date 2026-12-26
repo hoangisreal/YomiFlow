@@ -20,6 +20,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Covers on the bookshelf and the volume page are smooth in the Linux app. Large ones were shrunk by skipping pixels, so lines and lettering came out jagged. Covers kept from before are made again.
 - The editing pass no longer sends a scene whose every line was edited by hand: nothing in it could change, and the call was paid for.
 - The spending cap of a volume now holds through the whole AI review of automatic mode. What its pass that translates lines again had spent was not counted by the checks after it, so together they could go past the cap.
+- The estimates of the command line count the chapters that reading ahead failed on and a run reads again, as the app did.
+- When a subscription does part of the work, the question of the command line says what the rest costs and which model uses the subscription, not only that there is no estimate.
+- The comparison no longer shows an ordinary trial as free when a subscription does part of it.
 - `translate` and `refine` refuse `--chapters` without a number. It meant the whole volume, so a script with an empty list paid for every chapter.
 
 ## [0.5.0] — 2026-12-26

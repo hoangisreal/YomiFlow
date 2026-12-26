@@ -208,3 +208,40 @@ def test_a_terminal_is_not_asked_about_a_spare_model_without_a_key(
     assert capsys.readouterr() == ("", "")
     # Before the secret store is open nobody knows who has a key: a script is still stopped.
     assert cli.spending._will_spend(args, settings)
+
+
+def test_reading_again_before_translating_counts_the_reading_models(tmp_path: Path) -> None:
+    settings = _settings(tmp_path, prescan_map="deepseek:deepseek-flash")
+    vid = str(_book(settings, tmp_path))
+    parse = cli.build_parser().parse_args
+    for how, paid in (("keep", False), ("reread", True)):
+        args = parse(["translate", vid, "--start-over", how])
+        assert cli.spending._will_spend(args, settings) is paid, how
+    assert not cli.spending._will_spend(parse(["translate", vid]), settings)
+
+
+CLOUD = "ollama:gpt-oss:120b-cloud"
+
+
+@pytest.mark.parametrize("model", [CLOUD, "ollama:gemma4:cloud"])
+def test_a_cloud_model_of_ollama_is_not_on_this_machine(tmp_path: Path, model: str) -> None:
+    settings = _settings(tmp_path, translate=model)
+    vid = _book(settings, tmp_path)
+    plan = pipeline.plan(settings, vid)
+    assert not plan.local and plan.unpriced == [model]
+    assert cli.spending._spends(settings, "translate")
+    beside = pipeline.plan(_settings(tmp_path, translate_chain=(model,)), vid)
+    assert not beside.local and beside.spares == [model]
+
+
+def test_the_terminal_does_not_promise_the_cap_over_a_spare_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = _settings(tmp_path, fallback="openrouter:x/y", translate="deepseek:deepseek-flash")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(cli.spending, "_can_ask", lambda: True)
+    monkeypatch.setattr("sys.stdin", io.StringIO("n\n"))
+    args = cli.build_parser().parse_args(["translate", str(_book(settings, tmp_path))])
+    assert not cli.spending._confirm_spend(args, settings)
+    out = capsys.readouterr()
+    assert "không dừng được model chưa rõ giá" in out.out + out.err

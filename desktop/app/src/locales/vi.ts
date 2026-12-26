@@ -611,7 +611,7 @@ export const vi = {
     quotaNote: 'Phần của {{models}} dùng hạn mức gói thuê bao, không tính ra tiền: phần đó không có trong ước tính, và trần chi tiêu không dừng được.',
     capNote: 'Trần tính theo bảng giá YomiFlow biết; hóa đơn của nhà cung cấp mới là số cuối cùng.',
     uncounted: 'Chưa gồm phần của {{models}}: YomiFlow không đếm được',
-    spares: 'Đoạn mà model dịch từ chối hoặc làm lỗi có thể được gửi sang {{models}} để dịch thay; phần đó chưa có trong ước tính.',
+    spares: 'Đoạn mà model dịch từ chối hoặc làm lỗi có thể được gửi sang {{models}} để dịch thay, kèm phần chương quanh đó. Việc này chưa có trong ước tính, và trần chi tiêu không dừng được model chưa rõ giá.',
     spentByProvider: 'Chi phí theo dõi ở nhà cung cấp',
     noCapNote: 'Chưa đặt trần chi tiêu (đặt ở Cài đặt → Ngân sách mỗi tập)',
     whoPays: 'tiền trừ vào tài khoản AI của bạn, không qua YomiFlow',

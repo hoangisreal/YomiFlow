@@ -425,6 +425,19 @@ def test_same_model_id_on_two_providers_does_not_hit_cache(
     assert marks_a != marks_b
 
 
+def test_the_plan_prices_the_chapters_still_to_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Read ahead once, but a chapter failed: the comparison reads it again before translating.
+    dry, vid = _book(tmp_path)
+    services.prescan(dry, vid)
+    settings = dry.all_on("deepseek", "deepseek-flash")
+    monkeypatch.setattr(services, "prescan_map_failures", lambda *_a: [1])
+    monkeypatch.setattr("yomiflow.infra.store.repo.prescan_done", lambda *_a, **_k: object())
+    plan = comparing.compare_plan(settings, vid, ["ollama:a", "ollama:b"])
+    assert plan.needs_prescan and (plan.high_usd or 0) > 0
+
+
 def test_compare_plan_excludes_translate_from_unpriced_and_bounds_budget(tmp_path: Path) -> None:
     settings, vid = _book(tmp_path)
     # Volume translate model is unpriced, but compare never runs it.

@@ -21,13 +21,19 @@ from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.estimate import (
     costs_no_money,
     is_local,
-    money_left,
     on_quota,
     phase2_cost,
     uses_quota,
     without_price,
 )
-from yomiflow.usecases.pipeline import LABELS, RANGE, PipelineError, Progress, _needs_prescan
+from yomiflow.usecases.pipeline import (
+    LABELS,
+    RANGE,
+    PipelineError,
+    Progress,
+    _money_left,
+    _needs_prescan,
+)
 
 # Share of the bar for reading ahead when a comparison has to do it first (the rest is split
 # between the sides).
@@ -77,7 +83,7 @@ def compare_plan(settings: Settings, volume_id: int, specs: Sequence[str]) -> Co
     with open_db(settings.db_path) as conn:
         spent = repo.volume_cost(conn, volume_id).cost_usd
     needs_prescan = _needs_prescan(settings, volume_id)
-    p1 = money_left(settings, est)[0] if needs_prescan else 0.0
+    p1 = _money_left(settings, volume_id, est)[0] if needs_prescan else 0.0
     tokens = est.source_tokens * sample.share
     sides = [_chapter_cost(settings, c, tokens) for c in choices]
     own = _chapter_cost(settings, settings.translate, tokens)

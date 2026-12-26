@@ -43,11 +43,14 @@ def _spends(
     *,
     override_model: bool = False,
     ready_only: bool = False,
+    reread: bool = False,
 ) -> bool:
     """True when a model this command uses, or may turn to, costs money or plan quota.
 
     ``ready_only`` leaves out a spare model that cannot start here. Off by default: the gate for
-    scripts asks before the secret store is open, when nobody knows who has a key."""
+    scripts asks before the secret store is open, when nobody knows who has a key.
+    ``reread``: translating starts over with reading ahead."""
+    from yomiflow.usecases.estimate import in_ollama_cloud
     from yomiflow.usecases.services import spare_models
 
     whole = [settings.translate, *spare_models(settings, ready_only=ready_only)]
@@ -71,7 +74,7 @@ def _spends(
         "review": [settings.translate]
         if override_model
         else [settings.review or settings.prescan_reduce],
-        "translate": whole,
+        "translate": whole + (prescan if reread else []),
         "run": whole + prescan,
         "queue": whole + prescan,
     }.get(command, route)
@@ -79,7 +82,7 @@ def _spends(
         profile = settings.providers.get(choice.provider)
         if profile is None or profile.kind in PLAN_KINDS:
             return True
-        if profile.kind != "echo" and profile.requires_key:
+        if profile.kind != "echo" and (profile.requires_key or in_ollama_cloud(choice.model)):
             return True
     return False
 
@@ -91,6 +94,7 @@ def _will_spend(args: argparse.Namespace, settings: Settings, *, ready_only: boo
         getattr(args, "mode", None),
         override_model=bool(args.model),
         ready_only=ready_only,
+        reread=getattr(args, "start_over", None) == "reread",
     )
 
 
@@ -148,7 +152,10 @@ def _confirm_spend(args: argparse.Namespace, settings: Settings) -> bool:
     spares = spare_models(settings) if args.command in {"translate", "run", "queue"} else []
     if spares:
         names = ", ".join(map(str, spares))
-        parts.append(f"câu model dịch từ chối hoặc làm lỗi có thể gửi sang {names}, chưa ước tính")
+        parts.append(
+            f"câu model dịch từ chối hoặc làm lỗi có thể gửi sang {names} kèm phần chương quanh "
+            "đó, chưa ước tính; mức trần không dừng được model chưa rõ giá"
+        )
     if args.command == "probe":
         parts.append(f"một lần gọi, mức trần {PROBE_BUDGET_USD:.2f} USD")
     elif settings.budget_usd is None:

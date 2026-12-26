@@ -126,6 +126,33 @@ def test_a_file_elsewhere_with_the_name_of_an_export_is_not_ours(
     assert (usb / name).read_bytes() == b"corrected by hand"
 
 
+def test_an_export_into_another_folder_called_out_owns_nothing_here(
+    settings: Settings, tmp_path: Path
+) -> None:
+    # A moved library knows its files by "out/<name>", which this other folder ends with as well.
+    vid = _book(settings, tmp_path, "S")
+    usb = tmp_path / "usb" / settings.out_dir.name
+    there = Path(services.export(settings, vid, usb).output)
+    mine = settings.out_dir / there.name
+    mine.write_bytes(b"put here by hand")
+    there.unlink()  # the drive is gone
+    assert not services.last_export(settings, vid)[0].downloadable
+    assert _export(settings, vid).name == "S - T01 (vi) (2).epub"
+    assert mine.read_bytes() == b"put here by hand"
+
+
+def test_names_that_differ_only_in_case_are_one_file(settings: Settings, tmp_path: Path) -> None:
+    older, newer = _book(settings, tmp_path, "Other"), _book(settings, tmp_path, "ABC")
+    kept = _export(settings, newer)
+    before = kept.read_bytes()
+    with open_db(settings.db_path) as conn:
+        conn.execute("UPDATE series SET name = 'Abc' WHERE name = 'ABC'")
+        conn.execute("UPDATE series SET name = 'ABC' WHERE name = 'Other'")
+        conn.commit()
+    assert _export(settings, older) != kept
+    assert kept.read_bytes() == before
+
+
 @pytest.mark.parametrize("way", ["relative", "symlink"])
 def test_a_folder_reached_another_way_keeps_the_owners_of_its_files(
     settings: Settings, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, way: str

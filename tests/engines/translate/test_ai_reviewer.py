@@ -625,6 +625,47 @@ def test_auto_review_redo_pass_targets_remaining_issues_and_marks_the_report(
     assert report.redo_rounds == 1
 
 
+def test_the_review_after_a_redo_pass_counts_what_the_redo_spent(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The redo had a budget of its own, so the audit after it could go past the volume's cap."""
+    from yomiflow.engines.translate.engine import Translator
+    from yomiflow.engines.translate.state import RunStats
+    from yomiflow.infra.llm.errors import BudgetExceededError
+    from yomiflow.usecases.services import review as review_mod
+    from yomiflow.usecases.services import translation as translation_mod
+
+    settings, vol, segs = _setup_volume(tmp_path)
+    settings = settings.model_copy(update={"budget_usd": 5.0})
+    with open_db(settings.db_path) as conn, transaction(conn):
+        repo.replace_qa_issues(
+            conn, volume_id=vol, issues=[(segs[2].id, "warning", "pronoun", "xưng hô sai")]
+        )
+
+    def runner(
+        _choice: object, _settings: object, _volume: object, budget: Budget, *_a: Any, **_k: Any
+    ) -> LLMRunner:
+        return LLMRunner(MockProvider(responder=lambda _r: "{}"), budget=budget)
+
+    def costly_redo(self: Translator, *_a: Any, **_k: Any) -> RunStats:
+        self.route_state().budget.charge(4.0)
+        return RunStats(segments_written=1)
+
+    def audit(_db: object, runner: LLMRunner, *_a: Any, **_k: Any) -> reviewer.AuditReport:
+        runner.budget.check(2.0)
+        raise AssertionError("4 + 2 USD passed a cap of 5")
+
+    monkeypatch.setattr(review_mod, "make_runner", runner)
+    monkeypatch.setattr(translation_mod, "make_runner", runner)
+    monkeypatch.setattr(Translator, "fix_lines", costly_redo)
+    monkeypatch.setattr(reviewer, "resolve_open_issues", lambda *_a, **_k: ([], 0, 1))
+    monkeypatch.setattr(reviewer, "audit_volume_quality", audit)
+    with pytest.raises(BudgetExceededError):
+        review_mod.auto_review(
+            settings, vol, run_editor=False, check_consistency=False, redo_rounds=1
+        )
+
+
 def test_auto_cycle_current_needs_an_auto_audit_newer_than_the_text(tmp_path: Path) -> None:
     from yomiflow.usecases.services import review as review_mod
 

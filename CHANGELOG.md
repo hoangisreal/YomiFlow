@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed
+- The spending cap of a volume now holds through the whole AI review of automatic mode. What its pass that translates lines again had spent was not counted by the checks after it, so together they could go past the cap.
+
 ## [0.5.0] — 2026-12-26
 
 ### Added

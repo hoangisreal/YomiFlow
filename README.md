@@ -125,13 +125,6 @@ chấm mù ngay chương đầu và chỉnh **mức suy luận (effort)** riêng
 </tr>
 </table>
 
-<details>
-<summary>Thêm ảnh: Cài đặt, giao diện tối</summary>
-<br>
-<img src="docs/images/screen-settings.png" alt="Cài đặt: kết nối nhà cung cấp AI và nơi lưu khóa" width="49%">
-<img src="docs/images/screen-library-dark.png" alt="Thư viện ở giao diện tối" width="49%">
-</details>
-
 <sub>Ảnh chụp từ app thật với một thư viện sách mẫu: tên truyện, nhân vật và câu văn trong ảnh được viết riêng để
 minh họa, không lấy từ sách có bản quyền. Cách chụp lại: [`docs/images/README.md`](docs/images/README.md).</sub>
 

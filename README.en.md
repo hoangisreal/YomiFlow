@@ -132,13 +132,6 @@ models** on the first chapter and a **reasoning effort** for each step in Settin
 </tr>
 </table>
 
-<details>
-<summary>More: Settings, dark theme</summary>
-<br>
-<img src="docs/images/screen-settings.png" alt="Settings: AI provider connection and key storage" width="49%">
-<img src="docs/images/screen-library-dark.png" alt="Library in the dark theme" width="49%">
-</details>
-
 <sub>Screenshots of the real app with a sample library: the titles, characters and sentences shown were written for
 these pictures and do not come from any copyrighted book. How to retake them:
 [`docs/images/README.md`](docs/images/README.md).</sub>

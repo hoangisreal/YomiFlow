@@ -32,7 +32,7 @@ async function pages(page: Page, suffix: string) {
   await page.goto('/')
   const book = page.getByRole('link', { name: new RegExp(BOOK) })
   await expect(book).toBeVisible()
-  await shot(page, `screen-library${suffix}`)
+  if (!suffix) await shot(page, 'screen-library')
   await book.click()
   await expect(page.getByRole('heading', { name: BOOK })).toBeVisible()
   await shot(page, `screen-volume${suffix}`)
@@ -46,8 +46,6 @@ async function pages(page: Page, suffix: string) {
   await shot(page, 'screen-parallel')
   await page.goto(page.url().replace(/#\/v\/(\d+).*/, '#/v/$1/inbox'))
   await shot(page, 'screen-inbox')
-  await page.goto('/#/settings')
-  await shot(page, 'screen-settings')
 }
 
 test('README screenshots, light', async ({ page }) => {
@@ -102,7 +100,7 @@ em{font-style:normal;background:${c.soft};color:${c.moss};border-radius:4px;padd
 </style></head><body>
 <div class="left">
   <div class="mark"><div class="dot"></div><h1>YomiFlow</h1></div>
-  <p class="tag">Light novel tiếng Anh → <b>EPUB tiếng Việt</b>,<br>xưng hô nhất quán từ tập đầu đến tập cuối.</p>
+  <p class="tag">Light novel tiếng Anh, tiếng Nhật<br>→ <b>EPUB tiếng Việt</b>, xưng hô theo sổ tay.</p>
   <div class="chips"><span class="chip">Giữ nguyên vỏ sách</span><span class="chip">Sổ tay nhân vật</span><span class="chip">Chạy trên máy bạn</span></div>
 </div>
 <div class="right">

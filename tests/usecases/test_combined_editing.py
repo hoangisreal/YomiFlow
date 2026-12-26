@@ -238,6 +238,15 @@ def test_a_finding_on_a_hand_edited_line_sends_nothing(desk: _Desk) -> None:
     assert EDITOR not in desk.edit()
 
 
+def test_a_scene_written_by_hand_is_not_proofread(desk: _Desk) -> None:
+    for seg in repo.list_segments(desk.conn, scene_id=desk.rin.scene_id):
+        repo.set_human_translation(desk.conn, segment_id=seg.id, text=f"Dòng {seg.ordinal}.")
+    desk.conn.commit()
+    asked = desk.edit()
+    assert asked.count(OWN) == 4  # of five scenes: there was no line it could have changed
+    assert desk.progress[-1] == 1.0
+
+
 def test_every_gate_knows_that_both_models_are_paid(
     desk: _Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:

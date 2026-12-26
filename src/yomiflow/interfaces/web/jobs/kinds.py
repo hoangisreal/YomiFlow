@@ -396,9 +396,9 @@ def start_checked(
         services.require_ready(settings, stages)
         if (
             kind in ("auto", "auto-review", "resolve-issues")
-            or (kind == "refine" and settings.refine_mode == "editor")
+            or (kind == "refine" and settings.refine_mode != "session")
             # Not "sample": a trial stops before editing and the AI review (pipeline.SAMPLE_STEPS).
-            or (kind == "pipeline" and (settings.auto_review or settings.refine_mode == "editor"))
+            or (kind == "pipeline" and (settings.auto_review or settings.refine_mode != "session"))
         ):
             services.require_review_ready(settings)
         if compare is not None:

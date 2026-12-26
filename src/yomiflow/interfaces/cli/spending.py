@@ -66,11 +66,11 @@ def _spends(
     choices = {
         "prescan": prescan,
         "reference": [settings.prescan_map],  # `reference learn` reads with the map model
-        # editor mode uses review/prescan_reduce, or the translate model when --model is given
+        # editor and both use review/prescan_reduce, or the translate model when --model is given
         "refine": [settings.translate]
         + (
             [settings.review or settings.prescan_reduce]
-            if eff_mode == "editor" and not override_model
+            if eff_mode != "session" and not override_model
             else []
         ),
         "review": [settings.translate]

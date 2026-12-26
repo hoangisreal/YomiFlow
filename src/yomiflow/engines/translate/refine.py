@@ -68,7 +68,10 @@ class SceneEditor(RunBase):
         """Conditional gating for refine passes (CONTEXTROUTER pattern, opt-in via policy)."""
         if policy == "all":
             return True
-        if any(s.id in hints for s in segs):
+        found = [s.id for s in segs if s.id in hints]
+        if policy == "findings":  # on a line that may be edited: the editor sees no other
+            return bool(repo.editable(repo.get_translations(conn, found)))
+        if found:
             return True
         if policy == "dialogue":
             return bool(repo.list_utterances(conn, [s.id for s in segs]))
@@ -96,8 +99,9 @@ class SceneEditor(RunBase):
         narrator: object,
         qa_by_seg: dict[int, list[str]],
         tag: str,
+        before: str | None = None,
     ) -> None:
-
+        """``before``: the tag of an earlier pass that has read this text as it is now."""
         segs = repo.list_segments(conn, scene_id=scene.id)
         if not segs:
             self._tick(reused=True)
@@ -143,6 +147,7 @@ class SceneEditor(RunBase):
         # Edits go to the translations only; the stored turn stays as sent (ADR-0005),
         # and replays show a scene's current text only when working on it.
         scene_ok = True
+        draft = draft_hash(conn, scene.id)
         for batch in batches:
             if self.cancel.is_set() or self._abort.is_set():
                 return
@@ -159,21 +164,28 @@ class SceneEditor(RunBase):
             by_ord = {s.ordinal: s for s in batch}
             self._record_unresolved(conn, ctx, by_ord, trs, reply)
             self._apply_edits(conn, ctx, chapter, by_ord, trs, parse_output(reply))
+            if before is not None and (now := draft_hash(conn, scene.id)) != draft:
+                # At once, not at the end: a later batch may fail or be stopped.
+                self._mark_refined(conn, ctx, scene, before)
+                draft = now
         if scene_ok:
-            with transaction(conn):
-                repo.add_event(
-                    conn,
-                    volume_id=ctx.volume.id,
-                    kind="refine.scene",
-                    payload={
-                        "scene_id": scene.id,
-                        "tag": tag,
-                        "draft": draft_hash(conn, scene.id),
-                    },
-                )
+            self._mark_refined(conn, ctx, scene, tag)
             with self._lock:
                 self._stats.scenes += 1
         self._tick(reused=False)
+
+    def _mark_refined(
+        self, conn: sqlite3.Connection, ctx: Ctx, scene: repo.SceneRow, tag: str
+    ) -> None:
+        """Checkpoint: the pass kept under ``tag`` has read the scene's present text."""
+        with transaction(conn):
+            draft = draft_hash(conn, scene.id)
+            repo.add_event(
+                conn,
+                volume_id=ctx.volume.id,
+                kind="refine.scene",
+                payload={"scene_id": scene.id, "tag": tag, "draft": draft},
+            )
 
     def _editor_call(
         self,
@@ -394,17 +406,7 @@ class SceneEditor(RunBase):
             if self._apply_edits(conn, ctx, chapter, by_ord, trs, parse_output(reply)):
                 passed.append(scene_answer(conn, segs))
         if ok:
-            with transaction(conn):
-                repo.add_event(
-                    conn,
-                    volume_id=ctx.volume.id,
-                    kind="refine.scene",
-                    payload={
-                        "scene_id": scene.id,
-                        "tag": ctx.review_tag,
-                        "draft": draft_hash(conn, scene.id),
-                    },
-                )
+            self._mark_refined(conn, ctx, scene, ctx.review_tag)
             with self._lock:
                 self._stats.scenes += 1
         self._tick(reused=False)

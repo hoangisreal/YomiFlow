@@ -1706,7 +1706,13 @@ export const vi = {
     refineMode: 'Ai biên tập',
     refineModes: {
       session: 'Model dịch tự soát (nên dùng)',
-      editor: 'Model duyệt soát lại từ đầu (chỉ khi nó mạnh hơn model dịch; model yếu hơn làm bản dịch dở đi)',
+      both: 'Kết hợp',
+      editor: 'Model duyệt soát lại từ đầu',
+    },
+    refineHints: {
+      session: 'Rẻ nhất: model dịch đọc lại bài của chính nó.',
+      both: 'Model dịch tự soát cả tập, rồi model duyệt sửa những cảnh còn cảnh báo. Tốn hơn một ít. Chỉ nên dùng khi model duyệt mạnh hơn model dịch.',
+      editor: 'Model duyệt đọc lại mọi cảnh, tốn gần bằng dịch thêm một lần. Chỉ nên dùng khi nó mạnh hơn model dịch; model yếu hơn làm bản dịch dở đi.',
     },
     depth: 'Tổng duyệt đọc bao nhiêu',
     depths: {

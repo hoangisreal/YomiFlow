@@ -29,7 +29,7 @@ database tables are in `src/yomiflow/infra/store/AGENTS.md`; why each choice was
 | edge | A→B: `self_term` (how A refers to self) / `other_term` (how A addresses B) / `call_name`, anchored (volume, chapter, segment) when it changes mid-story; status `proposed`/`confirmed`/`pinned` |
 | Phase 1 (prescan, "read ahead") | builds the bible: cast → per-chapter map → reduce (stronger model) → user review |
 | Phase 2 (translate) | scene-by-scene translation in multi-turn sessions with a cached prefix |
-| refine | diff-only editing pass: `session` (self-review in the cached session) or `editor` (separate stronger model) |
+| refine | diff-only editing pass: `session` (self-review in the cached session), `editor` (separate stronger model) or `both` (`editor` only where a finding is left) |
 | AI review | bounded auto-resolve of QA findings, consistency check, then a scored sample or a read of every line (ADR-0023) |
 | route | the translate model plus the ordered models a job may switch to (ADR-0008) |
 | human_locked | a segment the user edited by hand: no machine write may overwrite it |

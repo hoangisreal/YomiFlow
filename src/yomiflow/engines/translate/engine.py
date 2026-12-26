@@ -207,6 +207,11 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
             order = {c.id: c.ordinal for c in self._chapters_of(ctx.volume.id)}
             self._run_chapters(ctx, sorted(replay_chapters, key=lambda c: order.get(c, 0)))
 
+    def refine_tag(self, mode: RefineMode, lang: str) -> str:
+        """What the checkpoints of such a pass by this model are kept under."""
+        base = prompt.REVIEW_VERSION if mode == "session" else prompt.REFINE_PROMPT_VERSION
+        return f"{prompt.version_for(base, lang)}@{self.model}@{self.thinking}"
+
     def refine_volume(
         self,
         volume_id: int,
@@ -215,6 +220,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         force: bool = False,
         mode: RefineMode = "editor",
         policy: RefinePolicy = "all",
+        after: str | None = None,
     ) -> RunStats:
         """Diff-only literary editorial pass over translated, unlocked segments (resumable).
 
@@ -223,7 +229,9 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         part, on the translation's own rules and source, proofreads scene after scene. Either
         way only lines ``[n]`` that need fixing come back, they pass the same guards
         (``_apply_edits``) and scenes are checkpointed. ``policy`` optionally skips clean scenes
-        (``all`` by default).
+        (``all`` by default). ``after`` is the :meth:`refine_tag` of a ``session`` pass this
+        ``editor`` pass follows: a scene that pass has read stays read after an edit here, or the
+        next run would proofread, and pay for, it again.
         """
         if mode == "session":
             return self._review_volume(
@@ -237,9 +245,10 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                 if chapter_ids is None or c.id in chapter_ids
             ]
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
-            version = prompt.version_for(prompt.REFINE_PROMPT_VERSION, ctx.lang)
-            tag = f"{version}@{self.model}@{self.thinking}"
+            # An editor pass over everything may have left a scene before it had its finding.
+            tag = self.refine_tag("editor", ctx.lang) + ("+findings" if after else "")
             refined = set() if force else refined_drafts(conn, volume_id, tag)
+            proofread = refined_drafts(conn, volume_id, after) if after else set()
             done_scenes: set[int] = set()
             skipped_scenes: set[int] = set()
             all_issues = repo.list_qa_issues(conn, volume_id=volume_id)
@@ -279,7 +288,8 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                 return
             try:
                 with open_db(self.db_path) as conn, call_place(ch.id, sc.id):
-                    self._refine_scene(conn, ctx, ch, sc, sys_msg, narrator, qa_by_seg, tag)
+                    before = after if (sc.id, draft_hash(conn, sc.id)) in proofread else None
+                    self._refine_scene(conn, ctx, ch, sc, sys_msg, narrator, qa_by_seg, tag, before)
             except Cancelled:
                 return
             except SAVE_ERRORS:
@@ -305,8 +315,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
     ) -> RunStats:
         with open_db(self.db_path) as conn:
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
-            version = prompt.version_for(prompt.REVIEW_VERSION, ctx.lang)
-            tag = f"{version}@{self.model}@{self.thinking}"
+            tag = self.refine_tag("session", ctx.lang)
             refined = set() if force else refined_drafts(conn, volume_id, tag)
             done: set[int] = set()
             skipped: set[int] = set()

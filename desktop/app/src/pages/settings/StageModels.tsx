@@ -68,7 +68,12 @@ export function StageModels() {
   const ok = [...STEPS.map((s) => value[s]), reviewModel(value), ...chain, value.fallback ?? 'x:x'].every(complete)
   const level = (step: EffortStep) => effortOf(value, step, run.data.thinking)
   const setLevel = (step: EffortStep) => (to: Effort | null) => setDraft(withEffort(value, { [step]: to }))
-  const editor = review.data?.refine_mode === 'editor' ? reviewModel(value) : value.translate
+  const editors = {
+    session: [value.translate],
+    editor: [reviewModel(value)],
+    both: [value.translate, reviewModel(value)],
+  }[review.data?.refine_mode ?? 'session']
+  const editor = [...new Set(editors)].join(' + ')
 
   return (
     <Card title={t('models.title')}>

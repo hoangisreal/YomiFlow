@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
 import { Button, ErrorBox } from '../../components/ui'
+import { stepQuestion } from '../../lib/jobs/costQuestion'
 import { stepPrice, usePlan, useStartJob } from '../../lib/jobs/volume'
 import { STEP_KEYS, type Summary } from './plan'
 import { StartOver } from './StartOver'
@@ -15,14 +16,13 @@ export function StepActions({ s, disabled }: { s: Summary; disabled: boolean }) 
       {STEP_KEYS.map((kind) => {
         // A paid step says what it costs on the button and in its question.
         const price = stepPrice(plan, kind, i18n.language)
-        const ask = price ? t('volume.paidAbout', { cost: price }) : t('volume.paid')
         return (
           <Button
             key={kind}
             variant="ghost"
             size="sm"
             disabled={disabled || start.isPending}
-            onClick={() => start.mutate({ kind, ask })}
+            onClick={() => start.mutate({ kind, ask: stepQuestion(kind, plan, price, t) })}
           >
             {t(`volume.actions.${kind}`)}
             {price && <span className="font-normal text-ink-muted">{price}</span>}

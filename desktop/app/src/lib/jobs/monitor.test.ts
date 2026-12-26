@@ -108,6 +108,16 @@ describe('spending', () => {
     expect(spending('sample', { ...p, sample_high_usd: null }, 0).headline).toBe('provider')
   })
 
+  it('knows both models of the combined edit mode', () => {
+    const both = (refine: string, rest: object) => ({ ...mixed, stage_models: { refine }, ...rest })
+    const plans = both('agy:h + codex-cli:g', { quota: ['agy:h', 'codex-cli:g'] })
+    expect(spending('refine', plans, 0)).toEqual({ headline: 'quota', uncounted: ['agy:h', 'codex-cli:g'] })
+    const beside = both('deepseek:f + codex-cli:g', {})
+    expect(spending('refine', beside, 0)).toEqual({ headline: 'spent', uncounted: codex })
+    const unknown = both('deepseek:f + x:y', { quota: [], unpriced: ['x:y'] })
+    expect(spending('refine', unknown, 0.1)).toEqual({ headline: 'spent', uncounted: ['x:y'] })
+  })
+
   it('leaves an unknown price to the provider until some of it is known', () => {
     const unknown = { ...mixed, unpriced: ['x:y'], high_usd: null }
     expect(spending('auto', unknown, 0)).toEqual({ headline: 'provider', uncounted: ['x:y', ...codex] })

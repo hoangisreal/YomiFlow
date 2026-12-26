@@ -9,7 +9,7 @@ from typing import Annotated, Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from yomiflow.engines.translate.reading import ReviewDepth
-from yomiflow.engines.translate.state import RefineMode
+from yomiflow.engines.translate.state import EditMode
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import (
@@ -194,7 +194,7 @@ class ReviewSettingsView(BaseModel):
     """Autonomous AI review settings saved in app-settings.json (ADR-0023)."""
 
     model_config = ConfigDict(extra="forbid")
-    refine_mode: RefineMode = "session"
+    refine_mode: EditMode = "session"
     auto_review: bool = False
     review_depth: ReviewDepth = "sample"
 

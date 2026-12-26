@@ -138,7 +138,8 @@ export function spending(
   const whole = WHOLE_RUNS.has(kind)
   const trial = kind === 'sample'
   const step = trial ? [] : (STAGE_KEYS[KIND_STAGE[kind] ?? 'other'] ?? [])
-  const used = new Set(step.map((key) => p.stage_models?.[key]))
+  // "a + b": two models share the edit step (the combined mode).
+  const used = new Set(step.flatMap((key) => p.stage_models?.[key]?.split(' + ') ?? [undefined]))
   const quota = whole ? p.quota : trial ? (p.sample_quota ?? []) : p.quota.filter((m) => used.has(m))
   // A trial has a price when its models do; the list of the unknown ones is the whole run's.
   const unknown = whole || (trial && p.sample_high_usd == null) ? p.unpriced : p.unpriced.filter((m) => used.has(m))

@@ -4201,7 +4201,7 @@ export interface components {
              * @default session
              * @enum {string}
              */
-            refine_mode: "editor" | "session";
+            refine_mode: "session" | "editor" | "both";
             /**
              * Review Depth
              * @default sample

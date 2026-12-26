@@ -16,7 +16,11 @@ from yomiflow.content.bible.xungho import (
     resolve,
 )
 from yomiflow.engines.prescan.cues import honorific_facts
-from yomiflow.engines.prescan.prompts import EDGE_FIX_SYSTEM
+from yomiflow.engines.prescan.prompts import (
+    EDGE_FIX_SYSTEM,
+    MAP_MAX_OUTPUT,
+    MAP_MAX_OUTPUT_REASONING,
+)
 from yomiflow.engines.prescan.schema import EdgeFixes, Reduced, ReducedEdge
 from yomiflow.infra.llm.errors import (
     LLMError,
@@ -158,7 +162,10 @@ def fix_edges(
             user=f"# Nhân vật\n{cast}\n\n# Cạnh cần sửa\n{payload}",
             schema=EdgeFixes,
             purpose="prescan.fix_edges",
-            max_output_tokens=8_000,
+            # The same room as for a chapter: thinking counts too, and a cut reply loses the pairs.
+            max_output_tokens=MAP_MAX_OUTPUT
+            if runner.thinking in {None, "off"}
+            else MAP_MAX_OUTPUT_REASONING,
         )
     except LLMError as exc:
         logger.warning("sửa quan hệ xưng hô thất bại (%s); các quan hệ lỗi sẽ bị bỏ", exc)

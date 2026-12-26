@@ -267,7 +267,7 @@ class SceneTranslator(RunBase):
             notes[n] = notes.get(n, 0) + 1
         # Reasoning tokens count against max_tokens: a measured run with thinking=low spent 10k of
         # 16k on reasoning and the answer was cut off (paid twice).
-        reserve = REASONING_RESERVE.get(self.thinking, 0)
+        reserve = REASONING_RESERVE.get(self.runner.thinking or self.thinking, 0)
         budget = OUTPUT_BUDGET * self.max_output_tokens
         if reserve:
             budget = max(MIN_BATCH_BUDGET, budget - reserve)

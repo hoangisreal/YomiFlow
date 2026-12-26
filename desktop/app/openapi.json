@@ -5662,6 +5662,9 @@
     "additionalProperties": false,
     "description": "``provider:model`` per step; the chain lists what translate may switch to, in order.",
     "properties": {
+     "effort": {
+      "$ref": "#/components/schemas/StepEffort"
+     },
      "fallback": {
       "anyOf": [
        {
@@ -5683,6 +5686,18 @@
       "maxLength": 200,
       "title": "Prescan Reduce",
       "type": "string"
+     },
+     "review": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Review"
      },
      "translate": {
       "maxLength": 200,
@@ -5793,6 +5808,129 @@
      "cost_usd"
     ],
     "title": "StepCost",
+    "type": "object"
+   },
+   "StepEffort": {
+    "additionalProperties": false,
+    "description": "Reasoning effort per step (``[effort]``); None follows what :func:`effort_for` says.",
+    "properties": {
+     "fallback": {
+      "anyOf": [
+       {
+        "enum": [
+         "off",
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Fallback"
+     },
+     "prescan_map": {
+      "anyOf": [
+       {
+        "enum": [
+         "off",
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Prescan Map"
+     },
+     "prescan_reduce": {
+      "anyOf": [
+       {
+        "enum": [
+         "off",
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Prescan Reduce"
+     },
+     "refine": {
+      "anyOf": [
+       {
+        "enum": [
+         "off",
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refine"
+     },
+     "review": {
+      "anyOf": [
+       {
+        "enum": [
+         "off",
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Review"
+     },
+     "spares": {
+      "additionalProperties": {
+       "enum": [
+        "off",
+        "low",
+        "medium",
+        "high"
+       ],
+       "type": "string"
+      },
+      "title": "Spares",
+      "type": "object"
+     },
+     "translate": {
+      "anyOf": [
+       {
+        "enum": [
+         "off",
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Translate"
+     }
+    },
+    "title": "StepEffort",
     "type": "object"
    },
    "StyleBody": {
@@ -6180,6 +6318,7 @@
       "enum": [
        "off",
        "low",
+       "medium",
        "high"
       ],
       "title": "Thinking",

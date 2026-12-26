@@ -11,6 +11,7 @@ from __future__ import annotations
 import ipaddress
 import os
 import re
+from collections.abc import Iterable
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
@@ -50,6 +51,16 @@ class ModelPrice(BaseModel):
 _EFFORT_ORDER = ("minimal", "low", "medium", "high", "xhigh", "max")
 
 
+def nearest_effort(level: str, supported: Iterable[str]) -> str | None:
+    """``level`` if a model takes it, else the next lower one it takes, else its lowest.
+
+    Down, not up: nobody pays for more reasoning than they chose. None: no known level at all."""
+    offered = set(supported)
+    known = [e for e in _EFFORT_ORDER if e in offered]
+    lower = [e for e in known if _EFFORT_ORDER.index(e) <= _EFFORT_ORDER.index(level)]
+    return lower[-1] if lower else known[0] if known else None
+
+
 class ModelReasoning(BaseModel):
     """Reasoning control advertised by a gateway's ``GET /models`` (OpenRouter).
 
@@ -61,10 +72,9 @@ class ModelReasoning(BaseModel):
     mandatory: bool
     supported_efforts: tuple[str, ...] = ()
 
-    def lowest_effort(self) -> str:
-        """Lowest non-disabling effort this model advertises, or ``low`` when none are known."""
-        allowed = [effort for effort in _EFFORT_ORDER if effort in self.supported_efforts]
-        return allowed[0] if allowed else "low"
+    def effort(self, level: str) -> str:
+        """What to send for ``level``: a model that says nothing takes the usual ones."""
+        return nearest_effort(level, self.supported_efforts) or level
 
 
 class ModelCaps(BaseModel):

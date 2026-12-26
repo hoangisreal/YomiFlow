@@ -9,7 +9,7 @@ from yomiflow.content.bible.model import Bible, confirm_volume_edges
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
-from yomiflow.usecases.config import Settings
+from yomiflow.usecases.config import Settings, effort_for
 from yomiflow.usecases.services.address import address_rules
 from yomiflow.usecases.services.locks import _locked
 from yomiflow.usecases.services.runners import (
@@ -38,9 +38,23 @@ def prescan(
     return run_prescan(
         settings.db_path,
         volume_id,
-        map_runner=make_runner(settings.prescan_map, settings, volume_id, budget, notice),
+        map_runner=make_runner(
+            settings.prescan_map,
+            settings,
+            volume_id,
+            budget,
+            notice,
+            thinking=effort_for(settings, "prescan_map"),
+        ),
         map_model=settings.prescan_map.model,
-        reduce_runner=make_runner(settings.prescan_reduce, settings, volume_id, budget, notice),
+        reduce_runner=make_runner(
+            settings.prescan_reduce,
+            settings,
+            volume_id,
+            budget,
+            notice,
+            thinking=effort_for(settings, "prescan_reduce"),
+        ),
         reduce_model=settings.prescan_reduce.model,
         concurrency=settings.concurrency,
         progress=notice.report if progress is not None else None,

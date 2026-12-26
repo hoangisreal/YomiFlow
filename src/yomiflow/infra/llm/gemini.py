@@ -33,6 +33,7 @@ logger = logging.getLogger(__name__)
 _THINKING_LEVEL = {
     "off": types.ThinkingLevel.LOW,
     "low": types.ThinkingLevel.LOW,
+    "medium": types.ThinkingLevel.MEDIUM,
     "high": types.ThinkingLevel.HIGH,
 }
 _REFUSALS = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION", "SPII"}

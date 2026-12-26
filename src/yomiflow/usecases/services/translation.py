@@ -18,7 +18,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.shared.errors import coded
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import ModelChoice, Settings, effort_for, spare_effort
 from yomiflow.usecases.services.app_settings import review_model
 from yomiflow.usecases.services.locks import _locked, volume_lock
 from yomiflow.usecases.services.quality import qa_chapters
@@ -229,7 +229,9 @@ def translator(
     fallback = None
     if (fb := _refusal_fallback(settings)) is not None:
         try:
-            fallback = (make_runner(fb, settings, volume_id, budget, notice), fb.model)
+            level = effort_for(settings, "fallback")
+            runner = make_runner(fb, settings, volume_id, budget, notice, thinking=level)
+            fallback = (runner, fb.model)
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # The refusal fallback is optional; a missing key must not block the main model.
             _say_skipped(
@@ -243,7 +245,8 @@ def translator(
         if choice.model.endswith(":free"):
             raise _free_refused(ProviderError, choice, "bước dịch")
         try:
-            runner = make_runner(choice, settings, volume_id, budget, notice)
+            level = spare_effort(settings, choice)
+            runner = make_runner(choice, settings, volume_id, budget, notice, thinking=level)
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # Like the refusal fallback: a chain model without a key is left out, not fatal.
             _say_skipped("bỏ qua model %s trong tuyến: %s", choice, exc, chosen=True)
@@ -255,7 +258,8 @@ def translator(
         # Optional: without it, lines the route fails on stay for the reader to see. Its profile
         # may be gone or broken, which only a step that needs it has to report.
         try:
-            runner = make_runner(reviewer, settings, volume_id, budget, notice)
+            level = effort_for(settings, "review")
+            runner = make_runner(reviewer, settings, volume_id, budget, notice, thinking=level)
             rescuers.append(RouteEntry(runner, reviewer.model))
         except (MissingAPIKeyError, LocalServerDownError, ProviderError) as exc:
             logger.info("model duyệt %s không giúp dịch câu lỗi được: %s", reviewer, exc)
@@ -269,7 +273,7 @@ def translator(
         fallback=fallback,
         concurrency=settings.concurrency,
         session_cap=settings.session_token_cap,
-        thinking=settings.thinking,
+        thinking=effort_for(settings, "translate"),
         temperature=settings.temperature,
         max_output_tokens=settings.max_output_tokens,
         offpeak_only=settings.offpeak_only,

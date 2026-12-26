@@ -39,6 +39,6 @@
 - `suggestions.py`: `rule_suggestions` · `reference.py`: `add_reference`, `learn_from_reference`
 - `connections.py`: `list_connection_views`, `upsert_custom_provider`
 - `secret_store.py`: `use_secret_store`, `unlock_vault`, `setup_secret_backend`
-- `app_settings.py`: `set_stage_models`, `set_budget` · `readiness.py`: `stage_readiness`, `require_ready`
+- `app_settings.py`: `set_stage_models`, `set_budget`, `review_model` · `readiness.py`: `stage_readiness`, `require_ready`
 
 Tests: `tests/usecases/`, `tests/interfaces/`, `tests/contract/test_coded_errors.py`. ADRs: 0012, 0013, 0020, 0021, 0028.

@@ -16,7 +16,14 @@ from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.usecases import services
-from yomiflow.usecases.config import ModelChoice, Settings, app_settings_path, custom_key_env
+from yomiflow.usecases.config import (
+    ModelChoice,
+    Settings,
+    StepEffort,
+    app_settings_path,
+    config_path,
+    custom_key_env,
+)
 
 KEY = "sk-test-0123456789abcd"
 GW = {"base_url": "https://gw.example/v1"}
@@ -157,14 +164,73 @@ def test_stage_models_round_trip(client: TestClient, settings: Settings) -> None
     }
     reply = client.put("/api/v1/stage-models", json=body)
     assert reply.status_code == 200, reply.text
-    assert reply.json() == body
-    assert client.get("/api/v1/stage-models").json() == body
+    unset = {"review": None, "effort": StepEffort().model_dump()}
+    assert reply.json() == {**body, **unset}
+    assert client.get("/api/v1/stage-models").json() == {**body, **unset}
+    assert "effort" not in json.loads(app_settings_path().read_text())  # 0.5.0 still loads it
     assert str(settings.translate) == "my-gw:glm-9" and settings.fallback is None
     assert [str(c) for c in settings.translate_chain] == ["deepseek:deepseek-flash"]
     # A provider in use cannot be removed out from under the stages.
     assert client.delete("/api/v1/providers/my-gw").status_code == 409
     # Survives a restart: the next load reads the same file.
     assert str(Settings.load().translate) == "my-gw:glm-9"
+
+
+def test_the_review_model_and_effort_levels_are_saved(
+    client: TestClient, settings: Settings
+) -> None:
+    levels = {"translate": "low", "review": "medium", "spares": {"echo:echo": "high"}}
+    body = {**ECHO, "fallback": None, "review": "echo:judge", "effort": levels}
+    reply = client.put("/api/v1/stage-models", json=body)
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["review"] == "echo:judge"
+    assert reply.json()["effort"] == {**StepEffort().model_dump(), **levels}
+    assert str(settings.review) == "echo:judge" and settings.effort.review == "medium"
+    assert Settings.load().effort == settings.effort
+    # A client that knows neither field changes neither.
+    assert client.put("/api/v1/stage-models", json={**ECHO, "fallback": None}).status_code == 200
+    assert str(settings.review) == "echo:judge" and settings.effort.review == "medium"
+    bad = {**body, "effort": {"translate": "turbo"}}
+    assert client.put("/api/v1/stage-models", json=bad).status_code == 422
+    cleared: dict[str, object] = {**ECHO, "fallback": None, "review": None, "effort": {}}
+    assert client.put("/api/v1/stage-models", json=cleared).status_code == 200
+    assert Settings.load().review is None and Settings.load().effort == StepEffort()
+
+
+def test_saving_models_keeps_the_effort_of_the_command_line(
+    client: TestClient, settings: Settings
+) -> None:
+    body: dict[str, object] = {**ECHO, "fallback": None}
+    saved = {**body, "effort": {"translate": "high"}}
+    assert client.put("/api/v1/stage-models", json=saved).status_code == 200
+    settings.effort = StepEffort()  # as after a restart with serve --thinking low
+    for unchanged in (body, saved):
+        assert client.put("/api/v1/stage-models", json=unchanged).status_code == 200
+        assert settings.effort == StepEffort()
+    changed = {**body, "effort": {"translate": "medium"}}
+    assert client.put("/api/v1/stage-models", json=changed).status_code == 200
+    assert settings.effort.translate == "medium"
+
+
+def test_a_review_model_written_in_the_config_file_later_still_counts(client: TestClient) -> None:
+    """The app sends back the whole page, "review": null included, whatever was changed."""
+    body = {**ECHO, "fallback": None, "review": None}
+    assert client.put("/api/v1/stage-models", json=body).status_code == 200
+    config_path().write_text('[models]\nreview = "echo:judge"\n')
+    assert str(Settings.load().review) == "echo:judge"
+    # Cleared in the app while the file names one: the app wins.
+    assert client.put("/api/v1/stage-models", json=body).status_code == 200
+    assert Settings.load().review is None
+
+
+def test_effort_is_saved_over_a_model_only_the_config_file_has(client: TestClient) -> None:
+    """The app's models replaced the one of a provider that is gone: that loads, so it saves."""
+    config_path().parent.mkdir(parents=True, exist_ok=True)
+    config_path().write_text('[models]\ntranslate = "gone:m"\n')
+    body = {**ECHO, "fallback": None, "effort": {"translate": "low"}}
+    reply = client.put("/api/v1/stage-models", json=body)
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["effort"]["translate"] == "low"
 
 
 def test_unknown_provider_in_stage_models_is_refused(client: TestClient) -> None:

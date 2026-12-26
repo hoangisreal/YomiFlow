@@ -17,7 +17,7 @@ from yomiflow.infra.llm.errors import LocalServerDownError, MissingAPIKeyError, 
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.shared.errors import code_of, coded
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import ModelChoice, Settings, effort_for, spare_effort
 from yomiflow.usecases.services.runners import _free_refused, make_runner
 
 logger = logging.getLogger(__name__)
@@ -101,7 +101,7 @@ def switch_route(settings: Settings, volume_id: int, specs: list[str]) -> RouteV
         raise coded(ValueError("tuyến cần ít nhất một model"), "route_empty")
     budget = eng.route_state().budget
     entries: list[RouteEntry] = []
-    for spec in specs:
+    for n, spec in enumerate(specs):
         try:
             choice = ModelChoice.parse(spec)
         except ConfigError as err:
@@ -112,7 +112,14 @@ def switch_route(settings: Settings, volume_id: int, specs: list[str]) -> RouteV
             raise _free_refused(ValueError, choice, "bước dịch")
         try:
             # The job's retry notice, so retries on the new route show in its progress too.
-            runner = make_runner(choice, settings, volume_id, budget, eng.retry_notice)
+            runner = make_runner(
+                choice,
+                settings,
+                volume_id,
+                budget,
+                eng.retry_notice,
+                thinking=spare_effort(settings, choice) if n else effort_for(settings, "translate"),
+            )
         except (MissingAPIKeyError, LocalServerDownError) as err:
             # Keeps the cause's code ("api_key_missing", "ai_not_running") for the app.
             found = code_of(err)

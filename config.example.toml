@@ -9,6 +9,7 @@
 translate = "deepseek:deepseek-flash"
 prescan_map = "deepseek:deepseek-flash"
 prescan_reduce = "deepseek:deepseek-v4-pro"
+# review = "deepseek:deepseek-v4-pro"  # AI review and independent editor; unset: prescan_reduce
 fallback = "gemini:gemini-3.8-flash"   # refusals only; "none" to disable; must be a different model family
 # A route instead of one model: primary first, then models to switch to when the account fails
 # (quota used up, key rejected, signed out) or a scene is refused. Lines already done are kept.
@@ -17,6 +18,19 @@ fallback = "gemini:gemini-3.8-flash"   # refusals only; "none" to disable; must 
 [run]
 budget_usd = 5.0     # cap per volume; only works for models with a known price
 concurrency = 4
+
+# How hard the model thinks before it answers, for each step: off, low, medium, high. More is slower
+# and costs more. A model that cannot stop thinking uses low for off; a level a model does not
+# have becomes the nearest lower one it has. Without a line here: translate, refine and review follow [run] thinking, reading ahead is
+# off, and a spare model follows translate.
+# [effort]
+# translate = "off"
+# prescan_map = "low"        # reading ahead, chapter by chapter
+# prescan_reduce = "medium"  # merging into the notebook of the series
+# refine = "low"
+# review = "medium"
+# fallback = "low"           # scenes the translate model refused
+# spares = { "agy:claude-sonnet-5-5" = "low" }   # the other models of a translate route
 
 # Keep a preset's endpoint but fetch its key from a password manager / OS keyring.
 # The command runs without a shell and must print the key on stdout.

@@ -7,9 +7,10 @@ import math
 import re
 import sys
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, get_args
 
 from yomiflow import __version__
+from yomiflow.infra.llm.types import Thinking
 from yomiflow.interfaces.cli.output import ExitCode
 from yomiflow.usecases.config import MAX_CONCURRENCY
 
@@ -137,8 +138,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--thinking",
-        choices=("off", "low", "high"),
-        help="reasoning effort for translate/refine (overrides config.toml [run])",
+        choices=get_args(Thinking),
+        help="reasoning effort for translate/refine/review (overrides [run] and [effort])",
     )
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument(

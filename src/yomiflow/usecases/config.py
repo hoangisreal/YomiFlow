@@ -83,6 +83,23 @@ RUN_KEYS = (
 )
 
 
+class StepEffort(BaseModel):
+    """Reasoning effort per step (``[effort]``); None follows what :func:`effort_for` says."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+    translate: Thinking | None = None
+    prescan_map: Thinking | None = None
+    prescan_reduce: Thinking | None = None
+    refine: Thinking | None = None
+    review: Thinking | None = None
+    fallback: Thinking | None = None
+    # By ``provider:model``, so removing or reordering spare models never shifts a level.
+    spares: dict[str, Thinking] = Field(default_factory=dict)
+
+
+EffortStep = Literal["translate", "prescan_map", "prescan_reduce", "refine", "review", "fallback"]
+
+
 class Settings(BaseModel):
     """Data folder, model per step (ADR-0008) and run limits; config files override defaults."""
 
@@ -101,7 +118,9 @@ class Settings(BaseModel):
     budget_usd: float | None = Field(default=5.0, ge=0, allow_inf_nan=False)
     session_token_cap: int = Field(default=11_000, ge=1_000)
     # Phase 2 call parameters (config.toml [run]); defaults are what was hard-coded before.
+    # ``thinking`` is what translate, refine and review follow while ``effort`` sets no level.
     thinking: Thinking = "off"
+    effort: StepEffort = Field(default_factory=StepEffort)
     temperature: float = Field(default=1.0, ge=0, le=2)
     max_output_tokens: int = Field(default=16_000, ge=1_000)
     # Pause DeepSeek calls in its full-price hours (half price off-peak); other models ignore it.
@@ -180,7 +199,7 @@ class Settings(BaseModel):
 
     @classmethod
     def from_config(cls, data: dict[str, Any], *, source: str = "config.toml") -> Settings:
-        unknown = set(data) - {"models", "providers", "run", "export"}
+        unknown = set(data) - {"models", "providers", "run", "effort", "export"}
         if unknown:
             raise ConfigError(f"{source}: mục không hợp lệ {sorted(unknown)}")
         try:
@@ -215,6 +234,8 @@ class Settings(BaseModel):
             if profile.cli == "claude":
                 on = {"enabled": run.get("claude_plan") is True}
                 update["providers"][name] = profile.model_copy(update=on)
+        if "effort" in data:
+            update["effort"] = data["effort"]
         if "export" in data:
             export_raw = data["export"]
             if not isinstance(export_raw, dict):
@@ -280,6 +301,28 @@ class Settings(BaseModel):
         )
 
 
+def effort_for(settings: Settings, step: EffortStep) -> Thinking:
+    """The reasoning effort of ``step``: its own level, else the one it follows.
+
+    Reading ahead never followed ``[run] thinking``: a level someone set there for translating
+    must not start to cost more in another step."""
+    own: Thinking | None = getattr(settings.effort, step)
+    if own is not None:
+        return own
+    if step in {"prescan_map", "prescan_reduce"}:
+        return "off"
+    return effort_for(settings, "translate") if step == "fallback" else settings.thinking
+
+
+def spare_effort(settings: Settings, choice: ModelChoice) -> Thinking:
+    """The effort of a model that takes over translating; the translate step's when not set.
+
+    Levels stay saved when a model leaves the list: one that became the translate model since
+    follows its step."""
+    own = settings.effort.spares.get(str(choice)) if choice != settings.translate else None
+    return own or effort_for(settings, "translate")
+
+
 def _read_toml(path: Path) -> dict[str, Any]:
     try:
         raw = path.read_bytes()
@@ -301,7 +344,7 @@ def _read_toml(path: Path) -> dict[str, Any]:
 # write it can at most point a custom provider's own key somewhere.
 
 APP_SETTINGS_NAME = "app-settings.json"
-APP_SECTIONS = frozenset({"providers", "models", "run", "export"})
+APP_SECTIONS = frozenset({"providers", "models", "run", "effort", "export"})
 # Run settings the app may set (the rest stays in config.toml).
 APP_RUN_KEYS = frozenset({"budget_usd", "thinking", "refine_mode", "auto_review", "claude_plan"})
 # Transport and pricing only. kind is always "openai"; the key's secret-store entry is derived
@@ -419,6 +462,12 @@ def merge_app_settings(
         raise ConfigError(f"{source}: run chỉ nhận {', '.join(sorted(APP_RUN_KEYS))}")
     if run:
         merged["run"] = {**toml.get("run", {}), **run}
+    effort = app.get("effort")
+    if effort is not None:
+        if not isinstance(effort, dict):
+            raise ConfigError(f"{source}: effort phải là một đối tượng")
+        base = toml.get("effort")
+        merged["effort"] = {**(base if isinstance(base, dict) else {}), **effort}
     export_cfg = app.get("export")
     if export_cfg is not None:
         if not isinstance(export_cfg, dict):

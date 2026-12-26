@@ -78,7 +78,7 @@ from yomiflow.interfaces.cli.volumes import (
     _restore,
     _status,
 )
-from yomiflow.usecases.config import ConfigError, ModelChoice, Settings
+from yomiflow.usecases.config import ConfigError, ModelChoice, Settings, StepEffort
 from yomiflow.usecases.file_log import add_file_log
 
 
@@ -104,7 +104,10 @@ def settings_from(args: argparse.Namespace) -> Settings:
     if args.concurrency:
         settings = settings.model_copy(update={"concurrency": args.concurrency})
     if args.thinking:
-        settings = settings.model_copy(update={"thinking": args.thinking})
+        # For this run, over the levels saved per step; reading ahead keeps its own.
+        effort = settings.effort
+        kept = StepEffort(prescan_map=effort.prescan_map, prescan_reduce=effort.prescan_reduce)
+        settings = settings.model_copy(update={"thinking": args.thinking, "effort": kept})
     if args.dry_run:
         settings = settings.all_on("echo")
     if args.all_models or args.model or args.dry_run:

@@ -16,10 +16,21 @@
   a hash of its first two messages, as a header (`session_header`) or `prompt_cache_key`. Where a cache must be asked
   for (Anthropic; Claude and Qwen on OpenRouter, `cache_marks`), `cache_points` marks the system prompt, the chapter
   and the last ask.
+- **Effort per step** (`[effort]`, #154): each step and each spare model has its own level, as reasoning helps
+  correcting more than translating. Unset, translate, refine and review follow `[run] thinking`, reading ahead uses
+  `off`, a spare model follows translate. The level sits on the runner, so a route switch, a refused scene and a
+  rescued line keep the one of the model that answers. Spare levels are kept by `provider:model`: a removed or moved
+  model never shifts them. Phase 1 checkpoints leave the level out: a book is not read again because a
+  setting changed.
+- **Four levels for every vendor:** `off`, `low`, `medium`, `high`. Vendors differ (agy stops at `xhigh`, Codex goes to
+  `max` and beyond, DeepSeek has no `medium`), and a list per model would have to be learned again for each. `off` is
+  `low` on a model that cannot stop; a level it lacks becomes the nearest **lower** one (`nearest_effort`), so nobody
+  pays for more than they chose.
 - **Gateway reasoning:** the OpenRouter preset sends its unified `reasoning` parameter from YomiFlow's thinking level.
-  `off` sends `enabled: false` when `GET /models` marks reasoning optional, the lowest advertised effort when reasoning
-  is mandatory (e.g. Gemini 3.8 Flash rejects disabling), and `low` when that metadata is not cached; `low`/`high` send
-  the same effort. Reasoning metadata is cached with prices and never blocks a run.
+  `off` sends `enabled: false` when `GET /models` marks reasoning optional, and counts as `low` when reasoning is
+  mandatory (e.g. Gemini 3.8 Flash rejects disabling) or that metadata is not cached. Other levels are sent as the
+  nearest lower advertised effort, or as they are without metadata. Reasoning metadata is cached with prices and
+  never blocks a run.
 - **Providers added in the app** live in `app-settings.json`. Fields that run commands or name a key variable are
   refused, and their key is `YOMIFLOW_CUSTOM_<NAME>_API_KEY`, so none can read another provider's key. They cannot
   shadow a preset or `config.toml`. Changing the host deletes the key.

@@ -36,7 +36,7 @@ Docs leave the layer out: `store/` is `infra/store/`.
   `queue_plan` (per mode), `run_auto_queue`, `paid_stages`, `STEPS`
   (prescan, translate, pronoun-fix, refine, qa), `AUTO_STEPS` (then export). Not the same as `yomiflow run`
   (`cli/translation.py`) · `usecases/comparing.py`: `compare`, `compare_plan` (blind comparison, ADR-0020)
-- `usecases/config.py`: `Settings`, `RUN_KEYS`, `merge_app_settings`. A new `[run]` key
+- `usecases/config.py`: `Settings`, `effort_for`, `RUN_KEYS`, `merge_app_settings`. A new `[run]` key
   joins `RUN_KEYS` and `Settings`, and `APP_RUN_KEYS` when the app may save it
 - `shared/paths.py`: `config_dir`, `default_data_dir`
 - `usecases/file_log.py`: `add_file_log` (private rotating log, CLI and sidecar)

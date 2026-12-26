@@ -43,6 +43,7 @@ from yomiflow.engines.prescan.prompts import (
     CAST_SYSTEM_JA,
     MAP_MAX_CHARS,
     MAP_MAX_CHARS_JA,
+    MAP_MAX_OUTPUT_REASONING,
     MAP_SYSTEM,
     MAP_SYSTEM_JA,
     PROMPT_VERSION,
@@ -220,6 +221,8 @@ def _run(
     lock = threading.Lock()
 
     room = OutputRoom()  # one for the run: the next chapter starts with what this one needed
+    if map_runner.thinking not in {None, "off", "low"}:
+        room.tokens = MAP_MAX_OUTPUT_REASONING  # or the first reply is cut off, and paid for
     failed: dict[int, str] = {}
     first_error: LLMError | None = None
 

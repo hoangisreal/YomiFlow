@@ -51,7 +51,7 @@ uv run yomiflow backup                                 # back up the database
 
 ## Options and configuration
 Global options go before the command: `--model provider:model`, `--all-models provider:model`, `--budget 5`,
-`--concurrency 4`, `--thinking off|low|high`, `--data-dir <dir>`, `--dry-run`, `--json`.
+`--concurrency 4`, `--thinking off|low|medium|high`, `--data-dir <dir>`, `--dry-run`, `--json`.
 
 `config.toml` goes in the config folder: `~/.config/yomiflow/` on Linux, `%LOCALAPPDATA%\YomiFlow\` on Windows,
 `~/Library/Application Support/YomiFlow/` on macOS. [`config.example.toml`](../config.example.toml) explains every key.

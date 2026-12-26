@@ -17,6 +17,7 @@ from yomiflow.infra.llm.price_cache import cached_prices_for, cached_reasoning_f
 from yomiflow.infra.llm.pricing import Budget, has_offpeak, seconds_until_offpeak
 from yomiflow.infra.llm.profiles import vendor_of
 from yomiflow.infra.llm.runtime import BadReply, CallRecord, LLMRunner, OnRetry, Retrying
+from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
 from yomiflow.shared.errors import coded
@@ -141,7 +142,9 @@ def make_runner(
     on_retry: OnRetry | None = None,
     *,
     purpose_prefix: str = "",
+    thinking: Thinking | None = None,
 ) -> LLMRunner:
+    """``thinking``: this model's own effort, over what the engine asks for."""
     from yomiflow.infra.llm.catalog import entry_for
     from yomiflow.infra.llm.connections import app_name, local_server_down
 
@@ -173,6 +176,7 @@ def make_runner(
         purpose_prefix=purpose_prefix,
         on_retry=on_retry,
         fetched_prices=cached_prices_for(settings.price_cache_file, choice.provider),
+        thinking=thinking,
     )
 
 

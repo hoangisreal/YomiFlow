@@ -15,6 +15,7 @@ from yomiflow.usecases.config import (
     STAGES,
     ModelChoice,
     Settings,
+    StepEffort,
     load_app_settings,
     save_app_settings,
 )
@@ -31,6 +32,10 @@ class StageModels(BaseModel):
     translate_chain: list[Annotated[str, Field(max_length=200)]] = Field(
         default_factory=list, max_length=8
     )
+    # None: the model that merges the notebook reviews too. Left out of a request, this and
+    # ``effort`` stay as they are.
+    review: str | None = Field(default=None, max_length=200)
+    effort: StepEffort = Field(default_factory=StepEffort)
 
 
 class BudgetView(BaseModel):
@@ -79,7 +84,27 @@ def stage_models(settings: Settings) -> StageModels:
         prescan_reduce=str(saved.prescan_reduce),
         fallback=str(saved.fallback) if saved.fallback else None,
         translate_chain=[str(c) for c in saved.translate_chain],
+        review=str(saved.review) if saved.review else None,
+        effort=saved.effort,
     )
+
+
+def _put_review(app: dict[str, Any], settings: Settings, review: str | None) -> None:
+    """``app["models"]`` has no review yet. Written only over another one in config.toml: the
+    app sends the field with every change, and must not hide a line added there later."""
+    by_hand = settings.with_app_settings(app).review
+    if (review or None) != (str(by_hand) if by_hand else None):
+        app["models"]["review"] = review or "none"
+
+
+def _put_effort(app: dict[str, Any], settings: Settings, effort: StepEffort) -> bool:
+    """True when that changed the saved levels. Every level by name, None included: it has to
+    win over one in config.toml. No section when config.toml says the same: YomiFlow 0.5.0
+    refuses to load it."""
+    before = app.pop("effort", None)
+    if effort != settings.with_app_settings(app).effort:
+        app["effort"] = effort.model_dump()
+    return bool(app.get("effort") != before)
 
 
 def set_stage_models(
@@ -95,6 +120,7 @@ def set_stage_models(
         )
     with guard:
         app = load_app_settings(settings.app_settings_file)
+        before = app.get("models") or {}
         app["models"] = {
             "translate": [body.translate, *body.translate_chain]
             if body.translate_chain
@@ -103,7 +129,15 @@ def set_stage_models(
             "prescan_reduce": body.prescan_reduce,
             "fallback": body.fallback or "none",
         }
-        _write_app_settings(settings, app, (*STAGES, "translate_chain"))
+        if "review" not in body.model_fields_set:
+            app["models"] |= {k: v for k, v in before.items() if k == "review"}
+        else:
+            _put_review(app, settings, body.review)
+        fields: tuple[str, ...] = (*STAGES, "translate_chain")
+        # Unchanged levels stay out of the live settings: ``serve --thinking`` set those.
+        if "effort" in body.model_fields_set and _put_effort(app, settings, body.effort):
+            fields = (*fields, "effort")
+        _write_app_settings(settings, app, fields)
     return stage_models(settings)
 
 

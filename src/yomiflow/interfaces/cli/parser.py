@@ -447,7 +447,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("volume_id", type=int)
     p.add_argument("--no-editor", action="store_true", help="skip the standalone editor pass")
     p.add_argument("--no-resolve", action="store_true", help="skip the Auto-Resolve QA loop")
-    p.add_argument("--no-audit", action="store_true", help="skip LLM chapter quality scoring")
+    p.add_argument(
+        "--read",
+        choices=["sample", "whole"],
+        help="score a few lines of each chapter, or read every line and list what is wrong "
+        "(default: settings.review_depth)",
+    )
+    p.add_argument(
+        "--no-audit", action="store_true", help="skip LLM chapter quality scoring and --read"
+    )
     p.add_argument("--max-rounds", type=int, default=2, help="max Auto-Resolve rounds (default 2)")
 
     p = sub.add_parser("export", help="write the Vietnamese EPUB")

@@ -588,6 +588,7 @@ def refine_scene_request(
 RESOLVE_VERSION = "res-v2"
 CONSISTENCY_VERSION = "cons-v1"
 AUDIT_VERSION = "aud-v1"
+READ_VERSION = "read-v1"
 
 
 def resolve_system_prompt(bible: Bible, lang: str = "en") -> str:
@@ -740,6 +741,73 @@ def audit_chapter_request(
     )
 
 
+def read_system_prompt(bible: Bible, lang: str = "en") -> str:
+    src_label = "Nhật → Việt" if _ja(lang) else "Anh → Việt"
+    guide = (
+        f"Bạn là người soát bản dịch light novel {src_label}. Đọc từng dòng, đối chiếu bản dịch "
+        "với nguyên văn và CHỈ liệt kê những dòng SAI. Không chấm điểm, không khen, không viết "
+        "lại dòng đã ổn.\n"
+        "Loại lỗi (`kind`):\n"
+        "- `meaning`: bản dịch nói khác nguyên văn: ngược nghĩa, sai người làm, sai số lượng, "
+        "sai thời gian, thêm hoặc bỏ mất ý.\n"
+        "- `address`: xưng hô trái bảng đang hiệu lực, hoặc ngôi kể sai.\n"
+        "- `term`: tên riêng hoặc thuật ngữ khác sổ tay.\n"
+        "- `style`: câu tiếng Việt lủng củng, dịch từng chữ, người Việt không nói vậy.\n"
+        "Mức độ (`severity`):\n"
+        "- `major`: người đọc hiểu sai chuyện, sai quan hệ giữa hai nhân vật, hoặc câu vô nghĩa.\n"
+        "- `minor`: vẫn hiểu đúng nhưng cần sửa.\n"
+        "KHÔNG phải lỗi: dịch thoát mà giữ đúng ý; đảo trật tự câu; bỏ chủ ngữ hoặc thêm từ đệm "
+        "cho tự nhiên; gọi nhân vật bằng tên thay cho đại từ; chọn từ khác ý thích của bạn. "
+        "Phân vân thì bỏ qua: báo nhầm làm người đọc mất công hơn là sót một lỗi nhẹ.\n"
+        "Mỗi lỗi ghi: `line` (số dòng), `quote` (chép NGUYÊN VĂN vài từ sai trong bản dịch của "
+        "chính dòng đó), `fix` (cả dòng sau khi sửa, giữ đủ thẻ `<tN>`), `why` (lý do ngắn bằng "
+        "tiếng Việt). Mã `⟦…⟧` cuối dòng chỉ cho biết ai nói với ai: không chép lại.\n"
+        'Chỉ trả JSON: `{"errors": [{"line": 12, "kind": "meaning", "severity": "major", '
+        '"quote": "...", "fix": "...", "why": "..."}]}`. Không có lỗi: `{"errors": []}`.'
+    )
+    parts = [
+        guide,
+        "## Nhân vật (mã | tên | giới tính | đặc điểm | cách xưng trong lời kể)",
+        render_characters(bible),
+        "## Thuật ngữ",
+        render_glossary(bible),
+    ]
+    if bible.style_notes.strip():
+        parts += ["## Ghi chú của biên tập", bible.style_notes.strip()]
+    return "\n\n".join(parts)
+
+
+def read_request(
+    *,
+    title: str,
+    bible: Bible,
+    edges: list[Edge],
+    narrator: Character | None,
+    lead: Sequence[tuple[int, str, str]],
+    lines: Sequence[tuple[int, str, str, str]],
+    lang: str = "en",
+) -> str:
+    """``lead``: (ordinal, source, translation), only shown; ``lines`` add who speaks to whom."""
+    label = SOURCE_LABEL.get(lang, "EN")
+    out = [
+        f"# Chương: {title}",
+        "## Xưng hô đang hiệu lực (A→B: A tự xưng / A gọi B)",
+        render_edges(bible, edges),
+    ]
+    if narrator is not None:
+        self_term = f", xưng “{narrator.narrator_self}”" if narrator.narrator_self else ""
+        out += ["## Người kể", f"{narrator.code} ({narrator.name}){self_term}."]
+    if lead:
+        before = "\n".join(f"[{o}] {label}: {src} | VI: {vi}" for o, src, vi in lead)
+        out += ["## Ngay trước đó (chỉ để hiểu, không soát)", before]
+    body = "\n\n".join(
+        f"[{o}]\n{label}: {src}\nVI: {vi}{f' {notes}' if notes else ''}"
+        for o, src, vi, notes in lines
+    )
+    out += [f"## Các dòng cần soát ({lines[0][0]}–{lines[-1][0]})", body]
+    return "\n\n".join(out)
+
+
 # Revisions of the Japanese texts (ADR-0018), bumped when a Japanese text changes, so that
 # never re-runs English volumes. The Japanese version also carries the English one: header,
 # format rules and request wording are shared, and a bump of the English version for a change
@@ -759,6 +827,7 @@ JA_VERSIONS = {
     RESOLVE_VERSION: "ja-v1",
     CONSISTENCY_VERSION: "ja-v1",
     AUDIT_VERSION: "ja-v1",
+    READ_VERSION: "ja-v1",
 }
 
 

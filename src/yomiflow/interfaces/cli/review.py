@@ -98,6 +98,7 @@ def _review(args: argparse.Namespace, settings: Settings) -> int:
         check_consistency=True,
         score_audit=not args.no_audit,
         max_rounds=max(1, args.max_rounds),
+        depth=args.read,
         model=settings.translate if args.model else None,
     )
     print(report.model_dump_json(indent=2))

@@ -27,15 +27,19 @@ def test_review_settings_and_report_api(tmp_path: Path) -> None:
     # Default settings.
     got = client.get("/api/v1/settings/review")
     assert got.status_code == 200
-    assert got.json() == {"refine_mode": "session", "auto_review": False}
+    assert got.json() == {
+        "refine_mode": "session",
+        "auto_review": False,
+        "review_depth": "sample",
+    }
 
     # Update settings.
     put = client.put(
         "/api/v1/settings/review",
-        json={"refine_mode": "editor", "auto_review": True},
+        json={"refine_mode": "editor", "auto_review": True, "review_depth": "whole"},
     )
     assert put.status_code == 200
-    assert put.json() == {"refine_mode": "editor", "auto_review": True}
+    assert put.json() == {"refine_mode": "editor", "auto_review": True, "review_depth": "whole"}
 
     # Empty review report on fresh volume.
     rep = client.get(f"/api/v1/volumes/{vol}/review-report")

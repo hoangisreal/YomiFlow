@@ -441,6 +441,8 @@ export const en: Dict = {
       resolveFix: 'Auto-fix: {{detail}}',
       resolveScene: 'Round {{round}}/{{rounds}}: scene {{done}} of {{total}}',
       scoringChapter: 'Scoring chapter {{done}} of {{total}}',
+      reading: 'Reading the whole volume…',
+      readingPart: 'Reading part {{done}} of {{total}}',
     },
     outcome: {
       prescan: 'Notebook: {{characters}} characters, {{edges}} address pairs',
@@ -455,6 +457,8 @@ export const en: Dict = {
       refine: 'Edited: {{written}} segments changed, {{failed}} failed',
       auto_review:
         'AI review: {{score}}/100 · {{fixed}} fixed, {{dismissed}} dismissed, {{open}} open',
+      auto_review_read:
+        'AI review: read {{read}} of {{lines}} lines, major errors: {{major}}, minor: {{minor}} · {{fixed}} fixed, {{dismissed}} dismissed, {{open}} open',
       auto_review_partial:
         'AI review: {{score}}/100 · {{fixed}} fixed, {{dismissed}} dismissed, {{open}} open · chapters the model did not score: {{unscored}}',
       auto_review_unscored:
@@ -1719,11 +1723,16 @@ export const en: Dict = {
   },
   review: {
     title: 'Autonomous AI Review',
-    subtitle: 'Independent editor pass, bounded 2-round QA auto-resolution with regression guards, and MAS-LitEval quality scoring.',
+    subtitle: 'Independent editor pass, bounded 2-round QA auto-resolution with regression guards, then a reading of the translation: a scored sample, or the whole volume with every wrong line named.',
     runButton: 'Run AI Review',
     rerun: 'Re-run review',
-    confirmAsk: 'Run Autonomous AI Review on this volume? This calls the review model to edit, resolve QA issues, and score quality.',
-    confirmAskCost: 'Run Autonomous AI Review (estimated {{cost}})? This calls the review model to edit, resolve QA issues, and score quality.',
+    confirmAsk: 'Run Autonomous AI Review on this volume? This calls the review model to edit and resolve QA issues, then {{depth}}.',
+    confirmAskCost: 'Run Autonomous AI Review (estimated {{cost}})? This calls the review model to edit and resolve QA issues, then {{depth}}.',
+    askDepth: {
+      sample: 'scores a few lines of each chapter',
+      whole: 'reads the whole volume and lists every wrong line',
+      unknown: 'reads the translation',
+    },
     resolveInboxButton: 'Auto-resolve open issues',
     resolveInboxAsk: 'Run bounded AI auto-resolution on open QA findings (up to 2 rounds, never overwrites hand edits)?',
     summaryCounts: 'Fixed {{fixed}} · dismissed {{dismissed}} · escalated {{escalated}} · open {{open}}',
@@ -1732,6 +1741,22 @@ export const en: Dict = {
     consistencyTitle: 'Volume-level consistency notes',
     chaptersToggle: 'Chapter scores ({{count}})',
     notScored: 'Not scored',
+    readCounts: 'Major errors: {{major}} · minor: {{minor}}',
+    readCoverage: 'Read {{read}} of {{lines}} lines ({{percent}}%).',
+    readPartial: 'The model gave no answer for the rest; run the review again to read only that part.',
+    readClosed: '{{count}} listed errors are gone because their lines were changed.',
+    readClosed_one: '{{count}} listed error is gone because its line was changed.',
+    readClean: 'No wrong line found.',
+    readNote: 'The review only points these out; it changed none of the lines listed here. The model can be wrong too.',
+    readLine: 'Chapter {{chapter}}, line {{line}}',
+    readSuggestion: 'Suggested:',
+    readMinorToggle: 'Minor errors ({{count}})',
+    kind: {
+      meaning: 'Meaning',
+      address: 'Address',
+      term: 'Term',
+      style: 'Wording',
+    },
     unscoredNote: 'Chapters the model did not score: {{count}} of {{total}}; they are left out of the score. Run it again to score them.',
     actionsToggle: 'AI action log ({{count}})',
     verdict: {
@@ -1758,8 +1783,14 @@ export const en: Dict = {
       session: 'The translating model reviews itself (recommended)',
       editor: 'The review model starts afresh (only if it is stronger than the translator; a weaker one makes the text worse)',
     },
+    depth: 'How much the AI review reads',
+    depths: {
+      sample: 'A sample',
+      whole: 'The whole volume',
+    },
+    depthHint: 'A sample is 12 lines per chapter, with a score. The whole volume compares every line with the original and names the wrong ones, without a score; it costs more, and the question before a run names the price.',
     autoReviewToggle: 'AI review after step-by-step runs too',
-    autoReviewHint: 'Automatically resolves open QA findings, checks consistency, and scores the volume after translation.',
+    autoReviewHint: 'Automatically resolves open QA findings, checks consistency, and reads the translation again.',
     saved: 'Saved review settings',
   },
 }

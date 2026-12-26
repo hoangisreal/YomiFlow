@@ -105,3 +105,30 @@ def test_tokens_runs_every_step_offline(
 def test_table_gives_reasoning_per_token_of_answer() -> None:
     step = bench.StepTokens(calls=1, output_tokens=150, reasoning_tokens=50, seconds=2)
     assert "| 0.50 | 2 |" in bench.tokens_table({"m": {"translate.scene": step}})
+
+
+def test_judge_counts_lines_found_missed_and_wrongly_reported(tmp_path: Path) -> None:
+    story = bench.read_story(STORIES[0])
+    settings = Settings(data_dir=tmp_path).all_on("echo")
+    volume_id = bench.import_translated(settings, story, 1)
+    with open_db(settings.db_path) as conn:
+        pairs = bench.segments_of(conn, volume_id, story)
+    wrong = [seg for seg, line in pairs if 1 in line.planted and line.planted[1].major]
+    clean = next(seg for seg, line in pairs if 1 not in line.planted)
+
+    def said(segment_id: int) -> object:
+        return bench.ReadFinding(
+            segment_id=segment_id,
+            chapter_id=1,
+            chapter=1,
+            ordinal=1,
+            kind="meaning",
+            severity="major",
+            quote="x",
+        )
+
+    found = bench.judge(pairs, [said(wrong[0].id), said(wrong[0].id), said(clean.id)], 1)
+
+    assert (found.major_found, found.major) == (1, len(wrong))
+    assert (found.false_alarms, found.false_majors) == (1, 1)
+    assert sum(n.startswith("MISSED major") for n in found.notes) == len(wrong) - 1

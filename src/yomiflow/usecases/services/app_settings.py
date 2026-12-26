@@ -8,6 +8,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from yomiflow.engines.translate.reading import ReviewDepth
 from yomiflow.engines.translate.state import RefineMode
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.shared.errors import coded
@@ -195,19 +196,21 @@ class ReviewSettingsView(BaseModel):
     model_config = ConfigDict(extra="forbid")
     refine_mode: RefineMode = "session"
     auto_review: bool = False
+    review_depth: ReviewDepth = "sample"
 
 
 def review_settings_view(settings: Settings) -> ReviewSettingsView:
     return ReviewSettingsView(
         refine_mode=settings.refine_mode,
         auto_review=settings.auto_review,
+        review_depth=settings.review_depth,
     )
 
 
 def set_review_settings(
     settings: Settings, body: ReviewSettingsView, *, guard: AbstractContextManager[object]
 ) -> ReviewSettingsView:
-    """Save default refine mode and auto-review flag in app-settings.json."""
+    """Save who edits, and when and how far the AI review reads, in app-settings.json."""
     with guard:
         app = load_app_settings(settings.app_settings_file)
         run = app.get("run")
@@ -215,8 +218,9 @@ def set_review_settings(
             **(run if isinstance(run, dict) else {}),
             "refine_mode": body.refine_mode,
             "auto_review": body.auto_review,
+            "review_depth": body.review_depth,
         }
-        _write_app_settings(settings, app, ("refine_mode", "auto_review"))
+        _write_app_settings(settings, app, ("refine_mode", "auto_review", "review_depth"))
     return review_settings_view(settings)
 
 

@@ -54,7 +54,7 @@ const STEP = /^\d+\/\d+ ([^:]+): (.*)$/
 
 // Exact review headings and the nested refine / Auto-Resolve / scoring sub-progress.
 const REVIEW_DETAIL =
-  /^(?:tổng duyệt AI|tự xử lý cảnh báo QA|dịch lại dòng còn lỗi QA|rà nhất quán toàn tập|chấm điểm chất lượng|biên tập độc lập|biên tập:|tự sửa:|chấm chương )/
+  /^(?:tổng duyệt AI|tự xử lý cảnh báo QA|dịch lại dòng còn lỗi QA|rà nhất quán toàn tập|chấm điểm chất lượng|biên tập độc lập|biên tập:|tự sửa:|chấm chương |đọc soát )/
 
 const RETRY = /(thử lại lần|chờ giờ thấp điểm)/
 

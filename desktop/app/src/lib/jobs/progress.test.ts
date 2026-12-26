@@ -73,6 +73,8 @@ describe('job progress', () => {
       'Auto-fix: Scoring chapter 1 of 4',
     )
     expect(progressText('5/5 Soát lỗi: chấm chương 1/4', i18n.t)).toBe('Scoring chapter 1 of 4')
+    expect(progressText('đọc soát phần 2/9', i18n.t)).toBe('Reading part 2 of 9')
+    expect(progressText('đọc soát cả tập', i18n.t)).toBe('Reading the whole volume…')
   })
 
   it('shows any other text as sent', () => {

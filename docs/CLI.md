@@ -30,6 +30,7 @@ uv run yomiflow qa 1                                   # check, print the inbox
 uv run yomiflow fix-pronouns 1                         # redo lines with address warnings
 uv run yomiflow refine 1 [--mode session|editor]       # editing pass that returns only changes
 uv run yomiflow review 1                               # AI review: settle findings and score the volume
+uv run yomiflow review 1 --no-editor --read whole      # … and list every wrong line instead of a score
 uv run yomiflow export 1 -o out.epub                   # Vietnamese EPUB
 uv run yomiflow export 1 --bilingual                   # with the original paragraph above each translation
 ```

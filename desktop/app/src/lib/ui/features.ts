@@ -3,6 +3,7 @@ import { api, unwrap, unwrapVoid, upload, type Schemas } from '../../api/client'
 
 export type TextAlign = Schemas['ExportStyle']['text_align']
 export type RefineMode = Schemas['ReviewSettingsView']['refine_mode']
+export type ReviewDepth = Schemas['ReviewSettingsView']['review_depth']
 export type ExportStyle = Schemas['ExportStyle']
 export type FontFaceInfo = Schemas['FontFaceInfo']
 export type FontFamilyInfo = Schemas['FontFamilyInfo']
@@ -11,6 +12,8 @@ export type ReviewSettings = Schemas['ReviewSettingsView']
 export type ConsistencyFinding = Schemas['ConsistencyFinding']
 export type ChapterAuditScore = Schemas['ChapterAuditScore']
 export type AuditReport = Schemas['AuditReport']
+export type ReadResult = Schemas['ReadResult']
+export type ReadFinding = Schemas['ReadFinding']
 export type ReviewActionLog = Schemas['ReviewActionLog']
 export type ReviewReportView = Schemas['ReviewReportView']
 

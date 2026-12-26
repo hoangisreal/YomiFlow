@@ -27,6 +27,9 @@ from yomiflow.usecases.config import ModelChoice, Settings
 
 # Phase 2 (translate), tokens per 1,000 source tokens.
 P2_MISS, P2_HIT, P2_OUT = 850, 19_500, 2_360
+# AI review reading every line (source, translation, address pairs; the notebook is cached), sized
+# on the requests for four real volumes of 61-74k source tokens; the answer names errors only.
+READ_MISS, READ_HIT, READ_OUT = 4_200, 7_600, 150
 # Phase 1 map, per 1,000 source tokens (the window it reads is the whole volume).
 P1_MAP_MISS, P1_MAP_HIT, P1_MAP_OUT = 1_600, 460, 720
 # Phase 1 cast and reduce do not grow with the book: fixed tokens per run (miss, hit, output).
@@ -171,6 +174,25 @@ def phase2_cost(
     """Phase 2 cost of translating ``source_tokens`` with ``model`` (None: no known price)."""
     k = source_tokens / 1000
     return _cost(model, k * P2_MISS, k * P2_HIT, k * P2_OUT, now, extra, vendor, fetched=fetched)
+
+
+def read_cost(
+    settings: Settings, choice: ModelChoice, source_tokens: int, *, now: datetime | None = None
+) -> float | None:
+    """Cost of the AI review reading a whole volume (None: no known price)."""
+    if costs_no_money(settings, choice):
+        return 0.0
+    k = source_tokens / 1000
+    return _cost(
+        choice.model,
+        k * READ_MISS,
+        k * READ_HIT,
+        k * READ_OUT,
+        now,
+        _extra(settings, choice),
+        _vendor(settings, choice),
+        fetched=_fetched(settings, choice),
+    )
 
 
 def phase1_cost(

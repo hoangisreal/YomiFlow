@@ -30,7 +30,7 @@ database tables are in `src/yomiflow/infra/store/AGENTS.md`; why each choice was
 | Phase 1 (prescan, "read ahead") | builds the bible: cast → per-chapter map → reduce (stronger model) → user review |
 | Phase 2 (translate) | scene-by-scene translation in multi-turn sessions with a cached prefix |
 | refine | diff-only editing pass: `session` (self-review in the cached session) or `editor` (separate stronger model) |
-| AI review | bounded auto-resolve of QA findings, consistency check and scoring (ADR-0023) |
+| AI review | bounded auto-resolve of QA findings, consistency check, then a scored sample or a read of every line (ADR-0023) |
 | route | the translate model plus the ordered models a job may switch to (ADR-0008) |
 | human_locked | a segment the user edited by hand: no machine write may overwrite it |
 

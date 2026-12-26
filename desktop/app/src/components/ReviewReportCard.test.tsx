@@ -6,13 +6,14 @@ import type { ReactNode } from 'react'
 import { I18nextProvider } from 'react-i18next'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
-import type { AuditReport, ChapterAuditScore } from '../lib/ui/features'
+import type { AuditReport, ChapterAuditScore, ReadFinding, ReadResult } from '../lib/ui/features'
 import { ReviewReportCard } from './ReviewReportCard'
 
-const api = vi.hoisted(() => ({ report: null as unknown, start: vi.fn() }))
+const api = vi.hoisted(() => ({ report: null as unknown, depth: 'sample', start: vi.fn() }))
 
 vi.mock('../lib/ui/features', () => ({
   getReviewReport: vi.fn(async () => ({ report: api.report, actions: [] })),
+  getReviewSettings: vi.fn(async () => ({ refine_mode: 'session', auto_review: false, review_depth: api.depth })),
 }))
 vi.mock('../lib/jobs/volume', () => ({
   useStartJob: () => ({ mutate: api.start, isPending: false, isError: false, error: null }),
@@ -98,7 +99,7 @@ describe('ReviewReportCard', () => {
       fireEvent.click(await screen.findByRole('button', { name: i18n.t('review.rerun') }))
       const ask = (api.start.mock.lastCall?.[0] as { ask: string } | undefined)?.ask
       if (said) expect(ask).toContain(said)
-      else expect(ask).toBe(i18n.t('review.confirmAsk'))
+      else expect(ask).toBe(i18n.t('review.confirmAsk', { depth: i18n.t('review.askDepth.sample') }))
       cleanup()
     }
   })
@@ -112,5 +113,66 @@ describe('ReviewReportCard', () => {
     await show({ ...scores(90) })
     expect(await screen.findByText('90/100')).toBeInTheDocument()
     expect(screen.queryByText(/automatic cycle retranslated/)).not.toBeInTheDocument()
+  })
+
+  const finding = (id: number, changes: Partial<ReadFinding> = {}): ReadFinding => ({
+    segment_id: id,
+    chapter_id: 1,
+    chapter: 3,
+    ordinal: id,
+    kind: 'meaning',
+    severity: 'major',
+    quote: `wrong ${id}`,
+    suggestion: `right ${id}`,
+    reason: 'because',
+    line_hash: '',
+    ...changes,
+  })
+  const wholeRead = (changes: Partial<ReadResult>): ReadResult => ({
+    lines_total: 20,
+    lines_read: 20,
+    dropped: 0,
+    closed: 0,
+    findings: [],
+    started_at: '',
+    stuck: false,
+    ...changes,
+  })
+
+  it('lists the wrong lines of a volume that was read whole, and no score', async () => {
+    await show({
+      ...scores(null),
+      verdict: 'needs_attention',
+      read: wholeRead({
+        lines_total: 200,
+        lines_read: 150,
+        closed: 1,
+        findings: [finding(7), finding(9, { severity: 'minor', kind: 'style' })],
+      }),
+    })
+    expect(await screen.findByText('Major errors: 1 · minor: 1')).toBeInTheDocument()
+    expect(screen.getByText(/Read 150 of 200 lines \(75%\)/)).toHaveTextContent(/run the review again.*1 listed error is gone/)
+    expect(screen.getByText('Chapter 3, line 7')).toBeInTheDocument()
+    expect(screen.getByText(/right 7/)).toBeInTheDocument()
+    expect(screen.getByText('Minor errors (1)')).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('/100')
+    expect(document.body).not.toHaveTextContent('Not scored')
+  })
+
+  it('says so when a whole read found nothing', async () => {
+    await show({ ...scores(null), read: wholeRead({}) })
+    expect(await screen.findByText('No wrong line found.')).toBeInTheDocument()
+    expect(screen.queryByText(/run the review again/)).not.toBeInTheDocument()
+  })
+
+  it('says before the review whether it reads a sample or everything', async () => {
+    api.depth = 'whole'
+    await show({ ...scores(90) })
+    const button = await screen.findByRole('button', { name: i18n.t('review.rerun') })
+    await vi.waitFor(() => {
+      fireEvent.click(button)
+      expect((api.start.mock.lastCall?.[0] as { ask: string } | undefined)?.ask).toContain('lists every wrong line')
+    })
+    api.depth = 'sample'
   })
 })

@@ -106,6 +106,33 @@ def test_a_model_that_only_declines_some_scenes_does_not_block_the_book(tmp_path
     assert _translator(db, picky).translate_volume(vol).segments_failed == len(left)
 
 
+def test_a_scene_answered_with_nothing_does_not_break_the_next_part(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    empty: set[tuple[str, str]] = set()
+
+    def one_empty(request: LLMRequest) -> str:
+        if _is_probe(request):
+            return translator_responder(request)
+        if request.messages[-1].content.startswith("# Vài đoạn"):
+            return ""
+        scene = _scene_of(request)
+        if not empty or scene in empty:
+            empty.add(scene)
+            return ""
+        return translator_responder(request)
+
+    # One scene per session: the next part opens with the end of the scene that has no answer.
+    translator = Translator(
+        db, runner=_runner(one_empty), model="mock-model", concurrency=1, session_cap=1
+    )
+    stats = translator.translate_volume(vol)
+    segs = repo.list_segments(conn, volume_id=vol)
+    done = repo.get_translations(conn, [s.id for s in segs])
+    left = [s for s in segs if s.id not in done]
+    assert len({s.scene_id for s in left}) == 1
+    assert stats.segments_failed == len(left)
+
+
 def _error_on_probe(request: LLMRequest) -> str:
     if _is_probe(request):
         raise ProviderError("agent: internal error")

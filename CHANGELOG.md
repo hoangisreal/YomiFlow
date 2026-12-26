@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Fixed
+- A scene the model answers with nothing no longer stops the whole run with an internal error. In a chapter long enough to be translated in several parts, the part after such a scene could not start; now the scene is reported as untranslated and the run goes on.
+
 ## [0.6.0] — 2026-12-26
 
 ### Added

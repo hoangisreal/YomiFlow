@@ -10,7 +10,8 @@ bằng chứng chạy thật, phần nào chưa.
 
 Bản cài được dựng thành công, test với dữ liệu giả, hay một API "tương thích OpenAI" đều chưa đủ để gọi là chính thức.
 
-**Hiện tại mọi dòng đều là Thử nghiệm**: trước khi có trang này, các lần chạy thật không được ghi kèm phiên bản và máy.
+**Hiện tại chỉ dòng Antigravity là Chính thức**: trước khi có trang này, các lần chạy thật không được ghi kèm phiên bản
+và máy.
 Bạn chạy được (hay không được) trên máy của mình? [Báo lại](https://github.com/hoangisreal/YomiFlow/issues/new/choose)
 giúp nhé.
 
@@ -40,7 +41,7 @@ Test tự động ở đây dùng máy chủ giả, không gọi nhà cung cấp
 | OpenAI và các API tương thích khác | Thử nghiệm | chưa ghi | `tests/infra/llm/test_llm.py` `tests/infra/llm/test_provider_catalog.py` | `src/yomiflow/infra/llm/openai_compat.py` `src/yomiflow/infra/llm/profiles.py` `src/yomiflow/infra/llm/runtime.py` | mỗi nơi "tương thích" một kiểu; model lạ có thể chưa có giá |
 | Ollama, LM Studio (trên máy) | Thử nghiệm | chưa ghi | `tests/infra/llm/test_local_server.py` `tests/infra/llm/test_local_limits.py` | `src/yomiflow/infra/llm/openai_compat.py` `src/yomiflow/infra/llm/connections.py` `src/yomiflow/infra/llm/runtime.py` | chất lượng tùy model; phải đặt context đủ lớn, xem [LOCAL-MODELS](LOCAL-MODELS.md); model "cloud" của Ollama không chạy trên máy bạn |
 | ChatGPT qua `codex` (gói) | Thử nghiệm | chưa ghi | `tests/infra/llm/test_codex_server.py` `tests/infra/llm/test_llm_cli.py` | `src/yomiflow/infra/llm/codex_server.py` `src/yomiflow/infra/llm/cli.py` `src/yomiflow/infra/llm/runtime.py` | không biết gói còn bao nhiêu; công cụ của hãng đổi là có thể hỏng |
-| Antigravity qua `agy` (gói) | Thử nghiệm | chưa ghi | `tests/infra/llm/test_llm_acp.py` | `src/yomiflow/infra/llm/acp.py` `src/yomiflow/infra/llm/cli.py` `src/yomiflow/infra/llm/runtime.py` | như trên |
+| Antigravity qua `agy` (gói) | Chính thức | 2026-12-26 · v0.4.0 · `cfd3f24` · Linux x64 (CachyOS), `agy` 1.6.4, Gemini Helium (Low) · sách mẫu, chạy từ mã nguồn qua API của app: nhập → dịch tự động → xuất EPUB: được | `tests/infra/llm/test_llm_acp.py` | `src/yomiflow/infra/llm/acp.py` `src/yomiflow/infra/llm/cli.py` `src/yomiflow/infra/llm/runtime.py` | như trên |
 | Claude qua `claude` (gói) | Thử nghiệm | chưa ghi | `tests/infra/llm/test_llm_cli.py` | `src/yomiflow/infra/llm/claude_code.py` `src/yomiflow/infra/llm/cli.py` `src/yomiflow/infra/llm/runtime.py` | tắt sẵn; hãng chưa cho phép app khác dùng gói cá nhân |
 
 ## Định dạng sách
@@ -73,6 +74,6 @@ nghe báo là hỏng thì hạ dòng đó về Thử nghiệm.
 
 **Summary (English):** a line is *Chính thức* (official) only with automated tests **and** a recorded run for real on
 the current 0.x line; when the code it depends on changes, that run has to be repeated. Everything else is *Thử
-nghiệm* (experimental): meant to work, not proven, not known to be broken. No run has been recorded yet, so every line
-is experimental today. CI builds and starts all six installers but does not test installing, updating or removing
+nghiệm* (experimental): meant to work, not proven, not known to be broken. So far only the Antigravity (`agy`) line
+has a recorded run. CI builds and starts all six installers but does not test installing, updating or removing
 them.

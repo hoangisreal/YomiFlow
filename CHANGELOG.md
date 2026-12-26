@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-26
+
 ### Added
 - A sample to look around with: the empty bookshelf offers a short English story that comes with YomiFlow. It needs no AI, is not translated, and is put on the shelf only once. The empty shelf also says which ways of translating there are (an API key, a model on this computer, a subscription) and where the text goes in each; nothing has to be set up to look around.
 

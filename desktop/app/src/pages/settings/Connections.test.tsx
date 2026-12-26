@@ -52,6 +52,7 @@ function answer(method: string, path: string, body: Record<string, string> | nul
   if (method === 'PUT' && path === '/stage-models') return (stages = body)
   if (path === '/stage-models') return { translate: 'used:m1', prescan_map: 'used:m1', prescan_reduce: 'used:m1', fallback: null, translate_chain: ['spare:m1'] }
   if (path === '/settings/thinking') return { thinking: 'low' }
+  if (method === 'PUT' && path === '/settings/review') return body
   if (path === '/settings/review') return { refine_mode: 'session', auto_review: false }
   return undefined
 }
@@ -195,4 +196,18 @@ it('picks a reasoning effort for each step and tests a model at it', async () =>
   fireEvent.click(screen.getByRole('button', { name: i18n.t('models.save') }))
   await settle()
   expect(stages).toMatchObject({ effort: { translate: 'off', review: 'medium', spares: { 'spare:m1': 'high' } } })
+})
+
+it('names both models of the edit step once combined editing is chosen', async () => {
+  const usual = globalThis.fetch
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const own = req.method === 'GET' && new URL(req.url).pathname.endsWith('/stage-models')
+    const res = await usual(req)
+    return own ? new Response(JSON.stringify({ ...(await res.json()), review: 'spare:m1' }), { headers: res.headers }) : res
+  })
+  await open()
+  expect(screen.getByText(i18n.t('models.refineModel', { model: 'used:m1' }))).toBeInTheDocument()
+  fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${i18n.t('review.refineModes.both')}`) }))
+  await settle()
+  expect(screen.getByText(i18n.t('models.refineModel', { model: 'used:m1 + spare:m1' }))).toBeInTheDocument()
 })

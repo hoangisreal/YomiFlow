@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
+from collections.abc import Sequence
 
 from yomiflow.content.bible.model import (
     Character,
@@ -70,6 +71,8 @@ class SceneEditor(RunBase):
             return True
         if any(s.id in hints for s in segs):
             return True
+        if policy == "findings":
+            return False
         if policy == "dialogue":
             return bool(repo.list_utterances(conn, [s.id for s in segs]))
         # policy == "flagged": also keep scenes with >= 3 distinct characters (including those
@@ -95,7 +98,7 @@ class SceneEditor(RunBase):
         sys_msg: Message,
         narrator: object,
         qa_by_seg: dict[int, list[str]],
-        tag: str,
+        tags: Sequence[str],
     ) -> None:
 
         segs = repo.list_segments(conn, scene_id=scene.id)
@@ -161,16 +164,17 @@ class SceneEditor(RunBase):
             self._apply_edits(conn, ctx, chapter, by_ord, trs, parse_output(reply))
         if scene_ok:
             with transaction(conn):
-                repo.add_event(
-                    conn,
-                    volume_id=ctx.volume.id,
-                    kind="refine.scene",
-                    payload={
-                        "scene_id": scene.id,
-                        "tag": tag,
-                        "draft": draft_hash(conn, scene.id),
-                    },
-                )
+                for tag in tags:
+                    repo.add_event(
+                        conn,
+                        volume_id=ctx.volume.id,
+                        kind="refine.scene",
+                        payload={
+                            "scene_id": scene.id,
+                            "tag": tag,
+                            "draft": draft_hash(conn, scene.id),
+                        },
+                    )
             with self._lock:
                 self._stats.scenes += 1
         self._tick(reused=False)

@@ -46,6 +46,9 @@ STEPS: tuple[Step, ...] = ("prescan", "translate", "pronoun-fix", "refine", "qa"
 FIX_RATIO = 0.25
 REFINE_RATIO = 0.55
 EDITOR_REFINE_RATIO = 1.0  # ADR-0006: editor mode costs substantially more than session
+# Combined mode: text of the scenes that still have a finding after the first pass. 8% and 32% on
+# the two real volumes whose findings no AI review had closed yet.
+FINDINGS_SHARE = 0.25
 AUTO_REVIEW_RATIO = 0.35  # Auto-Resolve + consistency + MAS-LitEval audit (ADR-0023)
 # Automatic mode's bounded redo pass prices as a share of a full translation: a guide, not a
 # quote (ADR-0025), to be calibrated from recorded calls like the other ratios.
@@ -174,10 +177,10 @@ def plan(
     tokens = est.source_tokens
     level, review_level = effort_for(settings, "translate"), effort_for(settings, "review")
     review_choice = services.review_model(settings)
-    session = settings.refine_mode == "session"
-    editor = settings.translate if session else review_choice
+    refine_level = effort_for(settings, "refine")
     fix: _Call = (settings.translate, "pronoun-fix", level)
-    refine: _Call = (editor, "refine", effort_for(settings, "refine"))
+    proofread: _Call = (settings.translate, "refine", refine_level)
+    edit: _Call = (review_choice, "refine", refine_level)
     review: _Call = (review_choice, "review", review_level)
     read: _Call = (review_choice, "read", review_level)
 
@@ -200,16 +203,22 @@ def plan(
         if resolve_cost is None or read_usd is None
         else resolve_cost + read_usd + (thinking_cost(read) if whole_read else 0.0)
     )
+    proofread_cost = None if whole is None else whole * REFINE_RATIO + thinking_cost(proofread)
+    edit_cost = (
+        None if review_whole is None else review_whole * EDITOR_REFINE_RATIO + thinking_cost(edit)
+    )
+    # The passes of the edit step: who, how much of the text, and what all of it would cost.
+    passes = {
+        "session": [(proofread, 1.0, proofread_cost)],
+        "editor": [(edit, 1.0, edit_cost)],
+        "both": [(proofread, 1.0, proofread_cost), (edit, FINDINGS_SHARE, edit_cost)],
+    }[settings.refine_mode]
     refine_cost = (
         None
-        if whole is None
-        else whole * REFINE_RATIO + thinking_cost(refine)
-        if session
-        else None
-        if review_whole is None
-        else review_whole * EDITOR_REFINE_RATIO + thinking_cost(refine)
+        if any(cost is None for _, _, cost in passes)
+        else sum((cost or 0.0) * part for _, part, cost in passes)
     )
-    need_review = settings.auto_review or settings.refine_mode == "editor" or mode == "auto"
+    need_review = settings.auto_review or settings.refine_mode != "session" or mode == "auto"
     # With an editor and no AI review the run uses the review model, but only to edit.
     reviews = settings.auto_review or mode == "auto"
     auto_review_cost = checking if reviews else 0.0
@@ -245,7 +254,8 @@ def plan(
         else tokens / 1000 * SECONDS_PER_KTOK / max(1, settings.concurrency) / 60
     )
     minutes = (est.phase1_minutes if needs_prescan else 0.0) + est.phase2_minutes
-    minutes += whole_minutes * (0.3 + share(fix) + share(refine))
+    editing = sum(share(call) * part for call, part, _ in passes)
+    minutes += whole_minutes * (0.3 + share(fix) + editing)
     if mode == "auto":
         # The bounded redo pass and the AI review add wall time; same guide ratios as the cost.
         minutes += whole_minutes * AUTO_REDO_RATIO * AUTO_REDO_ROUNDS * (1 + translating)
@@ -274,7 +284,7 @@ def plan(
         *(reading_ahead(settings) if needs_prescan else ()),
         (settings.translate, "translate", level),
         fix,
-        refine,
+        *(call for call, _, _ in passes),
         *([review, *([read] if whole_read else [])] if reviews else []),
     ]
     spares = [] if book_only else _spares(settings, planned)
@@ -313,10 +323,8 @@ def plan(
             "pronoun-fix": fix_cost,
             "refine": refine_cost,
             "auto-review": None
-            if review_whole is None or checking is None or uses_quota(settings, review_choice)
-            else review_whole * EDITOR_REFINE_RATIO
-            + thinking_cost((review_choice, *refine[1:]))
-            + checking,
+            if edit_cost is None or checking is None or uses_quota(settings, review_choice)
+            else edit_cost + checking,
             "resolve-issues": None if uses_quota(settings, review_choice) else resolve_cost,
         },
         stage_models={
@@ -324,7 +332,7 @@ def plan(
             "prescan_map": str(settings.prescan_map),
             "prescan_reduce": str(settings.prescan_reduce),
             "review": str(review_choice),
-            "refine": str(editor),
+            "refine": " + ".join(dict.fromkeys(str(call[0]) for call, _, _ in passes)),
         },
     )
 

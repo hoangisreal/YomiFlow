@@ -1,6 +1,6 @@
 # ADR-0006: Refine is an optional diff-only edit that must not make QA worse
 
-**Status:** accepted (2026-12-07, last revised 2026-12-24)
+**Status:** accepted (2026-12-07, last revised 2026-12-26)
 
 ## Context
 A second pass catches meaning errors and calques, but an editor model can also break locked terms, swap pronouns,
@@ -11,7 +11,7 @@ answer with meta text, or silently shorten passages.
   `placeholder/quotes/utterances/pronoun/english/repeat/glossary` findings versus the draft (`glossary` and `pronoun`
   are compared per item), returns meta answers ("OK", "no change"…), or shrinks a segment by > 45% (draft ≥ 40 chars).
   The address table always wins, and the edit must pass the draft's listener notes.
-- Two modes: `session` (default, `rev-v5`) holds one review conversation per chapter part, on the translation's own
+- Two passes, picked by `refine_mode`: `session` (default, `rev-v5`) holds one review conversation per chapter part, on the translation's own
   prefix (rules, source): each scene adds its current draft, pairs and QA hints, so an agent that keeps the
   conversation is sent only that. Until `rev-v4` every scene replayed the translation session, which an agent
   cannot resume: agy read 0% from its cache, now 61% on 6 short scenes, with edits of the same number and kind.
@@ -19,6 +19,11 @@ answer with meta text, or silently shorten passages.
   question. An API with a prefix cache pays more for it, as drafts are no longer cached replay (`REFINE_RATIO`).
   `editor` sends EN+VI per scene to the stronger reduce model — about 5× the cost, but
   an independent editor catches errors the translator skips.
+- `both` (#164, off by default): the `session` pass, the check, then the `editor` pass by the review model on scenes
+  that still have an open finding (policy `findings`), which includes what the translate model reported as
+  `refine_unresolved`. One lock and one budget. A scene the second pass leaves behind is recorded for the first as
+  well, or its edits would make the next run proofread it again. The `flagged` policy was no use here: it also keeps
+  scenes with three or more characters, 96-100% of the text of eight real volumes, against 0-32% with a finding.
 - Checkpoints are keyed `version@model@thinking` + the hash of the scene's current translation, not the bible digest,
   so a glossary edit does not refine the whole volume again, while retranslated or hand-edited scenes are refined.
 - `unresolved` (`ref-v5`/`rev-v4`): an error the model sees but cannot fix confidently is returned as `? [n] reason`.

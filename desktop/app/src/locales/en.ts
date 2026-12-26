@@ -1782,7 +1782,13 @@ export const en: Dict = {
     refineMode: 'Who edits',
     refineModes: {
       session: 'The translating model reviews itself (recommended)',
-      editor: 'The review model starts afresh (only if it is stronger than the translator; a weaker one makes the text worse)',
+      both: 'Combined',
+      editor: 'The review model starts afresh',
+    },
+    refineHints: {
+      session: 'The cheapest: the translate model rereads its own work.',
+      both: 'The translate model proofreads the whole volume, then the review model edits the scenes that still have a finding. Costs a little more. Only worth it if the review model is stronger than the translator.',
+      editor: 'The review model rereads every scene, for about the price of translating once more. Only worth it if it is stronger than the translator; a weaker one makes the text worse.',
     },
     depth: 'How much the AI review reads',
     depths: {

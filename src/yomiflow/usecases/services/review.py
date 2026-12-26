@@ -5,15 +5,15 @@ from __future__ import annotations
 import sqlite3
 import threading
 from datetime import UTC, datetime
-from typing import Literal
 
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.translate import reviewer as ai_reviewer
 from yomiflow.engines.translate.budget import REASONING_RESERVE
 from yomiflow.engines.translate.engine import Translator
 from yomiflow.engines.translate.reading import ReadResult, ReviewDepth, read_volume
-from yomiflow.engines.translate.state import Cancelled, RefineMode, RunStats
+from yomiflow.engines.translate.state import Cancelled, EditMode, RefinePolicy, RunStats
 from yomiflow.infra.llm.errors import ProviderError
+from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
@@ -31,39 +31,25 @@ from yomiflow.usecases.services.translation import MAX_REDO_LINES, redo_segments
 
 REFINE_TEMPERATURE = 0.3
 REFINE_MAX_OUTPUT = 8_000
+SESSION_SHARE = 0.75  # of the bar in "both": the second pass has a few scenes only
 REVIEW_MAX_OUTPUT = 4_000  # consistency and audit replies: short JSON
 READ_MAX_OUTPUT = 6_000  # 40 lines, a corrected line for each wrong one
 
 
-@_locked
-def refine(
+def _refiner(
     settings: Settings,
     volume_id: int,
-    *,
-    chapter_ids: list[int] | None = None,
-    model: ModelChoice | None = None,
-    thinking: Thinking | None = None,
-    force: bool = False,
-    mode: RefineMode | None = None,
-    policy: Literal["all", "flagged", "dialogue"] | None = None,
-    progress: Progress | None = None,
-    cancel: threading.Event | None = None,
-) -> RunStats:
-    """Diff-only editorial pass. ``session`` reuses the cached translation sessions with the
-    Phase 2 model; ``editor`` sends EN+VI to ``model`` (default ``review`` or ``prescan_reduce``).
-    Defaults to ``settings.refine_mode``."""
-    effective_mode: RefineMode = mode or settings.refine_mode
-    with open_db(settings.db_path) as conn:
-        budget = volume_budget(conn, settings, volume_id)
-    # Session mode must use the translating model: the provider cache is per model.
-    choice = model or (
-        settings.translate if effective_mode == "session" else review_model(settings)
-    )
+    choice: ModelChoice,
+    budget: Budget,
+    level: Thinking,
+    progress: Progress | None,
+    cancel: threading.Event | None,
+) -> Translator:
+    """The engine of one editing pass by ``choice``."""
     if choice.model.endswith(":free"):
         raise _free_refused(ProviderError, choice, "bước biên tập")
     notice = RetryNotice(progress)
-    level = thinking or effort_for(settings, "refine")
-    eng = Translator(
+    return Translator(
         settings.db_path,
         runner=make_runner(choice, settings, volume_id, budget, notice),
         model=choice.model,
@@ -84,15 +70,69 @@ def refine(
         progress=notice.report if progress is not None else None,
         cancel=cancel,
     )
-    stats = eng.refine_volume(
-        volume_id,
-        chapter_ids=chapter_ids,
-        force=force,
-        mode=effective_mode,
-        policy=policy or settings.refine_policy,
-    )
+
+
+def _part(progress: Progress | None, start: float, end: float) -> Progress | None:
+    """``progress`` of a pass that fills only this part of the bar."""
+    if progress is None:
+        return None
+    return lambda frac, detail: progress(start + (end - start) * frac, detail)
+
+
+@_locked
+def refine(
+    settings: Settings,
+    volume_id: int,
+    *,
+    chapter_ids: list[int] | None = None,
+    model: ModelChoice | None = None,
+    thinking: Thinking | None = None,
+    force: bool = False,
+    mode: EditMode | None = None,
+    policy: RefinePolicy | None = None,
+    progress: Progress | None = None,
+    cancel: threading.Event | None = None,
+) -> RunStats:
+    """Diff-only editorial pass. ``session`` reuses the cached translation sessions with the
+    Phase 2 model; ``editor`` sends EN+VI to ``model`` (default ``review`` or ``prescan_reduce``).
+    ``both``: ``session``, then ``editor`` on the scenes that still have an open finding, so
+    ``policy`` is about the first of the two. Defaults to ``settings.refine_mode``."""
+    how: EditMode = mode or settings.refine_mode
     with open_db(settings.db_path) as conn:
-        run_qa(conn, volume_id)
+        budget = volume_budget(conn, settings, volume_id)
+        lang = repo.get_volume(conn, volume_id).source_lang
+    level = thinking or effort_for(settings, "refine")
+    # Session mode must use the translating model: the provider cache is per model.
+    own = model if model is not None and how == "session" else settings.translate
+    editor = model or review_model(settings)
+    stats, after = RunStats(), None
+    if how != "editor":
+        half = _part(progress, 0.0, SESSION_SHARE) if how == "both" else progress
+        eng = _refiner(settings, volume_id, own, budget, level, half, cancel)
+        after = eng.refine_tag("session", "ja" if lang == "ja" else "en")
+        stats = eng.refine_volume(
+            volume_id,
+            chapter_ids=chapter_ids,
+            force=force,
+            mode="session",
+            policy=policy or settings.refine_policy,
+        )
+        with open_db(settings.db_path) as conn:
+            run_qa(conn, volume_id)  # also records what the model saw but could not fix
+    if how != "session":
+        rest = _part(progress, SESSION_SHARE, 1.0) if how == "both" else progress
+        eng = _refiner(settings, volume_id, editor, budget, level, rest, cancel)
+        second = eng.refine_volume(
+            volume_id,
+            chapter_ids=chapter_ids,
+            force=force,
+            mode="editor",
+            policy="findings" if how == "both" else policy or settings.refine_policy,
+            after=after,
+        )
+        stats = stats.plus(second)
+        with open_db(settings.db_path) as conn:
+            run_qa(conn, volume_id)
     return stats
 
 

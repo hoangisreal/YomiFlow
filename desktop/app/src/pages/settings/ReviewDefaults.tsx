@@ -6,6 +6,8 @@ import { Card, ErrorBox, Loading, Segmented } from '../../components/ui'
 import { effortOf, reviewModel } from '../../lib/jobs/stages'
 import { getReviewSettings, saveReviewSettings, type RefineMode, type ReviewDepth } from '../../lib/ui/features'
 
+const MODES: RefineMode[] = ['session', 'both', 'editor']
+
 export function ReviewDefaults() {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -37,15 +39,24 @@ export function ReviewDefaults() {
     <Card title={t('review.settingsTitle')}>
       <div className="space-y-4 text-sm">
         <p className="text-ink-muted">{t('review.settingsHint')}</p>
-        <Segmented
-          label={t('review.refineMode')}
-          value={data.refine_mode}
-          onChange={(v) => save.mutate({ ...data, refine_mode: v as RefineMode })}
-          options={[
-            { value: 'session', label: t('review.refineModes.session') },
-            { value: 'editor', label: t('review.refineModes.editor') },
-          ]}
-        />
+        <fieldset className="space-y-2">
+          <legend className="mb-2 font-medium">{t('review.refineMode')}</legend>
+          {MODES.map((mode) => (
+            <label key={mode} className="flex cursor-pointer items-start gap-3">
+              <input
+                type="radio"
+                name="refine-mode"
+                className="mt-0.5 size-4 shrink-0 accent-moss"
+                checked={data.refine_mode === mode}
+                onChange={() => save.mutate({ ...data, refine_mode: mode })}
+              />
+              <span>
+                <span className="font-medium">{t(`review.refineModes.${mode}`)}</span>
+                <span className="block text-xs text-ink-muted">{t(`review.refineHints.${mode}`)}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
         <div className="space-y-1">
           <Segmented
             label={t('review.depth')}

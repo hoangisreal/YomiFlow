@@ -22,8 +22,9 @@ from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.store import repo
 
-RefineMode = Literal["editor", "session"]
-RefinePolicy = Literal["all", "flagged", "dialogue"]
+RefineMode = Literal["editor", "session"]  # one pass
+EditMode = Literal["session", "editor", "both"]  # what a reader picks; both: one after the other
+RefinePolicy = Literal["all", "flagged", "dialogue", "findings"]
 FixMode = Literal["pronoun", "redo"]
 
 
@@ -61,6 +62,10 @@ class RunStats(BaseModel):
     # lines are also counted in segments_failed, as before).
     edits_accepted: int = 0
     edits_rejected: int = 0
+
+    def plus(self, other: RunStats) -> RunStats:
+        """Both runs together."""
+        return RunStats(**{k: n + getattr(other, k) for k, n in self.model_dump().items()})
 
 
 @dataclass(frozen=True)

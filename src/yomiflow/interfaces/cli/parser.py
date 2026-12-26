@@ -427,10 +427,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true", help="re-refine scenes already checkpointed")
     p.add_argument(
         "--mode",
-        choices=["session", "editor"],
+        choices=["session", "editor", "both"],
         default=None,
         help="session: self-review in the cached translation session (cheap); "
         "editor: standalone strong editor model (review/prescan_reduce, ~5x the cost); "
+        "both: session, then the editor model on scenes that still have a finding; "
         "default: settings.refine_mode",
     )
     p.add_argument(

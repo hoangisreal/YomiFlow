@@ -129,7 +129,7 @@ class Settings(BaseModel):
     # "Send books to your reader" (ADR-0016): the LAN port of the OPDS listener when it is on.
     opds_port: int = Field(default=8789, ge=1024, le=65535)
     # Default refine mode and whether pipeline.run triggers autonomous AI review (ADR-0023).
-    refine_mode: Literal["session", "editor"] = "session"
+    refine_mode: Literal["session", "editor", "both"] = "session"
     # Which scenes refine checks: all (default), flagged (QA warnings or >=3 characters), or
     # dialogue (QA warnings or dialogue utterances). Keeps "all" until blind A/B approves gating.
     refine_policy: Literal["all", "flagged", "dialogue"] = "all"

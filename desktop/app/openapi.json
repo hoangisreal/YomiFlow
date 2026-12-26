@@ -5113,8 +5113,9 @@
      "refine_mode": {
       "default": "session",
       "enum": [
+       "session",
        "editor",
-       "session"
+       "both"
       ],
       "title": "Refine Mode",
       "type": "string"

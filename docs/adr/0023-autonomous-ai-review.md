@@ -50,5 +50,13 @@ verify an edit before trusting the evaluator that asked for it, and leave clean 
   audits of that library had named none. At `medium` it named 83, among them 24 of the 27, for 2.3 times the output
   tokens. Of the 59 new ones about 50 were right, one of them a proportion turned round. So the level matters more on
   a real book than on planted errors, where `low` already found nearly all.
+  Settings therefore suggest `medium` for a whole read.
+- **What a whole read finds is not corrected by itself.** The rule set beforehand was at most 1 edit in 50 for the
+  worse. On 2026-12-26 its findings, style apart, went through Auto-Resolve on copies of two real volumes
+  (`gemini-helium-medium`, 119 edits). On the second volume the two versions were read without knowing which was new:
+  of 80 edits 47 were better, 30 no different, 3 worse, one of them clearly. On the first, read knowing the finding,
+  about 33 of 39 were better and 2 worse. That is 3 clear errors in 119, or 5 with the slight ones, over the limit. Only
+  9 of the findings were `major`, too few to decide on those alone. One reader judged, and both books were
+  translated by the same model.
 - Before `auto_review` or `refine_mode = "editor"` (about 5× the cost, ADR-0006) becomes a default, run a blind
   comparison (`bench/blind_pack.py`).

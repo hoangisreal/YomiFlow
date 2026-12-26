@@ -1796,6 +1796,7 @@ export const en: Dict = {
       whole: 'The whole volume',
     },
     depthHint: 'A sample is 12 lines per chapter, with a score. The whole volume compares every line with the original and names the wrong ones, without a score; it costs more, and the question before a run names the price.',
+    wholeEffort: 'For the whole volume, set the AI review effort to Medium. On one real volume it named about three times as many wrong lines as Low, for about 2.3 times the output tokens.',
     autoReviewToggle: 'AI review after step-by-step runs too',
     autoReviewHint: 'Automatically resolves open QA findings, checks consistency, and reads the translation again.',
     saved: 'Saved review settings',

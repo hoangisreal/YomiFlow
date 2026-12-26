@@ -12,6 +12,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The AI review can read the whole volume (Settings → AI review, or `yomiflow review --read whole`). It lists every line it finds wrong with the words that are wrong, the kind of error, how serious it is and a suggested line, and links to the line. It says how much of the volume was read, gives no score, and changes nothing by itself. A stopped run goes on where it was. The default is still a scored sample.
 
 ### Changed
+- Settings suggest a medium effort when the AI review reads the whole volume at a lower one: it finds far more there.
 - Estimates of cost and time count the reasoning of each step at its level: before a run, for a series, in the model comparison and on the command line. That part is a rough guess, as models differ widely in how much they reason, and the question before a run says so. The spending cap holds as before.
 - `off` means `low` on every model that cannot stop reasoning. On OpenAI's API, the o-series, the first GPT-5 and GPT-6 used the vendor's own default instead, which can be higher, and GPT-5.1 and later 5.x are now told not to reason.
 

@@ -232,7 +232,7 @@ def test_paid_jobs_after_a_dry_run_never_replay_its_echo(tmp_path: Path) -> None
 
 def test_a_dry_run_prescan_does_not_count_for_a_paid_run(tmp_path: Path) -> None:
     # Review of the dry-run fix: an echo prescan.done made a paid run skip Phase 1.
-    from yomiflow.usecases import pipeline
+    from yomiflow.usecases import planning
     from yomiflow.usecases.config import Settings
 
     settings = Settings(data_dir=tmp_path / "d")
@@ -249,8 +249,8 @@ def test_a_dry_run_prescan_does_not_count_for_a_paid_run(tmp_path: Path) -> None
         reduce_runner=LLMRunner(echo),
         reduce_model="echo",
     )
-    assert pipeline.paid_stages(settings.all_on("echo"), vol) == ("translate",)
-    assert "prescan_map" in pipeline.paid_stages(settings, vol)
+    assert planning.paid_stages(settings.all_on("echo"), vol) == ("translate",)
+    assert "prescan_map" in planning.paid_stages(settings, vol)
 
 
 def test_a_real_run_translates_what_a_dry_run_only_echoed(tmp_path: Path) -> None:

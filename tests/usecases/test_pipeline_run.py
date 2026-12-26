@@ -12,7 +12,7 @@ from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import pipeline, planning, services
 from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.estimate import Estimate, read_cost
 from yomiflow.usecases.library.importing import import_epub
@@ -35,12 +35,12 @@ def _every_line_written(conn: sqlite3.Connection, vid: int) -> bool:
 
 def test_plan_then_run_every_step_in_order(tmp_path: Path) -> None:
     settings, vid = _volume(tmp_path)
-    plan = pipeline.plan(settings, vid)
+    plan = planning.plan(settings, vid)
     assert plan.needs_prescan and plan.spent_usd == 0 and plan.model.startswith("echo:")
     assert plan.low_minutes <= plan.high_minutes
     seen: list[str] = []
     result = pipeline.run(settings, vid, progress=lambda _f, msg: seen.append(msg))
-    assert result.steps_done == list(pipeline.STEPS) and not result.stopped_for_review
+    assert result.steps_done == list(planning.STEPS) and not result.stopped_for_review
     # "n/total Step: detail" lets the page draw the step list from the job message.
     steps = [m.split(":")[0] for m in seen if m.endswith("bắt đầu")]
     assert steps == [
@@ -52,9 +52,9 @@ def test_plan_then_run_every_step_in_order(tmp_path: Path) -> None:
     ]
     with open_db(settings.db_path) as conn:
         assert _every_line_written(conn, vid) and repo.bible_approved(conn, vid)
-    assert not pipeline.plan(settings, vid).needs_prescan
-    costs = {c.step for c in pipeline.step_costs(settings, vid)}
-    assert {"prescan", "translate", "refine"} <= costs <= {*pipeline.STEPS, "redo"}
+    assert not planning.plan(settings, vid).needs_prescan
+    costs = {c.step for c in planning.step_costs(settings, vid)}
+    assert {"prescan", "translate", "refine"} <= costs <= {*planning.STEPS, "redo"}
 
 
 def _calls(settings: Settings) -> int:
@@ -89,26 +89,26 @@ def test_plan_prices_fix_and_refine_on_a_translated_volume(
     services.translate(settings, vid)
     services.prescan(settings, vid)
     # echo has no price: give the per-token cost a value to see what is counted.
-    monkeypatch.setattr(pipeline, "phase2_cost", lambda _m, tokens, **_k: tokens / 1000)
+    monkeypatch.setattr(planning, "phase2_cost", lambda _m, tokens, **_k: tokens / 1000)
     est = services.estimate(settings, vid)
     monkeypatch.setattr(
         services, "estimate", lambda _s, _v, **_kw: est.model_copy(update={"phase2_usd": 0.0})
     )
-    plan = pipeline.plan(settings, vid)
+    plan = planning.plan(settings, vid)
     assert not plan.needs_prescan
-    whole = est.source_tokens / 1000 * pipeline.FIX_REFINE_RATIO
-    assert plan.low_usd == pytest.approx(whole * pipeline.RANGE[0]) and plan.high_usd
+    whole = est.source_tokens / 1000 * planning.FIX_REFINE_RATIO
+    assert plan.low_usd == pytest.approx(whole * planning.RANGE[0]) and plan.high_usd
 
 
 def test_plan_prices_reading_every_line_apart_from_a_sample(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pipeline, "_needs_prescan", lambda *_a: False)
+    monkeypatch.setattr(planning, "_needs_prescan", lambda *_a: False)
     settings, _, (vid, *_) = _small_series(tmp_path, books=1)
     settings.review = settings.translate
-    sample = pipeline.plan(settings, vid, mode="auto")
+    sample = planning.plan(settings, vid, mode="auto")
     settings.review_depth = "whole"
-    whole = pipeline.plan(settings, vid, mode="auto")
+    whole = planning.plan(settings, vid, mode="auto")
 
     tokens = services.estimate(settings, vid).source_tokens
     read = read_cost(settings, settings.translate, tokens)
@@ -117,7 +117,7 @@ def test_plan_prices_reading_every_line_apart_from_a_sample(
     assert before is not None and after is not None
     assert after - before == pytest.approx(read)
     assert sample.low_usd is not None and whole.low_usd is not None
-    assert whole.low_usd - sample.low_usd == pytest.approx(read * pipeline.RANGE[0])
+    assert whole.low_usd - sample.low_usd == pytest.approx(read * planning.RANGE[0])
     assert whole.low_minutes > sample.low_minutes
     assert whole.step_usd["resolve-issues"] == sample.step_usd["resolve-issues"]
 
@@ -125,17 +125,17 @@ def test_plan_prices_reading_every_line_apart_from_a_sample(
 def test_a_run_with_an_editor_and_no_ai_review_is_not_charged_for_reading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(pipeline, "_needs_prescan", lambda *_a: False)
+    monkeypatch.setattr(planning, "_needs_prescan", lambda *_a: False)
     settings, _, (vid, *_) = _small_series(tmp_path, books=1)
     settings.review = settings.translate
     settings.refine_mode = "editor"
-    before = pipeline.plan(settings, vid)
+    before = planning.plan(settings, vid)
     settings.review_depth = "whole"
-    after = pipeline.plan(settings, vid)
+    after = planning.plan(settings, vid)
     assert (after.low_usd, after.low_minutes) == (before.low_usd, before.low_minutes)
 
     settings.auto_review = True
-    reviewed = pipeline.plan(settings, vid)
+    reviewed = planning.plan(settings, vid)
     assert reviewed.low_usd is not None and after.low_usd is not None
     assert reviewed.low_usd > after.low_usd
     assert reviewed.low_minutes > after.low_minutes
@@ -145,9 +145,9 @@ def test_a_plan_on_a_local_model_is_free_and_says_where_it_runs(tmp_path: Path) 
     # Ollama's plan showed "no price known" instead of nothing to pay.
     settings, vid = _volume(tmp_path)
     local = settings.all_on("ollama", "qwen3:8b")
-    plan = pipeline.plan(local, vid)
+    plan = planning.plan(local, vid)
     assert plan.local and plan.low_usd == 0 and plan.high_usd == 0 and plan.unpriced == []
-    assert not pipeline.plan(settings, vid).local  # echo is a dry run, not a local model
+    assert not planning.plan(settings, vid).local  # echo is a dry run, not a local model
 
 
 def _small_series(tmp_path: Path, books: int = 10) -> tuple[Settings, int, list[int]]:
@@ -169,7 +169,7 @@ def test_many_small_volumes_are_not_free_together(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: services.QueueMode
 ) -> None:
     # Each price was rounded to the cent before the sum: ten small books cost "0 to 0 USD".
-    monkeypatch.setattr(pipeline, "_needs_prescan", lambda *_a: False)
+    monkeypatch.setattr(planning, "_needs_prescan", lambda *_a: False)
     settings, series, vols = _small_series(tmp_path)
     real = services.estimate
 
@@ -177,17 +177,17 @@ def test_many_small_volumes_are_not_free_together(
         return real(s, v, **kw).model_copy(update={"phase1_usd": 0.0})  # type: ignore[arg-type]
 
     monkeypatch.setattr(services, "estimate", read_ahead)
-    plans = [pipeline.plan(settings, v, mode="auto") for v in vols]
+    plans = [planning.plan(settings, v, mode="auto") for v in vols]
     assert all(p.high_usd and 0 < p.high_usd < 0.005 for p in plans)  # under half a cent each
     assert all((p.sample_low_usd or 0) > 0 and (p.step_usd["translate"] or 0) > 0 for p in plans)
-    queue = pipeline.queue_plan(settings, series, mode=mode)
+    queue = planning.queue_plan(settings, series, mode=mode)
     assert queue.low_usd and queue.high_usd and queue.low_minutes > 0
     each = [real(settings, v).phase2_usd or 0.0 for v in vols]
     if mode == "auto":
         assert queue.high_usd == pytest.approx(sum(p.high_usd or 0.0 for p in plans))
         assert queue.high_minutes == pytest.approx(sum(p.high_minutes for p in plans))
     else:
-        assert queue.high_usd == pytest.approx(sum(each) * pipeline.RANGE[1])
+        assert queue.high_usd == pytest.approx(sum(each) * planning.RANGE[1])
 
 
 def test_one_volume_without_a_price_leaves_the_series_without_one(
@@ -201,10 +201,10 @@ def test_one_volume_without_a_price_leaves_the_series_without_one(
         lambda _conn, v, **_k: None if v == vols[1] else object(),
     )
     monkeypatch.setattr(services, "prescan_map_failures", lambda *_a: [])
-    assert (pipeline.plan(settings, vols[0]).high_usd or 0) > 0
-    assert pipeline.plan(settings, vols[1]).high_usd is None
+    assert (planning.plan(settings, vols[0]).high_usd or 0) > 0
+    assert planning.plan(settings, vols[1]).high_usd is None
     for mode in ("pipeline", "auto"):
-        queue = pipeline.queue_plan(settings, series, mode=mode)
+        queue = planning.queue_plan(settings, series, mode=mode)
         assert queue.low_usd is None and queue.high_usd is None
         assert queue.unpriced == ["openrouter:x/y"]
 
@@ -220,8 +220,8 @@ def test_a_plan_tells_an_unknown_price_from_a_subscription_and_from_nothing(
         series = conn.execute("SELECT id FROM series").fetchone()[0]
 
     def said(settings: Settings, mode: services.QueueMode) -> tuple[list[str], list[str], bool]:
-        plan = pipeline.plan(settings, vid, mode=mode)
-        queue = pipeline.queue_plan(settings, series, mode=mode)
+        plan = planning.plan(settings, vid, mode=mode)
+        queue = planning.queue_plan(settings, series, mode=mode)
         assert not plan.local and plan.sample_quota == [m for m in plan.quota if m == codex_only]
         if mode == "auto":  # the step-by-step queue does not review
             assert (queue.unpriced, queue.quota) == (plan.unpriced, plan.quota)
@@ -233,7 +233,7 @@ def test_a_plan_tells_an_unknown_price_from_a_subscription_and_from_nothing(
     for mode in ("pipeline", "auto"):
         assert said(dry, mode) == (["echo:echo"], [], False)
     assert said(priced, "pipeline") == ([], [], True)
-    alone = pipeline.plan(priced, vid).high_usd or 0
+    alone = planning.plan(priced, vid).high_usd or 0
     for review, unpriced, quota in ((unknown, [unknown], []), (codex, [], [codex])):
         mixed = priced.model_copy(update={"review": ModelChoice.parse(review)})
         assert said(mixed, "auto") == (unpriced, quota, not unpriced)
@@ -243,18 +243,18 @@ def test_a_plan_tells_an_unknown_price_from_a_subscription_and_from_nothing(
             assert said(mixed.model_copy(update=on), "pipeline") == (unpriced, quota, not unpriced)
     # The money of the models beside a subscription is still quoted, and the cap covers it.
     helped = priced.model_copy(update={"review": ModelChoice.parse(codex), "auto_review": True})
-    assert (pipeline.plan(helped, vid).high_usd or 0) >= alone > 0
+    assert (planning.plan(helped, vid).high_usd or 0) >= alone > 0
     codex_only = codex
     whole = dry.all_on("codex-cli", "gpt-5.5")
     assert said(whole, "pipeline") == ([], [codex], True)
-    only = pipeline.plan(whole, vid)
+    only = planning.plan(whole, vid)
     assert only.high_usd == 0 == only.sample_high_usd
     assert not any(only.step_usd.values()) and only.step_usd["auto-review"] is None
 
 
 def test_a_subscription_is_not_priced_by_a_model_of_the_same_name(tmp_path: Path) -> None:
     dry, vid = _volume(tmp_path)
-    plan = pipeline.plan(dry.all_on("agy", "gemini-3.8-flash"), vid)
+    plan = planning.plan(dry.all_on("agy", "gemini-3.8-flash"), vid)
     assert (plan.low_usd, plan.high_usd, plan.quota) == (0, 0, ["agy:gemini-3.8-flash"])
 
 
@@ -275,8 +275,8 @@ def test_a_retry_of_failed_reading_names_its_models(
     with open_db(settings.db_path) as conn:
         series = conn.execute("SELECT id FROM series").fetchone()[0]
     quota = [] if unpriced else [reader]
-    monkeypatch.setattr(pipeline, "phase1_cost", lambda *_a, **_k: None if unpriced else 3.0)
-    for plan in (pipeline.plan(settings, vid), pipeline.queue_plan(settings, series)):
+    monkeypatch.setattr(planning, "phase1_cost", lambda *_a, **_k: None if unpriced else 3.0)
+    for plan in (planning.plan(settings, vid), planning.queue_plan(settings, series)):
         assert (plan.unpriced, plan.quota) == (unpriced, quota)
         # Its price is in the range: "0" would read as "only the subscription works here".
         assert plan.high_usd is None if unpriced else (plan.high_usd or 0) > 3
@@ -317,7 +317,7 @@ def test_flagged_pairs_stop_the_run_even_unasked(
     first = pipeline.run(settings, vid)
     assert first.stopped_for_review and first.steps_done == ["prescan"]
     services.approve_bible(settings, vid)  # the user looked: the run goes on
-    assert pipeline.run(settings, vid).steps_done == list(pipeline.STEPS)
+    assert pipeline.run(settings, vid).steps_done == list(planning.STEPS)
 
 
 def test_review_characters_stops_after_reading_ahead_then_resumes(tmp_path: Path) -> None:
@@ -330,7 +330,7 @@ def test_review_characters_stops_after_reading_ahead_then_resumes(tmp_path: Path
 
     services.approve_bible(settings, vid)
     second = pipeline.run(settings, vid, review_characters=True)
-    assert second.steps_done == list(pipeline.STEPS)
+    assert second.steps_done == list(planning.STEPS)
 
 
 CONTENTS = "<h1>Contents</h1>" + "".join(f"<p>Chapter {n}</p>" for n in range(1, 7))
@@ -446,7 +446,7 @@ def test_a_trial_needs_no_review_model(tmp_path: Path) -> None:
             "review": ModelChoice(provider="deepseek", model="deepseek-v4-pro"),  # no key here
         }
     )
-    plan = pipeline.plan(settings, vid)
+    plan = planning.plan(settings, vid)
     assert not plan.ready and plan.sample_ready
     manager = JobManager(settings.db_path)
     try:
@@ -491,7 +491,7 @@ def test_ai_review_and_learning_have_their_own_cost_lines(tmp_path: Path) -> Non
                 "VALUES (?, ?, 'p', 'm', ?)",
                 (vid, purpose, usd),
             )
-    costs = {c.step: c.cost_usd for c in pipeline.step_costs(settings, vid)}
+    costs = {c.step: c.cost_usd for c in planning.step_costs(settings, vid)}
     assert costs == {"translate": 1.0, "review": 0.5, "learn": 0.4}
 
 
@@ -551,7 +551,7 @@ def test_the_plan_prices_the_trial_below_the_whole_run(tmp_path: Path) -> None:
     )
     with open_db(settings.db_path) as conn:
         vid = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
-    p = pipeline.plan(settings, vid)
+    p = planning.plan(settings, vid)
     assert p.sample_low_usd is not None and p.low_usd is not None
     assert p.sample_high_usd is not None and p.high_usd is not None
     # Reading ahead is most of a tiny book's bill, so the two can round to the same cents.
@@ -663,7 +663,7 @@ def test_auto_run_reviews_even_when_the_setting_is_off(
     result = pipeline.run_auto(settings, vid)
     assert seen["run_editor"] is False
     assert seen["max_rounds"] == pipeline.AUTO_REVIEW_MAX_ROUNDS
-    assert seen["redo_rounds"] == pipeline.AUTO_REDO_ROUNDS
+    assert seen["redo_rounds"] == planning.AUTO_REDO_ROUNDS
     assert seen["auto_cycle"] is True
     assert (
         result.fixed,
@@ -720,7 +720,7 @@ def test_a_few_failed_lines_do_not_stop_the_run(
     assert (out.data["failed"], out.data["file"]) == (2, result.file)
 
     plain = pipeline.run(settings, vid)
-    assert plain.steps_done == list(pipeline.STEPS) and plain.failed == 2
+    assert plain.steps_done == list(planning.STEPS) and plain.failed == 2
     out = job_fn(settings, vid, "pipeline")(lambda _f, _m: None, threading.Event())
     assert (out.code, out.data) == ("pipeline_done_missing", {"written": 3, "failed": 2})
 
@@ -794,8 +794,8 @@ def test_auto_plan_prices_review_and_redo_and_needs_the_review_model(
     settings = settings.model_copy(
         update={"review": ModelChoice(provider="deepseek", model="deepseek-v4-pro")}
     )
-    base = pipeline.plan(settings, vid)
-    auto = pipeline.plan(settings, vid, mode="auto")
+    base = planning.plan(settings, vid)
+    auto = planning.plan(settings, vid, mode="auto")
     assert base.mode == "pipeline" and auto.mode == "auto"
     assert not auto.ready and len(auto.not_ready) == len(base.not_ready) + 1
     manager = JobManager(settings.db_path)
@@ -813,8 +813,8 @@ def test_auto_plan_prices_review_and_redo_and_needs_the_review_model(
     )
     with open_db(priced.db_path) as conn:
         pvid = import_epub(conn, epub, books_dir=priced.books_dir, series="S")
-    pipe_p = pipeline.plan(priced, pvid)
-    auto_p = pipeline.plan(priced, pvid, mode="auto")
+    pipe_p = planning.plan(priced, pvid)
+    auto_p = planning.plan(priced, pvid, mode="auto")
     assert pipe_p.low_usd is not None and auto_p.low_usd is not None
     assert pipe_p.high_usd is not None and auto_p.high_usd is not None
     assert auto_p.low_usd > pipe_p.low_usd and auto_p.high_usd > pipe_p.high_usd

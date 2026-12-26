@@ -27,7 +27,7 @@ from yomiflow.interfaces.web.jobs.manager import (
     error_data,
 )
 from yomiflow.shared.errors import coded
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import pipeline, planning, services
 from yomiflow.usecases.config import Settings
 
 # Share of one volume's slot on the series progress bar taken by reading ahead.
@@ -40,7 +40,7 @@ def series_queue_fn(
     todo: list[repo.VolumeRow],
     budget_usd: float | None,
     move: MoveTo,
-    mode: pipeline.RunMode = "pipeline",
+    mode: planning.RunMode = "pipeline",
     *,
     export_only: Collection[int] = (),
 ) -> JobFn:
@@ -179,7 +179,7 @@ def start_series_queue(
     settings: Settings,
     series_id: int,
     budget_usd: float | None,
-    mode: pipeline.RunMode = "pipeline",
+    mode: planning.RunMode = "pipeline",
     *,
     told_free: bool = False,
 ) -> tuple[int, bool]:
@@ -199,11 +199,11 @@ def start_series_queue(
     if running is not None:
         return running, False
     todo = services.queue_volumes(settings, series_id, mode=mode)
-    book_only = pipeline.without_models(settings, [v.id for v in todo], mode=mode)
+    book_only = planning.without_models(settings, [v.id for v in todo], mode=mode)
     paid = [v.id for v in todo if v.id not in book_only]
     if told_free and paid:
         raise services.export_only_changed()
-    services.require_ready(settings, pipeline.queue_stages(settings, paid))
+    services.require_ready(settings, planning.queue_stages(settings, paid))
     if mode == "auto" and paid:
         services.require_review_ready(settings)
     first = (todo or volumes)[0].id

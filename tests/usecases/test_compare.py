@@ -24,7 +24,7 @@ from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.kinds import CompareSpec, UnknownJobError, job_fn
 from yomiflow.shared.errors import code_of
-from yomiflow.usecases import comparing, pipeline, services
+from yomiflow.usecases import comparing, planning, services
 from yomiflow.usecases.config import ModelChoice, Settings, StepEffort
 from yomiflow.usecases.library.importing import import_epub
 
@@ -99,7 +99,7 @@ def test_both_models_translate_the_sample_and_the_volume_keeps_its_own(tmp_path:
     assert sides in ([{"P·"}, {"Q·"}], [{"Q·"}, {"P·"}])  # each side is one model alone
     # A comparison is counted apart from the translation (and named so on the cost breakdown).
     assert any(p.startswith("compare.") for p in purposes)
-    assert "compare" in {c.step for c in pipeline.step_costs(settings, vid)}
+    assert "compare" in {c.step for c in planning.step_costs(settings, vid)}
     # Its scratch copy of the database is gone.
     assert not list(settings.data_dir.glob("compare-*"))
 
@@ -250,7 +250,7 @@ def test_the_plan_prices_two_trials_from_the_estimate(tmp_path: Path) -> None:
         vid = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
     own = str(settings.translate)
     plan = comparing.compare_plan(settings, vid, [own, "deepseek:deepseek-v4-pro"])
-    volume = pipeline.plan(settings, vid)
+    volume = planning.plan(settings, vid)
     assert plan.chapter == "Chapter One" and plan.needs_prescan
     # The same guess from two formulas (one counts whole tokens): equal to a reader.
     assert (plan.sample_low_usd, plan.sample_high_usd) == pytest.approx(

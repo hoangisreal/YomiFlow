@@ -22,7 +22,7 @@ from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.cli.output import ExitCode
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import planning, services
 from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.services import translation
 
@@ -169,11 +169,11 @@ def test_a_line_that_fails_again_keeps_its_old_text_and_is_asked_next_time(
 
 def test_reading_ahead_again_drops_only_its_checkpoints(tmp_path: Path) -> None:
     settings, vol, _hand = _library(tmp_path)
-    assert not pipeline.plan(settings, vol).needs_prescan
+    assert not planning.plan(settings, vol).needs_prescan
     services.start_over(settings, vol)
-    assert not pipeline.plan(settings, vol).needs_prescan
+    assert not planning.plan(settings, vol).needs_prescan
     services.start_over(settings, vol, "reread")
-    assert pipeline.plan(settings, vol).needs_prescan
+    assert planning.plan(settings, vol).needs_prescan
     with open_db(settings.db_path) as conn:
         left = conn.execute("SELECT COUNT(*) FROM prescan_result").fetchone()[0]
         assert left == 0 and repo.prescan_done(conn, vol, dry_run=False) is None
@@ -183,9 +183,9 @@ def test_reading_ahead_again_drops_only_its_checkpoints(tmp_path: Path) -> None:
 
 def test_the_price_is_known_before_anything_changes(tmp_path: Path) -> None:
     settings, vol, _hand = _library(tmp_path)
-    done = pipeline.plan(settings, vol).step_usd["translate"]
-    again = pipeline.plan(settings, vol, start_over="keep")
-    reread = pipeline.plan(settings, vol, start_over="reread")
+    done = planning.plan(settings, vol).step_usd["translate"]
+    again = planning.plan(settings, vol, start_over="keep")
+    reread = planning.plan(settings, vol, start_over="reread")
     assert done == 0 and (again.step_usd["translate"] or 0) > 0
     assert not again.needs_prescan and reread.needs_prescan
     assert (reread.step_usd["prescan"] or 0) > 0
@@ -204,9 +204,9 @@ def test_an_automatic_run_that_only_lacked_its_book_is_not_free_to_start_over(
 ) -> None:
     settings, vol, _hand = _library(tmp_path)
     monkeypatch.setattr(services, "only_export_left", lambda *_a: True)
-    monkeypatch.setattr(pipeline, "RANGE", (1e4, 2e4))  # the tiny book costs less than a cent
-    assert pipeline.plan(settings, vol, mode="auto").high_usd == 0
-    again = pipeline.plan(settings, vol, mode="auto", start_over="keep")
+    monkeypatch.setattr(planning, "RANGE", (1e4, 2e4))  # the tiny book costs less than a cent
+    assert planning.plan(settings, vol, mode="auto").high_usd == 0
+    again = planning.plan(settings, vol, mode="auto", start_over="keep")
     assert (again.high_usd or 0) > 0 and (again.high_minutes or 0) > 0
 
 

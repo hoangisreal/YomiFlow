@@ -17,7 +17,7 @@ from yomiflow.infra.llm.profiles import ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces import cli
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import planning, services
 from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.library.importing import import_epub
 from yomiflow.usecases.services import translation
@@ -91,16 +91,16 @@ def test_the_spare_models_are_those_the_translator_gets(
 def test_a_local_plan_names_the_cloud_models_that_may_get_lines(tmp_path: Path) -> None:
     settings = _settings(tmp_path, fallback=GEMINI, review=REVIEWER)
     vid = _book(settings, tmp_path)
-    plan = pipeline.plan(settings, vid)
+    plan = planning.plan(settings, vid)
     assert not plan.local and plan.spares == [GEMINI, REVIEWER]
     assert (plan.low_usd, plan.high_usd) == (0, 0) and plan.unpriced == []  # not in the estimate
     # In automatic mode the review model runs anyway: it is in the price, not a spare.
-    assert pipeline.plan(settings, vid, mode="auto").spares == [GEMINI]
+    assert planning.plan(settings, vid, mode="auto").spares == [GEMINI]
     with open_db(settings.db_path) as conn:
         series = conn.execute("SELECT id FROM series").fetchone()[0]
-    queue = pipeline.queue_plan(settings, series)
+    queue = planning.queue_plan(settings, series)
     assert not queue.local and queue.spares == [GEMINI, REVIEWER]
-    assert pipeline.queue_plan(settings, series, mode="auto").spares == [GEMINI]
+    assert planning.queue_plan(settings, series, mode="auto").spares == [GEMINI]
 
 
 def test_the_translate_step_alone_names_a_model_the_whole_run_already_prices(
@@ -108,7 +108,7 @@ def test_the_translate_step_alone_names_a_model_the_whole_run_already_prices(
 ) -> None:
     # A trial and "Translate" on its own never review: there the review model is a spare again.
     settings = _settings(tmp_path, fallback=GEMINI, review=REVIEWER)
-    plan = pipeline.plan(settings, _book(settings, tmp_path), mode="auto")
+    plan = planning.plan(settings, _book(settings, tmp_path), mode="auto")
     assert plan.spares == [GEMINI] and plan.translate_spares == [GEMINI, REVIEWER]
 
 
@@ -120,10 +120,10 @@ def test_a_queue_that_reads_nothing_ahead_names_the_reading_model_as_a_spare(
     with open_db(settings.db_path) as conn:
         series = conn.execute("SELECT id FROM series").fetchone()[0]
     # Still to read ahead: the model runs anyway and is in the price.
-    assert pipeline.queue_plan(settings, series).spares == []
-    monkeypatch.setattr(pipeline, "_needs_prescan", lambda *_a: False)
-    queue = pipeline.queue_plan(settings, series)
-    assert queue.spares == [REVIEWER] == pipeline.plan(settings, vid).spares
+    assert planning.queue_plan(settings, series).spares == []
+    monkeypatch.setattr(planning, "_needs_prescan", lambda *_a: False)
+    queue = planning.queue_plan(settings, series)
+    assert queue.spares == [REVIEWER] == planning.plan(settings, vid).spares
     assert not queue.local
 
 
@@ -133,13 +133,13 @@ def test_a_spare_model_that_cannot_start_here_changes_nothing(
     # The default fallback is Gemini: without its key the run is as local as it looks.
     monkeypatch.delenv("GEMINI_API_KEY")
     settings = _settings(tmp_path, fallback=GEMINI)
-    plan = pipeline.plan(settings, _book(settings, tmp_path))
+    plan = planning.plan(settings, _book(settings, tmp_path))
     assert plan.local and plan.ready and plan.spares == []
 
 
 def test_a_spare_on_this_machine_is_no_news(tmp_path: Path) -> None:
     settings = _settings(tmp_path, translate_chain=("lmstudio:gemma",))
-    plan = pipeline.plan(settings, _book(settings, tmp_path))
+    plan = planning.plan(settings, _book(settings, tmp_path))
     assert plan.local and plan.spares == []
 
 
@@ -166,7 +166,7 @@ def test_only_named_models_are_called_when_the_local_one_fails(
     )
     settings = _settings(tmp_path, fallback=GEMINI, review=REVIEWER)
     vid = _book(settings, tmp_path)
-    plan = pipeline.plan(settings, vid)
+    plan = planning.plan(settings, vid)
     services.translate(settings, vid)
     asked = {name for name, fake in fakes.items() if fake.calls}
     assert called in asked
@@ -228,16 +228,16 @@ CLOUD = "ollama:gpt-oss:120b-cloud"
 def test_a_cloud_model_of_ollama_is_not_on_this_machine(tmp_path: Path, model: str) -> None:
     settings = _settings(tmp_path, translate=model)
     vid = _book(settings, tmp_path)
-    plan = pipeline.plan(settings, vid)
+    plan = planning.plan(settings, vid)
     assert not plan.local and plan.unpriced == [model]
     assert cli.spending._spends(settings, "translate")
-    beside = pipeline.plan(_settings(tmp_path, translate_chain=(model,)), vid)
+    beside = planning.plan(_settings(tmp_path, translate_chain=(model,)), vid)
     assert not beside.local and beside.spares == [model]
 
 
 def test_a_local_model_that_is_only_called_cloud_stays_local(tmp_path: Path) -> None:
     settings = _settings(tmp_path).all_on("lmstudio", "fiction-cloud")
-    assert pipeline.plan(settings, _book(settings, tmp_path)).local
+    assert planning.plan(settings, _book(settings, tmp_path)).local
     assert not cli.spending._spends(settings, "run")
 
 

@@ -15,7 +15,7 @@ from yomiflow.infra.store.db import connect, open_db
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.manager import SERIES_AUTO, SERIES_QUEUE, JobManager, Outcome
 from yomiflow.interfaces.web.jobs.series import series_queue_fn
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import pipeline, planning, services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
 
@@ -170,7 +170,7 @@ def test_failed_lines_and_budget_name_the_volume(
 
 @pytest.mark.parametrize("mode", ["pipeline", "auto"])
 def test_a_few_failed_lines_are_counted_at_the_end(
-    saga: Setup, monkeypatch: pytest.MonkeyPatch, mode: pipeline.RunMode
+    saga: Setup, monkeypatch: pytest.MonkeyPatch, mode: planning.RunMode
 ) -> None:
     _client, settings, sid, _vols = saga
     result = services.QueueResult(translated=[1, 2], missing=3, open_issues=4)

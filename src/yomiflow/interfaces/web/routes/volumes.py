@@ -11,7 +11,7 @@ from yomiflow.interfaces.web.errors import job_running, store_call
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.interfaces.web.routes.imports import import_call
 from yomiflow.interfaces.web.uploads import save_upload
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import planning, services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.estimate import Estimate
 from yomiflow.usecases.library.importing import source_file
@@ -81,23 +81,23 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
     @r.get("/volumes/{vid}/plan")
     def volume_plan(
         vid: int,
-        mode: pipeline.RunMode = "pipeline",
+        mode: planning.RunMode = "pipeline",
         start_over: services.StartOver | None = None,
-    ) -> pipeline.PipelinePlan:
+    ) -> planning.PipelinePlan:
         """What the one-button run (or, with ``start_over``, translating the volume again from
         nothing) will cost (a range), take and stop at; ask once from it,
         then start job kind ``pipeline`` (or ``auto`` in automatic mode, ADR-0025). ``ready``
         false: send the reader to Settings first."""
-        return store_call(lambda: pipeline.plan(settings, vid, mode=mode, start_over=start_over))
+        return store_call(lambda: planning.plan(settings, vid, mode=mode, start_over=start_over))
 
     @r.get("/volumes/{vid}/step-costs")
-    def volume_step_costs(vid: int) -> list[pipeline.StepCost]:
+    def volume_step_costs(vid: int) -> list[planning.StepCost]:
         """What each step has cost this volume so far."""
 
-        def costs() -> list[pipeline.StepCost]:
+        def costs() -> list[planning.StepCost]:
             with open_db(settings.db_path) as conn:
                 repo.get_volume(conn, vid)  # 404 for an unknown id
-            return pipeline.step_costs(settings, vid)
+            return planning.step_costs(settings, vid)
 
         return store_call(costs)
 

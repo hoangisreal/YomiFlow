@@ -19,7 +19,7 @@ from yomiflow.infra.store.db import connect, open_db
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.shared.errors import code_of
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import pipeline, planning, services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
 
@@ -318,7 +318,7 @@ def test_auto_queue_writes_the_book_an_earlier_run_could_not(
             (audited["ran_at"], line.id),
         )
         before = repo.volume_cost(conn, v1).calls
-    plan = pipeline.plan(settings, v1, mode="auto")
+    plan = planning.plan(settings, v1, mode="auto")
     assert (plan.high_usd, plan.high_minutes) == (0.0, 0.0)
     assert pipeline.run_auto_queue(settings, sid).translated == [v1, v2]
     with open_db(settings.db_path) as conn:
@@ -462,7 +462,7 @@ def test_auto_queue_caps_each_volume_with_the_series_budget(
             model="m",
             cost_usd=0.5,
         )
-        return pipeline.AutoResult(steps_done=list(pipeline.STEPS), written=1, failed=0)
+        return pipeline.AutoResult(steps_done=list(planning.STEPS), written=1, failed=0)
 
     monkeypatch.setattr(pipeline, "run_auto", auto)
     result = pipeline.run_auto_queue(settings, sid, series_budget_usd=1.0)

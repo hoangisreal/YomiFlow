@@ -1446,7 +1446,7 @@ export interface paths {
         /**
          * Compare Plan
          * @description What comparing two to six models on the sample chapter costs (ADR-0020); 422 for a
-         *     bad, free or repeated model.
+         *     bad or free model, or one named twice at the same effort.
          */
         get: operations["compare_plan_api_v1_volumes__vid__compare_plan_get"];
         put?: never;
@@ -2623,6 +2623,11 @@ export interface components {
         CompareBody: {
             /** Budget Usd */
             budget_usd?: number | null;
+            /**
+             * Efforts
+             * @default []
+             */
+            efforts: (("off" | "low" | "medium" | "high") | null)[];
             /** Routes */
             routes: string[];
         };
@@ -2631,6 +2636,8 @@ export interface components {
          * @description A model that could not finish the chapter: named at once, it is not one of the sides.
          */
         CompareDropout: {
+            /** Effort */
+            effort?: ("off" | "low" | "medium" | "high") | null;
             /** Model */
             model: string;
             /** Reason */
@@ -2683,7 +2690,8 @@ export interface components {
         /**
          * CompareRun
          * @description One finished comparison. Until ``verdict`` is set nothing here says which model is which:
-         *     ``models`` is sorted by name and the per-side cost (a hint at the model) is held back.
+         *     ``models`` (``efforts`` beside it) is sorted by name and the per-side cost (a hint at the
+         *     model) is held back.
          */
         CompareRun: {
             /** Chapter */
@@ -2696,6 +2704,8 @@ export interface components {
             created_at: string;
             /** Dropouts */
             dropouts: components["schemas"]["CompareDropout"][];
+            /** Efforts */
+            efforts: (("off" | "low" | "medium" | "high") | null)[];
             /** Labels */
             labels: ("A" | "B" | "C" | "D" | "E" | "F")[];
             /** Lines */
@@ -2712,6 +2722,8 @@ export interface components {
         CompareSide: {
             /** Cost Usd */
             cost_usd: number;
+            /** Effort */
+            effort?: ("off" | "low" | "medium" | "high") | null;
             /** Failed */
             failed: number;
             /**
@@ -2756,6 +2768,8 @@ export interface components {
             volume_id: number;
             /** Winner */
             winner: string | null;
+            /** Winner Effort */
+            winner_effort?: ("off" | "low" | "medium" | "high") | null;
         };
         /** ConnectionView */
         ConnectionView: {
@@ -7478,6 +7492,7 @@ export interface operations {
         parameters: {
             query: {
                 routes: string[];
+                efforts?: ("off" | "low" | "medium" | "high")[] | null;
             };
             header?: never;
             path: {

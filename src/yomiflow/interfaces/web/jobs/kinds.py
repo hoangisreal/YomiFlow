@@ -6,6 +6,7 @@ import threading
 from dataclasses import dataclass
 from typing import Literal, get_args
 
+from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.jobs.manager import JobFn, JobManager, Outcome, Progress
@@ -54,6 +55,7 @@ class CompareSpec:
 
     routes: tuple[str, ...]
     budget_usd: float | None = None  # this run's cap on top of the volume's own
+    efforts: tuple[Thinking | None, ...] = ()  # of each route; None: as it would translate
 
 
 def job_fn(
@@ -216,6 +218,7 @@ def job_fn(
                 settings,
                 vid,
                 compare.routes,
+                efforts=compare.efforts,
                 budget_usd=compare.budget_usd,
                 progress=progress,
                 cancel=cancel,
@@ -369,7 +372,7 @@ def start_checked(
     )
     if compare is not None:
         # Identical, free or malformed models are refused even while another job runs.
-        choices = services.compare_routes(compare.routes)
+        choices = [r.choice for r in services.compare_routes(compare.routes, compare.efforts)]
     if manager.running(vid) is None and not export_only:
         # A missing key would only fail inside the job, after the cost question; say it now.
         # A running job is returned as is below, whatever its models.

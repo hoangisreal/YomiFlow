@@ -1,4 +1,5 @@
 // Blind model comparison (ADR-0020): small pure helpers for the Compare page.
+import type { Effort } from '../jobs/stages'
 
 /** A "provider:model" with both parts. */
 export function complete(spec: string): boolean {
@@ -9,15 +10,22 @@ export function complete(spec: string): boolean {
 /** The most models one comparison takes (services.COMPARE_LABELS). */
 export const MAX_MODELS = 6
 
-/** A model named more than once, or null (the server refuses the same one twice). */
-export function repeated(specs: readonly string[]): string | null {
-  const names = specs.map((s) => s.trim()).filter((s) => s !== '')
-  return names.find((s, i) => names.indexOf(s) !== i) ?? null
+/** One version to make: a model and how much it reasons. */
+export interface Side {
+  spec: string
+  effort: Effort
 }
 
-/** Two to six complete specs that all name different models. */
-export function listReady(specs: readonly string[]): boolean {
-  return specs.length >= 2 && specs.length <= MAX_MODELS && specs.every(complete) && repeated(specs) === null
+/** A model named more than once at one effort, or null (the server refuses it). */
+export function repeated(sides: readonly Side[]): string | null {
+  const names = sides.map((s) => ({ spec: s.spec.trim(), effort: s.effort })).filter((s) => s.spec !== '')
+  const twice = names.find((s, i) => names.findIndex((x) => x.spec === s.spec && x.effort === s.effort) !== i)
+  return twice?.spec ?? null
+}
+
+/** Two to six complete sides, no two alike. */
+export function listReady(sides: readonly Side[]): boolean {
+  return sides.length >= 2 && sides.length <= MAX_MODELS && sides.every((s) => complete(s.spec)) && repeated(sides) === null
 }
 
 export interface ConnOption {

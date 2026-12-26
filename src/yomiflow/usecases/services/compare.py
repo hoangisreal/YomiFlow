@@ -13,8 +13,9 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from itertools import zip_longest
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel
 
@@ -24,6 +25,7 @@ from yomiflow.infra.llm.base import model_family
 from yomiflow.infra.llm.errors import LLMError, ProviderError
 from yomiflow.infra.llm.keys import redact
 from yomiflow.infra.llm.pricing import Budget
+from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import backup_db, open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError
@@ -100,9 +102,15 @@ COMPARE_LABELS: tuple[CompareLabel, ...] = ("A", "B", "C", "D", "E", "F")
 COMPARE_MIN = 2
 
 
+class CompareRoute(NamedTuple):
+    choice: ModelChoice
+    effort: Thinking | None  # None: the level this model would translate at
+
+
 class CompareSide(BaseModel):
     label: CompareLabel
     model: str  # provider:model
+    effort: Thinking | None = None  # as asked for (None: compared before it was stored)
     cost_usd: float  # what this side's translation cost (0 when served from the cache)
     failed: int  # lines the model gave no usable text for
     seconds: float | None = None  # how long it took (None: compared before 0.3.2)
@@ -113,6 +121,7 @@ class CompareDropout(BaseModel):
     """A model that could not finish the chapter: named at once, it is not one of the sides."""
 
     model: str
+    effort: Thinking | None = None
     reason: str
 
 
@@ -130,13 +139,15 @@ class CompareVerdict(BaseModel):
     chapter: str
     choice: CompareChoice
     winner: str | None  # model of the side picked; None for "about the same"
+    winner_effort: Thinking | None = None
     sides: list[CompareSide]
     picked_at: str
 
 
 class CompareRun(BaseModel):
     """One finished comparison. Until ``verdict`` is set nothing here says which model is which:
-    ``models`` is sorted by name and the per-side cost (a hint at the model) is held back."""
+    ``models`` (``efforts`` beside it) is sorted by name and the per-side cost (a hint at the
+    model) is held back."""
 
     run_id: int
     volume_id: int
@@ -145,6 +156,7 @@ class CompareRun(BaseModel):
     created_at: str
     labels: list[CompareLabel]
     models: list[str]
+    efforts: list[Thinking | None]
     dropouts: list[CompareDropout]
     cost_usd: float  # every side together
     lines: list[CompareLine]
@@ -156,9 +168,13 @@ class CompareState(BaseModel):
     series_last: CompareVerdict | None  # the latest pick on any volume of the series
 
 
-def compare_routes(specs: Sequence[str]) -> list[ModelChoice]:
-    """The models of a comparison; ValueError (422) for a bad, free or repeated one, or for
-    fewer than two or more than six."""
+def compare_routes(
+    specs: Sequence[str], efforts: Sequence[Thinking | None] = ()
+) -> list[CompareRoute]:
+    """The sides of a comparison, ``efforts`` in the order of ``specs`` (missing: None).
+
+    ValueError (422) for a bad or free model, one named twice at the same effort, or for fewer
+    than two or more than six."""
     from yomiflow.usecases.config import ConfigError
 
     if not COMPARE_MIN <= len(specs) <= len(COMPARE_LABELS):
@@ -168,8 +184,10 @@ def compare_routes(specs: Sequence[str]) -> list[ModelChoice]:
             low=COMPARE_MIN,
             high=len(COMPARE_LABELS),
         )
-    choices: list[ModelChoice] = []
-    for spec in specs:
+    if len(efforts) > len(specs):
+        raise ValueError("có nhiều mức suy luận hơn số model")
+    routes: list[CompareRoute] = []
+    for spec, effort in zip_longest(specs, efforts):
         raw = spec.strip()
         if ":" not in raw or not raw.split(":", 1)[1].strip():
             raise coded(
@@ -183,14 +201,15 @@ def compare_routes(specs: Sequence[str]) -> list[ModelChoice]:
             raise coded(ValueError(str(err)), "compare_bad_model", model=spec) from None
         if choice.model.endswith(":free"):
             raise _free_refused(ValueError, choice, "bước dịch")
-        if choice in choices:
+        route = CompareRoute(choice, effort)
+        if route in routes:
             raise coded(
-                ValueError(f"mỗi model chỉ chọn một lần ({choice} bị trùng)"),
+                ValueError(f"mỗi model và mức suy luận chỉ chọn một lần ({choice} bị trùng)"),
                 "compare_same_model",
                 model=str(choice),
             )
-        choices.append(choice)
-    return choices
+        routes.append(route)
+    return routes
 
 
 # A comparison killed with the app (closed mid-run, power cut) leaves its scratch copy behind,
@@ -231,6 +250,7 @@ def _compare_translator(
     volume_id: int,
     db_path: Path,
     choice: ModelChoice,
+    effort: Thinking,
     budget: Budget,
     progress: Progress | None,
     cancel: threading.Event | None,
@@ -248,7 +268,7 @@ def _compare_translator(
         family=model_family(choice.provider, choice.model, settings.providers),
         concurrency=settings.concurrency,
         session_cap=settings.session_token_cap,
-        thinking=spare_effort(settings, choice),
+        thinking=effort,
         temperature=settings.temperature,
         max_output_tokens=settings.max_output_tokens,
         offpeak_only=settings.offpeak_only,
@@ -267,10 +287,11 @@ def compare_models(
     volume_id: int,
     specs: Sequence[str],
     *,
+    efforts: Sequence[Thinking | None] = (),
     progress: Callable[[int], Progress | None] | None = None,
     cancel: threading.Event | None = None,
 ) -> CompareRun:
-    """Translate the sample chapter with each model and store the versions, unnamed.
+    """Translate the sample chapter with each model (at its effort) and store the versions, unnamed.
 
     Each side runs the normal Phase 2 engine (same prompt, same notebook) on a scratch copy of
     the database whose sample chapter is reset to untranslated, so all start from the same
@@ -281,12 +302,15 @@ def compare_models(
     A model that stops for good drops out with its reason, and the budget running out drops
     those still to come: what the others wrote is paid for. Fewer than two left is an error.
     """
-    choices = compare_routes(specs)
+    routes = [
+        CompareRoute(choice, effort or spare_effort(settings, choice))
+        for choice, effort in compare_routes(specs, efforts)
+    ]
     sample = sample_chapter(settings, volume_id)
     with open_db(settings.db_path) as conn:
         budget = volume_budget(conn, settings, volume_id)
-    texts: dict[str, dict[int, str]] = {}
-    made: dict[str, dict[str, Any]] = {}
+    texts: dict[CompareRoute, dict[int, str]] = {}
+    made: dict[CompareRoute, dict[str, Any]] = {}
     dropouts: list[CompareDropout] = []
     last_error: Exception | None = None
     _sweep_stale_scratch(settings.data_dir)
@@ -300,7 +324,9 @@ def compare_models(
             backup_db(conn, scratch)
         # The sides run in an order of their own: the live cost and progress of a run would
         # otherwise tell which side is the dearer model before the reader has judged.
-        for n, choice in enumerate(_shuffled(choices)):
+        for n, route in enumerate(_shuffled(routes)):
+            choice, effort = route
+            assert effort is not None  # filled in above
             if cancel is not None and cancel.is_set():
                 raise Cancelled
             with open_db(scratch) as conn:
@@ -310,6 +336,7 @@ def compare_models(
                 volume_id,
                 scratch,
                 choice,
+                effort,
                 budget,
                 progress(n) if progress is not None else None,
                 cancel,
@@ -322,22 +349,23 @@ def compare_models(
             except LLMError as exc:
                 logger.warning("so sánh: %s bỏ cuộc: %s", choice, exc)
                 last_error = exc
-                dropouts.append(CompareDropout(model=str(choice), reason=redact(str(exc))[:300]))
+                reason = redact(str(exc))[:300]
+                dropouts.append(CompareDropout(model=str(choice), effort=effort, reason=reason))
                 continue
             if not stats.segments_written + stats.segments_cached:
                 last_error = ProviderError(f"{choice} không dịch được dòng nào")
-                dropouts.append(CompareDropout(model=str(choice), reason=str(last_error)))
+                reason = str(last_error)
+                dropouts.append(CompareDropout(model=str(choice), effort=effort, reason=reason))
                 continue
             seconds = time.monotonic() - began
             with open_db(settings.db_path) as conn:
                 cost = repo.volume_cost(conn, volume_id).cost_usd - before
             with open_db(scratch) as conn:
                 ids = [s.id for s in repo.list_segments(conn, chapter_id=sample.chapter_id)]
-                texts[str(choice)] = {
-                    sid: t.text for sid, t in repo.get_translations(conn, ids).items()
-                }
-            made[str(choice)] = {
+                texts[route] = {sid: t.text for sid, t in repo.get_translations(conn, ids).items()}
+            made[route] = {
                 "model": str(choice),
+                "effort": effort,
                 "cost_usd": round(cost, 6),
                 "failed": stats.segments_failed,
                 "seconds": round(seconds, 1),
@@ -346,17 +374,17 @@ def compare_models(
         assert last_error is not None  # every model either wrote the chapter or dropped out
         raise last_error
     # Drawn here and stored with the run: the page learns the order only from a pick.
-    drawn = _shuffled([str(c) for c in choices if str(c) in made])
+    drawn = _shuffled([r for r in routes if r in made])
     with open_db(settings.db_path) as conn:
         segs = repo.list_segments(conn, chapter_id=sample.chapter_id)
         payload = {
             "chapter_id": sample.chapter_id,
             "chapter": sample.title,
             "sides": {
-                label: made[model] for label, model in zip(COMPARE_LABELS, drawn, strict=False)
+                label: made[side] for label, side in zip(COMPARE_LABELS, drawn, strict=False)
             },
             "dropouts": [d.model_dump() for d in dropouts],
-            "lines": [[s.id, *(texts[model].get(s.id) for model in drawn)] for s in segs],
+            "lines": [[s.id, *(texts[side].get(s.id) for side in drawn)] for s in segs],
         }
         with transaction(conn):
             run_id = repo.add_event(
@@ -381,6 +409,7 @@ def _verdict(row: repo.EventRow) -> CompareVerdict:
         chapter=str(p.get("chapter", "")),
         choice=p["choice"],
         winner=p.get("winner"),
+        winner_effort=p.get("winner_effort"),
         # Before 0.3.2 the two sides were stored under their own names.
         sides=_sides(p.get("sides") or p, p.get("picks")),
         picked_at=row.created_at,
@@ -392,6 +421,7 @@ def _compare_run(conn: sqlite3.Connection, row: repo.EventRow) -> CompareRun:
     chapter_id = int(p["chapter_id"])
     source = {s.id: s.plain_text for s in repo.list_segments(conn, chapter_id=chapter_id)}
     sides = _sides(p["sides"])
+    by_name = sorted(sides, key=lambda s: (s.model, s.effort or ""))
     pick = repo.event_answering(conn, kind=COMPARE_PICK_EVENT, event_id=row.id)
     return CompareRun(
         run_id=row.id,
@@ -400,7 +430,8 @@ def _compare_run(conn: sqlite3.Connection, row: repo.EventRow) -> CompareRun:
         chapter=str(p["chapter"]),
         created_at=row.created_at,
         labels=[s.label for s in sides],
-        models=sorted(s.model for s in sides),
+        models=[s.model for s in by_name],
+        efforts=[s.effort for s in by_name],
         dropouts=[CompareDropout(**d) for d in p.get("dropouts", [])],
         cost_usd=round(sum(s.cost_usd for s in sides), 6),
         lines=[
@@ -458,6 +489,7 @@ def pick_compare(
                     "ref": run_id,
                     "choice": choice,
                     "winner": None if choice == "same" else sides[choice]["model"],
+                    "winner_effort": None if choice == "same" else sides[choice].get("effort"),
                     "chapter": row.payload["chapter"],
                     "sides": sides,
                     "picks": dict(Counter(chosen.values())),

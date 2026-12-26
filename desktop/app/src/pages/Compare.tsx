@@ -10,10 +10,11 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { Button, ErrorBox, Loading, Page, Panel, Progress } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
-import { compareStep, listReady, MAX_MODELS, repeated, suggestSecondModel } from '../lib/text/compare'
+import { compareStep, listReady, MAX_MODELS, repeated, suggestSecondModel, type Side } from '../lib/text/compare'
 import { useConfirm } from '../lib/ui/confirm'
 import { duration, usd } from '../lib/text/format'
 import { onlyQuota, priceRange, withQuota } from '../lib/jobs/costQuestion'
+import { effortOf, spareEffort, withEffort, type Effort } from '../lib/jobs/stages'
 import { useStopJob, useVolumeJob, type JobEvent } from '../lib/jobs/jobs'
 import { jobMessage } from '../lib/jobs/outcome'
 import { progressText } from '../lib/jobs/progress'
@@ -27,6 +28,10 @@ type Verdict = Schemas['CompareVerdict']
 type Plan = Schemas['ComparePlan']
 type Choice = Schemas['PickBody']['choice']
 type Label = Schemas['CompareRun']['labels'][number]
+
+/** The model with its reasoning effort; comparisons made before it was stored have none. */
+const named = (t: TFunction, model: string, effort: Effort | null | undefined) =>
+  effort ? `${model} · ${t('effort.show', { level: t(`effort.levels.${effort}`) })}` : model
 
 const LINK = 'font-medium text-moss underline underline-offset-4 hover:text-ink'
 
@@ -87,8 +92,8 @@ function SeriesLast({ v }: { v: Verdict }) {
   return (
     <p className="text-sm text-ink-muted">
       {v.winner
-        ? t('compare.seriesLast', { chapter: v.chapter, model: v.winner })
-        : t('compare.seriesLastSame', { chapter: v.chapter, models: v.sides.map((x) => x.model).join(', ') })}
+        ? t('compare.seriesLast', { chapter: v.chapter, model: named(t, v.winner, v.winner_effort) })
+        : t('compare.seriesLastSame', { chapter: v.chapter, models: v.sides.map((x) => named(t, x.model, x.effort)).join(', ') })}
     </p>
   )
 }
@@ -111,26 +116,34 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
     queryKey: ['stage-models'],
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/stage-models')),
   })
-  const [draft, setDraft] = useState<string[] | null>(null)
+  const run = useQuery({
+    queryKey: ['thinking'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/settings/thinking')),
+  })
+  const [draft, setDraft] = useState<Side[] | null>(null)
   // Start from the volume's own model and either its first backup model or another distinct
   // model available right away (so a single multi-model provider like agy does not leave B blank).
   const list = conns.data ?? []
-  const own = draft?.[0] ?? saved.data?.translate ?? ''
+  const own = draft?.[0].spec ?? saved.data?.translate ?? ''
   const at = own.indexOf(':')
   const listed = useModelList(list.find((c) => c.id === (at > 0 ? own.slice(0, at) : '')))
   const second = saved.data?.translate_chain?.[0] || suggestSecondModel(own, listed.data?.models ?? [], list)
-  const routes = draft ?? [own, second]
-  const set = (n: number, spec: string) => setDraft(routes.map((r, i) => (i === n ? spec : r)))
+  // What each would translate at: the level of the Translate step, unless a backup has its own.
+  const usual = saved.data && run.data ? effortOf(saved.data, 'translate', run.data.thinking) : 'off'
+  const backup = saved.data ? spareEffort(saved.data, second) : null
+  const routes = draft ?? [{ spec: own, effort: usual }, { spec: second, effort: backup ?? usual }]
+  const set = (n: number, patch: Partial<Side>) => setDraft(routes.map((r, i) => (i === n ? { ...r, ...patch } : r)))
+  const sent = { routes: routes.map((r) => r.spec), efforts: routes.map((r) => r.effort) }
   const twice = repeated(routes)
   const ready = listReady(routes)
   const plan = useQuery({
     queryKey: ['volume', vid, 'compare-plan', routes],
-    enabled: ready,
+    enabled: ready && run.isSuccess,
     retry: false,
     queryFn: async () =>
       unwrap(
         await (await api()).GET('/api/v1/volumes/{vid}/compare/plan', {
-          params: { path: { vid }, query: { routes } },
+          params: { path: { vid }, query: sent },
         }),
       ),
   })
@@ -153,7 +166,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
       return unwrap(
         await (await api()).POST('/api/v1/volumes/{vid}/compare', {
           params: { path: { vid } },
-          body: { routes },
+          body: sent,
         }),
       )
     },
@@ -164,15 +177,23 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
     },
   })
 
-  if (saved.isPending || conns.isPending) return <Loading />
+  if (saved.isPending || conns.isPending || run.isPending) return <Loading />
+  if (run.isError) return <ErrorBox error={run.error} onRetry={() => void run.refetch()} />
   if (saved.isError) return <ErrorBox error={saved.error} onRetry={() => void saved.refetch()} />
   if (conns.isError) return <ErrorBox error={conns.error} onRetry={() => void conns.refetch()} />
   return (
     <Panel>
       <div className="space-y-4 text-sm">
-        {routes.map((spec, n) => (
+        {routes.map(({ spec, effort }, n) => (
           <div key={n} className="space-y-1">
-            <ModelPicker label={t('compare.model', { n: n + 1 })} value={spec} conns={list} onChange={(v) => set(n, v)} />
+            <ModelPicker
+              label={t('compare.model', { n: n + 1 })}
+              value={spec}
+              conns={list}
+              onChange={(v) => set(n, { spec: v })}
+              effort={effort}
+              onEffort={(to) => to && set(n, { effort: to })}
+            />
             {routes.length > 2 && (
               <Button variant="ghost" size="sm" onClick={() => setDraft(routes.filter((_, i) => i !== n))}>
                 {t('compare.remove', { n: n + 1 })}
@@ -180,9 +201,9 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
             )}
           </div>
         ))}
-        {routes[1]?.trim() === '' && <p className="text-ink-muted">{t('compare.pickSecond')}</p>}
+        {routes[1]?.spec.trim() === '' && <p className="text-ink-muted">{t('compare.pickSecond')}</p>}
         {routes.length < MAX_MODELS && (
-          <Button variant="ghost" size="sm" onClick={() => setDraft([...routes, ''])}>
+          <Button variant="ghost" size="sm" onClick={() => setDraft([...routes, { spec: '', effort: usual }])}>
             {t('compare.add')}
           </Button>
         )}
@@ -259,8 +280,8 @@ function Result({ vid, run }: { vid: number; run: Run }) {
   })
   const verdict = run.verdict
   const name = (label: Label) => {
-    const model = verdict?.sides.find((x) => x.label === label)?.model
-    return t('compare.side', { side: label }) + (model ? ` · ${model}` : '')
+    const side = verdict?.sides.find((x) => x.label === label)
+    return t('compare.side', { side: label }) + (side ? ` · ${named(t, side.model, side.effort)}` : '')
   }
   const count = (label: Label) => Object.values(liked).filter((x) => x === label).length
   const like = (id: number, label: Label) =>
@@ -269,10 +290,12 @@ function Result({ vid, run }: { vid: number; run: Run }) {
     <section className="space-y-4">
       <div className="space-y-1 text-sm">
         <p className="font-semibold">{t('compare.chapter', { chapter: run.chapter })}</p>
-        <p className="text-ink-muted">{t('compare.models', { models: run.models.join(', ') })}</p>
+        <p className="text-ink-muted">{t('compare.models', { models: run.models.map((m, i) => named(t, m, run.efforts[i])).join(', ') })}</p>
         <p className="text-ink-muted">{t('compare.total', { cost: usd(run.cost_usd, i18n.language) })}</p>
         {run.dropouts.map((d) => (
-          <p key={d.model} className="text-amber">{t('compare.dropout', { model: d.model, reason: d.reason })}</p>
+          <p key={named(t, d.model, d.effort)} className="text-amber">
+            {t('compare.dropout', { model: named(t, d.model, d.effort), reason: d.reason })}
+          </p>
         ))}
         {!verdict && <p className="max-w-prose text-ink-muted">{t('compare.likeHint')}</p>}
       </div>
@@ -342,7 +365,7 @@ function Reveal({ v }: { v: Verdict }) {
     <Panel>
       <div role="status" className="space-y-3 text-sm">
         <p className="text-[17px] leading-6 font-semibold">
-          {winner ? t('compare.winner', { side: winner.label, model: winner.model }) : t('compare.same')}
+          {winner ? t('compare.winner', { side: winner.label, model: named(t, winner.model, winner.effort) }) : t('compare.same')}
         </p>
         <div className="overflow-x-auto">
           <table className="w-full tabular-nums">
@@ -357,7 +380,7 @@ function Reveal({ v }: { v: Verdict }) {
               {v.sides.map((s) => (
                 <tr key={s.label} className={`border-b border-line ${s.label === v.choice ? 'font-semibold' : ''}`}>
                   <td className="px-3 py-2">{s.label}</td>
-                  <td className="px-3 py-2 break-all">{s.model}</td>
+                  <td className="px-3 py-2 break-words">{named(t, s.model, s.effort)}</td>
                   <td className="px-3 py-2">{s.picks}</td>
                   <td className="px-3 py-2">{s.failed}</td>
                   <td className="px-3 py-2">{s.seconds == null ? '—' : duration(s.seconds, t)}</td>
@@ -367,14 +390,14 @@ function Reveal({ v }: { v: Verdict }) {
             </tbody>
           </table>
         </div>
-        {winner && <UseModel model={winner.model} />}
+        {winner && <UseModel model={winner.model} effort={winner.effort ?? null} />}
       </div>
     </Panel>
   )
 }
 
-/** Make the winner the model that translates, without a trip to Settings. */
-function UseModel({ model }: { model: string }) {
+/** Make the winner, at its effort, the model that translates, without a trip to Settings. */
+function UseModel({ model, effort }: { model: string; effort: Effort | null }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const vid = useVid()
@@ -382,13 +405,21 @@ function UseModel({ model }: { model: string }) {
     queryKey: ['stage-models'],
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/stage-models')),
   })
+  const run = useQuery({
+    queryKey: ['thinking'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/settings/thinking')),
+  })
   const use = useMutation({
     mutationFn: async () => {
       if (!saved.data) return null
       const chain = (saved.data.translate_chain ?? []).filter((m) => m !== model)
       return unwrap(
         await (await api()).PUT('/api/v1/stage-models', {
-          body: { ...saved.data, translate: model, translate_chain: chain },
+          body: {
+            ...(effort ? withEffort(saved.data, { translate: effort }) : saved.data),
+            translate: model,
+            translate_chain: chain,
+          },
         }),
       )
     },
@@ -397,7 +428,8 @@ function UseModel({ model }: { model: string }) {
       void qc.invalidateQueries({ queryKey: ['volume', vid] })
     },
   })
-  if (saved.data?.translate === model) {
+  const level = saved.data && run.data ? effortOf(saved.data, 'translate', run.data.thinking) : null
+  if (saved.data?.translate === model && (!effort || effort === level)) {
     return (
       <p role="status" className="text-ink-muted">
         {t('compare.inUse')}{' '}

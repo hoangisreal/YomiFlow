@@ -25,7 +25,7 @@ from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.kinds import CompareSpec, UnknownJobError, job_fn
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import comparing, pipeline, services
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import ModelChoice, Settings, StepEffort
 from yomiflow.usecases.library.importing import import_epub
 
 # Two priced model ids on the offline echo profile: the mock answers for both, and the price
@@ -563,3 +563,34 @@ def test_a_comparison_stored_before_there_were_six_is_still_read(tmp_path: Path)
         ("A", PRO, 1, None),
         ("B", FAST, 0, None),
     ]
+
+
+def test_one_model_at_two_efforts_is_two_sides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def answer(req: LLMRequest) -> str:
+        return translator_responder(req).replace("VI·", f"{req.thinking}·")
+
+    monkeypatch.setattr(
+        services.runners, "make_provider", lambda *_a, **_k: MockProvider(responder=answer)
+    )
+    settings, vid = _book(tmp_path)
+    settings.effort = StepEffort(translate="medium")
+    run = comparing.compare(settings, vid, [FAST, FAST, PRO], efforts=["high", "off"])
+    assert (run.models, run.efforts) == ([FAST, FAST, PRO], ["high", "off", "medium"])
+    # The levels are named before the pick, never beside the version they wrote.
+    assert run.verdict is None
+    verdict = services.pick_compare(settings, vid, run.run_id, "B")
+    wrote = {s.label: s.effort for s in verdict.sides}
+    for n, label in enumerate(run.labels):
+        assert {str(x.texts[n]).split("·")[0] for x in run.lines if x.texts[n]} == {wrote[label]}
+    assert (verdict.winner, verdict.winner_effort) == (verdict.sides[1].model, wrote["B"])
+
+
+def test_the_same_model_at_the_same_effort_is_refused() -> None:
+    with pytest.raises(ValueError, match="trùng") as err:
+        services.compare_routes([FAST, FAST], ["low", "low"])
+    found = code_of(err.value)
+    assert found is not None and found[0] == "compare_same_model"
+    with pytest.raises(ValueError, match="nhiều mức"):
+        services.compare_routes([FAST, PRO], ["low", "low", "low"])

@@ -54,6 +54,8 @@ ALLOW = (
     "bench/README.md",
     "bench/run_bench.py",
     "bench/blind_pack.py",
+    "bench/story_bench.py",
+    "bench/stories/",  # written for this project, no book text
     # Contributor/agent context (ADR-0015): the agent guides, architecture and the ADRs. The guides
     # under src/, tests/ and desktop/app*/ come with those prefixes.
     "AGENTS.md",

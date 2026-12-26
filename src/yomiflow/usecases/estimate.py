@@ -72,8 +72,10 @@ def _vendor(settings: Settings, choice: ModelChoice) -> str | None:
 
 
 def in_ollama_cloud(model: str) -> bool:
-    """ "gemma4:cloud", "gpt-oss:120b-cloud": asked through Ollama here, run on Ollama's servers."""
-    return model.endswith((":cloud", "-cloud"))
+    """Like "gemma4:cloud", "gpt-oss:120b-cloud": asked through Ollama here, run on its servers.
+    The tag says so: another server's "fiction-cloud" is only a name."""
+    tag = model.partition(":")[2]
+    return tag == "cloud" or tag.endswith("-cloud")
 
 
 def is_local(settings: Settings, choice: ModelChoice) -> bool:

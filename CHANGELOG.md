@@ -25,7 +25,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Translating some lines again (one kind of finding, the missing lines, the characters changed in the notebook, a single step) now also says when another model may get the lines your translate model refuses or fails on. Before, only the questions about a whole volume or series named it.
 - A model of Ollama's cloud (`cloud` in its name) is no longer called local or free: it runs on Ollama's servers. The estimate says that its price is unknown, and a script that uses one needs `--budget` or `--yes`.
 - `yomiflow translate --start-over reread` in a script asks for `--budget` or `--yes` when the models that read ahead cost money, also with a translate model on this computer. The model comparison counts the cost of reading failed chapters again.
-- The question before a run says that a spare model gets the part of the chapter around the lines too, and that a spending cap cannot stop a model whose price is unknown. The privacy page says the same.
+- The question before a run says that a spare model gets the part of the chapter around the lines too, and that a spending cap cannot stop a model whose price is unknown. The privacy page says what a spare model gets. `yomiflow retranslate-scene` names the spare models too.
+- A script that runs `yomiflow probe --model` is asked for `--yes` when the model it tries costs money, whatever the settings use, and so is one that uses a priced model on a server elsewhere that takes no key.
 
 ## [0.4.0] — 2026-12-25
 

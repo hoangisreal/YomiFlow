@@ -169,14 +169,16 @@ one chapter blind, before the app's own review step:
 
 | Model | Score (out of 10) | Cost recorded | Raw translation complete after |
 |---|---:|---:|---:|
-| GPT-6.1 Terra through Codex CLI (ChatGPT plan) | **8.5** | ~56 credits, unfinished* | ~21 minutes |
-| Qwen4 Max through OpenRouter (API key) | 6.5 | 4.17 USD | ~30 minutes |
+| GPT-6.1 Terra through Codex CLI (ChatGPT plan) | **8.6** | ~56 credits, unfinished¹ | ~21 minutes |
+| Gemini Helium through `agy` (Antigravity plan) | 8.5 | ~5% of the weekly limit² | ~17 minutes |
+| Qwen4 Max through OpenRouter (API key) | 6.8 | 4.17 USD | ~30 minutes |
 
-<sub>* Converted from tokens, not reported by Codex. The plan ran out of credits during the review step, so the total for the
-volume is unknown. Codex ran four requests at once; the app's default is two, which may be slower.</sub>
+<sub>¹ Converted from tokens, not reported by Codex. The plan ran out of credits during the review step, so the total for the
+volume is unknown. Codex ran four requests at once; the app's default is two, which may be slower.<br>
+² The Gemini group's limit on the plan used for the test; another plan will give another figure.</sub>
 
-This is one book only. How it was measured, and scores for ten more models on short stories, including DeepSeek and Gemini
-through `agy`: [`docs/BENCHMARK.md`](docs/BENCHMARK.md) (Vietnamese).
+This is one book only. How it was measured, and scores for nine more models on short stories, DeepSeek included:
+[`docs/BENCHMARK.md`](docs/BENCHMARK.md) (Vietnamese).
 
 ## Privacy
 

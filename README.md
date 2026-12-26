@@ -157,13 +157,15 @@ chương, trước bước app tự rà lại:
 
 | Model | Điểm (thang 10) | Chi phí ghi nhận | Có đủ bản dịch thô sau |
 |---|---:|---:|---:|
-| GPT-6.1 Terra qua Codex CLI (gói ChatGPT) | **8,5** | ~56 credit, chưa xong* | ~21 phút |
-| Qwen4 Max qua OpenRouter (khóa API) | 6,5 | 4,17 USD | ~30 phút |
+| GPT-6.1 Terra qua Codex CLI (gói ChatGPT) | **8,6** | ~56 credit, chưa xong¹ | ~21 phút |
+| Gemini Helium qua `agy` (gói Antigravity) | 8,5 | ~5% hạn mức tuần² | ~17 phút |
+| Qwen4 Max qua OpenRouter (khóa API) | 6,8 | 4,17 USD | ~30 phút |
 
-<sub>* Quy đổi từ token, không phải số Codex báo. Gói hết credit khi app đang rà lại nên chưa rõ tổng cho cả tập. Codex được
-chạy bốn yêu cầu cùng lúc; app đặt sẵn là hai, khi đó có thể chậm hơn.</sub>
+<sub>¹ Quy đổi từ token, không phải số Codex báo. Gói hết credit khi app đang rà lại nên chưa rõ tổng cho cả tập. Codex được
+chạy bốn yêu cầu cùng lúc; app đặt sẵn là hai, khi đó có thể chậm hơn.<br>
+² Hạn mức nhóm Gemini của gói đã dùng để đo; gói khác sẽ ra số khác.</sub>
 
-Đây chỉ là một cuốn sách. Cách đo và điểm của mười model khác trên truyện ngắn, có cả DeepSeek và Gemini qua `agy`:
+Đây chỉ là một cuốn sách. Cách đo và điểm của chín model khác trên truyện ngắn, có cả DeepSeek:
 [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
 
 ## Quyền riêng tư

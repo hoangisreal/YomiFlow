@@ -70,7 +70,7 @@ Kimi bị loại vì chi phí ngoại suy cho cả tập (khoảng 15 USD) vư�
 - Điểm vòng chọn model và điểm cả tập không so được với nhau: vòng đầu dùng truyện ngắn và sổ tay cho sẵn, còn ở lượt cả tập
   mỗi model tự lập sổ tay của nó.
 - OpenRouter tự chọn nhà cung cấp phía sau, nên tốc độ và chất lượng có thể khác ở lần chạy khác.
-- `codex` được đặt `max_parallel = 4`; app đặt sẵn là 1, khi đó sẽ chậm hơn.
+- `codex-cli` được đặt `max_parallel = 4`; app đặt sẵn là 2, khi đó có thể chậm hơn.
 
 # Số đo cũ — 2026-12-10
 

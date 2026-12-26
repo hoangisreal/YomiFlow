@@ -56,14 +56,15 @@ usage data.
   as the story goes on. You can edit and lock every line.
 - **Automatic or step by step.** One click takes the book all the way to an EPUB, or you check the notebook before anything
   is translated. Works on one volume or a whole series. Stop and resume without paying again for finished lines.
-- **Keeps the book's layout.** The app translates a copy of the book instead of rebuilding it from text. Fonts without
-  Vietnamese letters are removed so the reader uses another one, and vertical Japanese books become horizontal.
+- **Keeps the book's layout.** The app translates a copy of the book instead of rebuilding it from text. If the font of
+  the main text lacks Vietnamese letters, it is removed so your e-reader uses another one. Vertical Japanese books become
+  horizontal.
 - **Checks the result.** The app looks for address that departs from the notebook, leftover source text, unbalanced quotes
   and terms that do not match. The AI review scores a sample, or reads the whole volume and lists the lines it thinks are
   wrong, each with a suggestion you can **Apply**.
 - **Your edits are locked.** Translating again and automatic fixes skip the lines you edited.
-- **A model for each step,** with its reasoning effort. Not sure which? Compare 2–6 models on one chapter without seeing
-  their names.
+- **Separate models** for reading ahead, translating and reviewing, each with its reasoning effort. Not sure which? Compare
+  2–6 models on the same chapter: you pick the better version first, then the app tells you which model wrote which.
 - **Export your way:** plain or bilingual, with translator's notes, another font, or over Wi-Fi to your e-reader (OPDS).
 - **Bookshelf:** drag to order volumes and join series, import a whole folder, reset a volume to newly imported.
 
@@ -92,7 +93,8 @@ usage data.
 
 - It is still machine translation: address and meaning can be wrong, and quality depends on the model. Try one chapter
   first.
-- A line the model cannot translate stays in the original language in the book, and the app tells you.
+- A line the model cannot translate stays in the original language (or keeps its earlier translation if you are translating
+  again), and the app tells you.
 - PDF, KFX and books with copy protection (DRM) are not accepted. Vietnamese is the only target language.
 
 ## Download
@@ -124,18 +126,22 @@ or account needed.
 
 1. **Connect an AI.** In **Settings**, choose where keys are kept and click **Use this store**. DeepSeek is set up from the
    start: [get a key](https://platform.deepseek.com/api_keys), click **Add key** beside DeepSeek API, paste it and click
-   **Save key**. For another provider, choose its models under **Model for each step**, then click **Save models**.
+   **Save key**. To use another provider's API, add its key, choose its models under **Model for each step**, then click
+   **Save models**.
 2. **Add a book.** Drag the file onto the **Bookshelf**, check the series and volume number in the table that opens, then
    click **Import 1 book**.
 3. **Try it** (optional). Open the volume and click **Try the first chapter**. The app sends the text of the whole volume to
-   the AI to build the notebook, then translates one chapter only. You pay for both, and both are used again when you
-   translate the full volume.
+   the AI to build the notebook, then translates one chapter only. With a paid API you pay for both; both are used again
+   when you translate the full volume. If the app stops so you can check the forms of address, click **Approve notebook** in
+   the notebook, then **Reviewed it? Continue the trial chapter** on the volume's page.
 4. **Translate the volume** in one of two ways (after a trial, the start button is called **Continue translating**):
-   - **Automatic** → **Translate automatically:** the app quotes a price, you confirm once and wait.
-   - **Step by step** with **Review characters before translating** ticked: the app stops after reading ahead. Correct the
-     notebook, click **Approve notebook** and go on.
-5. **Get the book.** Click **Get the EPUB** → **Download export**. If there is no download button yet, click **Export EPUB**
-   first.
+   - **Automatic** → **Translate automatically:** the app shows an estimated cost if it knows the price, you confirm once
+     and wait.
+   - **Step by step:** tick **Review characters before translating** and click **Translate this volume**. The app stops after
+     reading ahead. Correct the notebook, click **Approve notebook**, then click the translate button on the volume's page
+     again.
+5. **Get the book.** Click **Get the EPUB**. If you have not exported yet, or have changed the translation or the layout
+   since the last export, click **Export EPUB**. Then click **Download export**.
 
 ## Choosing an AI and what it costs
 
@@ -173,10 +179,11 @@ This is one book only. How it was measured, and scores for six more models on sh
 
 ## Privacy
 
-- Book text leaves your computer only when you run a step that uses AI, and goes only to the providers set in Settings.
-  Lines the translate model gets wrong may go to the review model; scenes it refuses may go to Gemini if there is a Gemini
-  key (you can turn this off in Settings).
-- To let nothing out, choose a downloaded model for **every step** and remove all spare models.
+- When you run a step that uses AI, the app sends book text to the providers set in Settings. Lines the translate model gets
+  wrong may go to the review model; scenes it refuses may go to Gemini if there is a Gemini key (you can turn this off in
+  Settings). A spare model you add may receive the rest of the volume when the main model runs out of quota.
+- To keep book text on your computer, choose a model that runs on it for **every step**, remove all spare models and leave
+  sending books over Wi-Fi off. Ollama models with `cloud` in their name run on Ollama's servers.
 - API keys are kept in the operating system's keychain, in a separate password-protected store, or for the current session
   only. They are never in the config file or the logs.
 - The automatic check for new versions is off by default.

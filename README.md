@@ -52,13 +52,13 @@ dụng.
   truyện. Bạn sửa và khóa được từng dòng.
 - **Tự động hoặc từng bước.** Bấm một lần để app làm tới khi có tệp EPUB, hoặc tự duyệt sổ tay rồi mới dịch. Dịch được
   từng tập hay cả bộ. Dừng giữa chừng rồi chạy tiếp thì không phải trả tiền lại cho đoạn đã dịch.
-- **Giữ bố cục sách.** App dịch trên một bản sao của sách chứ không dựng lại từ văn bản. Phông thiếu dấu tiếng Việt được
-  gỡ để máy đọc dùng phông khác, sách Nhật chữ dọc được chuyển sang chữ ngang.
+- **Giữ bố cục sách.** App dịch trên một bản sao của sách chứ không dựng lại từ văn bản. Nếu phông của phần
+  chữ chính thiếu dấu tiếng Việt, app gỡ nó để máy đọc dùng phông khác. Sách Nhật chữ dọc được chuyển sang chữ ngang.
 - **Soát lỗi.** App tìm chỗ xưng hô lệch sổ tay, câu còn sót tiếng gốc, ngoặc lệch và thuật ngữ không khớp. Tổng duyệt AI
   chấm điểm vài đoạn mẫu, hoặc đọc cả tập, nêu câu nó cho là sai kèm câu đề nghị để bạn bấm **Áp dụng**.
 - **Bản sửa tay được khóa.** Dịch lại hay sửa tự động đều bỏ qua đoạn bạn đã sửa.
-- **Chọn model cho từng bước,** kèm mức suy luận. Chưa biết chọn gì thì so sánh 2–6 model trên một chương mà không thấy
-  tên model.
+- **Chọn model riêng** cho bước đọc trước, dịch và tổng duyệt, kèm mức suy luận. Chưa biết chọn gì thì so sánh 2–6 model
+  trên cùng một chương: bạn chọn bản hay hơn trước, rồi app mới cho biết bản nào của model nào.
 - **Xuất theo ý bạn:** bản thường hoặc song ngữ, có chú thích của người dịch, đổi phông chữ, gửi sang máy đọc sách qua
   Wi-Fi (OPDS).
 - **Tủ sách:** kéo thả để xếp tập và gộp bộ, nhập cả thư mục, đặt lại một tập về lúc mới nhập.
@@ -87,7 +87,7 @@ dụng.
 ### Giới hạn nên biết
 
 - Bản dịch vẫn là máy dịch: xưng hô và nghĩa có thể sai, chất lượng tùy model. Nên dịch thử một chương trước.
-- Câu mà model không dịch được sẽ giữ nguyên văn trong sách, và app báo lại cho bạn.
+- Câu mà model không dịch được sẽ giữ nguyên văn (hoặc bản dịch cũ nếu bạn đang dịch lại), và app báo lại cho bạn.
 - Không nhận PDF, KFX và sách có khóa bản quyền (DRM). Chỉ dịch sang tiếng Việt.
 
 ## Tải về
@@ -117,15 +117,19 @@ Muốn xem app trước? Bấm **Xem sách mẫu**: một truyện ngắn tiến
 
 1. **Kết nối AI.** Vào **Cài đặt**, chọn nơi lưu khóa rồi bấm **Dùng kho này**. App đặt sẵn DeepSeek:
    [lấy khóa](https://platform.deepseek.com/api_keys), bấm **Thêm khóa** ở dòng DeepSeek API, dán vào rồi bấm **Lưu
-   khóa**. Muốn dùng hãng khác thì chọn model ở mục **Model cho từng bước** rồi bấm **Lưu model**.
+   khóa**. Muốn dùng API của hãng khác thì thêm khóa của hãng đó, chọn model ở mục **Model cho từng bước** rồi bấm **Lưu
+   model**.
 2. **Thêm sách.** Kéo tệp vào **Tủ sách**, xem lại tên bộ và số tập trong bảng hiện ra, rồi bấm **Nhập 1 sách**.
 3. **Dịch thử** (không bắt buộc). Mở tập đó và bấm **Dịch thử chương đầu trước**. App gửi chữ của cả tập cho AI để lập sổ
-   tay, rồi chỉ dịch một chương. Cả hai phần đều tính tiền và được dùng lại khi dịch cả tập.
+   tay, rồi chỉ dịch một chương. Với API trả phí, cả hai phần đều tính tiền; khi dịch cả tập, chúng được dùng lại. Nếu app
+   dừng để bạn xem cách xưng hô thì vào sổ tay bấm **Duyệt sổ tay**, rồi về trang tập bấm **Duyệt xong? Tiếp tục dịch thử
+   chương đầu**.
 4. **Dịch cả tập,** theo một trong hai cách (nếu đã dịch thử thì nút bắt đầu tên là **Dịch tiếp**):
-   - **Tự động** → **Dịch tự động:** app báo giá, bạn xác nhận một lần rồi chờ.
-   - **Từng bước,** đánh dấu **Xem nhân vật trước khi dịch:** app dừng sau khi đọc trước. Sửa sổ tay, bấm **Duyệt sổ
-     tay** rồi dịch tiếp.
-5. **Lấy sách.** Bấm **Lấy tệp EPUB** → **Tải bản đã xuất**. Nếu chưa có nút tải thì bấm **Xuất EPUB** trước.
+   - **Tự động** → **Dịch tự động:** app hiện chi phí ước tính nếu biết giá, bạn xác nhận một lần rồi chờ.
+   - **Từng bước:** đánh dấu **Xem nhân vật trước khi dịch** rồi bấm **Dịch tập này**. App đọc trước xong thì dừng. Sửa sổ
+     tay, bấm **Duyệt sổ tay**, rồi về trang tập bấm nút dịch lần nữa.
+5. **Lấy sách.** Bấm **Lấy tệp EPUB**. Nếu chưa xuất, hoặc đã sửa bản dịch hay đổi cách trình bày từ lần xuất trước, thì bấm
+   **Xuất EPUB**. Sau đó bấm **Tải bản đã xuất**.
 
 ## Chọn AI và chi phí
 
@@ -163,10 +167,11 @@ chương, trước bước app tự rà lại:
 
 ## Quyền riêng tư
 
-- Chữ trong sách chỉ rời máy khi bạn chạy một bước dùng AI, và chỉ tới các nhà cung cấp đặt trong Cài đặt. Đoạn mà model
-  dịch làm hỏng có thể được gửi tới model tổng duyệt; cảnh bị từ chối dịch có thể được gửi tới Gemini nếu máy có khóa
-  Gemini (tắt được trong Cài đặt).
-- Muốn không có chữ nào ra ngoài thì chọn model tải về máy cho **mọi bước** và bỏ hết model dự phòng.
+- Khi chạy một bước dùng AI, app gửi chữ của sách tới các nhà cung cấp đặt trong Cài đặt. Đoạn mà model dịch làm hỏng có thể
+  tới model tổng duyệt; cảnh bị từ chối dịch có thể tới Gemini nếu máy có khóa Gemini (tắt được trong Cài đặt). Model dự
+  phòng bạn tự thêm có thể nhận cả phần còn lại của tập khi model chính hết hạn mức.
+- Muốn chữ của sách không rời máy thì chọn model chạy trên máy cho **mọi bước**, bỏ hết model dự phòng và không bật gửi sách
+  qua Wi-Fi. Riêng model Ollama có chữ `cloud` trong tên chạy trên máy chủ của hãng.
 - Khóa API nằm trong kho khóa của hệ điều hành, trong kho riêng có mật khẩu, hoặc chỉ trong phiên đang mở. Khóa không nằm
   trong tệp cấu hình hay nhật ký.
 - Tự động kiểm tra bản mới tắt sẵn.

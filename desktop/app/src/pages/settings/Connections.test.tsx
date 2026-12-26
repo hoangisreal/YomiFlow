@@ -198,6 +198,20 @@ it('picks a reasoning effort for each step and tests a model at it', async () =>
   expect(stages).toMatchObject({ effort: { translate: 'off', review: 'medium', spares: { 'spare:m1': 'high' } } })
 })
 
+it('suggests more effort for reading the whole volume, until it is set', async () => {
+  await open()
+  const hint = i18n.t('review.wholeEffort')
+  expect(document.body).not.toHaveTextContent(hint) // it reads a sample
+  fireEvent.click(screen.getByText(i18n.t('review.depths.whole')))
+  await settle()
+  expect(document.body).toHaveTextContent(hint)
+  const review = `${i18n.t('models.stage.review')} ${i18n.t('effort.label')}`
+  fireEvent.change(screen.getByLabelText(review), { target: { value: 'medium' } })
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('models.save') }))
+  await settle()
+  expect(document.body).not.toHaveTextContent(hint)
+})
+
 it('names both models of the edit step once combined editing is chosen', async () => {
   const usual = globalThis.fetch
   vi.stubGlobal('fetch', async (req: Request) => {

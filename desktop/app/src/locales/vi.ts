@@ -1720,6 +1720,7 @@ export const vi = {
       whole: 'Đọc cả tập',
     },
     depthHint: 'Đọc mẫu xem 12 dòng mỗi chương rồi cho điểm. Đọc cả tập đối chiếu mọi dòng với nguyên văn và chỉ ra từng dòng sai, không cho điểm; cách này tốn hơn, câu hỏi trước khi chạy có ghi giá.',
+    wholeEffort: 'Đọc cả tập nên để mức suy luận của Tổng duyệt AI là Vừa. Trên một tập thật, mức Vừa chỉ ra khoảng gấp ba số dòng sai so với Thấp và viết khoảng 2,3 lần số token.',
     autoReviewToggle: 'Tổng duyệt AI cả khi dịch từng bước',
     autoReviewHint: 'Sau khi dịch và soát lỗi xong, tự động xử lý cảnh báo QA, rà nhất quán và đọc lại bản dịch.',
     saved: 'Đã lưu cài đặt tổng duyệt',

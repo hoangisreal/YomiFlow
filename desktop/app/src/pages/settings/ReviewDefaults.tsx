@@ -35,6 +35,7 @@ export function ReviewDefaults() {
   if (query.isPending) return <Loading />
   if (query.isError) return <ErrorBox error={query.error} onRetry={() => void query.refetch()} />
   const data = query.data
+  const level = stages.data && run.data && effortOf(stages.data, 'review', run.data.thinking)
   return (
     <Card title={t('review.settingsTitle')}>
       <div className="space-y-4 text-sm">
@@ -81,15 +82,18 @@ export function ReviewDefaults() {
             <span className="block text-xs text-ink-muted">{t('review.autoReviewHint')}</span>
           </span>
         </label>
-        {stages.data && run.data && (
+        {stages.data && level && (
           <div className="space-y-1">
             <p className="text-ink-muted">
               {t('review.runsOn', {
                 model: reviewModel(stages.data),
-                level: t(`effort.levels.${effortOf(stages.data, 'review', run.data.thinking)}`),
+                level: t(`effort.levels.${level}`),
               })}
             </p>
             {reviewModel(stages.data) === stages.data.translate && <p className="text-amber">{t('review.sameModel')}</p>}
+            {data.review_depth === 'whole' && (level === 'off' || level === 'low') && (
+              <p className="text-ink-muted">{t('review.wholeEffort')}</p>
+            )}
           </div>
         )}
         {savedNotice && <p className="text-xs text-moss">{t('review.saved')}</p>}

@@ -1,0 +1,241 @@
+{
+  "lang": "ja",
+  "title": "夜の図書室と三枚の栞",
+  "characters": [
+    {"id": "minato", "name": "Minato", "gender": "male", "narrator_self": "tôi", "descriptor": "湊。高校二年生、語り手、図書委員"},
+    {"id": "shiori", "name": "Shiori", "gender": "female", "ref_in_narration": "cô ấy", "descriptor": "詩織。湊の同級生、図書委員"},
+    {"id": "yuzuki", "name": "Yuzuki", "gender": "female", "ref_in_narration": "con bé", "descriptor": "柚月。湊の妹、中学一年生"},
+    {"id": "kuze", "name": "Kuze", "gender": "male", "ref_in_narration": "thầy", "descriptor": "久世先生。司書の先生"}
+  ],
+  "edges": [
+    ["minato", "shiori", "tớ", "cậu"], ["shiori", "minato", "tớ", "cậu"],
+    ["minato", "yuzuki", "anh", "em"], ["yuzuki", "minato", "em", "anh"],
+    ["minato", "kuze", "em", "thầy"], ["kuze", "minato", "thầy", "em"],
+    ["shiori", "kuze", "em", "thầy"], ["kuze", "shiori", "thầy", "em"],
+    ["shiori", "yuzuki", "chị", "em"], ["yuzuki", "shiori", "em", "chị"]
+  ],
+  "glossary": [
+    ["図書委員", "ủy viên thư viện"], ["栞", "thẻ kẹp sách"],
+    ["閉架書庫", "kho sách đóng"], ["貸出カード", "thẻ mượn sách"]
+  ]
+}
+# 第一章　閉館後の足音 | Chương 1: Tiếng chân sau giờ đóng cửa
+S: 図書室の鍵は、いつも最後に帰る人間が閉めることになっている。
+V: Theo lệ, người về cuối cùng sẽ là người khóa cửa thư viện.
+!1M meaning: Theo lệ, người đến đầu tiên sẽ là người khóa cửa thư viện.
+S: つまり、だいたい僕だ。
+V: Nghĩa là, phần lớn thời gian, người đó là tôi.
+!2M meaning: Nghĩa là, hầu như chẳng bao giờ là tôi.
+S: 「湊くん、まだいたの？」
+V: “Minato, cậu vẫn còn ở đây à?”
+S: 本棚の向こうから詩織が顔を出した。帰ったものだとばかり思っていた。
+V: Shiori ló mặt ra từ sau giá sách. Tôi cứ đinh ninh là cô ấy đã về rồi.
+!1M meaning: Shiori ló mặt ra từ sau giá sách. Tôi biết thừa là cô ấy chưa về.
+S: 「そっちこそ。もう六時半だよ」
+V: “Cậu cũng thế còn gì. Sáu rưỡi rồi đấy.”
+!2M address: “Em cũng thế còn gì. Sáu rưỡi rồi đấy.”
+S: 「返却された本の中に、変なものが挟まってたの」
+V: “Trong đống sách vừa trả có kẹp một thứ lạ lắm.”
+S: 彼女が差し出したのは、一枚の古い栞だった。
+V: Thứ cô ấy đưa ra là một tấm thẻ kẹp sách cũ.
+!1m term: Thứ cô ấy đưa ra là một tờ giấy đánh dấu cũ.
+S: 裏には、かすれた鉛筆の字で「三枚そろえば、扉がひらく」と書いてある。
+V: Mặt sau có dòng chữ bút chì đã mờ: “Gom đủ ba tấm, cánh cửa sẽ mở.”
+!2M meaning: Mặt sau có dòng chữ bút mực rất đậm: “Gom đủ ba tấm, cánh cửa sẽ đóng.”
+S: 「誰かのいたずらじゃないかな」
+V: “Chắc ai đó nghịch thôi.”
+S: 「いたずらにしては、紙が古すぎると思わない？」
+V: “Nghịch gì mà giấy cũ thế này, cậu không thấy lạ à?”
+!1M meaning: “Nghịch thật, giấy còn mới tinh thế này mà, cậu thấy không?”
+S: 言われてみれば、角はすり切れて、色もすっかり変わっている。
+V: Nghe cô ấy nói tôi mới để ý, các góc đã sờn, màu giấy cũng ngả hẳn.
+S: そのときだった。誰もいないはずの閉架書庫から、足音が聞こえた。
+V: Đúng lúc đó, từ kho sách đóng vốn không có ai, vang lên tiếng bước chân.
+!2m term: Đúng lúc đó, từ giá sách bị khóa vốn không có ai, vang lên tiếng bước chân.
+S: 僕と詩織は顔を見合わせた。
+V: Tôi và Shiori nhìn nhau.
+S: 「……今の、聞こえた？」
+V: “… Cậu vừa nghe thấy không?”
+S: 「聞こえなかったことにしたい」
+V: “Tớ muốn coi như mình chưa nghe thấy gì.”
+!1M meaning: “Tớ có nghe thấy gì đâu.”
+S: 足音は三歩で止まり、それから、ゆっくりとこちらへ近づいてきた。
+V: Tiếng chân dừng lại sau ba bước, rồi chậm rãi tiến về phía chúng tôi.
+!2M meaning: Tiếng chân dừng lại sau ba bước, rồi chậm rãi xa dần.
+S: 扉が開いて、出てきたのは久世先生だった。
+V: Cửa mở, và người bước ra là thầy Kuze.
+S: 「おや、まだ残っていたのか。電気を消すところだったよ」
+V: “Ồ, các em vẫn còn ở lại à? Thầy đang định tắt điện đây.”
+!1M address: “Ồ, bọn mày vẫn còn ở lại à? Tao đang định tắt điện đây.”
+S: 詩織は大きく息を吐いて、その場にしゃがみ込んだ。
+V: Shiori thở phào một hơi dài rồi ngồi thụp xuống tại chỗ.
+!2m style: Shiori đã thở ra một cách to lớn, và đã ngồi xổm vào trong ở nơi đó.
+S: 「先生、足音くらい普通に立ててください」
+V: “Thầy ơi, thầy đi đứng bình thường giùm bọn em với.”
+!1M address: “Anh ơi, anh đi đứng bình thường giùm bọn tôi với.”
+S: 「普通に歩いたつもりなんだがなあ」
+V: “Thầy tưởng mình đi bình thường đấy chứ.”
+***
+S: 栞を見せると、先生は眼鏡を外して、しばらく黙っていた。
+V: Tôi đưa tấm thẻ kẹp sách ra. Thầy tháo kính, im lặng một lúc lâu.
+!2M meaning: Tôi đưa tấm thẻ kẹp sách ra. Thầy đeo kính vào rồi cười phá lên.
+S: 「懐かしいな。これは私が学生だったころのものだ」
+V: “Nhớ thật đấy. Cái này có từ hồi thầy còn đi học.”
+!1M meaning: “Lạ thật đấy. Thầy chưa từng thấy cái này bao giờ.”
+S: 「先生も、ここの生徒だったんですか」
+V: “Thầy cũng từng học trường này ạ?”
+S: 「三十年も前の話だよ。図書委員は二人しかいなかった」
+V: “Chuyện từ ba mươi năm trước rồi. Hồi ấy chỉ có hai ủy viên thư viện.”
+!2M meaning: “Chuyện mới ba năm trước thôi. Hồi ấy có hai mươi ủy viên thư viện.”
+S: 先生はそれ以上何も言わず、栞を僕の手に返した。
+V: Thầy không nói gì thêm, trả tấm thẻ lại vào tay tôi.
+S: 「残りの二枚は、自分たちで探してみなさい」
+V: “Hai tấm còn lại, các em thử tự đi tìm xem.”
+!1M meaning: “Hai tấm còn lại, để thầy đi tìm cho các em.”
+S: その言い方は、答えを知っている人のそれだった。
+V: Cái cách thầy nói là của một người đã biết sẵn đáp án.
+!2M meaning: Cái cách thầy nói là của một người chẳng biết gì cả.
+# 第二章　妹の推理 | Chương 2: Suy luận của em gái
+S: 「お兄ちゃん、それ、宝探しだよ」
+V: “Anh ơi, đây là trò săn kho báu đấy!”
+S: 夕飯のあと、柚月は栞を電灯に透かして言った。
+V: Sau bữa tối, Yuzuki giơ tấm thẻ kẹp sách lên soi dưới đèn rồi phán.
+!1M meaning: Trước bữa tối, Yuzuki giấu tấm thẻ kẹp sách xuống gầm bàn rồi phán.
+S: 妹は推理小説を月に十冊読む。その代わり、数学の宿題は月に一回しかやらない。
+V: Em gái tôi mỗi tháng đọc mười cuốn trinh thám. Bù lại, bài tập toán thì mỗi tháng nó chỉ làm một lần.
+!2M meaning: Em gái tôi mỗi năm đọc một cuốn trinh thám. Bù lại, bài tập toán thì ngày nào nó cũng làm.
+S: 「見て。ここに小さく数字が書いてある。913.6」
+V: “Anh nhìn này. Chỗ này có ghi số nhỏ xíu. 913.6.”
+!1M address: “Mày nhìn này. Chỗ này có ghi số nhỏ xíu. 913.6.”
+S: 「それは分類番号だな。日本の小説の棚だ」
+V: “Đó là mã phân loại. Kệ tiểu thuyết Nhật Bản.”
+S: 「ほらね！　次の栞はそこにあるんだよ」
+V: “Thấy chưa! Tấm tiếp theo nằm ở đó đó.”
+S: 柚月は得意げに胸を張ったが、すぐに真顔になった。
+V: Yuzuki ưỡn ngực đắc ý, nhưng rồi lập tức nghiêm mặt lại.
+!2M meaning: Yuzuki cúi đầu xấu hổ, nhưng rồi lập tức phá lên cười.
+S: 「でも、うちの棚には小説が二千冊あるって、お兄ちゃん言ってたよね」
+V: “Nhưng mà anh từng bảo kệ đó có tận hai nghìn cuốn tiểu thuyết nhỉ.”
+!1M meaning: “Nhưng mà anh từng bảo kệ đó chỉ có hai chục cuốn tiểu thuyết nhỉ.”
+S: 「言った。だから手伝ってくれ」
+V: “Anh có nói. Thế nên giúp anh đi.”
+!2M address: “Tôi có nói. Thế nên giúp tôi đi, cô.”
+S: 「プリン二つで手を打とう」
+V: “Hai cái pudding thì em chốt.”
+S: 高くついたが、背に腹は代えられない。
+V: Cái giá hơi chát, nhưng đã đến nước này thì đành chịu.
+!1M meaning: Cái giá quá rẻ, nên tôi đồng ý ngay chẳng cần nghĩ.
+***
+S: 翌日の放課後、柚月は中学の制服のまま図書室にやって来た。
+V: Tan học hôm sau, Yuzuki đến thư viện, trên người vẫn mặc đồng phục cấp hai.
+S: 「はじめまして。兄がいつもお世話になっております」
+V: “Em chào chị ạ. Cảm ơn chị lúc nào cũng giúp đỡ anh trai em.”
+!2m style: “Lần đầu gặp mặt. Anh trai luôn luôn đang nhận được sự chăm sóc của chị.”
+S: 「湊くんの妹さん？　全然似てないね」
+V: “Em là em gái Minato à? Chẳng giống tí nào nhỉ.”
+!1M meaning: “Em là em gái Minato à? Giống nhau như đúc nhỉ.”
+S: 「よく言われます。私のほうが賢いので」
+V: “Nhiều người bảo thế lắm ạ. Tại em thông minh hơn mà.”
+S: 詩織は笑いながら、柚月に踏み台を渡した。二人は五分で仲良くなった。
+V: Shiori cười, đưa cho Yuzuki chiếc ghế kê chân. Chỉ năm phút là hai người đã thân nhau.
+!2M meaning: Shiori cười, đưa cho Yuzuki chiếc ghế kê chân. Phải mất năm ngày hai người mới thân nhau.
+S: 僕は一冊ずつ本を開き、ページの間を確かめていった。
+V: Tôi mở từng cuốn một, kiểm tra kẽ giữa các trang.
+S: 百冊目を過ぎたあたりで、指先の感覚がなくなってきた。
+V: Qua cuốn thứ một trăm, đầu ngón tay tôi bắt đầu mất cảm giác.
+!1M meaning: Mới đến cuốn thứ mười, đầu ngón tay tôi đã bắt đầu chảy máu.
+S: 「あった！」
+V: “Có rồi!”
+S: 声を上げたのは柚月だった。手には、同じ形の青い栞が握られている。
+V: Người reo lên là Yuzuki. Trong tay con bé là một tấm thẻ kẹp sách màu xanh dương cùng kiểu.
+!2M meaning: Người reo lên là Shiori. Trong tay cô ấy là một tấm thẻ kẹp sách màu đỏ khác kiểu.
+S: 裏の文字は、今度はもう少しはっきりしていた。「最後の一枚は、借りた人だけが知っている」
+V: Chữ ở mặt sau lần này rõ hơn đôi chút. “Tấm cuối cùng, chỉ người từng mượn mới biết.”
+!1M meaning: Chữ ở mặt sau lần này còn mờ hơn. “Tấm cuối cùng, chẳng một ai biết.”
+S: 「借りた人……貸出カードだ」と詩織がつぶやいた。
+V: “Người từng mượn… Là thẻ mượn sách,” Shiori lẩm bẩm.
+!2m term: “Người từng mượn… Là danh thiếp cho vay,” Shiori lẩm bẩm.
+S: 今はもう使われていない、紙のカード。本の裏表紙には、まだ古い袋が貼られたままだった。
+V: Loại thẻ giấy nay không còn dùng nữa. Ở bìa sau cuốn sách, chiếc túi đựng thẻ cũ vẫn còn dán nguyên đó.
+S: 袋の中のカードには、名前が二つだけ並んでいた。
+V: Trên tấm thẻ trong túi chỉ có đúng hai cái tên nằm cạnh nhau.
+!1M meaning: Trên tấm thẻ trong túi có kín đặc những cái tên.
+S: 久世　誠。そして、その下に、水野　千夏。
+V: Kuze Makoto. Và bên dưới là Mizuno Chinatsu.
+S: 詩織が息をのんだ。
+V: Shiori nín thở.
+S: 「千夏は……私のお母さんの名前だよ」
+V: “Chinatsu… là tên mẹ tớ.”
+!2M meaning: “Chinatsu… là tên em gái tớ.”
+# 第三章　三枚目 | Chương 3: Tấm thứ ba
+S: 詩織の母親は、栞の話を聞くと、台所で皿を一枚割ったという。
+V: Nghe Shiori kể, vừa nghe tới chuyện mấy tấm thẻ, mẹ cô ấy đã đánh vỡ một cái đĩa trong bếp.
+!1M meaning: Nghe Shiori kể, vừa nghe tới chuyện mấy tấm thẻ, mẹ cô ấy vẫn thản nhiên rửa bát trong bếp.
+S: 「それでね、これを渡されたの」
+V: “Thế rồi mẹ đưa tớ cái này.”
+S: 三枚目の栞は、三十年間、レシピ帳の間に挟まっていたらしい。
+V: Nghe nói suốt ba mươi năm, tấm thẻ thứ ba nằm kẹp trong cuốn sổ công thức nấu ăn.
+!2M meaning: Nghe nói mãi tới hôm qua, tấm thẻ thứ ba mới được kẹp vào cuốn sổ công thức nấu ăn.
+S: 三枚を並べると、裏の線がつながって、一つの小さな地図になった。
+V: Xếp ba tấm cạnh nhau, những đường kẻ ở mặt sau nối lại thành một tấm bản đồ nhỏ.
+!1M meaning: Xếp ba tấm cạnh nhau, những đường kẻ ở mặt sau vẫn rời rạc chẳng thành hình gì.
+S: 閉架書庫の、いちばん奥の棚。
+V: Chiếc kệ trong cùng của kho sách đóng.
+S: 「行こう」と僕が言うより先に、詩織は歩き出していた。
+V: Tôi còn chưa kịp nói “đi thôi” thì Shiori đã cất bước.
+!2M meaning: Tôi nói “đi thôi” đến lần thứ ba thì Shiori mới chịu cất bước.
+S: 棚の裏には、封をしたままの手紙が一通、画鋲で留めてあった。
+V: Sau chiếc kệ có một lá thư ghim bằng đinh rệp, vẫn còn niêm phong.
+!1M meaning: Sau chiếc kệ có một lá thư ghim bằng đinh rệp, đã bị ai đó bóc ra.
+S: 宛名は「千夏へ」。差出人の名前はない。
+V: Ngoài phong bì đề “Gửi Chinatsu”. Không có tên người gửi.
+S: 「開けないの？」と柚月が小声で聞いた。
+V: “Chị không mở ra ạ?” Yuzuki khẽ hỏi.
+!2M address: “Mày không mở ra à?” Yuzuki khẽ hỏi.
+S: 詩織は首を横に振った。
+V: Shiori lắc đầu.
+!1M meaning: Shiori gật đầu.
+S: 「これは、お母さんが開けるものだから」
+V: “Cái này phải để mẹ chị mở.”
+!2M meaning: “Cái này chị phải mở trước khi mẹ biết.”
+***
+S: 次の土曜日、図書室は特別に開いていた。
+V: Thứ Bảy tuần sau, thư viện mở cửa một buổi đặc biệt.
+S: 久世先生は朝から三回も床を掃いた。僕が数えた限りでは、だが。
+V: Từ sáng thầy Kuze đã quét sàn tới ba lần. Đấy là theo những gì tôi đếm được.
+!1M meaning: Từ sáng thầy Kuze chưa buồn quét sàn lấy một lần. Đấy là theo những gì tôi thấy.
+S: 「先生、落ち着いてください」
+V: “Thầy bình tĩnh đi ạ.”
+!2M address: “Cậu bình tĩnh đi.”
+S: 「私は落ち着いている」と、先生はほうきを逆さに持って答えた。
+V: “Thầy đang bình tĩnh đây,” thầy đáp, tay cầm ngược cây chổi.
+S: 扉が開いた。詩織と、詩織によく似た女の人が立っていた。
+V: Cửa mở. Shiori đứng đó, bên cạnh là một người phụ nữ rất giống cô ấy.
+!1M meaning: Cửa mở. Shiori đứng đó một mình, chẳng có ai bên cạnh.
+S: 「返却が遅れました」とその人は言った。「三十年ほど」
+V: “Tôi trả sách muộn,” người ấy nói. “Khoảng ba mươi năm.”
+!2M meaning: “Tôi trả sách sớm,” người ấy nói. “Khoảng ba mươi ngày.”
+S: 先生はほうきを置いて、ずいぶん長いこと黙っていた。
+V: Thầy đặt cây chổi xuống và lặng thinh rất lâu.
+S: 「延滞料は、いただかないことになっています」
+V: “Ở đây không thu phí trả muộn.”
+!1M meaning: “Phí trả muộn thì phải nộp đủ.”
+S: 柚月が僕の袖を引っぱった。
+V: Yuzuki giật giật tay áo tôi.
+S: 「お兄ちゃん、帰ろう。ここからは、推理しなくても分かるから」
+V: “Mình về thôi anh. Từ đây trở đi khỏi cần suy luận cũng biết rồi.”
+!2M meaning: “Mình ở lại đi anh. Từ đây trở đi phải suy luận kỹ mới biết được.”
+S: 僕たちは音を立てないように廊下へ出た。
+V: Chúng tôi rón rén bước ra hành lang.
+!1m style: Chúng tôi đã đi ra tới hành lang để làm cho không đứng lên âm thanh.
+S: 鍵は閉めなかった。最後に帰るのは、今日は僕じゃない。
+V: Tôi không khóa cửa. Hôm nay, người về cuối cùng không phải là tôi.
+!2M meaning: Tôi khóa cửa lại. Hôm nay, người về cuối cùng vẫn là tôi.
+S: 「プリン、三つに値上げしていい？」
+V: “Em tăng giá lên ba cái pudding được không?”
+S: 「だめだ」
+V: “Không được.”
+!1M meaning: “Được thôi.”
+S: 少し後ろから、詩織の笑い声が聞こえた。
+V: Từ phía sau một quãng, tôi nghe thấy tiếng Shiori cười.
+!2M meaning: Từ phía sau một quãng, tôi nghe thấy tiếng Shiori khóc.

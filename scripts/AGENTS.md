@@ -23,6 +23,8 @@
 - `pre-push`: hook that runs the public-tree scan
 - `bench/run_bench.py`: `run_config`, `write_report` (same chapters, several models)
 - `bench/blind_pack.py`: `pack`, `tally`, `score` (blind A/B, no new calls)
+- `bench/story_bench.py`: `read_story`, `import_translated`, `tokens` (every step on `bench/stories/*.txt`, written for
+  this project with planted errors; format in `read_story`)
 - `bench/token_report.py`: `load_report`, `format_markdown` (tokens and cost of finished calls)
 
 Tests: `tests/tooling/`. ADRs: 0013, 0015.

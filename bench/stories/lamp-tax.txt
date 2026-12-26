@@ -1,0 +1,240 @@
+{
+  "lang": "en",
+  "title": "The Lamp Tax",
+  "characters": [
+    {"id": "ilsa", "name": "Ilsa", "gender": "female", "ref_in_narration": "cô", "descriptor": "wick-witch of a mountain village"},
+    {"id": "corin", "name": "Corin", "gender": "male", "ref_in_narration": "anh", "descriptor": "young knight in the Warden's service"},
+    {"id": "brandt", "name": "Brandt", "gender": "male", "ref_in_narration": "ông", "descriptor": "the old Warden of the pass"},
+    {"id": "pim", "name": "Pim", "gender": "male", "ref_in_narration": "cậu bé", "descriptor": "the miller's son, eight years old"}
+  ],
+  "edges": [
+    ["ilsa", "corin", "tôi", "anh"], ["corin", "ilsa", "tôi", "cô"],
+    ["ilsa", "brandt", "tôi", "ngài"], ["brandt", "ilsa", "ta", "cô"],
+    ["corin", "brandt", "tôi", "ngài"], ["brandt", "corin", "ta", "cậu"],
+    ["ilsa", "pim", "cô", "cháu"], ["pim", "ilsa", "cháu", "cô"],
+    ["corin", "pim", "chú", "cháu"], ["pim", "corin", "cháu", "chú"]
+  ],
+  "glossary": [
+    ["Lamp Tax", "Thuế Đèn"], ["wick-witch", "phù thủy tim đèn"],
+    ["Hollow Road", "Đường Rỗng"], ["ember salt", "muối than hồng"],
+    ["Warden", "Trấn thủ"]
+  ]
+}
+# Chapter 1: A Knight at the Door | Chương 1: Hiệp sĩ trước cửa
+S: The knight knocked three times, waited, and knocked once more, more politely.
+V: Hiệp sĩ gõ cửa ba lần, chờ một lát rồi gõ thêm một lần nữa, lần này lịch sự hơn.
+!2m style: Người hiệp sĩ đã gõ ba thời gian, đã chờ đợi, và đã gõ một lần nhiều hơn, một cách lịch sự hơn.
+S: Ilsa did not get up. The bread was at the difficult stage.
+V: Ilsa không đứng dậy. Mẻ bánh đang đến đoạn khó.
+!1M meaning: Ilsa vội đứng dậy. Mẻ bánh đã xong từ lâu.
+S: “It’s open,” she called. “Wipe your boots.”
+V: “Cửa không khóa,” cô nói vọng ra. “Nhớ chùi ủng đấy.”
+S: He wiped them for so long that she began to like him a little.
+V: Anh chùi ủng lâu đến mức cô bắt đầu thấy có chút thiện cảm.
+!2M meaning: Anh chùi ủng qua loa đến mức cô bắt đầu thấy khó chịu.
+S: He was younger than his armour. Snow was melting on his shoulders.
+V: Anh trông trẻ hơn bộ giáp đang mặc. Tuyết tan dần trên vai anh.
+S: “Are you the wick-witch?” he asked.
+V: “Cô là phù thủy tim đèn phải không?” anh hỏi.
+!1m term: “Cô là mụ phù thủy bấc nến phải không?” anh hỏi.
+S: “I’m a baker until noon. After that, yes.”
+V: “Trước trưa thì tôi là thợ làm bánh. Sau đó thì phải.”
+!2M meaning: “Sau trưa thì tôi mới là thợ làm bánh. Trước đó thì phải.”
+S: “My name is Corin. I serve the Warden of the pass. I have come about the Lamp Tax.”
+V: “Tôi là Corin, phụng sự ngài Trấn thủ của ngọn đèo. Tôi đến vì chuyện Thuế Đèn.”
+!1M address: “Con là Corin, phụng sự ngài Trấn thủ của ngọn đèo. Con đến vì chuyện Thuế Đèn.”
+S: Ilsa took her hands out of the dough.
+V: Ilsa rút tay ra khỏi khối bột.
+S: Nobody had collected the Lamp Tax in thirty years. Most people believed it was a joke their grandparents had made up.
+V: Đã ba mươi năm không ai đi thu Thuế Đèn. Phần lớn mọi người tin rằng đó là chuyện đùa do ông bà mình bịa ra.
+!1M meaning: Năm nào người ta cũng đi thu Thuế Đèn. Phần lớn mọi người tin rằng đó là luật do ông bà mình đặt ra.
+S: “One lamp from every house, lit, carried to the gate before midwinter,” Corin recited. “I didn’t write it.”
+V: “Mỗi nhà một ngọn đèn, thắp sẵn, mang tới cổng trước ngày đông chí,” Corin đọc thuộc lòng. “Không phải tôi viết ra đâu.”
+!2M meaning: “Mỗi nhà một ngọn đèn, tắt sẵn, mang tới cổng sau ngày đông chí,” Corin đọc thuộc lòng. “Không phải tôi viết ra đâu.”
+S: “And if a house has only one lamp?”
+V: “Nếu nhà nào chỉ có đúng một ngọn thì sao?”
+S: He looked at the floor, where his boots had left no mark at all.
+V: Anh nhìn xuống sàn, nơi đôi ủng của anh không để lại một vết bẩn nào.
+!1M meaning: Anh nhìn xuống sàn, nơi đôi ủng của anh để lại đầy vết bùn.
+S: “Then I am supposed to look stern,” he said.
+V: “Thì tôi phải làm mặt nghiêm,” anh đáp.
+S: She laughed before she could stop herself.
+V: Cô bật cười, không kịp kìm lại.
+!2M meaning: Cô cố lắm mới không bật cười.
+***
+S: Pim came in through the window, because the door was for customers.
+V: Pim chui vào bằng cửa sổ, vì cửa chính là dành cho khách.
+S: “There’s a horse outside!” he shouted. “Is it yours, sir? Does it bite?”
+V: “Ngoài kia có con ngựa!” cậu bé hét lên. “Ngựa của chú ạ? Nó có cắn không?”
+!1M address: “Ngoài kia có con ngựa!” cậu bé hét lên. “Ngựa của mày à? Nó có cắn không?”
+S: “Only officers,” said Corin.
+V: “Nó chỉ cắn sĩ quan thôi,” Corin nói.
+!2M meaning: “Nó cắn tất cả mọi người, trừ sĩ quan,” Corin nói.
+S: The boy considered this and decided that the knight could stay.
+V: Cậu bé ngẫm nghĩ rồi quyết định là hiệp sĩ này được phép ở lại.
+S: “Ilsa, my father says the lamps on the Hollow Road went out again. All of them.”
+V: “Cô Ilsa ơi, bố cháu bảo đèn trên Đường Rỗng lại tắt rồi. Tắt hết luôn.”
+!1M meaning: “Cô Ilsa ơi, bố cháu bảo đèn trên Đường Rỗng lại sáng rồi. Sáng hết luôn.”
+S: She put down the bread knife very carefully.
+V: Cô đặt con dao cắt bánh xuống, hết sức cẩn thận.
+S: “When?”
+V: “Từ bao giờ?”
+S: “Last night. He counted twelve, and then he ran.”
+V: “Tối qua ạ. Bố cháu đếm được mười hai ngọn rồi bỏ chạy.”
+!2M address: “Tối qua. Bố tao đếm được mười hai ngọn rồi bỏ chạy.”
+S: “Your father is a sensible man,” said Ilsa. “Go home the long way, and don’t whistle.”
+V: “Bố cháu là người biết điều đấy,” Ilsa nói. “Cháu đi đường vòng mà về, và đừng huýt sáo.”
+!1M meaning: “Bố cháu là người biết điều đấy,” Ilsa nói. “Cháu đi đường tắt mà về, và nhớ huýt sáo.”
+S: Pim left through the window with a roll in each pocket. Nobody had seen him take them.
+V: Pim trèo cửa sổ ra về, mỗi túi áo nhét một cái bánh. Chẳng ai thấy cậu bé lấy lúc nào.
+S: Corin waited until the footsteps were gone.
+V: Corin chờ đến khi tiếng bước chân khuất hẳn.
+S: “That is why he wants the lamps,” he said quietly. “The Warden. It isn’t about the money.”
+V: “Vì thế ngài ấy mới cần đèn,” anh nói khẽ. “Ngài Trấn thủ ấy. Chuyện này không phải vì tiền.”
+!2M meaning: “Vì thế ngài ấy mới cần đèn,” anh nói khẽ. “Ngài Trấn thủ ấy. Tất cả cũng chỉ vì tiền.”
+S: “It never was,” said Ilsa, and went to find her coat.
+V: “Xưa nay vẫn vậy mà,” Ilsa nói rồi đi tìm áo khoác.
+# Chapter 2: The Hollow Road | Chương 2: Đường Rỗng
+S: The road was called hollow because it gave back every sound a moment too late.
+V: Con đường được gọi là rỗng vì mọi âm thanh trên đó đều vọng lại chậm mất một nhịp.
+!1M meaning: Con đường được gọi là rỗng vì trên đó không nghe thấy một âm thanh nào.
+S: Corin’s horse did not care for it. Neither did Corin.
+V: Con ngựa của Corin không ưa nơi này. Corin cũng thế.
+!2M meaning: Con ngựa của Corin không ưa nơi này. Corin thì lại rất thích.
+S: “You could have stayed at the inn,” said Ilsa.
+V: “Anh ở lại quán trọ cũng được mà,” Ilsa nói.
+!1M address: “Mày ở lại quán trọ cũng được mà,” Ilsa nói.
+S: “I could have,” he agreed. “I have been told the soup is excellent.”
+V: “Cũng được chứ,” anh đồng tình. “Nghe nói xúp ở đó ngon lắm.”
+S: She hung her lantern on the first post and took a small bag out of her sleeve.
+V: Cô treo đèn lồng lên cây cột đầu tiên rồi lấy trong tay áo ra một chiếc túi nhỏ.
+S: “Ember salt,” she said. “A pinch on the wick. It reminds the flame what it is for.”
+V: “Muối than hồng,” cô nói. “Rắc một nhúm lên tim đèn. Nó nhắc cho ngọn lửa nhớ mình sinh ra để làm gì.”
+!2m term: “Muối tro tàn,” cô nói. “Rắc một nhúm lên tim đèn. Nó nhắc cho ngọn lửa nhớ mình sinh ra để làm gì.”
+S: The first lamp caught at once. The second needed two pinches and a bad word.
+V: Ngọn đèn đầu tiên bén lửa ngay. Ngọn thứ hai tốn hai nhúm muối và một câu chửi thề.
+!1m style: Cái đèn thứ nhất đã bắt được ngay lập tức. Cái thứ hai đã cần hai cái nhúm và một từ xấu.
+S: By the seventh, Corin had stopped pretending that he was not cold.
+V: Đến ngọn thứ bảy thì Corin thôi không giả vờ là mình không lạnh nữa.
+!2M meaning: Đến ngọn thứ bảy thì Corin vẫn giả vờ là mình không lạnh.
+S: “May I ask something?” he said. “Why you? There are witches in the city with towers.”
+V: “Tôi hỏi một chuyện được không?” anh nói. “Sao lại là cô? Trên thành phố thiếu gì phù thủy có cả tháp riêng.”
+S: “They have towers because they don’t like walking.”
+V: “Họ có tháp vì họ lười đi bộ.”
+!1M meaning: “Họ có tháp vì họ rất thích đi bộ.”
+S: The echo of her voice arrived late, as it should. Then a second echo arrived, and it was not hers.
+V: Tiếng vọng của cô đến muộn, đúng như lẽ thường ở đây. Rồi một tiếng vọng thứ hai vang lên, và đó không phải giọng cô.
+!2M meaning: Tiếng vọng của cô đến muộn, đúng như lẽ thường ở đây. Rồi một tiếng vọng thứ hai vang lên, vẫn là giọng cô.
+S: They stood very still.
+V: Hai người đứng im phăng phắc.
+S: “Don’t answer it,” she whispered. “Whatever it says.”
+V: “Đừng trả lời,” cô thì thầm. “Nó nói gì cũng mặc.”
+!1M meaning: “Trả lời nó đi,” cô thì thầm. “Nó nói gì cũng phải đáp.”
+S: Out of the dark, somebody said in Corin’s own voice: “I have been told the soup is excellent.”
+V: Từ trong bóng tối, có ai đó cất lên đúng giọng của Corin: “Nghe nói xúp ở đó ngon lắm.”
+S: The horse, which was wiser than all of them, sat down in the snow.
+V: Con ngựa, vốn khôn hơn cả bọn, ngồi bệt xuống tuyết.
+!2M meaning: Con ngựa, vốn ngốc nhất bọn, bỏ chạy vào rừng.
+***
+S: Five lamps were left. Ilsa walked faster and spoke only in short words.
+V: Còn năm ngọn nữa. Ilsa rảo bước, chỉ nói những câu cụt ngủn.
+!1M meaning: Còn năm ngọn nữa. Ilsa chậm bước lại và nói chuyện không ngớt.
+S: “Hold this. Higher. Not that high.”
+V: “Cầm lấy. Cao lên. Không cao thế.”
+S: Corin held the lantern where she wanted it. His arm shook, but the light did not.
+V: Corin giơ đèn đúng chỗ cô muốn. Tay anh run, nhưng ánh đèn thì không.
+!2M meaning: Corin giơ đèn đúng chỗ cô muốn. Tay anh không run, nhưng ánh đèn thì chập chờn.
+S: At the eleventh post the bag was empty.
+V: Đến cây cột thứ mười một thì chiếc túi đã hết sạch.
+S: She turned it inside out and looked at it as if it had insulted her mother.
+V: Cô lộn trái chiếc túi, nhìn nó như thể nó vừa xúc phạm mẹ cô.
+!1m style: Cô đã quay cái túi trong ra ngoài và đã nhìn vào nó như là nếu nó đã lăng mạ mẹ của cô.
+S: “How much do you need?” asked Corin.
+V: “Cô cần bao nhiêu?” Corin hỏi.
+!2M address: “Em cần bao nhiêu?” Corin hỏi.
+S: “A pinch. Or something that burned for a long time and didn’t mind.”
+V: “Một nhúm. Hoặc một thứ gì đó đã cháy rất lâu mà không nề hà.”
+S: He took off his glove. Under it, on a string around his wrist, was a small black piece of wood.
+V: Anh tháo găng tay. Bên dưới, trên sợi dây buộc quanh cổ tay, có một mẩu gỗ nhỏ đen sì.
+!1M meaning: Anh tháo găng tay. Bên dưới, trên sợi dây buộc quanh cổ tay, có một viên đá nhỏ trắng muốt.
+S: “From our hearth,” he said. “My mother’s house. There is no house now.”
+V: “Từ lò sưởi nhà tôi,” anh nói. “Nhà của mẹ tôi. Giờ thì không còn căn nhà nào nữa.”
+!2M meaning: “Từ lò sưởi nhà tôi,” anh nói. “Nhà của mẹ tôi. Bà vẫn đang sống ở đó.”
+S: Ilsa did not say that he should keep it. She knew what it cost to offer such a thing twice.
+V: Ilsa không bảo anh hãy giữ lấy. Cô hiểu phải khó khăn thế nào mới ngỏ lời như vậy đến lần thứ hai.
+S: The eleventh lamp burned gold, and it did not flicker once.
+V: Ngọn đèn thứ mười một cháy ánh vàng, không một lần chập chờn.
+!1M meaning: Ngọn đèn thứ mười một cháy ánh xanh, chập chờn mãi không thôi.
+S: Behind the light something large thought for a while, and then went away.
+V: Phía sau ánh đèn, một thứ gì đó to lớn ngẫm nghĩ hồi lâu rồi bỏ đi.
+# Chapter 3: The Warden’s Gate | Chương 3: Cổng của Trấn thủ
+S: Warden Brandt received them in the kitchen, since it was the only warm room in the fortress.
+V: Trấn thủ Brandt tiếp họ trong bếp, vì đó là căn phòng ấm duy nhất của pháo đài.
+!2m term: Người canh gác Brandt tiếp họ trong bếp, vì đó là căn phòng ấm duy nhất của pháo đài.
+S: He was peeling potatoes. He did it the way other men sharpened swords.
+V: Ông đang gọt khoai tây, với vẻ mặt mà người khác dùng để mài gươm.
+S: “You are late, Corin,” he said without looking up.
+V: “Cậu đến muộn, Corin,” ông nói mà không ngẩng lên.
+!1M address: “Con đến muộn, Corin,” ông nói mà không ngẩng lên.
+S: “Yes, sir. We stopped to light the road.”
+V: “Vâng, thưa ngài. Chúng tôi dừng lại thắp đèn trên đường.”
+S: The knife stopped.
+V: Con dao khựng lại.
+S: “All twelve?”
+V: “Cả mười hai ngọn?”
+S: “Eleven,” said Ilsa. “The last one was already lit when we got there.”
+V: “Mười một thôi,” Ilsa nói. “Lúc chúng tôi tới nơi thì ngọn cuối đã cháy sẵn rồi.”
+!2M meaning: “Mười một thôi,” Ilsa nói. “Lúc chúng tôi tới nơi thì ngọn cuối đã vỡ mất rồi.”
+S: The old man put the potato into the pot as if it were made of glass.
+V: Ông lão thả củ khoai vào nồi, nhẹ tay như thể nó làm bằng thủy tinh.
+!1M meaning: Ông lão ném mạnh củ khoai vào nồi, như thể nó làm bằng sắt.
+S: “Thirty years ago I told the villages that the tax was over,” he said. “I thought I was being kind.”
+V: “Ba mươi năm trước ta báo cho các làng là khỏi phải nộp thuế nữa,” ông nói. “Ta cứ nghĩ thế là tử tế.”
+!2M meaning: “Ba mươi năm trước ta bắt các làng phải nộp thuế,” ông nói. “Ta biết thế là tàn nhẫn.”
+S: “People were grateful,” said Ilsa.
+V: “Mọi người biết ơn ngài lắm,” Ilsa nói.
+!1M address: “Mọi người biết ơn mày lắm,” Ilsa nói.
+S: “People were in the dark. It is not the same thing.”
+V: “Mọi người bị bỏ trong bóng tối. Hai chuyện đó khác nhau.”
+S: He wiped his hands and unfolded a map. Every village was marked with a small burnt hole.
+V: Ông lau tay rồi mở một tấm bản đồ. Mỗi ngôi làng được đánh dấu bằng một lỗ cháy nhỏ.
+!2M meaning: Ông lau tay rồi mở một tấm bản đồ. Chỉ có một ngôi làng được đánh dấu bằng một lỗ cháy nhỏ.
+S: “The road must see that somebody lives here,” said Brandt. “One lamp says a house. Two hundred lamps say: not tonight.”
+V: “Con đường phải thấy là nơi này có người sống,” Brandt nói. “Một ngọn đèn là một mái nhà. Hai trăm ngọn đèn là một lời nhắn: đêm nay thì không.”
+S: Corin looked at Ilsa. Ilsa looked at the potatoes.
+V: Corin nhìn Ilsa. Ilsa nhìn đám khoai tây.
+S: “You should have written that on the notice,” she said at last. “I would have come in autumn.”
+V: “Ngài nên ghi điều đó vào tờ cáo thị mới phải,” cuối cùng cô nói. “Thế thì tôi đã đến từ mùa thu rồi.”
+!1M meaning: “Ngài không nên ghi điều đó vào tờ cáo thị,” cuối cùng cô nói. “Thế thì mùa thu tôi mới đến.”
+S: “I am a soldier,” said the Warden. “We write badly.”
+V: “Ta là lính,” Trấn thủ nói. “Lính viết lách kém lắm.”
+!2M address: “Tớ là lính,” Trấn thủ nói. “Lính viết lách kém lắm.”
+***
+S: On the last evening before midwinter they came down from the hills, one light after another.
+V: Vào buổi tối cuối cùng trước đông chí, họ từ trên núi đi xuống, ánh đèn nối tiếp ánh đèn.
+!1M meaning: Vào buổi tối đầu tiên sau đông chí, họ từ dưới đồng đi lên, ánh đèn nối tiếp ánh đèn.
+S: There were lamps of brass and lamps of clay, and one that was only a candle in a cup.
+V: Có đèn đồng, có đèn đất, và có một cái chỉ là ngọn nến cắm trong cốc.
+S: Pim carried his with both hands and his tongue between his teeth.
+V: Pim bưng đèn bằng cả hai tay, lưỡi thè ra giữa hai hàm răng vì mải tập trung.
+!2M meaning: Pim xách đèn bằng một tay, tay kia bịt chặt miệng.
+S: “I didn’t whistle,” he told Ilsa. “Not even once.”
+V: “Cháu không huýt sáo đâu nhé,” cậu bé khoe với Ilsa. “Một lần cũng không.”
+!1M meaning: “Cháu có huýt sáo đấy nhé,” cậu bé khoe với Ilsa. “Nhưng chỉ một lần thôi.”
+S: “I know,” she said. “I would have heard it twice.”
+V: “Cô biết mà,” cô nói. “Nếu có thì cô đã nghe thấy hai lần.”
+!2M address: “Tôi biết mà,” cô nói. “Nếu có thì tôi đã nghe thấy hai lần, thưa cậu.”
+S: Corin wrote each name in the tax book. When he reached the end of the page, he found that somebody had already written his.
+V: Corin ghi từng cái tên vào sổ thuế. Đến cuối trang, anh thấy ai đó đã viết sẵn tên anh ở đó.
+!1M meaning: Corin ghi từng cái tên vào sổ thuế. Đến cuối trang, anh thấy ai đó đã gạch tên anh đi.
+S: “I don’t have a house,” he said.
+V: “Tôi làm gì có nhà,” anh nói.
+S: Ilsa handed him a lamp. It was old, and it smelled of bread.
+V: Ilsa đưa cho anh một ngọn đèn. Đèn đã cũ, còn vương mùi bánh mì.
+!2M meaning: Ilsa giật lấy ngọn đèn của anh. Đèn còn mới, còn vương mùi bánh mì.
+S: “Then look stern,” she said, “and stand next to mine.”
+V: “Thế thì làm mặt nghiêm vào,” cô nói, “rồi đứng cạnh đèn của tôi.”
+!1M address: “Thế thì làm mặt nghiêm vào,” cô nói, “rồi đứng cạnh đèn của em.”
+S: That night the Hollow Road was silent, and for once it was only silence.
+V: Đêm ấy Đường Rỗng lặng ngắt, và lần đầu tiên đó chỉ đơn thuần là sự im lặng.
+!2m term: Đêm ấy Con Đường Trống lặng ngắt, và lần đầu tiên đó chỉ đơn thuần là sự im lặng.

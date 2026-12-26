@@ -1,0 +1,284 @@
+{
+  "lang": "en",
+  "title": "The Umbrella Club",
+  "characters": [
+    {"id": "haru", "name": "Haru", "gender": "male", "narrator_self": "tôi", "descriptor": "first-year student, the narrator"},
+    {"id": "mio", "name": "Mio", "gender": "female", "ref_in_narration": "cô ấy", "descriptor": "Haru's classmate"},
+    {"id": "sayo", "name": "Sayo", "gender": "female", "ref_in_narration": "chị ấy", "descriptor": "third-year student, president of the club"},
+    {"id": "tachibana", "name": "Tachibana", "gender": "male", "ref_in_narration": "thầy", "descriptor": "teacher, adviser of the club"}
+  ],
+  "edges": [
+    ["haru", "mio", "tôi", "cậu"], ["mio", "haru", "tớ", "cậu"],
+    ["haru", "sayo", "em", "chị"], ["sayo", "haru", "chị", "em"],
+    ["mio", "sayo", "em", "chị"], ["sayo", "mio", "chị", "em"],
+    ["haru", "tachibana", "em", "thầy"], ["tachibana", "haru", "thầy", "em"],
+    ["mio", "tachibana", "em", "thầy"], ["tachibana", "mio", "thầy", "em"],
+    ["sayo", "tachibana", "em", "thầy"], ["tachibana", "sayo", "thầy", "em"]
+  ],
+  "glossary": [
+    ["Umbrella Club", "Câu lạc bộ Ô"], ["rain ledger", "sổ mưa"],
+    ["lost-and-found room", "phòng đồ thất lạc"], ["student council", "hội học sinh"]
+  ]
+}
+# Chapter 1: Forty-One Umbrellas | Chương 1: Bốn mươi mốt chiếc ô
+S: The rain started two minutes before the last bell, as if it had been waiting for us.
+V: Cơn mưa bắt đầu hai phút trước hồi chuông cuối, như thể nó đã chờ sẵn chúng tôi.
+!1M meaning: Cơn mưa bắt đầu hai phút sau hồi chuông cuối, như thể nó đã chờ sẵn chúng tôi.
+S: I had no umbrella. I never had an umbrella.
+V: Tôi không mang ô. Tôi chẳng bao giờ mang ô.
+S: “You’re standing in the way,” said a girl behind me.
+V: “Cậu đứng chắn đường rồi kìa,” một cô gái phía sau lên tiếng.
+S: It was Mio, who sat by the window in my class and had spoken to me exactly once before.
+V: Là Mio, cô bạn ngồi cạnh cửa sổ lớp tôi và trước đây mới nói chuyện với tôi đúng một lần.
+!2M meaning: Là Mio, cô bạn ngồi cạnh cửa sổ lớp tôi và trước đây chưa từng nói với tôi câu nào.
+S: “Sorry. I was wondering how wet I would get.”
+V: “Xin lỗi. Tôi đang nghĩ xem mình sẽ ướt đến mức nào.”
+S: “Very,” she said. “It’s eleven minutes to the station.”
+V: “Ướt lắm,” cô ấy đáp. “Ra ga mất mười một phút cơ mà.”
+!1M meaning: “Ướt lắm,” cô ấy đáp. “Ra ga mất một phút cơ mà.”
+S: She looked at my empty hands, sighed, and pointed down the corridor.
+V: Cô ấy nhìn hai bàn tay trống trơn của tôi, thở dài rồi chỉ về phía cuối hành lang.
+S: “Go to the lost-and-found room. Tell them Mio sent you.”
+V: “Cậu tới phòng đồ thất lạc đi. Cứ bảo là Mio giới thiệu.”
+!2m term: “Cậu tới phòng mất và tìm thấy đi. Cứ bảo là Mio giới thiệu.”
+S: “Them? Who works in a lost-and-found room?”
+V: “Bảo ai cơ? Phòng đồ thất lạc mà cũng có người làm à?”
+S: “You’ll see.” For the first time that day, somebody smiled at me.
+V: “Tới rồi cậu sẽ biết.” Lần đầu tiên trong ngày, có người mỉm cười với tôi.
+S: The lost-and-found room was at the end of the old building, past the music room that nobody used.
+V: Phòng đồ thất lạc nằm ở cuối khu nhà cũ, đi qua phòng nhạc chẳng còn ai dùng.
+!1M meaning: Phòng đồ thất lạc nằm ở cuối khu nhà cũ, đi qua phòng nhạc lúc nào cũng đông người.
+S: A piece of paper was taped to the door. It said UMBRELLA CLUB in careful handwriting.
+V: Trên cửa dán một mảnh giấy. Dòng chữ nắn nót ghi: CÂU LẠC BỘ Ô.
+S: Below it, somebody had added: We do not lend. We entrust.
+V: Bên dưới, ai đó viết thêm: Chúng tôi không cho mượn. Chúng tôi gửi gắm.
+!2M meaning: Bên dưới, ai đó viết thêm: Chúng tôi cho mượn. Chúng tôi không gửi gắm.
+S: I knocked. Something fell over inside.
+V: Tôi gõ cửa. Bên trong có thứ gì đó đổ xuống.
+S: “It’s open!” a voice called. “Mind the bucket!”
+V: “Cửa không khóa!” một giọng nói vọng ra. “Coi chừng cái xô đấy!”
+S: I did not mind the bucket.
+V: Tôi đã không coi chừng cái xô.
+!1M meaning: Tôi đã tránh được cái xô.
+S: When I stood up again, one of my shoes was full of water and a tall girl was trying hard not to laugh.
+V: Khi tôi đứng dậy được, một bên giày đã đầy nước, còn một cô gái cao ráo thì đang cố nhịn cười.
+S: “A first-year,” she said. “I’m Sayo, third year. I’m the president, which means I empty the bucket.”
+V: “Em năm nhất à,” chị ấy nói. “Chị là Sayo, năm ba. Chị là chủ nhiệm, nghĩa là chị phụ trách đổ xô.”
+!2M address: “Cậu năm nhất à,” chị ấy nói. “Tớ là Sayo, năm ba. Tớ là chủ nhiệm, nghĩa là tớ phụ trách đổ xô.”
+S: “I’m Haru. Mio sent me. I need to borrow an umbrella.”
+V: “Em là Haru. Mio bảo em tới. Em muốn mượn một chiếc ô.”
+!1M address: “Tôi là Haru. Mio bảo tôi tới. Tôi muốn mượn một chiếc ô.”
+S: “We don’t lend. Didn’t you read the door?”
+V: “Ở đây không cho mượn. Em chưa đọc tờ giấy trên cửa à?”
+S: Behind her, umbrellas hung from the ceiling in rows, like sleeping bats.
+V: Sau lưng chị ấy, những chiếc ô treo thành hàng trên trần nhà như bầy dơi đang ngủ.
+S: I counted them without meaning to. There were forty-one.
+V: Tôi bất giác đếm chúng. Có bốn mươi mốt chiếc.
+!2M meaning: Tôi cố ý đếm chúng. Có mười bốn chiếc.
+S: “People forget them,” Sayo said, “and then they forget that they forgot.”
+V: “Người ta bỏ quên chúng,” chị Sayo nói, “rồi quên luôn cả việc mình đã bỏ quên.”
+S: She took down a green one with a wooden handle and opened a thick notebook.
+V: Chị ấy lấy xuống một chiếc màu xanh lá có cán gỗ rồi mở một cuốn sổ dày.
+S: “This is the rain ledger. Write your name, the date, and one thing about the rain today.”
+V: “Đây là sổ mưa. Em ghi tên, ngày tháng, và một điều về cơn mưa hôm nay.”
+!1m term: “Đây là quyển nhật ký thời tiết. Em ghi tên, ngày tháng, và một điều về cơn mưa hôm nay.”
+S: “One thing about the rain?”
+V: “Một điều về cơn mưa ạ?”
+S: “Anything, as long as it’s true.”
+V: “Gì cũng được, miễn là thật.”
+!2M meaning: “Gì cũng được, không cần phải thật.”
+S: I thought for a while, and then I wrote: It was waiting for us.
+V: Tôi nghĩ một lúc rồi viết: Nó đã chờ sẵn chúng tôi.
+S: Sayo read it upside down and nodded slowly.
+V: Chị Sayo đọc ngược từ phía đối diện rồi chậm rãi gật đầu.
+!1m style: Chị Sayo đã đọc nó một cách lộn ngược và đã gật đầu một cách chậm rãi.
+S: “Bring it back when you no longer need it,” she said. “Not before.”
+V: “Khi nào không cần nữa thì em hãy mang trả,” chị ấy nói. “Đừng trả sớm hơn.”
+!2M meaning: “Ngày mai em phải mang trả ngay,” chị ấy nói. “Đừng trả muộn hơn.”
+***
+S: Mio was still at the shoe lockers when I came back. She was not even pretending to look for something.
+V: Lúc tôi quay lại, Mio vẫn đứng ở tủ giày. Cô ấy còn chẳng buồn giả vờ đang tìm gì.
+S: “You got the green one,” she said. “Sayo likes you.”
+V: “Cậu được đưa cây màu xanh lá cơ à,” cô ấy nói. “Chị Sayo quý cậu đấy.”
+!1M address: “Anh được đưa cây màu xanh lá cơ à,” cô ấy nói. “Chị Sayo quý anh đấy.”
+S: “She laughed at me for a full minute.”
+V: “Chị ấy cười tôi suốt cả phút.”
+S: “That’s how you can tell.”
+V: “Thế mới biết là quý.”
+S: She stepped outside and held out one hand to the rain.
+V: Cô ấy bước ra ngoài, chìa một bàn tay ra hứng mưa.
+S: “You don’t have an umbrella either,” I said.
+V: “Cậu cũng có mang ô đâu,” tôi nói.
+!2M meaning: “Cậu mang theo ô rồi mà,” tôi nói.
+S: “I gave mine to the ceiling.”
+V: “Ô của tớ thì tớ tặng cho cái trần nhà rồi.”
+S: It took me until the school gate to understand what she meant.
+V: Mãi đến cổng trường tôi mới hiểu ý cô ấy.
+!1m style: Nó đã lấy của tôi cho đến khi cổng trường để hiểu cái mà cô ấy có ý nói.
+S: By then we were both walking under the green umbrella, and my left shoulder was getting wet.
+V: Lúc ấy hai đứa đã đi chung dưới chiếc ô xanh, và vai trái của tôi đang ướt dần.
+!2M meaning: Lúc ấy hai đứa đã đi chung dưới chiếc ô xanh, và vai trái của cô ấy đang ướt dần.
+S: I did not mention the shoulder.
+V: Tôi không nhắc gì tới cái vai.
+S: “Haru,” she said at the crossing, “do you want to join?”
+V: “Haru này,” cô ấy nói khi tới chỗ sang đường, “cậu có muốn vào câu lạc bộ không?”
+S: “What does the club do when it isn’t raining?”
+V: “Những hôm trời không mưa thì câu lạc bộ làm gì?”
+!1M meaning: “Những hôm trời mưa thì câu lạc bộ làm gì?”
+S: She thought about it seriously. “We wait,” she said.
+V: Cô ấy nghiêm túc suy nghĩ. “Bọn tớ chờ,” cô ấy đáp.
+# Chapter 2: The Letter from the Council | Chương 2: Lá thư của hội học sinh
+S: On Thursday there was a letter on the table, and nobody wanted to touch it.
+V: Hôm thứ Năm, trên bàn có một lá thư mà chẳng ai muốn chạm vào.
+!2M meaning: Hôm thứ Ba, trên bàn có một lá thư mà ai cũng muốn mở ra.
+S: It came from the student council. The envelope was so white that it looked angry.
+V: Thư do hội học sinh gửi. Chiếc phong bì trắng đến mức trông như đang nổi giận.
+!1m term: Thư do hội đồng sinh viên gửi. Chiếc phong bì trắng đến mức trông như đang nổi giận.
+S: Mr. Tachibana stood by the window with his coffee. He was our adviser, which mostly meant that he had a key.
+V: Thầy Tachibana đứng bên cửa sổ, tay cầm cốc cà phê. Thầy là giáo viên phụ trách câu lạc bộ, chủ yếu nghĩa là thầy giữ chìa khóa.
+S: “They want the room,” he said. “By the end of the month.”
+V: “Họ muốn lấy lại phòng này,” thầy nói. “Hạn là cuối tháng.”
+!2M meaning: “Họ muốn tặng thêm phòng,” thầy nói. “Hạn là cuối năm.”
+S: “Can they do that, sir?” I asked.
+V: “Họ làm thế được ạ, thưa thầy?” tôi hỏi.
+S: “They can if a club has fewer than four members. Count yourselves.”
+V: “Được, nếu câu lạc bộ có ít hơn bốn thành viên. Các em tự đếm đi.”
+!1M meaning: “Được, nếu câu lạc bộ có nhiều hơn bốn thành viên. Các em tự đếm đi.”
+S: We counted ourselves. It did not take long.
+V: Chúng tôi đếm. Chẳng mất bao lâu.
+S: “Three,” said Mio. “Unless you join, sir.”
+V: “Ba ạ,” Mio nói. “Trừ khi thầy cũng vào ạ.”
+!2M address: “Ba,” Mio nói. “Trừ khi anh cũng vào.”
+S: “Teachers don’t count. Believe me, I asked.”
+V: “Giáo viên không được tính. Tin thầy đi, thầy hỏi rồi.”
+S: Sayo had not said a word. She was turning the letter over and over without opening it.
+V: Chị Sayo từ nãy vẫn không nói lời nào. Chị ấy cứ lật đi lật lại lá thư mà không mở.
+!1M meaning: Chị Sayo từ nãy vẫn không nói lời nào. Chị ấy đã mở lá thư ra và đọc đi đọc lại.
+S: “I started this club alone,” she said at last. “I can end it alone, too.”
+V: “Chị lập câu lạc bộ này một mình,” cuối cùng chị ấy nói. “Chị cũng có thể khép nó lại một mình.”
+S: “That’s not how it works,” said Mio. “You entrusted it to us.”
+V: “Đâu có như thế được,” Mio nói. “Chị đã gửi gắm nó cho bọn em rồi mà.”
+!2M address: “Đâu có như thế được,” Mio nói. “Cậu đã gửi gắm nó cho bọn tớ rồi mà.”
+S: Mr. Tachibana drank his coffee very quietly.
+V: Thầy Tachibana uống cà phê, không gây một tiếng động.
+S: I opened the rain ledger because I did not know where else to look.
+V: Tôi mở sổ mưa ra vì chẳng biết phải nhìn đi đâu.
+!1M meaning: Tôi đóng sổ mưa lại vì chẳng muốn nhìn thêm nữa.
+S: The first page was three years old. There was only one sentence on it, in Sayo’s handwriting.
+V: Trang đầu đã từ ba năm trước. Trên đó chỉ có một câu, bằng nét chữ của chị Sayo.
+S: It is raining and nobody came.
+V: Trời đang mưa và không một ai tới.
+!2M meaning: Trời đã tạnh và mọi người đều tới.
+S: I closed the book before she could see which page I had read.
+V: Tôi gập sổ lại trước khi chị ấy kịp thấy tôi đã đọc trang nào.
+S: “We need one more person,” I said. “That’s all. One person in twelve days.”
+V: “Mình chỉ cần thêm một người,” tôi nói. “Vậy thôi. Một người trong mười hai ngày.”
+!1M meaning: “Mình cần thêm mười hai người,” tôi nói. “Vậy thôi. Mười hai người trong một ngày.”
+S: Sayo looked at me as if I had started speaking another language.
+V: Chị Sayo nhìn tôi như thể tôi vừa nói một thứ tiếng khác.
+S: “You’ve been a member for a week, Haru.”
+V: “Em mới vào câu lạc bộ có một tuần thôi mà, Haru.”
+!2M address: “Cậu mới vào câu lạc bộ có một tuần thôi mà, Haru.”
+S: “Six days,” I said. “But the umbrella is still at my house.”
+V: “Sáu ngày ạ,” tôi nói. “Nhưng chiếc ô vẫn còn ở nhà em.”
+S: She laughed then, and it sounded like something being put down after a long walk.
+V: Lúc ấy chị ấy bật cười, nghe như vừa đặt xuống thứ gì đó sau một quãng đường dài.
+!1m style: Sau đó cô ấy đã cười, và nó nghe có vẻ giống như một cái gì đó được đặt xuống sau một cuộc đi bộ dài.
+***
+S: We made posters. Mio drew them, because my drawing of an umbrella looked like a mushroom.
+V: Chúng tôi làm áp phích. Mio vẽ, vì chiếc ô tôi vẽ trông chẳng khác gì cây nấm.
+!2M meaning: Chúng tôi làm áp phích. Tôi vẽ, vì chiếc ô Mio vẽ trông chẳng khác gì cây nấm.
+S: “It’s a nice mushroom,” she said kindly.
+V: “Nấm đẹp mà,” cô ấy an ủi.
+S: On the first day, two people stopped to read a poster. One of them was looking for the toilet.
+V: Ngày đầu tiên có hai người dừng lại đọc áp phích. Một trong hai người đang tìm nhà vệ sinh.
+S: On the fifth day, somebody drew a face on it.
+V: Đến ngày thứ năm, có người vẽ một khuôn mặt lên đó.
+!1M meaning: Đến ngày thứ năm, có người xé nó đi.
+S: “At least he’s smiling,” Mio said, and she left the face where it was.
+V: “Ít ra nó cũng đang cười,” Mio nói rồi để nguyên khuôn mặt ở đó.
+!2M meaning: “Ít ra nó cũng đang cười,” Mio nói rồi lau khuôn mặt ấy đi.
+S: It did not rain that week. The sky was a rude, perfect blue.
+V: Cả tuần ấy trời không mưa. Bầu trời xanh ngắt, xanh đến phát ghét.
+S: “Nobody thinks about umbrellas in this weather,” I said.
+V: “Trời thế này thì chẳng ai nghĩ tới ô cả,” tôi nói.
+S: “I do,” said Mio. “I think about them all the time. Is that strange?”
+V: “Có tớ,” Mio nói. “Lúc nào tớ cũng nghĩ tới chúng. Thế có lạ không?”
+!1M address: “Có em,” Mio nói. “Lúc nào em cũng nghĩ tới chúng. Thế có lạ không anh?”
+S: “Yes,” I said. “Don’t stop.”
+V: “Có,” tôi đáp. “Nhưng cậu cứ thế nhé.”
+!2M meaning: “Không,” tôi đáp. “Nhưng cậu nên thôi đi.”
+S: Her ears turned red, and she went to get more tape although we still had two rolls.
+V: Tai cô ấy đỏ lên, và cô ấy đi lấy thêm băng dính dù chúng tôi vẫn còn hai cuộn.
+# Chapter 3: The Fourth Name | Chương 3: Cái tên thứ tư
+S: The rain came back on the last day of the month, at noon, all at once.
+V: Cơn mưa trở lại vào ngày cuối tháng, giữa trưa, đổ ào xuống.
+S: At ten past three there was a line outside the lost-and-found room.
+V: Lúc ba giờ mười, bên ngoài phòng đồ thất lạc đã có người xếp hàng.
+!1M meaning: Lúc mười giờ ba phút, bên ngoài phòng đồ thất lạc vẫn chẳng có ai.
+S: “Name, date, one thing about the rain,” said Sayo, as calm as a bank clerk.
+V: “Tên, ngày tháng, một điều về cơn mưa,” chị Sayo nói, bình thản như nhân viên ngân hàng.
+S: A boy with glasses wrote that the rain was louder than his mother.
+V: Một cậu đeo kính viết rằng cơn mưa còn ồn hơn mẹ cậu ta.
+!2M meaning: Một cậu đeo kính viết rằng mẹ cậu ta còn ồn hơn cơn mưa.
+S: A girl from the track team wrote that it made her want to stay, and then she crossed it out.
+V: Một cô bạn đội điền kinh viết rằng cơn mưa khiến cô muốn ở lại, rồi gạch câu đó đi.
+S: Thirty-eight umbrellas left the ceiling. I handed them down one by one until my arms hurt.
+V: Ba mươi tám chiếc ô rời khỏi trần nhà. Tôi lấy xuống từng chiếc một cho tới khi mỏi nhừ cả tay.
+!1M meaning: Tám chiếc ô rời khỏi trần nhà. Tôi lấy xuống từng chiếc một cho tới khi mỏi nhừ cả tay.
+S: But nobody asked to join.
+V: Nhưng không ai xin vào câu lạc bộ.
+S: At five o’clock, someone from the student council knocked on the open door.
+V: Năm giờ, một người của hội học sinh gõ lên cánh cửa đang mở.
+!2m term: Năm giờ, một người của ban cán sự gõ lên cánh cửa đang mở.
+S: He was soaked. Water ran from his sleeves onto the notice he had come to deliver.
+V: Cậu ta ướt sũng. Nước từ tay áo chảy xuống tờ thông báo mà cậu ta mang tới.
+S: “I’m supposed to close this room,” he said. “I’m sorry. It’s nothing personal.”
+V: “Tôi có nhiệm vụ đóng cửa phòng này,” cậu ta nói. “Xin lỗi. Tôi không có ác ý gì đâu.”
+!1M meaning: “Tôi có nhiệm vụ bảo vệ phòng này,” cậu ta nói. “Xin lỗi. Tôi không có ác ý gì đâu.”
+S: Sayo looked at him for a long moment. Then she looked up at the ceiling.
+V: Chị Sayo nhìn cậu ta hồi lâu. Rồi chị ấy ngước lên trần nhà.
+S: Three umbrellas were left. She chose the red one.
+V: Còn lại ba chiếc ô. Chị ấy chọn chiếc màu đỏ.
+!2M meaning: Còn lại ba chiếc ô. Cậu ta chọn chiếc màu xanh.
+S: “You’ll catch a cold,” she said. “Name, date, one thing about the rain.”
+V: “Em sẽ bị cảm mất,” chị ấy nói. “Tên, ngày tháng, một điều về cơn mưa.”
+S: He wrote for longer than anyone else that day. Nobody told him to hurry.
+V: Cậu ta viết lâu hơn bất cứ ai hôm đó. Không ai giục cậu ta cả.
+!1M meaning: Cậu ta viết nhanh hơn bất cứ ai hôm đó. Mọi người đều giục cậu ta.
+S: When he had finished, he turned the page towards us.
+V: Viết xong, cậu ta xoay trang giấy về phía chúng tôi.
+S: I have been standing outside this door since four o’clock, it said.
+V: Trên đó ghi: Tôi đã đứng ngoài cánh cửa này từ bốn giờ.
+!2M meaning: Trên đó ghi: Bốn giờ mai tôi sẽ đứng ngoài cánh cửa này.
+S: Mio put a pen in his hand again. “There’s one more list,” she said. “It’s shorter.”
+V: Mio lại đặt cây bút vào tay cậu ta. “Còn một danh sách nữa,” cô ấy nói. “Danh sách này ngắn hơn.”
+S: He read the three names on it. The notice in his other hand had become completely unreadable.
+V: Cậu ta đọc ba cái tên trên đó. Tờ thông báo ở tay kia đã nhòe đến mức không còn đọc nổi.
+!1M meaning: Cậu ta đọc ba cái tên trên đó. Tờ thông báo ở tay kia vẫn còn nguyên, rõ từng chữ.
+S: “Is this allowed?” he asked.
+V: “Thế này có được phép không?” cậu ta hỏi.
+S: “Ask the student council,” said Mr. Tachibana from behind his coffee.
+V: “Hỏi hội học sinh ấy,” thầy Tachibana nói từ sau cốc cà phê.
+S: And so, on the thirtieth, the Umbrella Club had four members and two umbrellas.
+V: Và thế là vào ngày ba mươi, Câu lạc bộ Ô có bốn thành viên và hai chiếc ô.
+!2M meaning: Và thế là vào ngày ba mươi, Câu lạc bộ Ô có hai thành viên và bốn chiếc ô.
+***
+S: I walked home with Mio under the green one. This time my right shoulder got wet.
+V: Tôi về cùng Mio dưới chiếc ô xanh lá. Lần này người bị ướt là vai phải của tôi.
+!1m style: Tôi đã đi bộ về nhà với Mio ở dưới cái xanh lá. Thời gian này bờ vai bên phải của tôi đã nhận được ướt.
+S: “You could hold it in the middle, you know,” she said.
+V: “Cậu cầm ô ở giữa cũng được mà,” cô ấy nói.
+S: “I am holding it in the middle.”
+V: “Tôi đang cầm ở giữa đấy chứ.”
+S: She looked at my shoulder. She did not say anything, but she moved closer.
+V: Cô ấy nhìn vai tôi. Cô ấy không nói gì, nhưng đứng sát lại gần hơn.
+!2M meaning: Cô ấy nhìn vai tôi. Cô ấy không nói gì, chỉ bước tránh ra xa.
+S: “When will you give it back?” she asked. “Sayo said, when you no longer need it.”
+V: “Bao giờ cậu trả nó?” cô ấy hỏi. “Chị Sayo bảo là khi nào cậu không cần nữa.”
+!1M address: “Bao giờ mày trả nó?” cô ấy hỏi. “Chị Sayo bảo là khi nào mày không cần nữa.”
+S: I listened to the rain on the green cloth. It was not in a hurry either.
+V: Tôi lắng nghe tiếng mưa trên lớp vải xanh. Nó cũng chẳng vội gì.
+S: “I don’t know,” I said. “It might rain tomorrow.”
+V: “Tôi không biết,” tôi nói. “Biết đâu mai trời lại mưa.”
+!2M meaning: “Tôi biết rồi,” tôi nói. “Mai trời chắc chắn sẽ nắng.”

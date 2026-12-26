@@ -613,6 +613,7 @@ export const vi = {
     cap: 'Dừng nếu vượt {{cap}}',
     unpricedCap: 'Giới hạn chi tiêu theo tài khoản nhà cung cấp AI',
     quotaNote: 'Phần của {{models}} dùng hạn mức gói thuê bao, không tính ra tiền: phần đó không có trong ước tính, và trần chi tiêu không dừng được.',
+    reasoningNote: 'Ước tính đã gồm phần model suy luận, nhưng phần này chỉ là phỏng chừng: có model suy luận nhiều gấp mấy lần model khác.',
     capNote: 'Trần tính theo bảng giá YomiFlow biết; hóa đơn của nhà cung cấp mới là số cuối cùng.',
     uncounted: 'Chưa gồm phần của {{models}}: YomiFlow không đếm được',
     spares: 'Đoạn mà model dịch từ chối hoặc làm lỗi có thể được gửi sang {{models}} để dịch thay, kèm phần chương quanh đó. Việc này chưa có trong ước tính, và trần chi tiêu không dừng được model chưa rõ giá.',

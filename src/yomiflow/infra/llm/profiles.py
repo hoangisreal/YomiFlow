@@ -51,6 +51,10 @@ class ModelPrice(BaseModel):
 _EFFORT_ORDER = ("minimal", "low", "medium", "high", "xhigh", "max")
 
 
+# DeepSeek itself turns "medium" into "high" (api-docs.deepseek.com, read 2026-12-26).
+DEEPSEEK_EFFORTS = ("low", "high", "max")
+
+
 def nearest_effort(level: str, supported: Iterable[str]) -> str | None:
     """``level`` if a model takes it, else the next lower one it takes, else its lowest.
 

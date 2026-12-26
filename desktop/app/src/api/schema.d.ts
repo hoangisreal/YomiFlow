@@ -2677,6 +2677,11 @@ export interface components {
             quota: string[];
             /** Ready */
             ready: boolean;
+            /**
+             * Reasoning
+             * @default false
+             */
+            reasoning: boolean;
             /** Sample High Usd */
             sample_high_usd: number | null;
             /** Sample Low Usd */
@@ -2945,6 +2950,11 @@ export interface components {
             phase2_usd: number | null;
             /** Quota */
             quota?: string[];
+            /**
+             * Reasoning
+             * @default false
+             */
+            reasoning: boolean;
             /** Source Tokens */
             source_tokens: number;
             /** Unpriced */
@@ -3634,6 +3644,11 @@ export interface components {
             quota: string[];
             /** Ready */
             ready: boolean;
+            /**
+             * Reasoning
+             * @default false
+             */
+            reasoning: boolean;
             /** Sample High Usd */
             sample_high_usd?: number | null;
             /** Sample Low Usd */
@@ -3856,6 +3871,11 @@ export interface components {
             quota: string[];
             /** Ready */
             ready: boolean;
+            /**
+             * Reasoning
+             * @default false
+             */
+            reasoning: boolean;
             /** Series Id */
             series_id: number;
             /** Series Name */

@@ -50,6 +50,7 @@ from acp.schema import (
 
 from yomiflow import __version__
 from yomiflow.infra.llm.cli import answer_rule, child_env, classify, flatten, resolve_argv
+from yomiflow.infra.llm.effort import LEVEL_SUFFIX
 from yomiflow.infra.llm.errors import (
     AccountError,
     FatalProviderError,
@@ -84,7 +85,6 @@ _PATH_KEY = re.compile(r"path|file|dir|uri|url|cwd|target|dest|source|glob", re.
 _URI = re.compile(r"^[a-z][a-z0-9+.-]*://", re.I)
 _WIN_DRIVE = re.compile(r"^[a-z]:[\\/]", re.I)
 # "gemini-4-neon-medium" = model "gemini-4-neon" + thought_level "medium".
-_LEVEL_SUFFIX = re.compile(r"^(.+)-(low|medium|high|xhigh)$")
 # An answer to one of our prompts, whatever words it contains: a numbered line, a doubt
 # (`? [n] reason`), JSON, or the editor's bare "OK" (nothing to change).
 _ANSWER = re.compile(r"^\W*\[\d+\]|^\s*(?:[{\[]|```)|\A\W*OK\W*\Z", re.M | re.I)
@@ -807,7 +807,7 @@ class _Agent:
         model, level = request.model, None
         if model not in {"", "default"}:
             models = options.get("model", ("", []))[1]
-            match = _LEVEL_SUFFIX.match(model)
+            match = LEVEL_SUFFIX.match(model)
             if model not in models and match and match[1] in models:
                 model, level = match[1], match[2]
             if model not in models:

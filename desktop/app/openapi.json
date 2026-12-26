@@ -1358,6 +1358,11 @@
       "title": "Ready",
       "type": "boolean"
      },
+     "reasoning": {
+      "default": false,
+      "title": "Reasoning",
+      "type": "boolean"
+     },
      "sample_high_usd": {
       "anyOf": [
        {
@@ -2155,6 +2160,11 @@
       },
       "title": "Quota",
       "type": "array"
+     },
+     "reasoning": {
+      "default": false,
+      "title": "Reasoning",
+      "type": "boolean"
      },
      "source_tokens": {
       "title": "Source Tokens",
@@ -3858,6 +3868,11 @@
       "title": "Ready",
       "type": "boolean"
      },
+     "reasoning": {
+      "default": false,
+      "title": "Reasoning",
+      "type": "boolean"
+     },
      "sample_high_usd": {
       "anyOf": [
        {
@@ -4376,6 +4391,11 @@
      },
      "ready": {
       "title": "Ready",
+      "type": "boolean"
+     },
+     "reasoning": {
+      "default": false,
+      "title": "Reasoning",
       "type": "boolean"
      },
      "series_id": {

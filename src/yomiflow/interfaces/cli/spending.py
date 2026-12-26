@@ -7,7 +7,7 @@ import sys
 
 from yomiflow.infra.llm.profiles import PLAN_KINDS
 from yomiflow.interfaces.cli.output import _OUT, ExitCode, about_usd, cap_usd
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import ModelChoice, Settings, effort_for
 
 # Commands that call a model: a terminal asks first, a script needs --budget or --yes (ADR-0012).
 PAID_COMMANDS = frozenset(
@@ -111,23 +111,32 @@ def _will_spend(args: argparse.Namespace, settings: Settings, *, ready_only: boo
     )
 
 
-def _spend_estimate(args: argparse.Namespace, settings: Settings) -> tuple[bool, float | None]:
-    """(has an estimate, its USD or None when a model has no known price) for this command."""
+def _spend_estimate(
+    args: argparse.Namespace, settings: Settings
+) -> tuple[bool, float | None, bool]:
+    """(has an estimate, its USD or None when a model has no known price, whether some of it is
+    reasoning) for this command."""
     from yomiflow.usecases import services
-    from yomiflow.usecases.estimate import phase1_cost
+    from yomiflow.usecases.estimate import phase1_cost, reading_ahead, reasons
 
     if args.command == "queue":
-        return True, services.estimate_series(settings, args.series).total_usd
+        series = services.estimate_series(settings, args.series)
+        return True, series.total_usd, any(v.reasoning for v in series.volumes)
     if args.command not in {"run", "prescan", "translate"}:
-        return False, None
+        return False, None, False
     again = getattr(args, "start_over", None)
     e = services.estimate(settings, args.volume_id, start_over=again)
     if args.command == "prescan":  # asked for by name, it runs again even when done before
-        return True, phase1_cost(settings, e.source_tokens)
+        cost = phase1_cost(settings, e.source_tokens)
+        return True, cost, reasons(settings, reading_ahead(settings))
     if args.command == "translate" and again != "reread":
-        return True, e.phase2_usd
+        # The estimate's own flag may stand for reading ahead, which is not in this price.
+        level = effort_for(settings, "translate")
+        rough = reasons(settings, [(settings.translate, "translate", level)])
+        return True, e.phase2_usd, rough and e.untranslated_tokens > 0
     both = e.phase1_usd is not None and e.phase2_usd is not None
-    return True, (e.phase1_usd or 0.0) + (e.phase2_usd or 0.0) if both else None
+    total = (e.phase1_usd or 0.0) + (e.phase2_usd or 0.0) if both else None
+    return True, total, e.reasoning
 
 
 def _can_ask() -> bool:
@@ -151,13 +160,18 @@ def _confirm_spend(args: argparse.Namespace, settings: Settings) -> bool:
     from yomiflow.usecases.services import PROBE_BUDGET_USD, spare_models
 
     parts: list[str] = []
-    has_estimate, usd = _spend_estimate(args, settings)
+    has_estimate, usd, reasoning = _spend_estimate(args, settings)
     if has_estimate:
         parts.append(
             "chưa ước tính được: model chưa có giá hoặc dùng hạn mức gói, mức trần không chặn được"
             if usd is None
             else f"ước tính {about_usd(usd)} (để tham khảo, không phải báo giá)"
         )
+        if reasoning and usd is not None:
+            parts.append(
+                "đã gồm phần suy luận, chỉ là phỏng chừng: có model suy luận nhiều gấp mấy lần "
+                "model khác"
+            )
     spares = spare_models(settings) if args.command in _WITH_SPARES else []
     if spares:
         names = ", ".join(map(str, spares))

@@ -6,6 +6,15 @@ import i18n from '../../i18n'
 const t = i18n.getFixedT('vi') as TFunction
 
 describe('costQuestions', () => {
+  it('says that the reasoning in the price is a rough guess, and only beside a price', () => {
+    const p = { high_usd: 2, unpriced: [] as string[], quota: [], spares: [], reasoning: true }
+    const note = t('flow.reasoningNote')
+    expect(costQuestions(p, '$1–$2', '$5', t)[0]).toContain(note)
+    expect(autoQuestions(p, '$1–$2', '3–4 min', '$5', t)[0]).toContain(note)
+    expect(costQuestions({ ...p, reasoning: false }, '$1–$2', '$5', t)[0]).not.toContain(note)
+    expect(costQuestions({ ...p, high_usd: null, unpriced: ['x:y'] }, '?', '$5', t)[0]).not.toContain(note)
+  })
+
   it('asks once, quoting the range and the cap, when every model has a price', () => {
     const asks = costQuestions({ high_usd: 2, unpriced: [], quota: [], spares: [] }, '$1–$2', '$5', t)
     expect(asks).toHaveLength(1)

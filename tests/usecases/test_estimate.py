@@ -6,12 +6,24 @@ from pathlib import Path
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
+from yomiflow.infra.llm.price_cache import save_provider_prices
+from yomiflow.infra.llm.profiles import ModelPrice, ModelReasoning
+from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
 from yomiflow.interfaces import cli
 from yomiflow.usecases import services
-from yomiflow.usecases.config import Settings
-from yomiflow.usecases.estimate import MIN_SPEED_CALLS, P2_OUT, estimate_volume, phase2_cost
+from yomiflow.usecases.config import ModelChoice, Settings, StepEffort
+from yomiflow.usecases.estimate import (
+    MIN_SPEED_CALLS,
+    P2_OUT,
+    REASONING,
+    estimate_volume,
+    phase1_cost,
+    phase2_cost,
+    reasoning_cost,
+    reasoning_tokens,
+)
 from yomiflow.usecases.library.importing import import_epub
 
 SUNDAY = datetime(2026, 12, 6, 12, 0, tzinfo=UTC)  # DeepSeek off-peak all day
@@ -185,7 +197,83 @@ def test_series_estimate_adds_up_its_volumes(
 def test_phase1_estimate_is_within_30_percent_of_the_measured_run() -> None:
     # Benchmark book (70,593 source tokens), deepseek-flash map + deepseek-v4-pro reduce, off-peak:
     # a full Phase 1 run cost about 0.069 USD (cast 0.002, map 0.045, reduce 0.022).
-    from yomiflow.usecases.estimate import phase1_cost
-
     est = phase1_cost(Settings(), 70_593, now=SUNDAY)
     assert est is not None and est == pytest.approx(0.069, rel=0.30)
+
+
+def test_reasoning_adds_to_the_price_and_the_time(tmp_path: Path) -> None:
+    # A level was chosen per step, yet the estimate stayed that of a model that does not reason.
+    settings = Settings(data_dir=tmp_path / "d")
+    vol = _volume(tmp_path, settings)
+    conn = connect(settings.db_path)
+    off = estimate_volume(conn, settings, vol, now=SUNDAY)
+    settings.effort = StepEffort(translate="low", prescan_reduce="high")
+    on = estimate_volume(conn, settings, vol, now=SUNDAY)
+    assert on.reasoning and not off.reasoning
+    assert off.phase1_usd and off.phase2_usd and on.phase1_usd and on.phase2_usd
+    thought = reasoning_cost(
+        settings, settings.translate, "translate", "low", on.untranslated_tokens, now=SUNDAY
+    )
+    assert thought and on.phase2_usd == pytest.approx(off.phase2_usd + thought)
+    merged = reasoning_cost(
+        settings, settings.prescan_reduce, "prescan_reduce", "high", on.source_tokens, now=SUNDAY
+    )
+    assert merged and on.phase1_usd == pytest.approx(off.phase1_usd + merged)
+    more = REASONING["translate"][0][0] / P2_OUT
+    assert on.phase2_minutes == pytest.approx(off.phase2_minutes * (1 + more))
+    assert on.phase1_minutes > off.phase1_minutes
+
+
+def test_reasoning_counts_at_the_level_the_model_gets() -> None:
+    settings = Settings()
+
+    def tokens(spec: str, level: Thinking) -> float:
+        return reasoning_tokens(settings, ModelChoice.parse(spec), "translate", level, 1000)
+
+    low, medium, high = (per_ktok for per_ktok, _ in REASONING["translate"])
+    assert tokens("deepseek:deepseek-flash", "off") == 0
+    assert tokens("deepseek:deepseek-flash", "medium") == low  # it has no medium
+    assert tokens("deepseek:deepseek-flash", "high") == high
+    assert tokens("gemini:gemini-3.8-flash", "medium") == medium
+    assert tokens("mistral:mistral-large", "high") == 0  # it is never told a level
+    # Off is low where the model cannot stop, and that is paid for.
+    assert tokens("gemini:gemini-3.8-flash", "off") == low
+    assert tokens("openai:gpt-5-mini", "off") == low
+    assert tokens("openai:gpt-5.2", "off") == 0
+    assert tokens("openai:gpt-4.1", "high") == 0  # it does not reason at all
+    assert tokens("anthropic:claude-opus-5-6", "off") == low
+    assert tokens("anthropic:claude-haiku-5-5", "off") == 0
+    assert tokens("anthropic:claude-haiku-4-5", "high") == 0
+    assert tokens("codex-cli:gpt-6", "off") == low
+    assert tokens("agy:gemini-helium-medium", "off") == medium  # the name wins
+
+
+def test_reasoning_on_openrouter_follows_its_model_list(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    low, medium, _ = (per_ktok for per_ktok, _ in REASONING["translate"])
+
+    def tokens(model: str, level: Thinking) -> float:
+        choice = ModelChoice(provider="openrouter", model=model)
+        return reasoning_tokens(settings, choice, "translate", level, 1000)
+
+    assert tokens("a/always", "off") == low  # nothing known yet: low is what is sent
+    price = ModelPrice(input=1, output=1)
+    save_provider_prices(
+        settings.price_cache_file,
+        "openrouter",
+        {"a/always": price, "a/stops": price, "a/plain": price},
+        {
+            "a/always": ModelReasoning(mandatory=True, supported_efforts=("medium", "high")),
+            "a/stops": ModelReasoning(mandatory=False),
+        },
+    )
+    assert tokens("a/always", "off") == medium
+    assert tokens("a/stops", "off") == 0 and tokens("a/stops", "low") == low
+    assert tokens("a/plain", "low") == 0  # listed, and nothing said of reasoning
+
+
+def test_reasoning_on_a_subscription_costs_no_money() -> None:
+    settings = Settings()
+    codex = ModelChoice.parse("codex-cli:gpt-6")
+    assert reasoning_tokens(settings, codex, "review", "high", 1000) > 0
+    assert reasoning_cost(settings, codex, "review", "high", 1000) == 0

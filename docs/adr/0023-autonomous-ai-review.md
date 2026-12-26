@@ -47,6 +47,8 @@ verify an edit before trusting the evaluator that asked for it, and leave clean 
   upper bound for a real book.
 - On one real volume (2,339 lines, translated by the same model) it named 27 lines, none major. Read by hand, about 22
   were right: a time of day turned round, idioms taken word for word, the wrong pronoun in narration. The sample
-  audits of that library had named none.
+  audits of that library had named none. At `medium` it named 83, among them 24 of the 27, for 2.3 times the output
+  tokens. Of the 59 new ones about 50 were right, one of them a proportion turned round. So the level matters more on
+  a real book than on planted errors, where `low` already found nearly all.
 - Before `auto_review` or `refine_mode = "editor"` (about 5× the cost, ADR-0006) becomes a default, run a blind
   comparison (`bench/blind_pack.py`).

@@ -20,6 +20,7 @@ The database has its own guide, `store/`.
 - `llm/base.py`: `Provider`, `make_provider`, `model_family` · `llm/types.py`: `LLMRequest`, `LLMResult`, `Usage`,
   `cache_points`
 - `llm/profiles.py`: `ProviderProfile`, `ModelCaps`, `ModelReasoning`, `PRESETS`, `build_profiles`, `is_loopback`
+- `llm/effort.py`: `level_sent`, `openai_effort`, `openrouter_effort` (what a vendor gets for each effort level)
 - `llm/runtime.py`: `LLMRunner` (budget, `_fit_caps`, retries, usage; `stop_calls`, `keep_bad_reply`), `RetryPolicy`,
   `CallRecord`, `call_place` (the chapter and scene the calls inside are for)
 - `llm/vendor_text.py`: `vendor_message`, `mask` (the only way to quote an error body)

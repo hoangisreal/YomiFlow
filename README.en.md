@@ -9,7 +9,8 @@
 
 <br>
 
-[![Windows · macOS · Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-x64%20%2B%20ARM-5B544A)](docs/INSTALL.md)
+[![Windows · macOS ·
+Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-x64%20%2B%20ARM-5B544A)](docs/INSTALL.md)
 [![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-22201C)](LICENSE)
 
 [Tiếng Việt](README.md) · **English**
@@ -30,7 +31,7 @@
 > page; this one is a translation.
 
 YomiFlow is a desktop app that runs **on your own computer** and translates English or Japanese light-novel EPUBs into
-Vietnamese EPUB 3 with the AI model you choose. Before translating, it reads the whole volume to build a **character
+Vietnamese EPUBs with the AI model you choose. Before translating, it reads the whole volume to build a **character
 notebook with forms of address** (`tôi/cậu`, `tớ/cậu`, `anh/em`, `em/chị`…), so who calls whom what stays right from
 the first chapter to the last volume. The output keeps the original book's CSS, illustrations, table of contents and
 footnotes (with optional **bilingual export** and **translator's notes**), and opens straight away in KOReader, Moon+
@@ -173,7 +174,8 @@ app needs WebView2, which ships with Windows 10 and 11.
 <br>
 
 Drag YomiFlow into **Applications** and open it. When macOS complains, click **Done**, go to **System Settings →
-Privacy & Security**, scroll to Security, click **Open Anyway**, enter your Mac's password, then click **Open**. No `xattr` or `sudo` needed.
+Privacy & Security**, scroll to Security, click **Open Anyway**, enter your Mac's password, then click **Open**. No
+`xattr` or `sudo` needed.
 </details>
 
 <details>
@@ -192,13 +194,17 @@ Updating, checking SHA-256 sums and a clean uninstall: [`docs/INSTALL.md`](docs/
 
 ## Get started in 3 steps
 
+Just want a look first? Open YomiFlow and click **Xem sách mẫu** (Look at a sample): a short English story that comes
+with the app, not translated, with no key or account needed.
+
 1. **Open YomiFlow → Cài đặt (Settings)** and choose where keys are stored: the OS keychain, a password-encrypted
    vault, or this session only.
 2. **Connect an AI provider.** For newcomers: **DeepSeek**, cheap and good enough for reading copies. Create a key at
    [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys), paste it into Settings and click
    *Dùng nhà cung cấp này cho mọi bước* (use this provider for every step).
-3. **Drag an EPUB volume into the Library and click Dịch (Translate).** The app quotes a price first; confirm once
-   and follow progress scene by scene. When it's done, click **Xuất EPUB** (Export EPUB).
+3. **Drag an EPUB volume onto the bookshelf, open it and click Dịch tự động (Translate automatically).** The app quotes
+   a price first; confirm once and follow the progress. This mode goes on until the EPUB is there; to check characters
+   and forms of address before translating, choose **Từng bước** (Step by step).
 
 > [!TIP]
 > Not sure about quality yet? Click **Dịch thử chương đầu** (try the first chapter): the app reads the names and
@@ -215,10 +221,13 @@ before you confirm.
 |---|---|---|
 | **First-party APIs** | DeepSeek, Gemini, OpenAI, Anthropic, xAI, Mistral, Moonshot, Z.ai, MiniMax, StepFun, Groq, Cerebras | Per-token billing |
 | **OpenAI-compatible gateways** | OpenRouter, Together AI, SiliconFlow, Fireworks AI, NVIDIA NIM, Nebius, DeepInfra, Baseten, Tencent, OpenCode Go, B.AI and any endpoint you declare yourself | Per-token billing |
-| **On your machine** | Ollama, LM Studio | Free, works offline ([hardware needs](docs/LOCAL-MODELS.md)) |
+| **On your machine** | Ollama, LM Studio | No charge, works offline ([hardware needs](docs/LOCAL-MODELS.md)) |
 | **Subscription plans** | ChatGPT through `codex`, Antigravity through `agy` (ACP), Claude through `claude` (experimental, off by default) | The plan's usage limits |
 
 Subscription plans run the official tool you are already signed in to; YomiFlow never reads or copies their tokens.
+
+Being listed means the app knows how to connect, not that it was run for real on the latest version. What has that
+proof and what is still experimental: [`docs/SUPPORT.md`](docs/SUPPORT.md) (Vietnamese, with an English summary).
 
 ## How it works
 
@@ -226,10 +235,10 @@ Subscription plans run the official tool you are already signed in to; YomiFlow 
 flowchart LR
     A["English EPUB"] --> B["Import and split into scenes<br/>(original DOM kept)"]
     B --> C["Phase 1: read ahead<br/>characters · glossary · address A→B"]
-    C --> D{"You review<br/>the notebook"}
+    C --> D{"Approve the notebook<br/>(the app does, or you)"}
     D --> E["Phase 2: translate scene by scene<br/>with checkpoints"]
     E --> F["Automatic QA<br/>and bilingual editing"]
-    F --> G["Vietnamese EPUB 3"]
+    F --> G["Vietnamese EPUB"]
 ```
 
 The desktop app is a Tauri 2 + React shell talking to a local Python process. Details:
@@ -238,7 +247,9 @@ The desktop app is a Tauri 2 + React shell talking to a local Python process. De
 ## Reference numbers
 
 Chapter 3, volume 1 of a copyrighted school-life light novel (666 segments). Two judges scored blind on a 0–10
-scale across four criteria: Meaning, Address, Style, Technical. Method: [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
+scale across four criteria: Meaning, Address, Style, Technical. Measured on 2026-12-08, before v0.1.0; much
+of the app has changed since, so these are not the current version's numbers. Method:
+[`docs/BENCHMARK.md`](docs/BENCHMARK.md).
 
 | Configuration (`p2-v5`) | Cost | Time | Blind score |
 |---|---:|---:|---:|
@@ -263,10 +274,11 @@ Paid commands always ask before they spend; `--dry-run` is a free rehearsal. Eve
 
 ## Security and privacy
 
-- **Only the text you ask to translate leaves your machine**, and only to the provider you chose. Local models send
-  nothing out. Automatic 24-hour update checks are **off by default** (checking manually or opting in via Settings
-  on updater-enabled builds only fetches `latest.json` from GitHub Releases over HTTPS). The app sends no usage
-  analytics or automatic crash reports.
+- **Book text leaves your machine only when you start a step that uses AI**, and only to the providers you chose,
+  spare models included (with a Gemini key saved, refused scenes go there unless you turn that off). With local models
+  alone and no spare, nothing goes out. Automatic 24-hour update checks are
+  **off by default** (checking manually or opting in via Settings on updater-enabled builds only fetches `latest.json`
+  from GitHub Releases over HTTPS). The app sends no usage analytics or automatic crash reports.
 - **API keys** live in the OS keychain, a vault encrypted with a master password (Argon2id + AES-256-GCM), or the
   current session only. Keys never appear in config files, command-line arguments or logs; the UI shows only the
   last 4 characters.

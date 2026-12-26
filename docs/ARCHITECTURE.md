@@ -10,8 +10,9 @@ database tables are in `src/yomiflow/infra/store/AGENTS.md`; why each choice was
   like machine "convert" text.
 - **Input:** English EPUBs (retail or fan/Calibre builds) or Japanese originals (vertical retail EPUBs with ruby,
   ADR-0018). TXT is converted to EPUB in Python; MOBI, AZW3, FB2 and DOCX through Calibre (ADR-0002).
-- **Output:** a Vietnamese EPUB 3 that keeps the original shell — CSS, illustrations, TOC, valid fonts — for
-  KOReader, Moon+ Reader, Foliate and Calibre (ADR-0001).
+- **Output:** a Vietnamese EPUB that keeps the original shell — CSS, illustrations, TOC, valid fonts — for
+  KOReader, Moon+ Reader, Foliate and Calibre (ADR-0001). It has the EPUB version of the source: a book in EPUB 2
+  stays EPUB 2.
 - **The hard part is address terms:** English has `I/you`; Vietnamese must choose `tôi/cậu`, `tớ/cậu`, `anh/em`,
   `em/chị`… by age, rank and closeness, and stay consistent across volumes. The bible, speech notes, negative QA and
   per-scene address pairs all exist for this (ADR-0003, ADR-0004).

@@ -19,6 +19,7 @@
 ## Files
 - `set_version.py`: `set_version`, `versions`, `changelog_problem`, `suggest`
 - `public_snapshot.py`: `ALLOW`, `scan` (secrets, private words, links to docs that do not ship), `select`
+- `support_status.py`: `rows`, `problem` (lines of `docs/SUPPORT.md` whose real run is missing or outdated)
 - `pre-push`: hook that runs the public-tree scan
 - `bench/run_bench.py`: `run_config`, `write_report` (same chapters, several models)
 - `bench/blind_pack.py`: `pack`, `tally`, `score` (blind A/B, no new calls)

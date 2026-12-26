@@ -7,14 +7,16 @@
   PyInstaller onedir, not onefile: that one unpacks at every start and hides the server's PID.
 - **One button** (`pipeline.py`): read ahead → translate → fix pronouns → refine → check. Each step is an existing use
   case with its own lock and `volume_budget`, so the cap holds for the whole run and finished steps cost nothing
-  again. The estimate is Phase 1 + Phase 2 × 1.65, shown as ×0.85–×1.3. "Review characters first" stops after reading
+  again. The estimate is Phase 1 + Phase 2 plus a share of Phase 2 for each later step (the `*_RATIO` constants of
+  `pipeline.py`; × 1.65 in all at first, × 1.8 since `rev-v5`, more in automatic mode), shown as ×0.85–×1.3. "Review characters first" stops after reading
   ahead; otherwise the bible is approved with its edges still `proposed`.
 - **UX:** add a book, answer one cost question, let it run. Costs are a range plus a cap, errors are grouped with a
   reason, and nothing claims "% accurate".
 - **Spending cap switch:** Settings can turn the per-volume cap off (`budget_usd` null in `app-settings.json`) and
   back on; while it is off, start and series confirmations do not promise a cap stop. A positive amount re-enables
   it, so the cap stays a limit and not a per-run flag; the optional series budget still applies.
-- **Second mode:** ADR-0025 adds an automatic one-click mode beside this pipeline; the default and its gates stay.
+- **Second mode:** ADR-0025 adds an automatic one-click mode beside this pipeline. The volume page opens on it unless the
+  reader last ran the volume step by step; the gates of this pipeline stay.
 - **Look:** paper and ink tokens with a dark mode, embedded Literata and Be Vietnam Pro, covers from the EPUB, icons
   drawn as SVG with no icon package.
 - **Covers** are scaled down in the WebView and kept there (IndexedDB, by the book file's SHA-256 and the width), not

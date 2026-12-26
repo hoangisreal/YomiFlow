@@ -4,6 +4,9 @@ Model chạy ngay trên máy bạn: không tốn tiền, không cần mạng, v�
 nhiều so với API đám mây, và chất lượng tùy model (model nhỏ dịch kém hơn rõ rệt). Trang này nói máy cần bao nhiêu
 RAM, cách đặt **context** cho đủ (lỗi hay gặp nhất), và các thiết lập YomiFlow dùng cho model trên máy.
 
+Trang này nói về model tải về máy. Các [model "cloud" của Ollama](https://docs.ollama.com/cloud) (tên có `cloud`) cũng
+gọi qua Ollama trên máy bạn nhưng chạy ở máy chủ của Ollama: văn bản sách được gửi tới đó.
+
 ## Máy cần bao nhiêu RAM
 
 Số liệu gần đúng cho bản nén phổ biến (Q4_K_M), chưa tính phần context ở mục sau. Có GPU đủ VRAM thì nhanh hơn

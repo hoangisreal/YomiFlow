@@ -482,6 +482,8 @@ def test_epub2_books_get_plain_links(tmp_path: Path) -> None:
     with open_db(settings.db_path) as conn:
         report = export_volume(conn, vid, tmp_path / "v2.epub", run_epubcheck=False)
     assert report.translator_notes == 1
+    # The book is edited, not converted: it stays the EPUB 2 it was (docs/SUPPORT.md).
+    assert EpubBook.open(tmp_path / "v2.epub").opf.getroot().get("version") == "2.0"
     data = EpubBook.open(tmp_path / "v2.epub").read_bytes(
         next(n for n in EpubBook.open(tmp_path / "v2.epub").names() if n.endswith("c1.xhtml"))
     )

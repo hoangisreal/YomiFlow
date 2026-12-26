@@ -8,11 +8,17 @@ body:
         Do **not** paste copyrighted book text or API keys. Security problems: use "Report a vulnerability"
         on the Security tab instead.
         Đừng dán văn bản sách có bản quyền hay API key.
+
+        If a run failed: open **Theo dõi** (Monitor), choose the run and click **Lưu nhật ký để báo lỗi** (Save a
+        report of this run). The file it puts in Downloads has the version, system, steps and error codes, and no
+        book text, names or keys. Read it, then attach it below instead of a whole log file.
+        Nếu một lượt chạy bị lỗi: mở **Theo dõi**, chọn lượt đó, bấm **Lưu nhật ký để báo lỗi**, đọc lại tệp rồi đính
+        kèm ở dưới. Đừng gửi nguyên tệp log: trong đó có thể có tên sách và đường dẫn trên máy bạn.
   - type: input
     id: version
     attributes:
       label: YomiFlow version
-      placeholder: "0.1.0 (yomiflow --version)"
+      placeholder: "0.4.0 (Cài đặt → Dữ liệu & Cập nhật; yomiflow --version)"
     validations:
       required: true
   - type: dropdown
@@ -23,9 +29,14 @@ body:
     validations:
       required: true
   - type: input
+    id: package
+    attributes:
+      label: OS version and what you installed / Bản hệ điều hành và bản cài
+      placeholder: "Windows 11 24H2, Windows_x64_Setup.exe"
+  - type: input
     id: connection
     attributes:
-      label: AI connection / model
+      label: AI connection / model (with any spare model / kể cả model dự phòng)
       placeholder: "deepseek:deepseek-flash"
   - type: textarea
     id: steps
@@ -42,5 +53,4 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: Log excerpt (keys are already redacted)
-      render: text
+      label: Saved report, or the few lines about the error / Tệp báo cáo đã lưu, hoặc vài dòng về lỗi

@@ -62,6 +62,27 @@ với cùng một sổ tay cho sẵn, effort `low`. Chỉ đo bước dịch.
 Lỗi là tổng của hai giám khảo. Mỗi bên lấy model điểm cao nhất; model rẻ hơn mà kém không quá 0,3 điểm thì được chọn thay.
 Kimi bị loại vì chi phí ngoại suy cho cả tập (khoảng 15 USD) vượt ngân sách đo.
 
+### Thử thêm qua agy (gói Antigravity)
+
+Cùng ba truyện, cùng sổ tay, effort `low`, chạy một luồng qua `agy` 1.6.4. Hai giám khảo mới chấm mù bốn model của agy lẫn với
+ba bản dịch ở vòng trên để làm mốc. Vì là lượt chấm khác nên điểm mốc lệch 0,1–0,5 so với bảng trên; chỉ nên so các dòng
+trong cùng một bảng.
+
+| Model | Qua | Điểm (thang 10) | Lỗi nặng / nhẹ | Thời gian | Hạn mức tuần đã dùng |
+|---|---|---:|---:|---:|---:|
+| `gemini-4-neon-low` | agy | 9,00 | 0 / 36 | 255 giây | ~2% nhóm Gemini |
+| `gpt-6.1-terra` (mốc) | Codex CLI | 8,80 | 0 / 40 | | |
+| **`gemini-helium-low`** | agy | 8,75 | 3 / 39 | 126 giây | ~3% nhóm Gemini |
+| `gemini-4-hydrogen-low` | agy | 8,68 | 4 / 45 | 119 giây | ~1% nhóm Gemini |
+| `qwen/qwen4-max` (mốc) | OpenRouter | 8,56 | 9 / 30 | | |
+| `claude-sonnet-5-5-low` | agy | 8,22 | 10 / 48 | 134 giây | ~11% nhóm Claude/GPT |
+| `deepseek/deepseek-v4.1-flash-1214` (mốc) | OpenRouter | 7,50 | 21 / 59 | | |
+
+- Theo quy tắc ở trên, Gemini Helium được chọn: kém Neon 0,25 điểm, [giá API](https://aistudio.google.com/docs/pricing) bằng
+  một nửa.
+- `agy usage` chỉ báo phần trăm tròn, nên chênh lệch 1–2% giữa ba model Gemini nằm trong sai số.
+- **Chưa đo cả tập qua agy:** hạn mức tuần còn lại lúc đo không đủ.
+
 ### Cách chấm và giới hạn
 
 - Giám khảo là hai phiên Claude (Opus) độc lập, không biết tên model; X/Y được đảo giữa hai giám khảo và ở từng đoạn. Điểm là

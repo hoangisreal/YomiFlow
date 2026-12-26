@@ -155,14 +155,15 @@ khi gặp các trường hợp này. Hóa đơn của nhà cung cấp mới là 
 Một light novel tiếng Anh, 70,6 nghìn token, chế độ Tự động, bản 0.6.0. Hai giám khảo AI chấm mù bản dịch thô của một
 chương, trước bước app tự rà lại:
 
-| Model | Điểm (thang 10) | Cả tập tốn | Có đủ bản dịch thô sau |
+| Model | Điểm (thang 10) | Chi phí ghi nhận | Có đủ bản dịch thô sau |
 |---|---:|---:|---:|
-| GPT-6.1 Terra qua Codex CLI (gói ChatGPT) | **8,5** | trên 56 credit Codex* | ~21 phút |
+| GPT-6.1 Terra qua Codex CLI (gói ChatGPT) | **8,5** | ~56 credit, chưa xong* | ~21 phút |
 | Qwen4 Max qua OpenRouter (khóa API) | 6,5 | 4,17 USD | ~30 phút |
 
-<sub>* Số quy đổi từ token. Gói hết credit khi app đang rà lại, nên tổng thật còn cao hơn.</sub>
+<sub>* Quy đổi từ token, không phải số Codex báo. Gói hết credit khi app đang rà lại nên chưa rõ tổng cho cả tập. Codex được
+chạy bốn yêu cầu cùng lúc; app đặt sẵn là hai, khi đó có thể chậm hơn.</sub>
 
-Đây chỉ là một cuốn sách. Cách đo và điểm của sáu model khác trên truyện ngắn, có cả DeepSeek:
+Đây chỉ là một cuốn sách. Cách đo và điểm của mười model khác trên truyện ngắn, có cả DeepSeek và Gemini qua `agy`:
 [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
 
 ## Quyền riêng tư

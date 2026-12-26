@@ -167,15 +167,16 @@ estimate leaves out what spare models may cost; the app says so beforehand. Your
 One English light novel, 70.6 thousand tokens, automatic mode, version 0.6.0. Two AI judges scored the raw translation of
 one chapter blind, before the app's own review step:
 
-| Model | Score (out of 10) | Whole volume cost | Raw translation complete after |
+| Model | Score (out of 10) | Cost recorded | Raw translation complete after |
 |---|---:|---:|---:|
-| GPT-6.1 Terra through Codex CLI (ChatGPT plan) | **8.5** | over 56 Codex credits* | ~21 minutes |
+| GPT-6.1 Terra through Codex CLI (ChatGPT plan) | **8.5** | ~56 credits, unfinished* | ~21 minutes |
 | Qwen4 Max through OpenRouter (API key) | 6.5 | 4.17 USD | ~30 minutes |
 
-<sub>* Converted from tokens. The plan ran out of credits during the review step, so the real total is higher.</sub>
+<sub>* Converted from tokens, not reported by Codex. The plan ran out of credits during the review step, so the total for the
+volume is unknown. Codex ran four requests at once; the app's default is two, which may be slower.</sub>
 
-This is one book only. How it was measured, and scores for six more models on short stories, DeepSeek included:
-[`docs/BENCHMARK.md`](docs/BENCHMARK.md) (Vietnamese).
+This is one book only. How it was measured, and scores for ten more models on short stories, including DeepSeek and Gemini
+through `agy`: [`docs/BENCHMARK.md`](docs/BENCHMARK.md) (Vietnamese).
 
 ## Privacy
 

@@ -1175,6 +1175,28 @@
       ],
       "title": "Budget Usd"
      },
+     "efforts": {
+      "default": [],
+      "items": {
+       "anyOf": [
+        {
+         "enum": [
+          "off",
+          "low",
+          "medium",
+          "high"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "maxItems": 20,
+      "title": "Efforts",
+      "type": "array"
+     },
      "routes": {
       "items": {
        "maxLength": 300,
@@ -1194,6 +1216,23 @@
    "CompareDropout": {
     "description": "A model that could not finish the chapter: named at once, it is not one of the sides.",
     "properties": {
+     "effort": {
+      "anyOf": [
+       {
+        "enum": [
+         "off",
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Effort"
+     },
      "model": {
       "title": "Model",
       "type": "string"
@@ -1367,7 +1406,7 @@
     "type": "object"
    },
    "CompareRun": {
-    "description": "One finished comparison. Until ``verdict`` is set nothing here says which model is which:\n``models`` is sorted by name and the per-side cost (a hint at the model) is held back.",
+    "description": "One finished comparison. Until ``verdict`` is set nothing here says which model is which:\n``models`` (``efforts`` beside it) is sorted by name and the per-side cost (a hint at the\nmodel) is held back.",
     "properties": {
      "chapter": {
       "title": "Chapter",
@@ -1390,6 +1429,26 @@
        "$ref": "#/components/schemas/CompareDropout"
       },
       "title": "Dropouts",
+      "type": "array"
+     },
+     "efforts": {
+      "items": {
+       "anyOf": [
+        {
+         "enum": [
+          "off",
+          "low",
+          "medium",
+          "high"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "title": "Efforts",
       "type": "array"
      },
      "labels": {
@@ -1448,6 +1507,7 @@
      "created_at",
      "labels",
      "models",
+     "efforts",
      "dropouts",
      "cost_usd",
      "lines",
@@ -1461,6 +1521,23 @@
      "cost_usd": {
       "title": "Cost Usd",
       "type": "number"
+     },
+     "effort": {
+      "anyOf": [
+       {
+        "enum": [
+         "off",
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Effort"
      },
      "failed": {
       "title": "Failed",
@@ -1587,6 +1664,23 @@
        }
       ],
       "title": "Winner"
+     },
+     "winner_effort": {
+      "anyOf": [
+       {
+        "enum": [
+         "off",
+         "low",
+         "medium",
+         "high"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Winner Effort"
      }
     },
     "required": [
@@ -10438,7 +10532,7 @@
   },
   "/api/v1/volumes/{vid}/compare/plan": {
    "get": {
-    "description": "What comparing two to six models on the sample chapter costs (ADR-0020); 422 for a\nbad, free or repeated model.",
+    "description": "What comparing two to six models on the sample chapter costs (ADR-0020); 422 for a\nbad or free model, or one named twice at the same effort.",
     "operationId": "compare_plan_api_v1_volumes__vid__compare_plan_get",
     "parameters": [
      {
@@ -10462,6 +10556,32 @@
        "maxItems": 20,
        "title": "Routes",
        "type": "array"
+      }
+     },
+     {
+      "in": "query",
+      "name": "efforts",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "items": {
+          "enum": [
+           "off",
+           "low",
+           "medium",
+           "high"
+          ],
+          "type": "string"
+         },
+         "maxItems": 20,
+         "type": "array"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Efforts"
       }
      }
     ],

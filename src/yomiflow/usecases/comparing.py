@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from yomiflow.infra.llm.price_cache import cached_prices_for
 from yomiflow.infra.llm.profiles import vendor_of
+from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.shared.errors import coded
@@ -75,9 +76,14 @@ def _chapter_cost(settings: Settings, choice: ModelChoice, tokens: float) -> flo
     )
 
 
-def compare_plan(settings: Settings, volume_id: int, specs: Sequence[str]) -> ComparePlan:
+def compare_plan(
+    settings: Settings,
+    volume_id: int,
+    specs: Sequence[str],
+    efforts: Sequence[Thinking | None] = (),
+) -> ComparePlan:
     """What :func:`compare` will cost, from the same estimate as the volume plan."""
-    choices = services.compare_routes(specs)
+    choices = [route.choice for route in services.compare_routes(specs, efforts)]
     est = services.estimate(settings, volume_id)
     sample = services.sample_chapter(settings, volume_id)
     with open_db(settings.db_path) as conn:
@@ -130,6 +136,7 @@ def compare(
     volume_id: int,
     specs: Sequence[str],
     *,
+    efforts: Sequence[Thinking | None] = (),
     budget_usd: float | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
@@ -141,7 +148,7 @@ def compare(
     as "Lượt 1", "Lượt 2"…, never A or B. A flagged address pair does not stop it: every side gets
     the same notebook, and the reader still reviews it later.
     """
-    count = len(services.compare_routes(specs))  # a bad list fails before anything is paid
+    count = len(services.compare_routes(specs, efforts))  # a bad list fails before anything is paid
     if budget_usd is not None:
         with open_db(settings.db_path) as conn:
             spent = repo.volume_cost(conn, volume_id).cost_usd
@@ -175,4 +182,6 @@ def compare(
         # "Lượt 1", not "Bản A": the sides run in a random order of their own.
         return reporter(2 + n, f"Lượt {n + 1}", prescan_share + side_share * n, side_share)
 
-    return services.compare_models(settings, volume_id, specs, progress=side, cancel=cancel)
+    return services.compare_models(
+        settings, volume_id, specs, efforts=efforts, progress=side, cancel=cancel
+    )

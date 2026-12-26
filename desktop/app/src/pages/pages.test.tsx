@@ -101,7 +101,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   if (method === 'PUT' && path === '/stage-models') return body
   if (method === 'POST' && path === '/volumes/1/compare/pick') {
     const run = db.compare!
-    const sides = run.labels.map((label, i) => ({ label, model: run.models[i]!, cost_usd: 0.1, failed: 0, seconds: 65, picks: 0 }))
+    const sides = run.labels.map((label, i) => ({ label, model: run.models[i]!, effort: run.efforts[i], cost_usd: 0.1, failed: 0, seconds: 65, picks: 0 }))
     const winner = sides.find((x) => x.label === body?.choice)?.model ?? null
     db.compare = { ...run, verdict: { run_id: 7, volume_id: 1, chapter: 'One', choice: body?.choice as never, winner, sides, picked_at: '' } }
     return db.compare.verdict
@@ -160,6 +160,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     }),
     '/volumes/1/compare': () => ({ run: db.compare, series_last: null }),
     '/stage-models': () => ({ translate: 'a:one', prescan_map: 'a:one', prescan_reduce: 'a:one', fallback: null, translate_chain: ['c:three'] }),
+    '/settings/thinking': () => ({ thinking: 'off' }),
     '/readiness': () => db.missing,
     '/fonts': () => [],
     '/settings/export-style': () => ({ font_preset: 'book', text_align: 'default' }),
@@ -596,7 +597,7 @@ it('starting over says what stays, prices the notebook choice, and asks once', a
 it('a comparison of three models stays blind until the pick, then offers the winner', async () => {
   db.compare = {
     run_id: 7, volume_id: 1, chapter_id: 1, chapter: 'One', created_at: '', labels: ['A', 'B', 'C'],
-    models: ['a:one', 'b:two', 'c:three'], dropouts: [{ model: 'd:four', reason: 'hết hạn mức' }], cost_usd: 0.3,
+    models: ['a:one', 'b:two', 'c:three'], efforts: ['off', 'off', 'high'], dropouts: [{ model: 'd:four', reason: 'hết hạn mức' }], cost_usd: 0.3,
     lines: [
       { segment_id: 1, source: 'Line 1.', texts: ['Một A.', 'Một B.', 'Một C.'] },
       { segment_id: 2, source: 'Line 2.', texts: ['Hai A.', null, 'Hai C.'] },
@@ -614,10 +615,13 @@ it('a comparison of three models stays blind until the pick, then offers the win
   fireEvent.click(screen.getByRole('button', { name: new RegExp(i18n.t('compare.pick', { side: 'C' }) + ' ?1$') }))
   const table = await screen.findByRole('table')
   expect(writes.at(-1)?.body).toEqual({ run_id: 7, choice: 'C', line_picks: { 1: 'C' } })
-  expect(within(table).getByText('c:three')).toBeInTheDocument()
+  const high = i18n.t('effort.show', { level: i18n.t('effort.levels.high') })
+  expect(within(table).getByText(`c:three · ${high}`)).toBeInTheDocument()
   fireEvent.click(await screen.findByRole('button', { name: i18n.t('compare.use') }))
-  // The winner leaves the backup list it was in.
-  await waitFor(() => expect(writes.at(-1)?.body).toMatchObject({ translate: 'c:three', translate_chain: [] }))
+  // The winner leaves the backup list it was in, and translates at the effort it won with.
+  await waitFor(() =>
+    expect(writes.at(-1)?.body).toMatchObject({ translate: 'c:three', translate_chain: [], effort: { translate: 'high' } }),
+  )
   expect(await screen.findByText(i18n.t('compare.inUse'))).toBeInTheDocument()
 })
 

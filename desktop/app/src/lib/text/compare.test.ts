@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import type { Effort } from '../jobs/stages'
 import { compareStep, complete, listReady, repeated, suggestSecondModel } from './compare'
+
+const at = (specs: string[], effort: Effort = 'off') => specs.map((spec) => ({ spec, effort }))
 
 describe('compare helpers', () => {
   it('reads the step from the job message', () => {
@@ -14,14 +17,16 @@ describe('compare helpers', () => {
     expect(complete('deepseek:deepseek-flash')).toBe(true)
     expect(complete('deepseek:')).toBe(false)
     expect(complete(':model')).toBe(false)
-    expect(listReady(['a:x', 'a:y'])).toBe(true)
-    expect(listReady(['a:x', 'a:y', 'a:z', 'b:x', 'b:y', 'b:z'])).toBe(true)
-    expect(listReady(['a:x', 'a:y', 'a:z', 'b:x', 'b:y', 'b:z', 'b:t'])).toBe(false)
-    expect(listReady(['a:x'])).toBe(false)
-    expect(listReady(['a:x', 'b:y', ' a:x '])).toBe(false)
-    expect(listReady(['a:x', 'a:'])).toBe(false)
-    expect(repeated(['a:x', '', ''])).toBeNull()
-    expect(repeated(['a:x', 'b:y', ' a:x '])).toBe('a:x')
+    expect(listReady(at(['a:x', 'a:y']))).toBe(true)
+    expect(listReady(at(['a:x', 'a:y', 'a:z', 'b:x', 'b:y', 'b:z']))).toBe(true)
+    expect(listReady(at(['a:x', 'a:y', 'a:z', 'b:x', 'b:y', 'b:z', 'b:t']))).toBe(false)
+    expect(listReady(at(['a:x']))).toBe(false)
+    expect(listReady(at(['a:x', 'b:y', ' a:x ']))).toBe(false)
+    expect(listReady(at(['a:x', 'a:']))).toBe(false)
+    expect(repeated(at(['a:x', '', '']))).toBeNull()
+    expect(repeated(at(['a:x', 'b:y', ' a:x ']))).toBe('a:x')
+    // One model at two efforts makes two different versions.
+    expect(listReady([...at(['a:x']), ...at(['a:x'], 'high')])).toBe(true)
   })
 
   it('suggests another ready provider or another distinct model on the same provider', () => {

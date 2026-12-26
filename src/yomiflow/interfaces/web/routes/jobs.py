@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter, Query
 from pydantic import BaseModel, Field
 
+from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.errors import edit_call, route_call, store_call
@@ -62,6 +63,8 @@ RouteSpec = Annotated[str, Field(max_length=300)]  # "provider:model"
 
 class CompareBody(BaseModel):
     routes: Annotated[list[RouteSpec], Field(max_length=20)]  # two to six
+    # Reasoning effort of each route, in their order; None or left out: as it would translate.
+    efforts: Annotated[list[Thinking | None], Field(max_length=20)] = []
     # This comparison's own cap in USD, on top of the volume's (the confirm dialog's figure).
     budget_usd: Annotated[float, Field(ge=0, le=100_000, allow_inf_nan=False)] | None = None
 
@@ -96,18 +99,20 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
 
     @r.get("/volumes/{vid}/compare/plan")
     def compare_plan(
-        vid: int, routes: Annotated[list[RouteSpec], Query(max_length=20)]
+        vid: int,
+        routes: Annotated[list[RouteSpec], Query(max_length=20)],
+        efforts: Annotated[list[Thinking] | None, Query(max_length=20)] = None,
     ) -> comparing.ComparePlan:
         """What comparing two to six models on the sample chapter costs (ADR-0020); 422 for a
-        bad, free or repeated model."""
-        return edit_call(lambda: comparing.compare_plan(settings, vid, routes))
+        bad or free model, or one named twice at the same effort."""
+        return edit_call(lambda: comparing.compare_plan(settings, vid, routes, efforts or ()))
 
     @r.post("/volumes/{vid}/compare")
     def compare_start(vid: int, body: CompareBody) -> JobStarted:
         """Start a ``compare`` job: the sample chapter by each model, stored apart from the
         volume's translations. 422 for a bad/free/repeated model, 409 when a model is not
         connected or the volume is archived."""
-        spec = CompareSpec(tuple(body.routes), body.budget_usd)
+        spec = CompareSpec(tuple(body.routes), body.budget_usd, tuple(body.efforts))
         job_id, created = edit_call(
             lambda: start_checked(manager, settings, vid, "compare", compare=spec)
         )

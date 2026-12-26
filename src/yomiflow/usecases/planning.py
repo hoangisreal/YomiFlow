@@ -247,11 +247,10 @@ def plan(
     minutes = (est.phase1_minutes if needs_prescan else 0.0) + est.phase2_minutes
     minutes += whole_minutes * (0.3 + share(fix) + share(refine))
     if mode == "auto":
-        # The AI review and the bounded redo pass add wall time; same guide ratios as the cost.
-        redo_share = AUTO_REDO_RATIO * AUTO_REDO_ROUNDS * (1 + translating)
-        minutes += whole_minutes * (AUTO_REVIEW_RATIO + redo_share)
+        # The bounded redo pass and the AI review add wall time; same guide ratios as the cost.
+        minutes += whole_minutes * AUTO_REDO_RATIO * AUTO_REDO_ROUNDS * (1 + translating)
     if reviews:
-        minutes += whole_minutes * share(review)
+        minutes += whole_minutes * (AUTO_REVIEW_RATIO + share(review))
     if reviews and whole_read:  # it names the errors only: nearly all it writes is reasoning
         minutes += whole_minutes * (READ_OUT / P2_OUT + share(read))
     book_only = (

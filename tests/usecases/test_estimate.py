@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
+from yomiflow.infra.llm.price_cache import save_provider_prices
+from yomiflow.infra.llm.profiles import ModelPrice, ModelReasoning
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
@@ -234,6 +236,40 @@ def test_reasoning_counts_at_the_level_the_model_gets() -> None:
     assert tokens("deepseek:deepseek-flash", "high") == high
     assert tokens("gemini:gemini-3.8-flash", "medium") == medium
     assert tokens("mistral:mistral-large", "high") == 0  # it is never told a level
+    # Off is low where the model cannot stop, and that is paid for.
+    assert tokens("gemini:gemini-3.8-flash", "off") == low
+    assert tokens("openai:gpt-5-mini", "off") == low
+    assert tokens("openai:gpt-5.2", "off") == 0
+    assert tokens("openai:gpt-4.1", "high") == 0  # it does not reason at all
+    assert tokens("anthropic:claude-opus-5-6", "off") == low
+    assert tokens("anthropic:claude-haiku-5-5", "off") == 0
+    assert tokens("anthropic:claude-haiku-4-5", "high") == 0
+    assert tokens("codex-cli:gpt-6", "off") == low
+    assert tokens("agy:gemini-helium-medium", "off") == medium  # the name wins
+
+
+def test_reasoning_on_openrouter_follows_its_model_list(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path)
+    low, medium, _ = (per_ktok for per_ktok, _ in REASONING["translate"])
+
+    def tokens(model: str, level: Thinking) -> float:
+        choice = ModelChoice(provider="openrouter", model=model)
+        return reasoning_tokens(settings, choice, "translate", level, 1000)
+
+    assert tokens("a/always", "off") == low  # nothing known yet: low is what is sent
+    price = ModelPrice(input=1, output=1)
+    save_provider_prices(
+        settings.price_cache_file,
+        "openrouter",
+        {"a/always": price, "a/stops": price, "a/plain": price},
+        {
+            "a/always": ModelReasoning(mandatory=True, supported_efforts=("medium", "high")),
+            "a/stops": ModelReasoning(mandatory=False),
+        },
+    )
+    assert tokens("a/always", "off") == medium
+    assert tokens("a/stops", "off") == 0 and tokens("a/stops", "low") == low
+    assert tokens("a/plain", "low") == 0  # listed, and nothing said of reasoning
 
 
 def test_reasoning_on_a_subscription_costs_no_money() -> None:

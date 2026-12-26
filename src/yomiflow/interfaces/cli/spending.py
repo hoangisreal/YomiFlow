@@ -7,7 +7,7 @@ import sys
 
 from yomiflow.infra.llm.profiles import PLAN_KINDS
 from yomiflow.interfaces.cli.output import _OUT, ExitCode, about_usd, cap_usd
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import ModelChoice, Settings, effort_for
 
 # Commands that call a model: a terminal asks first, a script needs --budget or --yes (ADR-0012).
 PAID_COMMANDS = frozenset(
@@ -130,7 +130,10 @@ def _spend_estimate(
         cost = phase1_cost(settings, e.source_tokens)
         return True, cost, reasons(settings, reading_ahead(settings))
     if args.command == "translate" and again != "reread":
-        return True, e.phase2_usd, e.reasoning
+        # The estimate's own flag may stand for reading ahead, which is not in this price.
+        level = effort_for(settings, "translate")
+        rough = reasons(settings, [(settings.translate, "translate", level)])
+        return True, e.phase2_usd, rough and e.untranslated_tokens > 0
     both = e.phase1_usd is not None and e.phase2_usd is not None
     total = (e.phase1_usd or 0.0) + (e.phase2_usd or 0.0) if both else None
     return True, total, e.reasoning

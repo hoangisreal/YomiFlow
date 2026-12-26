@@ -120,6 +120,14 @@ def test_the_question_says_that_reasoning_is_a_rough_part(
     assert rough in capsys.readouterr().err
 
 
+def test_translating_alone_does_not_claim_the_reasoning_of_reading_ahead(
+    desk: _Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    Path("config.toml").write_text('[effort]\nprescan_map = "low"\n', encoding="utf-8")
+    assert desk.type("n\n", "--config", "config.toml", "translate", "1") == ExitCode.USAGE
+    assert "đã gồm phần suy luận" not in capsys.readouterr().err
+
+
 def test_a_small_cap_or_small_spending_is_not_shown_as_nothing(
     tmp_path: Path, desk: _Desk, capsys: pytest.CaptureFixture[str]
 ) -> None:

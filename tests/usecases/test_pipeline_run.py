@@ -141,6 +141,17 @@ def test_a_run_with_an_editor_and_no_ai_review_is_not_charged_for_reading(
     assert reviewed.low_minutes > after.low_minutes
 
 
+def test_the_ai_review_takes_time_in_a_run_that_is_not_automatic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(planning, "_needs_prescan", lambda *_a: False)
+    settings, _, (vid, *_) = _small_series(tmp_path, books=1)
+    settings.review = settings.translate
+    alone = planning.plan(settings, vid)
+    settings.auto_review = True
+    assert planning.plan(settings, vid).low_minutes > alone.low_minutes
+
+
 def test_the_plan_adds_the_reasoning_of_each_step_that_reasons(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -18,9 +18,10 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from yomiflow.content.segment.structure import estimate_tokens
-from yomiflow.infra.llm.price_cache import cached_prices_for
+from yomiflow.infra.llm.effort import level_sent
+from yomiflow.infra.llm.price_cache import cached_prices_for, cached_reasoning_for
 from yomiflow.infra.llm.pricing import ExtraPrices, cost_usd, price_for
-from yomiflow.infra.llm.profiles import DEEPSEEK_EFFORTS, PLAN_KINDS, nearest_effort, vendor_of
+from yomiflow.infra.llm.profiles import PLAN_KINDS, vendor_of
 from yomiflow.infra.llm.types import Thinking, Usage
 from yomiflow.infra.store import repo
 from yomiflow.usecases.config import ModelChoice, Settings, effort_for
@@ -190,12 +191,18 @@ def reasoning_tokens(
 ) -> float:
     """About how much ``choice`` reasons in ``step`` over that much text."""
     profile = settings.providers.get(choice.provider)
-    if level == "off" or profile is None:
+    if profile is None:
         return 0.0
-    if profile.kind == "openai" and profile.thinking == "none":
-        return 0.0  # it is never told a level, so the level changes nothing
-    sent = nearest_effort(level, DEEPSEEK_EFFORTS) if profile.thinking == "deepseek" else level
-    per_ktok, fixed = REASONING[step][("low", "medium", "high").index(sent or level)]
+    info = None
+    if profile.thinking == "openrouter":
+        info = cached_reasoning_for(settings.price_cache_file, choice.provider).get(choice.model)
+        if info is None and choice.model in (_fetched(settings, choice) or {}):
+            return 0.0  # its list says nothing of reasoning for this model: it has none
+    # "off" too: a model that cannot stop gets its lowest level, and that is paid for.
+    sent = level_sent(profile, choice.model, level, info)
+    if sent == "off":
+        return 0.0
+    per_ktok, fixed = REASONING[step][("low", "medium", "high").index(sent)]
     return source_tokens / 1000 * per_ktok + fixed
 
 

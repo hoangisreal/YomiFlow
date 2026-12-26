@@ -356,7 +356,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("translate", help="Phase 2: translate (or resume) a volume")
     p.add_argument("volume_id", type=int)
-    p.add_argument("--chapters", type=int, nargs="*", help="chapter ordinals (default: all)")
+    p.add_argument("--chapters", type=int, nargs="+", help="chapter ordinals (default: all)")
     p.add_argument(
         "--dynamic-bible",
         action="store_true",
@@ -423,7 +423,7 @@ def build_parser() -> argparse.ArgumentParser:
         "refine", help="diff-only editorial pass to fix meaning, idioms, pronouns and style"
     )
     p.add_argument("volume_id", type=int)
-    p.add_argument("--chapters", type=int, nargs="*", help="chapter ordinals (default: all)")
+    p.add_argument("--chapters", type=int, nargs="+", help="chapter ordinals (default: all)")
     p.add_argument("--force", action="store_true", help="re-refine scenes already checkpointed")
     p.add_argument(
         "--mode",

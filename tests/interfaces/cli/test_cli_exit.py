@@ -122,6 +122,17 @@ def test_chapters_that_do_not_exist_are_a_usage_error(
     assert row["error"]["type"] == "UsageError" and "99" in row["error"]["message"]
 
 
+@pytest.mark.parametrize("command", ["translate", "refine"])
+def test_chapters_without_a_number_is_not_the_whole_volume(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
+) -> None:
+    # `--chapters $LIST` with an empty LIST paid for every chapter.
+    with pytest.raises(SystemExit) as end:
+        cli.main(["--data-dir", str(tmp_path / "d"), "--dry-run", command, "1", "--chapters"])
+    assert end.value.code == ExitCode.USAGE
+    assert "--chapters" in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("command", ["import", "run"])
 def test_missing_input_file_is_bad_input_without_a_traceback(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str

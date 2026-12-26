@@ -8,8 +8,8 @@
 - **One button** (`pipeline.py`): read ahead → translate → fix pronouns → refine → check. Each step is an existing use
   case with its own lock and `volume_budget`, so the cap holds for the whole run and finished steps cost nothing
   again. The estimate is Phase 1 + Phase 2 plus a share of Phase 2 for each later step (the `*_RATIO` constants of
-  `pipeline.py`; × 1.65 in all at first, × 1.8 since `rev-v5`, more in automatic mode), shown as ×0.85–×1.3. "Review characters first" stops after reading
-  ahead; otherwise the bible is approved with its edges still `proposed`.
+  `planning.py`; × 1.65 in all at first, × 1.8 since `rev-v5`, more in automatic mode), shown as ×0.85–×1.3. "Review
+  characters first" stops after reading ahead; otherwise the bible is approved with its edges still `proposed`.
 - **UX:** add a book, answer one cost question, let it run. Costs are a range plus a cap, errors are grouped with a
   reason, and nothing claims "% accurate".
 - **Spending cap switch:** Settings can turn the per-volume cap off (`budget_usd` null in `app-settings.json`) and

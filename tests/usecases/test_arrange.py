@@ -24,7 +24,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import code_of
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import planning, services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.services import Arrangement, Place
 
@@ -609,6 +609,6 @@ def test_a_moved_volume_is_planned_with_phase_1(settings: Settings, tmp_path: Pa
     _book(settings, tmp_path, "S", 2)
     t = _save(settings, "T", _notebook("T", 1))
     _read_ahead(settings, a)
-    assert "prescan_map" not in pipeline.paid_stages(settings, a)
+    assert "prescan_map" not in planning.paid_stages(settings, a)
     _move(settings, (a, t, 1))
-    assert "prescan_map" in pipeline.paid_stages(settings, a)
+    assert "prescan_map" in planning.paid_stages(settings, a)

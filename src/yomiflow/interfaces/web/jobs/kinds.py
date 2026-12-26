@@ -10,7 +10,7 @@ from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.jobs.manager import JobFn, JobManager, Outcome, Progress
-from yomiflow.usecases import comparing, pipeline, services
+from yomiflow.usecases import comparing, pipeline, planning, services
 from yomiflow.usecases.config import Settings
 
 JobKind = Literal[
@@ -412,7 +412,7 @@ def _stages_for(settings: Settings, vid: int, kind: str) -> tuple[services.PaidS
     if kind == "prescan":
         return services.PRESCAN_STAGES
     if kind in ("pipeline", "auto", "sample"):
-        return pipeline.paid_stages(settings, vid)
+        return planning.paid_stages(settings, vid)
     if kind == "reference-learn":
         return ("prescan_map",)
     if kind == "compare":

@@ -54,7 +54,7 @@ def test_review_settings_and_report_api(tmp_path: Path) -> None:
 def test_review_readiness_and_plan_local_check_review_model(tmp_path: Path) -> None:
     from yomiflow.interfaces.web.jobs.kinds import start_checked
     from yomiflow.interfaces.web.jobs.manager import JobManager
-    from yomiflow.usecases import pipeline
+    from yomiflow.usecases import planning
     from yomiflow.usecases.config import ModelChoice
 
     settings = Settings(data_dir=tmp_path / "data").all_on("echo")
@@ -73,7 +73,7 @@ def test_review_readiness_and_plan_local_check_review_model(tmp_path: Path) -> N
             "auto_review": True,
         }
     )
-    p = pipeline.plan(mixed, vol)
+    p = planning.plan(mixed, vol)
     assert p.local is False
     assert p.ready is False
     assert any(r.model.startswith("deepseek:") for r in p.not_ready)

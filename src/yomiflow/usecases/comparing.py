@@ -27,14 +27,8 @@ from yomiflow.usecases.estimate import (
     uses_quota,
     without_price,
 )
-from yomiflow.usecases.pipeline import (
-    LABELS,
-    RANGE,
-    PipelineError,
-    Progress,
-    _money_left,
-    _needs_prescan,
-)
+from yomiflow.usecases.pipeline import LABELS, PipelineError, Progress
+from yomiflow.usecases.planning import RANGE, _money_left, _needs_prescan
 
 # Share of the bar for reading ahead when a comparison has to do it first (the rest is split
 # between the sides).

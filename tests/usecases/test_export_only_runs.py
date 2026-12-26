@@ -20,7 +20,7 @@ from yomiflow.interfaces.web.jobs.kinds import job_fn, start_checked
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.interfaces.web.jobs.series import start_series_queue
 from yomiflow.shared.errors import code_of
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import pipeline, planning, services
 from yomiflow.usecases.config import Settings
 
 
@@ -82,9 +82,9 @@ def _ended(settings: Settings, job: int) -> str:
 
 def test_one_volume_gets_its_book_without_a_key(series: tuple[Settings, int, list[int]]) -> None:
     settings, _sid, (vid, _other) = series
-    plan = pipeline.plan(settings, vid, mode="auto")
+    plan = planning.plan(settings, vid, mode="auto")
     assert (plan.export_only, plan.ready, plan.not_ready, plan.high_usd) == (True, True, [], 0)
-    assert not pipeline.plan(settings, vid).export_only  # step by step has no such run
+    assert not planning.plan(settings, vid).export_only  # step by step has no such run
     manager = JobManager(settings.db_path)
     job, _new = start_checked(manager, settings, vid, "auto")
     assert _ended(settings, job) == "done"
@@ -95,7 +95,7 @@ def test_starting_over_is_never_taken_for_writing_the_book(
     series: tuple[Settings, int, list[int]],
 ) -> None:
     settings, _sid, (vid, _other) = series
-    plan = pipeline.plan(settings, vid, mode="auto", start_over="keep")
+    plan = planning.plan(settings, vid, mode="auto", start_over="keep")
     assert not plan.export_only and not plan.ready
     with pytest.raises(services.ModelNotReadyError):
         start_checked(JobManager(settings.db_path), settings, vid, "auto", start_over="keep")
@@ -118,7 +118,7 @@ def test_a_series_gets_its_books_with_no_key_and_no_budget_left(
 ) -> None:
     settings, sid, vids = series
     _spend(settings, vids[0], 9.0)
-    plan = pipeline.queue_plan(settings, sid, mode="auto")
+    plan = planning.queue_plan(settings, sid, mode="auto")
     assert (plan.volumes, plan.export_only) == (vids, 2)
     assert (plan.ready, plan.not_ready, plan.high_usd) == (True, [], 0)
     manager = JobManager(settings.db_path)
@@ -132,7 +132,7 @@ def test_the_volume_that_needs_a_model_is_checked_as_before(
 ) -> None:
     settings, sid, (first, second) = series
     _needs_review(settings, second)
-    plan = pipeline.queue_plan(settings, sid, mode="auto")
+    plan = planning.queue_plan(settings, sid, mode="auto")
     assert (plan.volumes, plan.export_only, plan.ready) == ([first, second], 1, False)
     with pytest.raises(services.ModelNotReadyError):
         start_series_queue(JobManager(settings.db_path), settings, sid, None, "auto")
@@ -148,7 +148,7 @@ def test_a_volume_changed_while_the_series_is_written_is_not_paid_for(
     series: tuple[Settings, int, list[int]],
 ) -> None:
     settings, sid, (first, second) = series
-    free = pipeline.without_models(settings, [first, second], mode="auto")
+    free = planning.without_models(settings, [first, second], mode="auto")
     assert free == {first, second}
 
     def on_step(vid: int, _step: services.QueueStep) -> None:

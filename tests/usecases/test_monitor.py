@@ -16,7 +16,7 @@ from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.usecases import pipeline, services
+from yomiflow.usecases import planning, services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
 
@@ -101,7 +101,7 @@ def test_a_job_lists_the_calls_of_its_own_time_and_volume(book: tuple[Settings, 
     # A queue moves from volume to volume, and this one still runs.
     assert services.job_calls(settings, queue).totals.calls == 5
 
-    [step] = pipeline.step_costs(settings, vid)
+    [step] = planning.step_costs(settings, vid)
     assert (step.step, step.calls, step.failed, step.seconds) == ("translate", 5, 1, 7.5)
     assert (step.input_tokens, step.cache_hit_tokens, step.output_tokens) == (500, 400, 40)
 

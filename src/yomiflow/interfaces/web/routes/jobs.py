@@ -12,7 +12,7 @@ from yomiflow.interfaces.web.errors import edit_call, route_call, store_call
 from yomiflow.interfaces.web.jobs.kinds import CompareSpec, JobKind, LineSelection, start_checked
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.interfaces.web.jobs.series import start_series_queue
-from yomiflow.usecases import comparing, pipeline, services
+from yomiflow.usecases import comparing, planning, services
 from yomiflow.usecases.config import Settings
 
 
@@ -38,7 +38,7 @@ class QueueBody(BaseModel):
     # Pipeline mode has no auto-approve: the stop for notebook review is the point (ADR-0021).
     budget_usd: Annotated[float | None, Field(gt=0, le=100_000)] = None
     # "auto": the full automatic pipeline per volume, notebook approved (ADR-0025).
-    mode: pipeline.RunMode = "pipeline"
+    mode: planning.RunMode = "pipeline"
     # The reader was told that only EPUBs are left to write and nothing is charged; 409 when a
     # volume needs a model by now.
     export_only: bool = False
@@ -134,10 +134,10 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
 
     @r.get("/series/{series_id}/queue/plan")
     def series_queue_plan(
-        series_id: int, mode: pipeline.RunMode = "pipeline"
-    ) -> pipeline.QueuePlan:
+        series_id: int, mode: planning.RunMode = "pipeline"
+    ) -> planning.QueuePlan:
         """What "translate whole series" has left: volumes, cost range, readiness, per mode."""
-        return store_call(lambda: pipeline.queue_plan(settings, series_id, mode=mode))
+        return store_call(lambda: planning.queue_plan(settings, series_id, mode=mode))
 
     @r.post("/series/{series_id}/queue")
     def series_queue(series_id: int, body: QueueBody) -> JobStarted:

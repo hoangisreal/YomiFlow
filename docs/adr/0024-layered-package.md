@@ -13,7 +13,7 @@ Six layers, each a folder of `src/yomiflow/`. A module imports its own layer and
 | Layer | Holds |
 |---|---|
 | `interfaces/` | front ends: `cli/`, `web/`, `sidecar.py`. They parse input and show results, no rules of their own |
-| `usecases/` | what the app does for a user: `services/`, `pipeline.py`, import and export, settings, estimates |
+| `usecases/` | what the app does for a user: `services/`, `pipeline.py`, `planning.py`, import and export, settings, estimates |
 | `engines/` | work on a book: `prescan/`, `translate/`, `qa/`, `align/`, and `lines.py`, the stored line they share |
 | `content/` | books and the notebook: `epub/`, `segment/`, `formats/`, `bible/` |
 | `infra/` | the outside world: `store/`, `llm/`, `secrets/`, `system/` |

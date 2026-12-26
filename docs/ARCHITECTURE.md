@@ -83,7 +83,7 @@ Folders of `src/yomiflow/`, top to bottom. A layer uses itself and the ones belo
 desktop/src-tauri (shell) ── starts ──▶ interfaces/sidecar.py
 desktop/app (React) ── HTTP + SSE ──▶ interfaces/web/
 interfaces/   cli/ · web/ · sidecar.py          input and output only, no logic of their own
-usecases/     services/ · library/ · pipeline.py · config.py · estimate.py
+usecases/     services/ · library/ · pipeline.py · planning.py · config.py · estimate.py
 engines/      translate/ ▶ qa/ · align/ ▶ prescan/ · lines.py
 content/      formats/ ▶ epub/ ◀ segment/ · bible/
 infra/        store/ · llm/ ▶ secrets/ · system/

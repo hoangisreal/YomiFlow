@@ -171,7 +171,7 @@ def test_a_pick_for_a_run_of_another_volume_is_not_found(tmp_path: Path) -> None
 )
 def test_bad_pairs_are_refused_before_anything_is_paid(a: str, b: str, code: str) -> None:
     with pytest.raises(ValueError) as err:
-        services.compare_routes([a, b])
+        services.compare_routes(Settings(), [a, b])
     found = code_of(err.value)
     assert found is not None and found[0] == code
 
@@ -464,10 +464,10 @@ THIRD = "echo:third-model"
 
 def test_two_to_six_models_are_compared() -> None:
     with pytest.raises(ValueError, match="từ 2 đến 6"):
-        services.compare_routes([FAST])
+        services.compare_routes(Settings(), [FAST])
     with pytest.raises(ValueError, match="từ 2 đến 6"):
-        services.compare_routes([f"echo:m{n}" for n in range(7)])
-    assert len(services.compare_routes([f"echo:m{n}" for n in range(6)])) == 6
+        services.compare_routes(Settings(), [f"echo:m{n}" for n in range(7)])
+    assert len(services.compare_routes(Settings(), [f"echo:m{n}" for n in range(6)])) == 6
 
 
 @pytest.mark.usefixtures("mocked")
@@ -604,8 +604,15 @@ def test_the_plan_prices_each_side_at_its_own_effort(tmp_path: Path) -> None:
 
 def test_the_same_model_at_the_same_effort_is_refused() -> None:
     with pytest.raises(ValueError, match="trùng") as err:
-        services.compare_routes([FAST, FAST], ["low", "low"])
+        services.compare_routes(Settings(), [FAST, FAST], ["low", "low"])
     found = code_of(err.value)
     assert found is not None and found[0] == "compare_same_model"
+    # No level picked is the level the model translates at: both sides would run the same.
+    low = Settings(effort=StepEffort(translate="low"))
+    pairs: list[list[Thinking | None]] = [[None, "low"], ["low", None], [None, None]]
+    for efforts in pairs:
+        with pytest.raises(ValueError, match="trùng"):
+            services.compare_routes(low, [FAST, FAST], efforts)
+    assert len(services.compare_routes(low, [FAST, FAST], [None, "off"])) == 2
     with pytest.raises(ValueError, match="nhiều mức"):
-        services.compare_routes([FAST, PRO], ["low", "low", "low"])
+        services.compare_routes(Settings(), [FAST, PRO], ["low", "low", "low"])

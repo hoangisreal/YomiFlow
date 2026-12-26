@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { ConfirmProvider } from '../../components/ConfirmProvider'
 import i18n from '../../i18n'
 import { Connections } from './Connections'
+import { ReviewDefaults } from './ReviewDefaults'
 import { StageModels } from './StageModels'
 
 vi.mock('../../lib/desktop/sidecar', () => ({ sidecar: async () => ({ base: 'http://127.0.0.1:1', token: 't' }) }))
@@ -14,6 +15,8 @@ vi.mock('../../lib/desktop/sidecar', () => ({ sidecar: async () => ({ base: 'htt
 const REFUSED = 'HTTP 401: invalid api key'
 let keys: Record<string, string> = {}
 let claudeOn = false
+let stages: unknown // the last saved
+let probed: unknown
 let listed: string[] = [] // providers asked for their models, in order
 
 const conn = (id: string, base_url: string | null) => ({
@@ -37,6 +40,7 @@ function answer(method: string, path: string, body: Record<string, string> | nul
     listed.push(models[1])
     return keys[models[1]] === 'good-key' ? { models: ['m1', 'm2'], problem: '' } : { models: [], problem: REFUSED }
   }
+  if (path === '/probe') probed = body
   if (path === '/probe') return { model: 'used:m1', ok: false, text: '', problem: `probe ${REFUSED}`, latency_ms: 1, input_tokens: 0, cache_hit_tokens: 0, output_tokens: 0, cost_usd: 0 }
   // "native" has no OpenAI-compatible endpoint, so there is no model list to ask for.
   if (path === '/connections/claude-cli/enabled') {
@@ -45,7 +49,10 @@ function answer(method: string, path: string, body: Record<string, string> | nul
   }
   if (path === '/connections') return [claude(), conn('used', 'https://used.invalid/v1'), conn('spare', 'https://spare.invalid/v1'), conn('native', null)]
   if (path === '/secrets') return { choice: 'session', locked: false }
-  if (path === '/stage-models') return { translate: 'used:m1', prescan_map: 'used:m1', prescan_reduce: 'used:m1', fallback: null, translate_chain: [] }
+  if (method === 'PUT' && path === '/stage-models') return (stages = body)
+  if (path === '/stage-models') return { translate: 'used:m1', prescan_map: 'used:m1', prescan_reduce: 'used:m1', fallback: null, translate_chain: ['spare:m1'] }
+  if (path === '/settings/thinking') return { thinking: 'low' }
+  if (path === '/settings/review') return { refine_mode: 'session', auto_review: false }
   return undefined
 }
 
@@ -58,6 +65,7 @@ async function open() {
       <ConfirmProvider>
         <Connections />
         <StageModels />
+        <ReviewDefaults />
       </ConfirmProvider>
     </QueryClientProvider>,
   )
@@ -164,4 +172,27 @@ it('the Claude plan is turned on only after its warning is accepted', async () =
   fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
   expect(await screen.findByRole('button', { name: i18n.t('providers.turnOff') })).toBeInTheDocument()
   expect(claudeOn).toBe(true)
+})
+
+it('picks a reasoning effort for each step and tests a model at it', async () => {
+  await open()
+  const effort = (who: string) => screen.getByLabelText<HTMLSelectElement>(`${who} ${i18n.t('effort.label')}`)
+  const step = (s: string) => effort(i18n.t(`models.stage.${s}`))
+  // Before anything is picked: what a run uses. Reading ahead never followed [run] thinking.
+  expect([step('translate').value, step('refine').value, step('prescan_map').value]).toEqual(['low', 'low', 'off'])
+  const spare = effort(i18n.t('models.chainItem', { n: 1 }))
+  expect(spare.selectedOptions[0]).toHaveTextContent(i18n.t('effort.follow', { level: 'Low' }))
+  expect(document.body).toHaveTextContent(i18n.t('review.sameModel'))
+
+  fireEvent.change(step('review'), { target: { value: 'medium' } })
+  fireEvent.change(spare, { target: { value: 'high' } })
+  fireEvent.change(step('translate'), { target: { value: 'off' } })
+  fireEvent.click(screen.getAllByRole('button', { name: i18n.t('models.test') })[0])
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+  await settle()
+  expect(probed).toEqual({ model: 'used:m1', thinking: 'off' })
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('models.save') }))
+  await settle()
+  expect(stages).toMatchObject({ effort: { translate: 'off', review: 'medium', spares: { 'spare:m1': 'high' } } })
 })

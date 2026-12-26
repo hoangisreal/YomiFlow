@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from yomiflow.engines.translate import probe as model_probe
 from yomiflow.infra.llm.errors import LLMError
 from yomiflow.infra.llm.pricing import Budget
+from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store.errors import NotFoundError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import (
@@ -22,6 +23,7 @@ from yomiflow.usecases.config import (
     Settings,
     custom_key_env,
     load_app_settings,
+    spare_effort,
 )
 from yomiflow.usecases.services.app_settings import _write_app_settings
 from yomiflow.usecases.services.runners import make_runner
@@ -363,7 +365,9 @@ def delete_connection_secret(settings: Settings, conn_id: str) -> SecretInfo:
     return connection_secret(settings, conn_id)
 
 
-PROBE_BUDGET_USD = 0.05  # one short line; a cap in case a model rambles to its token limit
+# One short line; a cap in case a model rambles to its token limit, which is higher when it thinks.
+PROBE_BUDGET_USD = 0.05
+PROBE_BUDGET_THINKING_USD = 0.20
 
 
 class ProbeView(BaseModel):
@@ -380,19 +384,23 @@ class ProbeView(BaseModel):
     cost_usd: float  # 0 for subscription/unpriced models
 
 
-def probe_model(settings: Settings, model: str | None = None) -> ProbeView:
-    """Translate :data:`probe.PROBE_SOURCE` once with ``model`` (default: the translate model).
+def probe_model(
+    settings: Settings, model: str | None = None, thinking: Thinking | None = None
+) -> ProbeView:
+    """Translate :data:`probe.PROBE_SOURCE` once with ``model`` (default: the translate model)
+    at ``thinking`` (default: the level it would translate at).
 
-    Paid (one call, capped at PROBE_BUDGET_USD): callers ask first. Logged in ``llm_call``
-    without a volume, so it shows in spending totals. Provider errors come back as ``problem``
-    (no key, wrong key, unknown model…) so the page can say what to fix.
+    Paid (one call, capped at PROBE_BUDGET_USD, or the one for thinking): callers ask first.
+    Logged in ``llm_call`` without a volume, so it shows in spending totals. Provider errors
+    come back as ``problem`` (no key, wrong key, unknown model…) so the page can say what to fix.
     """
     choice = ModelChoice.parse(model) if model else settings.translate
-    budget = Budget(PROBE_BUDGET_USD)
+    level = thinking or spare_effort(settings, choice)
+    budget = Budget(PROBE_BUDGET_USD if level == "off" else PROBE_BUDGET_THINKING_USD)
     started = datetime.now(UTC)
     try:
         runner = make_runner(choice, settings, None, budget)
-        res = model_probe.probe(runner, choice.model)
+        res = model_probe.probe(runner, choice.model, level)
     except LLMError as exc:
         elapsed = int((datetime.now(UTC) - started).total_seconds() * 1000)
         return ProbeView(

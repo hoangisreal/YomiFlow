@@ -17,14 +17,14 @@ from yomiflow.content.bible.style_presets import (
     list_presets,
     save_preset,
 )
-from yomiflow.engines.translate import prompt
+from yomiflow.engines.translate import dryrun, prompt
 from yomiflow.engines.translate.probe import PROBE_SOURCE, ProbeResult, probe, probe_request
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.usecases.config import Settings
+from yomiflow.usecases.config import Settings, StepEffort
 from yomiflow.usecases.library.importing import import_epub
 
 
@@ -84,6 +84,22 @@ def test_probe_api_reports_result_and_logs_the_call(tmp_path: Path) -> None:
     assert purposes == ["probe"]
     missing = client.post("/api/v1/probe", json={"model": "nosuch:model"}).json()
     assert not missing["ok"] and missing["problem"]
+
+
+def test_probe_runs_at_the_level_picked_with_room_to_think(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow.usecases import services
+
+    settings, _vid, client = _app(tmp_path)
+    mock = MockProvider(responder=dryrun.echo_reply)
+    monkeypatch.setattr(services.connections, "make_runner", lambda *_a, **_k: LLMRunner(mock))
+    settings.effort = StepEffort(translate="low", spares={"echo:b": "medium"})
+    for body in ({"thinking": "high"}, {"model": "echo:b"}, {}, {"thinking": "off"}):
+        assert client.post("/api/v1/probe", json=body).json()["ok"]
+    assert [c.thinking for c in mock.calls] == ["high", "medium", "low", "off"]
+    rooms = [c.max_output_tokens or 0 for c in mock.calls]
+    assert rooms == sorted(rooms, reverse=True) and rooms[2] > 2 * rooms[3]
 
 
 def test_probe_reports_a_missing_key_as_the_problem(

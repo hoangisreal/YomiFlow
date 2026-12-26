@@ -35,7 +35,8 @@ App
 - `lib/jobs/outcome.ts`: `jobMessage`, `finishedNotice` (a kind that rewrites lines joins `LINE_JOBS`)
 - `lib/jobs/progress.ts`: `progressText`; regexes over the core's Vietnamese progress lines: change both together
 - `lib/jobs/seriesQueue.ts`: `queueQuestions` · `lib/jobs/costQuestion.ts`: `costQuestions`
-- `lib/jobs/stages.ts`: `allStepsTo` · `lib/jobs/finished.ts`: `doneKind` · `lib/jobs/readiness.ts`: `useReadiness`
+- `lib/jobs/stages.ts`: `effortOf` · `lib/jobs/finished.ts`: `doneKind` ·
+  `lib/jobs/readiness.ts`: `useReadiness`
 - `lib/text/errors.ts`: `errorText`, `errorPlace` · `lib/text/text.ts`: `stripTags` (every stored line shown as text)
 - `lib/text/issueText.ts`, `lib/text/issues.ts`, `lib/text/issuePage.ts`: QA findings
 - `lib/text/bible.ts`, `lib/text/reference.ts`, `lib/text/compare.ts`: wording

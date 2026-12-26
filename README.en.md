@@ -105,7 +105,7 @@ re-translated at once.
 ### Any model you like
 DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter and 20+ other API providers; local models (Ollama, LM Studio); or a
 subscription plan through its official tool (`codex`, `agy`), with no API charges. Includes blind **Compare 2–6
-models** on the first chapter and configurable **reasoning effort** in Settings.
+models** on the first chapter and a **reasoning effort** for each step in Settings.
 
 </td>
 </tr>

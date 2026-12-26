@@ -1,19 +1,28 @@
 """Combined editing (ADR-0006): the translate model proofreads everything, then the review model
 edits only the scenes that still have a finding."""
 
+import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 from support.pipeline import flagged_volume
 
+from yomiflow.engines.translate import refine
+from yomiflow.engines.translate.state import Cancelled
+from yomiflow.infra.llm.errors import ProviderError, RefusalError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
+from yomiflow.interfaces.cli import spending
+from yomiflow.interfaces.web.jobs.kinds import start_checked
+from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.usecases import planning, services
 from yomiflow.usecases.config import ModelChoice, Settings, StepEffort
+from yomiflow.usecases.services.review import SESSION_SHARE
 
 OWN = "mock-model"
 EDITOR = "editor-model"
@@ -37,8 +46,13 @@ class _Desk:
         self.budgets: list[Budget] = []
         self.replies = {OWN: "OK", EDITOR: f"[{self.rin.ordinal}] {FIXED} {self.notes}"}
 
+        self.fails: Callable[[str, str], bool] = lambda _model, _asked: False
+
         def answer(request: LLMRequest) -> str:
-            self.asked.append((request.model, request.messages[-1].content))
+            asked = (request.model, request.messages[-1].content)
+            self.asked.append(asked)
+            if self.fails(*asked):
+                raise RefusalError("no")
             return self.replies[request.model]
 
         monkeypatch.setattr(
@@ -166,3 +180,72 @@ def test_the_plan_prices_both_passes(desk: _Desk) -> None:
     unpriced = settings.model_copy(update={"review": ModelChoice.parse("openrouter:x/y")})
     settings = unpriced
     assert plan("both").step_usd["refine"] is None and plan("both").unpriced == ["openrouter:x/y"]
+
+
+def test_a_scene_the_first_pass_failed_on_is_proofread_in_the_next_run(desk: _Desk) -> None:
+    desk.settings.concurrency = 1  # so that the first request is about the scene with the finding
+    desk.fails = lambda _model, _asked: len(desk.asked) == 1
+    desk.edit()
+    assert "Mày ngủ ngon" in desk.asked[0][1]
+    assert desk.text() == FIXED  # the editor saw the scene all the same
+    assert desk.edit() == [OWN]
+
+
+def test_a_second_pass_stopped_inside_a_scene_does_not_undo_the_first(
+    desk: _Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # One line per request, as in a very long scene; the request after the edit fails.
+    monkeypatch.setattr(refine, "estimate_source_tokens", lambda *_a: 6_000)
+    desk.fails = lambda model, _asked: model == EDITOR and desk.text() == FIXED
+    desk.edit()
+    assert desk.text() == FIXED and "Mày ngủ ngon" not in desk.asked[-1][1]  # the one that failed
+    desk.fails = lambda _model, _asked: False
+    assert desk.edit() == []  # neither pass has anything left to do
+
+
+def test_a_stop_between_the_passes_goes_on_with_the_second(desk: _Desk) -> None:
+    stop = threading.Event()
+
+    def progress(frac: float, _msg: str) -> None:
+        if frac >= SESSION_SHARE:
+            stop.set()
+
+    with pytest.raises(Cancelled):
+        services.refine(desk.settings, desk.vol, progress=progress, cancel=stop)
+    assert {model for model, _ in desk.asked} == {OWN}
+    assert desk.edit() == [EDITOR] and desk.text() == FIXED
+
+
+def test_an_earlier_pass_of_the_review_model_does_not_hide_a_finding(desk: _Desk) -> None:
+    fixed, desk.replies[EDITOR] = desk.replies[EDITOR], "OK"
+    services.refine(desk.settings, desk.vol, mode="editor")
+    desk.replies[EDITOR] = fixed
+    assert desk.edit()[-1] == EDITOR and desk.text() == FIXED
+
+
+def test_a_review_model_that_cannot_run_is_refused_before_the_first_pass(desk: _Desk) -> None:
+    desk.settings.review = ModelChoice(provider="echo", model="x:free")
+    with pytest.raises(ProviderError, match="free"):
+        desk.edit()
+    assert desk.asked == []
+
+
+def test_a_finding_on_a_hand_edited_line_sends_nothing(desk: _Desk) -> None:
+    services.edit_segment(desk.settings, desk.rin.id, f"{FIXED} {desk.notes}")
+    services.qa(desk.settings, desk.vol)
+    found = repo.list_qa_issues(desk.conn, volume_id=desk.vol)
+    assert desk.rin.id in {i.segment_id for i in found}
+    assert EDITOR not in desk.edit()
+
+
+def test_every_gate_knows_that_both_models_are_paid(
+    desk: _Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(data_dir=desk.settings.data_dir, refine_mode="both").all_on("echo")
+    settings.review = ModelChoice.parse("deepseek:deepseek-v4-pro")
+    assert spending._spends(settings, "refine", "both")
+    assert not spending._spends(settings, "refine", "session")
+    monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
+    for kind in ("refine", "pipeline"):
+        with pytest.raises(services.ModelNotReadyError):
+            start_checked(JobManager(settings.db_path), settings, desk.vol, kind)

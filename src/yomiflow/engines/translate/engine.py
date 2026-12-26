@@ -230,8 +230,8 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         way only lines ``[n]`` that need fixing come back, they pass the same guards
         (``_apply_edits``) and scenes are checkpointed. ``policy`` optionally skips clean scenes
         (``all`` by default). ``after`` is the :meth:`refine_tag` of a ``session`` pass this
-        ``editor`` pass follows: a scene it leaves behind is then done for that pass as well, or
-        its edits would make the next run proofread, and pay for, the scene again.
+        ``editor`` pass follows: a scene that pass has read stays read after an edit here, or the
+        next run would proofread, and pay for, it again.
         """
         if mode == "session":
             return self._review_volume(
@@ -245,8 +245,10 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                 if chapter_ids is None or c.id in chapter_ids
             ]
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
-            tag = self.refine_tag("editor", ctx.lang)
+            # An editor pass over everything may have left a scene before it had its finding.
+            tag = self.refine_tag("editor", ctx.lang) + ("+findings" if after else "")
             refined = set() if force else refined_drafts(conn, volume_id, tag)
+            proofread = refined_drafts(conn, volume_id, after) if after else set()
             done_scenes: set[int] = set()
             skipped_scenes: set[int] = set()
             all_issues = repo.list_qa_issues(conn, volume_id=volume_id)
@@ -269,7 +271,6 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                         done_scenes.add(sc.id)
             self._total_scenes = max(1, len(work))
         sys_msg = Message(role="system", content=prompt.refine_system_prompt(ctx.bible, ctx.lang))
-        tags = [tag, *([after] if after else [])]
         # Each scene is an independent 1-shot editorial call, so parallelize across scenes
         # (not just chapters) to keep single-chapter refine fast.
         todo: list[tuple[repo.ChapterRow, repo.SceneRow, object]] = []
@@ -287,7 +288,8 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                 return
             try:
                 with open_db(self.db_path) as conn, call_place(ch.id, sc.id):
-                    self._refine_scene(conn, ctx, ch, sc, sys_msg, narrator, qa_by_seg, tags)
+                    before = after if (sc.id, draft_hash(conn, sc.id)) in proofread else None
+                    self._refine_scene(conn, ctx, ch, sc, sys_msg, narrator, qa_by_seg, tag, before)
             except Cancelled:
                 return
             except SAVE_ERRORS:

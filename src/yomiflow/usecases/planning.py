@@ -254,8 +254,8 @@ def plan(
         else tokens / 1000 * SECONDS_PER_KTOK / max(1, settings.concurrency) / 60
     )
     minutes = (est.phase1_minutes if needs_prescan else 0.0) + est.phase2_minutes
-    editing = sum(share(call) * part for call, part, _ in passes)
-    minutes += whole_minutes * (0.3 + share(fix) + editing)
+    editing = sum((0.3 + share(call)) * part for call, part, _ in passes)
+    minutes += whole_minutes * (share(fix) + editing)
     if mode == "auto":
         # The bounded redo pass and the AI review add wall time; same guide ratios as the cost.
         minutes += whole_minutes * AUTO_REDO_RATIO * AUTO_REDO_ROUNDS * (1 + translating)

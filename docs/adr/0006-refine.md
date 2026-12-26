@@ -21,8 +21,10 @@ answer with meta text, or silently shorten passages.
   an independent editor catches errors the translator skips.
 - `both` (#164, off by default): the `session` pass, the check, then the `editor` pass by the review model on scenes
   that still have an open finding (policy `findings`), which includes what the translate model reported as
-  `refine_unresolved`. One lock and one budget. A scene the second pass leaves behind is recorded for the first as
-  well, or its edits would make the next run proofread it again. The `flagged` policy was no use here: it also keeps
+  `refine_unresolved`. One lock and one budget. An edit of the second pass on a scene the first one has read is
+  recorded for the first as well, at once, or the next run would proofread the scene again; a scene the first pass
+  failed on is not. The second pass keeps its own checkpoints (`+findings`), so an earlier `editor` pass over
+  everything does not hide a new finding. The `flagged` policy was no use here: it also keeps
   scenes with three or more characters, 96-100% of the text of eight real volumes, against 0-32% with a finding.
 - Checkpoints are keyed `version@model@thinking` + the hash of the scene's current translation, not the bible digest,
   so a glossary edit does not refine the whole volume again, while retranslated or hand-edited scenes are refined.

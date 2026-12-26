@@ -106,6 +106,10 @@ def refine(
     own = model if model is not None and how == "session" else settings.translate
     editor = model or review_model(settings)
     stats, after = RunStats(), None
+    second = None
+    if how != "session":  # built first: one that cannot run is refused before anything is paid
+        rest = _part(progress, SESSION_SHARE, 1.0) if how == "both" else progress
+        second = _refiner(settings, volume_id, editor, budget, level, rest, cancel)
     if how != "editor":
         half = _part(progress, 0.0, SESSION_SHARE) if how == "both" else progress
         eng = _refiner(settings, volume_id, own, budget, level, half, cancel)
@@ -119,10 +123,8 @@ def refine(
         )
         with open_db(settings.db_path) as conn:
             run_qa(conn, volume_id)  # also records what the model saw but could not fix
-    if how != "session":
-        rest = _part(progress, SESSION_SHARE, 1.0) if how == "both" else progress
-        eng = _refiner(settings, volume_id, editor, budget, level, rest, cancel)
-        second = eng.refine_volume(
+    if second is not None:
+        edited = second.refine_volume(
             volume_id,
             chapter_ids=chapter_ids,
             force=force,
@@ -130,7 +132,7 @@ def refine(
             policy="findings" if how == "both" else policy or settings.refine_policy,
             after=after,
         )
-        stats = stats.plus(second)
+        stats = stats.plus(edited)
         with open_db(settings.db_path) as conn:
             run_qa(conn, volume_id)
     return stats

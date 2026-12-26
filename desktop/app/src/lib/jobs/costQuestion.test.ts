@@ -1,6 +1,6 @@
 import type { TFunction } from 'i18next'
 import { describe, expect, it } from 'vitest'
-import { autoQuestions, costQuestions, priceRange, trialQuestion, withSpares } from './costQuestion'
+import { autoQuestions, costQuestions, priceRange, stepQuestion, trialQuestion, withSpares } from './costQuestion'
 import i18n from '../../i18n'
 
 const t = i18n.getFixedT('vi') as TFunction
@@ -34,6 +34,29 @@ describe('costQuestions', () => {
     expect(asks).toHaveLength(1)
     expect(asks[0]).toContain('không đặt trần chi tiêu')
     expect(asks[0]).not.toContain('tự dừng nếu vượt')
+  })
+})
+
+describe('stepQuestion', () => {
+  const p = {
+    high_usd: 2,
+    quota: ['agy:h'],
+    unpriced: ['x:y'],
+    stage_models: { translate: 'deepseek:f', refine: 'deepseek:f + agy:h', review: 'x:y' },
+  }
+
+  it('names a subscription that does part of the step beside its price', () => {
+    const ask = stepQuestion('refine', p, '≈ $1', t)
+    expect(ask).toContain(t('flow.quotaNote', { models: 'agy:h' }))
+    expect(ask).toContain('≈ $1')
+    expect(ask).not.toContain('x:y')
+  })
+
+  it('names a model without a price, and says nothing of models the step does not call', () => {
+    const stage_models = { ...p.stage_models, refine: 'deepseek:f + x:y' }
+    expect(stepQuestion('refine', { ...p, stage_models }, null, t)).toContain('x:y')
+    expect(stepQuestion('translate', p, '≈ $1', t)).toBe(t('volume.paidAbout', { cost: '≈ $1' }))
+    expect(stepQuestion('refine', undefined, null, t)).toBe(t('volume.paid'))
   })
 })
 

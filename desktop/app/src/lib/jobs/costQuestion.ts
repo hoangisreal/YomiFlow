@@ -1,5 +1,8 @@
 import type { TFunction } from 'i18next'
 import { usd } from '../text/format'
+import { spending } from './monitor'
+
+type StepPlan = NonNullable<Parameters<typeof spending>[1]>
 
 type PlanPrice = {
   high_usd: number | null
@@ -24,6 +27,16 @@ export function withQuota(ask: string, quota: string[] | undefined, t: TFunction
 /** The question, after a word on reasoning when its price counts some: that part is a rough guess. */
 export function withReasoning(ask: string, p: Pick<PlanPrice, 'unpriced' | 'reasoning'>, t: TFunction): string {
   return p.reasoning && p.unpriced.length === 0 ? `${t('flow.reasoningNote')}\n\n${ask}` : ask
+}
+
+/** The question before a single step: its price, and the models of that step the price leaves out. */
+export function stepQuestion(kind: string, p: StepPlan | undefined, price: string | null, t: TFunction): string {
+  const { uncounted } = spending(kind, p, 0)
+  const unknown = uncounted.filter((m) => p?.unpriced.includes(m))
+  const quota = uncounted.filter((m) => p?.quota.includes(m))
+  const ask = price ? t('volume.paidAbout', { cost: price }) : t('volume.paid')
+  const known = unknown.length > 0 ? `${t('volume.estimate.unpriced', { models: unknown.join(', ') })}\n\n${ask}` : ask
+  return withQuota(known, quota, t)
 }
 
 /** A subscription does the work and nothing else costs money: there is no price to quote, and no

@@ -151,13 +151,16 @@ def export_volume(
     style: ExportStyle | None = None,
     fonts_dir: Path | None = None,
     extra_env_names: Iterable[str] | None = None,
+    elsewhere: bool = False,
 ) -> ExportReport:
     """Write the Vietnamese EPUB; ``bilingual`` keeps each English body paragraph above its
-    translation (`epub/bilingual.py`)."""
+    translation (`epub/bilingual.py`). ``elsewhere``: ``out`` is not in the library's folder of
+    exports."""
     # Before the first line is read: a change made while the book is being written is not in it.
     read = {
         repo.READ_AFTER: repo.last_event_id(conn),
         repo.NEWEST_LINE: repo.last_change(conn, volume_id),
+        repo.ELSEWHERE: elsewhere,
     }
     vol = repo.get_volume(conn, volume_id)
     lang: SourceLang = "ja" if vol.source_lang == "ja" else "en"

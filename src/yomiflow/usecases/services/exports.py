@@ -83,6 +83,7 @@ def export(
             style=effective_style,
             fonts_dir=settings.fonts_dir,
             extra_env_names={p.api_key_env for p in settings.providers.values() if p.api_key_env},
+            elsewhere=target.parent.resolve() != settings.out_dir.resolve(),
         )
 
 
@@ -167,8 +168,12 @@ def _comes_first(conn: sqlite3.Connection, vol: repo.VolumeRow) -> bool:
 
 
 def _alike(series: str) -> str:
+    return _fold(_safe(series))
+
+
+def _fold(name: str) -> str:
     """Windows and macOS see one name in "Abc" and "ABC"."""
-    return unicodedata.normalize("NFC", _safe(series)).casefold()
+    return unicodedata.normalize("NFC", name).casefold()
 
 
 def _may_write(
@@ -185,11 +190,11 @@ def _may_write(
     # Numbers change hands (ADR-0028): a removed volume, or one that is called something else
     # now, has no more use for the name.
     own = {
-        _filename(_safe(holder.series_name, mark=mark), holder.ordinal, bilingual=both)
+        _fold(_filename(_safe(holder.series_name, mark=mark), holder.ordinal, bilingual=both))
         for mark in (False, True)
         for both in (False, True)
     }
-    return holder.archived_at is not None or _NUMBERED.sub(".epub", path.name) not in own
+    return holder.archived_at is not None or _fold(_NUMBERED.sub(".epub", path.name)) not in own
 
 
 def _is_last_export(conn: sqlite3.Connection, vol: repo.VolumeRow, path: Path) -> bool:

@@ -42,6 +42,7 @@ from yomiflow.infra.store.repo.calls import (
 )
 from yomiflow.infra.store.repo.events import (
     CHAPTERS_RESET,
+    ELSEWHERE,
     NEWEST_LINE,
     NOTEBOOK_RESET,
     READ_AFTER,
@@ -238,6 +239,7 @@ __all__ = [
     "BIBLE_REDONE",
     "CHAPTERS_RESET",
     "DRY_RUN_MODEL",
+    "ELSEWHERE",
     "MACHINE_ORIGINS",
     "NEWEST_LINE",
     "NOTEBOOK_RESET",

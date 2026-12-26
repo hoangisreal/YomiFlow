@@ -202,25 +202,48 @@ def export_to(conn: sqlite3.Connection, path: Path, *, out_dir: Path) -> EventRo
 
     A library that was moved keeps its old folder in the log. In its ``out_dir``, and only there, a
     file is known by the end of its path too: elsewhere a file that merely has the name of an
-    export is somebody's own."""
+    export is somebody's own. So is one here, when the export went to another folder that is
+    called the same: 0.4.0 did not write that down, but the library's own folder has its books
+    beside it, and the log of the import says where they were."""
     output = "json_extract(e.payload, '$.output')"
     select = f"{_EVENT_SELECT}WHERE e.kind = 'export' AND e.volume_id IS NOT NULL AND "
     newest = " ORDER BY e.id DESC LIMIT 1"
     path = path.resolve()  # as the export wrote it down
     row = conn.execute(f"{select}{output} = ?{newest}", (str(path),)).fetchone()
     if row is None and path.parent == out_dir.resolve():
-        ends = {sep: f"{sep}{out_dir.name}{sep}{path.name}" for sep in "/\\"}
-        row = conn.execute(
+        rows = conn.execute(
             f"{select}(substr({output}, -length(:unix)) = :unix "
-            f"OR substr({output}, -length(:win)) = :win){newest}",
-            {"unix": ends["/"], "win": ends["\\"]},
-        ).fetchone()
+            f"OR substr({output}, -length(:win)) = :win) "
+            f"AND NOT COALESCE(json_extract(e.payload, '$.{ELSEWHERE}'), 0) ORDER BY e.id DESC",
+            {
+                "unix": f"/{out_dir.name}/{path.name}",
+                "win": f"\\{out_dir.name}\\{path.name}",
+            },
+        )
+        row = next((r for r in rows if _from_library(conn, r, f"{out_dir.name}/{path.name}")), None)
     return None if row is None else _event_row(row)
 
 
-# In an export's payload: the newest event, and the time of the newest line, when it began to read.
+def _from_library(conn: sqlite3.Connection, row: sqlite3.Row, end: str) -> bool:
+    payload = json.loads(row["payload"])
+    if ELSEWHERE in payload:
+        return True  # the query left out those that went elsewhere
+    root = str(payload["output"])[: -len(end)]  # with its separator
+    books = f"{root}books{root[-1]}"
+    return (
+        conn.execute(
+            "SELECT 1 FROM volume WHERE substr(source_path, 1, length(:b)) = :b LIMIT 1",
+            {"b": books},
+        ).fetchone()
+        is not None
+    )
+
+
+# In an export's payload: the newest event, and the time of the newest line, when it began to read;
+# whether it went to a folder other than the library's own (not kept before 0.5.0).
 READ_AFTER = "read_after"
 NEWEST_LINE = "newest_line"
+ELSEWHERE = "elsewhere"
 
 
 # A dismissed rule suggestion is a series-wide choice kept in the event log, not a table of its

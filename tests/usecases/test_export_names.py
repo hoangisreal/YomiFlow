@@ -104,9 +104,14 @@ def test_the_file_of_a_removed_book_can_be_written_again(
     assert _export(settings, _book(settings, tmp_path, "S")) == path
 
 
-def test_a_moved_library_still_knows_its_own_files(settings: Settings, tmp_path: Path) -> None:
+@pytest.mark.parametrize("old_log", [False, True])
+def test_a_moved_library_still_knows_its_own_files(
+    settings: Settings, tmp_path: Path, old_log: bool
+) -> None:
     vid = _book(settings, tmp_path, "S")
     name = _export(settings, vid).name
+    if old_log:
+        _logged_by_0_4(settings)
     moved = settings.model_copy(update={"data_dir": tmp_path / "moved"})
     settings.data_dir.rename(moved.data_dir)
     assert _export(moved, vid).name == name
@@ -124,6 +129,45 @@ def test_a_file_elsewhere_with_the_name_of_an_export_is_not_ours(
     assert Path(first).name == "S - T01 (vi) (2).epub"
     assert services.export(settings, vid, usb).output == first
     assert (usb / name).read_bytes() == b"corrected by hand"
+
+
+def _logged_by_0_4(settings: Settings) -> None:
+    """The log of 0.4.0 did not say whether an export went to the library's own folder."""
+    with open_db(settings.db_path) as conn:
+        conn.execute(
+            "UPDATE event SET payload = json_remove(payload, '$.elsewhere') WHERE kind = 'export'"
+        )
+        conn.commit()
+
+
+@pytest.mark.parametrize("old_log", [False, True])
+def test_an_export_into_another_folder_called_out_owns_nothing_here(
+    settings: Settings, tmp_path: Path, old_log: bool
+) -> None:
+    # A moved library knows its files by "out/<name>", which this other folder ends with as well.
+    vid = _book(settings, tmp_path, "S")
+    usb = tmp_path / "usb" / settings.out_dir.name
+    there = Path(services.export(settings, vid, usb).output)
+    mine = settings.out_dir / there.name
+    mine.write_bytes(b"put here by hand")
+    there.unlink()  # the drive is gone
+    if old_log:
+        _logged_by_0_4(settings)
+    assert not services.last_export(settings, vid)[0].downloadable
+    assert _export(settings, vid).name == "S - T01 (vi) (2).epub"
+    assert mine.read_bytes() == b"put here by hand"
+
+
+def test_names_that_differ_only_in_case_are_one_file(settings: Settings, tmp_path: Path) -> None:
+    older, newer = _book(settings, tmp_path, "Other"), _book(settings, tmp_path, "ABC")
+    kept = _export(settings, newer)
+    before = kept.read_bytes()
+    with open_db(settings.db_path) as conn:
+        conn.execute("UPDATE series SET name = 'Abc' WHERE name = 'ABC'")
+        conn.execute("UPDATE series SET name = 'ABC' WHERE name = 'Other'")
+        conn.commit()
+    assert _export(settings, older) != kept
+    assert kept.read_bytes() == before
 
 
 @pytest.mark.parametrize("way", ["relative", "symlink"])

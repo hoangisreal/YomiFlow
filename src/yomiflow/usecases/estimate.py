@@ -20,10 +20,10 @@ from pydantic import BaseModel, Field
 from yomiflow.content.segment.structure import estimate_tokens
 from yomiflow.infra.llm.price_cache import cached_prices_for
 from yomiflow.infra.llm.pricing import ExtraPrices, cost_usd, price_for
-from yomiflow.infra.llm.profiles import PLAN_KINDS, vendor_of
-from yomiflow.infra.llm.types import Usage
+from yomiflow.infra.llm.profiles import DEEPSEEK_EFFORTS, PLAN_KINDS, nearest_effort, vendor_of
+from yomiflow.infra.llm.types import Thinking, Usage
 from yomiflow.infra.store import repo
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import ModelChoice, Settings, effort_for
 
 # Phase 2 (translate), tokens per 1,000 source tokens.
 P2_MISS, P2_HIT, P2_OUT = 850, 19_500, 2_360
@@ -35,6 +35,24 @@ P1_MAP_MISS, P1_MAP_HIT, P1_MAP_OUT = 1_600, 460, 720
 # Phase 1 cast and reduce do not grow with the book: fixed tokens per run (miss, hit, output).
 P1_CAST = (21_000, 41_000, 650)
 P1_REDUCE = (6_000, 7_000, 11_000)  # one call: ~12k in, ~10k out measured, plus fix-ups
+# Reasoning tokens on top of the answer, as (per 1,000 source tokens, fixed per run), at low,
+# medium and high. ``off`` adds none. Measured with gemini-helium: low on real volumes of 61k source
+# tokens; the other levels there for "read", else by the ratio between levels on three short stories
+# (bench/story_bench.py tokens). High for "read" and all but low for "pronoun-fix" are carried over
+# from a similar step. Models differ widely (DeepSeek once spent 10k on a scene at low, ADR-0005),
+# so whoever shows such a price says that it is rough.
+ReasoningStep = Literal[
+    "prescan_map", "prescan_reduce", "translate", "pronoun-fix", "refine", "review", "read"
+]
+REASONING: dict[ReasoningStep, tuple[tuple[int, int], tuple[int, int], tuple[int, int]]] = {
+    "prescan_map": ((107, 1_300), (245, 3_200), (757, 9_300)),  # fixed: the cast calls
+    "prescan_reduce": ((0, 1_300), (0, 4_300), (0, 11_000)),
+    "translate": ((640, 0), (1_650, 0), (5_500, 0)),
+    "pronoun-fix": ((47, 0), (120, 0), (400, 0)),
+    "refine": ((464, 0), (730, 0), (2_400, 0)),
+    "review": ((155, 0), (285, 0), (640, 0)),
+    "read": ((1_960, 0), (4_540, 0), (8_000, 0)),
+}
 # Wall time: 18.7k source tokens took 202 s with 3 chapters in parallel (deepseek-flash).
 SECONDS_PER_KTOK = 10.8
 MEASURED_PARALLEL = 3
@@ -58,6 +76,7 @@ class Estimate(BaseModel):
     phase1_done: bool = False  # the notebook exists: Phase 1 costs nothing more
     dry_run: bool = False  # every stage on the offline echo provider: free and instant
     local: list[str] = Field(default_factory=list)  # stages on a model running on this machine
+    reasoning: bool = False  # part of the price is reasoning, which is a rough guess
     measured_speed: bool = False  # time from this model's own llm_call rows, not the default
 
 
@@ -162,6 +181,91 @@ def _cost(
     return cost_usd(model, usage, now, extra, vendor, fetched=fetched)
 
 
+def reasoning_tokens(
+    settings: Settings,
+    choice: ModelChoice,
+    step: ReasoningStep,
+    level: Thinking,
+    source_tokens: float,
+) -> float:
+    """About how much ``choice`` reasons in ``step`` over that much text."""
+    profile = settings.providers.get(choice.provider)
+    if level == "off" or profile is None:
+        return 0.0
+    if profile.kind == "openai" and profile.thinking == "none":
+        return 0.0  # it is never told a level, so the level changes nothing
+    sent = nearest_effort(level, DEEPSEEK_EFFORTS) if profile.thinking == "deepseek" else level
+    per_ktok, fixed = REASONING[step][("low", "medium", "high").index(sent or level)]
+    return source_tokens / 1000 * per_ktok + fixed
+
+
+def reasoning_cost(
+    settings: Settings,
+    choice: ModelChoice,
+    step: ReasoningStep,
+    level: Thinking,
+    source_tokens: float,
+    *,
+    now: datetime | None = None,
+) -> float | None:
+    """What that reasoning costs: 0 without any, or on a model that costs no money."""
+    tokens = reasoning_tokens(settings, choice, step, level, source_tokens)
+    if not tokens or costs_no_money(settings, choice):
+        return 0.0
+    return _cost(
+        choice.model,
+        0,
+        0,
+        tokens,
+        now,
+        _extra(settings, choice),
+        _vendor(settings, choice),
+        fetched=_fetched(settings, choice),
+    )
+
+
+def reasons(
+    settings: Settings, calls: Iterable[tuple[ModelChoice, ReasoningStep, Thinking]]
+) -> bool:
+    """One of these steps pays for reasoning: how much, nobody can say beforehand."""
+    return any(
+        reasoning_tokens(settings, choice, step, level, 1000) > 0
+        and not costs_no_money(settings, choice)
+        for choice, step, level in calls
+    )
+
+
+def reading_ahead(settings: Settings) -> list[tuple[ModelChoice, ReasoningStep, Thinking]]:
+    """The two model steps of Phase 1 with their levels."""
+    return [
+        (settings.prescan_map, "prescan_map", effort_for(settings, "prescan_map")),
+        (settings.prescan_reduce, "prescan_reduce", effort_for(settings, "prescan_reduce")),
+    ]
+
+
+def translate_cost(
+    settings: Settings,
+    choice: ModelChoice,
+    source_tokens: float,
+    *,
+    level: Thinking = "off",
+    now: datetime | None = None,
+) -> float | None:
+    """Cost of translating ``source_tokens`` with ``choice`` (0: none of it is money)."""
+    if costs_no_money(settings, choice):
+        return 0.0
+    answer = phase2_cost(
+        choice.model,
+        round(source_tokens),
+        now=now,
+        extra=_extra(settings, choice),
+        vendor=_vendor(settings, choice),
+        fetched=_fetched(settings, choice),
+    )
+    reasoning = reasoning_cost(settings, choice, "translate", level, source_tokens, now=now)
+    return None if answer is None or reasoning is None else answer + reasoning
+
+
 def phase2_cost(
     model: str,
     source_tokens: int,
@@ -179,7 +283,7 @@ def phase2_cost(
 def read_cost(
     settings: Settings, choice: ModelChoice, source_tokens: int, *, now: datetime | None = None
 ) -> float | None:
-    """Cost of the AI review reading a whole volume (None: no known price)."""
+    """Cost of the AI review reading a whole volume, reasoning apart (None: no known price)."""
     if costs_no_money(settings, choice):
         return 0.0
     k = source_tokens / 1000
@@ -207,6 +311,10 @@ def phase1_cost(
     ``plan_usd`` stands for a stage on a subscription: 0 leaves the money of the others."""
     k = source_tokens / 1000
     m, r = settings.prescan_map, settings.prescan_reduce
+    m_think, r_think = (
+        reasoning_tokens(settings, *call, source_tokens) for call in reading_ahead(settings)
+    )
+    miss, hit, out = P1_REDUCE
     map_usd = (
         0.0
         if is_local(settings, m)
@@ -216,7 +324,7 @@ def phase1_cost(
             m.model,
             k * P1_MAP_MISS + P1_CAST[0],
             k * P1_MAP_HIT + P1_CAST[1],
-            k * P1_MAP_OUT + P1_CAST[2],
+            k * P1_MAP_OUT + P1_CAST[2] + m_think,
             now,
             _extra(settings, m),
             _vendor(settings, m),
@@ -230,7 +338,9 @@ def phase1_cost(
         if uses_quota(settings, r)
         else _cost(
             r.model,
-            *P1_REDUCE,
+            miss,
+            hit,
+            out + r_think,
             now,
             _extra(settings, r),
             _vendor(settings, r),
@@ -238,6 +348,16 @@ def phase1_cost(
         )
     )
     return None if map_usd is None or reduce_usd is None else map_usd + reduce_usd
+
+
+def _phase1_minutes(settings: Settings, source_tokens: int) -> float:
+    k = source_tokens / 1000
+    m_think, r_think = (
+        reasoning_tokens(settings, *call, source_tokens) for call in reading_ahead(settings)
+    )
+    reading = k * PHASE1_SECONDS_PER_KTOK * (1 + m_think / max(1.0, k * P1_MAP_OUT))
+    # Merging the notebook is one call, about a minute without reasoning.
+    return reading / max(1, settings.concurrency) / 60 + 1 + r_think / P1_REDUCE[2]
 
 
 def money_left(settings: Settings, est: Estimate) -> tuple[float | None, float | None]:
@@ -273,9 +393,10 @@ def estimate_volume(
     source = sum(estimate_tokens(s.plain_text, lang) for s in segs)
     todo = sum(estimate_tokens(s.plain_text, lang) for s in segs if s.id not in done)
     chapters_left = len({s.chapter_id for s in segs if s.id not in done})
-    k_all, k_todo = source / 1000, todo / 1000
+    k_todo = todo / 1000
 
     m, r, t = settings.prescan_map, settings.prescan_reduce, settings.translate
+    level = effort_for(settings, "translate")
     dry = all(c.provider == repo.DRY_RUN_MODEL for c in (m, r, t))
     p1_done = (
         None
@@ -289,14 +410,7 @@ def estimate_volume(
         if dry or is_local(settings, t)
         else None
         if uses_quota(settings, t)
-        else phase2_cost(
-            t.model,
-            todo,
-            now=now,
-            extra=_extra(settings, t),
-            vendor=_vendor(settings, t),
-            fetched=_fetched(settings, t),
-        )
+        else translate_cost(settings, t, todo, level=level, now=now)
     )
     stages = [*((m, r) if p1_needed else ()), *(() if dry else (t,))]
     profile = settings.providers.get(t.provider)
@@ -304,22 +418,27 @@ def estimate_volume(
     parallel = max(1, min(settings.concurrency, limit, chapters_left or 1))
     measured = None if dry else serial_seconds_per_ktok(conn, t)
     serial = measured if measured is not None else SECONDS_PER_KTOK * MEASURED_PARALLEL
+    # Both speeds are for an answer of P2_OUT tokens; a model writes its reasoning at that speed.
+    serial *= 1 + reasoning_tokens(settings, t, "translate", level, 1000) / P2_OUT
     return Estimate(
         volume_id=volume_id,
         source_tokens=source,
         untranslated_tokens=todo,
         phase1_usd=p1,
         phase2_usd=p2,
-        phase1_minutes=(
-            k_all * PHASE1_SECONDS_PER_KTOK / max(1, settings.concurrency) / 60 + 1
-            if p1_needed
-            else 0.0
-        ),
+        phase1_minutes=_phase1_minutes(settings, source) if p1_needed else 0.0,
         phase2_minutes=0.0 if dry else k_todo * serial / parallel / 60,
         unpriced=without_price(settings, stages, now),
         quota=on_quota(settings, stages),
         phase1_done=p1_done is not None,
         dry_run=dry,
         local=sorted({str(c) for c in stages if is_local(settings, c)}),
+        reasoning=reasons(
+            settings,
+            [
+                *(reading_ahead(settings) if p1_needed else ()),
+                *([(t, "translate", level)] if todo and not dry else ()),
+            ],
+        ),
         measured_speed=measured is not None,
     )

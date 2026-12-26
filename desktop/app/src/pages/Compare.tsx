@@ -13,7 +13,7 @@ import { VolumeCrumb } from '../components/VolumeCrumb'
 import { compareStep, listReady, MAX_MODELS, repeated, suggestSecondModel, type Side } from '../lib/text/compare'
 import { useConfirm } from '../lib/ui/confirm'
 import { duration, usd } from '../lib/text/format'
-import { onlyQuota, priceRange, withQuota } from '../lib/jobs/costQuestion'
+import { onlyQuota, priceRange, withQuota, withReasoning } from '../lib/jobs/costQuestion'
 import { effortOf, spareEffort, withEffort, type Effort } from '../lib/jobs/stages'
 import { useStopJob, useVolumeJob, type JobEvent } from '../lib/jobs/jobs'
 import { jobMessage } from '../lib/jobs/outcome'
@@ -158,7 +158,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
         : withQuota(
             p.unpriced.length > 0
               ? t('compare.askUnpriced', { ...what, models: p.unpriced.join(', ') })
-              : t('compare.ask', { ...what, range: words.range }),
+              : withReasoning(t('compare.ask', { ...what, range: words.range }), p, t),
             p.quota,
             t,
           )
@@ -215,6 +215,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
             <p>{t('compare.chapter', { chapter: p.chapter })}</p>
             <p>{words.trial ? t('compare.estimate', { range: words.range, trial: words.trial, count: routes.length }) : t('compare.estimatePlain', { range: words.range })}</p>
             {p.needs_prescan && <p className="text-ink-muted">{t('compare.readAhead')}</p>}
+            {p.reasoning && p.unpriced.length === 0 && <p className="text-ink-muted">{t('flow.reasoningNote')}</p>}
             {p.quota.length > 0 && <p className="text-ink-muted">{t('flow.quotaNote', { models: p.quota.join(', ') })}</p>}
             {p.not_ready.map((r, i) => (
               <p key={i} className="text-amber">

@@ -5,7 +5,7 @@
 import type { TFunction } from 'i18next'
 import type { Schemas } from '../../api/client'
 import { duration } from '../text/format'
-import { onlyQuota, priceRange, withQuota, withSpares } from './costQuestion'
+import { onlyQuota, priceRange, withQuota, withReasoning, withSpares } from './costQuestion'
 import { ACTIVE, type JobEvent, type JobRow } from './jobs'
 
 export const SERIES_QUEUE = 'series-queue'
@@ -52,7 +52,8 @@ export function queueQuestions(p: QueuePlan, t: TFunction, lang: string): string
       : auto
         ? 'library.queueAskAuto'
         : 'library.queueAsk'
-  return [withSpares(withQuota(t(key, { series, count, range, time }), p.quota, t), p.spares, t)]
+  const ask = withReasoning(t(key, { series, count, range, time }), p, t)
+  return [withSpares(withQuota(ask, p.quota, t), p.spares, t)]
 }
 
 /** The newest series job of these volumes (pipeline or automatic). */

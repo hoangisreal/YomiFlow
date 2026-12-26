@@ -257,6 +257,8 @@ def _estimate(args: argparse.Namespace, settings: Settings) -> int:
             print(f"runs on this machine, free: {', '.join(e.local)}")
         if e.quota:
             print(f"uses a subscription's quota, which no budget counts: {', '.join(e.quota)}")
+        if e.reasoning:
+            print("includes reasoning, a rough part: some models reason far more than others")
         if e.measured_speed:
             print(f"time from the measured speed of {settings.translate} on earlier runs")
         stages = (settings.prescan_map, settings.prescan_reduce, settings.translate)

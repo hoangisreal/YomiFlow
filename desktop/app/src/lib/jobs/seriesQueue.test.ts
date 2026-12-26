@@ -35,6 +35,7 @@ const plan = {
   unpriced: [],
   spares: [],
   quota: [] as string[],
+  reasoning: false,
   ready: true,
   not_ready: [],
   local: false,

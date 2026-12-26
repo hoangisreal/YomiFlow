@@ -13,8 +13,8 @@ from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.usecases import pipeline, planning, services
-from yomiflow.usecases.config import ModelChoice, Settings
-from yomiflow.usecases.estimate import Estimate, read_cost
+from yomiflow.usecases.config import ModelChoice, Settings, StepEffort
+from yomiflow.usecases.estimate import Estimate, ReasoningStep, read_cost, reasoning_cost
 from yomiflow.usecases.library.importing import import_epub
 
 
@@ -89,7 +89,7 @@ def test_plan_prices_fix_and_refine_on_a_translated_volume(
     services.translate(settings, vid)
     services.prescan(settings, vid)
     # echo has no price: give the per-token cost a value to see what is counted.
-    monkeypatch.setattr(planning, "phase2_cost", lambda _m, tokens, **_k: tokens / 1000)
+    monkeypatch.setattr(planning, "translate_cost", lambda _s, _m, tokens, **_k: tokens / 1000)
     est = services.estimate(settings, vid)
     monkeypatch.setattr(
         services, "estimate", lambda _s, _v, **_kw: est.model_copy(update={"phase2_usd": 0.0})
@@ -139,6 +139,48 @@ def test_a_run_with_an_editor_and_no_ai_review_is_not_charged_for_reading(
     assert reviewed.low_usd is not None and after.low_usd is not None
     assert reviewed.low_usd > after.low_usd
     assert reviewed.low_minutes > after.low_minutes
+
+
+def test_the_plan_adds_the_reasoning_of_each_step_that_reasons(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(planning, "_needs_prescan", lambda *_a: False)
+    settings, series, (vid, *_) = _small_series(tmp_path, books=1)
+    settings.review, settings.review_depth = settings.translate, "whole"
+    quiet = planning.plan(settings, vid, mode="auto")
+    assert not quiet.reasoning and not planning.queue_plan(settings, series).reasoning
+    tokens = services.estimate(settings, vid).source_tokens
+
+    def thought(step: ReasoningStep) -> float:
+        cost = reasoning_cost(settings, settings.translate, step, "low", tokens)
+        assert cost
+        return cost
+
+    def grown(level: StepEffort) -> tuple[float, planning.PipelinePlan]:
+        plan = planning.plan(settings.model_copy(update={"effort": level}), vid, mode="auto")
+        assert plan.low_usd is not None and quiet.low_usd is not None
+        assert plan.reasoning and plan.low_minutes > quiet.low_minutes
+        return (plan.low_usd - quiet.low_usd) / planning.RANGE[0], plan
+
+    more, plan = grown(StepEffort(refine="low"))
+    assert more == pytest.approx(thought("refine"))
+    assert plan.step_usd["translate"] == quiet.step_usd["translate"]
+    assert plan.sample_low_usd == quiet.sample_low_usd
+
+    more, plan = grown(StepEffort(review="low"))
+    assert more == pytest.approx(thought("review") + thought("read"))
+    before, after = quiet.step_usd["resolve-issues"], plan.step_usd["resolve-issues"]
+    assert before and after and after - before == pytest.approx(thought("review"))
+
+    # Translating also sets the level of the pronoun fix and of the pass that translates again.
+    more, plan = grown(StepEffort(translate="low"))
+    redone = planning.AUTO_REDO_RATIO * planning.AUTO_REDO_ROUNDS
+    assert more == pytest.approx(thought("translate") * (1 + redone) + thought("pronoun-fix"))
+    assert plan.sample_low_usd and quiet.sample_low_usd
+    assert plan.sample_low_usd > quiet.sample_low_usd
+
+    low = settings.model_copy(update={"effort": StepEffort(translate="low")})
+    assert planning.queue_plan(low, series).reasoning
 
 
 def test_a_plan_on_a_local_model_is_free_and_says_where_it_runs(tmp_path: Path) -> None:

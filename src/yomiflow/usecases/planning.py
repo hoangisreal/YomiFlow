@@ -11,22 +11,27 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from yomiflow.infra.llm.price_cache import cached_prices_for
-from yomiflow.infra.llm.profiles import vendor_of
+from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.usecases import services
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import ModelChoice, Settings, effort_for
 from yomiflow.usecases.estimate import (
+    P2_OUT,
+    READ_OUT,
     SECONDS_PER_KTOK,
     Estimate,
-    costs_no_money,
+    ReasoningStep,
     is_local,
     money_left,
     on_quota,
     phase1_cost,
-    phase2_cost,
     read_cost,
+    reading_ahead,
+    reasoning_cost,
+    reasoning_tokens,
+    reasons,
+    translate_cost,
     uses_quota,
     without_price,
 )
@@ -42,14 +47,14 @@ FIX_RATIO = 0.25
 REFINE_RATIO = 0.55
 EDITOR_REFINE_RATIO = 1.0  # ADR-0006: editor mode costs substantially more than session
 AUTO_REVIEW_RATIO = 0.35  # Auto-Resolve + consistency + MAS-LitEval audit (ADR-0023)
-# Reading a whole volume took two thirds of the time of its translation, call for call (helium).
-READ_TIME_RATIO = 0.65
 # Automatic mode's bounded redo pass prices as a share of a full translation: a guide, not a
 # quote (ADR-0025), to be calibrated from recorded calls like the other ratios.
 AUTO_REDO_RATIO = 0.2
 AUTO_REDO_ROUNDS = 1  # redo passes over lines whose QA findings remain
 FIX_REFINE_RATIO = FIX_RATIO + REFINE_RATIO
 RANGE = (0.85, 1.3)
+
+_Call = tuple[ModelChoice, ReasoningStep, Thinking]  # a step, who does it, at what level
 
 
 class PipelinePlan(BaseModel):
@@ -69,6 +74,8 @@ class PipelinePlan(BaseModel):
     cap_usd: float | None  # the run stops before spending past it (config budget_usd)
     spent_usd: float  # already spent on this volume (counted against the cap)
     needs_prescan: bool
+    # Part of the price is reasoning: what a model spends on it varies many times over.
+    reasoning: bool = False
     unpriced: list[str]  # cost money nobody can say beforehand; the cap counts what is reported
     # Every model the run needs can start here (key present, binary installed); when not,
     # the page shows the way to Settings instead of a cost question for a run that cannot start.
@@ -163,44 +170,44 @@ def plan(
     p1 = phase1_usd if needs_prescan else 0.0
     # Pronoun fix and refine read the whole volume, not only what is left to translate: price
     # them on every source token (an already refined scene is skipped, so this errs high).
-    profile = settings.providers.get(settings.translate.provider)
-    whole = (
-        0.0
-        if costs_no_money(settings, settings.translate)
-        else phase2_cost(
-            settings.translate.model,
-            est.source_tokens,
-            extra=profile.prices if profile is not None else None,
-            vendor=vendor_of(profile),
-            fetched=cached_prices_for(settings.price_cache_file, settings.translate.provider),
-        )
-    )
+    # ``whole`` is the answer alone, which the ratios were measured on; reasoning comes on top.
+    tokens = est.source_tokens
+    level, review_level = effort_for(settings, "translate"), effort_for(settings, "review")
     review_choice = services.review_model(settings)
-    review_profile = settings.providers.get(review_choice.provider)
-    review_whole = (
-        0.0
-        if costs_no_money(settings, review_choice)
-        else phase2_cost(
-            review_choice.model,
-            est.source_tokens,
-            extra=review_profile.prices if review_profile is not None else None,
-            vendor=vendor_of(review_profile),
-            fetched=cached_prices_for(settings.price_cache_file, review_choice.provider),
-        )
-    )
+    session = settings.refine_mode == "session"
+    editor = settings.translate if session else review_choice
+    fix: _Call = (settings.translate, "pronoun-fix", level)
+    refine: _Call = (editor, "refine", effort_for(settings, "refine"))
+    review: _Call = (review_choice, "review", review_level)
+    read: _Call = (review_choice, "read", review_level)
+
+    def thinking_cost(call: _Call) -> float:
+        # None only where the step itself has no price, which the sums below notice.
+        return reasoning_cost(settings, *call, tokens) or 0.0
+
+    whole = translate_cost(settings, settings.translate, tokens)
+    whole_thought = translate_cost(settings, settings.translate, tokens, level=level)
+    review_whole = translate_cost(settings, review_choice, tokens)
+    fix_cost = None if whole is None else whole * FIX_RATIO + thinking_cost(fix)
     # Reading every line replaces the audit of a sample, whose small share stays in the ratio.
     whole_read = settings.review_depth == "whole"
-    read_usd = read_cost(settings, review_choice, est.source_tokens) if whole_read else 0.0
-    known = review_whole is not None and read_usd is not None
-    checking = (review_whole or 0.0) * AUTO_REVIEW_RATIO + (read_usd or 0.0) if known else None
+    read_usd = read_cost(settings, review_choice, tokens) if whole_read else 0.0
+    resolve_cost = (
+        None if review_whole is None else review_whole * AUTO_REVIEW_RATIO + thinking_cost(review)
+    )
+    checking = (
+        None
+        if resolve_cost is None or read_usd is None
+        else resolve_cost + read_usd + (thinking_cost(read) if whole_read else 0.0)
+    )
     refine_cost = (
         None
         if whole is None
-        else whole * REFINE_RATIO
-        if settings.refine_mode == "session"
+        else whole * REFINE_RATIO + thinking_cost(refine)
+        if session
         else None
         if review_whole is None
-        else review_whole * EDITOR_REFINE_RATIO
+        else review_whole * EDITOR_REFINE_RATIO + thinking_cost(refine)
     )
     need_review = settings.auto_review or settings.refine_mode == "editor" or mode == "auto"
     # With an editor and no AI review the run uses the review model, but only to edit.
@@ -210,34 +217,43 @@ def plan(
         0.0
         if mode != "auto"
         else None
-        if whole is None
-        else whole * AUTO_REDO_RATIO * AUTO_REDO_ROUNDS
+        if whole_thought is None
+        else whole_thought * AUTO_REDO_RATIO * AUTO_REDO_ROUNDS
     )
     total = (
         None
         if (
             p1 is None
             or phase2_usd is None
-            or whole is None
+            or fix_cost is None
             or refine_cost is None
             or auto_review_cost is None
             or redo_cost is None
         )
-        else p1 + phase2_usd + whole * FIX_RATIO + refine_cost + auto_review_cost + redo_cost
+        else p1 + phase2_usd + fix_cost + refine_cost + auto_review_cost + redo_cost
     )
+
+    def share(call: _Call) -> float:
+        """Time of a step's reasoning, as a share of writing the whole translation."""
+        return reasoning_tokens(settings, *call, 1000) / P2_OUT
+
+    translating = share((settings.translate, "translate", level))
     # Fix + refine take ~0.3 of a full translation's time (BENCHMARK: ~1 vs ~5.5 min/chapter).
     whole_minutes = (
-        est.phase2_minutes * est.source_tokens / est.untranslated_tokens
+        est.phase2_minutes * tokens / est.untranslated_tokens / (1 + translating)
         if est.untranslated_tokens
-        else est.source_tokens / 1000 * SECONDS_PER_KTOK / max(1, settings.concurrency) / 60
+        else tokens / 1000 * SECONDS_PER_KTOK / max(1, settings.concurrency) / 60
     )
-    minutes = (
-        (est.phase1_minutes if needs_prescan else 0.0) + est.phase2_minutes + whole_minutes * 0.3
-    )
+    minutes = (est.phase1_minutes if needs_prescan else 0.0) + est.phase2_minutes
+    minutes += whole_minutes * (0.3 + share(fix) + share(refine))
     if mode == "auto":
         # The AI review and the bounded redo pass add wall time; same guide ratios as the cost.
-        minutes += whole_minutes * (AUTO_REVIEW_RATIO + AUTO_REDO_RATIO * AUTO_REDO_ROUNDS)
-    minutes += whole_minutes * READ_TIME_RATIO if reviews and whole_read else 0.0
+        redo_share = AUTO_REDO_RATIO * AUTO_REDO_ROUNDS * (1 + translating)
+        minutes += whole_minutes * (AUTO_REVIEW_RATIO + redo_share)
+    if reviews:
+        minutes += whole_minutes * share(review)
+    if reviews and whole_read:  # it names the errors only: nearly all it writes is reasoning
+        minutes += whole_minutes * (READ_OUT / P2_OUT + share(read))
     book_only = (
         mode == "auto" and start_over is None and services.only_export_left(settings, volume_id)
     )
@@ -255,12 +271,19 @@ def plan(
         *((settings.prescan_map, settings.prescan_reduce) if needs_prescan else ()),
     ]
     planned = [*trial_models, *((review_choice,) if need_review else ())]
+    calls: list[_Call] = [
+        *(reading_ahead(settings) if needs_prescan else ()),
+        (settings.translate, "translate", level),
+        fix,
+        refine,
+        *([review, *([read] if whole_read else [])] if reviews else []),
+    ]
     spares = [] if book_only else _spares(settings, planned)
     try:
-        share = services.sample_chapter(settings, volume_id).share
+        part = services.sample_chapter(settings, volume_id).share
     except ValueError:  # no text at all
-        share = 0.0
-    trial = None if p1 is None or whole is None else p1 + whole * share
+        part = 0.0
+    trial = None if p1 is None or whole_thought is None else p1 + whole_thought * part
     return PipelinePlan(
         volume_id=volume_id,
         mode=mode,
@@ -272,6 +295,7 @@ def plan(
         cap_usd=settings.budget_usd,
         spent_usd=spent,
         needs_prescan=needs_prescan,
+        reasoning=not book_only and reasons(settings, calls),
         unpriced=[] if book_only else without_price(settings, planned),
         local=not spares and all(is_local(settings, c) for c in planned),
         spares=spares,
@@ -287,23 +311,21 @@ def plan(
         step_usd={
             "prescan": est.phase1_usd,
             "translate": est.phase2_usd,
-            "pronoun-fix": None if whole is None else whole * FIX_RATIO,
+            "pronoun-fix": fix_cost,
             "refine": refine_cost,
             "auto-review": None
             if review_whole is None or checking is None or uses_quota(settings, review_choice)
-            else review_whole * EDITOR_REFINE_RATIO + checking,
-            "resolve-issues": None
-            if review_whole is None or uses_quota(settings, review_choice)
-            else review_whole * AUTO_REVIEW_RATIO,
+            else review_whole * EDITOR_REFINE_RATIO
+            + thinking_cost((review_choice, *refine[1:]))
+            + checking,
+            "resolve-issues": None if uses_quota(settings, review_choice) else resolve_cost,
         },
         stage_models={
             "translate": str(settings.translate),
             "prescan_map": str(settings.prescan_map),
             "prescan_reduce": str(settings.prescan_reduce),
             "review": str(review_choice),
-            "refine": str(
-                settings.translate if settings.refine_mode == "session" else review_choice
-            ),
+            "refine": str(editor),
         },
     )
 
@@ -331,6 +353,7 @@ class QueuePlan(BaseModel):
     local: bool = False  # as in PipelinePlan
     spares: list[str] = []
     quota: list[str] = []
+    reasoning: bool = False  # as in PipelinePlan
     export_only: int = 0  # how many of the volumes only wait for their EPUB (automatic mode)
 
 
@@ -384,6 +407,7 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
             local=all(p.local for p in plans),
             spares=sorted({m for p in plans for m in p.spares}),
             quota=sorted({m for p in plans for m in p.quota}),
+            reasoning=any(p.reasoning for p in plans),
         )
     ests = [services.estimate(settings, v.id) for v in todo]
     costs = [_money_left(settings, e.volume_id, e) for e in ests]
@@ -411,6 +435,7 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
         local=not spares and all(is_local(settings, c) for c in choices),
         spares=spares,
         quota=on_quota(settings, choices) if todo else [],
+        reasoning=any(e.reasoning for e in ests),
     )
 
 

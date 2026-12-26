@@ -11,19 +11,18 @@ from collections.abc import Sequence
 
 from pydantic import BaseModel
 
-from yomiflow.infra.llm.price_cache import cached_prices_for
-from yomiflow.infra.llm.profiles import vendor_of
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.shared.errors import coded
 from yomiflow.usecases import services
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import Settings, effort_for, spare_effort
 from yomiflow.usecases.estimate import (
-    costs_no_money,
     is_local,
     on_quota,
-    phase2_cost,
+    reading_ahead,
+    reasons,
+    translate_cost,
     uses_quota,
     without_price,
 )
@@ -52,22 +51,9 @@ class ComparePlan(BaseModel):
     local: bool  # every model (and reading ahead, when needed) runs on this machine
     unpriced: list[str]
     quota: list[str]  # models on a subscription, which no cap counts or stops
+    reasoning: bool = False  # as in PipelinePlan
     ready: bool
     not_ready: list[services.StageReadiness]
-
-
-def _chapter_cost(settings: Settings, choice: ModelChoice, tokens: float) -> float | None:
-    """Phase 2 price of ``tokens`` source tokens with one model (0: none of it is money)."""
-    if costs_no_money(settings, choice):
-        return 0.0
-    profile = settings.providers.get(choice.provider)
-    return phase2_cost(
-        choice.model,
-        round(tokens),
-        extra=profile.prices if profile is not None else None,
-        vendor=vendor_of(profile),
-        fetched=cached_prices_for(settings.price_cache_file, choice.provider),
-    )
 
 
 def compare_plan(
@@ -77,7 +63,11 @@ def compare_plan(
     efforts: Sequence[Thinking | None] = (),
 ) -> ComparePlan:
     """What :func:`compare` will cost, from the same estimate as the volume plan."""
-    choices = [route.choice for route in services.compare_routes(specs, efforts)]
+    sides = [
+        (choice, effort or spare_effort(settings, choice))
+        for choice, effort in services.compare_routes(specs, efforts)
+    ]
+    choices = [choice for choice, _ in sides]
     est = services.estimate(settings, volume_id)
     sample = services.sample_chapter(settings, volume_id)
     with open_db(settings.db_path) as conn:
@@ -85,9 +75,10 @@ def compare_plan(
     needs_prescan = _needs_prescan(settings, volume_id)
     p1 = _money_left(settings, volume_id, est)[0] if needs_prescan else 0.0
     tokens = est.source_tokens * sample.share
-    sides = [_chapter_cost(settings, c, tokens) for c in choices]
-    own = _chapter_cost(settings, settings.translate, tokens)
-    total = None if p1 is None or None in sides else p1 + sum(c or 0.0 for c in sides)
+    costs = [translate_cost(settings, choice, tokens, level=level) for choice, level in sides]
+    own_level = effort_for(settings, "translate")
+    own = translate_cost(settings, settings.translate, tokens, level=own_level)
+    total = None if p1 is None or None in costs else p1 + sum(c or 0.0 for c in costs)
     no_trial = p1 is None or own is None or uses_quota(settings, settings.translate)
     trial = None if no_trial else (p1 or 0.0) + (own or 0.0)
     readiness = services.compare_readiness(settings, choices)
@@ -115,6 +106,13 @@ def compare_plan(
         ),
         unpriced=without_price(settings, stages),
         quota=on_quota(settings, stages),
+        reasoning=reasons(
+            settings,
+            [
+                *(reading_ahead(settings) if needs_prescan else ()),
+                *[(choice, "translate", level) for choice, level in sides],
+            ],
+        ),
         ready=all(r.status == "ready" for r in readiness),
         not_ready=[r for r in readiness if r.status != "ready"],
     )

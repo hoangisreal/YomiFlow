@@ -657,6 +657,7 @@ export const en: Dict = {
     cap: 'Stops past {{cap}}',
     unpricedCap: 'Spending limit managed by your AI provider',
     quotaNote: 'The part {{models}} does uses a subscription quota, not money: it is not in the estimate, and the spending cap cannot stop it.',
+    reasoningNote: 'The estimate includes reasoning, but only roughly: some models reason many times more than others.',
     capNote: "The cap counts by the prices YomiFlow knows; your provider's bill is the final figure.",
     uncounted: 'Without the share of {{models}}: YomiFlow cannot count it',
     spares: 'Lines the translate model refuses or fails on may be sent to {{models}} instead, with the part of the chapter around them. That is not in the estimate, and a spending cap cannot stop a model whose price is unknown.',

@@ -17,7 +17,7 @@ from support.yf_helpers import translator_responder
 from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import AccountError, BudgetExceededError
 from yomiflow.infra.llm.mock import MockProvider
-from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.llm.types import LLMRequest, Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import NotFoundError, StoreError
@@ -585,6 +585,21 @@ def test_one_model_at_two_efforts_is_two_sides(
     for n, label in enumerate(run.labels):
         assert {str(x.texts[n]).split("·")[0] for x in run.lines if x.texts[n]} == {wrote[label]}
     assert (verdict.winner, verdict.winner_effort) == (verdict.sides[1].model, wrote["B"])
+
+
+def test_the_plan_prices_each_side_at_its_own_effort(tmp_path: Path) -> None:
+    settings, vid = _book(tmp_path)
+    settings = settings.all_on("deepseek", "deepseek-flash")  # priced; nothing is called
+    settings.effort = StepEffort(spares={"deepseek:deepseek-v4-pro": "low"})
+    specs = ["deepseek:deepseek-flash", "deepseek:deepseek-v4-pro"]
+
+    def plan(*efforts: Thinking | None) -> comparing.ComparePlan:
+        return comparing.compare_plan(settings, vid, specs, efforts)
+
+    quiet, one, both = plan("off", "off"), plan("low", "off"), plan("low", None)
+    assert quiet.high_usd and one.high_usd and both.high_usd
+    assert quiet.high_usd < one.high_usd < both.high_usd  # None: the level saved for that model
+    assert (quiet.reasoning, one.reasoning) == (False, True)
 
 
 def test_the_same_model_at_the_same_effort_is_refused() -> None:

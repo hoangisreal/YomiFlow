@@ -42,6 +42,7 @@ from yomiflow.infra.llm.errors import (
 )
 from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import (
+    DEEPSEEK_EFFORTS,
     ModelPrice,
     ModelReasoning,
     ProviderProfile,
@@ -253,8 +254,6 @@ def _mapped_errors(who: str) -> Iterator[None]:
         raise http_error(who, exc.status_code, vendor_message(exc.body)) from None
 
 
-# DeepSeek itself turns "medium" into "high" (api-docs.deepseek.com, read 2026-12-26).
-_DEEPSEEK_EFFORTS = ("low", "high", "max")
 # developers.openai.com and learn.microsoft.com, read 2026-12-26: GPT-5.1 and later 5.x take
 # "none"; the o-series and the first GPT-5 always reason, at "medium" when nothing is said. The
 # pages do not say what GPT-6 does without a level.
@@ -352,7 +351,7 @@ class OpenAICompatProvider:
                 }
             }
             if request.thinking != "off":
-                out["reasoning_effort"] = nearest_effort(request.thinking, _DEEPSEEK_EFFORTS)
+                out["reasoning_effort"] = nearest_effort(request.thinking, DEEPSEEK_EFFORTS)
             return out
         if style == "effort":
             if _OPENAI_PLAIN.match(request.model):

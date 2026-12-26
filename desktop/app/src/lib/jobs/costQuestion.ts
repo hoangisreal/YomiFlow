@@ -6,6 +6,7 @@ type PlanPrice = {
   unpriced: string[]
   quota: string[]
   spares: string[]
+  reasoning?: boolean
 }
 
 /** The question, after the models elsewhere that may get refused or failed lines: they are not in
@@ -18,6 +19,11 @@ export function withSpares(ask: string, spares: string[] | undefined, t: TFuncti
  * its price and its cap are about the money only. */
 export function withQuota(ask: string, quota: string[] | undefined, t: TFunction): string {
   return quota?.length ? `${t('flow.quotaNote', { models: quota.join(', ') })}\n\n${ask}` : ask
+}
+
+/** The question, after a word on reasoning when its price counts some: that part is a rough guess. */
+export function withReasoning(ask: string, p: Pick<PlanPrice, 'unpriced' | 'reasoning'>, t: TFunction): string {
+  return p.reasoning && p.unpriced.length === 0 ? `${t('flow.reasoningNote')}\n\n${ask}` : ask
 }
 
 /** A subscription does the work and nothing else costs money: there is no price to quote, and no
@@ -52,7 +58,7 @@ export function costQuestions(p: PlanPrice, range: string, cap: string | null, t
       : cap === null
         ? t('flow.askNoCap', { range })
         : t('flow.ask', { range, cap })
-  return [withSpares(withQuota(ask, p.quota, t), p.spares, t)]
+  return [withSpares(withQuota(withReasoning(ask, p, t), p.quota, t), p.spares, t)]
 }
 
 /**
@@ -73,7 +79,7 @@ export function autoQuestions(
       : cap === null
         ? t('flow.askAutoNoCap', { range, time })
         : t('flow.askAuto', { range, time, cap })
-  return [withSpares(withQuota(ask, p.quota, t), p.spares, t)]
+  return [withSpares(withQuota(withReasoning(ask, p, t), p.quota, t), p.spares, t)]
 }
 
 type TrialPrice = { sample_high_usd?: number | null; sample_quota?: string[]; translate_spares?: string[] }

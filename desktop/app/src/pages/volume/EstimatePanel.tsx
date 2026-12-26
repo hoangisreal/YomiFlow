@@ -68,6 +68,7 @@ export function EstimatePanel({ plan }: { plan: ReturnType<typeof usePlan> }) {
               {hasUnpriced ? t('flow.unpricedCap') : cap ? t('flow.cap', { cap }) : t('flow.noCapNote')}
             </p>
           )}
+          {p.reasoning && !hasUnpriced && <p className="text-ink-muted">{t('flow.reasoningNote')}</p>}
           {p.quota.length > 0 && <p className="text-ink-muted">{t('flow.quotaNote', { models: p.quota.join(', ') })}</p>}
           {cap && capCounts && !hasUnpriced && !p.local && <p className="text-ink-muted">{t('flow.capNote')}</p>}
           <p className="text-ink-muted">{t('flow.whoPays')}</p>

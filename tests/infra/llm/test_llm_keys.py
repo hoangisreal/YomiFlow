@@ -579,7 +579,7 @@ def test_run_section_tunes_thinking_temperature_caps_and_output(tmp_path: Path) 
     default = Settings()
     assert (default.thinking, default.temperature, default.max_output_tokens) == ("off", 1.0, 16000)
     for bad in (
-        '[run]\nthinking = "max"\n',
+        '[run]\nthinking = "most"\n',
         "[run]\ntemperature = 3\n",
         "[run]\nmax_output_tokens = 10\n",
         "[run]\nsession_token_cap = 100\n",

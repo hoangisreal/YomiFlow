@@ -16,7 +16,7 @@ from yomiflow.infra.llm.errors import ProviderError
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import ModelChoice, Settings, effort_for
 from yomiflow.usecases.services.app_settings import review_model
 from yomiflow.usecases.services.locks import _locked
 from yomiflow.usecases.services.runners import (
@@ -60,19 +60,20 @@ def refine(
     if choice.model.endswith(":free"):
         raise _free_refused(ProviderError, choice, "bước biên tập")
     notice = RetryNotice(progress)
+    level = thinking or effort_for(settings, "refine")
     eng = Translator(
         settings.db_path,
         runner=make_runner(choice, settings, volume_id, budget, notice),
         model=choice.model,
         concurrency=settings.concurrency,
         session_cap=settings.session_token_cap,
-        thinking=thinking or settings.thinking,
+        thinking=level,
         # A diff-only edit at T=1.0 invited gratuitous rewrites (a tôi→tớ drift in a blind review).
         temperature=min(settings.temperature, REFINE_TEMPERATURE),
         # Diff-only replies measured ≤2.4k tokens; a lower cap stops a looping reply sooner.
         max_output_tokens=(
             settings.max_output_tokens
-            if (thinking or settings.thinking) != "off"
+            if level != "off"
             else min(settings.max_output_tokens, REFINE_MAX_OUTPUT)
         ),
         offpeak_only=settings.offpeak_only,
@@ -141,7 +142,7 @@ def auto_review(
     choice = model or review_model(settings)
     if choice.model.endswith(":free"):
         raise _free_refused(ProviderError, choice, "bước tổng duyệt AI")
-    eff_thinking = thinking or settings.thinking
+    eff_thinking = thinking or effort_for(settings, "review")
     editor_edits = 0
     if run_editor:
         if progress is not None:
@@ -149,17 +150,18 @@ def auto_review(
         with open_db(settings.db_path) as conn:
             budget = volume_budget(conn, settings, volume_id)
         notice = RetryNotice(progress)
+        level = thinking or effort_for(settings, "refine")
         eng = Translator(
             settings.db_path,
             runner=make_runner(choice, settings, volume_id, budget, notice),
             model=choice.model,
             concurrency=settings.concurrency,
             session_cap=settings.session_token_cap,
-            thinking=eff_thinking,
+            thinking=level,
             temperature=min(settings.temperature, REFINE_TEMPERATURE),
             max_output_tokens=(
                 settings.max_output_tokens
-                if eff_thinking != "off"
+                if level != "off"
                 else min(settings.max_output_tokens, REFINE_MAX_OUTPUT)
             ),
             offpeak_only=settings.offpeak_only,
@@ -308,7 +310,7 @@ def resolve_issues(
     choice = model or review_model(settings)
     if choice.model.endswith(":free"):
         raise _free_refused(ProviderError, choice, "bước tự xử lý cảnh báo QA")
-    eff_thinking = thinking or settings.thinking
+    eff_thinking = thinking or effort_for(settings, "review")
     with open_db(settings.db_path) as conn:
         budget = volume_budget(conn, settings, volume_id)
     notice = RetryNotice(progress)

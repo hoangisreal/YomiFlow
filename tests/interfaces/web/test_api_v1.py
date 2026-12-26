@@ -23,7 +23,7 @@ from yomiflow.interfaces.web.jobs.watch import JobEvent, JobWatcher
 from yomiflow.interfaces.web.routes import events
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import services
-from yomiflow.usecases.config import Settings
+from yomiflow.usecases.config import Settings, StepEffort
 from yomiflow.usecases.library.importing import import_epub
 
 FAST = KdfParams(memory_kib=64, iterations=1, lanes=1)
@@ -575,6 +575,16 @@ def test_switch_spends_from_the_jobs_budget(vol_client: VolClient) -> None:
         services.switch_route(settings, vid, ["echo:b", "echo:c"])
         assert eng._pending is not None
         assert all(e.runner.budget is eng.route_state().budget for e in eng._pending)
+
+
+def test_the_first_model_of_a_live_route_thinks_as_in_a_new_run(vol_client: VolClient) -> None:
+    _client, settings, vid = vol_client
+    settings.effort = StepEffort(translate="low", spares={"echo:b": "high", "echo:c": "medium"})
+    eng = services.translator(settings, vid)
+    with services.routes._live_route(vid, eng):
+        services.switch_route(settings, vid, ["echo:b", "echo:c"])
+    assert eng._pending is not None
+    assert [e.runner.thinking for e in eng._pending] == ["low", "medium"]
 
 
 def test_missing_key_is_a_conflict(vol_client: VolClient, monkeypatch: pytest.MonkeyPatch) -> None:

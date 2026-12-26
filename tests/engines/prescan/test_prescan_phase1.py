@@ -434,6 +434,10 @@ def test_edges_no_rule_decides_are_repaired_not_dropped() -> None:
     got = {e.pair(): (e.self_term, e.other_term, e.terms_from) for e in bible.edges}
     assert got == {("rin", "mo"): ("chị", "cậu", "llm"), ("mo", "rin"): ("tôi", "chị", "llm")}
     assert all(e.relation is not None for e in bible.edges)
+    # A model that reasons spends the same room on thinking: cut off, the pairs would be lost.
+    roomy = MockProvider([fix])
+    fix_edges(LLMRunner(roomy, thinking="medium"), "m", reduced)
+    assert (roomy.calls[0].max_output_tokens or 0) > (mock.calls[0].max_output_tokens or 0) + 10_000
 
 
 def test_reduce_prompt_asks_for_master_servant_and_standing() -> None:

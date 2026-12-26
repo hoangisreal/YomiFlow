@@ -6,7 +6,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict
 
 Role = Literal["system", "user", "assistant"]
-Thinking = Literal["off", "low", "high"]
+# The four levels a user picks from. Vendors have more names and different ones: each adapter maps
+# these to what its model takes. "off" on a model that always reasons is "low".
+Thinking = Literal["off", "low", "medium", "high"]
 
 
 class Message(BaseModel):

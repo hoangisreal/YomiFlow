@@ -83,6 +83,17 @@ def test_thinking_off_picks_lowest_level_when_agent_has_no_off() -> None:
     assert (info["model"], info["thought_level"]) == ("gemini-4-neon", "low")
 
 
+@pytest.mark.parametrize(
+    ("model", "level"),
+    [("gemini-4-carbon", "low"), ("orchestrator", "high"), ("default", "medium")],
+)
+def test_the_level_is_one_the_chosen_model_offers(model: str, level: str) -> None:
+    """The first options belong to the agent's own model: another may have fewer levels or none."""
+    req = REQ.model_copy(update={"model": model, "thinking": "medium"})
+    info = json.loads(_provider("levels").complete(req).text)
+    assert info["thought_level"] == level  # "high" is what the agent starts with
+
+
 def test_answer_is_the_last_message_and_usage_is_recorded() -> None:
     result = _provider("ok").complete(REQ)
     assert result.text == "[1] Xin chào"  # the "let me translate" preamble is dropped

@@ -17,6 +17,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
@@ -40,7 +41,12 @@ from yomiflow.infra.llm.errors import (
     quoted,
 )
 from yomiflow.infra.llm.keys import resolve_key
-from yomiflow.infra.llm.profiles import ModelPrice, ModelReasoning, ProviderProfile
+from yomiflow.infra.llm.profiles import (
+    ModelPrice,
+    ModelReasoning,
+    ProviderProfile,
+    nearest_effort,
+)
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage, cache_points
 from yomiflow.infra.llm.vendor_text import vendor_message
 from yomiflow.shared.errors import coded
@@ -247,6 +253,24 @@ def _mapped_errors(who: str) -> Iterator[None]:
         raise http_error(who, exc.status_code, vendor_message(exc.body)) from None
 
 
+# DeepSeek itself turns "medium" into "high" (api-docs.deepseek.com, read 2026-12-26).
+_DEEPSEEK_EFFORTS = ("low", "high", "max")
+# developers.openai.com and learn.microsoft.com, read 2026-12-26: GPT-5.1 and later 5.x take
+# "none"; the o-series and the first GPT-5 always reason, at "medium" when nothing is said. The
+# pages do not say what GPT-6 does without a level.
+_OPENAI_CAN_STOP = re.compile(r"gpt-5\.\d")
+_OPENAI_REASONS = re.compile(r"(?:o\d|gpt-[5-9])")
+# These answer 400 to any level.
+_OPENAI_PLAIN = re.compile(r"gpt-[34]|chatgpt-|gpt-\S*-chat")
+
+
+def _openai_off(model: str) -> str | None:
+    """What "off" is for a model of OpenAI; None: say nothing, as it may not reason at all."""
+    if _OPENAI_CAN_STOP.match(model):
+        return "none"
+    return "low" if _OPENAI_REASONS.match(model) else None
+
+
 class OpenAICompatProvider:
     # One gate per provider name for the whole process: every job and runner shares it, so a
     # local server gets one request at a time however many chapters run (max_parallel).
@@ -328,10 +352,13 @@ class OpenAICompatProvider:
                 }
             }
             if request.thinking != "off":
-                out["reasoning_effort"] = request.thinking
+                out["reasoning_effort"] = nearest_effort(request.thinking, _DEEPSEEK_EFFORTS)
             return out
-        if style == "effort" and request.thinking != "off":
-            return {"reasoning_effort": request.thinking}
+        if style == "effort":
+            if _OPENAI_PLAIN.match(request.model):
+                return {}
+            effort = request.thinking if request.thinking != "off" else _openai_off(request.model)
+            return {"reasoning_effort": effort} if effort else {}
         if style == "openrouter":
             info = self.model_reasoning.get(request.model)
             if request.thinking == "off":
@@ -339,13 +366,13 @@ class OpenAICompatProvider:
                     # This model lets us really switch reasoning off.
                     reasoning: dict[str, str | bool] = {"enabled": False}
                 else:
-                    # Mandatory reasoning (e.g. Gemini 3.8 Flash) rejects "enabled: false";
-                    # the lowest supported effort is the closest safe choice. Unknown
-                    # metadata also falls back to low rather than risking a 400.
-                    effort = info.lowest_effort() if info is not None else "low"
-                    reasoning = {"effort": effort}
+                    # Mandatory reasoning (e.g. Gemini 3.8 Flash) rejects "enabled: false":
+                    # low, as for every model that cannot stop. Unknown metadata also falls
+                    # back to low rather than risking a 400.
+                    reasoning = {"effort": info.effort("low") if info is not None else "low"}
             else:
-                reasoning = {"effort": request.thinking}
+                level = request.thinking
+                reasoning = {"effort": info.effort(level) if info is not None else level}
             return {"extra_body": {"reasoning": reasoning}}
         return {}
 

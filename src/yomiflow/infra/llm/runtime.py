@@ -31,7 +31,7 @@ from yomiflow.infra.llm.errors import (
 )
 from yomiflow.infra.llm.pricing import Budget, ExtraPrices, cost_usd, estimate_cost, price_for
 from yomiflow.infra.llm.profiles import ProviderProfile, vendor_of
-from yomiflow.infra.llm.types import LLMRequest, LLMResult
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Thinking
 from yomiflow.infra.llm.vendor_text import mask
 from yomiflow.shared.errors import code_of
 
@@ -142,7 +142,11 @@ class LLMRunner:
         fetched_prices: ExtraPrices = None,
         on_bad_reply: Callable[[BadReply], None] | None = None,
         purpose_prefix: str = "",
+        thinking: Thinking | None = None,
     ) -> None:
+        # The effort of this model, whatever the request says: the models of one route each
+        # have their own. None: as the request says.
+        self.thinking = thinking
         # "compare.": calls of a model comparison count apart from the volume's translation.
         self.purpose_prefix = purpose_prefix
         self.provider = provider
@@ -220,6 +224,8 @@ class LLMRunner:
 
     def complete(self, request: LLMRequest, *, purpose: str) -> LLMResult:
         self._check_priced(request.model)
+        if self.thinking is not None:
+            request = request.model_copy(update={"thinking": self.thinking})
         chars = sum(len(m.content) for m in request.messages)
         reserved = self.budget.reserve(
             estimate_cost(

@@ -4398,12 +4398,15 @@ export interface components {
          * @description ``provider:model`` per step; the chain lists what translate may switch to, in order.
          */
         StageModels: {
+            effort?: components["schemas"]["StepEffort"];
             /** Fallback */
             fallback: string | null;
             /** Prescan Map */
             prescan_map: string;
             /** Prescan Reduce */
             prescan_reduce: string;
+            /** Review */
+            review?: string | null;
             /** Translate */
             translate: string;
             /** Translate Chain */
@@ -4467,6 +4470,28 @@ export interface components {
             seconds: number;
             /** Step */
             step: string;
+        };
+        /**
+         * StepEffort
+         * @description Reasoning effort per step (``[effort]``); None follows what :func:`effort_for` says.
+         */
+        StepEffort: {
+            /** Fallback */
+            fallback?: ("off" | "low" | "medium" | "high") | null;
+            /** Prescan Map */
+            prescan_map?: ("off" | "low" | "medium" | "high") | null;
+            /** Prescan Reduce */
+            prescan_reduce?: ("off" | "low" | "medium" | "high") | null;
+            /** Refine */
+            refine?: ("off" | "low" | "medium" | "high") | null;
+            /** Review */
+            review?: ("off" | "low" | "medium" | "high") | null;
+            /** Spares */
+            spares?: {
+                [key: string]: "off" | "low" | "medium" | "high";
+            };
+            /** Translate */
+            translate?: ("off" | "low" | "medium" | "high") | null;
         };
         /** StyleBody */
         StyleBody: {
@@ -4633,7 +4658,7 @@ export interface components {
              * Thinking
              * @enum {string}
              */
-            thinking: "off" | "low" | "high";
+            thinking: "off" | "low" | "medium" | "high";
         };
         /** TranslationRow */
         TranslationRow: {

@@ -11,7 +11,7 @@ from yomiflow.infra.store import repo
 OUTPUT_PER_SOURCE_TOKEN = 2.4
 OUTPUT_BUDGET = 0.8
 # Output tokens kept free for reasoning when thinking is on (measured 6-10k per scene at "low").
-REASONING_RESERVE = {"low": 8_000, "high": 12_000}
+REASONING_RESERVE = {"low": 8_000, "medium": 10_000, "high": 12_000}
 MIN_BATCH_BUDGET = 2_000.0
 
 

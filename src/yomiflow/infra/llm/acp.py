@@ -60,7 +60,7 @@ from yomiflow.infra.llm.errors import (
     TruncatedError,
 )
 from yomiflow.infra.llm.live import held
-from yomiflow.infra.llm.profiles import ProviderProfile
+from yomiflow.infra.llm.profiles import ProviderProfile, nearest_effort
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 from yomiflow.shared.errors import coded
 
@@ -311,6 +311,11 @@ def _option_values(option: Any) -> tuple[str, str, list[str]]:
         group = getattr(item, "options", None)  # grouped selects nest their options
         values += [o.value for o in group] if group else [item.value]
     return str(opt.id), str(getattr(opt, "category", None) or opt.id), values
+
+
+def _options(found: Any) -> dict[str, tuple[str, list[str]]]:
+    """Category -> (option id, values it offers)."""
+    return {cat: (oid, vals) for oid, cat, vals in map(_option_values, found or [])}
 
 
 @dataclass
@@ -777,41 +782,11 @@ class _Agent:
 
     async def _configure(self, conn: Any, session: Any, request: LLMRequest) -> None:
         """Pick model and thought level through the session's advertised config options."""
-        options = {
-            cat: (oid, vals) for oid, cat, vals in map(_option_values, session.config_options or [])
-        }
-        wanted: dict[str, str] = {}
-        model = request.model
-        if model not in {"", "default"}:
-            models = options.get("model", ("", []))[1]
-            match = _LEVEL_SUFFIX.match(model)
-            if model not in models and match and match[1] in models:
-                model, wanted["thought_level"] = match[1], match[2]
-            if model not in models:
-                raise coded(
-                    FatalProviderError(
-                        f"{self.name}: không có model {request.model!r}; có: {', '.join(models)}"
-                    ),
-                    "agent_unknown_model",
-                    name=self.name,
-                    model=request.model,
-                    choices=", ".join(models),
-                )
-            wanted["model"] = model
-        if "thought_level" not in wanted and "thought_level" in options:
-            if request.thinking != "off":
-                wanted["thought_level"] = request.thinking
-            else:
-                avail = options["thought_level"][1]
-                # Agents like agy default to "high" when unset; pick off/none or the lowest
-                # advertised level so leaving thinking="off" never silently runs at high effort.
-                for choice in ("off", "none", "minimal", "low"):
-                    if choice in avail:
-                        wanted["thought_level"] = choice
-                        break
-        for category, value in wanted.items():
-            if category not in options:
-                continue
+
+        options = _options(session.config_options)
+
+        async def choose(category: str, value: str) -> None:
+            nonlocal options
             opt_id, values = options[category]
             if value not in values:
                 raise coded(
@@ -824,9 +799,40 @@ class _Agent:
                     value=str(value),
                     choices=", ".join(values),
                 )
-            await conn.set_config_option(
+            reply = await conn.set_config_option(
                 config_id=opt_id, session_id=session.session_id, value=value
             )
+            options = _options(reply.config_options)
+
+        model, level = request.model, None
+        if model not in {"", "default"}:
+            models = options.get("model", ("", []))[1]
+            match = _LEVEL_SUFFIX.match(model)
+            if model not in models and match and match[1] in models:
+                model, level = match[1], match[2]
+            if model not in models:
+                raise coded(
+                    FatalProviderError(
+                        f"{self.name}: không có model {request.model!r}; có: {', '.join(models)}"
+                    ),
+                    "agent_unknown_model",
+                    name=self.name,
+                    model=request.model,
+                    choices=", ".join(models),
+                )
+            await choose("model", model)
+        # Read only now: the levels are those of the model just chosen, and some have none.
+        if "thought_level" not in options:
+            return
+        if level is None:
+            avail = options["thought_level"][1]
+            # Agents like agy default to "high" when unset: "off" is said, or is low on a model
+            # that cannot stop, so it never silently runs at high effort.
+            asked = "low" if request.thinking == "off" else request.thinking
+            stop = next((v for v in ("off", "none") if v in avail), None)
+            level = stop if request.thinking == "off" and stop else nearest_effort(asked, avail)
+        if level is not None:
+            await choose("thought_level", level)
 
 
 def _usage(raw: Any) -> Usage:

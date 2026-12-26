@@ -99,7 +99,9 @@ def _cli(settings: Settings, tmp_path: Path, *command: str) -> int:
 
 
 def _use(monkeypatch: pytest.MonkeyPatch, model: Callable[[LLMRequest], str]) -> None:
-    def make(_choice: object, settings: Settings, vid: int, budget: object, *_a: object) -> object:
+    def make(
+        _choice: object, settings: Settings, vid: int, budget: object, *_a: object, **_k: object
+    ) -> object:
         runner = LLMRunner(
             MockProvider(responder=model),
             budget=budget,  # type: ignore[arg-type]

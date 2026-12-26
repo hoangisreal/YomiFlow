@@ -28,7 +28,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import backup_db, open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError
 from yomiflow.shared.errors import coded
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import ModelChoice, Settings, spare_effort
 from yomiflow.usecases.services.locks import _locked
 from yomiflow.usecases.services.runners import (
     Progress,
@@ -248,7 +248,7 @@ def _compare_translator(
         family=model_family(choice.provider, choice.model, settings.providers),
         concurrency=settings.concurrency,
         session_cap=settings.session_token_cap,
-        thinking=settings.thinking,
+        thinking=spare_effort(settings, choice),
         temperature=settings.temperature,
         max_output_tokens=settings.max_output_tokens,
         offpeak_only=settings.offpeak_only,

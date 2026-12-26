@@ -1,7 +1,8 @@
 # Command line
 
-Everything the app does also runs as `yomiflow <command>` on the same library. `yomiflow <command> --help` lists every
-argument. Scripts and coding agents should also read [`agents/SKILL.md`](agents/SKILL.md): exit codes, `--json` output
+`yomiflow <command>` works on the same library as the app. Automatic mode, the model comparison, resetting and arranging
+the bookshelf are in the app only. What automatic mode does after translating (pronoun fix, editing, AI review) is one
+command each here; `run` does import, Phase 1, translation and export. `yomiflow <command> --help` lists every argument. Scripts and coding agents should also read [`agents/SKILL.md`](agents/SKILL.md): exit codes, `--json` output
 and the commands not shown here.
 
 Needs **Python ≥ 3.14** and [`uv`](https://docs.astral.sh/uv/). From a clone of the repository:
@@ -64,9 +65,16 @@ prescan_reduce = "deepseek:deepseek-v4-pro"
 translate = "agy:gemini-4-neon-medium"   # or "codex-cli:default", "ollama:<model>"
 fallback = "none"
 
+[effort]                # how hard each step thinks: off, low, medium, high
+prescan_reduce = "medium"
+review = "medium"
+
 [run]
 budget_usd = 5.0   # cap per volume
 ```
+
+`--thinking` sets one level for translating, editing and the AI review of that run, over `[effort]`; reading ahead keeps
+its own.
 
 API keys are refused in this file. They are looked up in this order: environment variable → `api_key_cmd`
 (`secret-tool`, `pass`, `op read`…) → the app's secret store → `.env`.

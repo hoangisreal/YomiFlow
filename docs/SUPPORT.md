@@ -52,7 +52,7 @@ Test tự động ở đây dùng máy chủ giả, không gọi nhà cung cấp
 | EPUB 2 tiếng Anh → EPUB tiếng Việt | Thử nghiệm | chưa ghi | `tests/content/epub/test_epub_cover.py` `tests/content/epub/test_translator_notes.py` | `src/yomiflow/content/epub` `src/yomiflow/content/segment` `src/yomiflow/usecases/library/export.py` | bản xuất vẫn là EPUB 2: app sửa trên sách gốc, không đổi phiên bản |
 | EPUB tiếng Nhật → EPUB tiếng Việt | Thử nghiệm | chưa ghi | `tests/content/segment/test_japanese_source.py` | `src/yomiflow/content/epub` `src/yomiflow/content/segment` `src/yomiflow/engines/translate/prompt.py` `src/yomiflow/usecases/library/export.py` | |
 | TXT | Thử nghiệm | chưa ghi | `tests/content/formats/test_formats.py` | `src/yomiflow/content/formats` `src/yomiflow/content/epub` `src/yomiflow/usecases/library/export.py` | app tự dựng vỏ EPUB 3 đơn giản, không có tranh hay bìa |
-| MOBI, AZW3, DOCX, FB2 | Thử nghiệm | chưa ghi | `tests/content/formats/test_formats.py` `tests/content/formats/test_calibre_errors.py` | `src/yomiflow/content/formats` `src/yomiflow/content/epub` `src/yomiflow/usecases/library/export.py` | cần [Calibre](https://calibre-ebook.com) trên máy; kết quả tùy Calibre |
+| MOBI, AZW3, FB2, DOCX, ODT, RTF | Thử nghiệm | chưa ghi | `tests/content/formats/test_formats.py` `tests/content/formats/test_calibre_errors.py` | `src/yomiflow/content/formats` `src/yomiflow/content/epub` `src/yomiflow/usecases/library/export.py` | cần [Calibre](https://calibre-ebook.com) trên máy; kết quả tùy Calibre |
 | Gửi sang máy đọc (OPDS) | Thử nghiệm | chưa ghi | `tests/interfaces/web/test_opds.py` | `src/yomiflow/interfaces/web/opds.py` | chỉ trong mạng nội bộ |
 
 ## Ghi một lần chạy thật

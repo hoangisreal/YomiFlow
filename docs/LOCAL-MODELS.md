@@ -48,7 +48,8 @@ nguồn khoảng 2,4 lần tính theo token. Context mặc định của Ollama 
 [models]                                       # hoặc "lmstudio:<tên model trong LM Studio>"
 translate = "ollama:qwen3-14b-32k"             # dịch, soát xưng hô, biên tập lại
 prescan_map = "ollama:qwen3-14b-32k"           # đọc trước từng chương
-prescan_reduce = "ollama:qwen3-14b-32k"        # gộp sổ tay; tổng duyệt AI cũng dùng model này
+prescan_reduce = "ollama:qwen3-14b-32k"        # gộp sổ tay
+review = "ollama:qwen3-14b-32k"                # tổng duyệt AI; bỏ dòng này thì dùng model gộp sổ tay
 fallback = "none"                              # không chuyển cảnh bị từ chối sang model đám mây
 
 [providers.ollama]
@@ -57,8 +58,9 @@ fallback = "none"                              # không chuyển cảnh bị t�
 # timeout_s = 1800    # giây chờ một yêu cầu; mặc định 900 cho máy cục bộ, tăng lên nếu máy chậm
 ```
 
-- Trong app, chọn cùng các bước đó ở **Cài đặt → Model cho từng bước** và tắt "Dùng model khác khi một cảnh bị bộ
-  lọc nội dung từ chối". Lựa chọn trong app được ưu tiên hơn `config.toml`. Kiểm tra bằng `yomiflow providers`.
+- Trong app, chọn cùng các bước đó ở **Cài đặt → Model cho từng bước**, tắt "Dùng model khác khi một cảnh bị bộ
+  lọc nội dung từ chối" và để trống danh sách "Chuyển việc dịch sang model này khi hết hạn mức…". Lựa chọn trong app
+  được ưu tiên hơn `config.toml`. Kiểm tra bằng `yomiflow providers` (lệnh này chưa in model tổng duyệt).
 - `concurrency` (mục `[run]`) vẫn là số chương chạy song song, nhưng mọi yêu cầu tới cùng một máy cục bộ xếp
   hàng theo `max_parallel`.
 - Ollama/LM Studio phải đang chạy. Nếu chưa, app báo "Ollama chưa chạy": mở chương trình, chờ nó khởi động xong rồi

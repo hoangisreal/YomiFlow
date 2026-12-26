@@ -26,7 +26,8 @@
   hạn mức hoặc lỗi tài khoản, cả phần còn lại của lượt dịch được gửi tới model kế tiếp. Model chính chạy trên máy bạn
   mà model dự phòng ở nơi khác thì các đoạn đó rời máy; app nêu tên các model ấy trước khi chạy. Bỏ cả hai ở **Cài đặt
   → Model cho từng bước**.
-- **Model chạy trên máy** (Ollama, LM Studio) mà không có model dự phòng ở nơi khác: không có chữ nào ra ngoài. Riêng
+- **Model chạy trên máy** (Ollama, LM Studio) cho **mọi bước**, kể cả tổng duyệt AI, và không có model dự phòng ở nơi
+  khác: không có chữ nào ra ngoài. Riêng
   các model "cloud" của Ollama (tên có `cloud`) chạy trên máy chủ của Ollama, nên chữ trong sách được gửi tới đó.
 - **Gói subscription** (`codex`, `agy`, `claude`): chữ trong sách đi qua công cụ chính chủ của hãng. Công cụ đó có thể
   tự gửi thêm dữ liệu sử dụng theo chính sách của hãng; YomiFlow không điều khiển được việc này.

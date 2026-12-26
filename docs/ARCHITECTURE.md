@@ -9,7 +9,8 @@ database tables are in `src/yomiflow/infra/store/AGENTS.md`; why each choice was
 - **Reader:** someone who reads light novels and wants a Vietnamese translation that reads like a published book, not
   like machine "convert" text.
 - **Input:** English EPUBs (retail or fan/Calibre builds) or Japanese originals (vertical retail EPUBs with ruby,
-  ADR-0018). TXT is converted to EPUB in Python; MOBI, AZW3, FB2 and DOCX through Calibre (ADR-0002).
+  ADR-0018). TXT is converted to EPUB in Python; MOBI, AZW3, FB2, DOCX, ODT and RTF through Calibre
+  (ADR-0002).
 - **Output:** a Vietnamese EPUB that keeps the original shell — CSS, illustrations, TOC, valid fonts — for
   KOReader, Moon+ Reader, Foliate and Calibre (ADR-0001). It has the EPUB version of the source: a book in EPUB 2
   stays EPUB 2.

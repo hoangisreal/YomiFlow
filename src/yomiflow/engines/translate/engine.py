@@ -333,7 +333,11 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                         done.add(sc.id)
                         continue
                     segs = repo.list_segments(conn, scene_id=sc.id)
-                    if not self._should_refine_scene(conn, ctx, ch, sc.id, segs, hints, policy):
+                    trs = repo.get_translations(conn, [s.id for s in segs])
+                    by_hand = all(s.id in trs and trs[s.id].human_locked for s in segs)
+                    if by_hand or not self._should_refine_scene(
+                        conn, ctx, ch, sc.id, segs, hints, policy
+                    ):
                         skipped.add(sc.id)
                         continue
                     review[sc.id] = {s.id: hints[s.id] for s in segs if s.id in hints}

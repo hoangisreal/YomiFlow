@@ -21,7 +21,7 @@ Only the latest release is supported with security fixes.
 - Secret storage: OS keyring, the password vault (`secrets/vault.py`), log and error redaction of API keys.
 - EPUB/TXT import and export: path traversal, zip bombs, XML entity expansion, script injection into the
   exported book.
-- Subscription agents started by YomiFlow (`codex`, `agy` over ACP): sandboxing of their file access.
+- Subscription agents started by YomiFlow (`codex`, `agy` over ACP, `claude`): sandboxing of their file access.
 
 ## Out of scope
 - Malware already running as your OS user (it can read your keyring session and the data directory).

@@ -4,266 +4,180 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
-  <img src="docs/images/banner-light.png" alt="YomiFlow: light novel tiếng Anh thành EPUB tiếng Việt, xưng hô nhất quán" width="90%">
+  <img src="docs/images/banner-light.png" alt="YomiFlow: light novel tiếng Anh, tiếng Nhật thành EPUB tiếng Việt, xưng hô theo sổ tay" width="90%">
 </picture>
 
 <br>
 
+[![Bản phát hành mới nhất](https://img.shields.io/github/v/release/hoangisreal/YomiFlow?label=b%E1%BA%A3n%20m%E1%BB%9Bi%20nh%E1%BA%A5t&color=2E5E4E)](https://github.com/hoangisreal/YomiFlow/releases/latest)
 [![Windows · macOS · Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-x64%20%2B%20ARM-5B544A)](docs/INSTALL.md)
 [![Giấy phép AGPL-3.0](https://img.shields.io/badge/gi%E1%BA%A5y%20ph%C3%A9p-AGPL--3.0-22201C)](LICENSE)
 
 **Tiếng Việt** · [English](README.en.md)
 
-[Tải về](#tải-về) •
-[Bắt đầu](#bắt-đầu-trong-3-bước) •
 [Tính năng](#tính-năng) •
-[Dòng lệnh](#dòng-lệnh-cli) •
+[Tải về](#tải-về) •
+[Bắt đầu](#bắt-đầu) •
+[Chọn AI và chi phí](#chọn-ai-và-chi-phí) •
 [Hỏi đáp](#hỏi-đáp) •
-[Báo lỗi](https://github.com/hoangisreal/YomiFlow/issues)
+[Tài liệu](#tài-liệu)
 
 </div>
 
 <br>
 
-YomiFlow là app desktop chạy **trên máy bạn**, dịch light novel EPUB tiếng Anh hoặc tiếng Nhật sang EPUB tiếng
-Việt bằng mô hình AI bạn chọn. Trước khi dịch, app đọc cả tập để lập **sổ tay nhân vật và cách xưng hô** (`tôi/cậu`,
-`tớ/cậu`, `anh/em`, `em/chị`…), nên ai gọi ai thế nào vẫn giữ đúng từ chương đầu đến tập cuối. Bản xuất giữ nguyên CSS,
-tranh minh họa, mục lục và chú thích của sách gốc (có tùy chọn xuất **song ngữ** và **chú thích người dịch**), đọc được
-ngay trên KOReader, Moon+ Reader, Foliate hay Apple Books.
+YomiFlow là app desktop dịch light novel **tiếng Anh hoặc tiếng Nhật** sang **EPUB tiếng Việt** bằng mô hình AI bạn chọn.
+Trước khi dịch, app đọc cả tập để lập sổ tay nhân vật và cách xưng hô (`tôi/cậu`, `tớ/cậu`, `anh/em`, `em/chị`…), rồi
+dịch theo sổ tay đó; các tập sau của bộ truyện dùng tiếp. Sách xuất ra giữ tranh minh họa, mục lục, chú thích và kiểu
+trình bày của sách gốc.
+
+App chạy trên máy bạn, có giao diện tiếng Việt và tiếng Anh, không cần tài khoản YomiFlow và không thu thập số liệu sử
+dụng.
 
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screen-volume-dark.png">
-  <img src="docs/images/screen-volume.png" alt="Trang một tập: bìa sách bên trái; tiến trình, bước tiếp theo và mục lục bên phải" width="92%">
+  <img src="docs/images/screen-volume.png" alt="Trang một tập: bìa sách bên trái; các bước đã xong, nút lấy EPUB và chỗ nên xem lại bên phải" width="92%">
 </picture>
 </div>
 
 <br>
-
-Không tài khoản, không máy chủ YomiFlow, không thu thập số liệu sử dụng. App ước tính giá trước mỗi bước tốn tiền và
-tự dừng ở trần ngân sách bạn đặt; model chưa rõ giá hay chạy bằng gói thuê bao thì app nói trước là trần không chặn
-được. Muốn không tốn đồng nào thì chạy model ngay trên máy bằng Ollama hoặc LM Studio.
 
 > [!IMPORTANT]
 > Chỉ dịch sách bạn sở hữu hợp pháp, để đọc riêng. Đừng phân phối bản dịch của sách còn bản quyền.
 
 ## Tính năng
 
-<table>
-<tr>
-<td width="50%" valign="top">
-
-### Giữ nguyên vỏ sách
-Sửa thẳng trên XHTML gốc: CSS, tranh, mục lục, chú thích còn nguyên. Mô hình chỉ thấy văn bản có thẻ giữ chỗ, và bộ
-kiểm tra chặn mọi lỗi thẻ trước khi ghi vào sách. Font thiếu dấu tiếng Việt được gỡ, dấu ngoặc và dấu câu được
-chuẩn hóa, cấu trúc EPUB được kiểm định trước khi xuất.
-
-</td>
-<td width="50%" valign="top">
-
-### Xưng hô nhất quán cả bộ
-Pha 1 đọc trước cả tập, dựng sổ tay nhân vật, thuật ngữ và cách xưng hô có hướng `A → B` theo từng mốc truyện, có
-trích dẫn câu gốc để chống bịa. Chế độ Tự động tự duyệt sổ tay; muốn cầm lái thì chọn Từng bước rồi duyệt hoặc khóa
-từng dòng. Tập sau kế thừa sổ tay của tập trước.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-### Biết giá trước khi trả
-Ước tính chi phí và thời gian trước mỗi bước có phí, dừng ở trần ngân sách theo tập hoặc cả bộ. Trần tính theo bảng
-giá app biết; hóa đơn của nhà cung cấp mới là số cuối cùng. Lời dặn được giữ ổn định để tận dụng bộ nhớ đệm của nhà
-cung cấp. Dừng giữa chừng rồi chạy tiếp không mất đoạn đã dịch.
-
-</td>
-<td valign="top">
-
-### Bản sửa tay không bị ghi đè
-Biên tập song ngữ với ba lớp Nguồn, Nháp, Bản chốt. Đoạn bạn sửa tay bị khóa ở cả app lẫn cơ sở dữ liệu: không lượt
-dịch lại hay sửa tự động nào ghi đè được.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-### Soát lỗi tự động
-Bắt đại từ sai cách xưng hô, sót tiếng Anh, ngoặc lệch, thẻ thiếu, thuật ngữ trôi. Mỗi lỗi mở được ngay trong ngữ
-cảnh, bỏ qua được nếu là báo nhầm, và dịch lại được cả nhóm lỗi cùng loại một lần.
-
-</td>
-<td valign="top">
-
-### Chọn mô hình tùy ý
-DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter và hơn 20 nhà cung cấp API khác; model trên máy (Ollama, LM
-Studio); hoặc gói subscription qua công cụ chính chủ (`codex`, `agy`), không tốn tiền API. Có **So sánh 2–6 model**
-chấm mù ngay chương đầu và chỉnh **mức suy luận (effort)** riêng cho từng bước trong Cài đặt.
-
-</td>
-</tr>
-</table>
-
-## Ảnh chụp
+- **Một sổ tay cho cả bộ truyện.** Nhân vật, thuật ngữ và cách xưng hô của từng cặp `A → B`, đổi được theo diễn biến
+  truyện. Bạn sửa và khóa được từng dòng.
+- **Tự động hoặc từng bước.** Bấm một lần để app làm tới khi có tệp EPUB, hoặc tự duyệt sổ tay rồi mới dịch. Dịch được
+  từng tập hay cả bộ. Dừng giữa chừng rồi chạy tiếp thì không phải trả tiền lại cho đoạn đã dịch.
+- **Giữ bố cục sách.** App dịch trên một bản sao của sách chứ không dựng lại từ văn bản. Nếu phông của phần
+  chữ chính thiếu dấu tiếng Việt, app gỡ nó để máy đọc dùng phông khác. Sách Nhật chữ dọc được chuyển sang chữ ngang.
+- **Soát lỗi.** App tìm chỗ xưng hô lệch sổ tay, câu còn sót tiếng gốc, ngoặc lệch và thuật ngữ không khớp. Tổng duyệt AI
+  chấm điểm vài đoạn mẫu, hoặc đọc cả tập, nêu câu nó cho là sai kèm câu đề nghị để bạn bấm **Áp dụng**.
+- **Bản sửa tay được khóa.** Dịch lại hay sửa tự động đều bỏ qua đoạn bạn đã sửa.
+- **Chọn model riêng** cho bước đọc trước, dịch và tổng duyệt, kèm mức suy luận. Chưa biết chọn gì thì so sánh 2–6 model
+  trên cùng một chương: bạn chọn bản hay hơn trước, rồi app mới cho biết bản nào của model nào.
+- **Xuất theo ý bạn:** bản thường hoặc song ngữ, có chú thích của người dịch, đổi phông chữ, gửi sang máy đọc sách qua
+  Wi-Fi (OPDS).
+- **Tủ sách:** kéo thả để xếp tập và gộp bộ, nhập cả thư mục, đặt lại một tập về lúc mới nhập.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/screen-library.png" alt="Thư viện: các tập xếp trên kệ theo bộ truyện"></td>
-<td width="50%"><img src="docs/images/screen-notebook.png" alt="Sổ tay bộ truyện: nhân vật, thuật ngữ và cách xưng hô A → B"></td>
+<td width="50%"><img src="docs/images/screen-library.png" alt="Tủ sách: các tập xếp trên kệ theo bộ truyện"></td>
+<td width="50%"><img src="docs/images/screen-notebook.png" alt="Sổ tay bộ truyện: nhân vật và cách xưng hô A → B"></td>
 </tr>
 <tr>
-<td align="center"><b>Thư viện</b>: kệ sách theo bộ, kéo-thả EPUB để thêm</td>
-<td align="center"><b>Sổ tay bộ truyện</b>: nhân vật, thuật ngữ, xưng hô</td>
+<td align="center"><b>Tủ sách</b></td>
+<td align="center"><b>Sổ tay bộ truyện</b></td>
 </tr>
 <tr>
-<td><img src="docs/images/screen-parallel.png" alt="Đọc song song bản gốc tiếng Anh và bản dịch tiếng Việt"></td>
-<td><img src="docs/images/screen-inbox.png" alt="Hộp thư soát lỗi: các vấn đề nhóm theo loại"></td>
+<td><img src="docs/images/screen-parallel.png" alt="Bản gốc tiếng Anh và bản dịch tiếng Việt đặt song song"></td>
+<td><img src="docs/images/screen-inbox.png" alt="Soát lỗi: các lỗi nhóm theo loại"></td>
 </tr>
 <tr>
-<td align="center"><b>Song song</b>: đọc và sửa cạnh bản gốc</td>
-<td align="center"><b>Soát lỗi</b>: lỗi nhóm theo loại, sửa trong ngữ cảnh</td>
+<td align="center"><b>Đọc và sửa song song</b></td>
+<td align="center"><b>Soát lỗi</b></td>
 </tr>
 </table>
 
-<sub>Ảnh chụp từ app thật với một thư viện sách mẫu: tên truyện, nhân vật và câu văn trong ảnh được viết riêng để
-minh họa, không lấy từ sách có bản quyền. Cách chụp lại: [`docs/images/README.md`](docs/images/README.md).</sub>
+<sub>Ảnh chụp từ app thật; truyện, nhân vật và câu văn trong ảnh được viết riêng để minh họa.</sub>
+
+### Giới hạn nên biết
+
+- Bản dịch vẫn là máy dịch: xưng hô và nghĩa có thể sai, chất lượng tùy model. Nên dịch thử một chương trước.
+- Câu mà model không dịch được sẽ giữ nguyên văn (hoặc bản dịch cũ nếu bạn đang dịch lại), và app báo lại cho bạn.
+- Không nhận PDF, KFX và sách có khóa bản quyền (DRM). Chỉ dịch sang tiếng Việt.
 
 ## Tải về
 
-Tải bộ cài ở trang [**Releases**](https://github.com/hoangisreal/YomiFlow/releases/latest). Không cần cài Python
-hay dùng dòng lệnh.
+Tải ở trang [**Releases**](https://github.com/hoangisreal/YomiFlow/releases/latest). Không cần cài Python hay dùng dòng
+lệnh.
 
 | Máy của bạn | Tệp cần tải |
 |---|---|
 | **Windows** (đa số máy) | `…_Windows_x64_Setup.exe`, hoặc `…_Windows_x64_Portable.zip` (không cần cài) |
-| **Windows ARM** (Surface Pro X, Copilot+ PC Snapdragon) | `…_Windows_arm64_Setup.exe` / `…_Portable.zip` |
+| **Windows ARM** (Copilot+ PC Snapdragon, Surface Pro X) | `…_Windows_arm64_Setup.exe` / `…_Portable.zip` |
 | **Mac chip Apple** (M1 trở lên) | `…_macOS_arm64.dmg` |
 | **Mac chip Intel** | `…_macOS_x64.dmg` |
 | **Linux** | `…_Linux_x64.AppImage`, hoặc `…_Linux_x64.deb` cho Ubuntu/Debian |
 | **Linux ARM** (Raspberry Pi 5…) | `…_Linux_arm64.AppImage` / `.deb` |
 
+Bộ cài chưa được ký số nên Windows và macOS sẽ cảnh báo ở lần mở đầu. Cách mở trên từng hệ điều hành, kiểm tra tệp tải
+về, cập nhật và gỡ cài đặt: [`docs/INSTALL.md`](docs/INSTALL.md).
+
 > [!NOTE]
-> Bộ cài chưa được ký số, nên lần mở đầu hệ điều hành sẽ hỏi lại một lần. Mỗi bản phát hành có `SHA256SUMS.txt`
-> để bạn đối chiếu tệp tải về. Bản cài nào đã được cài thử trên máy thật: [`docs/SUPPORT.md`](docs/SUPPORT.md).
+> Cả sáu bản đều được dựng và mở thử tự động, nhưng chưa bản nào có lần cài thử trên máy thật được ghi lại. Phần nào đã
+> chạy thật, phần nào còn thử nghiệm: [`docs/SUPPORT.md`](docs/SUPPORT.md).
 
-<details>
-<summary><b>Windows</b>: "Windows đã bảo vệ PC của bạn"</summary>
-<br>
+## Bắt đầu
 
-Bấm **Thông tin thêm** → **Vẫn chạy** (*More info* → *Run anyway*). Bộ cài chỉ cài cho tài khoản của bạn, không
-cần quyền quản trị. App cần WebView2, đã có sẵn trên Windows 10 và 11.
-</details>
+Muốn xem app trước? Bấm **Xem sách mẫu**: một truyện ngắn tiếng Anh có sẵn, chưa dịch, không cần khóa hay tài khoản.
 
-<details>
-<summary><b>macOS</b>: "Không thể mở vì Apple không thể kiểm tra…"</summary>
-<br>
+1. **Kết nối AI.** Vào **Cài đặt**, chọn nơi lưu khóa rồi bấm **Dùng kho này**. App đặt sẵn DeepSeek:
+   [lấy khóa](https://platform.deepseek.com/api_keys), bấm **Thêm khóa** ở dòng DeepSeek API, dán vào rồi bấm **Lưu
+   khóa**. Muốn dùng API của hãng khác thì thêm khóa của hãng đó, chọn model ở mục **Model cho từng bước** rồi bấm **Lưu
+   model**.
+2. **Thêm sách.** Kéo tệp vào **Tủ sách**, xem lại tên bộ và số tập trong bảng hiện ra, rồi bấm **Nhập 1 sách**.
+3. **Dịch thử** (không bắt buộc). Mở tập đó và bấm **Dịch thử chương đầu trước**. App gửi chữ của cả tập cho AI để lập sổ
+   tay, rồi chỉ dịch một chương. Với API trả phí, cả hai phần đều tính tiền; khi dịch cả tập, chúng được dùng lại. Nếu app
+   dừng để bạn xem cách xưng hô thì vào sổ tay bấm **Duyệt sổ tay**, rồi về trang tập bấm **Duyệt xong? Tiếp tục dịch thử
+   chương đầu**.
+4. **Dịch cả tập,** theo một trong hai cách (nếu đã dịch thử thì nút bắt đầu tên là **Dịch tiếp**):
+   - **Tự động** → **Dịch tự động:** app hiện chi phí ước tính nếu biết giá, bạn xác nhận một lần rồi chờ.
+   - **Từng bước:** đánh dấu **Xem nhân vật trước khi dịch** rồi bấm **Dịch tập này**. App đọc trước xong thì dừng. Sửa sổ
+     tay, bấm **Duyệt sổ tay**, rồi về trang tập bấm nút dịch lần nữa.
+5. **Lấy sách.** Bấm **Lấy tệp EPUB**. Nếu chưa xuất, hoặc đã sửa bản dịch hay đổi cách trình bày từ lần xuất trước, thì bấm
+   **Xuất EPUB**. Sau đó bấm **Tải bản đã xuất**.
 
-Kéo YomiFlow vào **Applications** rồi mở. Khi macOS báo lỗi, bấm **Xong**, vào **Cài đặt hệ thống → Quyền riêng tư
-& Bảo mật**, kéo xuống mục Bảo mật, bấm **Vẫn mở**, nhập mật khẩu máy rồi bấm **Mở**. Không cần chạy lệnh `xattr` hay `sudo`.
-</details>
+## Chọn AI và chi phí
 
-<details>
-<summary><b>Linux</b>: chạy AppImage hoặc cài .deb</summary>
-<br>
-
-```bash
-chmod +x YomiFlow_v*_Linux_x64.AppImage
-./YomiFlow_v*_Linux_x64.AppImage
-```
-Báo thiếu FUSE: `sudo apt install libfuse2t64` (Ubuntu 24.04 trở lên) hoặc `libfuse2` (bản cũ hơn). Bản `.deb`:
-`sudo apt install ./YomiFlow_v*_Linux_x64.deb`.
-</details>
-
-Cập nhật, kiểm tra mã SHA-256 và gỡ cài đặt sạch: [`docs/INSTALL.md`](docs/INSTALL.md).
-
-## Bắt đầu trong 3 bước
-
-Chỉ muốn xem app trước? Mở YomiFlow rồi bấm **Xem sách mẫu**: một truyện ngắn tiếng Anh có sẵn, chưa dịch, không cần
-khóa hay tài khoản nào.
-
-1. **Mở YomiFlow → Cài đặt**, chọn nơi lưu khóa: kho khóa của máy, kho mã hóa bằng mật khẩu, hoặc chỉ trong phiên.
-2. **Kết nối một nhà cung cấp AI.** Gợi ý cho người mới: **DeepSeek**, rẻ và đủ tốt cho bản đọc. Tạo khóa ở
-   [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys), dán vào Cài đặt rồi bấm *Dùng nhà cung
-   cấp này cho mọi bước*.
-3. **Kéo một tập EPUB vào Tủ sách, mở tập đó và bấm Dịch tự động.** App báo giá trước, bạn xác nhận một lần rồi theo
-   dõi tiến độ. Chế độ này làm tới khi ra tệp EPUB; muốn xem nhân vật và xưng hô trước khi dịch thì chọn **Từng bước**.
-
-> [!TIP]
-> Chưa chắc về chất lượng? Bấm **Dịch thử chương đầu**: app đọc trước tên và xưng hô của cả tập, chỉ dịch chương đầu
-> để bạn xem. Khi dịch cả tập sau đó, chương này được giữ lại.
-
-**Chi phí tham khảo:** một tập light novel (50–100 nghìn token tiếng Anh) tốn khoảng **0,2–0,7 USD** theo bảng giá
-DeepSeek tháng 12/2026, rẻ một nửa vào giờ thấp điểm của DeepSeek. Con số cho đúng cuốn sách của bạn hiện trong app
-trước khi bạn xác nhận.
-
-## Nhà cung cấp hỗ trợ
-
-| Nhóm | Nhà cung cấp | Trả bằng |
+| Cách dùng | Có thể chọn | Trả bằng |
 |---|---|---|
-| **API chính chủ** | DeepSeek, Gemini, OpenAI, Anthropic, xAI, Mistral, Moonshot, Z.ai, MiniMax, StepFun, Groq, Cerebras | Tiền theo token |
-| **Cổng tương thích OpenAI** | OpenRouter, Together AI, SiliconFlow, Fireworks AI, NVIDIA NIM, Nebius, DeepInfra, Baseten, Tencent, OpenCode Go, B.AI và mọi endpoint bạn tự khai báo | Tiền theo token |
-| **Trên máy bạn** | Ollama, LM Studio | Không tốn tiền, không cần mạng ([máy cần gì](docs/LOCAL-MODELS.md)) |
-| **Gói subscription** | ChatGPT qua `codex`, Antigravity qua `agy` (ACP), Claude qua `claude` (thử nghiệm, tắt sẵn) | Hạn mức của gói |
+| **Khóa API** | DeepSeek, Gemini, OpenAI, Anthropic, xAI, Mistral, Moonshot, Z.ai, MiniMax… | Tiền theo token |
+| **Cổng trung gian** | OpenRouter, Together AI, SiliconFlow, Fireworks AI… hoặc địa chỉ tương thích OpenAI bạn tự thêm | Tiền theo token |
+| **Gói thuê bao** | ChatGPT qua `codex`, Antigravity qua `agy`; Claude qua `claude` (tắt sẵn, đọc cảnh báo trước khi bật) | Hạn mức của gói |
+| **Model trên máy** | Ollama, LM Studio ([máy cần gì](docs/LOCAL-MODELS.md)) | Không tốn tiền |
 
-Gói subscription chạy đúng công cụ chính chủ bạn đã đăng nhập sẵn; YomiFlow không đọc hay sao chép token của chúng.
+Với gói thuê bao, YomiFlow chạy công cụ chính hãng bạn đã đăng nhập, không đọc hay sao chép token của nó.
 
-Có trong bảng nghĩa là app biết cách kết nối, chưa phải là đã được chạy thật trên bản mới nhất. Phần nào có bằng chứng
-chạy thật, phần nào còn thử nghiệm: [`docs/SUPPORT.md`](docs/SUPPORT.md).
+**Một tập tốn bao nhiêu?** Với DeepSeek và cài đặt sẵn, app ước tính khoảng **0,3–0,8 USD** cho một tập 50–100 nghìn
+token dịch tự động vào giờ thấp điểm. Giờ cao điểm của DeepSeek (8–11 giờ và 13–17 giờ, thứ Hai đến thứ Sáu, giờ Việt Nam)
+giá gấp đôi. App báo ước tính cho đúng cuốn sách của bạn trước khi chạy.
 
-## Cách hoạt động
+**Trần chi tiêu** đặt sẵn là 5 USD mỗi tập, tính cả tiền đã tiêu cho tập đó. App dừng trước lượt gọi dự kiến vượt trần. Trần
+không chặn được model chưa rõ giá và hạn mức gói thuê bao; ước tính cũng chưa gồm phần của model dự phòng. App nói trước
+khi gặp các trường hợp này. Hóa đơn của nhà cung cấp mới là số cuối cùng.
 
-```mermaid
-flowchart LR
-    A["EPUB tiếng Anh"] --> B["Nhập và tách cảnh<br/>(giữ DOM gốc)"]
-    B --> C["Pha 1: đọc trước<br/>nhân vật · thuật ngữ · xưng hô A→B"]
-    C --> D{"Duyệt sổ tay<br/>(app tự duyệt, hoặc bạn)"}
-    D --> E["Pha 2: dịch từng cảnh<br/>có điểm lưu"]
-    E --> F["Soát lỗi tự động<br/>và biên tập song ngữ"]
-    F --> G["EPUB tiếng Việt"]
-```
+### Số đo thật
 
-App desktop là vỏ Tauri 2 + React nói chuyện với một tiến trình Python chạy cục bộ. Chi tiết:
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) và các quyết định thiết kế trong [`docs/adr/`](docs/adr/README.md).
+Một light novel tiếng Anh, 70,6 nghìn token, chế độ Tự động, bản 0.6.0. Hai giám khảo AI chấm mù bản dịch thô của một
+chương, trước bước app tự rà lại:
 
-## Số đo tham khảo
-
-Chương 3, tập 1 của một light novel học đường có bản quyền (666 đoạn). Hai giám khảo chấm mù trên thang 0–10 theo
-bốn tiêu chí: Nghĩa, Xưng hô, Văn phong, Kỹ thuật. Đo ngày 2026-12-08, trước bản v0.1.0; nhiều phần
-của app đã đổi từ đó, nên đây không phải là số của bản hiện tại. Cách đo: [`docs/BENCHMARK.md`](docs/BENCHMARK.md).
-
-| Cấu hình (`p2-v5`) | Chi phí | Thời gian | Điểm chấm mù |
+| Model | Điểm (thang 10) | Chi phí ghi nhận | Có đủ bản dịch thô sau |
 |---|---:|---:|---:|
-| `agy:gemini-4-neon-medium` (gói subscription, đường CLI cũ trước ACP, chưa refine) | $0, khoảng 6% hạn mức tuần mỗi chương | ~28 phút | **8,75 / 10** |
-| `deepseek:deepseek-flash` + `refine session` | $0,08 một chương, khoảng $0,20 cả tập | ~4,5 phút | **5,80 / 10** |
+| GPT-6.1 Terra qua Codex CLI (gói ChatGPT) | **8,5** | ~56 credit, chưa xong* | ~21 phút |
+| Qwen4 Max qua OpenRouter (khóa API) | 6,5 | 4,17 USD | ~30 phút |
 
-## Dòng lệnh (CLI)
+<sub>* Quy đổi từ token, không phải số Codex báo. Gói hết credit khi app đang rà lại nên chưa rõ tổng cho cả tập. Codex được
+chạy bốn yêu cầu cùng lúc; app đặt sẵn là hai, khi đó có thể chậm hơn.</sub>
 
-Cho người muốn chạy bằng script, để agent khác điều khiển, hoặc phát triển. Cần **Python ≥ 3.14** và
-[`uv`](https://docs.astral.sh/uv/).
+Đây chỉ là một cuốn sách. Cách đo và điểm của mười model khác trên truyện ngắn, có cả DeepSeek và Gemini qua `agy`:
+[`docs/BENCHMARK.md`](docs/BENCHMARK.md).
 
-```bash
-uv sync
-uv run yomiflow providers                          # model của từng bước và nguồn khóa đang dùng
-uv run yomiflow secrets setup                      # chọn nơi giữ khóa
-uv run yomiflow run sach.epub --series "Tên bộ"    # nhập → Pha 1 → dịch → xuất; chạy lại để tiếp tục
-```
+## Quyền riêng tư
 
-Lệnh có phí luôn hỏi trước khi tiêu tiền; `--dry-run` chạy thử miễn phí. Từng lệnh, cả bộ truyện, sao lưu và
-`config.toml`: [`docs/CLI.md`](docs/CLI.md) (tiếng Anh). Cho script và agent điều khiển YomiFlow:
-[`docs/agents/SKILL.md`](docs/agents/SKILL.md).
+- Khi chạy một bước dùng AI, app gửi chữ của sách tới các nhà cung cấp đặt trong Cài đặt. Đoạn mà model dịch làm hỏng có thể
+  tới model tổng duyệt; cảnh bị từ chối dịch có thể tới Gemini nếu máy có khóa Gemini (tắt được trong Cài đặt). Model dự
+  phòng bạn tự thêm có thể nhận cả phần còn lại của tập khi model chính hết hạn mức.
+- Muốn chữ của sách không rời máy thì chọn model chạy trên máy cho **mọi bước**, bỏ hết model dự phòng và không bật gửi sách
+  qua Wi-Fi. Riêng model Ollama có chữ `cloud` trong tên chạy trên máy chủ của hãng.
+- Khóa API nằm trong kho khóa của hệ điều hành, trong kho riêng có mật khẩu, hoặc chỉ trong phiên đang mở. Khóa không nằm
+  trong tệp cấu hình hay nhật ký.
+- Tự động kiểm tra bản mới tắt sẵn.
 
-## Bảo mật và quyền riêng tư
-
-- **Chữ trong sách chỉ rời máy khi bạn cho chạy một bước dùng AI**, và chỉ tới các nhà cung cấp bạn chọn, kể cả model
-  dự phòng (có khóa Gemini thì cảnh bị từ chối được gửi sang đó, trừ khi bạn tắt). Chạy hoàn toàn bằng model trên máy,
-  không có model dự phòng, thì không có chữ nào ra ngoài. Tự động kiểm tra cập nhật mỗi 24
-  giờ **mặc định tắt** (nếu bạn bấm kiểm tra hoặc bật trong Cài đặt trên bản có updater, app chỉ tải `latest.json` từ
-  GitHub Releases qua HTTPS). App không gửi số liệu sử dụng hay báo lỗi tự động.
-- **Khóa API** nằm trong kho khóa của hệ điều hành, kho mã hóa bằng mật khẩu chủ (Argon2id + AES-256-GCM) hoặc chỉ
-  trong phiên. Khóa không nằm trong tệp cấu hình, tham số dòng lệnh hay nhật ký; giao diện chỉ hiện 4 ký tự cuối.
-- **API cục bộ** chỉ nghe trên `127.0.0.1`, cần token ngẫu nhiên mỗi lần chạy, chặn Host lạ và yêu cầu khác nguồn.
-
-Chi tiết: [`PRIVACY.md`](PRIVACY.md). Báo lỗ hổng bảo mật kín đáo theo [`SECURITY.md`](SECURITY.md).
+Đầy đủ: [`PRIVACY.md`](PRIVACY.md). Báo lỗ hổng bảo mật: [`SECURITY.md`](SECURITY.md).
 
 ## Hỏi đáp
 
@@ -271,57 +185,54 @@ Chi tiết: [`PRIVACY.md`](PRIVACY.md). Báo lỗ hổng bảo mật kín đáo 
 <summary>Nhập được định dạng nào?</summary>
 <br>
 
-EPUB và TXT (tự nhận bảng mã và chương). MOBI, AZW3, DOCX, FB2 nhập được nếu máy có
-[Calibre](https://calibre-ebook.com).
+EPUB và TXT. Có [Calibre](https://calibre-ebook.com) trên máy thì nhập được thêm MOBI, AZW3, FB2, DOCX, ODT và RTF.
 </details>
 
 <details>
 <summary>Đang dịch mà tắt máy thì sao?</summary>
 <br>
 
-App lưu sau mỗi cảnh. Mở lại và bấm dịch tiếp: các đoạn đã xong được giữ nguyên, không trả tiền lại.
+App lưu sau mỗi cảnh. Mở lại và chạy tiếp: đoạn đã xong được giữ, chỉ vài cảnh đang dịch dở phải làm lại.
 </details>
 
 <details>
-<summary>Model chạy trên máy có đủ tốt không?</summary>
+<summary>Dịch lại cả tập có mất đoạn tôi đã sửa tay không?</summary>
 <br>
 
-Dùng được, nhưng chậm hơn API nhiều và chất lượng tùy cỡ model: 12–14B là mức tối thiểu nên dùng cho light novel.
-Nhớ đặt context ít nhất 32.768 token. Xem [`docs/LOCAL-MODELS.md`](docs/LOCAL-MODELS.md).
-</details>
-
-<details>
-<summary>Sửa tay một đoạn rồi dịch lại cả tập, đoạn đó có mất không?</summary>
-<br>
-
-Không. Đoạn sửa tay bị khóa; mọi lượt dịch lại, sửa xưng hô hay biên tập tự động đều bỏ qua nó.
+Không, trừ khi bạn bấm **Bỏ giữ nguyên** ở đoạn đó, hoặc **Đặt lại** tập và chọn xóa cả bản sửa tay (app sao lưu trước khi
+xóa).
 </details>
 
 <details>
 <summary>Gỡ app có xóa sách và khóa API không?</summary>
 <br>
 
-Không. Muốn xóa hẳn, làm theo mục "Gỡ cài đặt" trong [`docs/INSTALL.md`](docs/INSTALL.md#gỡ-cài-đặt).
+Không. Muốn xóa hẳn thì làm theo mục [Gỡ cài đặt](docs/INSTALL.md#gỡ-cài-đặt).
 </details>
 
-## Đóng góp
+## Tài liệu
 
-Mọi đóng góp đều được chào đón: báo lỗi, góp ý chất lượng bản dịch (không kèm văn bản có bản quyền), sửa lỗi, tài
-liệu. Cài môi trường, chạy app từ mã nguồn và các bước kiểm tra trước khi gửi PR: [`CONTRIBUTING.md`](CONTRIBUTING.md).
-Tài liệu cho người phát triển: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/adr/`](docs/adr/README.md) ·
-[`CHANGELOG.md`](CHANGELOG.md).
+| Bạn muốn | Đọc |
+|---|---|
+| Cài, cập nhật, gỡ app | [`docs/INSTALL.md`](docs/INSTALL.md) |
+| Chạy model trên máy | [`docs/LOCAL-MODELS.md`](docs/LOCAL-MODELS.md) |
+| Biết phần nào đã chạy thật | [`docs/SUPPORT.md`](docs/SUPPORT.md) |
+| Xem số đo và cách đo | [`docs/BENCHMARK.md`](docs/BENCHMARK.md) |
+| Dùng dòng lệnh, viết script | [`docs/CLI.md`](docs/CLI.md), [`docs/agents/SKILL.md`](docs/agents/SKILL.md) (tiếng Anh) |
+| Hiểu cách app hoạt động | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/adr/`](docs/adr/README.md) (tiếng Anh) |
+| Xem thay đổi từng bản | [`CHANGELOG.md`](CHANGELOG.md) (tiếng Anh) |
+| Góp sức | [`CONTRIBUTING.md`](CONTRIBUTING.md) (tiếng Anh) |
 
-## Lời cảm ơn
-
-YomiFlow đứng trên vai [Tauri](https://tauri.app), [React](https://react.dev),
-[FastAPI](https://fastapi.tiangolo.com), [uv](https://docs.astral.sh/uv/) và nhiều thư viện mã nguồn mở khác. Chữ
-trong app dùng font [Literata](https://github.com/googlefonts/literata) và
-[Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro) (SIL OFL 1.1).
+Gặp lỗi hay bản dịch chưa ổn? [Mở một issue](https://github.com/hoangisreal/YomiFlow/issues/new/choose), đừng kèm chữ của
+sách có bản quyền.
 
 ## Giấy phép
 
-YomiFlow phát hành theo [AGPL-3.0-or-later](LICENSE). Bộ cài kèm các thành phần theo giấy phép riêng (trong đó có
-thư viện LGPL); danh sách ở [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), mã nguồn các thư viện LGPL đính kèm
-mỗi bản phát hành.
+YomiFlow phát hành theo [AGPL-3.0-or-later](LICENSE). Bộ cài kèm các thành phần có giấy phép riêng, liệt kê ở
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); mã nguồn các thư viện LGPL đính kèm mỗi bản phát hành.
+
+Cảm ơn [Tauri](https://tauri.app), [React](https://react.dev), [FastAPI](https://fastapi.tiangolo.com),
+[uv](https://docs.astral.sh/uv/), hai phông [Literata](https://github.com/googlefonts/literata) và
+[Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro), cùng nhiều dự án mã nguồn mở khác.
 
 <p align="right"><a href="#readme-top">Lên đầu trang ↑</a></p>

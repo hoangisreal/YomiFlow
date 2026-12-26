@@ -1,7 +1,7 @@
 # YomiFlow — guide for coding agents and contributors
 
-A local tool that translates English (or Japanese) light-novel EPUBs into Vietnamese EPUB 3 with an LLM: it keeps
-the original book shell and keeps Vietnamese forms of address (`tôi/cậu`, `anh/em`…) consistent across a series.
+A local tool that translates English and Japanese light-novel EPUBs into Vietnamese EPUBs with an LLM: it keeps
+the original book shell (an EPUB 2 stays EPUB 2) and keeps Vietnamese forms of address (`tôi/cậu`, `anh/em`…) consistent across a series.
 This file is canonical for every coding agent; each `CLAUDE.md` only imports the `AGENTS.md` beside it.
 
 ## Find the place without reading the repo

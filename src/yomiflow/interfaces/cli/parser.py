@@ -102,7 +102,7 @@ class _Parser(argparse.ArgumentParser):
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="yomiflow",
-        description="Translate English Light Novel EPUBs into Vietnamese EPUB 3.",
+        description="Translate English and Japanese light-novel EPUBs into Vietnamese EPUBs.",
         # "--js" would set --json inside argparse, past the stripping in main().
         allow_abbrev=False,
     )

@@ -4,281 +4,192 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/banner-dark.png">
-  <img src="docs/images/banner-light.png" alt="YomiFlow: English light novels to Vietnamese EPUB, with consistent forms of address" width="90%">
+  <img src="docs/images/banner-light.png" alt="YomiFlow: English and Japanese light novels to Vietnamese EPUB, with forms of address from a notebook" width="90%">
 </picture>
 
 <br>
 
-[![Windows · macOS ·
-Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-x64%20%2B%20ARM-5B544A)](docs/INSTALL.md)
+[![Latest release](https://img.shields.io/github/v/release/hoangisreal/YomiFlow?label=latest&color=2E5E4E)](https://github.com/hoangisreal/YomiFlow/releases/latest)
+[![Windows · macOS · Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-x64%20%2B%20ARM-5B544A)](docs/INSTALL.md)
 [![License AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-22201C)](LICENSE)
 
 [Tiếng Việt](README.md) · **English**
 
-[Download](#download) •
-[Get started](#get-started-in-3-steps) •
 [Features](#features) •
-[CLI](#command-line-cli) •
+[Download](#download) •
+[Get started](#get-started) •
+[AI and cost](#choosing-an-ai-and-what-it-costs) •
 [FAQ](#faq) •
-[Report a bug](https://github.com/hoangisreal/YomiFlow/issues)
+[Documentation](#documentation)
 
 </div>
 
 <br>
 
-> [!NOTE]
-> The app's interface and most of the docs are in Vietnamese. [`README.md`](README.md) is the main version of this
-> page; this one is a translation.
+YomiFlow is a desktop app that translates **English and Japanese** light novels into **Vietnamese EPUBs** with the AI
+model you choose. Before translating, it reads the whole volume to build a notebook of characters and forms of address
+(`tôi/cậu`, `tớ/cậu`, `anh/em`, `em/chị`…), then translates by that notebook; later volumes of the series go on using it.
+The exported book keeps the original's illustrations, table of contents, footnotes and styling.
 
-YomiFlow is a desktop app that runs **on your own computer** and translates English or Japanese light-novel EPUBs into
-Vietnamese EPUBs with the AI model you choose. Before translating, it reads the whole volume to build a **character
-notebook with forms of address** (`tôi/cậu`, `tớ/cậu`, `anh/em`, `em/chị`…), so who calls whom what stays right from
-the first chapter to the last volume. The output keeps the original book's CSS, illustrations, table of contents and
-footnotes (with optional **bilingual export** and **translator's notes**), and opens straight away in KOReader, Moon+
-Reader, Foliate or Apple Books.
+The app runs on your computer, with an interface in Vietnamese or English. It needs no YomiFlow account and collects no
+usage data.
 
 <div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/screen-volume-dark.png">
-  <img src="docs/images/screen-volume.png" alt="A volume's page: the cover on the left; progress, next step and table of contents on the right" width="92%">
+  <img src="docs/images/screen-volume.png" alt="A volume's page: the cover on the left; finished steps, the EPUB button and a line worth checking on the right" width="92%">
 </picture>
 </div>
 
 <br>
 
-No account, no YomiFlow server, no usage analytics. The app estimates the price before every paid step and
-stops at the budget cap you set; for a model of unknown price or one on a subscription, it says beforehand that the cap
-cannot stop it. To spend nothing at all, run a model on your own machine with Ollama or LM Studio.
-
 > [!IMPORTANT]
 > Only translate books you legally own, for your own reading. Don't distribute translations of copyrighted books.
 
+> [!NOTE]
+> The app starts in Vietnamese. To switch: **Cài đặt** → **Giao diện** → **Ngôn ngữ giao diện** → **English**. The button
+> names below are the English ones. This page is a translation of [`README.md`](README.md).
+
 ## Features
 
-<table>
-<tr>
-<td width="50%" valign="top">
-
-### Keeps the book intact
-Edits the original XHTML in place: CSS, images, table of contents and footnotes stay. The model only sees text with
-placeholder tags, and a validator blocks any tag error before it is written into the book. Fonts without Vietnamese
-diacritics are removed, quotes and punctuation are normalized, and the EPUB structure is checked before export.
-
-</td>
-<td width="50%" valign="top">
-
-### Consistent address across a series
-Phase 1 reads the whole volume first and builds a notebook of characters, glossary terms and directed forms of
-address `A → B` per story point, each backed by a quote from the source to keep the model honest. You approve or
-lock each line; later volumes inherit what you approved.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-### Know the price before you pay
-Cost and time estimates before each paid step, and a budget cap per volume or per series. The cap counts by the
-prices the app knows; your provider's bill is the final figure. Prompts are kept stable so the provider's cache can be
-reused. Stop halfway and resume later without losing translated segments.
-
-</td>
-<td valign="top">
-
-### Hand edits are never overwritten
-A bilingual editor with three layers: Source, Draft, Final. Segments you edit by hand are locked in both the app and
-the database, so no re-translation or automatic fix can overwrite them.
-
-</td>
-</tr>
-<tr>
-<td valign="top">
-
-### Automatic checks
-Catches pronouns that break the address rules, leftover English, unbalanced quotes, missing tags and drifting
-terms. Each issue opens in context, can be dismissed as a false alarm, and a whole group of the same kind can be
-re-translated at once.
-
-</td>
-<td valign="top">
-
-### Any model you like
-DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter and 20+ other API providers; local models (Ollama, LM Studio); or a
-subscription plan through its official tool (`codex`, `agy`), with no API charges. Includes blind **Compare 2–6
-models** on the first chapter and a **reasoning effort** for each step in Settings.
-
-</td>
-</tr>
-</table>
-
-## Screenshots
+- **One notebook for the whole series.** Characters, terms and the forms of address of each pair `A → B`, which may change
+  as the story goes on. You can edit and lock every line.
+- **Automatic or step by step.** One click takes the book all the way to an EPUB, or you check the notebook before anything
+  is translated. Works on one volume or a whole series. Stop and resume without paying again for finished lines.
+- **Keeps the book's layout.** The app translates a copy of the book instead of rebuilding it from text. If the font of
+  the main text lacks Vietnamese letters, it is removed so your e-reader uses another one. Vertical Japanese books become
+  horizontal.
+- **Checks the result.** The app looks for address that departs from the notebook, leftover source text, unbalanced quotes
+  and terms that do not match. The AI review scores a sample, or reads the whole volume and lists the lines it thinks are
+  wrong, each with a suggestion you can **Apply**.
+- **Your edits are locked.** Translating again and automatic fixes skip the lines you edited.
+- **Separate models** for reading ahead, translating and reviewing, each with its reasoning effort. Not sure which? Compare
+  2–6 models on the same chapter: you pick the better version first, then the app tells you which model wrote which.
+- **Export your way:** plain or bilingual, with translator's notes, another font, or over Wi-Fi to your e-reader (OPDS).
+- **Bookshelf:** drag to order volumes and join series, import a whole folder, reset a volume to newly imported.
 
 <table>
 <tr>
-<td width="50%"><img src="docs/images/screen-library.png" alt="Library: volumes on shelves, grouped by series"></td>
-<td width="50%"><img src="docs/images/screen-notebook.png" alt="Series notebook: characters, glossary and A → B forms of address"></td>
+<td width="50%"><img src="docs/images/screen-library.png" alt="Bookshelf: volumes on shelves, by series"></td>
+<td width="50%"><img src="docs/images/screen-notebook.png" alt="Series notebook: characters and forms of address A → B"></td>
 </tr>
 <tr>
-<td align="center"><b>Library</b>: shelves by series, drag and drop an EPUB to add it</td>
-<td align="center"><b>Series notebook</b>: characters, terms, address</td>
+<td align="center"><b>Bookshelf</b></td>
+<td align="center"><b>Series notebook</b></td>
 </tr>
 <tr>
-<td><img src="docs/images/screen-parallel.png" alt="Side-by-side reading of the English source and the Vietnamese translation"></td>
-<td><img src="docs/images/screen-inbox.png" alt="QA inbox: issues grouped by kind"></td>
+<td><img src="docs/images/screen-parallel.png" alt="The English source and the Vietnamese translation side by side"></td>
+<td><img src="docs/images/screen-inbox.png" alt="Issue inbox: findings grouped by kind"></td>
 </tr>
 <tr>
-<td align="center"><b>Side by side</b>: read and edit next to the source</td>
-<td align="center"><b>QA inbox</b>: issues grouped by kind, fixed in context</td>
+<td align="center"><b>Read and edit side by side</b></td>
+<td align="center"><b>Issue inbox</b></td>
 </tr>
 </table>
 
-<sub>Screenshots of the real app with a sample library: the titles, characters and sentences shown were written for
-these pictures and do not come from any copyrighted book. How to retake them:
-[`docs/images/README.md`](docs/images/README.md).</sub>
+<sub>Screenshots of the real app; the stories, characters and sentences in them were written for these pictures.</sub>
+
+### Limits to know about
+
+- It is still machine translation: address and meaning can be wrong, and quality depends on the model. Try one chapter
+  first.
+- A line the model cannot translate stays in the original language (or keeps its earlier translation if you are translating
+  again), and the app tells you.
+- PDF, KFX and books with copy protection (DRM) are not accepted. Vietnamese is the only target language.
 
 ## Download
 
-Get the installer from the [**Releases**](https://github.com/hoangisreal/YomiFlow/releases/latest) page. No Python
-or command line needed.
+Get the app from the [**Releases**](https://github.com/hoangisreal/YomiFlow/releases/latest) page. No Python or command
+line needed.
 
 | Your computer | File to download |
 |---|---|
 | **Windows** (most PCs) | `…_Windows_x64_Setup.exe`, or `…_Windows_x64_Portable.zip` (no install) |
-| **Windows ARM** (Surface Pro X, Snapdragon Copilot+ PCs) | `…_Windows_arm64_Setup.exe` / `…_Portable.zip` |
+| **Windows ARM** (Snapdragon Copilot+ PCs, Surface Pro X) | `…_Windows_arm64_Setup.exe` / `…_Portable.zip` |
 | **Mac with Apple silicon** (M1 or later) | `…_macOS_arm64.dmg` |
 | **Mac with Intel** | `…_macOS_x64.dmg` |
 | **Linux** | `…_Linux_x64.AppImage`, or `…_Linux_x64.deb` for Ubuntu/Debian |
 | **Linux ARM** (Raspberry Pi 5…) | `…_Linux_arm64.AppImage` / `.deb` |
 
+The installers are not code-signed yet, so Windows and macOS warn you the first time. How to open the app on each system,
+check the download, update and uninstall: [`docs/INSTALL.md`](docs/INSTALL.md) (Vietnamese).
+
 > [!NOTE]
-> The installers are not code-signed yet, so your OS asks once the first time you open the app. Every release has a
-> `SHA256SUMS.txt` to check your download against.
+> All six builds are made and started automatically, but none has a recorded installation on a real computer yet. What
+> has been run for real and what is still experimental: [`docs/SUPPORT.md`](docs/SUPPORT.md) (Vietnamese, with an English
+> summary).
 
-<details>
-<summary><b>Windows</b>: "Windows protected your PC"</summary>
-<br>
+## Get started
 
-Click **More info** → **Run anyway**. The installer installs for your account only and needs no admin rights. The
-app needs WebView2, which ships with Windows 10 and 11.
-</details>
+Want a look first? Click **Look at a sample**: a short English story that comes with the app, not translated, with no key
+or account needed.
 
-<details>
-<summary><b>macOS</b>: "cannot be opened because Apple cannot check it…"</summary>
-<br>
+1. **Connect an AI.** In **Settings**, choose where keys are kept and click **Use this store**. DeepSeek is set up from the
+   start: [get a key](https://platform.deepseek.com/api_keys), click **Add key** beside DeepSeek API, paste it and click
+   **Save key**. To use another provider's API, add its key, choose its models under **Model for each step**, then click
+   **Save models**.
+2. **Add a book.** Drag the file onto the **Bookshelf**, check the series and volume number in the table that opens, then
+   click **Import 1 book**.
+3. **Try it** (optional). Open the volume and click **Try the first chapter**. The app sends the text of the whole volume to
+   the AI to build the notebook, then translates one chapter only. With a paid API you pay for both; both are used again
+   when you translate the full volume. If the app stops so you can check the forms of address, click **Approve notebook** in
+   the notebook, then **Reviewed it? Continue the trial chapter** on the volume's page.
+4. **Translate the volume** in one of two ways (after a trial, the start button is called **Continue translating**):
+   - **Automatic** → **Translate automatically:** the app shows an estimated cost if it knows the price, you confirm once
+     and wait.
+   - **Step by step:** tick **Review characters before translating** and click **Translate this volume**. The app stops after
+     reading ahead. Correct the notebook, click **Approve notebook**, then click the translate button on the volume's page
+     again.
+5. **Get the book.** Click **Get the EPUB**. If you have not exported yet, or have changed the translation or the layout
+   since the last export, click **Export EPUB**. Then click **Download export**.
 
-Drag YomiFlow into **Applications** and open it. When macOS complains, click **Done**, go to **System Settings →
-Privacy & Security**, scroll to Security, click **Open Anyway**, enter your Mac's password, then click **Open**. No
-`xattr` or `sudo` needed.
-</details>
+## Choosing an AI and what it costs
 
-<details>
-<summary><b>Linux</b>: run the AppImage or install the .deb</summary>
-<br>
-
-```bash
-chmod +x YomiFlow_v*_Linux_x64.AppImage
-./YomiFlow_v*_Linux_x64.AppImage
-```
-If FUSE is missing: `sudo apt install libfuse2t64` (Ubuntu 24.04 and later) or `libfuse2` (older releases). For the
-`.deb`: `sudo apt install ./YomiFlow_v*_Linux_x64.deb`.
-</details>
-
-Updating, checking SHA-256 sums and a clean uninstall: [`docs/INSTALL.md`](docs/INSTALL.md) (Vietnamese).
-
-## Get started in 3 steps
-
-Just want a look first? Open YomiFlow and click **Xem sách mẫu** (Look at a sample): a short English story that comes
-with the app, not translated, with no key or account needed.
-
-1. **Open YomiFlow → Cài đặt (Settings)** and choose where keys are stored: the OS keychain, a password-encrypted
-   vault, or this session only.
-2. **Connect an AI provider.** For newcomers: **DeepSeek**, cheap and good enough for reading copies. Create a key at
-   [platform.deepseek.com/api_keys](https://platform.deepseek.com/api_keys), paste it into Settings and click
-   *Dùng nhà cung cấp này cho mọi bước* (use this provider for every step).
-3. **Drag an EPUB volume onto the bookshelf, open it and click Dịch tự động (Translate automatically).** The app quotes
-   a price first; confirm once and follow the progress. This mode goes on until the EPUB is there; to check characters
-   and forms of address before translating, choose **Từng bước** (Step by step).
-
-> [!TIP]
-> Not sure about quality yet? Click **Dịch thử chương đầu** (try the first chapter): the app reads the names and
-> address of the whole volume first, then translates only the first chapter for you to read. When you translate the
-> full volume later, that chapter is kept.
-
-**Typical cost:** one light-novel volume (50–100 thousand English tokens) costs about **0.2–0.7 USD** at DeepSeek's
-December 2026 prices, half that during DeepSeek's off-peak hours. The figure for your own book appears in the app
-before you confirm.
-
-## Supported providers
-
-| Group | Providers | Paid with |
+| Way | Choices | Paid with |
 |---|---|---|
-| **First-party APIs** | DeepSeek, Gemini, OpenAI, Anthropic, xAI, Mistral, Moonshot, Z.ai, MiniMax, StepFun, Groq, Cerebras | Per-token billing |
-| **OpenAI-compatible gateways** | OpenRouter, Together AI, SiliconFlow, Fireworks AI, NVIDIA NIM, Nebius, DeepInfra, Baseten, Tencent, OpenCode Go, B.AI and any endpoint you declare yourself | Per-token billing |
-| **On your machine** | Ollama, LM Studio | No charge, works offline ([hardware needs](docs/LOCAL-MODELS.md)) |
-| **Subscription plans** | ChatGPT through `codex`, Antigravity through `agy` (ACP), Claude through `claude` (experimental, off by default) | The plan's usage limits |
+| **API key** | DeepSeek, Gemini, OpenAI, Anthropic, xAI, Mistral, Moonshot, Z.ai, MiniMax… | Money per token |
+| **Gateway** | OpenRouter, Together AI, SiliconFlow, Fireworks AI… or an OpenAI-compatible address you add | Money per token |
+| **Subscription** | ChatGPT through `codex`, Antigravity through `agy`; Claude through `claude` (off by default, read the warning first) | The plan's usage limits |
+| **Model on your computer** | Ollama, LM Studio ([what you need](docs/LOCAL-MODELS.md), Vietnamese) | Nothing |
 
-Subscription plans run the official tool you are already signed in to; YomiFlow never reads or copies their tokens.
+With a subscription, YomiFlow runs the vendor's own tool you are signed in to; it never reads or copies its token.
 
-Being listed means the app knows how to connect, not that it was run for real on the latest version. What has that
-proof and what is still experimental: [`docs/SUPPORT.md`](docs/SUPPORT.md) (Vietnamese, with an English summary).
+**What does a volume cost?** With DeepSeek and the default settings, the app estimates about **0.3–0.8 USD** for a volume of
+50–100 thousand tokens in automatic mode at off-peak hours. In DeepSeek's peak hours (01:00–04:00 and 06:00–10:00 UTC,
+Monday to Friday) it is twice that. The app shows the estimate for your own book before it runs.
 
-## How it works
+**The spending cap** is 5 USD per volume by default and counts what that volume has already cost. The app stops before a
+request it expects to go over the cap. The cap cannot stop a model of unknown price or a subscription's quota, and the
+estimate leaves out what spare models may cost; the app says so beforehand. Your provider's bill is the final figure.
 
-```mermaid
-flowchart LR
-    A["English EPUB"] --> B["Import and split into scenes<br/>(original DOM kept)"]
-    B --> C["Phase 1: read ahead<br/>characters · glossary · address A→B"]
-    C --> D{"Approve the notebook<br/>(the app does, or you)"}
-    D --> E["Phase 2: translate scene by scene<br/>with checkpoints"]
-    E --> F["Automatic QA<br/>and bilingual editing"]
-    F --> G["Vietnamese EPUB"]
-```
+### Measured on a real book
 
-The desktop app is a Tauri 2 + React shell talking to a local Python process. Details:
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and the design decisions in [`docs/adr/`](docs/adr/README.md).
+One English light novel, 70.6 thousand tokens, automatic mode, version 0.6.0. Two AI judges scored the raw translation of
+one chapter blind, before the app's own review step:
 
-## Reference numbers
-
-Chapter 3, volume 1 of a copyrighted school-life light novel (666 segments). Two judges scored blind on a 0–10
-scale across four criteria: Meaning, Address, Style, Technical. Measured on 2026-12-08, before v0.1.0; much
-of the app has changed since, so these are not the current version's numbers. Method:
-[`docs/BENCHMARK.md`](docs/BENCHMARK.md).
-
-| Configuration (`p2-v5`) | Cost | Time | Blind score |
+| Model | Score (out of 10) | Cost recorded | Raw translation complete after |
 |---|---:|---:|---:|
-| `agy:gemini-4-neon-medium` (subscription plan, old CLI path before ACP, no refine) | $0, about 6% of the weekly limit per chapter | ~28 min | **8.75 / 10** |
-| `deepseek:deepseek-flash` + `refine session` | $0.08 per chapter, about $0.20 per volume | ~4.5 min | **5.80 / 10** |
+| GPT-6.1 Terra through Codex CLI (ChatGPT plan) | **8.5** | ~56 credits, unfinished* | ~21 minutes |
+| Qwen4 Max through OpenRouter (API key) | 6.5 | 4.17 USD | ~30 minutes |
 
-## Command line (CLI)
+<sub>* Converted from tokens, not reported by Codex. The plan ran out of credits during the review step, so the total for the
+volume is unknown. Codex ran four requests at once; the app's default is two, which may be slower.</sub>
 
-For scripting, driving YomiFlow from another agent, or development. Needs **Python ≥ 3.14** and
-[`uv`](https://docs.astral.sh/uv/).
+This is one book only. How it was measured, and scores for ten more models on short stories, including DeepSeek and Gemini
+through `agy`: [`docs/BENCHMARK.md`](docs/BENCHMARK.md) (Vietnamese).
 
-```bash
-uv sync
-uv run yomiflow providers                          # each step's model and where its key comes from
-uv run yomiflow secrets setup                      # choose where keys are kept
-uv run yomiflow run book.epub --series "My Series" # import → Phase 1 → translate → export; rerun to resume
-```
+## Privacy
 
-Paid commands always ask before they spend; `--dry-run` is a free rehearsal. Every step, whole series, backups and
-`config.toml`: [`docs/CLI.md`](docs/CLI.md). For scripts and agents that drive YomiFlow:
-[`docs/agents/SKILL.md`](docs/agents/SKILL.md).
+- When you run a step that uses AI, the app sends book text to the providers set in Settings. Lines the translate model gets
+  wrong may go to the review model; scenes it refuses may go to Gemini if there is a Gemini key (you can turn this off in
+  Settings). A spare model you add may receive the rest of the volume when the main model runs out of quota.
+- To keep book text on your computer, choose a model that runs on it for **every step**, remove all spare models and leave
+  sending books over Wi-Fi off. Ollama models with `cloud` in their name run on Ollama's servers.
+- API keys are kept in the operating system's keychain, in a separate password-protected store, or for the current session
+  only. They are never in the config file or the logs.
+- The automatic check for new versions is off by default.
 
-## Security and privacy
-
-- **Book text leaves your machine only when you start a step that uses AI**, and only to the providers you chose,
-  spare models included (with a Gemini key saved, refused scenes go there unless you turn that off). With local models
-  alone and no spare, nothing goes out. Automatic 24-hour update checks are
-  **off by default** (checking manually or opting in via Settings on updater-enabled builds only fetches `latest.json`
-  from GitHub Releases over HTTPS). The app sends no usage analytics or automatic crash reports.
-- **API keys** live in the OS keychain, a vault encrypted with a master password (Argon2id + AES-256-GCM), or the
-  current session only. Keys never appear in config files, command-line arguments or logs; the UI shows only the
-  last 4 characters.
-- **The local API** listens on `127.0.0.1` only, needs a random token per run, and rejects unknown Host headers and
-  cross-origin requests.
-
-Details: [`PRIVACY.md`](PRIVACY.md). Report vulnerabilities privately as described in [`SECURITY.md`](SECURITY.md).
+In full: [`PRIVACY.md`](PRIVACY.md) (Vietnamese). To report a vulnerability: [`SECURITY.md`](SECURITY.md).
 
 ## FAQ
 
@@ -286,58 +197,55 @@ Details: [`PRIVACY.md`](PRIVACY.md). Report vulnerabilities privately as describ
 <summary>Which formats can I import?</summary>
 <br>
 
-EPUB and TXT (encoding and chapters detected automatically). MOBI, AZW3, DOCX and FB2 can be imported if
-[Calibre](https://calibre-ebook.com) is installed.
+EPUB and TXT. With [Calibre](https://calibre-ebook.com) on the computer, also MOBI, AZW3, FB2, DOCX, ODT and RTF.
 </details>
 
 <details>
-<summary>What if my computer shuts down mid-translation?</summary>
+<summary>What if my computer shuts down in the middle of a translation?</summary>
 <br>
 
-The app saves after every scene. Reopen it and continue: finished segments are kept and you don't pay for them
-again.
+The app saves after every scene. Open it and run again: finished lines are kept, only the few scenes in progress are
+translated again.
 </details>
 
 <details>
-<summary>Are local models good enough?</summary>
+<summary>Do I lose my own edits when I translate a volume again?</summary>
 <br>
 
-They work, but much more slowly than an API, and quality depends on model size: 12–14B is the practical minimum for
-light novels. Set the context to at least 32,768 tokens. See [`docs/LOCAL-MODELS.md`](docs/LOCAL-MODELS.md).
-</details>
-
-<details>
-<summary>If I edit a segment by hand and re-translate the volume, do I lose my edit?</summary>
-<br>
-
-No. Hand-edited segments are locked; every re-translation, pronoun fix or automatic edit skips them.
+No, unless you click **Unlock** on a line, or **Reset** the volume and choose to delete your edits too (the app makes a
+backup first).
 </details>
 
 <details>
 <summary>Does uninstalling delete my books and API keys?</summary>
 <br>
 
-No. To remove everything, follow "Gỡ cài đặt" (Uninstall) in [`docs/INSTALL.md`](docs/INSTALL.md#gỡ-cài-đặt).
+No. To remove everything, follow [Gỡ cài đặt](docs/INSTALL.md#gỡ-cài-đặt) (Uninstall).
 </details>
 
-## Contributing
+## Documentation
 
-All contributions are welcome: bug reports, feedback on translation quality (without copyrighted text), fixes and
-docs. Setting up, running the app from source and the checks to run before a PR: [`CONTRIBUTING.md`](CONTRIBUTING.md).
-Developer docs: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) · [`docs/adr/`](docs/adr/README.md) ·
-[`CHANGELOG.md`](CHANGELOG.md).
+| To | Read |
+|---|---|
+| install, update or remove the app | [`docs/INSTALL.md`](docs/INSTALL.md) (Vietnamese) |
+| run a model on your computer | [`docs/LOCAL-MODELS.md`](docs/LOCAL-MODELS.md) (Vietnamese) |
+| know what has been run for real | [`docs/SUPPORT.md`](docs/SUPPORT.md) (Vietnamese, with an English summary) |
+| see measurements and how they were made | [`docs/BENCHMARK.md`](docs/BENCHMARK.md) (Vietnamese) |
+| use the command line or write scripts | [`docs/CLI.md`](docs/CLI.md), [`docs/agents/SKILL.md`](docs/agents/SKILL.md) |
+| understand how the app works | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/adr/`](docs/adr/README.md) |
+| see what changed in each version | [`CHANGELOG.md`](CHANGELOG.md) |
+| contribute | [`CONTRIBUTING.md`](CONTRIBUTING.md) |
 
-## Acknowledgements
-
-YomiFlow stands on the shoulders of [Tauri](https://tauri.app), [React](https://react.dev),
-[FastAPI](https://fastapi.tiangolo.com), [uv](https://docs.astral.sh/uv/) and many other open-source libraries. The
-app's type uses [Literata](https://github.com/googlefonts/literata) and
-[Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro) (SIL OFL 1.1).
+Found a bug or a poor translation? [Open an issue](https://github.com/hoangisreal/YomiFlow/issues/new/choose), without text
+from copyrighted books.
 
 ## License
 
-YomiFlow is released under [AGPL-3.0-or-later](LICENSE). The installers bundle components under their own licenses
-(including LGPL libraries); the list is in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), and the source code of
-the LGPL libraries is attached to each release.
+YomiFlow is released under [AGPL-3.0-or-later](LICENSE). The installers bundle components under their own licenses, listed
+in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md); the source code of the LGPL libraries is attached to each release.
+
+Thanks to [Tauri](https://tauri.app), [React](https://react.dev), [FastAPI](https://fastapi.tiangolo.com),
+[uv](https://docs.astral.sh/uv/), the fonts [Literata](https://github.com/googlefonts/literata) and
+[Be Vietnam Pro](https://github.com/bettergui/BeVietnamPro), and many other open-source projects.
 
 <p align="right"><a href="#readme-top">Back to top ↑</a></p>

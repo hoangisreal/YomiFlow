@@ -1,6 +1,6 @@
 ---
 name: yomiflow
-description: Translate English (or Japanese original) light-novel EPUBs into Vietnamese EPUB 3 with the local `yomiflow` CLI. Use when asked to import, translate, check the status of, QA or export a light-novel volume, or to drive YomiFlow from a script. Covers the --json output contract, exit codes and the paid-command confirmation.
+description: Translate English and Japanese light-novel EPUBs into Vietnamese EPUBs with the local `yomiflow` CLI. Use when asked to import, translate, check the status of, QA or export a light-novel volume, or to drive YomiFlow from a script. Covers the --json output contract, exit codes and the paid-command confirmation.
 ---
 
 # Driving YomiFlow from an agent
@@ -41,7 +41,7 @@ Never start a paid command without the user's go-ahead and a budget.
 ## Typical flow
 ```bash
 yomiflow --json import book.epub --series "Series name"        # data.volume_id
-yomiflow --json import book.txt --series "S" --encoding cp1252  # TXT; MOBI/AZW3/FB2/DOCX need Calibre
+yomiflow --json import book.txt --series "S" --encoding cp1252  # TXT; MOBI/AZW3/FB2/DOCX/ODT/RTF need Calibre
 yomiflow --json import ja.epub --series "S" --source-lang ja      # Japanese original (default: detected)
 yomiflow --json estimate 1
 yomiflow --json --budget 2 prescan 1                            # Phase 1: characters & pronouns
@@ -51,7 +51,7 @@ yomiflow --json --budget 2 translate 1                          # resumable; exi
 yomiflow --json qa 1                                            # data = list of issues
 yomiflow --json --budget 2 review 1                             # optional AI review/resolve/audit (ADR-0023); null score = not scored
 yomiflow --json export 1 -o "out.epub"                          # data.output; report untranslated, stale, mismatched > 0
-yomiflow --json export 1 --bilingual                            # EN above VI; "… (vi) (song ngữ).epub"
+yomiflow --json export 1 --bilingual                            # source above VI; "… (vi) (song ngữ).epub"
 yomiflow --json status 1                                        # progress, cost, recent jobs, duplicate_series
 ```
 `run <epub> --series "S"` chains import, prescan, translate and export; it does not fix pronouns, refine or stop for

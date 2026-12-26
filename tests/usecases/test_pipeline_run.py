@@ -320,15 +320,17 @@ def test_a_retry_of_failed_reading_names_its_models(
     # Read ahead once, but some chapters failed: the run and the queue read those again.
     dry, vid = _volume(tmp_path)
     services.prescan(dry, vid)
-    monkeypatch.setattr(services, "prescan_map_failures", lambda *_a: [1])
+    with open_db(dry.db_path) as conn:
+        repo.add_event(conn, volume_id=vid, kind="prescan.done", payload={"map_failed": [1]})
+        conn.commit()
     settings = dry.all_on("deepseek", "deepseek-flash").model_copy(
         update={"prescan_map": ModelChoice.parse(reader)}
     )
-    monkeypatch.setattr("yomiflow.infra.store.repo.prescan_done", lambda *_a, **_k: object())
     with open_db(settings.db_path) as conn:
         series = conn.execute("SELECT id FROM series").fetchone()[0]
     quota = [] if unpriced else [reader]
-    monkeypatch.setattr(planning, "phase1_cost", lambda *_a, **_k: None if unpriced else 3.0)
+    price = None if unpriced else 3.0
+    monkeypatch.setattr("yomiflow.usecases.estimate.phase1_cost", lambda *_a, **_k: price)
     for plan in (planning.plan(settings, vid), planning.queue_plan(settings, series)):
         assert (plan.unpriced, plan.quota) == (unpriced, quota)
         # Its price is in the range: "0" would read as "only the subscription works here".

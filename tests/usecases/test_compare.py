@@ -269,6 +269,11 @@ def test_the_plan_prices_two_trials_from_the_estimate(tmp_path: Path) -> None:
     assert mixed.quota == [codex] and mixed.unpriced == [] and (mixed.high_usd or 0) > 0
     on_codex = settings.model_copy(update={"translate": ModelChoice.parse(codex)})
     assert comparing.compare_plan(on_codex, vid, [own, codex]).sample_low_usd is None
+    # A trial that reads ahead on a subscription is not free, though it costs no money.
+    reads = {"prescan_map": ModelChoice.parse(codex), "translate": ModelChoice.parse("ollama:a")}
+    reads["prescan_reduce"] = reads["prescan_map"]
+    on_plan = comparing.compare_plan(settings.model_copy(update=reads), vid, [own, f"{own}x"])
+    assert on_plan.needs_prescan and on_plan.sample_high_usd is None
 
 
 def _wait(client: TestClient, job: int) -> dict[str, Any]:
@@ -431,9 +436,10 @@ def test_the_plan_prices_the_chapters_still_to_read_again(
     # Read ahead once, but a chapter failed: the comparison reads it again before translating.
     dry, vid = _book(tmp_path)
     services.prescan(dry, vid)
+    with open_db(dry.db_path) as conn:
+        repo.add_event(conn, volume_id=vid, kind="prescan.done", payload={"map_failed": [1]})
+        conn.commit()
     settings = dry.all_on("deepseek", "deepseek-flash")
-    monkeypatch.setattr(services, "prescan_map_failures", lambda *_a: [1])
-    monkeypatch.setattr("yomiflow.infra.store.repo.prescan_done", lambda *_a, **_k: object())
     plan = comparing.compare_plan(settings, vid, ["ollama:a", "ollama:b"])
     assert plan.needs_prescan and (plan.high_usd or 0) > 0
 

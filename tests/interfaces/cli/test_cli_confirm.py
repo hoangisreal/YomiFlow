@@ -101,7 +101,7 @@ def test_the_question_says_what_it_may_cost(
 def test_an_estimate_too_small_for_three_decimals_is_not_shown_as_nothing(
     desk: _Desk, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(cli.spending, "_spend_estimate", lambda *_a: (True, 2e-4, False))
+    monkeypatch.setattr(cli.spending, "_spend_estimate", lambda *_a: cli.spending._Price(2e-4))
     assert desk.type("n\n", "translate", "1") == ExitCode.USAGE
     assert "ước tính <0.001 USD" in capsys.readouterr().err
 
@@ -126,6 +126,25 @@ def test_translating_alone_does_not_claim_the_reasoning_of_reading_ahead(
     Path("config.toml").write_text('[effort]\nprescan_map = "low"\n', encoding="utf-8")
     assert desk.type("n\n", "--config", "config.toml", "translate", "1") == ExitCode.USAGE
     assert "đã gồm phần suy luận" not in capsys.readouterr().err
+
+
+def test_the_question_says_the_money_beside_a_subscription(
+    desk: _Desk, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def asked(models: str, *argv: str) -> str:
+        Path("config.toml").write_text(models, encoding="utf-8")
+        assert desk.type("n\n", "--config", "config.toml", *argv) == ExitCode.USAGE
+        return capsys.readouterr().err
+
+    reader = '[models]\nprescan_map = "codex-cli:g"\n'
+    for argv in (["prescan", "1"], ["queue", "S"]):
+        said = asked(reader, *argv)
+        assert "ước tính ~0." in said and "phần của codex-cli:g dùng hạn mức gói" in said
+    assert "hạn mức gói, không" not in asked(reader, "translate", "1")  # it reads nothing ahead
+    writer = asked('[models]\ntranslate = "codex-cli:g"\n', "translate", "1")
+    assert "codex-cli:g dùng hạn mức gói" in writer and "ước tính ~" not in writer
+    unknown = asked('[models]\ntranslate = "openrouter:x/y"\n', "queue", "S")
+    assert "có model chưa có giá" in unknown
 
 
 def test_a_small_cap_or_small_spending_is_not_shown_as_nothing(

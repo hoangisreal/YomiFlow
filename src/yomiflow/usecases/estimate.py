@@ -74,7 +74,9 @@ class Estimate(BaseModel):
     phase2_minutes: float
     unpriced: list[str] = Field(default_factory=list)  # "provider:model" without a known price
     quota: list[str] = Field(default_factory=list)  # on a subscription: no money, no cap either
-    phase1_done: bool = False  # the notebook exists: Phase 1 costs nothing more
+    phase1_done: bool = False  # the notebook exists: only chapters that failed are read again
+    phase1_failed: int = 0  # how many chapters that is; their price and time are in phase1_*
+    phase1_tokens: int = 0  # source tokens Phase 1 still has to read
     dry_run: bool = False  # every stage on the offline echo provider: free and instant
     local: list[str] = Field(default_factory=list)  # stages on a model running on this machine
     reasoning: bool = False  # part of the price is reasoning, which is a rough guess
@@ -374,7 +376,7 @@ def money_left(settings: Settings, est: Estimate) -> tuple[float | None, float |
     paid models beside it cost."""
     p1 = est.phase1_usd
     if p1 is None:
-        p1 = phase1_cost(settings, est.source_tokens, plan_usd=0.0)
+        p1 = phase1_cost(settings, est.phase1_tokens, plan_usd=0.0)
     return p1, 0.0 if uses_quota(settings, settings.translate) else est.phase2_usd
 
 
@@ -410,8 +412,16 @@ def estimate_volume(
         if start_over == "reread"
         else repo.prescan_done(conn, volume_id, dry_run=m.provider == repo.DRY_RUN_MODEL)
     )
-    p1_needed = p1_done is None and not dry
-    p1 = phase1_cost(settings, source, now=now) if p1_needed else 0.0
+    failed = 0
+    if p1_done is not None and not dry:  # a rerun reads the chapters that failed, then merges
+        last = repo.latest_event(conn, volume_id=volume_id, kind="prescan.done")
+        failed = len((last or {}).get("map_failed", []))
+    to_read = source
+    if p1_done is not None:
+        chapters = len(repo.list_chapters(conn, volume_id))
+        to_read = round(source * min(1.0, failed / max(1, chapters)))
+    p1_needed = (p1_done is None or failed > 0) and not dry
+    p1 = phase1_cost(settings, to_read, now=now) if p1_needed else 0.0
     p2 = (
         0.0
         if dry or is_local(settings, t)
@@ -433,11 +443,13 @@ def estimate_volume(
         untranslated_tokens=todo,
         phase1_usd=p1,
         phase2_usd=p2,
-        phase1_minutes=_phase1_minutes(settings, source) if p1_needed else 0.0,
+        phase1_minutes=_phase1_minutes(settings, to_read) if p1_needed else 0.0,
         phase2_minutes=0.0 if dry else k_todo * serial / parallel / 60,
         unpriced=without_price(settings, stages, now),
         quota=on_quota(settings, stages),
         phase1_done=p1_done is not None,
+        phase1_failed=failed,
+        phase1_tokens=to_read if p1_needed else 0,
         dry_run=dry,
         local=sorted({str(c) for c in stages if is_local(settings, c)}),
         reasoning=reasons(

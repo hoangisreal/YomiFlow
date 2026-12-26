@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import sys
+from collections.abc import Sequence
+from typing import NamedTuple
 
 from yomiflow.infra.llm.profiles import PLAN_KINDS
 from yomiflow.interfaces.cli.output import _OUT, ExitCode, about_usd, cap_usd
@@ -111,32 +113,50 @@ def _will_spend(args: argparse.Namespace, settings: Settings, *, ready_only: boo
     )
 
 
-def _spend_estimate(
-    args: argparse.Namespace, settings: Settings
-) -> tuple[bool, float | None, bool]:
-    """(has an estimate, its USD or None when a model has no known price, whether some of it is
-    reasoning) for this command."""
+class _Price(NamedTuple):
+    usd: float | None  # the money alone; None: a model without a known price
+    reasoning: bool = False  # some of it is reasoning
+    quota: Sequence[str] = ()  # models on a subscription, which are not in ``usd``
+
+
+def _spend_estimate(args: argparse.Namespace, settings: Settings) -> _Price | None:
+    """What this command may cost; None: there is no estimate for it."""
     from yomiflow.usecases import services
-    from yomiflow.usecases.estimate import phase1_cost, reading_ahead, reasons
+    from yomiflow.usecases.estimate import (
+        money_left,
+        on_quota,
+        phase1_cost,
+        reading_ahead,
+        reasons,
+    )
 
     if args.command == "queue":
-        series = services.estimate_series(settings, args.series)
-        return True, series.total_usd, any(v.reasoning for v in series.volumes)
+        volumes = services.estimate_series(settings, args.series).volumes
+        money = [usd for v in volumes for usd in money_left(settings, v)]
+        known = [usd for usd in money if usd is not None]
+        return _Price(
+            sum(known) if len(known) == len(money) else None,
+            any(v.reasoning for v in volumes),
+            sorted({m for v in volumes for m in v.quota}),
+        )
     if args.command not in {"run", "prescan", "translate"}:
-        return False, None, False
+        return None
     again = getattr(args, "start_over", None)
     e = services.estimate(settings, args.volume_id, start_over=again)
     if args.command == "prescan":  # asked for by name, it runs again even when done before
-        cost = phase1_cost(settings, e.source_tokens)
-        return True, cost, reasons(settings, reading_ahead(settings))
+        return _Price(
+            phase1_cost(settings, e.source_tokens, plan_usd=0.0),
+            reasons(settings, reading_ahead(settings)),
+            on_quota(settings, (settings.prescan_map, settings.prescan_reduce)),
+        )
+    p1, p2 = money_left(settings, e)
     if args.command == "translate" and again != "reread":
         # The estimate's own flag may stand for reading ahead, which is not in this price.
         level = effort_for(settings, "translate")
         rough = reasons(settings, [(settings.translate, "translate", level)])
-        return True, e.phase2_usd, rough and e.untranslated_tokens > 0
-    both = e.phase1_usd is not None and e.phase2_usd is not None
-    total = (e.phase1_usd or 0.0) + (e.phase2_usd or 0.0) if both else None
-    return True, total, e.reasoning
+        quota = on_quota(settings, [settings.translate])
+        return _Price(p2, rough and e.untranslated_tokens > 0, quota)
+    return _Price(None if p1 is None or p2 is None else p1 + p2, e.reasoning, e.quota)
 
 
 def _can_ask() -> bool:
@@ -160,14 +180,18 @@ def _confirm_spend(args: argparse.Namespace, settings: Settings) -> bool:
     from yomiflow.usecases.services import PROBE_BUDGET_USD, spare_models
 
     parts: list[str] = []
-    has_estimate, usd, reasoning = _spend_estimate(args, settings)
-    if has_estimate:
-        parts.append(
-            "chưa ước tính được: model chưa có giá hoặc dùng hạn mức gói, mức trần không chặn được"
-            if usd is None
-            else f"ước tính {about_usd(usd)} (để tham khảo, không phải báo giá)"
-        )
-        if reasoning and usd is not None:
+    price = _spend_estimate(args, settings)
+    if price is not None:
+        if price.usd is None:
+            parts.append("chưa ước tính được: có model chưa có giá, mức trần không chặn được")
+        elif price.usd or not price.quota:
+            parts.append(f"ước tính {about_usd(price.usd)} (để tham khảo, không phải báo giá)")
+        if price.quota:
+            parts.append(
+                f"phần của {', '.join(price.quota)} dùng hạn mức gói, không nằm trong ước tính và "
+                "mức trần không chặn được"
+            )
+        if price.reasoning and price.usd is not None:
             parts.append(
                 "đã gồm phần suy luận, chỉ là phỏng chừng: có model suy luận nhiều gấp mấy lần "
                 "model khác"

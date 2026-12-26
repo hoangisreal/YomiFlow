@@ -201,6 +201,28 @@ def test_phase1_estimate_is_within_30_percent_of_the_measured_run() -> None:
     assert est is not None and est == pytest.approx(0.069, rel=0.30)
 
 
+def test_chapters_that_failed_to_be_read_are_in_the_estimate(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = Settings(data_dir=tmp_path / "d")
+    settings.ensure_dirs()
+    chapters = [Chapter(f"c{n}.xhtml", f"C{n}", SCENE_BREAK_BODY) for n in range(4)]
+    epub = build_epub(tmp_path / "b.epub", chapters)
+    conn = connect(settings.db_path)
+    vol = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+    whole = estimate_volume(conn, settings, vol, now=SUNDAY)
+    repo.add_event(conn, volume_id=vol, kind="prescan.done", payload={"map_failed": [2]})
+    conn.commit()
+    est = estimate_volume(conn, settings, vol, now=SUNDAY)
+    assert est.phase1_done and est.phase1_failed == 1
+    assert est.phase1_tokens == round(est.source_tokens / 4)
+    assert est.phase1_usd and whole.phase1_usd and 0 < est.phase1_usd < whole.phase1_usd
+    assert 0 < est.phase1_minutes < whole.phase1_minutes
+    assert cli.main(["--data-dir", str(settings.data_dir), "estimate", str(vol)]) == 0
+    out = capsys.readouterr().out
+    assert "1 failed chapters again" in out and "done already" not in out
+
+
 def test_reasoning_adds_to_the_price_and_the_time(tmp_path: Path) -> None:
     # A level was chosen per step, yet the estimate stayed that of a model that does not reason.
     settings = Settings(data_dir=tmp_path / "d")

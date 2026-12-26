@@ -241,11 +241,12 @@ def _estimate(args: argparse.Namespace, settings: Settings) -> int:
     if e.dry_run:
         print("dry run: the echo provider costs nothing and calls no model")
     else:
-        if e.phase1_done:
+        if e.phase1_done and not e.phase1_failed:
             print("Phase 1: done already (rerun prescan only to rebuild the notebook)")
         else:
+            again = f", {e.phase1_failed} failed chapters again" if e.phase1_failed else ""
             print(
-                f"Phase 1 ({settings.prescan_map}, {settings.prescan_reduce}): "
+                f"Phase 1{again} ({settings.prescan_map}, {settings.prescan_reduce}): "
                 f"{_usd_guess(e.phase1_usd, money1)}, "
                 f"~{e.phase1_minutes:.0f} min"
             )

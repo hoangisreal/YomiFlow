@@ -2124,9 +2124,19 @@
       "title": "Phase1 Done",
       "type": "boolean"
      },
+     "phase1_failed": {
+      "default": 0,
+      "title": "Phase1 Failed",
+      "type": "integer"
+     },
      "phase1_minutes": {
       "title": "Phase1 Minutes",
       "type": "number"
+     },
+     "phase1_tokens": {
+      "default": 0,
+      "title": "Phase1 Tokens",
+      "type": "integer"
      },
      "phase1_usd": {
       "anyOf": [

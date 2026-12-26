@@ -64,7 +64,8 @@ def answer_lines(response: str) -> dict[int, str]:
     """Ordinal → text of a stored scene answer (the inverse of ``scene_answer``, notes cut)."""
     marks = list(_ANSWER_LINE.finditer(response))
     out: dict[int, str] = {}
-    for m, nxt in zip(marks, [*marks[1:], None], strict=True):
+    # Sliced after the None is added: a scene the model answered with nothing has no marks at all.
+    for m, nxt in zip(marks, [*marks, None][1:], strict=True):
         body = response[m.end() : nxt.start() if nxt else len(response)].rstrip("\n")
         out[int(m.group(1))] = _TRAILING_NOTES.sub("", body)
     return out

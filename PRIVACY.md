@@ -20,11 +20,12 @@
   do bạn chọn** (DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter… qua API của họ). Đọc trước gửi chữ của cả tập, kể cả
   khi bạn chỉ dịch thử một chương. Chính sách dữ liệu của nhà cung cấp đó áp dụng cho phần này; hãy đọc nó trước khi
   dùng.
-- **Model dự phòng** nhận những đoạn mà model chính từ chối hoặc làm lỗi. App đặt sẵn một model Gemini cho cảnh bị bộ
-  lọc nội dung từ chối, và dùng nó khi bạn có lưu khóa Gemini. Nếu bạn thêm model vào danh sách "chuyển việc dịch",
-  thì khi model đang dùng hết hạn mức hoặc lỗi tài khoản, cả phần còn lại của lượt dịch được gửi tới model kế tiếp.
-  Model chính chạy trên máy bạn mà model dự phòng ở nơi khác thì các đoạn đó rời máy; app nêu tên các model ấy trước
-  khi chạy. Bỏ cả hai ở **Cài đặt → Model cho từng bước**.
+- **Model dự phòng** nhận những đoạn mà model chính từ chối hoặc làm lỗi, kèm ngữ cảnh như model chính: sổ tay, phần
+  chương chứa đoạn đó và các câu đã dịch trước. App đặt sẵn một model Gemini cho cảnh bị bộ lọc nội dung từ chối, và
+  dùng nó khi bạn có lưu khóa Gemini. Nếu bạn thêm model vào danh sách "chuyển việc dịch", thì khi model đang dùng hết
+  hạn mức hoặc lỗi tài khoản, cả phần còn lại của lượt dịch được gửi tới model kế tiếp. Model chính chạy trên máy bạn
+  mà model dự phòng ở nơi khác thì các đoạn đó rời máy; app nêu tên các model ấy trước khi chạy. Bỏ cả hai ở **Cài đặt
+  → Model cho từng bước**.
 - **Model chạy trên máy** (Ollama, LM Studio) mà không có model dự phòng ở nơi khác: không có chữ nào ra ngoài. Riêng
   các model "cloud" của Ollama (tên có `cloud`) chạy trên máy chủ của Ollama, nên chữ trong sách được gửi tới đó.
 - **Gói subscription** (`codex`, `agy`, `claude`): chữ trong sách đi qua công cụ chính chủ của hãng. Công cụ đó có thể
@@ -60,15 +61,16 @@ Uninstalling leaves that directory, the config directory, the web view's folder 
 (service `YomiFlow`) in place; docs/INSTALL.md ("Gỡ cài đặt") says how to remove each. Book text is sent only when you
 start a step that uses AI, with the notebook and earlier lines that step needs, and only to the AI providers you
 picked; their data policies apply. Reading ahead sends the whole volume. A spare model gets the lines the first one
-refuses or fails on, also when the first one runs on your machine: a Gemini model is preset for refused scenes and
-used once you save a Gemini key, and the models you list to switch to get the rest of the run when an account runs
-dry. Both can be removed in Settings. Ollama's "cloud" models run on Ollama's servers, not on your machine. Learning
-from a translation you already have sends excerpts of both texts, and style examples you keep go along with every
-later translate request. Subscription tools (`codex`, `agy`, `claude`) are the vendor's own programs and may send
-usage data of their own. Asking a provider which models it has and what they cost carries your API key and no book
-text. "Save a report of this run" only writes a file, without keys, book text or names, for you to share or not.
-Update checks (manual, or optional every 24h when enabled in Settings → Updates on updater-enabled builds) only fetch
-`latest.json` from GitHub Releases over HTTPS—off by default, no book data or telemetry, never auto-installed. API
-keys live in the OS keyring, a password-encrypted vault, or the session only. They are never written to config, argv
-or logs. "Send books to your reader (OPDS)" is off by default; when you turn it on, only the exported books (`out/`)
-are shared on the local network, read-only and behind a PIN, until you turn it off or close the app.
+refuses or fails on, with the notebook, the part of the chapter around them and the lines translated before, also when
+the first one runs on your machine: a Gemini model is preset for refused scenes and used once you save a Gemini key,
+and the models you list to switch to get the rest of the run when an account runs dry. Both can be removed in
+Settings. Ollama's "cloud" models run on Ollama's servers, not on your machine. Learning from a translation you
+already have sends excerpts of both texts, and style examples you keep go along with every later translate request.
+Subscription tools (`codex`, `agy`, `claude`) are the vendor's own programs and may send usage data of their own.
+Asking a provider which models it has and what they cost carries your API key and no book text. "Save a report of this
+run" only writes a file, without keys, book text or names, for you to share or not. Update checks (manual, or optional
+every 24h when enabled in Settings → Updates on updater-enabled builds) only fetch `latest.json` from GitHub Releases
+over HTTPS—off by default, no book data or telemetry, never auto-installed. API keys live in the OS keyring, a
+password-encrypted vault, or the session only. They are never written to config, argv or logs. "Send books to your
+reader (OPDS)" is off by default; when you turn it on, only the exported books (`out/`) are shared on the local
+network, read-only and behind a PIN, until you turn it off or close the app.

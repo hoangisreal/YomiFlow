@@ -655,7 +655,7 @@ export const en: Dict = {
     quotaNote: 'The part {{models}} does uses a subscription quota, not money: it is not in the estimate, and the spending cap cannot stop it.',
     capNote: "The cap counts by the prices YomiFlow knows; your provider's bill is the final figure.",
     uncounted: 'Without the share of {{models}}: YomiFlow cannot count it',
-    spares: 'Lines the translate model refuses or fails on may be sent to {{models}} instead; that is not in the estimate.',
+    spares: 'Lines the translate model refuses or fails on may be sent to {{models}} instead, with the part of the chapter around them. That is not in the estimate, and a spending cap cannot stop a model whose price is unknown.',
     spentByProvider: 'Cost tracked by provider',
     noCapNote: 'No spending cap set (Settings → Budget per volume)',
     whoPays: 'charged to your AI account, not through YomiFlow',

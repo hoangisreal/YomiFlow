@@ -71,10 +71,17 @@ def _vendor(settings: Settings, choice: ModelChoice) -> str | None:
     return vendor_of(settings.providers.get(choice.provider))
 
 
+def in_ollama_cloud(model: str) -> bool:
+    """Like "gemma4:cloud", "gpt-oss:120b-cloud": asked through Ollama here, run on its servers.
+    The tag says so: another server's "fiction-cloud" is only a name."""
+    tag = model.partition(":")[2]
+    return tag == "cloud" or tag.endswith("-cloud")
+
+
 def is_local(settings: Settings, choice: ModelChoice) -> bool:
     """A model served on this machine (Ollama, LM Studio): it costs no money."""
     profile = settings.providers.get(choice.provider)
-    return profile is not None and profile.is_local
+    return profile is not None and profile.is_local and not in_ollama_cloud(choice.model)
 
 
 def serial_seconds_per_ktok(conn: sqlite3.Connection, choice: ModelChoice) -> float | None:

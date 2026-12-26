@@ -13,6 +13,7 @@ from support.yf_helpers import translator_responder
 
 from yomiflow.infra.llm.errors import RefusalError
 from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.profiles import ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces import cli
@@ -176,7 +177,7 @@ def test_the_command_line_counts_and_names_them_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     settings = _settings(tmp_path, review=REVIEWER)
-    for command in ("translate", "run", "queue"):
+    for command in ("translate", "run", "queue", "retranslate-scene"):
         assert cli.spending._spends(settings, command), command
     # These ask one model for given lines; what fails there is left to the reader.
     for command in ("fix-pronouns", "retranslate-lines"):
@@ -208,3 +209,64 @@ def test_a_terminal_is_not_asked_about_a_spare_model_without_a_key(
     assert capsys.readouterr() == ("", "")
     # Before the secret store is open nobody knows who has a key: a script is still stopped.
     assert cli.spending._will_spend(args, settings)
+
+
+def test_reading_again_before_translating_counts_the_reading_models(tmp_path: Path) -> None:
+    settings = _settings(tmp_path, prescan_map="deepseek:deepseek-flash")
+    vid = str(_book(settings, tmp_path))
+    parse = cli.build_parser().parse_args
+    for how, paid in (("keep", False), ("reread", True)):
+        args = parse(["translate", vid, "--start-over", how])
+        assert cli.spending._will_spend(args, settings) is paid, how
+    assert not cli.spending._will_spend(parse(["translate", vid]), settings)
+
+
+CLOUD = "ollama:gpt-oss:120b-cloud"
+
+
+@pytest.mark.parametrize("model", [CLOUD, "ollama:gemma4:cloud"])
+def test_a_cloud_model_of_ollama_is_not_on_this_machine(tmp_path: Path, model: str) -> None:
+    settings = _settings(tmp_path, translate=model)
+    vid = _book(settings, tmp_path)
+    plan = pipeline.plan(settings, vid)
+    assert not plan.local and plan.unpriced == [model]
+    assert cli.spending._spends(settings, "translate")
+    beside = pipeline.plan(_settings(tmp_path, translate_chain=(model,)), vid)
+    assert not beside.local and beside.spares == [model]
+
+
+def test_a_local_model_that_is_only_called_cloud_stays_local(tmp_path: Path) -> None:
+    settings = _settings(tmp_path).all_on("lmstudio", "fiction-cloud")
+    assert pipeline.plan(settings, _book(settings, tmp_path)).local
+    assert not cli.spending._spends(settings, "run")
+
+
+@pytest.mark.parametrize(("model", "paid"), [("deepseek-flash", True), ("my-own-model", False)])
+def test_a_server_elsewhere_that_takes_no_key_can_still_cost_money(
+    tmp_path: Path, model: str, paid: bool
+) -> None:
+    # Without a known price it may as well be the reader's other computer.
+    profile = ProviderProfile(name="gw", base_url="https://gw.example/v1", requires_key=False)
+    base = _settings(tmp_path, prescan_map=f"gw:{model}")
+    settings = base.model_copy(update={"providers": {**base.providers, "gw": profile}})
+    assert cli.spending._spends(settings, "prescan") is paid
+
+
+def test_a_script_that_tries_a_model_is_stopped_for_that_model(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    for model, paid in ((CLOUD, True), (GEMINI, True), (LOCAL, False)):
+        args = cli.build_parser().parse_args(["probe", "--model", model])
+        assert cli.spending._will_spend(args, settings) is paid, model
+
+
+def test_the_terminal_does_not_promise_the_cap_over_a_spare_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    settings = _settings(tmp_path, fallback="openrouter:x/y", translate="deepseek:deepseek-flash")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(cli.spending, "_can_ask", lambda: True)
+    monkeypatch.setattr("sys.stdin", io.StringIO("n\n"))
+    args = cli.build_parser().parse_args(["translate", str(_book(settings, tmp_path))])
+    assert not cli.spending._confirm_spend(args, settings)
+    out = capsys.readouterr()
+    assert "không dừng được model chưa rõ giá" in out.out + out.err

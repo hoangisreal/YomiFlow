@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import i18n from '../i18n'
 import type { Schemas } from '../api/client'
@@ -28,11 +28,10 @@ vi.mock('../api/client', async (real) => ({
   }),
 }))
 
-const settle = () => act(async () => void (await new Promise((ok) => setTimeout(ok, 5))))
 const box = (name: RegExp) => screen.getByRole('checkbox', { name })
 const press = async (name: string) => {
   fireEvent.click(screen.getByRole('button', { name }))
-  await settle()
+  await waitFor(() => expect(document.querySelector('[aria-busy]')).toBeNull()) // the answer is in
 }
 
 async function dialog(props: { chapters?: number[] } = {}, answer = true) {
@@ -45,7 +44,7 @@ async function dialog(props: { chapters?: number[] } = {}, answer = true) {
       </ConfirmContext.Provider>
     </QueryClientProvider>,
   )
-  await settle()
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Reset' })).toBeEnabled()) // counted
   return { confirm, onClose }
 }
 

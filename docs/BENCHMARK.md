@@ -3,25 +3,28 @@
 Số đo mới nhất: bản 0.6.0, ngày 2026-12-26. Số đo cũ hơn nằm ở [cuối trang](#số-đo-cũ--2026-12-10). Token, tiền và thời
 gian lấy từ `llm_call` và `job` thật trong SQLite, không ước tính.
 
-## Bản 0.6.0: Qwen4 Max qua OpenRouter và GPT-6.1 Terra qua Codex CLI
+## Bản 0.6.0: một tập light novel qua Codex CLI, agy và OpenRouter
 
 Một light novel học đường có bản quyền, tập 1, tiếng Anh: 70,6k token nguồn, 2.704 đoạn. Chạy chế độ **Dịch tự động**, mọi
-bước dùng chung một model, effort `low`, prompt `p2-v7`, không có model dự phòng, dịch 4 chương cùng lúc.
+bước dùng chung một model, effort `low`, prompt `p2-v7`, không có model dự phòng.
 
-| | `qwen/qwen4-max` (OpenRouter) | `gpt-6.1-terra` (Codex CLI) |
-|---|---:|---:|
-| **Điểm bản dịch thô, chương 3 (thang 10)** | 6,5 | **8,5** |
-| Phiếu so từng đoạn (60 đoạn × 2 giám khảo) | 36 | **81** (3 hòa) |
-| Đọc trước cả tập | $0,83 | ~10 credit |
-| Dịch 2.704 đoạn | $1,95 | ~36 credit |
-| Rà lại và tổng duyệt AI | $1,39 | ~9 credit, chưa xong |
-| **Tổng** | **$4,17** | **~56 credit, chưa xong** |
-| Từ lúc bắt đầu tới khi có đủ bản dịch thô | ~30 phút | ~21 phút |
-| Token vào / ra | 5,42M / 535k | 3,94M / 186k |
-| Cache hit | 76% | 70% |
+| | `gpt-6.1-terra` (Codex CLI) | `gemini-helium-low` (agy) | `qwen/qwen4-max` (OpenRouter) |
+|---|---:|---:|---:|
+| **Điểm bản dịch thô, chương 3 (thang 10)** | **8,6** | 8,5 | 6,8 |
+| Đọc trước cả tập | ~10 credit | | $0,83 |
+| Dịch 2.704 đoạn | ~36 credit | | $1,95 |
+| Rà lại và tổng duyệt AI | ~9 credit, chưa xong | | $1,39 |
+| **Tổng** | **~56 credit, chưa xong** | **~5% hạn mức tuần nhóm Gemini** | **$4,17** |
+| Từ lúc bắt đầu tới khi có đủ bản dịch thô | ~21 phút | ~17 phút | ~30 phút |
+| Tới khi có EPUB | chưa xong | 24,5 phút | ~41 phút |
+| Yêu cầu cùng lúc | 4 | 1 | 4 |
+| Token vào / ra | 3,94M / 186k | 7,37M / 268k | 5,42M / 535k |
+| Cache hit | 70% | 54% | 76% |
 
 - **Phía Codex chưa chạy hết:** workspace hết credit khi đang rà lại, sau khi đã dịch đủ 2.704 đoạn. Vì vậy chất lượng được
-  so ở **bản dịch thô**, trước bước rà lại, là phần cả hai bên đều có đủ.
+  so ở **bản dịch thô**, trước bước rà lại, là phần cả ba bên đều có đủ.
+- **Phía agy chạy một mạch,** không lượt gọi nào lỗi. `agy usage` đi từ 9% xuống 4% hạn mức tuần và từ 91% xuống 65% hạn mức
+  5 giờ. Đây là phần trăm của gói đã dùng để đo; gói khác sẽ ra số khác. EPUB xuất ra không có lỗi `epubcheck`.
 - **Phía Qwen chạy hai lần:** lần đầu dừng ở chương 3 vì một lỗi của app khi model trả lời rỗng (đã sửa ở #176), lần sau chạy
   tiếp từ chỗ dừng. Chi phí và thời gian là tổng hai lần. EPUB xuất ra không có lỗi `epubcheck`.
 - Bản thô của Qwen có 8 đoạn sót chữ Hán, 3 đoạn ở chương 3; các bước rà lại của app đã dọn hết. Điểm ở trên **chưa** tính
@@ -33,15 +36,27 @@ bước dùng chung một model, effort `low`, prompt `p2-v7`, không có model 
 
 | | Nghĩa | Xưng hô | Văn phong | Kỹ thuật | Trung bình | Lỗi nặng / nhẹ |
 |---|---:|---:|---:|---:|---:|---:|
-| Terra, giám khảo 1 | 8,4 | 8,2 | 8,1 | 8,8 | 8,4 | 2 / 36 |
-| Terra, giám khảo 2 | 8,7 | 8,6 | 8,3 | 9,0 | 8,7 | 3 / 44 |
-| Qwen, giám khảo 1 | 7,3 | 6,9 | 6,6 | 5,0 | 6,5 | 9 / 58 |
-| Qwen, giám khảo 2 | 7,6 | 6,2 | 6,9 | 5,8 | 6,6 | 17 / 92 |
+| Terra, giám khảo 1 | 8,60 | 8,35 | 8,45 | 8,90 | 8,57 | 3 / 44 |
+| Terra, giám khảo 2 | 8,60 | 8,45 | 8,40 | 8,95 | 8,60 | 1 / 40 |
+| Helium, giám khảo 1 | 8,45 | 8,45 | 8,10 | 8,50 | 8,38 | 3 / 51 |
+| Helium, giám khảo 2 | 8,45 | 8,85 | 8,35 | 8,55 | 8,55 | 2 / 48 |
+| Qwen, giám khảo 1 | 7,90 | 6,60 | 7,35 | 6,05 | 6,97 | 8 / 61 |
+| Qwen, giám khảo 2 | 7,65 | 5,80 | 7,05 | 5,65 | 6,54 | 20 / 77 |
 
-Phiếu so từng đoạn: giám khảo 1 chọn Terra 40, Qwen 19, hòa 1; giám khảo 2 chọn Terra 41, Qwen 17, hòa 2.
+Mỗi giám khảo còn xếp hạng ba bản dịch của 60 đoạn rút ngẫu nhiên từ cả tập. Số phiếu gộp của hai giám khảo:
 
-Cả hai giám khảo nhận xét giống nhau. Terra mượt và sạch, nhưng đôi khi làm phẳng giọng mỉa của người kể. Qwen giữ nhịp văn
-gốc sống động hơn, nhưng hay dịch sát chữ, và một nhân vật rụt rè bị cho nói năng quá suồng sã với người mới gặp.
+| So từng cặp | Phiếu |
+|---|---:|
+| Terra – Helium | **69** – 47 (4 hòa) |
+| Terra – Qwen | **83** – 36 (1 hòa) |
+| Helium – Qwen | **82** – 38 |
+
+- **Terra:** mượt và sạch nhất, nhưng đôi khi làm phẳng giọng mỉa của người kể hoặc giải thích luôn câu đùa.
+- **Helium:** giữ giọng kể hài và xưng hô đều nhất, nhưng còn vài chỗ dịch sát chữ và hiểu sai nhỏ.
+- **Qwen:** có vài câu đùa hay nhất, nhưng hay dịch sát chữ, sót chữ Hán, và cho một nhân vật rụt rè nói năng quá suồng sã với
+  người mới gặp.
+
+Trước khi có bản của agy, hai giám khảo khác đã chấm mù riêng Terra và Qwen: 8,5 và 6,5 điểm, phiếu 81 – 36 (3 hòa).
 
 ### Vòng chọn model
 
@@ -81,12 +96,14 @@ trong cùng một bảng.
 - Theo quy tắc ở trên, Gemini Helium được chọn: kém Neon 0,25 điểm, [giá API](https://aistudio.google.com/docs/pricing) bằng
   một nửa.
 - `agy usage` chỉ báo phần trăm tròn, nên chênh lệch 1–2% giữa ba model Gemini nằm trong sai số.
-- **Chưa đo cả tập qua agy:** hạn mức tuần còn lại lúc đo không đủ.
 
 ### Cách chấm và giới hạn
 
-- Giám khảo là hai phiên Claude (Opus) độc lập, không biết tên model; X/Y được đảo giữa hai giám khảo và ở từng đoạn. Điểm là
-  trung bình của bốn tiêu chí. Số lỗi do giám khảo tự đếm, chỉ nên xem là gần đúng.
+- Giám khảo là hai phiên Claude (Opus) độc lập, không biết tên model; thứ tự các bản được đảo giữa hai giám khảo và ở từng
+  đoạn. Ở lượt chấm ba bản, mỗi giám khảo được chia thành hai phiên, mỗi phiên nửa chương. Điểm là trung bình của bốn tiêu
+  chí. Số lỗi do giám khảo tự đếm, chỉ nên xem là gần đúng.
+- Terra và Helium chỉ cách nhau 0,1 điểm, nên chưa đủ để nói bản nào hay hơn nếu chỉ nhìn điểm; phiếu từng đoạn nghiêng về
+  Terra.
 - **Chỉ một cuốn sách,** một thể loại, một lần chạy cho mỗi model. Không có giám khảo người.
 - Điểm vòng chọn model và điểm cả tập không so được với nhau: vòng đầu dùng truyện ngắn và sổ tay cho sẵn, còn ở lượt cả tập
   mỗi model tự lập sổ tay của nó.

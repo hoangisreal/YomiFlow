@@ -1,6 +1,80 @@
 # Benchmark chi phí – hiệu năng
 
-Đo 2026-12-10 trên mã nguồn trước bản phát hành đầu tiên. Mọi số là `llm_call` thật trong SQLite, không ước tính.
+Số đo mới nhất: bản 0.6.0, ngày 2026-12-26. Số đo cũ hơn nằm ở [cuối trang](#số-đo-cũ--2026-12-10). Token, tiền và thời
+gian lấy từ `llm_call` và `job` thật trong SQLite, không ước tính.
+
+## Bản 0.6.0: Qwen4 Max qua OpenRouter và GPT-6.1 Terra qua Codex CLI
+
+Một light novel học đường có bản quyền, tập 1, tiếng Anh: 70,6k token nguồn, 2.704 đoạn. Chạy chế độ **Dịch tự động**, mọi
+bước dùng chung một model, effort `low`, prompt `p2-v7`, không có model dự phòng, dịch 4 chương cùng lúc.
+
+| | `qwen/qwen4-max` (OpenRouter) | `gpt-6.1-terra` (Codex CLI) |
+|---|---:|---:|
+| **Điểm bản dịch thô, chương 3 (thang 10)** | 6,5 | **8,5** |
+| Phiếu so từng đoạn (60 đoạn × 2 giám khảo) | 36 | **81** (3 hòa) |
+| Đọc trước cả tập | $0,83 | ~10 credit |
+| Dịch 2.704 đoạn | $1,95 | ~36 credit |
+| Rà lại và tổng duyệt AI | $1,39 | ~9 credit, chưa xong |
+| **Tổng** | **$4,17** | **~56 credit, chưa xong** |
+| Từ lúc bắt đầu tới khi có đủ bản dịch thô | ~30 phút | ~21 phút |
+| Token vào / ra | 5,42M / 535k | 3,94M / 186k |
+| Cache hit | 76% | 70% |
+
+- **Phía Codex chưa chạy hết:** workspace hết credit khi đang rà lại, sau khi đã dịch đủ 2.704 đoạn. Vì vậy chất lượng được
+  so ở **bản dịch thô**, trước bước rà lại, là phần cả hai bên đều có đủ.
+- **Phía Qwen chạy hai lần:** lần đầu dừng ở chương 3 vì một lỗi của app khi model trả lời rỗng (đã sửa ở #176), lần sau chạy
+  tiếp từ chỗ dừng. Chi phí và thời gian là tổng hai lần. EPUB xuất ra không có lỗi `epubcheck`.
+- Bản thô của Qwen có 8 đoạn sót chữ Hán, 3 đoạn ở chương 3; các bước rà lại của app đã dọn hết. Điểm ở trên **chưa** tính
+  phần dọn này.
+- Credit là số quy đổi từ token theo [bảng giá Codex](https://learn.chatgpt.com/docs/pricing) (25 / 1,25 / 125 credit cho
+  1M token vào / vào từ cache / ra), không phải số Codex báo.
+
+### Điểm từng giám khảo
+
+| | Nghĩa | Xưng hô | Văn phong | Kỹ thuật | Trung bình | Lỗi nặng / nhẹ |
+|---|---:|---:|---:|---:|---:|---:|
+| Terra, giám khảo 1 | 8,4 | 8,2 | 8,1 | 8,8 | 8,4 | 2 / 36 |
+| Terra, giám khảo 2 | 8,7 | 8,6 | 8,3 | 9,0 | 8,7 | 3 / 44 |
+| Qwen, giám khảo 1 | 7,3 | 6,9 | 6,6 | 5,0 | 6,5 | 9 / 58 |
+| Qwen, giám khảo 2 | 7,6 | 6,2 | 6,9 | 5,8 | 6,6 | 17 / 92 |
+
+Phiếu so từng đoạn: giám khảo 1 chọn Terra 40, Qwen 19, hòa 1; giám khảo 2 chọn Terra 41, Qwen 17, hòa 2.
+
+Cả hai giám khảo nhận xét giống nhau. Terra mượt và sạch, nhưng đôi khi làm phẳng giọng mỉa của người kể. Qwen giữ nhịp văn
+gốc sống động hơn, nhưng hay dịch sát chữ, và một nhân vật rụt rè bị cho nói năng quá suồng sã với người mới gặp.
+
+### Vòng chọn model
+
+Trước khi đo cả tập, tám model dịch ba truyện ngắn tự viết trong `bench/stories/` (hai tiếng Anh, một tiếng Nhật; 274 đoạn)
+với cùng một sổ tay cho sẵn, effort `low`. Chỉ đo bước dịch.
+
+| Model | Qua | Điểm (thang 10) | Lỗi nặng / nhẹ | Chi phí |
+|---|---|---:|---:|---:|
+| `gpt-6.2-sol` | Codex CLI | 9,2 | 0 / 22 | ~6,4 credit |
+| **`gpt-6.1-terra`** | Codex CLI | 9,0 | 0 / 28 | ~3,0 credit |
+| `moonshotai/kimi-k3.1-pro` | OpenRouter | 8,8 (chỉ hai truyện) | 0 / 27 | $0,366 |
+| **`qwen/qwen4-max`** | OpenRouter | 8,7 | 4 / 30 | $0,152 |
+| `gpt-6-luna` | Codex CLI | 8,3 | 8 / 44 | ~0,3 credit |
+| `deepseek/deepseek-v4.1-flash-1214` | OpenRouter | 8,0 | 10 / 59 | $0,009 |
+| `z-ai/glm-5.4` | OpenRouter | 6,0 | 29 / 77 | $0,075 |
+| `z-ai/glm-5.3` | OpenRouter | 5,9 | 30 / 75 | $0,035 |
+
+Lỗi là tổng của hai giám khảo. Mỗi bên lấy model điểm cao nhất; model rẻ hơn mà kém không quá 0,3 điểm thì được chọn thay.
+Kimi bị loại vì chi phí ngoại suy cho cả tập (khoảng 15 USD) vượt ngân sách đo.
+
+### Cách chấm và giới hạn
+
+- Giám khảo là hai phiên Claude (Opus) độc lập, không biết tên model; X/Y được đảo giữa hai giám khảo và ở từng đoạn. Điểm là
+  trung bình của bốn tiêu chí. Số lỗi do giám khảo tự đếm, chỉ nên xem là gần đúng.
+- **Chỉ một cuốn sách,** một thể loại, một lần chạy cho mỗi model. Không có giám khảo người.
+- Điểm vòng chọn model và điểm cả tập không so được với nhau: vòng đầu dùng truyện ngắn và sổ tay cho sẵn, còn ở lượt cả tập
+  mỗi model tự lập sổ tay của nó.
+- OpenRouter tự chọn nhà cung cấp phía sau, nên tốc độ và chất lượng có thể khác ở lần chạy khác.
+- `codex` được đặt `max_parallel = 4`; app đặt sẵn là 1, khi đó sẽ chậm hơn.
+
+# Số đo cũ — 2026-12-10
+
+Đo trên mã nguồn trước bản phát hành đầu tiên; prompt và model đã đổi từ đó, chỉ giữ để tham khảo.
 
 ## Ngữ liệu (chạy lại được)
 - **Pride and Prejudice** (Project Gutenberg #1342, phạm vi công cộng), EPUB `ebooks/1342.epub3.images`.

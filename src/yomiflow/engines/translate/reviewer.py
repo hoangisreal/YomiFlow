@@ -840,6 +840,8 @@ def load_review_report(conn: sqlite3.Connection, volume_id: int) -> ReviewReport
     if report is not None and report.read is not None:
         trs = repo.get_translations(conn, [f.segment_id for f in report.read.findings])
         report.read = still_open(report.read, trs)
+        for f in report.read.findings:
+            f.current = trs[f.segment_id].text
         report.verdict = _read_verdict(report.read, report.open_errors)
     actions: list[ReviewActionLog] = []
     for event_kind, action_name in (

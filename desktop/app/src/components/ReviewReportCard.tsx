@@ -1,10 +1,12 @@
 // Autonomous AI Review Report Card (MAS-LitEval 3-pillar score, ADR-0023).
-import { useQuery } from '@tanstack/react-query'
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { getReviewReport, getReviewSettings, type ReadFinding, type ReadResult } from '../lib/ui/features'
+import { applySuggestion, getReviewReport, getReviewSettings, type ReadFinding, type ReadResult } from '../lib/ui/features'
 import { useStartJob } from '../lib/jobs/volume'
 import { usd } from '../lib/text/format'
+import { stripTags } from '../lib/text/text'
 import { Button, ErrorBox, Panel, Progress, StatusChip } from './ui'
 
 interface Props {
@@ -199,6 +201,7 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
 
 function WholeRead({ vid, read }: { vid: number; read: ReadResult }) {
   const { t } = useTranslation()
+  const [applied, setApplied] = useState<ReadFinding | null>(null) // the last one: its row is gone
   const { lines_read = 0, lines_total = 0, closed = 0, findings = [] } = read
   const major = findings.filter((f) => f.severity === 'major')
   const minor = findings.filter((f) => f.severity === 'minor')
@@ -215,53 +218,98 @@ function WholeRead({ vid, read }: { vid: number; read: ReadResult }) {
       </p>
       {findings.length === 0 && closed === 0 && lines_read > 0 && <p>{t('review.readClean')}</p>}
       {findings.length > 0 && <p className="text-xs text-ink-muted">{t('review.readNote')}</p>}
-      <Findings vid={vid} findings={major} />
+      <p role="status" className="text-xs text-moss">
+        {applied && (
+          <>
+            {t('review.readApplied')} <LineLink vid={vid} finding={applied} />
+          </>
+        )}
+      </p>
+      <Findings vid={vid} findings={major} onApplied={setApplied} />
       {minor.length > 0 && (
         <details open={major.length === 0}>
           <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
             {t('review.readMinorToggle', { count: minor.length })}
           </summary>
-          <Findings vid={vid} findings={minor} />
+          <Findings vid={vid} findings={minor} onApplied={setApplied} />
         </details>
       )}
     </div>
   )
 }
 
-function Findings({ vid, findings }: { vid: number; findings: ReadFinding[] }) {
-  const { t } = useTranslation()
+type Applied = (finding: ReadFinding) => void
+
+function Findings({ vid, findings, onApplied }: { vid: number; findings: ReadFinding[]; onApplied: Applied }) {
   if (findings.length === 0) return null
   return (
     <ul className="mt-2 max-h-96 space-y-2 overflow-auto pr-1">
       {findings.map((f) => (
-        <li
-          key={`${f.segment_id}-${f.kind}`}
-          className="space-y-1 rounded-lg border border-line bg-paper/50 p-2.5"
-        >
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <StatusChip tone={f.severity === 'major' ? 'error' : 'running'}>
-              {t(`review.kind.${f.kind}`)}
-            </StatusChip>
-            <Link
-              to="/v/$vid/editor"
-              params={{ vid: String(vid) }}
-              search={{ segment: f.segment_id }}
-              className="font-medium text-moss underline-offset-4 hover:underline"
-            >
-              {t('review.readLine', { chapter: f.chapter, line: f.ordinal })}
-            </Link>
-          </div>
-          <p>
-            “{f.quote}” <span className="text-ink-muted">{f.reason}</span>
-          </p>
-          {f.suggestion && (
-            <p className="text-xs text-ink-muted">
-              {t('review.readSuggestion')} {f.suggestion}
-            </p>
-          )}
-        </li>
+        <Finding key={`${f.segment_id}-${f.kind}`} vid={vid} f={f} onApplied={onApplied} />
       ))}
     </ul>
+  )
+}
+
+function Finding({ vid, f, onApplied }: { vid: number; f: ReadFinding; onApplied: Applied }) {
+  const { t } = useTranslation()
+  const qc = useQueryClient()
+  const apply = useMutation({
+    mutationFn: () => applySuggestion(vid, f),
+    onSuccess: () => {
+      onApplied(f)
+      return qc.invalidateQueries({ queryKey: ['volume', vid] })
+    },
+  })
+  return (
+    <li className="space-y-1 rounded-lg border border-line bg-paper/50 p-2.5">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <StatusChip tone={f.severity === 'major' ? 'error' : 'running'}>{t(`review.kind.${f.kind}`)}</StatusChip>
+        <LineLink vid={vid} finding={f} />
+      </div>
+      <p>
+        “{f.quote}” <span className="text-ink-muted">{f.reason}</span>
+      </p>
+      {f.suggestion && (
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="min-w-0 flex-1 basis-64 space-y-1 text-xs text-ink-muted">
+            {f.current && (
+              <p>
+                {t('review.readCurrent')} {stripTags(f.current)}
+              </p>
+            )}
+            <p>
+              {t('review.readSuggestion')} <span className="text-ink">{stripTags(f.suggestion)}</span>
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={t('review.readApplyLabel', { chapter: f.chapter, line: f.ordinal })}
+            pending={apply.isPending}
+            disabled={apply.isPending}
+            onClick={() => apply.mutate()}
+          >
+            {t('review.readApply')}
+          </Button>
+        </div>
+      )}
+      {apply.isError && <ErrorBox error={apply.error} />}
+    </li>
+  )
+}
+
+function LineLink({ vid, finding: f }: { vid: number; finding: ReadFinding }) {
+  const { t } = useTranslation()
+  return (
+    <Link
+      to="/v/$vid/editor"
+      params={{ vid: String(vid) }}
+      search={{ segment: f.segment_id }}
+      className="font-medium text-moss underline-offset-4 hover:underline"
+    >
+      {t('review.readLine', { chapter: f.chapter, line: f.ordinal })}
+    </Link>
   )
 }
 

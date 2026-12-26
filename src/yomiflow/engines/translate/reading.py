@@ -80,6 +80,7 @@ class ReadFinding(BaseModel):
     suggestion: str = ""
     reason: str = ""
     line_hash: str = ""  # of the text that was read: the finding is about nothing else
+    current: str = ""  # that text, filled in for a shown report only
 
 
 class ReadResult(BaseModel):

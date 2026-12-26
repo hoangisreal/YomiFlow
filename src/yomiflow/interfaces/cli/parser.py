@@ -471,7 +471,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--bilingual",
         action="store_true",
-        help="keep each English paragraph above its translation; file '... (vi) (song ngữ).epub'",
+        help="keep each original paragraph above its translation; file '... (vi) (song ngữ).epub'",
     )
     p.add_argument(
         "--font",

@@ -1433,6 +1433,7 @@ export const en: Dict = {
     not_found: 'Not found: {{what}}',
     translation_empty: 'The translation is empty',
     tags_missing: 'Missing tag {{tags}}. Copy it from the original line (the show tags button) to its place.',
+    review_line_changed: 'The suggested line no longer applies: this line changed after the review read it',
     tags_wrong:
       'Tag {{tags}} is not right. Each tag of the original line must be there exactly once, written and nested as in the original.',
     volume_taken: '“{{series}}” already has volume {{volume}}; pick another number',
@@ -1748,9 +1749,13 @@ export const en: Dict = {
     readClosed: '{{count}} listed errors are gone because their lines were changed.',
     readClosed_one: '{{count}} listed error is gone because its line was changed.',
     readClean: 'No wrong line found.',
-    readNote: 'The review only points these out; it changed none of the lines listed here. The model can be wrong too.',
+    readNote: 'The review only points these out; it changed none of the lines listed here. The model can be wrong too. Apply takes the suggested line, which is then kept like an edit of your own.',
     readLine: 'Chapter {{chapter}}, line {{line}}',
+    readCurrent: 'Now:',
     readSuggestion: 'Suggested:',
+    readApply: 'Apply',
+    readApplyLabel: 'Apply the suggested line for chapter {{chapter}}, line {{line}}',
+    readApplied: 'Suggested line applied.',
     readMinorToggle: 'Minor errors ({{count}})',
     kind: {
       meaning: 'Meaning',

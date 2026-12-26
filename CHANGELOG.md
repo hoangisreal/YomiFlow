@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The model comparison takes a reasoning effort for each version, so one model can be compared with itself at two efforts. Using the winner sets both.
 - A combined way of editing (Settings → AI review & editor defaults, or `yomiflow refine --mode both`): the translate model proofreads the whole volume, then the review model edits only the scenes that still have a finding. It costs a little more than proofreading alone and is off unless chosen.
 - The AI review can read the whole volume (Settings → AI review, or `yomiflow review --read whole`). It lists every line it finds wrong with the words that are wrong, the kind of error, how serious it is and a suggested line, and links to the line. It says how much of the volume was read, gives no score, and changes nothing by itself. A stopped run goes on where it was. The default is still a scored sample.
+- Each line a whole read finds wrong has an Apply button beside its suggestion, and shows the line as it is now. An applied line is kept like an edit of your own; a line that changed since the review is left alone.
 
 ### Changed
 - Settings suggest a medium effort when the AI review reads the whole volume at a lower one: it finds far more there.

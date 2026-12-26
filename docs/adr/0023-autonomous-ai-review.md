@@ -24,6 +24,8 @@ verify an edit before trusting the evaluator that asked for it, and leave clean 
   `address`, `term`, `style`), `major` or `minor`, the wrong words quoted, a suggested line. It **changes no text**.
   - A finding whose quote is not in the line it names is dropped: that is the check on an evaluator that makes things
     up. Hand-edited lines and lines changed since are left out of the report and of its verdict.
+  - The reader can take a suggested line, one at a time (`apply_suggestion`). It is written as their own hand edit:
+    checked for tags, locked, and refused once the line is no longer the text that was read.
   - It gives counts and coverage, no 0-100 score: the scores of the sample stayed at 92-93 on seven real reviews that
     fixed nothing.
   - Each part is an `event` row keyed by the exact request, model, effort and `READ_VERSION`, so a stopped run goes on

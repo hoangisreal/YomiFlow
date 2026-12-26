@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 
 from yomiflow.engines.translate import reading, reviewer
@@ -22,6 +23,7 @@ from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
+from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.kinds import job_fn
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
@@ -346,6 +348,66 @@ def test_the_shown_report_leaves_out_lines_changed_since(tmp_path: Path) -> None
     assert report is not None and report.read is not None
     assert len(report.read.findings) == 2
     assert report.read.closed == 2
+
+
+def _reported(
+    settings: Settings, vol: int, **changes: str
+) -> tuple[TestClient, list[dict[str, Any]]]:
+    """A stored whole read with one finding for each part, as the app gets it."""
+    settings.ensure_dirs()
+
+    def answer(request: LLMRequest) -> str:
+        return _answer(_error(_asked(request)[0], **changes))
+
+    runner = LLMRunner(MockProvider(responder=answer), budget=Budget(None))
+    result = _read(settings, vol, answer)
+    reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    report = client.get(f"/api/v1/volumes/{vol}/review-report").json()["report"]
+    return client, report["read"]["findings"]
+
+
+def _body(finding: dict[str, Any]) -> dict[str, Any]:
+    return {k: finding[k] for k in ("segment_id", "kind", "line_hash")}
+
+
+def test_the_reader_takes_a_suggested_line(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    client, (first, second) = _reported(settings, vol, fix="Mưa rơi khắp phố.")
+    before = _texts(settings, vol)
+    assert first["current"] == before[first["segment_id"]]
+    url = f"/api/v1/volumes/{vol}/review-report/apply"
+    saved = client.post(url, json=_body(first))
+    assert saved.status_code == 200
+    line = saved.json()["translation"]
+    assert line["text"] == "Mưa rơi khắp phố." and line["human_locked"]
+    changed = {i for i, text in _texts(settings, vol).items() if text != before[i]}
+    assert changed == {first["segment_id"]}
+    report = client.get(f"/api/v1/volumes/{vol}/review-report").json()["report"]
+    assert [f["segment_id"] for f in report["read"]["findings"]] == [second["segment_id"]]
+
+
+def test_a_suggestion_never_replaces_a_line_changed_since(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    client, (first, second) = _reported(settings, vol, fix="Mưa rơi khắp phố.")
+    with open_db(settings.db_path) as conn:
+        _write(conn, first["segment_id"], "Mưa rơi dưới phố.")
+    services.edit_segment(settings, second["segment_id"], "Mưa, theo ý tôi.")
+    before = _texts(settings, vol)
+    for finding in (first, second):
+        said = client.post(f"/api/v1/volumes/{vol}/review-report/apply", json=_body(finding))
+        assert said.status_code == 409 and "review_line_changed" in said.text
+    assert _texts(settings, vol) == before
+
+
+@pytest.mark.parametrize("fix", ["Mưa <t1>rơi</t1>.", ""])
+def test_a_suggestion_the_book_cannot_take_is_refused(tmp_path: Path, fix: str) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    client, (first, _) = _reported(settings, vol, fix=fix)
+    before = _texts(settings, vol)
+    said = client.post(f"/api/v1/volumes/{vol}/review-report/apply", json=_body(first))
+    assert said.status_code == 422
+    assert _texts(settings, vol) == before
 
 
 def test_nothing_is_said_about_a_line_the_reader_locked(tmp_path: Path) -> None:

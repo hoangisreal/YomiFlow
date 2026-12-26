@@ -1363,6 +1363,7 @@ export const vi = {
     not_found: 'Không tìm thấy: {{what}}',
     translation_empty: 'Bản dịch đang trống',
     tags_missing: 'Thiếu thẻ {{tags}}. Chép lại từ câu gốc (nút hiện thẻ) vào đúng chỗ.',
+    review_line_changed: 'Câu đề nghị không còn dùng được: dòng này đã đổi sau khi tổng duyệt đọc',
     tags_wrong:
       'Thẻ {{tags}} chưa đúng. Mỗi thẻ của câu gốc phải có đúng một lần, viết và lồng nhau như câu gốc.',
     volume_taken: 'Bộ “{{series}}” đã có tập {{volume}}; chọn số tập khác',
@@ -1672,9 +1673,13 @@ export const vi = {
     readPartial: 'Phần còn lại model chưa trả lời được; chạy lại để đọc tiếp đúng phần đó.',
     readClosed: '{{count}} lỗi đã liệt kê không còn nữa vì dòng đó đã được sửa.',
     readClean: 'Không tìm thấy dòng nào sai.',
-    readNote: 'Tổng duyệt chỉ chỉ ra lỗi, chưa sửa dòng nào trong danh sách này. Model cũng có thể báo nhầm.',
+    readNote: 'Tổng duyệt chỉ chỉ ra lỗi, chưa sửa dòng nào trong danh sách này. Model cũng có thể báo nhầm. Bấm Áp dụng để dùng câu đề nghị; dòng đó được giữ như khi bạn sửa tay.',
     readLine: 'Chương {{chapter}}, dòng {{line}}',
+    readCurrent: 'Hiện tại:',
     readSuggestion: 'Đề nghị:',
+    readApply: 'Áp dụng',
+    readApplyLabel: 'Áp dụng câu đề nghị cho chương {{chapter}}, dòng {{line}}',
+    readApplied: 'Đã áp dụng câu đề nghị.',
     readMinorToggle: 'Xem lỗi nhẹ ({{count}})',
     kind: {
       meaning: 'Sai nghĩa',

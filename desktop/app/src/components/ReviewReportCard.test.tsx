@@ -9,9 +9,10 @@ import i18n from '../i18n'
 import type { AuditReport, ChapterAuditScore, ReadFinding, ReadResult } from '../lib/ui/features'
 import { ReviewReportCard } from './ReviewReportCard'
 
-const api = vi.hoisted(() => ({ report: null as unknown, depth: 'sample', start: vi.fn() }))
+const api = vi.hoisted(() => ({ report: null as unknown, depth: 'sample', start: vi.fn(), apply: vi.fn() }))
 
 vi.mock('../lib/ui/features', () => ({
+  applySuggestion: api.apply,
   getReviewReport: vi.fn(async () => ({ report: api.report, actions: [] })),
   getReviewSettings: vi.fn(async () => ({ refine_mode: 'session', auto_review: false, review_depth: api.depth })),
 }))
@@ -126,6 +127,7 @@ describe('ReviewReportCard', () => {
     suggestion: `right ${id}`,
     reason: 'because',
     line_hash: '',
+    current: '',
     ...changes,
   })
   const wholeRead = (changes: Partial<ReadResult>): ReadResult => ({
@@ -157,6 +159,30 @@ describe('ReviewReportCard', () => {
     expect(screen.getByText('Minor errors (1)')).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent('/100')
     expect(document.body).not.toHaveTextContent('Not scored')
+  })
+
+  it('applies a suggested line only when asked, and says which one', async () => {
+    api.apply.mockResolvedValueOnce({})
+    const [first, second] = [finding(7, { current: 'now <t1>7</t1>' }), finding(8, { suggestion: '' })]
+    await show({ ...scores(null), read: wholeRead({ findings: [first, second] }) })
+    const button = await screen.findByRole('button', { name: 'Apply the suggested line for chapter 3, line 7' })
+    expect(screen.getByText(/now 7/)).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /Apply the suggested/ })).toHaveLength(1) // 8 has none
+    expect(api.apply).not.toHaveBeenCalled()
+    api.report = { ...(api.report as object), read: wholeRead({ findings: [second], closed: 1 }) }
+    fireEvent.click(button)
+    await vi.waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Suggested line applied. Chapter 3, line 7'))
+    expect(api.apply).toHaveBeenCalledWith(1, first)
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: /Apply the suggested/ })).not.toBeInTheDocument())
+  })
+
+  it('keeps the finding and says why when its line cannot be applied', async () => {
+    api.apply.mockRejectedValueOnce(new Error('the line changed'))
+    await show({ ...scores(null), read: wholeRead({ findings: [finding(7)] }) })
+    fireEvent.click(await screen.findByRole('button', { name: /Apply the suggested/ }))
+    expect(await screen.findByText(/the line changed/)).toBeInTheDocument()
+    expect(screen.getByRole('status')).toBeEmptyDOMElement()
+    expect(screen.getByText(/right 7/)).toBeInTheDocument()
   })
 
   it('says so when a whole read found nothing', async () => {

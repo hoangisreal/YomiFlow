@@ -87,6 +87,14 @@ export const saveReviewSettings = async (body: ReviewSettings) =>
 export const getReviewReport = async (vid: number) =>
   unwrap(await (await api()).GET('/api/v1/volumes/{vid}/review-report', { params: { path: { vid } } }))
 
+export const applySuggestion = async (vid: number, { segment_id, kind, line_hash = '' }: ReadFinding) =>
+  unwrap(
+    await (await api()).POST('/api/v1/volumes/{vid}/review-report/apply', {
+      params: { path: { vid } },
+      body: { segment_id, kind, line_hash },
+    }),
+  )
+
 export function styleEquals(a: ExportStyle, b: ExportStyle): boolean {
   return (
     a.font_preset === b.font_preset &&

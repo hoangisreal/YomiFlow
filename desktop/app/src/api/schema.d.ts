@@ -1877,6 +1877,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/review-report/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Suggestion Apply
+         * @description Write the suggested line of one finding as a hand edit (locked). 409 when the line
+         *     changed since it was read, 422 when the suggestion breaks the line's tags.
+         */
+        post: operations["review_suggestion_apply_api_v1_volumes__vid__review_report_apply_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/route": {
         parameters: {
             query?: never;
@@ -3909,6 +3930,11 @@ export interface components {
             /** Chapter Id */
             chapter_id: number;
             /**
+             * Current
+             * @default
+             */
+            current: string;
+            /**
              * Kind
              * @enum {string}
              */
@@ -4721,6 +4747,21 @@ export interface components {
             rule: components["schemas"]["ProposedRule"];
             /** Source Term */
             source_term?: string | null;
+        };
+        /**
+         * SuggestionBody
+         * @description Which finding of the shown report; its text is read from the stored one.
+         */
+        SuggestionBody: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "meaning" | "address" | "term" | "style";
+            /** Line Hash */
+            line_hash: string;
+            /** Segment Id */
+            segment_id: number;
         };
         /** SuggestionExample */
         SuggestionExample: {
@@ -8409,6 +8450,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReviewReportView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_suggestion_apply_api_v1_volumes__vid__review_report_apply_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuggestionBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SegmentView"];
                 };
             };
             /** @description Validation Error */

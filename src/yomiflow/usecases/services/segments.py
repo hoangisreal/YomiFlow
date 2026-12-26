@@ -9,9 +9,12 @@ from pydantic import BaseModel
 
 from yomiflow.engines.lines import translator_note_of
 from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.translate.reading import Kind
+from yomiflow.engines.translate.reviewer import load_review_report
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
-from yomiflow.infra.store.errors import NotFoundError
+from yomiflow.infra.store.errors import NotFoundError, StoreError
+from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.hand_edit import HandEditError, check_hand_edit
 
@@ -106,6 +109,27 @@ def edit_segment(settings: Settings, segment_id: int, text: str) -> SegmentView:
         seg = repo.get_segment(conn, segment_id)
         _write_by_hand(conn, seg, text.strip())
         return _one_view(conn, seg)
+
+
+def apply_suggestion(
+    settings: Settings, volume_id: int, segment_id: int, kind: Kind, line_hash: str
+) -> SegmentView:
+    """Take the line the AI review suggests: a hand edit, as the reader chose it.
+
+    The text comes from the stored report, and only while the line is as the review read it: an
+    old window must not put a suggestion over a newer translation or the reader's own words."""
+    with open_db(settings.db_path) as conn, transaction(conn):
+        report = load_review_report(conn, volume_id).report
+        read = report.read if report is not None else None
+        for f in read.findings if read is not None else []:
+            if (f.segment_id, f.kind, f.line_hash) == (segment_id, kind, line_hash):
+                seg = repo.get_segment(conn, segment_id)
+                _write_by_hand(conn, seg, f.suggestion)
+                return _one_view(conn, seg)
+    raise coded(
+        StoreError("câu đề nghị không còn dùng được: dòng này đã đổi sau khi tổng duyệt đọc"),
+        "review_line_changed",
+    )
 
 
 def restore_attempt(settings: Settings, segment_id: int, attempt_id: int) -> SegmentView:

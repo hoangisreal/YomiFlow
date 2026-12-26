@@ -8,8 +8,9 @@ from pydantic import BaseModel
 
 from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.epub.style import MAX_FONT_BYTES, ExportStyle, FontFamilyInfo
+from yomiflow.engines.translate.reading import Kind
 from yomiflow.engines.translate.reviewer import ReviewReportView
-from yomiflow.interfaces.web.errors import call, http_error, store_call
+from yomiflow.interfaces.web.errors import call, edit_call, http_error, store_call
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.interfaces.web.uploads import save_upload
 from yomiflow.usecases import services
@@ -25,6 +26,14 @@ class ExportBody(BaseModel):
     bilingual: bool = False
     # Optional font & typography choices (ADR-0022); None uses settings.export_style.
     style: ExportStyle | None = None
+
+
+class SuggestionBody(BaseModel):
+    """Which finding of the shown report; its text is read from the stored one."""
+
+    segment_id: int
+    kind: Kind
+    line_hash: str
 
 
 def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
@@ -105,6 +114,16 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
     def review_report_get(vid: int) -> ReviewReportView:
         """Latest MAS-LitEval AI quality audit report and recent auto-fix/dismiss actions."""
         return store_call(lambda: services.last_review_report(settings, vid))
+
+    @r.post("/volumes/{vid}/review-report/apply")
+    def review_suggestion_apply(vid: int, body: SuggestionBody) -> services.SegmentView:
+        """Write the suggested line of one finding as a hand edit (locked). 409 when the line
+        changed since it was read, 422 when the suggestion breaks the line's tags."""
+        return edit_call(
+            lambda: services.apply_suggestion(
+                settings, vid, body.segment_id, body.kind, body.line_hash
+            )
+        )
 
     @r.get("/volumes/{vid}/export/file", response_class=FileResponse)
     def export_file(vid: int) -> FileResponse:

@@ -259,6 +259,34 @@
     "title": "Anchor",
     "type": "object"
    },
+   "ApplyAllBody": {
+    "properties": {
+     "kinds": {
+      "items": {
+       "enum": [
+        "meaning",
+        "address",
+        "term",
+        "style"
+       ],
+       "type": "string"
+      },
+      "minItems": 1,
+      "title": "Kinds",
+      "type": "array"
+     },
+     "ran_at": {
+      "title": "Ran At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kinds",
+     "ran_at"
+    ],
+    "title": "ApplyAllBody",
+    "type": "object"
+   },
    "Arranged": {
     "properties": {
      "before": {
@@ -821,6 +849,47 @@
      "budget_usd"
     ],
     "title": "BudgetView",
+    "type": "object"
+   },
+   "BulkApplied": {
+    "properties": {
+     "applied": {
+      "title": "Applied",
+      "type": "integer"
+     },
+     "left_to_choose": {
+      "title": "Left To Choose",
+      "type": "integer"
+     },
+     "refused": {
+      "title": "Refused",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "applied",
+     "left_to_choose",
+     "refused"
+    ],
+    "title": "BulkApplied",
+    "type": "object"
+   },
+   "BulkUndone": {
+    "properties": {
+     "kept": {
+      "title": "Kept",
+      "type": "integer"
+     },
+     "restored": {
+      "title": "Restored",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "restored",
+     "kept"
+    ],
+    "title": "BulkUndone",
     "type": "object"
    },
    "CallPage": {
@@ -1892,6 +1961,40 @@
      "cost_usd"
     ],
     "title": "CostSummary",
+    "type": "object"
+   },
+   "DismissBody": {
+    "properties": {
+     "dismissed": {
+      "default": true,
+      "title": "Dismissed",
+      "type": "boolean"
+     },
+     "kind": {
+      "enum": [
+       "meaning",
+       "address",
+       "term",
+       "style"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "line_hash": {
+      "title": "Line Hash",
+      "type": "string"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "segment_id",
+     "kind",
+     "line_hash"
+    ],
+    "title": "DismissBody",
     "type": "object"
    },
    "Edge": {
@@ -4515,6 +4618,11 @@
       "title": "Severity",
       "type": "string"
      },
+     "source": {
+      "default": "",
+      "title": "Source",
+      "type": "string"
+     },
      "suggestion": {
       "default": "",
       "title": "Suggestion",
@@ -4538,6 +4646,11 @@
      "closed": {
       "default": 0,
       "title": "Closed",
+      "type": "integer"
+     },
+     "dismissed": {
+      "default": 0,
+      "title": "Dismissed",
       "type": "integer"
      },
      "dropped": {
@@ -5106,6 +5219,16 @@
       "anyOf": [
        {
         "$ref": "#/components/schemas/AuditReport"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "undoable": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/UndoableBatch"
        },
        {
         "type": "null"
@@ -6829,6 +6952,37 @@
      "total"
     ],
     "title": "UncoveredDocument",
+    "type": "object"
+   },
+   "UndoBody": {
+    "properties": {
+     "batch_id": {
+      "title": "Batch Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "batch_id"
+    ],
+    "title": "UndoBody",
+    "type": "object"
+   },
+   "UndoableBatch": {
+    "properties": {
+     "batch_id": {
+      "title": "Batch Id",
+      "type": "string"
+     },
+     "lines": {
+      "title": "Lines",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "batch_id",
+     "lines"
+    ],
+    "title": "UndoableBatch",
     "type": "object"
    },
    "ValidationError": {
@@ -12114,6 +12268,158 @@
      }
     },
     "summary": "Review Suggestion Apply",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/review-report/apply-all": {
+   "post": {
+    "description": "Take every suggested line of the asked kinds as hand edits; a line with two different\nsuggestions is left. 409 when another review replaced the report.",
+    "operationId": "review_apply_all_api_v1_volumes__vid__review_report_apply_all_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ApplyAllBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BulkApplied"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Apply All",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/review-report/dismiss": {
+   "post": {
+    "description": "Leave a false alarm out of the report, or bring it back.",
+    "operationId": "review_finding_dismiss_api_v1_volumes__vid__review_report_dismiss_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DismissBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Finding Dismiss",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/review-report/undo": {
+   "post": {
+    "description": "Give back the lines the newest \"apply all\" replaced, except those edited since.",
+    "operationId": "review_apply_all_undo_api_v1_volumes__vid__review_report_undo_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/UndoBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BulkUndone"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Review Apply All Undo",
     "tags": [
      "v1"
     ]

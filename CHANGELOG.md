@@ -4,6 +4,14 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- The list of a whole AI review can be taken at once: "Apply all" writes the suggested lines, all of them or one kind of error, and they are kept like edits of your own. A line whose errors do not agree on one suggestion is left for you. The last "Apply all" can be undone, for the lines you have not touched since.
+- A false alarm can be dismissed from that list, and stays dismissed when the volume is reviewed again.
+- Each entry shows the original line, and highlights the words the suggestion changes.
+
+### Fixed
+- The list of the AI review no longer scrolls inside a small box of its own.
+
 ## [0.6.1] — 2026-12-26
 
 ### Fixed

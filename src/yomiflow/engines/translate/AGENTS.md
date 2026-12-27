@@ -34,15 +34,15 @@
 - `run_base.py`: `RunBase`: model route (`switch_route`), `_run_pool`, `_halt_calls`, `_accept`, `_write`, `_fail`
 - `scene.py`: `SceneTranslator`: `_translate_scene`, `_call_and_repair`, `_call_once`, `_batches`
 - `refine.py`: `SceneEditor`: `_refine_scene`, `_review_scene`, `_apply_edits` · `fix.py`: `LineFixer`
-- `rescue.py`: `LineRescuer`: `_rescue`, `_rescue_lines` (lines still missing after the run, then the next models) ·
-  `window.py`: `LineWindow`, `line_window` (a few lines, their neighbours and address pairs; shared with `fix.py`)
+- `rescue.py`: `LineRescuer`: `_rescue`, `_rescue_lines` (lines still missing, then next models) ·
+  `window.py`: `LineWindow`, `line_window` (a few lines with neighbours and address pairs; shared with `fix.py`)
 - `state.py`: `RunStats`, `RouteEntry`, `Ctx`, `Cancelled` · `budget.py`: `estimate_output_tokens`, `group_parts`
 - `answers.py`: `scene_answer`, `refined_drafts`, `merge_notes`
 - `prompt.py`: `system_prompt`, `chapter_message`, `scene_request`, `repair_request`, `pronoun_fix_request`
 - `parse.py`: `parse_output`, `length_problem`, `refine_problem`, `polish`, `parse_reply_text` (one stored line:
   `lines.py`)
-- `reviewer.py`: `resolve_open_issues`, `review_volume_consistency`, `audit_volume_quality` · `reading.py`:
-  `read_volume` (every line, reports errors by line and writes no text), `still_open`
+- `choices.py`: `undoable_batch` · `reviewer.py`: `resolve_open_issues`, `review_volume_consistency`, `audit_volume_quality` · `reading.py`:
+  `read_volume` (every line, errors by line, writes no text), `still_open`
 - `rules.py`: `apply_rules`, `apply_rules_to_volume`, `problem_of` · `regex_safety.py`: `is_unsafe`
 - `suggest.py`: `suggest` (rules and terms from repeated hand edits)
 - `probe.py`: `probe` (one paid test line) · `dryrun.py`: `echo_reply` (offline provider answers)

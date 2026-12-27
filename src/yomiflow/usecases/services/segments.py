@@ -3,13 +3,23 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Collection
 from typing import Literal
+from uuid import uuid4
 
 from pydantic import BaseModel
 
 from yomiflow.engines.lines import translator_note_of
 from yomiflow.engines.qa.checks import run_qa
-from yomiflow.engines.translate.reading import Kind
+from yomiflow.engines.translate.choices import (
+    APPLIED_EVENT,
+    DISMISSED_EVENT,
+    UNDONE_EVENT,
+    AppliedBatch,
+    AppliedLine,
+    undoable_batch,
+)
+from yomiflow.engines.translate.reading import Kind, ReadFinding
 from yomiflow.engines.translate.reviewer import load_review_report
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
@@ -130,6 +140,118 @@ def apply_suggestion(
         StoreError("câu đề nghị không còn dùng được: dòng này đã đổi sau khi tổng duyệt đọc"),
         "review_line_changed",
     )
+
+
+class BulkApplied(BaseModel):
+    applied: int
+    left_to_choose: int  # lines whose findings do not agree on one suggestion
+    refused: int  # lines whose suggestion would break their tags
+
+
+class BulkUndone(BaseModel):
+    restored: int
+    kept: int  # edited since the apply: left as they are
+
+
+def apply_suggestions(
+    settings: Settings, volume_id: int, kinds: Collection[Kind], ran_at: str
+) -> BulkApplied:
+    """Take the suggested line of every shown finding of ``kinds``, as hand edits, in one go.
+
+    A line whose findings do not all suggest the same text is left to the reader: taking one
+    rewrites and locks the whole line, so the others would leave the list unseen.
+    ``ran_at`` is the report the reader is looking at; another one may suggest other text."""
+    lines: list[AppliedLine] = []
+    left = refused = 0
+    with open_db(settings.db_path) as conn, transaction(conn):
+        repo.require_active(conn, volume_id)
+        report = load_review_report(conn, volume_id).report
+        if report is None or report.read is None or report.ran_at != ran_at:
+            raise coded(
+                StoreError("danh sách lỗi đã đổi sau một lượt tổng duyệt mới; xem lại rồi áp dụng"),
+                "review_changed",
+            )
+        by_line: dict[int, list[ReadFinding]] = {}
+        for f in report.read.findings:
+            by_line.setdefault(f.segment_id, []).append(f)
+        for segment_id, found in by_line.items():
+            if not any(f.kind in kinds and f.suggestion for f in found):
+                continue
+            if len({f.suggestion for f in found}) > 1:
+                left += 1
+                continue
+            seg = repo.get_segment(conn, segment_id)
+            try:
+                check_hand_edit(seg.source_text, found[0].suggestion)
+            except HandEditError:
+                refused += 1
+                continue
+            before = repo.get_translations(conn, [segment_id])[segment_id]
+            override = repo.override_text(conn, segment_id)
+            repo.set_human_translation(conn, segment_id=segment_id, text=found[0].suggestion)
+            written = repo.get_translations(conn, [segment_id])[segment_id]
+            lines.append(AppliedLine(before=before, written=written, override=override))
+        if lines:
+            batch = AppliedBatch(batch_id=uuid4().hex, lines=lines)
+            repo.add_event(
+                conn, volume_id=volume_id, kind=APPLIED_EVENT, payload=batch.model_dump()
+            )
+            run_qa(conn, volume_id, segment_ids=[x.written.segment_id for x in lines])
+    return BulkApplied(applied=len(lines), left_to_choose=left, refused=refused)
+
+
+def undo_suggestions(settings: Settings, volume_id: int, batch_id: str) -> BulkUndone:
+    """Give back the lines an "apply all" replaced, except those edited since."""
+    with open_db(settings.db_path) as conn, transaction(conn):
+        repo.require_active(conn, volume_id)
+        found = undoable_batch(conn, volume_id)
+        if found is None or found[0].batch_id != batch_id:
+            raise coded(StoreError("lượt áp dụng này không còn hoàn tác được"), "review_batch_gone")
+        batch = found[0]
+        # Newest first: two lines with the same source share one remembered hand edit.
+        restored = [
+            x.written.segment_id
+            for x in reversed(batch.lines)
+            if repo.take_back_hand_edit(
+                conn, written=x.written, before=x.before, override_before=x.override
+            )
+        ]
+        repo.add_event(conn, volume_id=volume_id, kind=UNDONE_EVENT, payload={"batch_id": batch_id})
+        run_qa(conn, volume_id, segment_ids=restored)
+    return BulkUndone(restored=len(restored), kept=len(batch.lines) - len(restored))
+
+
+def dismiss_finding(
+    settings: Settings,
+    volume_id: int,
+    segment_id: int,
+    kind: Kind,
+    line_hash: str,
+    *,
+    dismissed: bool = True,
+) -> None:
+    """Leave a false alarm out of the shown report (``dismissed=False`` brings it back)."""
+    key = (segment_id, kind, line_hash)
+    with open_db(settings.db_path) as conn, transaction(conn):
+        repo.require_active(conn, volume_id)
+        if dismissed:
+            report = load_review_report(conn, volume_id).report
+            read = report.read if report is not None else None
+            shown = read.findings if read is not None else []
+            if not any((f.segment_id, f.kind, f.line_hash) == key for f in shown):
+                raise coded(
+                    StoreError(
+                        "câu đề nghị không còn dùng được: dòng này đã đổi sau khi tổng duyệt đọc"
+                    ),
+                    "review_line_changed",
+                )
+        payload = {"segment_id": segment_id, "kind": kind, "line_hash": line_hash}
+        repo.add_event(
+            conn,
+            volume_id=volume_id,
+            kind=DISMISSED_EVENT,
+            payload=payload | {"dismissed": dismissed},
+        )
 
 
 def restore_attempt(settings: Settings, segment_id: int, attempt_id: int) -> SegmentView:

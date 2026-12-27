@@ -81,6 +81,7 @@ class ReadFinding(BaseModel):
     reason: str = ""
     line_hash: str = ""  # of the text that was read: the finding is about nothing else
     current: str = ""  # that text, filled in for a shown report only
+    source: str = ""  # the line it translates, filled in for a shown report only
 
 
 class ReadResult(BaseModel):
@@ -89,6 +90,7 @@ class ReadResult(BaseModel):
     dropped: int = 0  # findings that quoted words the line does not have
     findings: list[ReadFinding] = Field(default_factory=list)
     closed: int = 0  # findings left out of a shown report: their line was changed or locked since
+    dismissed: int = 0  # left out of a shown report: the reader called them false alarms
     started_at: str = ""  # a line edited later than this was not read as it is now
     stuck: bool = False  # another run got no further: the rest is refused, not interrupted
 

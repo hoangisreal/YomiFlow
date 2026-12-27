@@ -1,9 +1,21 @@
 // Autonomous AI Review Report Card (MAS-LitEval 3-pillar score, ADR-0023).
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { applySuggestion, getReviewReport, getReviewSettings, type ReadFinding, type ReadResult } from '../lib/ui/features'
+import {
+  applyAllSuggestions,
+  applySuggestion,
+  dismissFinding,
+  getReviewReport,
+  getReviewSettings,
+  undoApplyAll,
+  type FindingKind,
+  type ReadFinding,
+  type ReadResult,
+} from '../lib/ui/features'
+import { useConfirm } from '../lib/ui/confirm'
+import { wordDiff, type Piece } from '../lib/text/diff'
 import { useStartJob } from '../lib/jobs/volume'
 import { usd } from '../lib/text/format'
 import { stripTags } from '../lib/text/text'
@@ -91,7 +103,14 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
               </span>
             </div>
 
-            {report.read && <WholeRead vid={vid} read={report.read} />}
+            {/* Also without a whole read: an earlier apply all can still be undone. */}
+            <WholeRead
+              vid={vid}
+              busy={busy}
+              ranAt={report.ran_at}
+              read={report.read}
+              undoable={query.data?.undoable}
+            />
 
             {report.redo_written > 0 && (
               <p className="text-xs text-ink-muted">{t('review.redoCount', { count: report.redo_written })}</p>
@@ -199,68 +218,212 @@ export function ReviewReportCard({ vid, busy, estimateUsd }: Props) {
   )
 }
 
-function WholeRead({ vid, read }: { vid: number; read: ReadResult }) {
+const KINDS: FindingKind[] = ['meaning', 'address', 'term', 'style']
+
+/** How many lines "apply all" would write: the server's rule (`apply_suggestions`). A line is left
+ * to the reader when its findings, of any kind, do not all suggest the same text. */
+function linesToApply(findings: ReadFinding[], kinds: FindingKind[]): number {
+  const lines = new Map<number, ReadFinding[]>()
+  for (const f of findings) lines.set(f.segment_id, [...(lines.get(f.segment_id) ?? []), f])
+  return [...lines.values()].filter(
+    (on) =>
+      on.some((f) => f.suggestion && kinds.includes(f.kind)) && new Set(on.map((f) => f.suggestion)).size === 1,
+  ).length
+}
+
+/** What the last action did, said above the list: the rows it was about are gone. */
+type Notice =
+  | { done: 'one' | 'dismissed' | 'restored'; finding: ReadFinding }
+  | { done: 'all'; applied: number; left: number; refused: number }
+  | { done: 'undone'; restored: number; kept: number }
+
+interface WholeReadProps {
+  vid: number
+  busy: boolean
+  ranAt: string
+  read?: ReadResult | null // none when a later review read only a sample
+  undoable?: { batch_id: string; lines: number } | null
+}
+
+function WholeRead({ vid, busy, ranAt, read, undoable }: WholeReadProps) {
   const { t } = useTranslation()
-  const [applied, setApplied] = useState<ReadFinding | null>(null) // the last one: its row is gone
-  const { lines_read = 0, lines_total = 0, closed = 0, findings = [] } = read
-  const major = findings.filter((f) => f.severity === 'major')
-  const minor = findings.filter((f) => f.severity === 'minor')
+  const qc = useQueryClient()
+  const confirm = useConfirm()
+  const [notice, setNotice] = useState<Notice | null>(null)
+  const [filter, setFilter] = useState<FindingKind | 'all'>('all')
+  // Once open it stays open: an undo that brings a major error back must not fold the list away.
+  const [minorOpen, setMinorOpen] = useState(false)
+  const { lines_read = 0, lines_total = 0, closed = 0, dismissed = 0, findings = [] } = read ?? {}
+  const counts = KINDS.map((kind) => ({ kind, count: findings.filter((f) => f.kind === kind).length })).filter(
+    (c) => c.count > 0,
+  )
+  // A kind whose last finding went away would leave an empty list behind an unseen filter.
+  const active = counts.some((c) => c.kind === filter) ? filter : 'all'
+  const shown = findings.filter((f) => active === 'all' || f.kind === active)
+  const major = shown.filter((f) => f.severity === 'major')
+  const minor = shown.filter((f) => f.severity === 'minor')
+  const writable = linesToApply(findings, active === 'all' ? KINDS : [active])
+
+  const refresh = () => qc.invalidateQueries({ queryKey: ['volume', vid] })
+  const applyAll = useMutation({
+    mutationFn: (seen: { kinds: FindingKind[]; ranAt: string }) => applyAllSuggestions(vid, seen.kinds, seen.ranAt),
+    onSuccess: (r) => setNotice({ done: 'all', applied: r.applied, left: r.left_to_choose, refused: r.refused }),
+    onSettled: refresh, // a refused apply means the list on screen is old
+  })
+  const undo = useMutation({
+    mutationFn: (batch: string) => undoApplyAll(vid, batch),
+    onSuccess: (r) => setNotice({ done: 'undone', restored: r.restored, kept: r.kept }),
+    onSettled: refresh,
+  })
+  const restore = useMutation({
+    mutationFn: (finding: ReadFinding) => dismissFinding(vid, finding, false),
+    onSuccess: (_, finding) => setNotice({ done: 'restored', finding }),
+    onSettled: refresh,
+  })
+  const pending = applyAll.isPending || undo.isPending || restore.isPending
+  const reset = () => {
+    applyAll.reset()
+    undo.reset()
+    restore.reset()
+  }
+
+  const askAndApply = async () => {
+    reset()
+    // What the question is about: the list may be refetched while it is open.
+    const seen = { kinds: active === 'all' ? KINDS : [active], ranAt }
+    if (await confirm(t('review.applyAllAsk', { count: writable }))) applyAll.mutate(seen)
+  }
+
   return (
     <div className="space-y-2">
-      <p className="text-xs text-ink-muted">
-        {t('review.readCoverage', {
-          read: lines_read,
-          lines: lines_total,
-          percent: lines_total ? Math.floor((100 * lines_read) / lines_total) : 100,
-        })}{' '}
-        {lines_read < lines_total && `${t('review.readPartial')} `}
-        {closed > 0 && t('review.readClosed', { count: closed })}
-      </p>
-      {findings.length === 0 && closed === 0 && lines_read > 0 && <p>{t('review.readClean')}</p>}
+      {read && (
+        <p className="text-xs text-ink-muted">
+          {t('review.readCoverage', {
+            read: lines_read,
+            lines: lines_total,
+            percent: lines_total ? Math.floor((100 * lines_read) / lines_total) : 100,
+          })}{' '}
+          {lines_read < lines_total && `${t('review.readPartial')} `}
+          {closed > 0 && t('review.readClosed', { count: closed })}{' '}
+          {dismissed > 0 && t('review.readDismissed', { count: dismissed })}
+        </p>
+      )}
+      {read && findings.length === 0 && closed === 0 && dismissed === 0 && lines_read > 0 && (
+        <p>{t('review.readClean')}</p>
+      )}
       {findings.length > 0 && <p className="text-xs text-ink-muted">{t('review.readNote')}</p>}
+      <div className="flex flex-wrap items-center gap-2">
+        {counts.length > 1 &&
+          [{ kind: 'all' as const, count: findings.length }, ...counts].map((c) => (
+            <Button
+              key={c.kind}
+              size="sm"
+              variant={active === c.kind ? 'primary' : 'ghost'}
+              aria-pressed={active === c.kind}
+              onClick={() => setFilter(c.kind)}
+            >
+              {c.kind === 'all' ? t('review.filterAll') : t(`review.kind.${c.kind}`)} ({c.count})
+            </Button>
+          ))}
+        {writable > 0 && (
+          <Button size="sm" disabled={busy || pending} pending={applyAll.isPending} onClick={askAndApply}>
+            {t('review.applyAll', { count: writable })}
+          </Button>
+        )}
+        {undoable && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={busy || pending}
+            pending={undo.isPending}
+            onClick={() => {
+              reset()
+              undo.mutate(undoable.batch_id)
+            }}
+          >
+            {t('review.undoAll', { count: undoable.lines })}
+          </Button>
+        )}
+      </div>
       <p role="status" className="text-xs text-moss">
-        {applied && (
+        {(notice?.done === 'one' || notice?.done === 'dismissed' || notice?.done === 'restored') && (
           <>
-            {t('review.readApplied')} <LineLink vid={vid} finding={applied} />
+            {t(`review.notice.${notice.done}`)} <LineLink vid={vid} finding={notice.finding} />{' '}
+            {notice.done === 'dismissed' && (
+              <Button size="sm" variant="ghost" disabled={pending} onClick={() => restore.mutate(notice.finding)}>
+                {t('review.restore')}
+              </Button>
+            )}
           </>
         )}
+        {notice?.done === 'all' &&
+          [
+            t('review.appliedAll', { count: notice.applied }),
+            notice.left > 0 && t('review.leftToChoose', { count: notice.left }),
+            notice.refused > 0 && t('review.refused', { count: notice.refused }),
+          ]
+            .filter(Boolean)
+            .join(' ')}
+        {notice?.done === 'undone' &&
+          [
+            t('review.undone', { count: notice.restored }),
+            notice.kept > 0 && t('review.undoKept', { count: notice.kept }),
+          ]
+            .filter(Boolean)
+            .join(' ')}
       </p>
-      <Findings vid={vid} findings={major} onApplied={setApplied} />
+      {[applyAll, undo, restore].map(
+        (m, i) => m.isError && <ErrorBox key={i} error={m.error} />,
+      )}
+      <Findings vid={vid} findings={major} onDone={setNotice} />
       {minor.length > 0 && (
-        <details open={major.length === 0}>
+        <details open={minorOpen || major.length === 0} onToggle={(e) => setMinorOpen(e.currentTarget.open)}>
           <summary className="cursor-pointer text-xs font-medium text-ink-muted hover:text-ink">
             {t('review.readMinorToggle', { count: minor.length })}
           </summary>
-          <Findings vid={vid} findings={minor} onApplied={setApplied} />
+          <Findings vid={vid} findings={minor} onDone={setNotice} />
         </details>
       )}
     </div>
   )
 }
 
-type Applied = (finding: ReadFinding) => void
+type Done = (notice: Notice) => void
 
-function Findings({ vid, findings, onApplied }: { vid: number; findings: ReadFinding[]; onApplied: Applied }) {
+function Findings({ vid, findings, onDone }: { vid: number; findings: ReadFinding[]; onDone: Done }) {
   if (findings.length === 0) return null
   return (
-    <ul className="mt-2 max-h-96 space-y-2 overflow-auto pr-1">
+    <ul className="mt-2 space-y-2">
       {findings.map((f) => (
-        <Finding key={`${f.segment_id}-${f.kind}`} vid={vid} f={f} onApplied={onApplied} />
+        <Finding key={`${f.segment_id}-${f.kind}`} vid={vid} f={f} onDone={onDone} />
       ))}
     </ul>
   )
 }
 
-function Finding({ vid, f, onApplied }: { vid: number; f: ReadFinding; onApplied: Applied }) {
+function Finding({ vid, f, onDone }: { vid: number; f: ReadFinding; onDone: Done }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
+  const refresh = () => qc.invalidateQueries({ queryKey: ['volume', vid] })
   const apply = useMutation({
     mutationFn: () => applySuggestion(vid, f),
     onSuccess: () => {
-      onApplied(f)
-      return qc.invalidateQueries({ queryKey: ['volume', vid] })
+      onDone({ done: 'one', finding: f })
+      return refresh()
     },
   })
+  const dismiss = useMutation({
+    mutationFn: () => dismissFinding(vid, f),
+    onSuccess: () => {
+      onDone({ done: 'dismissed', finding: f })
+      return refresh()
+    },
+  })
+  const current = stripTags(f.current ?? '')
+  const suggestion = stripTags(f.suggestion ?? '')
+  const [was, now] = current && suggestion ? wordDiff(current, suggestion) : [null, null]
+  const place = { chapter: f.chapter, line: f.ordinal }
+  const pending = apply.isPending || dismiss.isPending
   return (
     <li className="space-y-1 rounded-lg border border-line bg-paper/50 p-2.5">
       <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -270,32 +433,65 @@ function Finding({ vid, f, onApplied }: { vid: number; f: ReadFinding; onApplied
       <p>
         “{f.quote}” <span className="text-ink-muted">{f.reason}</span>
       </p>
-      {f.suggestion && (
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <div className="min-w-0 flex-1 basis-64 space-y-1 text-xs text-ink-muted">
-            {f.current && (
-              <p>
-                {t('review.readCurrent')} {stripTags(f.current)}
-              </p>
-            )}
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-64 space-y-1 text-xs text-ink-muted">
+          {f.source && (
             <p>
-              {t('review.readSuggestion')} <span className="text-ink">{stripTags(f.suggestion)}</span>
+              {t('review.readSource')} {f.source}
             </p>
-          </div>
+          )}
+          {current && (
+            <p>
+              {t('review.readCurrent')} {was ? <Marked pieces={was} tone="bg-rust-soft" /> : current}
+            </p>
+          )}
+          {suggestion && (
+            <p>
+              {t('review.readSuggestion')}{' '}
+              <span className="text-ink">{now ? <Marked pieces={now} tone="bg-amber-soft" /> : suggestion}</span>
+            </p>
+          )}
+        </div>
+        <div className="flex gap-2">
           <Button
             size="sm"
             variant="ghost"
-            aria-label={t('review.readApplyLabel', { chapter: f.chapter, line: f.ordinal })}
-            pending={apply.isPending}
-            disabled={apply.isPending}
-            onClick={() => apply.mutate()}
+            aria-label={t('review.dismissLabel', place)}
+            pending={dismiss.isPending}
+            disabled={pending}
+            onClick={() => dismiss.mutate()}
           >
-            {t('review.readApply')}
+            {t('review.dismiss')}
           </Button>
+          {f.suggestion && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={t('review.readApplyLabel', place)}
+              pending={apply.isPending}
+              disabled={pending}
+              onClick={() => apply.mutate()}
+            >
+              {t('review.readApply')}
+            </Button>
+          )}
         </div>
-      )}
+      </div>
       {apply.isError && <ErrorBox error={apply.error} />}
+      {dismiss.isError && <ErrorBox error={dismiss.error} />}
     </li>
+  )
+}
+
+function Marked({ pieces, tone }: { pieces: Piece[]; tone: string }) {
+  return pieces.map((p, i) =>
+    p.changed ? (
+      <mark key={i} className={`rounded-sm text-ink ${tone}`}>
+        {p.text}
+      </mark>
+    ) : (
+      <Fragment key={i}>{p.text}</Fragment>
+    ),
   )
 }
 

@@ -1,6 +1,6 @@
 # ADR-0023: Autonomous AI review, targeted issue resolution, and quality audit
 
-**Status:** accepted (2026-12-21)
+**Status:** accepted (2026-12-21, amended 2026-12-27)
 
 ## Context
 After the whole chain readers still went through open QA findings by hand. Research on literary post-editing agrees on
@@ -24,8 +24,13 @@ verify an edit before trusting the evaluator that asked for it, and leave clean 
   `address`, `term`, `style`), `major` or `minor`, the wrong words quoted, a suggested line. It **changes no text**.
   - A finding whose quote is not in the line it names is dropped: that is the check on an evaluator that makes things
     up. Hand-edited lines and lines changed since are left out of the report and of its verdict.
-  - The reader can take a suggested line, one at a time (`apply_suggestion`). It is written as their own hand edit:
-    checked for tags, locked, and refused once the line is no longer the text that was read.
+  - The reader can take a suggested line (`apply_suggestion`). It is written as their own hand edit: checked for
+    tags, locked, and refused once the line is no longer the text that was read.
+  - Or take them all, filtered by kind (`apply_suggestions`, added 2026-12-27: a real volume lists over 100 minor
+    ones). Never automatic: the reader confirms. A line whose findings do not all suggest the same text is left, for
+    taking one rewrites the whole line and the others would go unseen. One "apply all" can be undone, for the lines
+    nobody touched since (ADR-0007), until a reset, start-over or notebook redo.
+  - A false alarm can be dismissed; it is keyed by the line as read, so another review does not bring it back.
   - It gives counts and coverage, no 0-100 score: the scores of the sample stayed at 92-93 on seven real reviews that
     fixed nothing.
   - Each part is an `event` row keyed by the exact request, model, effort and `READ_VERSION`, so a stopped run goes on

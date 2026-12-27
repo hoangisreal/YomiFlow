@@ -14,6 +14,7 @@ export type ChapterAuditScore = Schemas['ChapterAuditScore']
 export type AuditReport = Schemas['AuditReport']
 export type ReadResult = Schemas['ReadResult']
 export type ReadFinding = Schemas['ReadFinding']
+export type FindingKind = ReadFinding['kind']
 export type ReviewActionLog = Schemas['ReviewActionLog']
 export type ReviewReportView = Schemas['ReviewReportView']
 
@@ -92,6 +93,35 @@ export const applySuggestion = async (vid: number, { segment_id, kind, line_hash
     await (await api()).POST('/api/v1/volumes/{vid}/review-report/apply', {
       params: { path: { vid } },
       body: { segment_id, kind, line_hash },
+    }),
+  )
+
+export const applyAllSuggestions = async (vid: number, kinds: FindingKind[], ran_at: string) =>
+  unwrap(
+    await (await api()).POST('/api/v1/volumes/{vid}/review-report/apply-all', {
+      params: { path: { vid } },
+      body: { kinds, ran_at },
+    }),
+  )
+
+export const undoApplyAll = async (vid: number, batch_id: string) =>
+  unwrap(
+    await (await api()).POST('/api/v1/volumes/{vid}/review-report/undo', {
+      params: { path: { vid } },
+      body: { batch_id },
+    }),
+  )
+
+/** Leave a false alarm out of the report; `dismissed: false` brings it back. */
+export const dismissFinding = async (
+  vid: number,
+  { segment_id, kind, line_hash = '' }: ReadFinding,
+  dismissed = true,
+) =>
+  unwrapVoid(
+    await (await api()).POST('/api/v1/volumes/{vid}/review-report/dismiss', {
+      params: { path: { vid } },
+      body: { segment_id, kind, line_hash, dismissed },
     }),
   )
 

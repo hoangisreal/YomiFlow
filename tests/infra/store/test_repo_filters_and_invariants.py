@@ -150,3 +150,37 @@ def test_estimate_cost_handles_unknown_local_and_priced_models(tmp_path: Path) -
     paid_est = estimate_volume(conn, Settings(data_dir=tmp_path), vol, now=peak)
     dry_est = estimate_volume(conn, Settings(data_dir=tmp_path).all_on("echo"), vol, now=peak)
     assert paid_est.untranslated_tokens > dry_est.untranslated_tokens
+
+
+def test_taking_back_a_hand_edit_only_touches_the_line_that_edit_left(tmp_path: Path) -> None:
+    _db, conn, vol = fixture_volume(tmp_path)
+    line = repo.list_segments(conn, volume_id=vol)[0].id
+
+    def now() -> repo.TranslationRow:
+        return repo.get_translations(conn, [line])[line]
+
+    repo.write_machine_translation(
+        conn, segment_id=line, text="Máy.", origin="llm", model="m", cache_key="k"
+    )
+    before = now()
+    repo.set_human_translation(conn, segment_id=line, text="Đề nghị.")
+    written = now()
+
+    def take_back() -> bool:
+        return repo.take_back_hand_edit(conn, written=written, before=before, override_before=None)
+
+    # The same words typed again are a later choice of the reader, not the one being undone.
+    repo.set_human_translation(conn, segment_id=line, text="Đề nghị.")
+    conn.execute("UPDATE translation SET locked_at = 'later' WHERE segment_id = ?", (line,))
+    assert not take_back()
+    repo.set_human_translation(conn, segment_id=line, text="Của tôi.")
+    assert not take_back() and (now().text, now().human_locked) == ("Của tôi.", True)
+
+    repo.set_human_translation(conn, segment_id=line, text="Đề nghị.")
+    written = now()
+    repo.set_translation_notes(conn, segment_id=line, notes="ghi chú sau đó")
+    assert take_back()
+    back = now()
+    assert (back.text, back.origin, back.model, back.human_locked) == ("Máy.", "llm", "m", False)
+    assert back.notes == "ghi chú sau đó"
+    assert repo.list_attempts(conn, line)[-1].text == "Máy."

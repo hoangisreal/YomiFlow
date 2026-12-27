@@ -47,7 +47,8 @@ pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir de
 
 ## Invariants (breaking one = stop and ask)
 - Hand-edited translations (`human_locked`) are never overwritten: every write goes through the `store` guard. Only a
-  reset the reader ticked and confirmed removes them, after a backup (ADR-0007).
+  reset the reader ticked and confirmed removes them, after a backup, and undoing an "apply all" of
+  review suggestions gives back the lines it locked and nobody touched since (ADR-0007).
 - The model never sees raw XHTML: text goes through placeholders and a validator before the DOM is touched;
   EPUBs are edited in place on the original DOM, never rebuilt from text.
 - Never commit copyrighted book text, names or covers, not even in tests: fixtures are generated in code.

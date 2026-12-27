@@ -4,7 +4,7 @@
 - stdlib `sqlite3`; every value is a `?`/`:name` parameter, never f-string SQL.
 - Writes happen inside `transaction` (`BEGIN IMMEDIATE`). Machine text has one write path,
   `write_machine_translation`; the hand-edit lock is guarded there, in its SQL condition and by a trigger.
-  Only `remove_hand_edits` drops locked lines: a reset the reader confirmed, after a backup (ADR-0007).
+  `remove_hand_edits`, `take_back_hand_edit` unlock (ADR-0007).
 - `translation_attempt` is append-only; archive a volume instead of deleting.
 - `repo/` returns pydantic models, never `sqlite3.Row`; errors are the classes in `errors.py`.
 - Each thread opens its own connection (`open_db`). A full disk is one coded error: `is_disk_full`, `disk_full_named`.
@@ -24,8 +24,8 @@
   (history) · `human_override` (hand edits by `source_hash`, series-wide) · `translation_cache` · `scene_turn`
 - Notebook: `bible` `bible_snapshot` (JSON) · `prescan_result` (cast/map checkpoints)
 - Quality: `qa_issue` · `qa_rule_off` · `replace_rule`
-- Runs: `job` · `job_log` (bounded progress history) · `llm_call` (tokens, USD, latency, error by
-  `purpose`, chapter and scene) · `bad_reply` (replies the app could not use, bounded; holds book text) ·
+- Runs: `job` · `job_log` (progress, bounded) · `llm_call` (tokens, USD, latency, error by
+  `purpose`, chapter and scene) · `bad_reply` (unusable replies, bounded; book text) ·
   `event` (kinds such as `prescan.done`, `bible.approved`, `bible.redo`, `refine.scene`, `job.stop`, `export`) ·
   `batch_job` (unused)
 
@@ -36,7 +36,7 @@
 - `repo/rows.py`: every `…Row` model, `one_row`, `id_marks`, `nfc`
 - `repo/volumes.py`: `create_volume`, `require_active`, `archive_volume`, `get_or_create_series`, `place_volumes`
 - `repo/segments.py`: `list_segments`, `list_utterances`, `list_scenes`, `list_active_chapters`
-- `repo/translations.py`: `write_machine_translation`, `set_human_translation`, `unlock_translation`, `flag_stale`,
+- `repo/translations.py`: `write_machine_translation`, `set_human_translation`, `take_back_hand_edit`, `unlock_translation`, `flag_stale`,
   `flag_restart`, `settled`, `editable`, `carry_translation`, `apply_overrides`, `remove_hand_edits`, `discard_dry_run`, `last_change`,
   `failed_tries`, `last_failures` (why a line has no translation)
 - `repo/runs.py`: `cache_key`, `put_scene_turn`, `put_prescan`, `carry_prescan`

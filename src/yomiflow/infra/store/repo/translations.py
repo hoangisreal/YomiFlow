@@ -1,6 +1,7 @@
 """Translated lines. Every write to one in the library is here, behind the ``human_locked``
 guard. Locked lines are dropped by ``remove_hand_edits``, when the reader asked for just that, and
-by ``runs.reset_chapter_in_copy``, only in a scratch copy."""
+by ``runs.reset_chapter_in_copy``, only in a scratch copy; ``take_back_hand_edit`` unlocks the
+ones the reader's own bulk apply wrote, when they undo it."""
 
 from __future__ import annotations
 
@@ -298,6 +299,96 @@ def set_human_translation(conn: sqlite3.Connection, *, segment_id: int, text: st
                 "ON CONFLICT (series_id, source_hash) DO UPDATE SET text = excluded.text",
                 (series_id, seg.source_hash, text),
             )
+
+
+def override_text(conn: sqlite3.Connection, segment_id: int) -> str | None:
+    """The series' remembered hand edit for this line's source, if any."""
+    row = conn.execute(
+        "SELECT o.text FROM segment s JOIN volume v ON v.id = s.volume_id "
+        "JOIN human_override o ON o.series_id = v.series_id AND o.source_hash = s.source_hash "
+        "WHERE s.id = ?",
+        (segment_id,),
+    ).fetchone()
+    return None if row is None else str(row["text"])
+
+
+def as_written(current: TranslationRow | None, written: TranslationRow) -> bool:
+    """Still the very hand edit ``written`` was: not edited, unlocked or relocked since."""
+    return (
+        current is not None
+        and current.human_locked
+        and (current.origin, current.text, current.locked_at)
+        == (written.origin, written.text, written.locked_at)
+    )
+
+
+def take_back_hand_edit(
+    conn: sqlite3.Connection,
+    *,
+    written: TranslationRow,
+    before: TranslationRow,
+    override_before: str | None,
+) -> bool:
+    """Undo a hand edit the reader made by taking a suggestion: the machine line it replaced comes
+    back, unlocked, and the series forgets the edit. False (nothing written) once the line is no
+    longer as that edit left it: what the reader did since stays. Notes are not touched."""
+    with transaction(conn):
+        changed = conn.execute(
+            "UPDATE translation SET text = ?, origin = ?, model = ?, cache_key = ?, flag = ?, "
+            "raw_text = ?, human_locked = 0, locked_at = NULL, "
+            "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+            "WHERE segment_id = ? AND human_locked = 1 AND origin = 'human' AND text = ? "
+            "AND locked_at = ?",
+            (
+                before.text,
+                before.origin,
+                before.model,
+                before.cache_key,
+                before.flag,
+                before.raw_text,
+                written.segment_id,
+                written.text,
+                written.locked_at,
+            ),
+        ).rowcount
+        if not changed:
+            return False
+        record_attempt(
+            conn,
+            segment_id=written.segment_id,
+            text=before.text,
+            origin=before.origin,
+            model=before.model,
+            cache_key=None,
+            valid=True,
+            error="suggestion undone",
+        )
+        _forget_override(conn, written, override_before)
+    return True
+
+
+def _forget_override(
+    conn: sqlite3.Connection, written: TranslationRow, override_before: str | None
+) -> None:
+    """In every series the volume has been in (a move copies hand edits, ADR-0028), unless a line
+    the reader still holds there says the same."""
+    seg = get_segment(conn, written.segment_id)
+    home = get_volume(conn, seg.volume_id).series_id
+    for series_id in {home} | series_left(conn, seg.volume_id):
+        held = conn.execute(
+            "SELECT 1 FROM translation t JOIN segment s ON s.id = t.segment_id "
+            "JOIN volume v ON v.id = s.volume_id WHERE v.series_id = ? AND v.archived_at IS NULL "
+            "AND s.source_hash = ? AND t.human_locked = 1 AND t.origin = 'human' AND t.text = ?",
+            (series_id, seg.source_hash, written.text),
+        ).fetchone()
+        if held is not None:
+            continue
+        key = (series_id, seg.source_hash, written.text)
+        where = "WHERE series_id = ? AND source_hash = ? AND text = ?"
+        if override_before is None:
+            conn.execute("DELETE FROM human_override " + where, key)
+        else:
+            conn.execute("UPDATE human_override SET text = ? " + where, (override_before, *key))
 
 
 def replace_unlocked_text(conn: sqlite3.Connection, *, segment_id: int, text: str) -> None:

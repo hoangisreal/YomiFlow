@@ -31,6 +31,11 @@ from yomiflow.engines.lines import check_line, parse_notes
 from yomiflow.engines.qa import checks as qa_checks
 from yomiflow.engines.qa import leftovers, line_checks
 from yomiflow.engines.translate import prompt, rules
+from yomiflow.engines.translate.choices import (
+    UndoableBatch,
+    undoable_batch,
+    without_dismissed,
+)
 from yomiflow.engines.translate.parse import (
     SHORT,
     _plain_len,
@@ -190,6 +195,7 @@ class ReviewActionLog(BaseModel):
 class ReviewReportView(BaseModel):
     report: AuditReport | None = None
     actions: list[ReviewActionLog] = Field(default_factory=list)
+    undoable: UndoableBatch | None = None
 
 
 def _weighted_otqs(terminology: float, consistency: float, style: float) -> int:
@@ -838,10 +844,12 @@ def load_review_report(conn: sqlite3.Connection, volume_id: int) -> ReviewReport
     reset = repo.newest_event_id(conn, volume_id, repo.VOLUME_RESET)  # that text is gone
     report = AuditReport.model_validate(latest.payload) if latest else None
     if report is not None and report.read is not None:
-        trs = repo.get_translations(conn, [f.segment_id for f in report.read.findings])
-        report.read = still_open(report.read, trs)
+        read = without_dismissed(conn, volume_id, report.read, reset)
+        trs = repo.get_translations(conn, [f.segment_id for f in read.findings])
+        report.read = still_open(read, trs)
         for f in report.read.findings:
             f.current = trs[f.segment_id].text
+            f.source = repo.get_segment(conn, f.segment_id).plain_text
         report.verdict = _read_verdict(report.read, report.open_errors)
     actions: list[ReviewActionLog] = []
     for event_kind, action_name in (
@@ -863,4 +871,6 @@ def load_review_report(conn: sqlite3.Connection, volume_id: int) -> ReviewReport
                 )
             )
     actions.sort(key=lambda a: (a.round, a.segment_id), reverse=True)
-    return ReviewReportView(report=report, actions=actions[:100])
+    batch = undoable_batch(conn, volume_id)
+    undoable = UndoableBatch(batch_id=batch[0].batch_id, lines=batch[1]) if batch else None
+    return ReviewReportView(report=report, actions=actions[:100], undoable=undoable)

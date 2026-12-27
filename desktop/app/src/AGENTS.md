@@ -37,7 +37,7 @@ App
 - `lib/jobs/seriesQueue.ts`: `queueQuestions` · `lib/jobs/costQuestion.ts`: `costQuestions`
 - `lib/jobs/stages.ts`: `effortOf` · `lib/jobs/finished.ts`: `doneKind` ·
   `lib/jobs/readiness.ts`: `useReadiness`
-- `lib/text/errors.ts`: `errorText`, `errorPlace` · `lib/text/text.ts`: `stripTags` (every stored line shown as text)
+- `lib/text/errors.ts`: `errorText`, `errorPlace` · `lib/text/text.ts`: `stripTags` · `lib/text/diff.ts`: `wordDiff`
 - `lib/text/issueText.ts`, `lib/text/issues.ts`, `lib/text/issuePage.ts`: QA findings
 - `lib/text/bible.ts`, `lib/text/reference.ts`, `lib/text/compare.ts`: wording
 - `lib/text/search.ts`: `search`, `fold`, `untelex` · `lib/text/format.ts`: `usd`, `duration`

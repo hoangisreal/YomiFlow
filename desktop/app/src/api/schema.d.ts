@@ -1898,6 +1898,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/review-report/apply-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Apply All
+         * @description Take every suggested line of the asked kinds as hand edits; a line with two different
+         *     suggestions is left. 409 when another review replaced the report.
+         */
+        post: operations["review_apply_all_api_v1_volumes__vid__review_report_apply_all_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/review-report/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Finding Dismiss
+         * @description Leave a false alarm out of the report, or bring it back.
+         */
+        post: operations["review_finding_dismiss_api_v1_volumes__vid__review_report_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/review-report/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Apply All Undo
+         * @description Give back the lines the newest "apply all" replaced, except those edited since.
+         */
+        post: operations["review_apply_all_undo_api_v1_volumes__vid__review_report_undo_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/route": {
         parameters: {
             query?: never;
@@ -2256,6 +2317,13 @@ export interface components {
              */
             volume: number;
         };
+        /** ApplyAllBody */
+        ApplyAllBody: {
+            /** Kinds */
+            kinds: ("meaning" | "address" | "term" | "style")[];
+            /** Ran At */
+            ran_at: string;
+        };
         /** Arranged */
         Arranged: {
             /** Before */
@@ -2497,6 +2565,22 @@ export interface components {
         BudgetView: {
             /** Budget Usd */
             budget_usd: number | null;
+        };
+        /** BulkApplied */
+        BulkApplied: {
+            /** Applied */
+            applied: number;
+            /** Left To Choose */
+            left_to_choose: number;
+            /** Refused */
+            refused: number;
+        };
+        /** BulkUndone */
+        BulkUndone: {
+            /** Kept */
+            kept: number;
+            /** Restored */
+            restored: number;
         };
         /** CallPage */
         CallPage: {
@@ -2862,6 +2946,23 @@ export interface components {
             input_tokens: number;
             /** Output Tokens */
             output_tokens: number;
+        };
+        /** DismissBody */
+        DismissBody: {
+            /**
+             * Dismissed
+             * @default true
+             */
+            dismissed: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "meaning" | "address" | "term" | "style";
+            /** Line Hash */
+            line_hash: string;
+            /** Segment Id */
+            segment_id: number;
         };
         /** Edge */
         Edge: {
@@ -3961,6 +4062,11 @@ export interface components {
              */
             severity: "major" | "minor";
             /**
+             * Source
+             * @default
+             */
+            source: string;
+            /**
              * Suggestion
              * @default
              */
@@ -3973,6 +4079,11 @@ export interface components {
              * @default 0
              */
             closed: number;
+            /**
+             * Dismissed
+             * @default 0
+             */
+            dismissed: number;
             /**
              * Dropped
              * @default 0
@@ -4221,6 +4332,7 @@ export interface components {
             /** Actions */
             actions?: components["schemas"]["ReviewActionLog"][];
             report?: components["schemas"]["AuditReport"] | null;
+            undoable?: components["schemas"]["UndoableBatch"] | null;
         };
         /**
          * ReviewSettingsView
@@ -4892,6 +5004,18 @@ export interface components {
             missing: number;
             /** Total */
             total: number;
+        };
+        /** UndoBody */
+        UndoBody: {
+            /** Batch Id */
+            batch_id: string;
+        };
+        /** UndoableBatch */
+        UndoableBatch: {
+            /** Batch Id */
+            batch_id: string;
+            /** Lines */
+            lines: number;
         };
         /** ValidationError */
         ValidationError: {
@@ -8485,6 +8609,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SegmentView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_apply_all_api_v1_volumes__vid__review_report_apply_all_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyAllBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkApplied"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_finding_dismiss_api_v1_volumes__vid__review_report_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DismissBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_apply_all_undo_api_v1_volumes__vid__review_report_undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkUndone"];
                 };
             };
             /** @description Validation Error */

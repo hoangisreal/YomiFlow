@@ -34,14 +34,18 @@ Responder = Callable[[LLMRequest], str]
 LINES = 50  # per chapter: two parts
 
 
-def _volume(tmp_path: Path, chapters: int = 2) -> tuple[Settings, int]:
+def _volume(tmp_path: Path, chapters: int = 2, sentence: str = "") -> tuple[Settings, int]:
+    """``sentence``: the same source for every line instead of a numbered one."""
     settings = Settings(data_dir=tmp_path / "data", concurrency=2)
     settings.ensure_dirs()
     book = [
         Chapter(
             f"c{n}.xhtml",
             f"Part {n}",
-            "".join(f"<p>The rain fell on street {n}-{i}.</p>" for i in range(1, LINES + 1)),
+            "".join(
+                f"<p>{sentence or f'The rain fell on street {n}-{i}.'}</p>"
+                for i in range(1, LINES + 1)
+            ),
         )
         for n in range(1, chapters + 1)
     ]
@@ -465,3 +469,257 @@ def test_a_cycle_goes_on_with_the_reading_alone_and_ends_when_a_part_stays_refus
     assert (again.rounds_run, again.read.stuck, again.read.complete) == (1, True, False)
     assert again.unseen == 3 + 1  # the refused part is one more place to look
     assert review_mod.auto_cycle_current(settings, vol)
+
+
+def _stored(settings: Settings, vol: int, *errors: dict[str, str]) -> TestClient:
+    """A stored whole read: every part reports ``errors``; ``at`` counts from its first line."""
+
+    def answer(request: LLMRequest) -> str:
+        first = _asked(request)[0]
+        found = (
+            _error(
+                first + int(changes.get("at", "0")),
+                **{k: v for k, v in changes.items() if k != "at"},
+            )
+            for changes in errors
+        )
+        return _answer(*found)
+
+    runner = LLMRunner(MockProvider(responder=answer), budget=Budget(None))
+    result = _read(settings, vol, answer)
+    reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
+    return TestClient(base_url="http://localhost", app=create_app(settings))
+
+
+def _shown(client: TestClient, vol: int) -> dict[str, Any]:
+    body: dict[str, Any] = client.get(f"/api/v1/volumes/{vol}/review-report").json()
+    return body
+
+
+def _apply_all(client: TestClient, vol: int, *kinds: str) -> Any:
+    ran_at = _shown(client, vol)["report"]["ran_at"]
+    return client.post(
+        f"/api/v1/volumes/{vol}/review-report/apply-all",
+        json={"kinds": list(kinds), "ran_at": ran_at},
+    ).json()
+
+
+def _rows(settings: Settings, vol: int) -> dict[int, tuple[object, ...]]:
+    """Everything an undo has to give back."""
+    with open_db(settings.db_path) as conn:
+        ids = [s.id for s in repo.list_segments(conn, volume_id=vol)]
+        trs = repo.get_translations(conn, ids)
+    return {
+        i: (t.text, t.origin, t.model, t.cache_key, t.flag, t.raw_text, t.human_locked)
+        for i, t in trs.items()
+    }
+
+
+def _overrides(settings: Settings) -> list[str]:
+    with open_db(settings.db_path) as conn:
+        return [r["text"] for r in conn.execute("SELECT text FROM human_override ORDER BY text")]
+
+
+def _counts(applied: int, left: int, refused: int) -> dict[str, int]:
+    return {"applied": applied, "left_to_choose": left, "refused": refused}
+
+
+def test_apply_all_leaves_a_line_with_two_suggestions_to_the_reader(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    client = _stored(
+        settings,
+        vol,
+        {"kind": "meaning", "fix": "Mưa rơi dưới phố."},
+        {"kind": "style", "fix": "Mưa đổ trên phố."},
+    )
+    before = _texts(settings, vol)
+    # The other suggestion counts even when its kind is filtered out: taking one drops both.
+    assert _apply_all(client, vol, "meaning", "style") == _counts(0, 2, 0)
+    assert _apply_all(client, vol, "meaning") == _counts(0, 2, 0)
+    assert _texts(settings, vol) == before
+    assert _shown(client, vol)["undoable"] is None
+
+
+def test_apply_all_takes_the_asked_kinds_and_one_of_twin_suggestions(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    client = _stored(
+        settings,
+        vol,
+        {"kind": "meaning", "fix": "Mưa rơi khắp phố."},
+        {"kind": "term", "fix": "Mưa rơi khắp phố."},
+        {"kind": "style", "fix": "Mưa đổ trên phố.", "at": "1"},
+    )
+    before = _texts(settings, vol)
+
+    assert _apply_all(client, vol, "meaning", "term") == _counts(2, 0, 0)
+
+    changed = [t for i, t in _texts(settings, vol).items() if t != before[i]]
+    assert changed == ["Mưa rơi khắp phố."] * 2
+    left = _shown(client, vol)["report"]["read"]["findings"]
+    assert [f["kind"] for f in left] == ["style", "style"]
+
+
+def test_apply_all_refuses_another_report_and_skips_changed_lines(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    client = _stored(settings, vol, {"fix": "Mưa rơi khắp phố."})
+    first, second = (f["segment_id"] for f in _shown(client, vol)["report"]["read"]["findings"])
+    before = _texts(settings, vol)
+
+    old = client.post(
+        f"/api/v1/volumes/{vol}/review-report/apply-all",
+        json={"kinds": ["meaning"], "ran_at": "2020-01-01"},
+    )
+    assert old.status_code == 409 and "review_changed" in old.text
+    assert _texts(settings, vol) == before
+
+    with open_db(settings.db_path) as conn:
+        _write(conn, first, "Mưa rơi trên phố, lần nữa.")
+    assert _apply_all(client, vol, "meaning") == _counts(1, 0, 0)
+    assert _texts(settings, vol)[first] == "Mưa rơi trên phố, lần nữa."
+    assert _texts(settings, vol)[second] == "Mưa rơi khắp phố."
+
+
+def test_apply_all_counts_a_suggestion_with_broken_tags(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    client = _stored(settings, vol, {"fix": "Mưa <t1>rơi</t1>."})
+    before = _texts(settings, vol)
+
+    assert _apply_all(client, vol, "meaning") == _counts(0, 0, 2)
+    assert _texts(settings, vol) == before
+
+
+def test_undo_gives_back_what_apply_all_replaced(tmp_path: Path) -> None:
+    settings, vol = _volume(
+        tmp_path, 1, sentence="The rain fell on the long street all night long."
+    )
+    client = _stored(settings, vol, {"fix": "Mưa rơi khắp phố."})
+    before = _rows(settings, vol)
+
+    assert _apply_all(client, vol, "meaning")["applied"] == 2
+    batch = _shown(client, vol)["undoable"]
+    assert batch["lines"] == 2 and _overrides(settings) == ["Mưa rơi khắp phố."]
+
+    url = f"/api/v1/volumes/{vol}/review-report/undo"
+    said = client.post(url, json={"batch_id": batch["batch_id"]})
+
+    assert said.json() == {"restored": 2, "kept": 0}
+    assert _rows(settings, vol) == before
+    # Both lines had the same source: the override of the first apply must not survive either.
+    assert _overrides(settings) == []
+    shown = _shown(client, vol)
+    assert len(shown["report"]["read"]["findings"]) == 2 and shown["undoable"] is None
+    again = client.post(url, json={"batch_id": batch["batch_id"]})
+    assert again.status_code == 409 and "review_batch_gone" in again.text
+
+
+def test_undo_leaves_a_line_edited_since(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    client = _stored(settings, vol, {"fix": "Mưa rơi khắp phố."})
+    first, second = (f["segment_id"] for f in _shown(client, vol)["report"]["read"]["findings"])
+    before = _rows(settings, vol)
+    _apply_all(client, vol, "meaning")
+    services.edit_segment(settings, first, "Mưa, theo ý tôi.")
+    batch = _shown(client, vol)["undoable"]
+    assert batch["lines"] == 1
+
+    said = client.post(
+        f"/api/v1/volumes/{vol}/review-report/undo", json={"batch_id": batch["batch_id"]}
+    )
+
+    assert said.json() == {"restored": 1, "kept": 1}
+    after = _rows(settings, vol)
+    assert after[second] == before[second]
+    assert after[first][0] == "Mưa, theo ý tôi." and after[first][-1]
+
+
+def test_a_dismissed_finding_stays_away_after_another_review(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    client = _stored(settings, vol, {})
+    first, second = _shown(client, vol)["report"]["read"]["findings"]
+    assert first["source"] == "The rain fell on street 1-1."
+    url = f"/api/v1/volumes/{vol}/review-report/dismiss"
+
+    assert client.post(url, json=_body(first)).status_code == 204
+    _stored(settings, vol, {})  # the same lines reviewed again
+    report = _shown(client, vol)["report"]
+    assert [f["segment_id"] for f in report["read"]["findings"]] == [second["segment_id"]]
+    assert (report["read"]["closed"], report["read"]["dismissed"]) == (0, 1)
+    apply = f"/api/v1/volumes/{vol}/review-report/apply"
+    assert client.post(apply, json=_body(first)).status_code == 409
+
+    client.post(url, json=_body(second))
+    assert _shown(client, vol)["report"]["verdict"] == "ready"
+    client.post(url, json=_body(first) | {"dismissed": False})
+    assert len(_shown(client, vol)["report"]["read"]["findings"]) == 1
+
+
+@pytest.mark.parametrize(
+    ("route", "body"),
+    [
+        ("apply-all", {"kinds": ["meaning"], "ran_at": "x"}),
+        ("undo", {"batch_id": "x"}),
+        ("dismiss", {"segment_id": 1, "kind": "meaning", "line_hash": "x"}),
+    ],
+)
+def test_the_review_list_of_a_missing_volume(
+    tmp_path: Path, route: str, body: dict[str, object]
+) -> None:
+    settings, _ = _volume(tmp_path, 1)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    said = client.post(f"/api/v1/volumes/999/review-report/{route}", json=body)
+    assert said.status_code == 404 and "Not Found" not in said.text
+
+
+def test_apply_all_leaves_a_line_with_an_error_no_suggestion_covers(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    client = _stored(
+        settings,
+        vol,
+        {"kind": "meaning", "fix": ""},
+        {"kind": "style", "fix": "Mưa đổ trên phố."},
+    )
+    before = _texts(settings, vol)
+    # Taking the wording would lock the line, and the major error would leave the list unseen.
+    assert _apply_all(client, vol, "style") == _counts(0, 2, 0)
+    assert _texts(settings, vol) == before
+
+
+_LONG = "The rain fell on the long street all night long."
+
+
+def _applied(tmp_path: Path) -> tuple[Settings, int, TestClient, str, list[int]]:
+    """Two lines with one long source, both applied; the batch and their ids."""
+    settings, vol = _volume(tmp_path, 1, sentence=_LONG)
+    client = _stored(settings, vol, {"fix": "Mưa rơi khắp phố."})
+    ids = [f["segment_id"] for f in _shown(client, vol)["report"]["read"]["findings"]]
+    _apply_all(client, vol, "meaning")
+    return settings, vol, client, _shown(client, vol)["undoable"]["batch_id"], ids
+
+
+def _undo(client: TestClient, vol: int, batch: str) -> Any:
+    return client.post(f"/api/v1/volumes/{vol}/review-report/undo", json={"batch_id": batch})
+
+
+def test_a_start_over_ends_the_undo(tmp_path: Path) -> None:
+    settings, vol, client, batch, _ids = _applied(tmp_path)
+    # The applied lines were skipped as hand edits: given back now, nothing would redo them.
+    services.start_over(settings, vol)
+    assert _shown(client, vol)["undoable"] is None
+    assert _undo(client, vol, batch).status_code == 409
+
+
+def test_undo_forgets_the_edit_in_a_series_the_volume_left(tmp_path: Path) -> None:
+    settings, vol, client, batch, _ids = _applied(tmp_path)
+    away = services.Place(volume_id=vol, series_id=None, ordinal=1)
+    services.arrange_volumes(settings, services.Arrangement(volumes=[away], new_series="Away"))
+    assert _overrides(settings) == ["Mưa rơi khắp phố."] * 2
+    assert _undo(client, vol, batch).json() == {"restored": 2, "kept": 0}
+    assert _overrides(settings) == []
+
+
+@pytest.mark.parametrize("kept", [0, 1])
+def test_undo_keeps_the_override_of_a_line_it_keeps(tmp_path: Path, kept: int) -> None:
+    settings, vol, client, batch, ids = _applied(tmp_path)
+    services.edit_segment(settings, ids[kept], "Mưa rơi khắp phố.")  # the reader's own now
+    assert _undo(client, vol, batch).json() == {"restored": 1, "kept": 1}
+    assert _overrides(settings) == ["Mưa rơi khắp phố."]

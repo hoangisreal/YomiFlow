@@ -1,10 +1,13 @@
 # ADR-0007: QA only reports; hand edits are inviolable; exports are re-validated
 
-**Status:** accepted
+**Status:** accepted (amended 2026-12-27)
 
 ## Decision
 - **Hand edits (`human_locked`) are never overwritten**: a guard in the transaction, a SQL condition and a trigger.
   Locks spread to other volumes by `source_hash` only for sentences of 40 characters or more.
+- **Undoing an "apply all" of review suggestions** (added 2026-12-27, ADR-0023) unlocks the lines it wrote and
+  brings back the machine text and the series' earlier hand edit, through `take_back_hand_edit` alone: only while
+  the line is that very edit (same text and lock time). A line another volume locked from it meanwhile stays.
 - **The reader may take a volume back to untranslated** (added 2026-12-25): the whole series, volumes, chapters or the
   notebook, without calling a model. Hand edits stay by default. They go only when the reader ticks that box and
   confirms a second time with the number of lines, through `remove_hand_edits` alone. The database is copied to

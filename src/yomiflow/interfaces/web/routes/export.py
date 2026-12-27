@@ -4,7 +4,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, File, Form, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.epub.style import MAX_FONT_BYTES, ExportStyle, FontFamilyInfo
@@ -34,6 +34,19 @@ class SuggestionBody(BaseModel):
     segment_id: int
     kind: Kind
     line_hash: str
+
+
+class ApplyAllBody(BaseModel):
+    kinds: list[Kind] = Field(min_length=1)  # which findings; the lines are worked out here
+    ran_at: str  # of the report the reader is looking at
+
+
+class UndoBody(BaseModel):
+    batch_id: str
+
+
+class DismissBody(SuggestionBody):
+    dismissed: bool = True  # False brings the finding back
 
 
 def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
@@ -122,6 +135,31 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
         return edit_call(
             lambda: services.apply_suggestion(
                 settings, vid, body.segment_id, body.kind, body.line_hash
+            )
+        )
+
+    @r.post("/volumes/{vid}/review-report/apply-all")
+    def review_apply_all(vid: int, body: ApplyAllBody) -> services.BulkApplied:
+        """Take every suggested line of the asked kinds as hand edits; a line with two different
+        suggestions is left. 409 when another review replaced the report."""
+        return edit_call(lambda: services.apply_suggestions(settings, vid, body.kinds, body.ran_at))
+
+    @r.post("/volumes/{vid}/review-report/undo")
+    def review_apply_all_undo(vid: int, body: UndoBody) -> services.BulkUndone:
+        """Give back the lines the newest "apply all" replaced, except those edited since."""
+        return edit_call(lambda: services.undo_suggestions(settings, vid, body.batch_id))
+
+    @r.post("/volumes/{vid}/review-report/dismiss", status_code=204)
+    def review_finding_dismiss(vid: int, body: DismissBody) -> None:
+        """Leave a false alarm out of the report, or bring it back."""
+        edit_call(
+            lambda: services.dismiss_finding(
+                settings,
+                vid,
+                body.segment_id,
+                body.kind,
+                body.line_hash,
+                dismissed=body.dismissed,
             )
         )
 

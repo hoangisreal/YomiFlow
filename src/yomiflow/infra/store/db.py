@@ -1,5 +1,7 @@
 """Open the SQLite DB and apply numbered SQL migrations."""
 
+import filecmp
+import itertools
 import logging
 import os
 import re
@@ -175,17 +177,30 @@ def _usable_backup(path: Path, version: int) -> bool:
 def _backup_before_migration(
     conn: sqlite3.Connection, file: str, current: int, latest: int
 ) -> None:
-    """Hand edits live in this file: keep a copy before a schema change touches it."""
-    target = Path(f"{file}.pre-migration-v{current}-to-v{latest}.bak")
+    """Hand edits live in this file: keep a copy before a schema change touches it.
+
+    An earlier copy never stands in for this one: a reader who restored it and went on working
+    has newer lines (#186). The new copy is dropped only when it is the same, byte for byte, so
+    a migration that fails at every start does not add one each time.
+    """
+    base = f"{file}.pre-migration-v{current}-to-v{latest}"
     # Copies killed midway; no one else writes here while we hold the migration lock.
-    for left in target.parent.iterdir():
-        if left.name.startswith(f"{target.name}.") and left.name.endswith(".tmp"):
+    for left in Path(file).parent.iterdir():
+        if left.name.startswith(f"{Path(base).name}.") and left.name.endswith(".tmp"):
             _remove_partial(left)
-    if target.exists():
-        if _usable_backup(target, current):
-            return
-        logger.warning("bản sao lưu %s không dùng được, sao lưu lại", target)
+    earlier: Path | None = None
+    for number in itertools.count(1):  # the highest number is the newest copy
+        target = Path(f"{base}.bak" if number == 1 else f"{base}.{number}.bak")
+        if not target.exists():
+            break
+        if not _usable_backup(target, current):
+            logger.warning("bản sao lưu %s không dùng được, sao lưu lại", target)
+            break
+        earlier = target
     _write_backup(conn, target)
+    if earlier is not None and filecmp.cmp(earlier, target, shallow=False):
+        target.unlink()
+        return
     logger.warning(
         "đã sao lưu cơ sở dữ liệu vào %s trước khi nâng cấp v%d -> v%d", target, current, latest
     )

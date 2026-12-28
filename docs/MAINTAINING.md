@@ -12,8 +12,9 @@ published version causes it, start with section 6.
 ### Triage
 1. **Security?** It belongs in a private advisory ([`SECURITY.md`](../SECURITY.md)): answer within 14 days, no details
    in public. Only the latest release gets fixes.
-2. **Book text, names of characters or a key in a public issue?** Edit it out first, then answer. A key that was public
-   must be revoked by its owner: editing does not undo it.
+2. **Book text, names of characters or a key in a public issue?** Edit it out first, then delete the old revision
+   from the "edited" menu of that post, where everyone can still read it, or delete the whole post. Then answer. A key
+   that was public must be revoked by its owner: neither step undoes it.
 3. Ask for what is missing: version, system, connection and model, steps, and the saved report. The app writes it from
    the details of a run in Monitor as `YomiFlow-report-<job>.txt`. It holds numbers, codes and places in the code, no
    book text. Never ask for `yomiflow.db`, whole logs or a book.
@@ -120,7 +121,8 @@ Restoring a copy, with the app and every command closed:
    you expect.
 2. Move `yomiflow.db`, `yomiflow.db-wal` and `yomiflow.db-shm` together into another folder. Do not delete them: work
    done after the copy exists only there.
-3. Copy the `.bak` to `yomiflow.db`.
+3. Copy the `.bak` to `yomiflow.db`, then move the `.bak` itself to the folder of step 2. If it stays, the next upgrade
+   between the same schemas uses it again and makes no copy of the work done since.
 4. Open it with the **older** version of the app, the one that used schema X, or with a fixed newer one. The version that
    made the copy would start the same upgrade again.
 5. Before the next paid run, compare with the provider's bill. The copy does not know what was spent since: the cap

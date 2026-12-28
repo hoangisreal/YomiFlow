@@ -159,7 +159,8 @@ def test_a_stop_during_the_notes_does_not_hide_a_line_that_failed(tmp_path: Path
 @pytest.mark.parametrize("ends", ["budget", "stop"])
 def test_a_scene_with_all_its_lines_is_not_translated_again(tmp_path: Path, ends: str) -> None:
     """The run ended between the last line and the scene's stored turn, then an editor changed
-    a line. The next run must neither pay for the scene nor bring the first text back."""
+    a line. The next run must neither pay for the scene nor bring the first text back, but a
+    line waiting for a new translation (the notebook changed) still gets it."""
     db, conn, vol = fixture_volume(tmp_path)
     cancel = threading.Event()
 
@@ -177,7 +178,9 @@ def test_a_scene_with_all_its_lines_is_not_translated_again(tmp_path: Path, ends
         first.translate_volume(vol)
     turns = repo.get_scene_turns(conn, range(1, 100))
     segs = [s for s in repo.list_segments(conn, volume_id=vol) if s.scene_id not in turns]
-    edited = next(s for s in segs if s.id in repo.get_translations(conn, [s.id]))
+    done = repo.get_translations(conn, [s.id for s in segs])
+    edited, old = [s for s in segs if s.id in done and s.scene_id == segs[0].scene_id][:2]
+    repo.flag_stale(conn, segment_ids=[old.id])
     repo.write_machine_translation(
         conn,
         segment_id=edited.id,
@@ -198,4 +201,5 @@ def test_a_scene_with_all_its_lines_is_not_translated_again(tmp_path: Path, ends
     Translator(db, runner=make_runner(mock), model="m", concurrency=1).translate_volume(vol)
     assert repo.get_translations(conn, [edited.id])[edited.id].text == "“Bản đã biên tập.”"
     assert edited.scene_id in repo.get_scene_turns(conn, [edited.scene_id])
-    assert conn.execute(tries, (edited.scene_id,)).fetchone()[0] == before
+    assert repo.get_translations(conn, [old.id])[old.id].flag is None
+    assert conn.execute(tries, (edited.scene_id,)).fetchone()[0] == before + 1  # that line only

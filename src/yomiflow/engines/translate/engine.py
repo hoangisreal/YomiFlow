@@ -652,7 +652,14 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                     # Resume: ask only for lines still missing. Re-asking the whole scene paid
                     # for it twice and overwrote lines already refined or pronoun-fixed. None
                     # missing: the run ended before the turn was stored, and only that is left.
-                    missing = [s for s in need if s.id not in translations]
+                    # Storing it says "translated with this notebook", so without a turn a
+                    # line that waits for a new translation is missing too.
+                    missing = [
+                        s
+                        for s in need
+                        if s.id not in translations
+                        or (turn is None and translations[s.id].flag == "stale")
+                    ]
                     need, written = missing or need, not missing
                 asked = need  # the stored turn names these lines even if a retry sends fewer
                 while True:

@@ -4,13 +4,15 @@ no address check can look at it."""
 from __future__ import annotations
 
 import re
+import threading
 from pathlib import Path
 
 import pytest
-from support.pipeline import make_runner
+from support.pipeline import NO_SLEEP, make_runner
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.engines.lines import parse_notes
+from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.engine import Translator
 from yomiflow.infra.llm.errors import (
     AccountError,
@@ -19,8 +21,10 @@ from yomiflow.infra.llm.errors import (
     TransientError,
 )
 from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
+from yomiflow.shared.errors import Cancelled
 
 ASK = "Bản dịch trên thiếu ghi chú người nói"
 
@@ -125,3 +129,27 @@ def test_a_model_that_failed_its_repair_is_not_asked_for_notes(tmp_path: Path) -
     mock = MockProvider(responder=answer)
     Translator(db, runner=make_runner(mock), model="m", concurrency=1).translate_volume(vol)
     assert _asks(mock) == []
+
+
+def test_a_stop_during_the_notes_does_not_hide_a_line_that_failed(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    cancel = threading.Event()
+
+    def answer(request: LLMRequest) -> str:
+        last = request.messages[-1].content
+        if last.startswith(ASK):
+            cancel.set()
+            raise TransientError("busy")
+        if last.startswith(prompt.REPAIR_PREFIX):
+            return "OK"  # every repair round fails: the line had all its turns
+        lines = translator_responder(request).splitlines()
+        return "\n".join(lines[:-1] if len(lines) > 1 else lines)
+
+    mock = MockProvider(responder=answer)
+    runner = LLMRunner(mock, retry=NO_SLEEP, cancel=cancel)
+    with pytest.raises(Cancelled):
+        Translator(db, runner=runner, model="m", concurrency=1, cancel=cancel).translate_volume(vol)
+    assert len(_asks(mock)) == 1
+    ids = [s.id for s in repo.list_segments(conn, volume_id=vol)]
+    assert repo.get_translations(conn, ids)
+    assert repo.last_failures(conn, vol)

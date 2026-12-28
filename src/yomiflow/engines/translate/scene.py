@@ -523,6 +523,7 @@ class SceneTranslator(RunBase):
                 by_ord,
                 lang=ctx.lang,
             )
+        cut_short = isinstance(fatal, Cancelled)  # a stop took the turns these lines had left
         # A line still short after repair is probably just terse: better Vietnamese than English
         # (QA still flags the length). Merged lines are not kept: the next one would print twice.
         soft = [n for n in problems if n in short]
@@ -543,8 +544,7 @@ class SceneTranslator(RunBase):
             key = "" if ordinal in soft else keys[seg.id]
             self._write(conn, seg, line.text, origin, line.notes_text(), key, flag, model)
         failed = [by_ord[n] for n in problems]
-        # Stopped before these lines had their turn: missing, not failed.
-        if failed and not isinstance(fatal, Cancelled):
+        if failed and not cut_short:  # else missing, not failed
             self._fail(conn, failed, keys, "; ".join(f"[{n}] {m}" for n, m in problems.items()))
         if fatal is not None:
             raise fatal

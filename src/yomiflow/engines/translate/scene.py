@@ -132,8 +132,9 @@ class SceneTranslator(RunBase):
         *,
         written: bool = False,
     ) -> tuple[str, str]:
-        """``written``: every line of ``need`` is already in the DB (an account error hit
-        after the last write); only the scene turn is stored, nothing is asked again."""
+        """``written``: every line of ``need`` is already in the DB (an account error, or the end
+        of an earlier run, hit after the last write); only the scene turn is stored, nothing is
+        asked again."""
         locked_count = sum(
             1 for s in segs if s.id in translations and translations[s.id].human_locked
         )

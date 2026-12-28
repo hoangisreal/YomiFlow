@@ -647,13 +647,14 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                     # progress would pass the total of the scenes asked for.
                     with self._lock:
                         self._total_scenes += 1
+                written = False
                 if not forced:
                     # Resume: ask only for lines still missing. Re-asking the whole scene paid
-                    # for it twice and overwrote lines already refined or pronoun-fixed.
+                    # for it twice and overwrote lines already refined or pronoun-fixed. None
+                    # missing: the run ended before the turn was stored, and only that is left.
                     missing = [s for s in need if s.id not in translations]
-                    need = missing or need
+                    need, written = missing or need, not missing
                 asked = need  # the stored turn names these lines even if a retry sends fewer
-                written = False
                 while True:
                     try:
                         with call_place(chapter.id, scene.id):

@@ -63,6 +63,7 @@ _ROOTS = (
     "tests/",
 )
 _CODE_DIRS = (
+    ".github/workflows",  # secrets and variables of the release
     "src",
     "desktop/app/src",
     "desktop/app/e2e",
@@ -73,7 +74,7 @@ _CODE_DIRS = (
     "bench",
     "tests",
 )
-_CODE_SUFFIXES = frozenset({".py", ".ts", ".tsx", ".mjs", ".rs", ".sql", ".css"})
+_CODE_SUFFIXES = frozenset({".py", ".ts", ".tsx", ".mjs", ".rs", ".sql", ".css", ".yml"})
 _FILE_SUFFIX = re.compile(r"\.(py|md|tsx?|mjs|rs|sql|toml|json|css|ya?ml|lock)$")
 # Files and folders of the user's machine or build output: named in the docs, not in the repo.
 _NOT_IN_REPO = frozenset(
@@ -81,6 +82,8 @@ _NOT_IN_REPO = frozenset(
         "config.toml",
         "xungho.toml",  # the user's own; the shipped table is bible/xungho.toml
         "app-settings.json",
+        "yomiflow.db.migrate.lock",
+        "latest.json",  # updater manifest, a file of the release
         "bench/out/",
         *(f"{d}/" for d in ("backups", "books", "fonts", "locks", "logs", "out", "references")),
         *(f"{d}/" for d in ("style_presets", "termsets")),
@@ -109,7 +112,13 @@ def _area_docs() -> list[str]:
 
 
 def _docs() -> list[str]:
-    human = ["CONTRIBUTING.md", "docs/CLI.md", ARCHITECTURE]
+    human = [
+        "CONTRIBUTING.md",
+        "docs/CLI.md",
+        "docs/DEVELOPING.md",
+        "docs/MAINTAINING.md",
+        ARCHITECTURE,
+    ]
     return [AGENTS, "CLAUDE.md", SKILL, *human, *_area_docs()]
 
 

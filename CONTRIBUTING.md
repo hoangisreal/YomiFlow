@@ -7,6 +7,8 @@ welcome. By contributing you agree your work is licensed under AGPL-3.0-or-later
 | To learn | Read |
 |---|---|
 | what the product does, its vocabulary and data flow | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) |
+| how a run works inside, what a change drags along, how to find a fault | [`docs/DEVELOPING.md`](docs/DEVELOPING.md) |
+| triage, releases, regular work, incidents (maintainers) | [`docs/MAINTAINING.md`](docs/MAINTAINING.md) |
 | the rules no change may break, and the conventions | [`AGENTS.md`](AGENTS.md), written for people as much as for coding agents |
 | which file holds what | the `AGENTS.md` of the folder you work in |
 | why something is the way it is | [`docs/adr/`](docs/adr/README.md): code cites a record as `ADR-0005` |

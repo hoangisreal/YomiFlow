@@ -13,8 +13,9 @@ published version causes it, start with section 6.
 1. **Security?** It belongs in a private advisory ([`SECURITY.md`](../SECURITY.md)): answer within 14 days, no details
    in public. Only the latest release gets fixes.
 2. **Book text, names of characters or a key in a public issue?** Edit it out first, then delete the old revision
-   from the "edited" menu of that post, where everyone can still read it, or delete the whole post. Then answer. A key
-   that was public must be revoked by its owner: neither step undoes it.
+   from the "edited" menu of that post, where everyone can still read it, or delete the whole comment. A title has no
+   such menu and its old text stays in the timeline: delete the issue. Then answer. A key that was public must be
+   revoked by its owner: none of this undoes it.
 3. Ask for what is missing: version, system, connection and model, steps, and the saved report. The app writes it from
    the details of a run in Monitor as `YomiFlow-report-<job>.txt`. It holds numbers, codes and places in the code, no
    book text. Never ask for `yomiflow.db`, whole logs or a book.

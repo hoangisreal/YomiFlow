@@ -166,3 +166,6 @@ jobs:
         with:
           token: ${{ github.token }}
           working-directory: desktop/src-tauri
+          # zbus: both versions in Cargo.lock hold the fix (5.19.1 and 6.9.0, see their changelogs), but
+          # the advisory lists only >= 6.9.0. Remove this once it lists 5.19.1 or zbus 5 is gone.
+          ignore: RUSTSEC-2026-0724

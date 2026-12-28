@@ -230,7 +230,9 @@ def translator(
     if (fb := _refusal_fallback(settings)) is not None:
         try:
             level = effort_for(settings, "fallback")
-            runner = make_runner(fb, settings, volume_id, budget, notice, thinking=level)
+            runner = make_runner(
+                fb, settings, volume_id, budget, notice, cancel=cancel, thinking=level
+            )
             fallback = (runner, fb.model)
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # The refusal fallback is optional; a missing key must not block the main model.
@@ -246,7 +248,9 @@ def translator(
             raise _free_refused(ProviderError, choice, "bước dịch")
         try:
             level = spare_effort(settings, choice)
-            runner = make_runner(choice, settings, volume_id, budget, notice, thinking=level)
+            runner = make_runner(
+                choice, settings, volume_id, budget, notice, cancel=cancel, thinking=level
+            )
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # Like the refusal fallback: a chain model without a key is left out, not fatal.
             _say_skipped("bỏ qua model %s trong tuyến: %s", choice, exc, chosen=True)
@@ -259,13 +263,15 @@ def translator(
         # may be gone or broken, which only a step that needs it has to report.
         try:
             level = effort_for(settings, "review")
-            runner = make_runner(reviewer, settings, volume_id, budget, notice, thinking=level)
+            runner = make_runner(
+                reviewer, settings, volume_id, budget, notice, cancel=cancel, thinking=level
+            )
             rescuers.append(RouteEntry(runner, reviewer.model))
         except (MissingAPIKeyError, LocalServerDownError, ProviderError) as exc:
             logger.info("model duyệt %s không giúp dịch câu lỗi được: %s", reviewer, exc)
     eng = Translator(
         settings.db_path,
-        runner=make_runner(settings.translate, settings, volume_id, budget, notice),
+        runner=make_runner(settings.translate, settings, volume_id, budget, notice, cancel=cancel),
         model=settings.translate.model,
         family=model_family(tr.provider, tr.model, settings.providers),
         chain=chain,

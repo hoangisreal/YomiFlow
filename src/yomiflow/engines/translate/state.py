@@ -38,10 +38,6 @@ SAVE_ERRORS = (sqlite3.Error, OSError)
 Progress = Callable[[float, str], None]
 
 
-class Cancelled(Exception):
-    """Stopped by the user; every finished scene is checkpointed."""
-
-
 class RunStats(BaseModel):
     scenes: int = 0
     scenes_reused: int = 0

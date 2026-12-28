@@ -17,6 +17,14 @@ _PARAMS = "yomiflow_error_params"
 RESERVED = frozenset({"detail", "error_code"})
 
 
+class Cancelled(Exception):
+    """The user stopped the run; what was finished is kept.
+
+    Not a kind of failure: no error class of ours is its parent, so a handler that records a
+    failed call, chapter or scene never sees it.
+    """
+
+
 def coded[E: BaseException](err: E, code: str, /, **params: Param) -> E:
     """Tag ``err`` with ``code`` and the values its message names; returns it for ``raise``."""
     if clash := RESERVED & params.keys():

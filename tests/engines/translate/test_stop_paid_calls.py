@@ -17,15 +17,16 @@ from support.pipeline import make_translator
 from support.yf_helpers import translator_responder
 
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.infra.llm.errors import TransientError
+from yomiflow.infra.llm.errors import RateLimitError, TransientError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.profiles import PRESETS
 from yomiflow.infra.llm.runtime import LLMRunner
-from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.llm.types import LLMRequest, LLMResult
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.jobs import manager as jobs
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
@@ -184,6 +185,46 @@ def test_ctrl_c_during_a_repair_keeps_the_lines_already_paid_for(tmp_path: Path)
     conn = connect(settings.db_path)
     ids = [s.id for s in repo.list_segments(conn, volume_id=1)]
     assert len(repo.get_translations(conn, ids)) == 1
+    # The other line had no turn yet: it is missing, not failed.
+    failed = "SELECT COUNT(*) FROM translation_attempt WHERE NOT valid"
+    assert conn.execute(failed).fetchone()[0] == 0
+
+
+class _Busy:
+    """A vendor that asks for a minute's wait; the user presses Stop while the job waits."""
+
+    name = "busy"
+
+    def __init__(self, cancel: threading.Event) -> None:
+        self.cancel, self.calls = cancel, 0
+
+    def complete(self, _request: LLMRequest) -> LLMResult:
+        self.calls += 1
+        threading.Timer(0.2, self.cancel.set).start()
+        raise RateLimitError("429", retry_after=60)
+
+
+@pytest.mark.parametrize("step", ["prescan", "translate", "auto_review"])
+def test_stop_ends_the_wait_before_a_retry(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    settings = _library(tmp_path).model_copy(update={"concurrency": 1})
+    conn = connect(settings.db_path)
+    if step == "auto_review":  # a finding to resolve
+        make_translator(
+            settings.db_path, MockProvider(responder=translator_responder)
+        ).translate_volume(1)
+        services.qa(settings, 1)
+    attempts = conn.execute("SELECT COUNT(*) FROM translation_attempt").fetchone()[0]
+    cancel = threading.Event()
+    busy = _Busy(cancel)
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: busy)
+    started = time.monotonic()
+    with pytest.raises(Cancelled):
+        getattr(services, step)(settings, 1, cancel=cancel)
+    assert time.monotonic() - started < 10  # not the minute, five times over
+    assert busy.calls == 1
+    assert conn.execute("SELECT COUNT(*) FROM translation_attempt").fetchone()[0] == attempts
 
 
 def test_ctrl_c_while_the_workers_start_still_waits_for_the_reply(

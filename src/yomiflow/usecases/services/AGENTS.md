@@ -8,7 +8,8 @@
 - After writing translations run `run_qa`, with `segment_ids` when few lines changed.
 - Refuse `:free` models (`_free_refused`). A fallback of the same family as the main model is dropped.
 - A plan names every model a run may turn to: a new one the engine can fall back on joins `spare_models`.
-- Stop is a `threading.Event` named `cancel`. Off-peak waiting: `offpeak_gate`, or the engine's `offpeak_only`.
+- Stop is a `threading.Event` named `cancel`; `make_runner` takes it too, so that Stop ends a wait to retry.
+  Off-peak waiting: `offpeak_gate`, or the engine's `offpeak_only`.
 - Call through the package (`services.translate(…)`): no module has a use case's name. A test that fakes a function
   another use case calls patches the module that calls it.
 - Neither the app's button nor the queue translates with a notebook that misses chapters.

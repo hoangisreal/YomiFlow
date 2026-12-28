@@ -65,10 +65,6 @@ class LocalServerDownError(LLMError):
     instead of retrying against a closed port."""
 
 
-class CallsStoppedError(LLMError):
-    """The run was stopped (Ctrl-C) while this call still waited for its turn: nothing sent."""
-
-
 class RefusalError(LLMError):
     """Model or safety filter declined; caller may fall back to another family.
 

@@ -14,7 +14,7 @@ from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.segment.placeholder import mend
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.engines.translate.state import Cancelled, RouteEntry
+from yomiflow.engines.translate.state import RouteEntry
 from yomiflow.infra.llm.errors import (
     AccountError,
     BudgetExceededError,
@@ -25,6 +25,7 @@ from yomiflow.infra.llm.errors import (
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
+from yomiflow.shared.errors import Cancelled
 
 Responder = Callable[[LLMRequest], str]
 

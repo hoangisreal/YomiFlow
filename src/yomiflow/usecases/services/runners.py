@@ -9,7 +9,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.engines.translate import dryrun
 from yomiflow.infra.llm.base import make_provider
 from yomiflow.infra.llm.errors import LocalServerDownError
@@ -20,7 +19,7 @@ from yomiflow.infra.llm.runtime import BadReply, CallRecord, LLMRunner, OnRetry,
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 from yomiflow.usecases.config import ModelChoice, Settings
 
 Progress = Callable[[float, str], None]
@@ -141,10 +140,12 @@ def make_runner(
     budget: Budget,
     on_retry: OnRetry | None = None,
     *,
+    cancel: threading.Event | None,
     purpose_prefix: str = "",
     thinking: Thinking | None = None,
 ) -> LLMRunner:
-    """``thinking``: this model's own effort, over what the engine asks for."""
+    """``cancel``: the job's Stop, so that it also ends the waits before a retry; required, or a
+    new step forgets it. ``thinking``: this model's own effort, over what the engine asks for."""
     from yomiflow.infra.llm.catalog import entry_for
     from yomiflow.infra.llm.connections import app_name, local_server_down
 
@@ -177,6 +178,7 @@ def make_runner(
         on_retry=on_retry,
         fetched_prices=cached_prices_for(settings.price_cache_file, choice.provider),
         thinking=thinking,
+        cancel=cancel,
     )
 
 
@@ -207,6 +209,6 @@ def offpeak_gate(
             return
         while (wait := seconds_until_offpeak(_utcnow())) > 0:
             if stop.wait(min(wait, 60.0)):
-                raise PrescanCancelled
+                raise Cancelled
 
     return gate

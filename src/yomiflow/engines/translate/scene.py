@@ -38,7 +38,6 @@ from yomiflow.engines.translate.state import (
     PRIMARY_BREAKER,
     SILENT_QUOTE,
     SILENT_SCENES,
-    Cancelled,
     Ctx,
     RouteEntry,
 )
@@ -60,7 +59,7 @@ from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import transaction
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 
 logger = logging.getLogger(__name__)
 
@@ -544,7 +543,8 @@ class SceneTranslator(RunBase):
             key = "" if ordinal in soft else keys[seg.id]
             self._write(conn, seg, line.text, origin, line.notes_text(), key, flag, model)
         failed = [by_ord[n] for n in problems]
-        if failed:
+        # Stopped before these lines had their turn: missing, not failed.
+        if failed and not isinstance(fatal, Cancelled):
             self._fail(conn, failed, keys, "; ".join(f"[{n}] {m}" for n, m in problems.items()))
         if fatal is not None:
             raise fatal

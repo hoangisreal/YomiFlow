@@ -26,14 +26,12 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
 from yomiflow.engines.translate.reviewer import AuditReport
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import LLMError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError, StoreError
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.export import ExportReport
@@ -429,7 +427,7 @@ def run_auto_queue(
             if on_step is not None:
                 on_step(vol.id, "auto")
             done = run_auto(run, vol.id, export_only=book_only, progress=progress, cancel=cancel)
-        except (LLMError, StoreError, PrescanCancelled, Cancelled) as exc:
+        except (LLMError, StoreError, Cancelled) as exc:
             error = str(exc)
             if isinstance(exc, NotFoundError):
                 error = f"không tìm thấy {error}"

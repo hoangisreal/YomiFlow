@@ -11,12 +11,13 @@ from yomiflow.engines.translate import reviewer as ai_reviewer
 from yomiflow.engines.translate.budget import REASONING_RESERVE
 from yomiflow.engines.translate.engine import Translator
 from yomiflow.engines.translate.reading import ReadResult, ReviewDepth, read_volume
-from yomiflow.engines.translate.state import Cancelled, EditMode, RefinePolicy, RunStats
+from yomiflow.engines.translate.state import EditMode, RefinePolicy, RunStats
 from yomiflow.infra.llm.errors import ProviderError
 from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases.config import ModelChoice, Settings, effort_for
 from yomiflow.usecases.services.app_settings import review_model
 from yomiflow.usecases.services.locks import _locked
@@ -51,7 +52,7 @@ def _refiner(
     notice = RetryNotice(progress)
     return Translator(
         settings.db_path,
-        runner=make_runner(choice, settings, volume_id, budget, notice),
+        runner=make_runner(choice, settings, volume_id, budget, notice, cancel=cancel),
         model=choice.model,
         concurrency=settings.concurrency,
         session_cap=settings.session_token_cap,
@@ -210,7 +211,7 @@ def auto_review(
         level = thinking or effort_for(settings, "refine")
         eng = Translator(
             settings.db_path,
-            runner=make_runner(choice, settings, volume_id, budget, notice),
+            runner=make_runner(choice, settings, volume_id, budget, notice, cancel=cancel),
             model=choice.model,
             concurrency=settings.concurrency,
             session_cap=settings.session_token_cap,
@@ -237,7 +238,7 @@ def auto_review(
     with open_db(settings.db_path) as conn:
         budget = volume_budget(conn, settings, volume_id)
     notice = RetryNotice(progress)
-    runner = make_runner(choice, settings, volume_id, budget, notice)
+    runner = make_runner(choice, settings, volume_id, budget, notice, cancel=cancel)
 
     actions: list[ai_reviewer.ResolvedAction] = []
     rejected = rounds_run = 0
@@ -389,7 +390,7 @@ def resolve_issues(
     with open_db(settings.db_path) as conn:
         budget = volume_budget(conn, settings, volume_id)
     notice = RetryNotice(progress)
-    runner = make_runner(choice, settings, volume_id, budget, notice)
+    runner = make_runner(choice, settings, volume_id, budget, notice, cancel=cancel)
     return ai_reviewer.resolve_open_issues(
         settings.db_path,
         runner,

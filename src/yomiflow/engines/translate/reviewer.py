@@ -45,7 +45,6 @@ from yomiflow.engines.translate.parse import (
     refine_problem,
 )
 from yomiflow.engines.translate.reading import ReadResult, still_open
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -59,6 +58,7 @@ from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import HumanLockedError
+from yomiflow.shared.errors import Cancelled
 
 logger = logging.getLogger(__name__)
 

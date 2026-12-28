@@ -22,7 +22,6 @@ from yomiflow.content.epub.markup import text_of
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.engines.translate.dryrun import echo_reply
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import (
     FatalProviderError,
     LLMError,
@@ -38,6 +37,7 @@ from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases.library.export import export_volume
 from yomiflow.usecases.library.importing import import_epub
 

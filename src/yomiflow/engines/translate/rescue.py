@@ -11,7 +11,7 @@ from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.answers import scene_answer
 from yomiflow.engines.translate.parse import ParsedLine, parse_output
 from yomiflow.engines.translate.run_base import RunBase
-from yomiflow.engines.translate.state import ABORT_ERRORS, Cancelled, Ctx, RouteEntry
+from yomiflow.engines.translate.state import ABORT_ERRORS, Ctx, RouteEntry
 from yomiflow.engines.translate.window import line_window, utterance_ids
 from yomiflow.infra.llm.errors import (
     AccountError,
@@ -27,6 +27,7 @@ from yomiflow.infra.llm.runtime import call_place
 from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import transaction
+from yomiflow.shared.errors import Cancelled
 
 logger = logging.getLogger(__name__)
 

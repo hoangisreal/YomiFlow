@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import pipeline, planning, services
 from yomiflow.usecases.config import ModelChoice, Settings, StepEffort
 from yomiflow.usecases.estimate import Estimate, ReasoningStep, read_cost, reasoning_cost

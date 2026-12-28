@@ -27,10 +27,9 @@ from yomiflow.content.bible.model import Bible
 from yomiflow.content.segment.placeholder import unescape
 from yomiflow.engines.lines import TAG_RE, parse_notes, without_translator_note
 from yomiflow.engines.translate import prompt
-from yomiflow.engines.translate.state import SAVE_ERRORS, Cancelled
+from yomiflow.engines.translate.state import SAVE_ERRORS
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
-    CallsStoppedError,
     FatalProviderError,
     LLMError,
     MissingAPIKeyError,
@@ -40,6 +39,7 @@ from yomiflow.infra.llm.runtime import LLMRunner, call_place
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
+from yomiflow.shared.errors import Cancelled
 
 logger = logging.getLogger(__name__)
 
@@ -331,7 +331,7 @@ def read_volume(
                     thinking=thinking,
                     max_output_tokens=max_output_tokens,
                 )
-        except FatalProviderError, BudgetExceededError, MissingAPIKeyError, CallsStoppedError:
+        except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
             stop.set()
             raise
         except LLMError as exc:

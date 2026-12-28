@@ -32,7 +32,6 @@ from yomiflow.engines.translate.parse import (
     polish,
 )
 from yomiflow.engines.translate.state import (
-    Cancelled,
     Ctx,
     Progress,
     RouteEntry,
@@ -51,6 +50,7 @@ from yomiflow.infra.llm.types import LLMRequest, Message, Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, open_db, transaction
 from yomiflow.infra.store.errors import HumanLockedError
+from yomiflow.shared.errors import Cancelled
 
 logger = logging.getLogger(__name__)
 

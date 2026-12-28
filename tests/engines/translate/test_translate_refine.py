@@ -21,7 +21,7 @@ from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.volume_checks import unresolved_issues
 from yomiflow.engines.translate.budget import estimate_source_tokens, pack_short_scenes_for_cache
 from yomiflow.engines.translate.parse import ParsedLine
-from yomiflow.engines.translate.state import Cancelled, Ctx, RefineMode, RunStats
+from yomiflow.engines.translate.state import Ctx, RefineMode, RunStats
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -31,6 +31,7 @@ from yomiflow.infra.llm.errors import (
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.types import LLMRequest, Message
 from yomiflow.infra.store import repo
+from yomiflow.shared.errors import Cancelled
 
 
 def test_pronoun_fix_sends_one_targeted_request_per_scene(tmp_path: Path) -> None:

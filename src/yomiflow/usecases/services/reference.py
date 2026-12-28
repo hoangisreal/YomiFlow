@@ -211,7 +211,7 @@ def learn_from_reference(
         groups = ref_learn.batches(ref_learn.learn_pairs(conn, alignment))
         known = [c.name for c in load_bible(conn, vol.series_id).characters]
     notice = RetryNotice(progress)
-    runner = make_runner(settings.prescan_map, settings, volume_id, budget, notice)
+    runner = make_runner(settings.prescan_map, settings, volume_id, budget, notice, cancel=cancel)
     report = notice.report if progress is not None else (lambda _f, _m: None)
     report(0.02, "bắt đầu")
     tally, failed = ref_learn.ask_batches(

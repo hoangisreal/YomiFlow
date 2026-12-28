@@ -76,7 +76,7 @@ from yomiflow.infra.llm.keys import redact
 from yomiflow.infra.llm.runtime import LLMRunner, call_place
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, transaction
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 
 logger = logging.getLogger(__name__)
 
@@ -127,10 +127,6 @@ def run_prescan(
         )
     finally:
         conn.close()
-
-
-class Cancelled(Exception):
-    """The user stopped the job; checkpoints written so far are kept."""
 
 
 def _run(

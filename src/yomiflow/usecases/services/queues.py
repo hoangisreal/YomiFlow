@@ -9,13 +9,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import BudgetExceededError, LLMError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import NotFoundError, StoreError
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.services.exports import export_current
 from yomiflow.usecases.services.phase1 import approve_bible, prescan, prescan_map_failures
@@ -211,7 +209,7 @@ def run_series_queue(
             if on_step is not None:
                 on_step(vol.id, "translate")
             stats = translate(run, vol.id, progress=progress, cancel=cancel)
-        except (LLMError, StoreError, PrescanCancelled, Cancelled) as exc:
+        except (LLMError, StoreError, Cancelled) as exc:
             error = str(exc)
             if isinstance(exc, NotFoundError):
                 error = f"không tìm thấy {error}"  # the error names only what was missing

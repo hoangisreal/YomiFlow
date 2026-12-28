@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.yf_helpers import translator_responder
 
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import AccountError, BudgetExceededError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.types import LLMRequest, Thinking
@@ -23,7 +22,7 @@ from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.kinds import CompareSpec, UnknownJobError, job_fn
-from yomiflow.shared.errors import code_of
+from yomiflow.shared.errors import Cancelled, code_of
 from yomiflow.usecases import comparing, planning, services
 from yomiflow.usecases.config import ModelChoice, Settings, StepEffort
 from yomiflow.usecases.library.importing import import_epub

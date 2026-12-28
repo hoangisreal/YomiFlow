@@ -20,7 +20,6 @@ from typing import Any, Literal, NamedTuple
 from pydantic import BaseModel
 
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.base import model_family
 from yomiflow.infra.llm.errors import LLMError, ProviderError
 from yomiflow.infra.llm.keys import redact
@@ -29,7 +28,7 @@ from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import backup_db, open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 from yomiflow.usecases.config import ModelChoice, Settings, spare_effort
 from yomiflow.usecases.services.locks import _locked
 from yomiflow.usecases.services.runners import (
@@ -260,7 +259,7 @@ def _compare_translator(
     into a side the reader judges as this one."""
     notice = RetryNotice(progress)
     runner = make_runner(
-        choice, settings, volume_id, budget, notice, purpose_prefix=COMPARE_PURPOSE
+        choice, settings, volume_id, budget, notice, cancel=cancel, purpose_prefix=COMPARE_PURPOSE
     )
     eng = Translator(
         db_path,

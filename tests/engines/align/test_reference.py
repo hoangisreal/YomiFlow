@@ -235,7 +235,12 @@ def _mock_runner(
     monkeypatch: pytest.MonkeyPatch, provider: MockProvider, model: str = "mock"
 ) -> None:
     def runner(
-        choice: ModelChoice, settings: Settings, vid: int | None, budget: Budget, *_a: object
+        choice: ModelChoice,
+        settings: Settings,
+        vid: int | None,
+        budget: Budget,
+        *_a: object,
+        **_k: object,
     ) -> LLMRunner:
         return LLMRunner(provider, budget=budget)
 

@@ -40,7 +40,6 @@ from yomiflow.engines.translate.state import (
     ABORT_ERRORS,
     BIBLE_REDO_EVENT,
     SAVE_ERRORS,
-    Cancelled,
     Ctx,
     FixMode,
     RefineMode,
@@ -55,6 +54,7 @@ from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import is_disk_full
+from yomiflow.shared.errors import Cancelled
 
 logger = logging.getLogger(__name__)
 

@@ -9,7 +9,7 @@ The database has its own guide, `store/`.
   read their credentials; a tool call outside the job folder raises `SandboxViolationError` and stops the run.
 - Callers branch on the error type (`llm/errors.py`), never on text: `AccountError` switches the route,
   `RequestRejectedError`/`RefusalError` go to a fallback of another family, `TransientError` is retried,
-  `FatalProviderError` stops the run, `CallsStoppedError` means nothing was sent.
+  `FatalProviderError` stops the run. A stop is `Cancelled`, no `LLMError`.
 - A vendor's error body can echo the key or the book: quote it only through `vendor_message`. A reply the app cannot
   use goes to `keep_bad_reply` (database), never to the log (ADR-0027).
 - New preset (OpenAI-compatible; discuss it in an issue first): `PRESETS` (`llm/profiles.py`, `family` must differ from

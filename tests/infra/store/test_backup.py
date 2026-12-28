@@ -167,6 +167,32 @@ def test_work_done_after_a_restored_backup_is_backed_up_too(tmp_path: Path) -> N
     assert _title(first) == "first"  # an earlier copy is never written over
     assert all(_good_v3_copy(c) for c in copies)
 
+    third, fourth = (first.with_name(first.name.replace(".bak", f".{n}.bak")) for n in (3, 4))
+    db.write_bytes(first.read_bytes())
+    _retitle(db, "fourth")
+    first.unlink()  # moved away by the reader: the newest copy still gets the highest number
+    connect(db).close()
+    assert not first.exists() and _title(third) == "third" and _title(fourth) == "fourth"
+
+
+def test_a_copy_in_use_is_not_taken_for_a_broken_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = _v3_database(tmp_path)
+    _retitle(db, "first")
+    connect(db).close()
+    (first,) = tmp_path.glob("state.db.pre-migration-*.bak")
+    db.write_bytes(first.read_bytes())
+    _retitle(db, "second")
+    real = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect", partial(real, timeout=0.05))
+    holder = real(first)
+    holder.execute("BEGIN EXCLUSIVE")
+    connect(db).close()
+    holder.close()
+    copies = tmp_path.glob("state.db.pre-migration-*.bak")
+    assert sorted(_title(c) for c in copies) == ["first", "second"]
+
 
 def test_a_migration_that_fails_at_every_start_adds_no_copies(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

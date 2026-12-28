@@ -46,6 +46,6 @@ Docs leave the layer out: `store/` is `infra/store/`.
   tests allow ±30%)
 - `interfaces/sidecar.py`: `main` (token on stdin, `READY <port>`, log in `logs/desktop.log`), `create_app`:
   the desktop app's process
-- `shared/errors.py`: `coded`, `code_of` (stable codes the app translates)
+- `shared/errors.py`: `coded`, `code_of` (stable codes the app translates), `Cancelled` (a stop, everywhere)
 
 Tests: `tests/usecases/`, `tests/contract/`. ADRs: 0001, 0011, 0012, 0018, 0024.

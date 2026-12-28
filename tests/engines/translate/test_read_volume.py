@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 
 from yomiflow.engines.translate import reading, reviewer
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import FatalProviderError, RefusalError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
@@ -25,6 +24,7 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.kinds import job_fn
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub

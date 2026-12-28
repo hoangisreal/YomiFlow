@@ -38,7 +38,6 @@ from yomiflow.engines.translate.state import (
     PRIMARY_BREAKER,
     SILENT_QUOTE,
     SILENT_SCENES,
-    Cancelled,
     Ctx,
     RouteEntry,
 )
@@ -60,7 +59,7 @@ from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import transaction
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 
 logger = logging.getLogger(__name__)
 
@@ -133,8 +132,9 @@ class SceneTranslator(RunBase):
         *,
         written: bool = False,
     ) -> tuple[str, str]:
-        """``written``: every line of ``need`` is already in the DB (an account error hit
-        after the last write); only the scene turn is stored, nothing is asked again."""
+        """``written``: every line of ``need`` is already in the DB (an account error, or the end
+        of an earlier run, hit after the last write); only the scene turn is stored, nothing is
+        asked again."""
         locked_count = sum(
             1 for s in segs if s.id in translations and translations[s.id].human_locked
         )
@@ -524,6 +524,7 @@ class SceneTranslator(RunBase):
                 by_ord,
                 lang=ctx.lang,
             )
+        cut_short = isinstance(fatal, Cancelled)  # a stop took the turns these lines had left
         # A line still short after repair is probably just terse: better Vietnamese than English
         # (QA still flags the length). Merged lines are not kept: the next one would print twice.
         soft = [n for n in problems if n in short]
@@ -544,7 +545,7 @@ class SceneTranslator(RunBase):
             key = "" if ordinal in soft else keys[seg.id]
             self._write(conn, seg, line.text, origin, line.notes_text(), key, flag, model)
         failed = [by_ord[n] for n in problems]
-        if failed:
+        if failed and not cut_short:  # else missing, not failed
             self._fail(conn, failed, keys, "; ".join(f"[{n}] {m}" for n, m in problems.items()))
         if fatal is not None:
             raise fatal

@@ -9,10 +9,10 @@ import pytest
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import is_deepseek_offpeak, seconds_until_offpeak
 from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases.config import Settings
 
 MON_PEAK = datetime(2026, 12, 7, 2, 30, tzinfo=UTC)  # Monday 02:30 UTC: peak until 04:00
@@ -129,7 +129,7 @@ def test_phase1_asks_the_gate_before_every_paid_call(tmp_path: Path) -> None:
 def test_service_gate_waits_only_for_deepseek_and_stops_on_cancel(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
+    from yomiflow.shared.errors import Cancelled
     from yomiflow.usecases import services
 
     assert services.offpeak_gate(Settings(), threading.Event()) is None  # off by default
@@ -142,5 +142,5 @@ def test_service_gate_waits_only_for_deepseek_and_stops_on_cancel(
     monkeypatch.setattr(services.runners, "_utcnow", lambda: MON_PEAK)
     gate("gemini-3.8-flash")  # another provider: no wait
     cancel.set()  # Stop during a DeepSeek peak wait
-    with pytest.raises(PrescanCancelled):
+    with pytest.raises(Cancelled):
         gate("deepseek-flash")

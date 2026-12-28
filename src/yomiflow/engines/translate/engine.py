@@ -40,7 +40,6 @@ from yomiflow.engines.translate.state import (
     ABORT_ERRORS,
     BIBLE_REDO_EVENT,
     SAVE_ERRORS,
-    Cancelled,
     Ctx,
     FixMode,
     RefineMode,
@@ -55,6 +54,7 @@ from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import is_disk_full
+from yomiflow.shared.errors import Cancelled
 
 logger = logging.getLogger(__name__)
 
@@ -647,13 +647,21 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                     # progress would pass the total of the scenes asked for.
                     with self._lock:
                         self._total_scenes += 1
+                written = False
                 if not forced:
                     # Resume: ask only for lines still missing. Re-asking the whole scene paid
-                    # for it twice and overwrote lines already refined or pronoun-fixed.
-                    missing = [s for s in need if s.id not in translations]
-                    need = missing or need
+                    # for it twice and overwrote lines already refined or pronoun-fixed. None
+                    # missing: the run ended before the turn was stored, and only that is left.
+                    # Storing it says "translated with this notebook", so without a turn a
+                    # line that waits for a new translation is missing too.
+                    missing = [
+                        s
+                        for s in need
+                        if s.id not in translations
+                        or (turn is None and translations[s.id].flag == "stale")
+                    ]
+                    need, written = missing or need, not missing
                 asked = need  # the stored turn names these lines even if a retry sends fewer
-                written = False
                 while True:
                     try:
                         with call_place(chapter.id, scene.id):

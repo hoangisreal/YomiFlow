@@ -38,9 +38,6 @@ from yomiflow.content.bible.model import (
 )
 from yomiflow.content.bible.terms import is_address_term
 from yomiflow.engines.align.store import HIGH_CONFIDENCE, ReferenceAlignment
-
-# The off-peak gate and the job runner already know this one: a stop before merging.
-from yomiflow.engines.prescan.phase1 import Cancelled
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -50,6 +47,9 @@ from yomiflow.infra.llm.errors import (
 from yomiflow.infra.llm.jsonout import ask_json
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.store import repo
+
+# The off-peak gate and the job runner already know this one: a stop before merging.
+from yomiflow.shared.errors import Cancelled
 
 logger = logging.getLogger(__name__)
 

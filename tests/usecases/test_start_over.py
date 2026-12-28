@@ -13,7 +13,6 @@ from support.yf_helpers import fixture_volume, translator_responder
 from yomiflow.content.bible.io import load_bible
 from yomiflow.engines.translate.engine import Translator
 from yomiflow.engines.translate.reviewer import resolve_open_issues
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
@@ -22,6 +21,7 @@ from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.cli.output import ExitCode
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import planning, services
 from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.services import translation

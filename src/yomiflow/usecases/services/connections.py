@@ -399,7 +399,7 @@ def probe_model(
     budget = Budget(PROBE_BUDGET_USD if level == "off" else PROBE_BUDGET_THINKING_USD)
     started = datetime.now(UTC)
     try:
-        runner = make_runner(choice, settings, None, budget)
+        runner = make_runner(choice, settings, None, budget, cancel=None)
         res = model_probe.probe(runner, choice.model, level)
     except LLMError as exc:
         elapsed = int((datetime.now(UTC) - started).total_seconds() * 1000)

@@ -33,11 +33,7 @@ from yomiflow.engines.translate.parse import (
     refine_problem,
 )
 from yomiflow.engines.translate.run_base import RunBase
-from yomiflow.engines.translate.state import (
-    Cancelled,
-    Ctx,
-    RefinePolicy,
-)
+from yomiflow.engines.translate.state import Ctx, RefinePolicy
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -48,6 +44,7 @@ from yomiflow.infra.llm.keys import redact
 from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import transaction
+from yomiflow.shared.errors import Cancelled
 
 logger = logging.getLogger(__name__)
 

@@ -102,7 +102,7 @@ The type of an exception decides what happens; its text never does.
 | `NetworkDownError` | the app ends the job as `cancelled` with outcome `network_down`; run it again to go on |
 | `BudgetExceededError` | the app ends the job as `failed` with outcome `budget` (a series: `queue_budget`); finished scenes are kept |
 | other `FatalProviderError` | stops the run |
-| `CallsStoppedError` | nothing was sent: not a failure |
+| `Cancelled` (`shared/errors.py`, not an `LLMError`) | the user stopped the run: not a failure |
 
 An error a person can see is raised with `coded(…, "snake_code", …)`. The app shows its own sentence for the code, the
 CLI shows the Vietnamese text of the exception.

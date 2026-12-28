@@ -15,8 +15,6 @@ from typing import IO, Literal
 
 from pydantic import ValidationError
 
-from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     LLMError,
@@ -30,7 +28,7 @@ from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import DiskFullError, StoreError, disk_full_named, is_disk_full
 from yomiflow.infra.system import filelock
 from yomiflow.infra.system.awake import keep_awake
-from yomiflow.shared.errors import Params, code_of, coded
+from yomiflow.shared.errors import Cancelled, Params, code_of, coded
 from yomiflow.usecases import services
 
 logger = logging.getLogger(__name__)
@@ -564,7 +562,7 @@ class JobManager:
 
                 outcome = fn(progress, cancel)
             return _End(outcome.status, outcome)
-        except Cancelled, PrescanCancelled:
+        except Cancelled:
             return _End("cancelled", Outcome("cancelled", "đã dừng (đã lưu tiến độ)"))
         except BudgetExceededError as exc:
             return _End("failed", Outcome("budget", str(exc), error_data(exc, str(exc))))

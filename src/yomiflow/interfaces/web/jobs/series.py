@@ -5,8 +5,6 @@ from __future__ import annotations
 import threading
 from collections.abc import Collection
 
-from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     LLMError,
@@ -26,7 +24,7 @@ from yomiflow.interfaces.web.jobs.manager import (
     Progress,
     error_data,
 )
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 from yomiflow.usecases import pipeline, planning, services
 from yomiflow.usecases.config import Settings
 
@@ -154,7 +152,7 @@ def series_queue_fn(
                 where,
             )
         cause = res.cause
-        if isinstance(cause, Cancelled | PrescanCancelled | NetworkDownError):
+        if isinstance(cause, Cancelled | NetworkDownError):
             raise cause  # stopped or paused like any job: the manager says so
         if cause is None:  # lines failed: a rerun retries only those
             data = {**where, "failed": res.segments_failed, "detail": res.error}

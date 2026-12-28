@@ -17,13 +17,13 @@ import pytest
 from fastapi.testclient import TestClient
 from support.yf_helpers import fixture_volume
 
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect as db_connect
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs import manager as jobs
 from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome, Progress
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases.config import Settings
 
 
@@ -81,7 +81,7 @@ def _until_stopped(_progress: Progress, cancel: threading.Event) -> Outcome:
 CHILD = """
 import sys, threading
 from pathlib import Path
-from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.shared.errors import Cancelled
 from yomiflow.interfaces.web.jobs.manager import JobManager
 
 def work(progress, cancel):

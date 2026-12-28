@@ -16,7 +16,6 @@ from dataclasses import dataclass, field
 
 from yomiflow.infra.llm.base import Provider
 from yomiflow.infra.llm.errors import (
-    CallsStoppedError,
     ConnectionLostError,
     FailedCall,
     LLMError,
@@ -33,7 +32,7 @@ from yomiflow.infra.llm.pricing import Budget, ExtraPrices, cost_usd, estimate_c
 from yomiflow.infra.llm.profiles import ProviderProfile, vendor_of
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Thinking
 from yomiflow.infra.llm.vendor_text import mask
-from yomiflow.shared.errors import code_of
+from yomiflow.shared.errors import Cancelled, code_of
 
 logger = logging.getLogger(__name__)
 
@@ -114,7 +113,7 @@ class RetryPolicy:
     # gets the full backoff; a slow or busy server always does.
     unreached_attempts: int = 3
     unreached_delay: float = 1.0
-    sleep: Callable[[float], None] | None = None  # None: a wait that stop_calls() ends
+    sleep: Callable[[float], None] | None = None  # None: a wait that a stop ends
     rng: random.Random = field(default_factory=random.Random)
 
     def delay(self, attempt: int, retry_after: float | None) -> float:
@@ -143,6 +142,7 @@ class LLMRunner:
         on_bad_reply: Callable[[BadReply], None] | None = None,
         purpose_prefix: str = "",
         thinking: Thinking | None = None,
+        cancel: threading.Event | None = None,
     ) -> None:
         # The effort of this model, whatever the request says: the models of one route each
         # have their own. None: as the request says.
@@ -169,6 +169,10 @@ class LLMRunner:
         profile = getattr(provider, "profile", None)
         self.vendor = vendor_of(profile) if isinstance(profile, ProviderProfile) else None
         self._warned_unpriced: set[str] = set()
+        # Two strengths of a stop. The job's Stop (``cancel``) ends the waits and sends no retry,
+        # but a new request still goes out: the scene at work is finished. stop_calls() (Ctrl-C)
+        # sends nothing more at all.
+        self._cancel = cancel or threading.Event()
         self._stopped = threading.Event()
         # Workers beyond what the provider runs at once queue here, where stop_calls() reaches
         # them, not inside the adapter, which would still send each of them after a Ctrl-C.
@@ -178,6 +182,7 @@ class LLMRunner:
     def stop_calls(self) -> None:
         """Send nothing more from this runner, retries included; calls in flight finish."""
         self._stopped.set()
+        self._cancel.set()  # ends the waits before a retry
 
     def keep_bad_reply(self, purpose: str, model: str, problem: str, reply: str) -> None:
         """Keep a reply the caller could not use, for the call it was just answered by."""
@@ -286,11 +291,11 @@ class LLMRunner:
         while True:
             try:
                 with self._slots or contextlib.nullcontext():
-                    if self._stopped.is_set():
-                        raise CallsStoppedError("đã dừng, không gọi model nữa")
+                    if self._stopped.is_set() or (attempt and self._cancel.is_set()):
+                        if retried:
+                            self._notify(None)
+                        raise Cancelled
                     result = self.provider.complete(request)
-            except CallsStoppedError:
-                raise  # nothing was sent: no call to record
             except (RateLimitError, TransientError) as exc:
                 last = exc
                 lost = isinstance(exc, ConnectionLostError)
@@ -335,7 +340,7 @@ class LLMRunner:
                 self._notify(Retrying(attempt + 1, limit, wait, lost))
                 retried = True
                 if self.retry.sleep is None:
-                    self._stopped.wait(wait)
+                    self._cancel.wait(wait)
                 else:
                     self.retry.sleep(wait)
                 attempt += 1

@@ -4,6 +4,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Security
+- Linux app: another program on the same computer can no longer cut the app off from the desktop's message bus, which it sends notifications over (RUSTSEC-2026-0724).
+
 ## [0.6.2] — 2026-12-27
 
 ### Added

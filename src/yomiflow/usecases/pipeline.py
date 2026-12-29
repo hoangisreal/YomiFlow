@@ -22,7 +22,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 import threading
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -107,6 +107,63 @@ class AutoResult(BaseModel):
     verdict: str | None = None
 
 
+class _StepBar:
+    """The steps of a run one after the other, each with its share of the progress bar.
+
+    Iterating gives a step and how it reports; asking for the next one ends it.
+    """
+
+    def __init__(
+        self,
+        steps: Sequence[Step],
+        weights: Mapping[Step, float],
+        progress: Progress | None,
+        cancel: threading.Event | None,
+    ) -> None:
+        self.steps = steps
+        self.done: list[Step] = []
+        self._weights = weights
+        self._scale = sum(weights[s] for s in steps)  # fewer steps still fill the bar
+        self._progress = progress
+        self._cancel = cancel
+
+    def __iter__(self) -> Iterator[tuple[Step, Progress]]:
+        base = 0.0
+        for i, step in enumerate(self.steps, start=1):
+            if self._cancel is not None and self._cancel.is_set():
+                # Not a silent "done": the job must show it stopped before the remaining steps.
+                raise Cancelled
+            share = self._weights[step] / self._scale
+            say = self._teller(base, share, f"{i}/{len(self.steps)} {LABELS[step]}")
+            say(0.0, "bắt đầu")
+            yield step, say
+            say(1.0, "xong")
+            base += share
+            self.done.append(step)
+
+    def _teller(self, base: float, share: float, name: str) -> Progress:
+        def say(frac: float, detail: str) -> None:
+            if self._progress is not None:
+                self._progress(min(1.0, base + share * frac), f"{name}: {detail}")
+
+        return say
+
+
+def _read_ahead(
+    settings: Settings, volume_id: int, *, progress: Progress, cancel: threading.Event | None
+) -> None:
+    if not _needs_prescan(settings, volume_id):
+        return
+    services.prescan(settings, volume_id, progress=progress, cancel=cancel)
+    if failed := services.prescan_map_failures(settings, volume_id):
+        # A partial bible would translate names and pronouns wrong: stop and say so.
+        raise coded(
+            PipelineError(f"đọc trước lỗi ở chương {failed}; bấm dịch lại để thử lại"),
+            "prescan_failed",
+            chapters=str(failed),
+        )
+
+
 def run(
     settings: Settings,
     volume_id: int,
@@ -124,45 +181,18 @@ def run(
     """
     if chapter_ids is not None and not chapter_ids:
         raise ValueError("lượt dịch thử cần ít nhất một chương")
-    steps = SAMPLE_STEPS if chapter_ids else STEPS
-    total = len(steps)
-    done: list[Step] = []
-    base = 0.0
+    bar = _StepBar(SAMPLE_STEPS if chapter_ids else STEPS, _WEIGHT, progress, cancel)
     written = failed = 0
-    scale = sum(_WEIGHT[s] for s in steps)  # a trial run's fewer steps still fill the bar
-
-    def stepper(i: int, step: Step) -> Progress:
-        def report(frac: float, detail: str) -> None:
-            if progress is not None:
-                share = _WEIGHT[step] / scale
-                progress(min(1.0, base + share * frac), f"{i}/{total} {LABELS[step]}: {detail}")
-
-        return report
-
-    for i, step in enumerate(steps, start=1):
-        if cancel is not None and cancel.is_set():
-            # Not a silent "done": the job must show it stopped before the remaining steps.
-            raise Cancelled
-        report = stepper(i, step)
-        report(0.0, "bắt đầu")
+    for step, report in bar:
         if step == "prescan":
-            if _needs_prescan(settings, volume_id):
-                services.prescan(settings, volume_id, progress=report, cancel=cancel)
-                if failed_maps := services.prescan_map_failures(settings, volume_id):
-                    # A partial bible would translate names and pronouns wrong: stop and say so.
-                    raise coded(
-                        PipelineError(
-                            f"đọc trước lỗi ở chương {failed_maps}; bấm dịch lại để thử lại"
-                        ),
-                        "prescan_failed",
-                        chapters=str(failed_maps),
-                    )
+            _read_ahead(settings, volume_id, progress=report, cancel=cancel)
             # Pairs a cue or the editor doubted stop the run even unasked: a wrong pair costs a
             # retranslate of every scene the two share (ADR-0004).
             wait = review_characters or services.flagged_pairs(settings, volume_id) > 0
             if wait and not _approved(settings, volume_id):
-                done.append(step)
-                return PipelineResult(steps_done=done, stopped_for_review=True, written=0, failed=0)
+                return PipelineResult(
+                    steps_done=[*bar.done, step], stopped_for_review=True, written=0, failed=0
+                )
             # The one confirmation covered this: proposed pairs stay proposed for the next
             # volume to refine, as the unattended queue does. A trial's question covered only
             # the trial: the reader still reviews (or the full run approves) the notebook.
@@ -175,16 +205,18 @@ def run(
             written += st.segments_written
             failed += st.segments_failed
             if chapter_ids and failed:
-                done.append(step)  # a trial shows what this model does: nothing more to run
+                # A trial shows what this model does: nothing more to run.
                 return PipelineResult(
-                    steps_done=done, stopped_for_review=False, written=written, failed=failed
+                    steps_done=[*bar.done, step],
+                    stopped_for_review=False,
+                    written=written,
+                    failed=failed,
                 )
             if services.too_many_failed(settings, volume_id, failed):
                 # Fixing and editing a half-translated volume pays early for scenes that will
                 # be translated again; stop here like the queue does. A few lines do not stop it.
-                done.append(step)
                 return PipelineResult(
-                    steps_done=done,
+                    steps_done=[*bar.done, step],
                     stopped_for_review=False,
                     written=written,
                     failed=failed,
@@ -205,10 +237,9 @@ def run(
             if settings.auto_review and not chapter_ids:
                 report(0.5, "tổng duyệt AI")
                 _review(settings, volume_id, only_if_changed=True, progress=report, cancel=cancel)
-        report(1.0, "xong")
-        base += _WEIGHT[step] / scale
-        done.append(step)
-    return PipelineResult(steps_done=done, stopped_for_review=False, written=written, failed=failed)
+    return PipelineResult(
+        steps_done=bar.done, stopped_for_review=False, written=written, failed=failed
+    )
 
 
 def run_auto(
@@ -233,44 +264,17 @@ def run_auto(
     if export_only and not services.models_done(settings, volume_id):
         raise services.export_only_changed()
     book_only = export_only or services.models_done(settings, volume_id)
-    steps: tuple[Step, ...] = ("qa", "export") if book_only else AUTO_STEPS
-    total = len(steps)
-    done: list[Step] = []
-    base = 0.0
+    bar = _StepBar(("qa", "export") if book_only else AUTO_STEPS, AUTO_WEIGHT, progress, cancel)
     written = failed = 0
     if book_only:
         with open_db(settings.db_path) as conn:
             failed = len(repo.last_failures(conn, volume_id))
     book: ExportReport | None = None
-    scale = sum(AUTO_WEIGHT[s] for s in steps)
     review: AuditReport | None = None
-    qa_open: int | None = None
-
-    def stepper(i: int, step: Step) -> Progress:
-        def say(frac: float, detail: str) -> None:
-            if progress is not None:
-                share = AUTO_WEIGHT[step] / scale
-                progress(min(1.0, base + share * frac), f"{i}/{total} {LABELS[step]}: {detail}")
-
-        return say
-
-    for i, step in enumerate(steps, start=1):
-        if cancel is not None and cancel.is_set():
-            raise Cancelled
-        say = stepper(i, step)
-        say(0.0, "bắt đầu")
+    qa_open = 0
+    for step, say in bar:
         if step == "prescan":
-            if _needs_prescan(settings, volume_id):
-                services.prescan(settings, volume_id, progress=say, cancel=cancel)
-                if failed_maps := services.prescan_map_failures(settings, volume_id):
-                    # Translating with a partial notebook is never worth the retry (invariant).
-                    raise coded(
-                        PipelineError(
-                            f"đọc trước lỗi ở chương {failed_maps}; bấm dịch lại để thử lại"
-                        ),
-                        "prescan_failed",
-                        chapters=str(failed_maps),
-                    )
+            _read_ahead(settings, volume_id, progress=say, cancel=cancel)
             # Automatic mode approves the notebook itself; flagged pairs stay flagged (ADR-0025).
             services.approve_bible(settings, volume_id, confirm_edges=False)
         elif step == "translate":
@@ -278,9 +282,11 @@ def run_auto(
             written += st.segments_written
             failed += st.segments_failed
             if services.too_many_failed(settings, volume_id, failed):
-                done.append(step)
                 return AutoResult(
-                    steps_done=done, written=written, failed=failed, stopped_on_errors=True
+                    steps_done=[*bar.done, step],
+                    written=written,
+                    failed=failed,
+                    stopped_on_errors=True,
                 )
         elif step == "pronoun-fix":
             _fix_new_pronouns(settings, volume_id, progress=say, cancel=cancel)
@@ -308,40 +314,33 @@ def run_auto(
                     progress=say,
                     cancel=cancel,
                 )
-        say(1.0, "xong")
-        base += AUTO_WEIGHT[step] / scale
-        done.append(step)
-    skipped_cycle = review is None
-    if review is None:
+    if review is not None:
+        open_issues = review.unseen + review.open_issues
+    else:
+        # A skipped cycle reports the audit's counts, but the open count follows the QA it just
+        # ran (a QA rule may have changed since that audit without rewriting any line).
         review = services.last_review_report(settings, volume_id).report
-    # A skipped cycle reports the audit's counts, but the open count follows the QA it just ran
-    # (a QA rule may have changed since that audit without rewriting any line).
-    unseen = review.unseen if review is not None else 0
-    open_issues = unseen + (
-        qa_open
-        if skipped_cycle and qa_open is not None
-        else review.open_issues
-        if review is not None
-        else 0
-    )
-    return AutoResult(
-        steps_done=done,
+        open_issues = qa_open + (review.unseen if review is not None else 0)
+    result = AutoResult(
+        steps_done=bar.done,
         written=written,
         failed=failed,
         file=Path(book.output).name if book is not None else "",
         left=book.left_in_original if book is not None else 0,
         warnings=book.new_warnings if book is not None else 0,
         to_check=book is not None and _needs_a_look(book, failed),
-        fixed=review.auto_fixed if review is not None else 0,
-        dismissed=review.auto_dismissed if review is not None else 0,
-        escalated=review.escalated if review is not None else 0,
-        rejected=review.rejected if review is not None else 0,
-        redo_written=review.redo_written if review is not None else 0,
-        redo_rounds=review.redo_rounds if review is not None else 0,
         open_issues=open_issues,
-        score=review.overall_score if review is not None else None,
-        verdict=str(review.verdict) if review is not None else None,
     )
+    if review is not None:
+        result.fixed = review.auto_fixed
+        result.dismissed = review.auto_dismissed
+        result.escalated = review.escalated
+        result.rejected = review.rejected
+        result.redo_written = review.redo_written
+        result.redo_rounds = review.redo_rounds
+        result.score = review.overall_score
+        result.verdict = str(review.verdict)
+    return result
 
 
 def _needs_a_look(book: ExportReport, failed: int) -> bool:

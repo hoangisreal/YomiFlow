@@ -18,16 +18,15 @@ from yomiflow.content.segment.structure import (
 from yomiflow.engines.lines import check_line
 from yomiflow.engines.translate import prompt
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import transaction
 from yomiflow.shared.errors import coded
 from yomiflow.shared.source_lang import SourceLang
 from yomiflow.usecases.library.importing import (
     PreparedImport,
-    drop_copy_on_error,
     prepare_import,
     source_file,
     store_volume,
     warn_if_guessed,
+    write_volume,
 )
 
 
@@ -88,36 +87,28 @@ def reimport_volume(
     if src is None:
         # The stored source is always the EPUB the library keeps; the volume keeps the digest
         # of what the user imported (a TXT's), or that TXT could be imported again unnoticed.
-        prep = prepare_import(
+        with prepare_import(
             source_file(old_vol.source_path, books_dir),
             books_dir,
             session_cap,
             source_digest=old_vol.source_sha256,
             lang=lang,
-        )
-    else:
-        from yomiflow.content.formats import ensure_epub
+        ) as prep:
+            return _reimport_prepared(conn, volume_id, prep, src=None, force=force)
+    from yomiflow.content.formats import ensure_epub
 
-        with tempfile.TemporaryDirectory(prefix="yomiflow-import-") as work:
-            converted = ensure_epub(src, Path(work), encoding=encoding, name=source_name)
-            warn_if_guessed(source_name or src.name, converted.encoding, converted.guessed_encoding)
-            prep = prepare_import(
-                converted.path,
-                books_dir,
-                session_cap,
-                source_digest=converted.source_sha256,
-                lang=lang,
-                name=source_name or src.name,
-            )
-            return _store(conn, volume_id, prep, src=src, force=force)
-    return _store(conn, volume_id, prep, src=None, force=force)
-
-
-def _store(
-    conn: sqlite3.Connection, volume_id: int, prep: PreparedImport, *, src: Path | None, force: bool
-) -> ReimportReport:
-    with drop_copy_on_error(conn, prep):
-        return _reimport_prepared(conn, volume_id, prep, src=src, force=force)
+    with tempfile.TemporaryDirectory(prefix="yomiflow-import-") as work:
+        converted = ensure_epub(src, Path(work), encoding=encoding, name=source_name)
+        warn_if_guessed(source_name or src.name, converted.encoding, converted.guessed_encoding)
+        with prepare_import(
+            converted.path,
+            books_dir,
+            session_cap,
+            source_digest=converted.source_sha256,
+            lang=lang,
+            name=source_name or src.name,
+        ) as prep:
+            return _reimport_prepared(conn, volume_id, prep, src=src, force=force)
 
 
 def _in_same_order(old: list[str], new: list[str]) -> list[tuple[int, int]]:
@@ -142,7 +133,7 @@ def _reimport_prepared(
 ) -> ReimportReport:
     # Everything below is one write transaction, reads included: a double submit or a job
     # writing to the old volume meanwhile cannot slip between the check and the copy.
-    with transaction(conn):
+    with write_volume(conn, prep):
         repo.require_active(conn, volume_id)
         old = repo.get_volume(conn, volume_id)
         old_segs = repo.list_segments(conn, volume_id=volume_id)

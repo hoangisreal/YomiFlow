@@ -7,7 +7,6 @@ import re
 import sqlite3
 import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -24,6 +23,7 @@ from yomiflow.engines.lines import (
     translator_note_of,
     with_translator_note,
 )
+from yomiflow.engines.pool import run_pool
 from yomiflow.engines.translate import prompt, rules
 from yomiflow.engines.translate.parse import (
     SHORT,
@@ -302,38 +302,7 @@ class RunBase:
         )
 
     def _run_pool[T](self, work: Callable[[T], None], items: Sequence[T]) -> None:
-        """Run ``work`` over ``items`` in parallel; Ctrl-C stops the paid calls at once."""
-        idle = threading.Condition()
-        busy = 0
-
-        def tracked(item: T) -> None:
-            nonlocal busy
-            with idle:
-                busy += 1
-            try:
-                work(item)
-            finally:
-                with idle:
-                    busy -= 1
-                    idle.notify_all()
-
-        with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
-            try:
-                futures = [pool.submit(tracked, item) for item in items]
-                # Short waits: Windows delivers Ctrl-C to the main thread only between them.
-                while wait(futures, timeout=0.5).not_done:
-                    pass
-            except KeyboardInterrupt:
-                self._halt_calls()
-                pool.shutdown(wait=False, cancel_futures=True)
-                # Wait for the calls in flight, whose text is saved. Leaving the pool is not
-                # enough: it forgets a thread that Ctrl-C caught while it was being started.
-                with idle:
-                    while busy:
-                        idle.wait(0.5)
-                raise
-        for future in futures:
-            future.result()
+        run_pool(work, items, workers=self.concurrency, halt=self._halt_calls)
 
     def _halt_calls(self) -> None:
         self._halt.set()
@@ -344,9 +313,6 @@ class RunBase:
             runners.append(self.fallback[0])
         for runner in runners:
             runner.stop_calls()
-        logger.warning(
-            "đang dừng ngay: không gọi model thêm lần nào, chỉ chờ lưu các câu trả lời đang về"
-        )
 
     def _finish_volume(self, conn: sqlite3.Connection, volume_id: int) -> None:
         segs = repo.list_segments(conn, volume_id=volume_id)

@@ -2,17 +2,44 @@
 
 from __future__ import annotations
 
+import _thread
+import threading
+from collections.abc import Callable
 from typing import Any
 
 from google.genai import types as gtypes
 from openai.types.chat import ChatCompletion
 
-from yomiflow.infra.llm.types import LLMRequest, Message
+from yomiflow.infra.llm.errors import RateLimitError
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 
 SAMPLE_REQ = LLMRequest(
     model="deepseek-flash",
     messages=(Message(role="user", content="Hello"),),
 )
+
+
+class InterruptedWait:
+    """A vendor that answers ``good`` calls and then asks for a minute's wait each time. The user
+    presses Ctrl-C during the first wait."""
+
+    name = "busy"
+
+    def __init__(self, reply: Callable[[LLMRequest], str], good: int) -> None:
+        self.reply, self.good, self.calls = reply, good, 0
+        self._lock = threading.Lock()
+
+    def complete(self, request: LLMRequest) -> LLMResult:
+        with self._lock:
+            self.calls += 1
+            nth = self.calls
+        if nth <= self.good:
+            return LLMResult(
+                provider=self.name, model=request.model, text=self.reply(request), usage=Usage()
+            )
+        if nth == self.good + 1:
+            threading.Timer(0.3, _thread.interrupt_main).start()
+        raise RateLimitError("429", retry_after=60)
 
 
 class FakeCompletions:

@@ -13,6 +13,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
+from support.llm_fakes import InterruptedWait
 
 from yomiflow.engines.translate import reading, reviewer
 from yomiflow.infra.llm.errors import FatalProviderError, RefusalError
@@ -256,29 +257,26 @@ def test_reading_gives_up_when_the_model_answers_nothing(tmp_path: Path) -> None
 def test_ctrl_c_and_a_full_disk_send_no_further_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings, vol = _volume(tmp_path, 4)
-    stopped: list[bool] = []
-    monkeypatch.setattr(LLMRunner, "stop_calls", lambda _self: stopped.append(True))
+    settings, vol = _volume(tmp_path, 4)  # eight parts
+    busy = InterruptedWait(lambda _r: _answer(), good=2)
+    with pytest.raises(KeyboardInterrupt):
+        reading.read_volume(settings.db_path, LLMRunner(busy), "m", vol, concurrency=1)
+    assert busy.calls == 3
+    with open_db(settings.db_path) as conn:
+        assert len(repo.list_events(conn, volume_id=vol, kind=reading.READ_EVENT)) == 2
 
-    def interrupted(*_a: object, **_k: object) -> None:
-        raise KeyboardInterrupt
-
-    model = Model(lambda _r: _answer())
-    with monkeypatch.context() as patch:
-        patch.setattr(reading, "wait", interrupted)
-        with pytest.raises(KeyboardInterrupt):
-            _read(settings, vol, model, concurrency=1)
-    assert stopped == [True]
-    assert len(model.asked) < 8
-
-    def full(*_a: object, **_k: object) -> None:
-        raise sqlite3.OperationalError("disk is full")
-
+    real = repo.add_event
     asked = Model(lambda _r: _answer())
+
+    def full(*args: Any, **kwargs: Any) -> int:
+        if len(asked.asked) > 1:
+            raise sqlite3.OperationalError("disk is full")
+        return real(*args, **kwargs)
+
     monkeypatch.setattr(repo, "add_event", full)
     with pytest.raises(sqlite3.OperationalError):
         _read(settings, vol, asked, thinking="low", concurrency=1)
-    assert len(asked.asked) == 1
+    assert len(asked.asked) == 2
 
 
 # ---------------------------------------------------------------- the review around it

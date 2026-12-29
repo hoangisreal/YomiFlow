@@ -17,7 +17,6 @@ import threading
 import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Annotated
 
@@ -38,6 +37,7 @@ from yomiflow.content.bible.model import (
 )
 from yomiflow.content.bible.terms import is_address_term
 from yomiflow.engines.align.store import HIGH_CONFIDENCE, ReferenceAlignment
+from yomiflow.engines.pool import run_pool
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -495,10 +495,10 @@ def ask_batches(
 
     def one(k: int) -> None:
         nonlocal done
-        if cancel.is_set() or stop.is_set():
+        if cancel.is_set():
             return
         before_call(model)
-        if cancel.is_set() or stop.is_set():
+        if cancel.is_set() or stop.is_set():  # another batch failed for all during the wait
             return
         try:
             reply = ask_json(
@@ -524,8 +524,11 @@ def ask_batches(
             # A fixed form the app translates (desktop/app/src/lib/jobs/progress.ts).
             progress(0.05 + 0.9 * done / len(groups), f"học {done}/{len(groups)}")
 
-    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
-        list(pool.map(one, range(len(groups))))
+    def halt() -> None:
+        cancel.set()  # also ends the wait for off-peak hours
+        runner.stop_calls()
+
+    run_pool(one, range(len(groups)), workers=concurrency, halt=halt)
     if cancel.is_set():
         raise Cancelled
     if failed and not replies:

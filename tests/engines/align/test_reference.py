@@ -6,12 +6,14 @@ Every book and "translation" here is generated (tests/support/ref_builder.py); m
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections import Counter
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from support.llm_fakes import InterruptedWait
 from support.ref_builder import make_chapters, write_en, write_vi
 
 from yomiflow.content.bible.io import load_bible, save_bible
@@ -30,10 +32,10 @@ from yomiflow.engines.align.aligner import align_chapters, align_paragraphs
 from yomiflow.engines.align.reader import read_reference
 from yomiflow.engines.align.store import load_alignment, reference_path
 from yomiflow.engines.translate.prompt import STYLE_EXAMPLES_HEADING, system_prompt
-from yomiflow.infra.llm.errors import BudgetExceededError
+from yomiflow.infra.llm.errors import BudgetExceededError, FatalProviderError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
-from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
@@ -686,13 +688,21 @@ def test_call_name_change_on_matching_edge_counts_as_updated() -> None:
     assert bible.edges[0].call_name == "Tomo-kun"
 
 
+def test_ctrl_c_ends_the_wait_before_a_retry_while_learning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vid = _volume(tmp_path)
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    busy = InterruptedWait(_reply, good=0)
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: busy)
+    started = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        services.learn_from_reference(settings, vid)
+    assert time.monotonic() - started < 10
+    assert busy.calls <= settings.concurrency
+
+
 def test_ask_batches_stops_queued_batches_on_fatal_error() -> None:
-    import threading
-
-    from yomiflow.infra.llm.errors import FatalProviderError
-    from yomiflow.infra.llm.mock import MockProvider
-    from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
-
     seen: list[int] = []
 
     def boom(_req: object) -> str:
@@ -713,6 +723,36 @@ def test_ask_batches_stops_queued_batches_on_fatal_error() -> None:
             before_call=lambda _m: None,
         )
     assert len(seen) == 1
+
+
+def test_a_batch_waiting_for_off_peak_hours_is_not_sent_after_a_fatal_error() -> None:
+    waiting, failed, sent = threading.Event(), threading.Event(), []
+
+    def boom(_req: object) -> str:
+        sent.append(1)
+        assert waiting.wait(5)
+        threading.Timer(0.2, failed.set).start()
+        raise FatalProviderError("bad key")
+
+    entered = iter([False, True])  # the second batch has to wait
+
+    def gate(_model: str) -> None:
+        if next(entered):
+            waiting.set()
+            assert failed.wait(5)
+
+    with pytest.raises(FatalProviderError):
+        learn.ask_batches(
+            LLMRunner(MockProvider(responder=boom)),
+            "m",
+            [[learn.PairText(chapter=1, en="a", vi="b")] for _ in range(2)],
+            ["Rin"],
+            concurrency=2,
+            progress=lambda _f, _m: None,
+            cancel=threading.Event(),
+            before_call=gate,
+        )
+    assert len(sent) == 1
 
 
 def test_reference_upload_rejects_over_256mb_with_413(tmp_path: Path) -> None:

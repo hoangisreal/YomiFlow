@@ -9,6 +9,7 @@ reviews them like Phase 1 results, and nothing they already set is overwritten.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import re
@@ -16,7 +17,7 @@ import sqlite3
 import threading
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated
 
@@ -57,6 +58,7 @@ logger = logging.getLogger(__name__)
 LEARN_VERSION = "lrn-v1"
 LEARN_VERSION_JA = f"{LEARN_VERSION}-ja-v1"
 LEARN_HEADER = "TASK: learn reference"
+REPLY_EVENT = "reference.reply"  # one batch's answer, until a run has heard them all
 # Input per call (English + Vietnamese characters) and for the whole volume: a volume is
 # ~1M characters of both, but names and address pairs repeat; dialogue carries them.
 BATCH_CHARS = 30_000
@@ -481,14 +483,22 @@ def ask_batches(
     cancel: threading.Event,
     before_call: Callable[[str], None],
     lang: str = "en",
+    stored: Mapping[str, LearnReply] | None = None,
+    keep: Callable[[str, LearnReply], None] | None = None,
 ) -> tuple[Tally, int]:
-    """Ask every batch; returns the checked answers and how many batches failed."""
+    """Ask every batch; returns the checked answers and how many batches failed.
+
+    ``keep`` gets each answer as it comes, under its batch's key. Handed back as ``stored``, it is
+    not asked, and paid, for again after a run that stopped."""
     system, _version = learn_prompt(lang)
-    replies: dict[int, LearnReply] = {}
+    # Without the names known so far: they only help the spelling, and a run adds to them.
+    asked = ("\x1f".join((model, system, batch_message(g, [], lang))) for g in groups)
+    keys = [hashlib.sha256(text.encode()).hexdigest() for text in asked]
+    replies = {k: stored[key] for k, key in enumerate(keys) if stored and key in stored}
     failed: list[LLMError] = []
     lock = threading.Lock()
     stop = threading.Event()
-    done = 0
+    done = len(replies)
 
     def one(k: int) -> None:
         nonlocal done
@@ -515,6 +525,8 @@ def ask_batches(
             with lock:
                 failed.append(exc)
             return
+        if keep is not None:
+            keep(keys[k], reply)
         with lock:
             replies[k] = reply
             done += 1
@@ -525,7 +537,8 @@ def ask_batches(
         cancel.set()  # also ends the wait for off-peak hours
         runner.stop_calls()
 
-    run_pool(one, range(len(groups)), workers=concurrency, halt=halt)
+    todo = [k for k in range(len(groups)) if k not in replies]
+    run_pool(one, todo, workers=concurrency, halt=halt)
     if cancel.is_set():
         raise Cancelled
     if failed and not replies:

@@ -327,20 +327,20 @@ def compare_models(
                 raise Cancelled
             with open_db(scratch) as conn:
                 repo.reset_chapter_in_copy(conn, sample.chapter_id)
-            eng = _compare_translator(
-                settings,
-                volume_id,
-                scratch,
-                choice,
-                effort,
-                budget,
-                progress(n) if progress is not None else None,
-                cancel,
-            )
             with open_db(settings.db_path) as conn:
                 before = repo.volume_cost(conn, volume_id).cost_usd
             began = time.monotonic()
             try:
+                eng = _compare_translator(
+                    settings,
+                    volume_id,
+                    scratch,
+                    choice,
+                    effort,
+                    budget,
+                    progress(n) if progress is not None else None,
+                    cancel,
+                )
                 stats = eng.translate_volume(volume_id, chapter_ids=[sample.chapter_id])
             except LLMError as exc:
                 logger.warning("so sánh: %s bỏ cuộc: %s", choice, exc)

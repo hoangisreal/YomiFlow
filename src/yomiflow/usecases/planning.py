@@ -248,9 +248,7 @@ def plan(
         minutes += whole_minutes * (AUTO_REVIEW_RATIO + share(review))
     if reviews and whole_read:  # it names the errors only: nearly all it writes is reasoning
         minutes += whole_minutes * (READ_OUT / P2_OUT + share(read))
-    book_only = (
-        mode == "auto" and start_over is None and services.only_export_left(settings, volume_id)
-    )
+    book_only = mode == "auto" and start_over is None and services.models_done(settings, volume_id)
     if book_only:  # no model is called
         total = minutes = 0.0
     readiness = services.stage_readiness(settings, _stages(needs_prescan))
@@ -353,7 +351,7 @@ def without_models(settings: Settings, volumes: Iterable[int], *, mode: RunMode)
     """The volumes of a series queue that only wait for their EPUB."""
     if mode != "auto":
         return set()
-    return {v for v in volumes if services.only_export_left(settings, v)}
+    return {v for v in volumes if services.models_done(settings, v)}
 
 
 def queue_stages(settings: Settings, volumes: list[int]) -> tuple[services.PaidStage, ...]:

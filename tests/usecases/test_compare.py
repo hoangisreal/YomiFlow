@@ -14,8 +14,9 @@ from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.yf_helpers import translator_responder
 
-from yomiflow.infra.llm.errors import AccountError, BudgetExceededError
+from yomiflow.infra.llm.errors import AccountError, BudgetExceededError, LocalServerDownError
 from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest, Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
@@ -524,6 +525,24 @@ def test_a_model_that_stops_drops_out_and_the_paid_ones_are_kept(
     with pytest.raises(AccountError):
         comparing.compare(settings, vid, [FAST, THIRD])
     assert _events(settings, services.COMPARE_RUN_EVENT) == 1
+
+
+@pytest.mark.usefixtures("mocked")
+def test_a_model_that_cannot_start_drops_out_and_the_paid_ones_are_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make = services.runners.make_runner
+
+    def start(choice: ModelChoice, *args: Any, **kwargs: Any) -> LLMRunner:
+        if choice.model == "third-model":
+            raise LocalServerDownError("Ollama chưa chạy")
+        return make(choice, *args, **kwargs)
+
+    monkeypatch.setattr(services.compare, "make_runner", start)
+    settings, vid = _book(tmp_path)
+    run = comparing.compare(settings, vid, [FAST, PRO, THIRD])
+    assert run.models == sorted([FAST, PRO])
+    assert [(d.model, d.reason) for d in run.dropouts] == [(THIRD, "Ollama chưa chạy")]
 
 
 @pytest.mark.usefixtures("mocked")

@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from yomiflow.content.segment.structure import (
     SESSION_TOKEN_CAP,
 )
+from yomiflow.engines.align.learn import REPLY_EVENT
 from yomiflow.engines.lines import check_line
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.carry import carry_reviews
@@ -263,6 +264,8 @@ def _reimport_prepared(
             if old_trs[s.id].human_locked
         ]
         repo.move_costs(conn, from_volume=volume_id, to_volume=new_id)
+        # Paid for, and found again by the text it is about.
+        repo.move_events(conn, from_volume=volume_id, to_volume=new_id, kind=REPLY_EVENT)
         if old.source_lang == prep.lang:
             # Switching source language requires a fresh Phase 1 run (ADR-0018).
             _carry_phase1(conn, volume_id, new_id)

@@ -225,14 +225,14 @@ def run_auto(
     rerun after a stop does not pay for the audit again. Too many failed lines stop after
     translate, and a partial notebook stops before it, as in pipeline mode; a few lines stay in the
     original and are listed. The run ends with the EPUB in the library's folder (ADR-0025); when
-    that is all an earlier run left to do, it is all this one does.
+    no model has anything left to do, that is all this one does.
 
     ``export_only``: that is what the reader was told, so no key, price or budget was asked about.
     When a line has changed since, the run stops instead of paying.
     """
     if export_only and not services.models_done(settings, volume_id):
         raise services.export_only_changed()
-    book_only = export_only or services.only_export_left(settings, volume_id)
+    book_only = export_only or services.models_done(settings, volume_id)
     steps: tuple[Step, ...] = ("qa", "export") if book_only else AUTO_STEPS
     total = len(steps)
     done: list[Step] = []
@@ -400,7 +400,7 @@ def run_auto_queue(
         if services.queue_finished(settings, vol.id, mode="auto"):
             continue
         # Writing the book costs nothing: a budget that is used up does not stop it.
-        book_only = vol.id in export_only or services.only_export_left(settings, vol.id)
+        book_only = vol.id in export_only or services.models_done(settings, vol.id)
         try:
             run = (
                 settings

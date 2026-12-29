@@ -41,6 +41,15 @@ verify an edit before trusting the evaluator that asked for it, and leave clean 
 - **Audit of a sample:** up to 12 lines per chapter scored on terminology (0.3), address (0.3) and style (0.4). Each
   chapter's answer is an `event` row keyed like a part of the whole read (added 2026-12-29), so a stopped audit goes on
   where it was and a later one asks only about chapters whose sample, notebook entries or number of findings changed.
+- **A stopped review goes on where it was** (added 2026-12-29; before, a stop in the last step paid for all the earlier
+  ones again). After each reply that was carried out, one `review.cycle` event per volume says which steps are done
+  and what they came to. It counts only for the same request, model, effort and notebook, and while no line was
+  rewritten since: a hand edit starts the review anew. Which lines the second translation has answered is read from
+  `translation_attempt`. A finished review is done again when the reader asks for it; the pipeline's own
+  (`auto_review` switched on) is not.
+- **What the review rewrites stays read** for the refine passes and the pronoun step before it (added 2026-12-29).
+  Their checkpoints are keyed by the text, so every rerun paid them to go over the review's own corrections, and an
+  edit of theirs then started the review anew.
 - **A score is never made up.** A chapter whose audit fails has none and is counted in `chapters_unscored`. `ready`
   needs 80% of the sampled chapters scored, `minor_review` 50%.
 - Reports are `event` rows, so there is no migration.

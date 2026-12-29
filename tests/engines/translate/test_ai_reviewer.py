@@ -577,6 +577,15 @@ def test_auto_review_redo_pass_targets_remaining_issues_and_marks_the_report(
 
     def fake_redo(_settings: object, _volume: int, ids: list[int], **_kw: Any) -> RunStats:
         redo_ids.update(ids)
+        with open_db(settings.db_path) as conn:
+            repo.write_machine_translation(
+                conn,
+                segment_id=segs[2].id,
+                text="Bản mới.",
+                origin="llm",
+                model="m",
+                cache_key=None,
+            )
         return RunStats(segments_sent=1, segments_written=1, skipped_locked=1)
 
     def fake_audit(

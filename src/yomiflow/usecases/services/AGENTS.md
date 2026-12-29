@@ -30,6 +30,7 @@
   `retranslate_segments`, `redo_segments` (lock-free), `retranslate_for_bible`
 - `routes.py`: `route_view`, `switch_route` (model of a running job)
 - `review.py`: `refine`, `auto_review` (with bounded `redo_rounds`), `resolve_issues`, `auto_cycle_current` ·
+  `cycle.py`: `CycleState` (where a review stopped) ·
   `compare.py`: `compare_models`
 - `exports.py`: `export`, `export_current`, `save_export_copy`, `font_upload` (file name, style defaults, stale check)
 - `monitor.py`: `job_history`, `job_calls`, `failed_lines`, `step_of`, `save_report` (a run as text for a public

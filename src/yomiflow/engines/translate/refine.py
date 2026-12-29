@@ -17,6 +17,7 @@ from yomiflow.engines.qa import leftovers, line_checks, volume_checks
 from yomiflow.engines.translate import prompt, rules
 from yomiflow.engines.translate.answers import (
     draft_hash,
+    mark_refined,
     merge_notes,
     scene_answer,
 )
@@ -176,13 +177,7 @@ class SceneEditor(RunBase):
     ) -> None:
         """Checkpoint: the pass kept under ``tag`` has read the scene's present text."""
         with transaction(conn):
-            draft = draft_hash(conn, scene.id)
-            repo.add_event(
-                conn,
-                volume_id=ctx.volume.id,
-                kind="refine.scene",
-                payload={"scene_id": scene.id, "tag": tag, "draft": draft},
-            )
+            mark_refined(conn, ctx.volume.id, scene.id, draft_hash(conn, scene.id), tag)
 
     def _editor_call(
         self,

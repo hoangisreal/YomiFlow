@@ -180,8 +180,10 @@ class Bible(_Model):
         exact, low = ref.strip(), ref.strip().lower()
         if not exact:
             return None
+        for c in self.characters:  # nearly every note: worth not building the rest
+            if c.code == exact:
+                return c
         ways: tuple[Callable[[Character], bool], ...] = (
-            lambda c: exact == c.code,
             lambda c: exact == c.id,
             lambda c: exact in c.names(),
             lambda c: low == c.code.lower(),
@@ -193,11 +195,11 @@ class Bible(_Model):
 
     def effective_edge(self, src: str, dst: str, at: tuple[int, int, int]) -> Edge | None:
         best: Edge | None = None
+        start: tuple[int, ...] = ()  # sorts before every anchor
         for e in self.edges:
-            if e.pair() != (src, dst) or e.anchor_key() > at:
-                continue
-            if best is None or e.anchor_key() >= best.anchor_key():
-                best = e
+            # QA asks for each note of a book: no call for the many edges of other pairs.
+            if e.src == src and e.dst == dst and start <= (key := e.anchor_key()) <= at:
+                best, start = e, key
         return best
 
     def edges_for(

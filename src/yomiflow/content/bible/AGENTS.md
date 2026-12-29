@@ -16,7 +16,7 @@
   `render_characters`, `render_glossary`, `render_edges`, `split_noun_bank`
 - `xungho.py`: `Relation`, `load_rules` (shipped table + the user's own file), `is_elder`, `known_gender`,
   `resolve`
-- `terms.py`: `ADDRESS_WORDS`, `is_address_term`
+- `terms.py`: `ADDRESS_WORDS`, `is_address_term`, `spelling_key` (compare Vietnamese terms by it, not by lower case alone)
 - `match.py`: `TermMatcher` (many names in one pass)
 - `usage.py`: `usage`, `lines_with`, `nested_names`
 - `termsets.py`: `read_termset`, `merge_terms` (shared CSV term sets)

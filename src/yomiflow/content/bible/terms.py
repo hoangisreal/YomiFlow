@@ -8,6 +8,7 @@ Japanese honorifics ("Aoyama-san", "Senpai") belong in ``Edge.call_name`` instea
 from __future__ import annotations
 
 import re
+import unicodedata
 
 ADDRESS_WORDS = frozenset(
     {
@@ -110,3 +111,23 @@ def is_address_term(text: str) -> bool:
     """True when every word of ``text`` is a Vietnamese term of address (case-insensitive)."""
     words = [w for w in _SPLIT.split(text.strip().lower()) if w]
     return bool(words) and all(w in ADDRESS_WORDS for w in words)
+
+
+# Two spellings of one syllable: the tone mark of oa, oe, uy on the last vowel or the one before.
+_TONE_PLACES = {
+    late: early
+    for lates, earlies in (
+        ("oà oá oả oã oạ", "òa óa ỏa õa ọa"),
+        ("oè oé oẻ oẽ oẹ", "òe óe ỏe õe ọe"),
+        ("uỳ uý uỷ uỹ uỵ", "ùy úy ủy ũy ụy"),
+    )
+    for late, early in zip(lates.split(), earlies.split(), strict=True)
+}
+_LATE_TONE = re.compile("|".join(_TONE_PLACES))
+
+
+def spelling_key(text: str) -> str:
+    """``text`` for looking up a Vietnamese term: case, composed or not, and where a tone mark
+    stands ("Thuỷ", "Thủy") make no difference. Not for showing."""
+    low = unicodedata.normalize("NFC", text).lower()
+    return _LATE_TONE.sub(lambda m: _TONE_PLACES[m.group()], low)

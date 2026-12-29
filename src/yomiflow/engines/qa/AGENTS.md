@@ -7,7 +7,7 @@
 - A false positive is fixed by the narrowest exception (a word pair, a neighbour), with the sentence as a new test
   case; keep the true positives in the same parametrised test.
 - Dismissals are stored by fingerprint (segment, code, message, text): changing a message text brings back every
-  dismissed finding of that code.
+  dismissed finding of that code. A finding about the volume is compared without its line counts ("3/10 đoạn").
 - Volume-level findings are only recomputed by a full `run_qa` (no `segment_ids`).
 - New code: emit an `Issue`, decide membership in `SWITCHABLE_CODES` and `REGRESSION_CODES`, label it in
   `locales/` (`flow.rules.codes` when switchable, else `inbox.codes`, both languages), and give its message a form

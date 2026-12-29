@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 
@@ -85,6 +86,14 @@ def replace_qa_issues(
     """
     count = 0
     with transaction(conn):
+        whole = {
+            (r["code"], _uncounted(r["message"]))
+            for r in conn.execute(
+                "SELECT code, message FROM qa_issue "
+                "WHERE volume_id = ? AND segment_id IS NULL AND resolved = 1",
+                (volume_id,),
+            )
+        }
         if segment_ids is None:
             conn.execute("DELETE FROM qa_issue WHERE volume_id = ? AND resolved = 0", (volume_id,))
         else:
@@ -94,6 +103,8 @@ def replace_qa_issues(
                 (id_marks(segment_ids),),
             )
         for segment_id, severity, code, message in issues:
+            if segment_id is None and (code, _uncounted(message)) in whole:
+                continue
             if checked is not None and segment_id is not None and segment_id in checked:
                 text: str | None = checked[segment_id]
             else:
@@ -117,6 +128,15 @@ def replace_qa_issues(
     return count
 
 
+_LINE_COUNT = re.compile(r"\d+(?:/\d+)? đoạn(?: \(\d+%\))?")
+
+
+def _uncounted(message: str) -> str:
+    """A finding about the whole volume without how many lines it counted: one more line, or a
+    line edited since, does not make it another finding."""
+    return _LINE_COUNT.sub("", message)
+
+
 def _translation_text(conn: sqlite3.Connection, segment_id: int | None) -> str | None:
     if segment_id is None:
         return None
@@ -135,7 +155,7 @@ def _qa_fingerprint(
     segment again after a later re-translation fails and leaves it in English.
     """
     if segment_id is None:
-        # Volume-level audits (glossary_drift, bible_suspect): stay dismissed until message changes.
+        # Volume-level audits (glossary_drift, bible_suspect): see also ``_uncounted``.
         return hashlib.sha256("\x1f".join(("vol", code, message)).encode()).hexdigest()[:32]
     if text is None:
         return None

@@ -10,7 +10,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 
 from yomiflow.content.bible.model import GROUP, Bible, Edge, edge_key
-from yomiflow.content.bible.terms import is_address_term
+from yomiflow.content.bible.terms import is_address_term, spelling_key
 from yomiflow.engines.lines import (
     parse_notes,
     translator_note_of,
@@ -37,17 +37,18 @@ def volume_issues(
     out: list[Issue] = []
     # Glossary adherence across translated, unlocked segments (Trucheman measureGlossaryAdherence).
     active = [
-        (s.plain_text, plain(tr.text).lower())
+        (s.plain_text, spelling_key(plain(tr.text)))
         for s in segs
         if (tr := translations.get(s.id)) is not None and not tr.human_locked
     ]
     glossary = active_glossary(bible)
     totals = [0] * len(glossary.pairs)
     matches = [0] * len(glossary.pairs)
-    for en, vi_low in active:
+    targets = [spelling_key(target) for _source, target in glossary.pairs]
+    for en, vi_key in active:
         for i in glossary.indexes(en):
             totals[i] += 1
-            if glossary.pairs[i][1].lower() in vi_low:
+            if targets[i] in vi_key:
                 matches[i] += 1
     for (source, target), total, matched in zip(glossary.pairs, totals, matches, strict=True):
         if total >= GLOSSARY_DRIFT_MIN_SEGMENTS and matched / total < GLOSSARY_DRIFT_MIN_RATIO:

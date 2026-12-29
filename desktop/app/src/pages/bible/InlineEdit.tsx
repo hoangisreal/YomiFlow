@@ -51,9 +51,10 @@ export function InlineEdit({
   const text = draft.trim()
   const ok = text !== value.trim() && (!required || text !== '')
   const commit = () => {
-    if (!ok) return
-    // Close only once saved: a refused save (409, 422) keeps what was typed.
-    void onSave(draft).then(() => setDraft(null), () => undefined)
+    if (!ok || disabled) return
+    // Close only once saved: a refused save (409, 422) keeps what was typed, and so does one
+    // that comes back after more was typed.
+    void onSave(draft).then(() => setDraft((now) => (now === draft ? null : now)), () => undefined)
   }
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">

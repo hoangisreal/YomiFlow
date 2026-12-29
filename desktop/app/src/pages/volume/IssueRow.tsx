@@ -50,7 +50,7 @@ export function IssueRow({
   })
   const save = useMutation({
     mutationFn: async (body: string) =>
-      unwrap(await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: row?.segment.id ?? 0 } }, body: { text: body } })),
+      unwrap(await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: row?.segment.id ?? 0 } }, body: { text: body, seen: server } })),
     // Pending until the list is back, and the box read-only: the row of a mended line goes away
     // then, with anything typed meanwhile.
     onSuccess: async (saved, sent) => {
@@ -58,6 +58,7 @@ export function IssueRow({
       // Another finding of the same line shares the draft, and may have more in it by now.
       setDraft(saved.segment.id, afterSave(sent, saved.translation?.text ?? ''))
     },
+    onError: () => qc.invalidateQueries({ queryKey: ['volume', vid] }), // the line may be another by now
   })
   // "Always keep as is": the suggested phrase while its form is open, null when closed.
   const [keep, setKeep] = useState<string | null>(null)

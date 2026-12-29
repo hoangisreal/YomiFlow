@@ -1107,7 +1107,7 @@ export const vi = {
     draft: 'Nháp',
     final: 'Bản chốt',
     restore: 'Dùng bản này (giữ nguyên)',
-    changedMeanwhile: 'Máy vừa dịch lại đoạn này trong lúc bạn sửa',
+    changedMeanwhile: 'Đoạn này vừa được ghi lại trong lúc bạn sửa',
     discard: 'Bỏ sửa',
     showTags: 'Xem thẻ',
     hideTags: 'Ẩn thẻ',
@@ -1524,6 +1524,10 @@ export const vi = {
     export_stale:
       '{{segments}} đoạn còn bản dịch cũ (chưa dịch lại xong): dịch lại hoặc xác nhận xuất kèm bản cũ',
     export_missing: 'Chưa có bản xuất của tập {{volume}}',
+    line_changed:
+      'Dòng này vừa được ghi lại ở nơi khác. Bản sửa của bạn vẫn còn đây nhưng chưa lưu: bỏ sửa để xem bản mới, hoặc bấm Lưu lần nữa để thay.',
+    reset_changed: 'Vừa có thêm câu sửa tay (giờ là {{n}}). Chưa gỡ gì; hãy xem lại rồi bấm lần nữa.',
+    queue_changed: 'Bộ truyện vừa có thêm tập cần làm. Hãy bấm lại để xem chi phí.',
     export_only_changed:
       'Tập vừa có thay đổi nên lại cần model, không chỉ còn xuất EPUB. Hãy bấm lại để xem chi phí.',
     export_damaged:

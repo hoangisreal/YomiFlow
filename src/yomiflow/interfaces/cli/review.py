@@ -141,7 +141,10 @@ def _replace(args: argparse.Namespace, settings: Settings) -> int:
         print(f"#{m.segment_id}: {m.before}\n   → {m.after}{bad}")
     if args.apply:
         ids = [m.segment_id for m in preview.matches if m.error is None]
-        done = services.apply_replace(settings, args.volume_id, query, ids, lock=args.lock)
+        shown = {m.segment_id: m.before for m in preview.matches}
+        done = services.apply_replace(
+            settings, args.volume_id, query, ids, lock=args.lock, before=shown
+        )
         how = " (locked as hand edits)" if args.lock else ""
         print(f"{done.applied} replaced{how}, {done.skipped} skipped")
         _result(done)

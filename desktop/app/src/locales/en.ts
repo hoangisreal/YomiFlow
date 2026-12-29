@@ -1172,7 +1172,7 @@ export const en: Dict = {
     draft: 'Draft',
     final: 'Final',
     restore: 'Use this one (locks)',
-    changedMeanwhile: 'A machine run rewrote this while you were editing',
+    changedMeanwhile: 'This was rewritten while you were editing',
     discard: 'Discard edit',
     showTags: 'Show tags',
     hideTags: 'Hide tags',
@@ -1594,6 +1594,10 @@ export const en: Dict = {
     export_stale:
       '{{segments}} segments still have an old translation (not yet retranslated after the notebook change): retranslate them or confirm exporting with the old text',
     export_missing: 'Volume {{volume}} has no export yet',
+    line_changed:
+      'This line was just rewritten somewhere else. Your edit is still here, not saved: discard it to see the new text, or save again to replace it.',
+    reset_changed: 'There are more lines edited by hand by now ({{n}}). Nothing was removed; look again, then press once more.',
+    queue_changed: 'The series has another volume to do by now. Press the button again to see the cost.',
     export_only_changed:
       'The volume has changed since, so it needs a model again, not only its EPUB. Press the button again to see the cost.',
     export_damaged:

@@ -88,7 +88,8 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   const saved = /^\/segments\/(\d+)$/.exec(path)
   if (method === 'PUT' && saved) {
     const row = db.segments[Number(saved[1]) - 1]
-    row.translation = { ...row.translation, text: String(body?.text), origin: 'human', human_locked: true }
+    if (body?.seen !== row.translation.text) return undefined // refused: another window wrote it
+    row.translation = { ...row.translation, text: String(body?.text).trim(), origin: 'human', human_locked: true }
     return row
   }
   if (path === '/volumes' && db.empty) return []
@@ -809,6 +810,35 @@ describe('what is typed is never dropped without a word', () => {
     // Still an unsaved edit, of the text just saved: nobody else rewrote the line.
     expect(screen.getByRole('button', { name: i18n.t('editor.save') })).toBeVisible()
     expect(screen.queryByText(i18n.t('editor.changedMeanwhile'))).toBeNull()
+  })
+
+  it('sends a second save while the first is on its way as an edit of it', async () => {
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(para(1))
+    const release = hold('/segments/1')
+    type(box(1), 'Lần một. ')
+    fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
+    await settle()
+    type(box(1), 'Lần hai.')
+    fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
+    await release()
+    expect(db.segments[0].translation.text).toBe('Lần hai.')
+  })
+
+  it('refuses to write over what another window saved, until the reader has seen it', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(await screen.findByText(i18n.t('reader.side')))
+    type(box(2), 'Của tôi.')
+    db.segments[1] = { ...db.segments[1], translation: { ...db.segments[1].translation, text: 'Ở cửa sổ kia.' } }
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.save') }))
+    await settle()
+    expect(db.segments[1].translation.text).toBe('Ở cửa sổ kia.')
+    expect(box(2)).toHaveValue('Của tôi.')
+    expect(await screen.findByText(i18n.t('editor.changedMeanwhile'))).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.save') }))
+    await settle()
+    expect(db.segments[1].translation.text).toBe('Của tôi.')
   })
 
   it('in the reading view, moves on after a save only if nothing more was typed', async () => {

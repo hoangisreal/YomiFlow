@@ -181,3 +181,38 @@ def test_blank_search_is_refused(scope: str, tmp_path: Path) -> None:
             json={"find": find, "replace": "x", "scope": scope},
         )
         assert r.status_code in (400, 422), (find, r.status_code)
+
+
+def test_a_line_rewritten_after_the_preview_is_left_alone(tmp_path: Path) -> None:
+    client, settings, vid = _setup(tmp_path)
+    conn = connect(settings.db_path)
+    query = {"find": "Tomo", "replace": "Tô-mô", "scope": "volume"}
+    shown = client.post(f"/api/v1/volumes/{vid}/replace/preview", json=query).json()["matches"]
+    first, second = (m["segment_id"] for m in shown)
+    mine = "Alpha gọi to: Tomo ơi!"  # saved in another window; still has the word
+    client.put(f"/api/v1/segments/{first}", json={"text": mine})
+    body = {
+        "query": query,
+        "segment_ids": [first, second],
+        "before": {m["segment_id"]: m["before"] for m in shown},
+    }
+    done = client.post(f"/api/v1/volumes/{vid}/replace/apply", json=body).json()
+    assert (done["applied"], done["skipped"]) == (1, 1)
+    after = repo.get_translations(conn, [first, second])
+    assert after[first].text == mine and "Tô-mô" in after[second].text
+
+
+def test_an_edit_from_an_old_window_does_not_replace_a_newer_one(tmp_path: Path) -> None:
+    client, settings, vid = _setup(tmp_path)
+    conn = connect(settings.db_path)
+    lines = repo.list_segments(conn, volume_id=vid)
+    old = "Alpha nói, Tomo ạ."
+    url = f"/api/v1/segments/{lines[0].id}"
+    assert client.put(url, json={"text": "Bản B.", "seen": old}).status_code == 200
+    late = client.put(url, json={"text": "Bản C.", "seen": old})
+    assert (late.status_code, late.json()["code"]) == (409, "line_changed")
+    assert repo.get_translations(conn, [lines[0].id])[lines[0].id].text == "Bản B."
+    # Having seen B, the reader may replace it; a line without a translation shows as empty.
+    assert client.put(url, json={"text": "Bản C.", "seen": "Bản B."}).status_code == 200
+    empty = f"/api/v1/segments/{lines[3].id}"
+    assert client.put(empty, json={"text": "Delta chờ.", "seen": ""}).status_code == 200

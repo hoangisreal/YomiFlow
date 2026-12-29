@@ -108,9 +108,9 @@ function RowCells({
   }, [focused])
   const refresh = () => void qc.invalidateQueries({ queryKey: ['volume', vid] })
   const save = useMutation({
-    mutationFn: async ({ sent }: { sent: string; moveOn?: boolean }) =>
+    mutationFn: async ({ sent, seen }: { sent: string; seen: string; moveOn?: boolean }) =>
       unwrap(
-        await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: view.segment.id } }, body: { text: sent } }),
+        await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: view.segment.id } }, body: { text: sent, seen } }),
       ),
     onSuccess: (saved, { sent, moveOn }) => {
       const typed = ref.current?.value // undefined: the row was closed meanwhile
@@ -122,14 +122,18 @@ function RowCells({
       refresh()
       if (moveOn && typed === sent) onNext?.()
     },
+    onError: refresh, // refused as another window wrote the line: the row then says so
   })
+  // Sent again while the first save is on its way: that one is then what is stored.
+  const store = (moveOn = false) =>
+    save.mutate({ sent: text, seen: save.isPending ? save.variables.sent.trim() : server, moveOn })
   const unlock = useMutation({
     mutationFn: async () =>
       unwrap(await (await api()).POST('/api/v1/segments/{sid}/unlock', { params: { path: { sid: view.segment.id } } })),
     onSuccess: refresh,
   })
   const dirty = edit !== null && edit.text !== server
-  const changedMeanwhile = dirty && edit.base !== server // a job rewrote it while you typed
+  const changedMeanwhile = dirty && edit.base !== server // rewritten while you typed
   const hasTags = view.segment.source_text.includes('<t')
 
   function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -138,11 +142,11 @@ function RowCells({
       if (onNext) {
         // Reading view: moving on closes this row, and with it the error box. Move only once
         // the save went through, so a refused edit (a tag out of place) stays open and says why.
-        if (dirty) save.mutate({ sent: text, moveOn: true })
+        if (dirty) store(true)
         else onNext()
         return
       }
-      if (dirty) save.mutate({ sent: text })
+      if (dirty) store()
       const next = e.currentTarget.closest('li')?.nextElementSibling?.querySelector<HTMLElement>('textarea, [data-far]')
       next?.focus()
     }
@@ -198,7 +202,7 @@ function RowCells({
             </Button>
           )}
           {dirty && (
-            <Button size="sm" onClick={() => save.mutate({ sent: text })} disabled={save.isPending} pending={save.isPending}>
+            <Button size="sm" onClick={() => store()} disabled={save.isPending} pending={save.isPending}>
               {t('editor.save')}
             </Button>
           )}

@@ -71,11 +71,13 @@ def apply_replace(
     segment_ids: list[int],
     *,
     lock: bool = False,
+    before: dict[int, str] | None = None,
 ) -> ReplaceApplied:
     """Apply a previewed replace to the picked lines; ``lock`` makes them hand edits.
 
     The targets are recomputed from the query here; ``segment_ids`` only narrows them, so a
-    stale page cannot write lines the search no longer matches.
+    stale page cannot write lines the search no longer matches. ``before``: the text the preview
+    showed for each line; one that reads differently by now is skipped.
     """
     picked = set(segment_ids)
     with open_db(settings.db_path) as conn:
@@ -90,9 +92,14 @@ def apply_replace(
         found = find_replacements(
             conn, volumes, q.find, q.replace, ignore_case=q.ignore_case, whole_word=q.whole_word
         )
-        chosen = [m for m in found if m.segment_id in picked]
+        shown = before or {}
+        chosen = [
+            m
+            for m in found
+            if m.segment_id in picked and shown.get(m.segment_id, m.before) == m.before
+        ]
         applied, skipped = apply_replacements(conn, chosen, lock=lock)
-        skipped += len(picked - {m.segment_id for m in found})
+        skipped += len(picked - {m.segment_id for m in chosen})
         for v in {m.volume_id for m in chosen}:
             run_qa(conn, v, segment_ids=[m.segment_id for m in chosen if m.volume_id == v])
     return ReplaceApplied(

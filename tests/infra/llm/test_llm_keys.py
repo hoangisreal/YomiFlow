@@ -447,6 +447,13 @@ def test_profile_prices_feed_the_budget() -> None:
     LLMRunner(unpriced, budget=Budget(5.0)).complete(big, purpose="t")  # counts as 0 USD
 
 
+def test_a_batch_discount_left_in_the_config_is_still_read() -> None:
+    # Nothing uses it any more, but unknown fields are refused: the whole config would not open.
+    price = {"input": 1, "output": 2, "batch_discount": 0.5}
+    profiles = build_profiles({"p": {"base_url": "https://x.example/v1", "prices": {"m1": price}}})
+    assert price_for("m1", extra=profiles["p"].prices) is not None
+
+
 def test_unpriced_model_warns_once(caplog: pytest.LogCaptureFixture) -> None:
     mock = MockProvider(["a", "b"])
     mock.name = "custom"

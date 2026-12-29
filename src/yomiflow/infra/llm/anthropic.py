@@ -32,7 +32,6 @@ from yomiflow.infra.llm.profiles import ModelPrice, ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Thinking, Usage, cache_points
 from yomiflow.infra.llm.vendor_text import vendor_message
 
-DEFAULT_API_URL = "https://api.anthropic.com/v1/messages"
 ANTHROPIC_VERSION = "2023-06-01"
 DEFAULT_MAX_TOKENS = 16_000
 THINKING_ROOM = 8_000

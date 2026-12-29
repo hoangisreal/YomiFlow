@@ -10,10 +10,9 @@ from lxml import etree
 
 from yomiflow.content.epub.bilingual import semantic_kinds
 from yomiflow.content.epub.book import EpubBook, resolve_href
-from yomiflow.content.epub.markup import NS, XHTML, text_of
+from yomiflow.content.epub.markup import NS, XHTML, local_name, text_of
 from yomiflow.content.segment.placeholder import (
     Skeleton,
-    local_name,
     unescape,
 )
 from yomiflow.content.segment.structure import Segment

@@ -15,13 +15,12 @@ from dataclasses import dataclass, field
 
 from lxml import etree
 
-from yomiflow.content.epub.markup import NS, XML_BAD
+from yomiflow.content.epub.markup import EPUB_TYPE, XML_BAD, local_name
 
 _WS = re.compile(r"[ \t\n\r\f]+")
 _TAG = re.compile(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>")
 _TAG_RUN = re.compile(r"(?:<\s*/?\s*t\d+\s*/?\s*>)+")
 _OPENING, _CLOSING = "([{“‘«", ",.;:!?…)]}”’»"
-EPUB_TYPE = f"{{{NS['epub']}}}type"
 
 # Elements copied whole (the model never sees inside them).
 _ATOMIC = frozenset(
@@ -63,10 +62,6 @@ class Skeleton:
     def plain(self) -> str:
         """Text without placeholders (for QA, utterance split, token estimates)."""
         return unescape(_WS.sub(" ", _TAG.sub("", self.text))).strip()
-
-
-def local_name(el: etree._Element) -> str:
-    return etree.QName(el).localname if isinstance(el.tag, str) else ""
 
 
 def escape(text: str) -> str:

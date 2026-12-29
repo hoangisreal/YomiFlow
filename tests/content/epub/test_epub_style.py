@@ -18,7 +18,6 @@ from yomiflow.content.epub.css import StyleResolver, document_stylesheets
 from yomiflow.content.epub.fonts import missing_vietnamese
 from yomiflow.content.epub.style import (
     APPLE_OPTIONS_PATH,
-    STYLE_PRESETS,
     ExportStyle,
     apply_export_style,
     delete_custom_font,
@@ -30,6 +29,27 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.errors import NotFoundError
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases.library.export import export_volume
+
+NOVEL = ExportStyle(
+    font_preset="liberation-serif",
+    font_apply_headings=False,
+    subset_fonts=True,
+    line_height=1.5,
+    text_align="justify",
+    text_indent_em=1.3,
+    paragraph_gap_em=0.15,
+    disable_hyphens=True,
+)
+MODERN = ExportStyle(
+    font_preset="open-sans",
+    font_apply_headings=True,
+    subset_fonts=True,
+    line_height=1.55,
+    text_align="left",
+    text_indent_em=0.0,
+    paragraph_gap_em=0.55,
+    disable_hyphens=True,
+)
 
 
 def _make_sample_epub(tmp_path: Path) -> Path:
@@ -72,7 +92,7 @@ def test_neutral_style_leaves_book_untouched(tmp_path: Path) -> None:
 def test_novel_preset_embeds_subsetted_ttf_and_apple_options(tmp_path: Path) -> None:
     src = _make_sample_epub(tmp_path)
     book = EpubBook.open(src)
-    report = apply_export_style(book, STYLE_PRESETS["novel"])
+    report = apply_export_style(book, NOVEL)
     assert report.css_applied is True
     assert report.font_family == "Liberation Serif"
     assert len(report.embedded_fonts) == 4
@@ -176,7 +196,7 @@ def test_export_volume_with_style_passes_validation(tmp_path: Path) -> None:
         vol,
         out,
         run_epubcheck=False,
-        style=STYLE_PRESETS["modern"],
+        style=MODERN,
     )
     assert report.style is not None
     assert report.style.font_family == "Open Sans"
@@ -195,7 +215,7 @@ def test_styled_export_passes_real_epubcheck(tmp_path: Path) -> None:
         vol,
         out,
         run_epubcheck=True,
-        style=STYLE_PRESETS["novel"],
+        style=NOVEL,
     )
     assert report.validation_warnings == []
     assert report.epubcheck == "OK", report.epubcheck
@@ -277,7 +297,7 @@ def test_chosen_style_wins_over_the_books_paragraph_classes(tmp_path: Path) -> N
         '<div class="wrap"><p id="b" class="indent">Two.</p><p id="c">Three.</p></div>'
         '<p id="d">Four.</p>'
     )
-    style = STYLE_PRESETS["novel"].model_copy(update={"font_size_pct": 110, "page_margin_pct": 4})
+    style = NOVEL.model_copy(update={"font_size_pct": 110, "page_margin_pct": 4})
     got = _computed(tmp_path, body, css, style, body_tag='<body id="body" class="calibre">')
     for i in "abcd":
         assert got[i] == {
@@ -314,7 +334,7 @@ def test_centred_and_right_aligned_text_stays_as_in_the_book(tmp_path: Path) -> 
         '<center><p id="g">Six.</p></center><p id="h">Seven.</p>'
         '<blockquote id="i">Eight.</blockquote>'
     )
-    got = _computed(tmp_path, body, css, STYLE_PRESETS["novel"])
+    got = _computed(tmp_path, body, css, NOVEL)
     align = {i: got[i]["text-align"] for i in "abcdehi"}
     assert align == {
         **dict.fromkeys("abce", "center"),
@@ -337,7 +357,7 @@ def test_wrappers_and_inline_text_keep_the_books_own_font(tmp_path: Path) -> Non
         '<p class="foo c" id="e">Sign <i id="f">y</i></p>'
         '<blockquote id="g"><h3 id="i">Letter</h3><p id="j">Two.</p></blockquote>'
     )
-    got = _computed(tmp_path, body, css, STYLE_PRESETS["novel"])
+    got = _computed(tmp_path, body, css, NOVEL)
     fonts = {i: v["font-family"] for i, v in got.items()}
     assert fonts["a"] == fonts["j"] == _FONT
     assert [fonts[i] for i in "bcdef"] == ["Foo"] * 5
@@ -353,7 +373,7 @@ def test_headings_take_the_font_only_when_asked(tmp_path: Path, apply_headings: 
         '<ul><li id="d">Item</li><li><h3 id="e" class="own">In a list</h3><p id="f">Two.</p>'
         "</li></ul></div><pre id='g'>code</pre><div><div id='h' class='x'>Div text.</div></div>"
     )
-    style = STYLE_PRESETS["novel"].model_copy(update={"font_apply_headings": apply_headings})
+    style = NOVEL.model_copy(update={"font_apply_headings": apply_headings})
     got = {i: v["font-family"] for i, v in _computed(tmp_path, body, css, style).items()}
     assert [got[i] for i in "bdfh"] == [_FONT] * 4
     assert [got[i] for i in "ace"] == ([_FONT] * 3 if apply_headings else [None, None, "Foo"])
@@ -375,9 +395,7 @@ def test_bilingual_copy_keeps_its_gap_under_a_preset(tmp_path: Path) -> None:
     for row in repo.list_segments(conn, volume_id=vol):
         repo.set_human_translation(conn, segment_id=row.id, text=row.source_text)
     out = tmp_path / "bi.epub"
-    report = export_volume(
-        conn, vol, out, run_epubcheck=False, bilingual=True, style=STYLE_PRESETS["novel"]
-    )
+    report = export_volume(conn, vol, out, run_epubcheck=False, bilingual=True, style=NOVEL)
     assert report.bilingual_pairs and report.validation_warnings == []
     book = EpubBook.open(out)
     path = "OEBPS/Text/ch01.xhtml"
@@ -396,6 +414,6 @@ def test_restyling_a_styled_export_adds_no_second_mark(tmp_path: Path) -> None:
     book = EpubBook.open(_make_sample_epub(tmp_path))
     pages = []
     for _ in range(2):
-        apply_export_style(book, STYLE_PRESETS["novel"])
+        apply_export_style(book, NOVEL)
         pages.append(etree.tostring(book.document("OEBPS/Text/ch1.xhtml")))
     assert pages[0] == pages[1]

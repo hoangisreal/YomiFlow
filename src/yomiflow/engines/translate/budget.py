@@ -40,39 +40,6 @@ def estimate_output_tokens(source_text: str, notes: int = 0, lang: str = "en") -
     return OUTPUT_PER_SOURCE_TOKEN * chars / 4 + 4 + 8 * notes
 
 
-# Gemini 4 implicit cache recomputes the trailing 2,050 tokens when a new turn adds fewer
-# tokens than that floor. Pack adjacent short scenes together up to this minimum.
-GEMINI4_CACHE_FLOOR = 2_050
-
-
-def pack_short_scenes_for_cache(
-    scenes: Sequence[repo.SceneRow],
-    *,
-    model: str,
-    min_tokens: int = GEMINI4_CACHE_FLOOR,
-) -> list[list[repo.SceneRow]]:
-    """Group adjacent short scenes for ``gemini-4-*`` models so each turn meets the cache floor."""
-    if not scenes:
-        return []
-    if not model.startswith("gemini-4"):
-        return [[sc] for sc in scenes]
-    groups: list[list[repo.SceneRow]] = []
-    cur: list[repo.SceneRow] = []
-    tok = 0
-    for sc in scenes:
-        cur.append(sc)
-        tok += sc.token_estimate
-        if tok >= min_tokens:
-            groups.append(cur)
-            cur, tok = [], 0
-    if cur:
-        if groups:
-            groups[-1].extend(cur)
-        else:
-            groups.append(cur)
-    return groups
-
-
 def group_parts(scenes: Sequence[repo.SceneRow], cap: int) -> list[list[repo.SceneRow]]:
     parts: list[list[repo.SceneRow]] = [[]]
     used = 0

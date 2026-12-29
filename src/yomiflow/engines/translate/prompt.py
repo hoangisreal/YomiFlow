@@ -32,7 +32,6 @@ EXAMPLES_PROMPT_VERSION = "p2-v7-ex"
 PLAIN_PROMPT_VERSION = "p2-v5"
 # Opt-in compact utterance-tag format for blind A/B cost testing (Phase 2).
 COMPACT_SUFFIX = "-compact"
-COMPACT_TAGS_PROMPT_VERSION = f"{PROMPT_VERSION}{COMPACT_SUFFIX}"
 REFINE_PROMPT_VERSION = "ref-v5"
 ACK = "Đã đọc."
 TRANSLATE_HEADER = "TASK: translate"
@@ -312,7 +311,6 @@ def scene_request(
 
 
 PRONOUN_FIX_PREFIX = "Sửa xưng hô các đoạn:"
-PRONOUN_FIX_STANDALONE_VERSION = "pf-s-v1"
 
 
 def pronoun_fix_request(problems: dict[int, list[str]], utterances: Sequence[str] = ()) -> str:

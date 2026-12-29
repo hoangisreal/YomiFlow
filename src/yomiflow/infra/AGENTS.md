@@ -25,7 +25,7 @@ The database has its own guide, `store/`.
   `CallRecord`, `call_place` (the chapter and scene the calls inside are for)
 - `llm/vendor_text.py`: `vendor_message`, `mask` (the only way to quote an error body)
 - `llm/openai_compat.py`: `OpenAICompatProvider`, `_mapped_errors`, `_failed_upstream`
-- `llm/deepseek.py`: `DeepSeekProvider` · `llm/gemini.py`: `GeminiProvider`
+- `llm/gemini.py`: `GeminiProvider`
 - `llm/anthropic.py`: `AnthropicNativeProvider`, `thinking_fields` (what each Claude model accepts)
 - `llm/claude_code.py`: `claude_argv`, `read_claude`, `find_tool` (a program that is not on PATH)
 - `llm/cli.py`: `CLIProvider`, `CODEX_LEAN` (Codex; `codex exec` when there is no app-server)
@@ -39,7 +39,6 @@ The database has its own guide, `store/`.
 - `llm/connections.py`: `list_connections`, `local_server_down` (status without network)
 - `llm/jsonout.py`: `ask_json` (pydantic check, one retry) · `llm/errors.py`: `LLMError`, `http_error`, `call_of`
 - `llm/mock.py`: `MockProvider` (tests), `EchoProvider` (`--dry-run`)
-- `llm/batch.py`: `BatchRunner` (finished Batch API client that nothing calls yet)
 - `secrets/backend.py`: `setup`, `open_saved`, `DeferredStore`, `load_state` (the active store, chosen once)
 - `secrets/keyring_store.py`: `KeyringStore`, `probe` · `secrets/vault.py`: `Vault` (password-protected file)
 - `secrets/store.py`: `SecretStore`, `SessionStore`, `SecretStoreError` (the interface)

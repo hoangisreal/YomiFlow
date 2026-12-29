@@ -16,7 +16,13 @@ from yomiflow.engines.lines import (
     translator_note_of,
 )
 from yomiflow.engines.qa.leftovers import plain
-from yomiflow.engines.qa.line_checks import QUOTES, Issue, active_glossary, called_words
+from yomiflow.engines.qa.line_checks import (
+    Issue,
+    active_glossary,
+    called_words,
+    spoken,
+    who_to_whom,
+)
 from yomiflow.engines.qa.pronouns import forbidden_pronouns
 from yomiflow.infra.store import repo
 
@@ -122,16 +128,16 @@ def pronoun_flips(
             continue
         vi = plain(tr.text)
         speech = [u for u in utterances.get(seg.id, []) if u.kind == "speech"]
-        quotes = [q for q in QUOTES.findall(vi) if any(c.isalpha() for c in q)]
+        quotes = spoken(vi)
         if len(quotes) != len(speech):
             continue  # which quote is whose is unknown; the "utterances" check reports it
         chapter = chapter_ordinal.get(seg.chapter_id, 1)
         for note in parse_notes(tr.notes):
-            sp, to = bible.character(note.speaker), bible.character(note.addressee)
+            pair = who_to_whom(bible, note.speaker, note.addressee)
             # A group's address follows who is in it (juniors "em", classmates "cậu").
-            if note.deviation or sp is None or to is None:
+            if note.deviation or pair is None or pair[1] == GROUP:
                 continue
-            to_id = to.id
+            sp, to_id = pair
             if not 1 <= note.utterance <= len(quotes):
                 continue
             if bible.effective_edge(sp.id, to_id, (volume_ordinal, chapter, seg.ordinal)):
@@ -256,13 +262,12 @@ def refine_pushback(conn: sqlite3.Connection, volume_id: int, bible: Bible) -> d
     for sid, error, vol_ord, ch_ord, seg_ord in rows:
         for m in _PUSHBACK_RE.finditer(error or ""):
             src_ref, dst_ref, used, self_term, other_term = m.groups()
-            sp = bible.character(src_ref)
-            to = None if dst_ref == "*group" else bible.character(dst_ref)
-            if sp is None or (to is None and dst_ref != "*group"):
+            if (pair := who_to_whom(bible, src_ref, dst_ref)) is None:
                 continue
+            sp, dst = pair
             # The edge in force at that line, as the QA message was built from: a pair with
             # several anchored edges must not blame the one that did not govern the line.
-            e = bible.effective_edge(sp.id, to.id if to else GROUP, (vol_ord, ch_ord, seg_ord))
+            e = bible.effective_edge(sp.id, dst, (vol_ord, ch_ord, seg_ord))
             if (
                 e is None
                 or (e.self_term, e.other_term) != (self_term, other_term)
@@ -334,16 +339,15 @@ def spoken_pairs(conn: sqlite3.Connection, volume_id: int, bible: Bible) -> dict
         tr = translations.get(seg.id)
         if tr is None or tr.human_locked or not tr.notes:
             continue
-        quotes = [q for q in QUOTES.findall(plain(tr.text)) if any(c.isalpha() for c in q)]
+        quotes = spoken(plain(tr.text))
         originals = speech.get(seg.id, [])
         if len(quotes) != len(originals):
             continue  # which quote is whose is unknown
         at = (volume.ordinal, chapters.get(seg.chapter_id, 1), seg.ordinal)
         for note in parse_notes(tr.notes):
-            sp, to = bible.character(note.speaker), bible.character(note.addressee)
-            if sp is None or (to is None and note.addressee != "*group"):
+            if (sides := who_to_whom(bible, note.speaker, note.addressee)) is None:
                 continue
-            dst = to.id if to else GROUP
+            sp, dst = sides
             e = bible.effective_edge(sp.id, dst, at)
             if (
                 e is None

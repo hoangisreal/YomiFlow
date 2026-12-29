@@ -24,8 +24,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from yomiflow.content.bible.io import load_bible
-from yomiflow.content.bible.model import Bible, Character
-from yomiflow.engines.lines import parse_notes
+from yomiflow.content.bible.model import Bible
 from yomiflow.engines.pool import run_pool
 from yomiflow.engines.qa import checks as qa_checks
 from yomiflow.engines.qa import leftovers
@@ -35,6 +34,7 @@ from yomiflow.engines.translate.parse import (
     parse_reply_text,
     polish,
 )
+from yomiflow.engines.translate.window import who_is_there
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -195,15 +195,12 @@ def _batch_request(view: _Round, scene_id: int, batch: list[repo.SegmentRow]) ->
     ch = view.chapters[batch[0].chapter_id]
     narr_id = bible.narrator_at(view.vol.ordinal, ch.ordinal)
     narr_char = bible.by_id(narr_id) if narr_id else None
-    present = bible.present_characters(" ".join(s.plain_text for s in shown))
-    if isinstance(narr_char, Character):
-        present.add(narr_char.id)
-    for s in shown:
-        if s.id in trs:
-            for note in parse_notes(trs[s.id].notes or ""):
-                for code in (note.speaker, note.addressee):
-                    if (who := bible.character(code)) is not None:
-                        present.add(who.id)
+    present = who_is_there(
+        bible,
+        (view.vol.ordinal, ch.ordinal),
+        shown,
+        [trs[s.id] for s in shown if s.id in trs],
+    )
     return prompt.resolve_batch_request(
         title=ch.title,
         scene_no=view.scenes[scene_id].ordinal,

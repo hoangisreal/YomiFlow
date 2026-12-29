@@ -20,7 +20,7 @@
 - `line_checks.py`: `check_segment` (per line: untranslated, placeholder, leaked_note, override, stale, fallback,
   translator_note_long, echo, english, length, repeat, quotes, utterances, lost_text, deviation, pronoun, glossary),
   `called_words` (whom a line turns to by name), `_japanese_left` (replaces echo/english/length for `ja`),
-  `regressions`
+  `regressions`, `spoken`, `who_to_whom` (whose line a note says it is)
 - `pronouns.py`: `forbidden_pronouns`, `sentences` · `leftovers.py`: `english_leftovers`, `is_echo`, `keep_phrases`
 - `volume_checks.py`: `volume_issues`, `pronoun_flips`, `unresolved_issues`, `refine_pushback`,
   `spoken_pairs` (the pair the translation uses on purpose instead of the notebook's)

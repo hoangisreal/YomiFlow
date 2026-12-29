@@ -35,6 +35,7 @@ from yomiflow.engines.translate.reviewer import (
     Progress,
     ResolvedAction,
 )
+from yomiflow.engines.translate.window import who_is_there
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -251,10 +252,7 @@ def audit_volume_quality(
             continue
         sample_ords = {ord_ for ord_, _, _ in samples}
         sample_segs = [s for s in ch_segs if s.ordinal in sample_ords] or ch_segs
-        present = bible.present_characters(" ".join(s.plain_text for s in sample_segs))
-        narr_id = bible.narrator_at(vol.ordinal, ch.ordinal)
-        if narr_id:
-            present.add(narr_id)
+        present = who_is_there(bible, (vol.ordinal, ch.ordinal), sample_segs)
         at = (vol.ordinal, ch.ordinal, sample_segs[0].ordinal)
         until = (vol.ordinal, ch.ordinal, sample_segs[-1].ordinal)
         request = prompt.audit_chapter_request(

@@ -20,9 +20,6 @@ from collections.abc import Callable, Sequence
 from yomiflow.content.bible.model import (
     render_dynamic_context,
 )
-from yomiflow.engines.lines import (
-    parse_notes,
-)
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.answers import (
     draft_hash,
@@ -46,6 +43,7 @@ from yomiflow.engines.translate.state import (
     RefinePolicy,
     RunStats,
 )
+from yomiflow.engines.translate.window import who_is_there
 from yomiflow.infra.llm.errors import (
     AccountError,
 )
@@ -376,22 +374,11 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
             affected: dict[int, int] = {}  # scene id → chapter id, in reading order
             for ch in repo.list_chapters(conn, volume_id):
-                # The narrator is in every scene of their chapter, named or not.
-                narrator = ctx.bible.narrator_at(ctx.volume.ordinal, ch.ordinal)
                 for sc in repo.list_scenes(conn, ch.id):
                     segs = repo.list_segments(conn, scene_id=sc.id)
-                    text = " ".join(s.plain_text for s in segs)
-                    present = ctx.bible.present_characters(text) | (
-                        {narrator} if narrator else set()
-                    )
-                    # Utterance notes ⟦n#k|sp>to⟧ record who spoke to whom even when unnamed.
-                    for tr in repo.get_translations(conn, [s.id for s in segs]).values():
-                        for note in parse_notes(tr.notes or ""):
-                            for code in (note.speaker, note.addressee):
-                                who = ctx.bible.character(code)
-                                if who is not None:
-                                    present.add(who.id)
-                    if present & character_ids:
+                    trs = repo.get_translations(conn, [s.id for s in segs])
+                    at = (ctx.volume.ordinal, ch.ordinal)
+                    if character_ids & who_is_there(ctx.bible, at, segs, trs.values()):
                         affected[sc.id] = ch.id
             started = repo.latest_event(conn, volume_id=volume_id, kind=BIBLE_REDO_EVENT) or {}
             earlier: set[int] = set()
@@ -506,15 +493,10 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         if not all_segs:
             return
         first, last = all_segs[0].ordinal, all_segs[-1].ordinal
-        text = " ".join(s.plain_text for s in all_segs)
-        present = ctx.bible.present_characters(text)
         vol = ctx.volume.ordinal
-        # A first-person narrator rarely names themself: name matching alone drops them and
-        # every narrator↔X edge, the pairs that matter most.
+        present = who_is_there(ctx.bible, (vol, chapter.ordinal), all_segs)
         narrator_id = ctx.bible.narrator_at(vol, chapter.ordinal)
         narrator = ctx.bible.by_id(narrator_id) if narrator_id else None
-        if narrator is not None:
-            present.add(narrator.id)
         edges = ctx.bible.edges_for(
             present, (vol, chapter.ordinal, first), (vol, chapter.ordinal, last)
         )
@@ -539,17 +521,14 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
             lang=ctx.lang,
         )
         pairs_map: dict[int, str] = {}
-        meta_map: dict[int, tuple[repo.ChapterRow, str | None]] = {}
         dyn_map: dict[int, str] = {}
         for sc in part:
-            narr_id = narrator.id if narrator else None
-            meta_map[sc.id] = (chapter, narr_id)
-            pairs_map[sc.id] = self._pairs_for(ctx, chapter, seg_by_scene[sc.id], narr_id)
+            pairs_map[sc.id] = self._pairs_for(ctx, chapter, seg_by_scene[sc.id])
             if ctx.noun_bank is not None:
                 sc_text = " ".join(s.plain_text for s in seg_by_scene[sc.id])
                 dyn_map[sc.id] = render_dynamic_context(ctx.noun_bank, sc_text)
         self._tls.scene_pairs = pairs_map
-        self._tls.scene_meta = meta_map
+        self._tls.scene_chapter = {sc.id: chapter for sc in part}
         self._tls.scene_dynamic = dyn_map
         context_hash = hashlib.sha256((ctx.system + "\x1e" + chapter_msg).encode()).hexdigest()[:24]
         history: list[Message] = [
@@ -578,7 +557,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
             )
         finally:
             self._tls.scene_pairs = {}
-            self._tls.scene_meta = {}
+            self._tls.scene_chapter = {}
             self._tls.scene_dynamic = {}
             self._end_scenes()
 

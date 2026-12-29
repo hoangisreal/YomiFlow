@@ -36,7 +36,7 @@
   `_ask_pinned`, `_ask_rescuers`, `_accept_and_repair`
 - `refine.py`: `SceneEditor`: `_refine_scene`, `_review_scene`, `_apply_edits` · `fix.py`: `LineFixer`
 - `rescue.py`: `LineRescuer`: `_rescue`, `_rescue_lines` (lines still missing) ·
-  `window.py`: `LineWindow`, `line_window` (a few lines with neighbours and pairs; also for `fix.py`)
+  `window.py`: `who_is_there`, `line_window` (a few lines, neighbours and pairs; also for `fix.py`)
 - `state.py`: `RunStats`, `RouteEntry`, `Ctx` · `budget.py`: `estimate_output_tokens`, `group_parts`
 - `answers.py`: `scene_answer`, `ScenesRead`, `merge_notes` · `carry.py`: `carry_reviews` (reimport)
 - `prompt.py`: `system_prompt`, `chapter_message`, `scene_request`, `repair_request`, `pronoun_fix_request`

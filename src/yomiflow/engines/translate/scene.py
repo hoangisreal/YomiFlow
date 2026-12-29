@@ -42,6 +42,7 @@ from yomiflow.engines.translate.state import (
     Ctx,
     RouteEntry,
 )
+from yomiflow.engines.translate.window import who_is_there
 from yomiflow.infra.llm.errors import (
     AccountError,
     ConnectionLostError,
@@ -133,17 +134,14 @@ class SceneTranslator(RunBase):
         ctx: Ctx,
         chapter: repo.ChapterRow,
         segs: list[repo.SegmentRow],
-        narrator_id: str | None,
     ) -> str:
         """Pronoun pairs among the characters named in one scene (plus the narrator)."""
         if not segs:
             return ""
-        present = ctx.bible.present_characters(" ".join(s.plain_text for s in segs))
-        if narrator_id:
-            present.add(narrator_id)
+        vol, ch = ctx.volume.ordinal, chapter.ordinal
+        present = who_is_there(ctx.bible, (vol, ch), segs)
         if len(present) < 2:
             return ""
-        vol, ch = ctx.volume.ordinal, chapter.ordinal
         edges = ctx.bible.edges_for(
             present, (vol, ch, segs[0].ordinal), (vol, ch, segs[-1].ordinal)
         )
@@ -330,9 +328,9 @@ class SceneTranslator(RunBase):
         for group in groups:
             ords = {s.ordinal for s in group}
             sub_utts = [u for u in utt_ids if int(u.split("#", 1)[0]) in ords]
-            meta = getattr(self._tls, "scene_meta", {}).get(scene.id)
-            if meta is not None:
-                sub_pairs = self._pairs_for(ctx, meta[0], group, meta[1])
+            chapter = getattr(self._tls, "scene_chapter", {}).get(scene.id)
+            if chapter is not None:
+                sub_pairs = self._pairs_for(ctx, chapter, group)
             else:
                 sub_pairs = getattr(self._tls, "scene_pairs", {}).get(scene.id, "")
             sub_dyn = (

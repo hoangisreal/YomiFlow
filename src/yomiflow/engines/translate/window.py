@@ -6,10 +6,31 @@ import sqlite3
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from yomiflow.content.bible.model import Edge
+from yomiflow.content.bible.model import Bible, Edge
 from yomiflow.engines.lines import parse_notes
 from yomiflow.engines.translate.state import Ctx
 from yomiflow.infra.store import repo
+
+
+def who_is_there(
+    bible: Bible,
+    chapter: tuple[int, int],
+    segs: Iterable[repo.SegmentRow],
+    trs: Iterable[repo.TranslationRow] = (),
+) -> set[str]:
+    """Character ids of the people these lines involve: those they name, the narrator of the
+    ``(volume, chapter)``, who rarely names themself, and those the notes of ``trs`` say speak
+    or are spoken to, named or not."""
+    present = bible.present_characters(" ".join(s.plain_text for s in segs))
+    narrator = bible.narrator_at(*chapter)
+    if narrator and bible.by_id(narrator):
+        present.add(narrator)
+    for tr in trs:
+        for note in parse_notes(tr.notes or ""):
+            for code in (note.speaker, note.addressee):
+                if (who := bible.character(code)) is not None:
+                    present.add(who.id)
+    return present
 
 
 @dataclass(frozen=True)
@@ -28,8 +49,7 @@ def line_window(
     targets: Iterable[int],
     radius: int,
 ) -> LineWindow:
-    """The lines of ``segs`` within ``radius`` of a target (segment ids), and who is there: the
-    characters named, the narrator, and the speakers noted on the translations."""
+    """The lines of ``segs`` within ``radius`` of a target (segment ids), and who is there."""
     asked = set(targets)
     keep: set[int] = set()
     for i, seg in enumerate(segs):
@@ -38,17 +58,8 @@ def line_window(
     window = [segs[i] for i in sorted(keep)]
     chapter = repo.get_chapter(conn, scene.chapter_id)
     trs = repo.get_translations(conn, [s.id for s in window])
-    present = ctx.bible.present_characters(" ".join(s.plain_text for s in window))
-    narrator = ctx.bible.narrator_at(ctx.volume.ordinal, chapter.ordinal)
-    if narrator:
-        present.add(narrator)
-    for tr in trs.values():
-        for note in parse_notes(tr.notes or ""):
-            for code in (note.speaker, note.addressee):
-                who = ctx.bible.character(code)
-                if who is not None:
-                    present.add(who.id)
     at = (ctx.volume.ordinal, chapter.ordinal)
+    present = who_is_there(ctx.bible, at, window, trs.values())
     edges = (
         ctx.bible.edges_for(present, (*at, window[0].ordinal), (*at, window[-1].ordinal))
         if window

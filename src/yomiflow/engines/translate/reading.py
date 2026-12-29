@@ -24,10 +24,11 @@ from pydantic import BaseModel, Field
 from yomiflow.content.bible.io import load_bible
 from yomiflow.content.bible.model import Bible
 from yomiflow.content.segment.placeholder import unescape
-from yomiflow.engines.lines import TAG_RE, parse_notes, without_translator_note
+from yomiflow.engines.lines import TAG_RE, without_translator_note
 from yomiflow.engines.pool import run_pool
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.answers import chapter_keys
+from yomiflow.engines.translate.window import who_is_there
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -157,15 +158,8 @@ def _parts(
         for lines in _split(done):
             lead = done[max(0, start - LEAD_LINES) : start]
             start += len(lines)
-            present = bible.present_characters(" ".join(s.plain_text for s in [*lead, *lines]))
-            if narrator_id:
-                present.add(narrator_id)
-            for seg in lines:
-                for note in parse_notes(trs[seg.id].notes or ""):
-                    for code in (note.speaker, note.addressee):
-                        if (who := bible.character(code)) is not None:
-                            present.add(who.id)
             at = (volume.ordinal, chapter.ordinal)
+            present = who_is_there(bible, at, [*lead, *lines], [trs[s.id] for s in lines])
             user = prompt.read_request(
                 title=chapter.title,
                 bible=bible,

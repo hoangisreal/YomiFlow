@@ -761,7 +761,7 @@ def test_sequential_sub_batches_narrow_pronoun_pairs(
     segs = repo.list_segments(conn, scene_id=sc.id)
     assert len(segs) >= 2
     ctx = tr._context(conn, vol, force=frozenset(), use_cache=False)
-    tr._tls.scene_meta = {sc.id: (ch, "rin")}
+    tr._tls.scene_chapter = {sc.id: ch}
     # First group has only segs[0] (without "Mika"); sub-batch pairs omit Mika.
     seen_reqs: list[str] = []
 

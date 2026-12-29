@@ -36,7 +36,7 @@
   `_ask_pinned`, `_ask_rescuers`, `_accept_and_repair`
 - `refine.py`: `SceneEditor`: `_refine_scene`, `_review_scene`, `_apply_edits` · `fix.py`: `LineFixer`
 - `rescue.py`: `LineRescuer`: `_rescue`, `_rescue_lines` (lines still missing) ·
-  `window.py`: `LineWindow`, `line_window` (a few lines with neighbours and pairs; also for `fix.py`)
+  `window.py`: `who_is_there`, `line_window` (a few lines, neighbours and pairs; also for `fix.py`)
 - `state.py`: `RunStats`, `RouteEntry`, `Ctx` · `budget.py`: `estimate_output_tokens`, `group_parts`
 - `answers.py`: `scene_answer`, `ScenesRead`, `merge_notes` · `carry.py`: `carry_reviews` (reimport)
 - `prompt.py`: `system_prompt`, `chapter_message`, `scene_request`, `repair_request`, `pronoun_fix_request`
@@ -45,7 +45,6 @@
 - `edits.py`: `edit_problem` (the gate) · `choices.py`: `undoable_batch` · `reviewer.py`: `resolve_open_issues`, `review_volume_consistency` · `audit.py`: `audit_volume_quality` · `reading.py`:
   `read_volume` (every line, errors by line), `still_open`
 - `rules.py`: `apply_rules`, `apply_rules_to_volume`, `problem_of` · `regex_safety.py`: `is_unsafe`
-- `suggest.py`: `suggest` (rules, terms from hand edits)
-- `probe.py`: `probe` (a paid test line) · `dryrun.py`: `echo_reply` (offline provider answers)
+- `suggest.py`: `suggest` (from hand edits) · `probe.py`: `probe` (paid test line) · `dryrun.py`: `echo_reply` (offline answers)
 
 Tests: `tests/engines/translate/`. ADRs: 0005, 0006, 0014, 0023.

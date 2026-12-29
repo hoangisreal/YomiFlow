@@ -42,10 +42,11 @@ def create_app(
     app.state.settings = settings
     app.state.jobs = jobs
     api_v1.install(app, settings, jobs)
-    if access_token:
+    if access_token is not None:  # an empty one must not open the API
         app.add_middleware(TokenAuth, token=access_token)
     if cors:
-        # Outside TokenAuth: a preflight carries no Authorization header.
+        # Outside TokenAuth: a preflight carries no Authorization header, and a 401 still carries
+        # the CORS headers, so that the page can read the status.
         app.add_middleware(
             CORSMiddleware,
             allow_origins=sorted(cors),
@@ -53,5 +54,6 @@ def create_app(
             allow_headers=["Authorization", "Content-Type"],
         )
 
+    # Outermost: the token does not replace the Host and Origin checks (README promises both).
     install_loopback_guard(app, cors)
     return app

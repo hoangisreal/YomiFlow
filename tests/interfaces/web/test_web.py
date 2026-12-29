@@ -40,6 +40,11 @@ def test_cross_origin_writes_are_refused_but_reads_and_same_origin_pass(tmp_path
     assert client.post("/api/v1/jobs/999/stop", headers=same).status_code != 403
 
 
+def test_an_empty_token_does_not_open_the_api(tmp_path: Path) -> None:
+    client = _client(tmp_path, access_token="")
+    assert client.get("/api/v1/health").status_code == 401
+
+
 def test_the_token_guards_every_route_once_set(tmp_path: Path) -> None:
     client = _client(tmp_path, access_token=TOKEN)
     assert client.get("/api/v1/volumes").status_code == 401

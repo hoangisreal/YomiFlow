@@ -137,8 +137,16 @@ def test_dropped_and_forgotten_books_leave_nothing(
     old, fresh = _stage(client, _epub(tmp_path, "B")), _stage(client, _epub(tmp_path, "C"))
     day_ago = time.time() - 25 * 3600
     os.utime(settings.data_dir / "staging" / str(old["id"]), (day_ago, day_ago))
+    settings.books_dir.mkdir(parents=True, exist_ok=True)
+    halves = [settings.data_dir / "tmpx.upload", settings.books_dir / ".import-x.part"]
+    recent = settings.data_dir / "tmpy.upload"  # another window may still be writing it
+    for path in (*halves, recent):
+        path.write_bytes(b"half")
+    for path in halves:
+        os.utime(path, (day_ago, day_ago))
     create_app(settings)  # the app starts again
     assert [f.name for f in _waiting(settings)] == [fresh["id"]]
+    assert recent.exists() and not any(path.exists() for path in halves)
     assert services.sweep_incoming(settings, older_than_s=-1) == 1
 
 

@@ -4,6 +4,7 @@ is in the library until it is imported."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -151,7 +152,13 @@ def drop_incoming(settings: Settings, incoming_id: str) -> None:
 
 
 def sweep_incoming(settings: Settings, *, older_than_s: float = KEEP_S) -> int:
-    """Remove books left waiting (the app was closed); returns how many."""
+    """Remove books left waiting (the app was closed); returns how many. Copies a killed upload or
+    import left half made go too."""
+    halves = [*settings.data_dir.glob("*.upload"), *settings.books_dir.glob(".*.part")]
+    for half in halves:
+        with contextlib.suppress(OSError):  # another process was faster, or still has it open
+            if time.time() - half.stat().st_mtime > older_than_s:
+                half.unlink()
     swept = 0
     try:
         folders = [f for f in _root(settings).iterdir() if _ID.fullmatch(f.name)]

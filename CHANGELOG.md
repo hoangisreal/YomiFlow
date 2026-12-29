@@ -4,6 +4,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Changed
+- Breaking, command line: `yomiflow review` ends with exit code 1 when the model could not score some chapters; the report is still printed, and the same command asks for those chapters again. It said 0, as if the volume had been reviewed (#205).
+- Command line: `--chapters` with a chapter the volume does not have is refused. The others were translated and the wrong number was dropped without a word.
+
 ### Security
 - Linux app: another program on the same computer can no longer cut the app off from the desktop's message bus, which it sends notifications over (RUSTSEC-2026-0724).
 

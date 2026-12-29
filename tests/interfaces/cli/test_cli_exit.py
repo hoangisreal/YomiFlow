@@ -120,6 +120,10 @@ def test_chapters_that_do_not_exist_are_a_usage_error(
     assert cli.main([*data, command, "1", "--chapters", "99"]) == ExitCode.USAGE
     row = _result_line(capsys.readouterr().out)
     assert row["error"]["type"] == "UsageError" and "99" in row["error"]["message"]
+    # One wrong number among right ones: nothing runs, or the run would look complete.
+    assert cli.main([*data, command, "1", "--chapters", "1", "99"]) == ExitCode.USAGE
+    row = _result_line(capsys.readouterr().out)
+    assert "99" in row["error"]["message"] and row["data"] is None
 
 
 @pytest.mark.parametrize("command", ["translate", "refine"])

@@ -30,7 +30,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - A book that shares only a repeated sentence with a volume is no longer taken for a new edition of it when you import it again.
 - A refused scene goes to a spare model once, also when it is listed twice.
 - Text files in UTF-32 (big-endian) open.
-||||||| 8f462a6
 - The app asks before leaving a quick fix that is not saved, and nothing typed for one volume stays on screen in another.
 - A line you unlocked stays unlocked when its volume is moved to another series and back, then imported again.
 - A check that runs while you edit a line no longer puts a warning about the old text on it.

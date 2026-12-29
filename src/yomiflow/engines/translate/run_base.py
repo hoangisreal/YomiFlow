@@ -413,8 +413,9 @@ class RunBase:
         model: str | None = None,
         *,
         fixing: bool = False,
-    ) -> None:
-        """``fixing``: the line's text changes, its translator's note does not (ADR-0019), so the
+    ) -> bool:
+        """Whether the text was stored: a line the user locked meanwhile keeps theirs.
+        ``fixing``: the line's text changes, its translator's note does not (ADR-0019), so the
         note stored now is kept: the user may have written it while the model answered."""
         # NFC before the rules: rule patterns are stored precomposed, and a model may answer with
         # combining marks that would otherwise never match.
@@ -441,14 +442,15 @@ class RunBase:
             # The user locked it while we were translating: their text wins, ours is dropped.
             logger.info("segment %d was locked during translation; skipped", seg.id)
             self._not_failed(seg.id)
-            return
+            return False
         if not wrote:
             logger.info("segment %d keeps its real translation over the dry run's echo", seg.id)
-            return
+            return False
         self._not_failed(seg.id)
         if origin != "cache":
             with self._lock:
                 self._stats.segments_written += 1
+        return True
 
     def _not_failed(self, seg_id: int) -> None:
         """A line counted as failed has a text after all: a later try's, or the user's own."""

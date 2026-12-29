@@ -139,6 +139,22 @@ def test_custom_font_upload_checks_vietnamese_and_groups_faces(tmp_path: Path) -
         delete_custom_font(fonts_dir, "custom:partialfont")
 
 
+def test_families_whose_names_make_one_folder_stay_apart(tmp_path: Path) -> None:
+    def save(family: str) -> str:
+        return save_custom_font(tmp_path, build_font("abc" + VI_CHARS, family=family), "f.ttf").id
+
+    mincho, gothic = save("明朝"), save("ゴシック")
+    assert mincho == "custom:custom-font" != gothic  # the id a library already has stays
+    assert {(f.id, f.name) for f in list_fonts(tmp_path) if f.source == "custom"} == {
+        (mincho, "明朝"),
+        (gothic, "ゴシック"),
+    }
+    assert (save("明朝"), save("ゴシック")) == (mincho, gothic)
+    delete_custom_font(tmp_path, mincho)
+    assert save("ゴシック") == gothic  # not the folder that is free again
+    assert save("Demo Book") == save("demo-book") == "custom:demo-book"
+
+
 def test_custom_font_rejects_bad_format_and_corrupt_bytes(tmp_path: Path) -> None:
     fonts_dir = tmp_path / "fonts"
     with pytest.raises(ValueError) as bad_ext:

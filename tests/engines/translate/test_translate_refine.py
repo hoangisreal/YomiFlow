@@ -217,6 +217,20 @@ def test_a_note_written_while_the_model_answers_is_kept(
     assert tr.notes.startswith(notes)  # who speaks to whom is still there
 
 
+def test_an_edit_the_user_was_faster_than_is_not_counted(tmp_path: Path) -> None:
+    db, conn, vol, rin, _notes = _flagged(tmp_path)
+
+    def answer(req: LLMRequest) -> str:
+        if "Mày ngủ ngon" not in "".join(m.content for m in req.messages):
+            return "OK"
+        repo.set_human_translation(conn, segment_id=rin.id, text="“Chào.” Rin nói.")
+        return f"[{rin.ordinal}] “Chào,” Rin nói. “Cậu ngủ ngon không?”"
+
+    stats = _translator(db, MockProvider(responder=answer)).refine_volume(vol)
+    assert repo.get_translations(conn, [rin.id])[rin.id].text == "“Chào.” Rin nói."
+    assert (stats.edits_accepted, stats.segments_written) == (0, 0)
+
+
 @pytest.mark.parametrize("mode", ["editor", "session"])
 def test_a_stopped_refine_is_cancelled_not_done(tmp_path: Path, mode: RefineMode) -> None:
     db, _conn, vol, _rin, _notes = _flagged(tmp_path)

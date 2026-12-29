@@ -343,9 +343,9 @@ class SceneEditor(RunBase):
                 continue
             if repo.nfc(new_text) == old_base and new_notes == old_tr.notes:
                 continue
-            self._write(conn, seg, new_text, "llm", new_notes, "", None, fixing=True)
-            with self._lock:
-                self._stats.edits_accepted += 1
+            if self._write(conn, seg, new_text, "llm", new_notes, "", None, fixing=True):
+                with self._lock:
+                    self._stats.edits_accepted += 1
         return refused
 
     def _review_scene(

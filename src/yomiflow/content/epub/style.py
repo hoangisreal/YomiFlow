@@ -10,6 +10,7 @@ bold/italic from a single file.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
@@ -240,6 +241,22 @@ def _slug(name: str) -> str:
     return (clean or "custom-font")[:48]
 
 
+def _family_folder(fonts_dir: Path, name: str) -> str:
+    """The folder of a family: named after it, or after its digest where another family, whose
+    name only differs in what a folder name leaves out ("明朝", "ゴシック"), has that one."""
+
+    def same(info: FontFamilyInfo | None) -> bool:
+        letters = [re.sub(r"[\W_]+", "", n.casefold()) for n in (name, info.name if info else "")]
+        return letters[0] == letters[1]
+
+    plain = _slug(name)
+    own = f"{plain[:39]}-{hashlib.sha256(name.casefold().encode()).hexdigest()[:8]}"
+    if _load_custom_family(fonts_dir / own) is not None:
+        return own
+    taken = _load_custom_family(fonts_dir / plain)
+    return plain if taken is None or same(taken) else own
+
+
 def _name_record(font: TTFont, name_id: int) -> str:
     table = font.get("name")
     if table is None:
@@ -355,9 +372,11 @@ def save_custom_font(
     selectable family entry.
     """
     family_name, weight, style, suffix, missing = _inspect_font(data, filename)
-    slug = _slug(family_id.removeprefix("custom:")) if family_id else _slug(family_name)
-    if not _CUSTOM_ID_RE.fullmatch(slug):
-        slug = _slug(filename)
+    slug = (
+        _slug(family_id.removeprefix("custom:"))
+        if family_id
+        else _family_folder(fonts_dir, family_name)
+    )
     folder = fonts_dir / slug
     folder.mkdir(parents=True, exist_ok=True)
     safe_face = f"{slug}-{weight}-{style}{suffix}"

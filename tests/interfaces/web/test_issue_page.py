@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import threading
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
@@ -114,7 +115,10 @@ def test_a_line_edited_during_a_recheck_stays_settled(
     check = volume_checks.unresolved_issues
     edits: list[Future[int]] = []
 
+    editing = threading.Event()
+
     def edit() -> int:
+        editing.set()
         body = {"text": "Rin đi tới hội quán."}
         return client.put(f"/api/v1/segments/{line}", json=body).status_code
 
@@ -123,6 +127,7 @@ def test_a_line_edited_during_a_recheck_stays_settled(
         def edited_meanwhile(*args: Any) -> list[Any]:  # every line has been read by now
             if not edits:
                 edits.append(other.submit(edit))
+                assert editing.wait(10)
                 wait(edits, timeout=0.5)
             return check(*args)
 

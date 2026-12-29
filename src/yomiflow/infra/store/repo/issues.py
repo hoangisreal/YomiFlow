@@ -128,7 +128,8 @@ def replace_qa_issues(
     return count
 
 
-_LINE_COUNT = re.compile(r"\d+(?:/\d+)? đoạn(?: \(\d+%\))?")
+# Not the place "chương 12 đoạn 3".
+_LINE_COUNT = re.compile(r"(?<!chương )(?<!\d)\d+(?:/\d+)? đoạn(?: \(\d+%\))?")
 
 
 def _uncounted(message: str) -> str:

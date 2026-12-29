@@ -123,7 +123,8 @@ _TONE_PLACES = {
     )
     for late, early in zip(lates.split(), earlies.split(), strict=True)
 }
-_LATE_TONE = re.compile("|".join(_TONE_PLACES))
+# In "quỷ" the u belongs to the consonant: that spelling has no other.
+_LATE_TONE = re.compile(rf"(?<!q)(?:{'|'.join(_TONE_PLACES)})")
 
 
 def spelling_key(text: str) -> str:

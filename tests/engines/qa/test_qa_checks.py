@@ -388,6 +388,7 @@ def test_qa_flags_glossary_drift_bible_suspect_and_friend_nouns(tmp_path: Path) 
         ("Khoẻ", "Khỏe rồi.", True),
         ("Cổng Thuỷ", "Cổng Thúy mở ra.", False),  # another tone is another word
         ("Cổng Thuỷ", "Cổng Thuy mở ra.", False),
+        ("Ủy", "Con quỷ đã đi.", False),  # the u of "qu" bears no tone
     ],
 )
 def test_a_term_is_found_in_either_spelling(target: str, line: str, found: bool) -> None:
@@ -399,6 +400,18 @@ def test_a_term_is_found_in_either_spelling(target: str, line: str, found: bool)
     assert ("glossary" not in codes) is found
     (row,) = usage(bible, [seg], {seg.id: tr})
     assert row.missing == (0 if found else 1)
+
+
+def test_a_dismissed_switch_hides_no_switch_in_another_chapter(tmp_path: Path) -> None:
+    _db, conn, vol = fixture_volume(tmp_path)
+    at = "a→b: đổi xưng hô từ “tôi” sang “anh” ở chương {} đoạn 3 mà sổ tay chưa ghi"
+    first, other, tenth = (at.format(n) for n in (1, 2, 12))
+    repo.replace_qa_issues(conn, volume_id=vol, issues=[(None, "warning", "pronoun_flip", first)])
+    (row,) = repo.list_qa_issues(conn, volume_id=vol)
+    repo.resolve_qa_issue(conn, row.id)
+    found = [(None, "warning", "pronoun_flip", m) for m in (first, other, tenth)]
+    repo.replace_qa_issues(conn, volume_id=vol, issues=found)
+    assert [r.message for r in repo.list_qa_issues(conn, volume_id=vol)] == [other, tenth]
 
 
 def test_an_edge_is_the_last_one_in_force() -> None:

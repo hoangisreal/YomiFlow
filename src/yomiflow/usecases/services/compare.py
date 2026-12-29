@@ -72,8 +72,8 @@ def sample_chapter(settings: Settings, volume_id: int) -> SampleChoice:
     with open_db(settings.db_path) as conn:
         chapters = repo.list_chapters(conn, volume_id)
         texts: dict[int, list[str]] = {c.id: [] for c in chapters}
-        for s in repo.list_segments(conn, volume_id=volume_id):
-            texts.setdefault(s.chapter_id, []).append(s.plain_text)
+        for _id, chapter, text in repo.segment_texts(conn, volume_id):
+            texts.setdefault(chapter, []).append(text)
     sizes = {cid: sum(map(len, lines)) for cid, lines in texts.items() if lines}
     total = sum(sizes.values())
     if not total:

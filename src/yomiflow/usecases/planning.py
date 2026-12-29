@@ -149,7 +149,9 @@ def plan(
     *,
     mode: RunMode = "pipeline",
     start_over: services.StartOver | None = None,
+    trial: bool = True,
 ) -> PipelinePlan:
+    """``trial``: also price "try the first chapter", which has to look for that chapter."""
     est = services.estimate(settings, volume_id, start_over=start_over)
     with open_db(settings.db_path) as conn:
         spent = repo.volume_cost(conn, volume_id).cost_usd
@@ -273,11 +275,13 @@ def plan(
         *([review, *([read] if whole_read else [])] if reviews else []),
     ]
     spares = [] if book_only else _spares(settings, planned)
-    try:
-        part = services.sample_chapter(settings, volume_id).share
-    except ValueError:  # no text at all
-        part = 0.0
-    trial = None if p1 is None or whole_thought is None else p1 + whole_thought * part
+    trial_usd = None
+    if trial and p1 is not None and whole_thought is not None:
+        try:
+            part = services.sample_chapter(settings, volume_id).share
+        except ValueError:  # no text at all
+            part = 0.0
+        trial_usd = p1 + whole_thought * part
     return PipelinePlan(
         volume_id=volume_id,
         mode=mode,
@@ -300,8 +304,8 @@ def plan(
         not_ready=not_ready,
         export_only=book_only,
         sample_ready=sample_ready,
-        sample_low_usd=None if trial is None else trial * RANGE[0],
-        sample_high_usd=None if trial is None else trial * RANGE[1],
+        sample_low_usd=None if trial_usd is None else trial_usd * RANGE[0],
+        sample_high_usd=None if trial_usd is None else trial_usd * RANGE[1],
         step_usd={
             "prescan": est.phase1_usd,
             "translate": est.phase2_usd,
@@ -377,7 +381,7 @@ def queue_plan(settings: Settings, series_id: int, *, mode: RunMode = "pipeline"
         readiness.extend(services.review_readiness(settings))
     not_ready = [r for r in readiness if r.status != "ready"]
     if mode == "auto":
-        plans = [plan(settings, v.id, mode="auto") for v in todo]
+        plans = [plan(settings, v.id, mode="auto", trial=False) for v in todo]
         priced = all(p.low_usd is not None and p.high_usd is not None for p in plans)
         low = sum(p.low_usd or 0.0 for p in plans) if priced else None
         high = sum(p.high_usd or 0.0 for p in plans) if priced else None

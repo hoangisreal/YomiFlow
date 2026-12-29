@@ -18,13 +18,10 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 from urllib.parse import quote
 
 import cssselect2
-from fontTools.subset import Options as SubsetOptions
-from fontTools.subset import Subsetter
-from fontTools.ttLib import TTFont, TTLibError
 from lxml import etree
 from pydantic import BaseModel, Field, field_validator
 
@@ -37,6 +34,9 @@ from yomiflow.content.epub.fonts import VI_CHARS, missing_vietnamese
 from yomiflow.content.epub.markup import XHTML, text_of
 from yomiflow.infra.store.errors import NotFoundError
 from yomiflow.shared.errors import coded
+
+if TYPE_CHECKING:  # it takes long to import, at every start, and few runs touch a font
+    from fontTools.ttLib import TTFont
 
 logger = logging.getLogger(__name__)
 
@@ -259,6 +259,8 @@ def _name_record(font: TTFont, name_id: int) -> str:
 
 def _inspect_font(data: bytes, filename: str) -> tuple[str, int, FontStyleName, str, list[str]]:
     """Return ``(family_name, weight, style, suffix, missing_vi)`` or raise coded EpubError."""
+    from fontTools.ttLib import TTFont, TTLibError
+
     suffix = Path(filename).suffix.lower()
     if suffix not in ALLOWED_FONT_SUFFIXES:
         raise coded(
@@ -453,7 +455,10 @@ def _book_chars(book: EpubBook) -> str:
 
 def _subset_font(data: bytes, suffix: str, chars: str) -> bytes:
     """Subset a font to ``chars`` while retaining kerning/GSUB/GPOS; keeps original flavor."""
-    options = SubsetOptions()
+    from fontTools.subset import Options, Subsetter
+    from fontTools.ttLib import TTFont
+
+    options = Options()
     options.layout_features = ["*"]
     options.name_IDs = ["*"]
     options.hinting = True

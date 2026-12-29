@@ -101,13 +101,13 @@ def test_every_call_of_a_run_has_the_level_of_its_step(
     map_room: set[int | None] = set()
     real: Callable[..., LLMResult] = LLMRunner._attempts  # type: ignore[assignment]
 
-    def spy(self: LLMRunner, request: LLMRequest, purpose: str) -> Any:
+    def spy(self: LLMRunner, request: LLMRequest, purpose: str, reserved: float) -> Any:
         seen.setdefault(purpose.split(".")[0] + "." + purpose.split(".")[1], set()).add(
             request.thinking
         )
         if purpose.startswith("prescan.map"):
             map_room.add(request.max_output_tokens)
-        return real(self, request, purpose)
+        return real(self, request, purpose, reserved)
 
     monkeypatch.setattr(LLMRunner, "_attempts", spy)
     services.prescan(settings, vol)

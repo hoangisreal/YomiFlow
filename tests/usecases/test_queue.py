@@ -16,6 +16,7 @@ from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, open_db
+from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.shared.errors import code_of
@@ -135,6 +136,30 @@ def test_a_series_budget_caps_the_whole_queue(
     data = ["--data-dir", str(settings.data_dir), "--dry-run"]
     assert cli.main([*data, "queue", "Saga", "--auto-approve", "--series-budget", "1"]) == 4
     assert "series" in capsys.readouterr().err
+
+
+def test_a_series_has_one_queue_at_a_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The other process holds the lock of the volume it is on, not of the next ones: a second
+    # queue went on there with the same money left.
+    settings, (v1, _v2) = _series(tmp_path)
+    sid = repo.get_volume(connect(settings.db_path), v1).series_id
+    asked: list[object] = []
+
+    def translate(*_a: object, **_k: object) -> RunStats:
+        for second in (services.run_series_queue, pipeline.run_auto_queue):
+            with pytest.raises(StoreError) as refused:
+                second(settings, sid, series_budget_usd=1.0)
+            asked.append((code_of(refused.value) or ("",))[0])
+        data = ["--data-dir", str(settings.data_dir), "--dry-run"]
+        asked.append(cli.main([*data, "queue", "Saga", "--auto-approve"]))
+        return RunStats()
+
+    monkeypatch.setattr(services.queues, "translate", translate)
+    result = services.run_queue(settings, "Saga", auto_approve=True, series_budget_usd=1.0)
+    assert len(result.translated) == 2  # free again after each: the first one goes on
+    assert asked[:2] == ["series_queue_busy"] * 2 and asked[2] != 0
 
 
 def test_cli_queue_and_approve(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

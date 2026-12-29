@@ -215,9 +215,16 @@ class Budget:
             self._held = self._held - reserved if self._open else 0.0  # no rounding is left over
             self._lock.notify_all()
 
-    def check(self, estimate: float) -> None:
-        self.settle(self.reserve(estimate), 0.0)
-
-    def charge(self, amount: float) -> None:
-        with self._lock:
-            self.spent_usd += amount
+    def renew(self, reserved: float, spent: float, stopped: Callable[[], bool]) -> None:
+        """A try that was billed failed: count ``spent`` and hold ``reserved`` again for the next,
+        waiting for room like a new call. It gives its hold back first: two calls that wait for
+        each other's would never go on."""
+        self.settle(reserved, spent)
+        try:
+            self.reserve(reserved, stopped)
+        except BaseException:
+            with self._lock:  # the caller still settles what it holds
+                self.spent_usd += reserved
+                self._held += reserved
+                self._open += 1
+            raise

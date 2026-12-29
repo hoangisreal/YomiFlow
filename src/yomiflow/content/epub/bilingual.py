@@ -94,19 +94,20 @@ def pair_block(el: etree._Element, toc_ids: Container[str]) -> etree._Element | 
             el = up
     if _name(el) not in _PAIRED:
         return None
-    if _kinds(el) & _SINGLE_TYPES:
+    if semantic_kinds(el) & _SINGLE_TYPES:
         return None
     for node in el.iterancestors():
         # Inside a note <aside>, figure, header or title group the paragraph stays single
         # (matches ADR-0007 and <p epub:type="footnote">).
-        if _name(node) in _SINGLE_ANCESTORS or _kinds(node) & _ANCESTOR_TYPES:
+        if _name(node) in _SINGLE_ANCESTORS or semantic_kinds(node) & _ANCESTOR_TYPES:
             return None
     if any(i in toc_ids for i in _ids(el)):
         return None
     return el
 
 
-def _kinds(el: etree._Element) -> set[str]:
+def semantic_kinds(el: etree._Element) -> set[str]:
+    """What the book says an element is, by ``epub:type`` or ARIA role."""
     return set((el.get(EPUB_TYPE) or "").split()) | set((el.get("role") or "").split())
 
 

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 from lxml import etree
 
+from yomiflow.content.epub.bilingual import semantic_kinds
 from yomiflow.content.epub.book import EpubBook, resolve_href
 from yomiflow.content.epub.markup import NS, XHTML, text_of
 from yomiflow.content.segment.placeholder import (
@@ -17,6 +18,9 @@ from yomiflow.content.segment.placeholder import (
 
 # A TOC label may match a short translated paragraph (a styled title) by exact text.
 TOC_TITLE_MAX = 80
+# Lists whose entries name something else than the chapter they point into: a page number, a
+# picture, "Start reading".
+_OTHER_LISTS = {"page-list", "doc-pagelist", "landmarks", "loi", "lot", "loa", "lov"}
 
 
 _TAGS = re.compile(r"<\s*/?\s*t(\d+)\s*/?\s*>")
@@ -108,24 +112,37 @@ def translate_toc(
     if not anchors and not labels:
         return
 
-    def vi_for(base: str, href: str, label: str) -> str | None:
+    renamed: dict[tuple[tuple[str, str], str], str] = {}  # contents entries: target and label
+
+    def vi_for(base: str, href: str, label: str, *, other: bool = False) -> str | None:
         target = (book.entry_name(resolve_href(base, href)), href.partition("#")[2])
         label = " ".join(label.split())
-        joined = _joined_title(label, runs.get(target[0], []), starts.get(target, 0))
-        return joined or anchors.get(target) or labels.get(label)  # None: text match
+        vi = _joined_title(label, runs.get(target[0], []), starts.get(target, 0))
+        # Another list follows the contents where both say the same.
+        vi = vi or (renamed.get((target, label)) if other else anchors.get(target))
+        vi = vi or labels.get(label)  # None: text match
+        if vi and not other:
+            renamed[target, label] = vi
+        return vi
 
     for item in book.manifest.values():
         if "nav" in item.properties and book.has(item.path):
-            root = book.document(item.path).getroot()
-            for a in root.iter(f"{XHTML}a"):
-                vi = vi_for(item.path, a.get("href") or "", text_of(a))
+            if (tree := book.side_document(item.path)) is None:
+                continue
+            links = [
+                (any(semantic_kinds(n) & _OTHER_LISTS for n in a.iterancestors()), a)
+                for a in tree.iter(f"{XHTML}a")
+            ]
+            for other, a in sorted(links, key=lambda link: link[0]):  # the contents first
+                vi = vi_for(item.path, a.get("href") or "", text_of(a), other=other)
                 if vi:
                     for child in list(a):
                         a.remove(child)
                     a.text = vi
         elif item.media_type == "application/x-dtbncx+xml" and book.has(item.path):
-            root = book.document(item.path).getroot()
-            for point in root.iter(f"{{{NS['ncx']}}}navPoint"):
+            if (tree := book.side_document(item.path)) is None:
+                continue
+            for point in tree.iter(f"{{{NS['ncx']}}}navPoint"):
                 text_el = point.find("ncx:navLabel/ncx:text", NS)
                 content = point.find("ncx:content", NS)
                 if text_el is None or content is None:

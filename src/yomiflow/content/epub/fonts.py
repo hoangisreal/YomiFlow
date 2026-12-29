@@ -15,7 +15,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import tinycss2
-from fontTools.ttLib import TTFont, TTLibError
+from fontTools.ttLib import TTFont
 from lxml import etree
 
 from yomiflow.content.epub.book import EpubBook, resolve_href
@@ -102,7 +102,7 @@ def missing_vietnamese(data: bytes) -> set[str]:
     try:
         font = TTFont(io.BytesIO(data), lazy=True)
         cmap = font.getBestCmap() or {}
-    except (TTLibError, OSError, ValueError, AssertionError) as exc:
+    except Exception as exc:  # fontTools fails in many ways on a damaged table (zlib, struct…)
         logger.warning("không đọc được phông chữ (%s); coi như nó thiếu mọi ký tự tiếng Việt", exc)
         return set(VI_CHARS)
     return {c for c in VI_CHARS if ord(c) not in cmap}

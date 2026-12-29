@@ -283,17 +283,7 @@ export const en: Dict = {
   },
   volume: {
     progress: '{{done}}/{{total}} segments translated',
-    cost: 'Spent {{usd}}',
-    issues: '{{count}} issues to check',
-    issues_one: '{{count}} issue to check',
     nextStep: 'Next step',
-    steps: {
-      import: 'Import',
-      characters: 'Characters & address',
-      translate: 'Translate',
-      review: 'Review',
-      export: 'Export',
-    },
     actions: {
       prescan: 'Read ahead',
       translate: 'Translate volume',
@@ -315,10 +305,7 @@ export const en: Dict = {
     } satisfies Record<JobRowKind, string>,
     estimate: {
       title: 'Estimate for what is left',
-      phase1: 'Read ahead: {{usd}}, ~{{time}}',
-      phase2: 'Translation: {{usd}}, ~{{time}}',
       unknown: 'price unknown',
-      note: 'From measured runs, not a quote. DeepSeek off-peak is 50% cheaper.',
       unpriced: 'No upfront price for {{models}} — updates live if the API returns per-call cost.',
     },
     paid: 'This calls an AI model and may cost money. Continue?',
@@ -326,7 +313,6 @@ export const en: Dict = {
     exportUnfinishedAsk: '{{count}} segments are not translated yet: the EPUB keeps them in the original language. Export anyway?',
     bible: 'Series notebook',
     editor: 'Bilingual editor',
-    inbox: 'Issue inbox',
     export: 'Export EPUB',
     exporting: 'Exporting…',
     download: 'Download export',
@@ -396,8 +382,6 @@ export const en: Dict = {
     inboxCount: 'Issues ({{count}})',
   },
   jobs: {
-    title: 'Jobs',
-    idle: 'Nothing running',
     stop: 'Stop',
     stopping: 'Stopping…',
     eta: '{{pct}}% · about {{eta}} left',
@@ -410,7 +394,6 @@ export const en: Dict = {
       failed: 'Failed',
       cancelled: 'Stopped',
     },
-    started: 'Started: {{kind}}',
     already: 'This volume already has a running job',
     notify: {
       done: 'Done: {{kind}}',
@@ -610,7 +593,6 @@ export const en: Dict = {
     askNoCap: 'Translate the whole volume again: about {{range}} (~{{time}}), no spending cap set. Hand edits stay. Start?',
   },
   flow: {
-    subtitle: '{{series}} · Volume {{n}} · {{chapters}} chapters',
     start: 'Translate this volume',
     continue: 'Continue translating',
     try: 'Try the first chapter',
@@ -647,7 +629,6 @@ export const en: Dict = {
       'Translate the whole volume automatically: about {{range}} (~{{time}}). No upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
     askAutoQuota:
       'Translate the whole volume automatically (~{{time}}), using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Start?',
-    noCap: 'no cap set',
     unpriced: 'price unknown',
     quota: "your plan's quota",
     local: 'free · runs on this machine',
@@ -735,7 +716,6 @@ export const en: Dict = {
     openAll: 'Open the whole translation to read and edit',
     getBook: 'Get the EPUB',
     allIssues: 'See all {{count}}',
-    advanced: 'Advanced: run single steps, export again, chapter list',
     steps: {
       title: 'Single steps',
       prescan: 'Read ahead',
@@ -1078,7 +1058,6 @@ export const en: Dict = {
   },
   tools: {
     title: 'Batch fixes',
-    back: 'Back to the volume',
     replace: 'Find and replace in the translation',
     find: 'Find…',
     with: 'Replace with…',
@@ -1183,12 +1162,10 @@ export const en: Dict = {
     leaveUnsaved_one: '{{count}} edited line is not saved. Leaving this page discards it.',
     title: 'Bilingual editor',
     chapter: 'Chapter',
-    source: 'Source',
     target: 'Translation',
     locked: 'Hand-edited (locked)',
     unlock: 'Unlock',
     save: 'Save & lock',
-    saved: 'Saved and locked segment {{id}}',
     untranslated: 'Untranslated',
     onlyIssues: 'Only segments with issues',
     layers: 'Layers: draft / final / history',
@@ -1323,7 +1300,6 @@ export const en: Dict = {
       cold: 'Cold, distant',
     },
     noCharacters: 'No characters yet. "Read ahead" finds them and how they address each other.',
-    nameVi: 'Vietnamese name',
     noNameVi: 'no Vietnamese name yet',
     editNameVi: 'Edit the Vietnamese name of {{name}}',
     editTarget: 'Edit the translation of “{{source}}”',

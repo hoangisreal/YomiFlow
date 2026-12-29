@@ -257,16 +257,7 @@ export const vi = {
   },
   volume: {
     progress: '{{done}}/{{total}} đoạn đã dịch',
-    cost: 'Đã tiêu {{usd}}',
-    issues: '{{count}} lỗi cần soát',
     nextStep: 'Bước tiếp theo',
-    steps: {
-      import: 'Nhập',
-      characters: 'Nhân vật & xưng hô',
-      translate: 'Dịch',
-      review: 'Soát',
-      export: 'Xuất',
-    },
     actions: {
       prescan: 'Đọc trước',
       translate: 'Dịch cả tập',
@@ -288,10 +279,7 @@ export const vi = {
     } satisfies Record<JobRowKind, string>,
     estimate: {
       title: 'Ước tính phần còn lại',
-      phase1: 'Đọc trước: {{usd}}, ~{{time}}',
-      phase2: 'Dịch: {{usd}}, ~{{time}}',
       unknown: 'chưa rõ giá',
-      note: 'Ước tính theo số đo thật, không phải báo giá. DeepSeek ngoài giờ cao điểm rẻ hơn 50%.',
       unpriced: 'Chưa có bảng giá trước cho {{models}} — app tự cập nhật nếu API trả chi phí thực theo lượt gọi.',
     },
     paid: 'Việc này gọi AI và có thể tốn phí. Tiếp tục?',
@@ -299,7 +287,6 @@ export const vi = {
     exportUnfinishedAsk: 'Còn {{count}} đoạn chưa dịch: bản EPUB sẽ để nguyên bản gốc ở những đoạn đó. Vẫn xuất?',
     bible: 'Sổ tay bộ truyện',
     editor: 'Biên tập song ngữ',
-    inbox: 'Soát lỗi',
     export: 'Xuất EPUB',
     exporting: 'Đang xuất…',
     download: 'Tải bản đã xuất',
@@ -352,8 +339,6 @@ export const vi = {
     inboxCount: 'Soát lỗi ({{count}})',
   },
   jobs: {
-    title: 'Công việc',
-    idle: 'Không có việc nào đang chạy',
     stop: 'Dừng',
     stopping: 'Đang dừng…',
     eta: '{{pct}}% · còn khoảng {{eta}}',
@@ -366,7 +351,6 @@ export const vi = {
       failed: 'Lỗi',
       cancelled: 'Đã dừng',
     },
-    started: 'Đã bắt đầu: {{kind}}',
     already: 'Tập này đang có một việc chạy',
     notify: {
       done: 'Xong: {{kind}}',
@@ -566,7 +550,6 @@ export const vi = {
     askNoCap: 'Dịch lại cả tập từ đầu: ước tính {{range}} (~{{time}}), không đặt trần chi tiêu. Đoạn sửa tay được giữ nguyên. Bắt đầu?',
   },
   flow: {
-    subtitle: '{{series}} · Tập {{n}} · {{chapters}} chương',
     start: 'Dịch tập này',
     continue: 'Dịch tiếp',
     try: 'Dịch thử chương đầu trước',
@@ -603,7 +586,6 @@ export const vi = {
       'Dịch tự động cả tập: ước tính {{range}} (~{{time}}). Chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn và để các chỗ còn lại cho bạn xem. Bắt đầu?',
     askAutoQuota:
       'Dịch tự động cả tập (~{{time}}), có dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi tiêu không dừng được phần này. Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, và để các chỗ còn lại cho bạn xem. Bắt đầu?',
-    noCap: 'không đặt trần',
     unpriced: 'chưa rõ giá',
     quota: 'dùng hạn mức gói',
     local: '0 đ · chạy trên máy này',
@@ -685,7 +667,6 @@ export const vi = {
     openAll: 'Mở toàn bộ bản dịch để đọc và chỉnh',
     getBook: 'Lấy tệp EPUB',
     allIssues: 'Xem cả {{count}} chỗ',
-    advanced: 'Nâng cao: chạy từng bước, xuất lại, danh sách chương',
     steps: {
       title: 'Từng bước',
       prescan: 'Đọc trước',
@@ -1027,7 +1008,6 @@ export const vi = {
   },
   tools: {
     title: 'Sửa hàng loạt',
-    back: 'Về tập',
     replace: 'Tìm và thay trong bản dịch',
     find: 'Tìm…',
     with: 'Thay bằng…',
@@ -1117,12 +1097,10 @@ export const vi = {
     leaveUnsaved: 'Còn {{count}} đoạn sửa chưa lưu. Rời trang sẽ mất các bản sửa này.',
     title: 'Biên tập song ngữ',
     chapter: 'Chương',
-    source: 'Nguyên văn',
     target: 'Bản dịch',
     locked: 'Đã sửa tay (giữ nguyên)',
     unlock: 'Bỏ giữ nguyên',
     save: 'Lưu (giữ nguyên)',
-    saved: 'Đã lưu đoạn {{id}}; máy sẽ không ghi đè',
     untranslated: 'Chưa dịch',
     onlyIssues: 'Chỉ đoạn có lỗi',
     layers: 'Các lớp: nháp / bản chốt / lịch sử',
@@ -1257,7 +1235,6 @@ export const vi = {
       cold: 'Lạnh nhạt, giữ khoảng cách',
     },
     noCharacters: 'Chưa có nhân vật. Bước "Đọc trước" sẽ tự nhận ra nhân vật và cách họ xưng hô.',
-    nameVi: 'Tên tiếng Việt',
     noNameVi: 'chưa có tên tiếng Việt',
     editNameVi: 'Sửa tên tiếng Việt của {{name}}',
     editTarget: 'Sửa bản dịch của “{{source}}”',

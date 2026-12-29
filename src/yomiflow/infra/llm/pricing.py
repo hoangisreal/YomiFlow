@@ -23,16 +23,12 @@ if TYPE_CHECKING:
 ExtraPrices = Mapping[str, "ModelPrice"] | None
 
 
-DEFAULT_BATCH_DISCOUNT = 0.5
-
-
 @dataclass(frozen=True, slots=True)
 class Price:
     input_miss: float
     input_hit: float
     output: float
     input_write: float | None = None
-    batch_discount: float | None = None
 
 
 # (valid_from, price); the last entry whose date has passed applies.
@@ -80,7 +76,6 @@ def _to_price(mp: ModelPrice) -> Price:
         cached,
         mp.output,
         input_write=mp.cache_write,
-        batch_discount=mp.batch_discount,
     )
 
 
@@ -132,7 +127,6 @@ def cost_usd(
     extra: ExtraPrices = None,
     vendor: str | None = None,
     *,
-    batch: bool = False,
     fetched: ExtraPrices = None,
 ) -> float:
     # Prefer the exact USD billed by the provider when it reports usage.cost (e.g. OpenRouter).
@@ -148,15 +142,9 @@ def cost_usd(
     out = usage.output_tokens + (
         usage.reasoning_tokens if usage.reasoning_tokens > usage.output_tokens else 0
     )
-    total = (
+    return (
         miss * price.input_miss + hit * price.input_hit + write * write_rate + out * price.output
     ) / 1_000_000
-    if batch:
-        discount = (
-            price.batch_discount if price.batch_discount is not None else DEFAULT_BATCH_DISCOUNT
-        )
-        total *= discount
-    return total
 
 
 def estimate_cost(

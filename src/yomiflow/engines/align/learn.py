@@ -465,11 +465,6 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
 
 
 # ------------------------------------------------------------------ the paid run
-class LearnOutcome(BaseModel):
-    batches: int
-    failed_batches: int
-    dropped: int  # answers that did not match the text they quoted
-    report: MergeReport
 
 
 def ask_batches(

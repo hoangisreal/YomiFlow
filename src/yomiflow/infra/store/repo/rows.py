@@ -295,19 +295,3 @@ class RuleRow(Row):
     case_sensitive: bool = False
     enabled: bool = True
     note: str = ""
-
-
-# ------------------------------------------------------------------ batch jobs (Phase 4)
-class BatchJobRow(BaseModel):
-    id: int
-    volume_id: int | None
-    provider: str
-    model: str
-    purpose: str
-    remote_id: str
-    status: str
-    request_count: int
-    completed_count: int
-    error: str | None
-    created_at: str
-    updated_at: str

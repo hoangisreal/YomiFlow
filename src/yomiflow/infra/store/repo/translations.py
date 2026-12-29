@@ -85,15 +85,6 @@ def get_translations(
     return {int(r["segment_id"]): TranslationRow(**dict(r)) for r in rows}
 
 
-def locked_segment_ids(conn: sqlite3.Connection, *, volume_id: int) -> set[int]:
-    rows = conn.execute(
-        "SELECT t.segment_id FROM translation t JOIN segment s ON s.id = t.segment_id "
-        "WHERE s.volume_id = ? AND t.human_locked = 1",
-        (volume_id,),
-    ).fetchall()
-    return {int(r["segment_id"]) for r in rows}
-
-
 def record_attempt(
     conn: sqlite3.Connection,
     *,

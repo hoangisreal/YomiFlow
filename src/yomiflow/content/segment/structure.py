@@ -15,8 +15,8 @@ from lxml import etree
 
 from yomiflow.content.epub.book import EpubBook, ManifestItem
 from yomiflow.content.epub.css import Style, StyleResolver, document_stylesheets
-from yomiflow.content.epub.markup import XHTML, text_of
-from yomiflow.content.segment.placeholder import EPUB_TYPE, Skeleton, build_skeleton, local_name
+from yomiflow.content.epub.markup import EPUB_TYPE, XHTML, local_name, text_of
+from yomiflow.content.segment.placeholder import Skeleton, build_skeleton
 from yomiflow.shared.source_lang import JA_SCRIPT, SourceLang, strip_ruby
 
 logger = logging.getLogger(__name__)
@@ -829,16 +829,3 @@ def cut_scene(scene: Scene, cap: int = SESSION_TOKEN_CAP) -> list[Scene]:
         size += t
     pieces.append(cur)
     return pieces
-
-
-def split_parts(scenes: list[Scene], cap: int = SESSION_TOKEN_CAP) -> list[list[Scene]]:
-    """Group consecutive scenes into sessions ("Phần 1/2") of at most ``cap`` source tokens."""
-    parts: list[list[Scene]] = [[]]
-    used = 0
-    for scene in scenes:
-        if parts[-1] and used + scene.tokens > cap:
-            parts.append([])
-            used = 0
-        parts[-1].append(scene)
-        used += scene.tokens
-    return [p for p in parts if p]

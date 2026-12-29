@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import lru_cache
 
 import cssselect2
@@ -19,12 +19,10 @@ import tinycss2
 from lxml import etree
 
 from yomiflow.content.epub.book import EpubBook, resolve_href
-from yomiflow.content.epub.markup import XHTML
+from yomiflow.content.epub.markup import XHTML, local_name
 
 logger = logging.getLogger(__name__)
 
-INHERITED = ("font-style", "font-weight", "font-variant")
-TRACKED = (*INHERITED, "text-decoration", "vertical-align")
 
 # Declarations that do not change how a span renders relative to its parent.
 _NEUTRAL_VALUES: dict[str, frozenset[str]] = {
@@ -224,8 +222,7 @@ class StyleResolver:
             ):
                 winners[name] = cand
 
-        local = etree.QName(el).localname if isinstance(el.tag, str) else ""
-        for name, value in _UA.get(local, {}).items():
+        for name, value in _UA.get(local_name(el), {}).items():
             offer(name, value, False, (-1, 0, 0), 0)
         for spec, _, pseudo, (order, decls) in self._matcher.match(wrapper):
             if pseudo is not None:
@@ -404,25 +401,21 @@ class CleanupReport:
     merged: int = 0
     toggled_upright: int = 0
     kept_uncertain: int = 0
-    per_document: dict[str, tuple[int, int]] = field(default_factory=dict)
 
-    def add(self, other: CleanupReport, path: str) -> None:
+    def add(self, other: CleanupReport) -> None:
         self.inline_before += other.inline_before
         self.inline_after += other.inline_after
         self.unwrapped += other.unwrapped
         self.merged += other.merged
         self.toggled_upright += other.toggled_upright
         self.kept_uncertain += other.kept_uncertain
-        self.per_document[path] = (other.inline_before, other.inline_after)
-
-
-def _local(el: etree._Element) -> str:
-    return etree.QName(el).localname if isinstance(el.tag, str) else ""
 
 
 def _count_inline(body: etree._Element) -> int:
     return sum(
-        1 for el in body.iter() if isinstance(el.tag, str) and _local(el) in _UNWRAPPABLE | set(_UA)
+        1
+        for el in body.iter()
+        if isinstance(el.tag, str) and local_name(el) in _UNWRAPPABLE | set(_UA)
     )
 
 
@@ -483,7 +476,7 @@ def clean_document(book: EpubBook, doc_path: str) -> CleanupReport:
             )
 
     for el in list(body.iter()):
-        if _local(el) not in _UNWRAPPABLE or el not in computed:
+        if local_name(el) not in _UNWRAPPABLE or el not in computed:
             continue
         parent = el.getparent()
         if parent is None or parent not in computed:
@@ -525,7 +518,7 @@ def _merge_adjacent(body: etree._Element) -> int:
             same = (
                 isinstance(a.tag, str)
                 and a.tag == b.tag
-                and _local(a) in _UNWRAPPABLE | {"i", "em", "b", "strong"}
+                and local_name(a) in _UNWRAPPABLE | {"i", "em", "b", "strong"}
                 and dict(a.attrib.items()) == dict(b.attrib.items())
                 and "id" not in a.attrib
                 and not (a.tail or "")
@@ -549,7 +542,7 @@ def _merge_adjacent(body: etree._Element) -> int:
 def clean_book(book: EpubBook) -> CleanupReport:
     total = CleanupReport()
     for item in book.spine_documents():
-        total.add(clean_document(book, item.path), item.path)
+        total.add(clean_document(book, item.path))
     logger.info(
         "span cleanup: inline %d -> %d (unwrapped %d, merged %d, upright %d, kept %d)",
         total.inline_before,

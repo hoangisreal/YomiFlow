@@ -137,8 +137,8 @@ def test_translations_are_stored_precomposed(conn: sqlite3.Connection) -> None:
     assert trs[a].text == trs[b].text == "Tiếng Việt" != decomposed
 
 
-def test_human_lock_survives_rerun_retranslate_and_cache_clear(conn: sqlite3.Connection) -> None:
-    vol, (a, b) = _volume(conn)
+def test_human_lock_survives_rerun_and_retranslate(conn: sqlite3.Connection) -> None:
+    _, (a, b) = _volume(conn)
     _machine(conn, a, "Chào.", key="k-a")
     repo.set_human_translation(conn, segment_id=a, text="Chào cậu.")
     # 1) a pipeline re-run tries to write machine text: refused, text unchanged
@@ -146,12 +146,10 @@ def test_human_lock_survives_rerun_retranslate_and_cache_clear(conn: sqlite3.Con
         _machine(conn, a, "Xin chào.", key="k-a2")
     # 2) cascade re-translation clears machine output first: the locked row is kept
     assert repo.clear_machine_translations(conn, segment_ids=[a, b]) == 0
-    # 3) clearing the cache never touches translations, and locked text never entered it
-    repo.cache_clear(conn)
+    # 3) the refused text never entered the cache
     assert repo.cache_get(conn, "k-a2") is None
     tr = repo.get_translations(conn, [a])[a]
     assert (tr.text, tr.origin, tr.human_locked) == ("Chào cậu.", "human", True)
-    assert repo.locked_segment_ids(conn, volume_id=vol) == {a}
 
 
 def test_sql_trigger_blocks_direct_machine_update(conn: sqlite3.Connection) -> None:

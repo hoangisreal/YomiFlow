@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import tempfile
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -147,11 +147,12 @@ def _reimport_prepared(
             by_text[s.plain_text].append(s)
         used: set[int] = set()
         new_segs = [seg for ch in prep.chapters for seg in ch.segments]
-        matched = sum(
-            1
-            for seg in new_segs
-            if by_hash[(seg.doc_path, seg.hash)] or by_text[seg.skeleton.plain]
-        )
+        # One to one, as they are carried over below: a "* * *" the old book has once says nothing
+        # about sixty of them. Equal hashes have equal text.
+        matched = (
+            Counter(s.plain_text for s in old_segs)
+            & Counter(seg.skeleton.plain for seg in new_segs)
+        ).total()
         # The volume's own file is the same book whatever share matches: newer rules can cut one
         # giant segment into more pieces than the volume has other lines.
         same_file = prep.digest == old.source_sha256

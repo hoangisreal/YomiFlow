@@ -304,6 +304,22 @@ def test_a_book_without_text_does_not_replace_a_volume(tmp_path: Path) -> None:
     assert "VI Two." in _texts(conn, vol)["Two."].text
 
 
+def test_a_line_repeated_in_another_book_does_not_make_it_the_same(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "s.db")
+    books = tmp_path / "books"
+    vol = import_epub(
+        conn,
+        _book(tmp_path / "a.epub", ["Thanks for reading.", *(f"Old {i}." for i in range(20))]),
+        books_dir=books,
+    )
+    other = _book(
+        tmp_path / "b.epub", ["Thanks for reading."] * 60 + [f"New {i}." for i in range(40)]
+    )
+    with pytest.raises(ValueError, match="sách khác"):
+        reimport_volume(conn, vol, other, books_dir=books)
+    assert [v.id for v in repo.list_volumes(conn)] == [vol]
+
+
 def test_archived_volume_refuses_work_and_points_to_its_replacement(tmp_path: Path) -> None:
     from yomiflow.infra.store.errors import StoreError
 

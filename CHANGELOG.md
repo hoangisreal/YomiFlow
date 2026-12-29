@@ -22,6 +22,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - What a failed try did cost is counted, also when a gateway reports the failure inside a normal answer.
 - Stop ends the wait before a retry. With a provider that asked for a minute, the job stayed on "stopping" for up to five.
 - Closing the app sends no further call.
+- A line that comes back in a later scene no longer takes the translation, speaker and note of the first one when a run answers it from what was stored.
+- A book that shares only a repeated sentence with a volume is no longer taken for a new edition of it when you import it again.
+- A refused scene goes to a spare model once, also when it is listed twice.
+- Text files in UTF-32 (big-endian) open.
 - Waits asked for by Anthropic are kept, being offline is said in seconds, and Gemini follows the timeout of its profile.
 - Fixing lines and "translate again" move on to the next model you listed when an account runs dry, as translating did.
 - Every upgrade of the library makes a backup of the data as it is now. It was skipped when an older copy for the same two versions existed (#186).

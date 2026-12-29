@@ -116,6 +116,7 @@ class RunBase:
         self._tls.scene_pairs = {}
         self._tls.scene_chapter = {}
         self._tls.scene_dynamic = {}
+        self._tls.repeats = {}  # segment id → how many lines before it in the part say the same
         self.temperature = temperature
         self.repair_rounds = repair_rounds
         self.progress = progress or (lambda _p, _m: None)

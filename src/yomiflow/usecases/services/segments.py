@@ -112,7 +112,7 @@ def _write_by_hand(
     with transaction(conn):
         repo.require_active(conn, seg.volume_id)
         now = repo.get_translations(conn, [seg.id]).get(seg.id)
-        if seen is not None and seen != (now.text if now is not None else ""):
+        if seen is not None and repo.nfc(seen) != (now.text if now is not None else ""):
             raise coded(
                 StoreError("dòng này vừa được ghi lại ở nơi khác; bản sửa của bạn chưa được lưu"),
                 "line_changed",
@@ -128,7 +128,8 @@ def edit_segment(
 
     ``seen``: the stored text the reader had before them ("" for none). Refused when the line
     reads differently by now, or an old window would undo a newer edit unseen."""
-    with open_db(settings.db_path) as conn:
+    # Read back before anyone else can write: the window goes on from the text it saved.
+    with open_db(settings.db_path) as conn, transaction(conn):
         seg = repo.get_segment(conn, segment_id)
         _write_by_hand(conn, seg, text.strip(), seen=seen)
         return _one_view(conn, seg)
@@ -280,11 +281,14 @@ def dismiss_finding(
         )
 
 
-def restore_attempt(settings: Settings, segment_id: int, attempt_id: int) -> SegmentView:
-    """A restore is a hand edit: it locks the segment like any other choice of yours."""
-    with open_db(settings.db_path) as conn:
+def restore_attempt(
+    settings: Settings, segment_id: int, attempt_id: int, *, seen: str | None = None
+) -> SegmentView:
+    """A restore is a hand edit: it locks the segment like any other choice of yours, and
+    ``seen`` guards it as in :func:`edit_segment`."""
+    with open_db(settings.db_path) as conn, transaction(conn):
         seg = repo.get_segment(conn, segment_id)
-        _write_by_hand(conn, seg, repo.get_attempt(conn, segment_id, attempt_id).text)
+        _write_by_hand(conn, seg, repo.get_attempt(conn, segment_id, attempt_id).text, seen=seen)
         return _one_view(conn, seg)
 
 

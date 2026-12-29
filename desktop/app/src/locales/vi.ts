@@ -1525,7 +1525,7 @@ export const vi = {
       '{{segments}} đoạn còn bản dịch cũ (chưa dịch lại xong): dịch lại hoặc xác nhận xuất kèm bản cũ',
     export_missing: 'Chưa có bản xuất của tập {{volume}}',
     line_changed:
-      'Dòng này vừa được ghi lại ở nơi khác. Bản sửa của bạn vẫn còn đây nhưng chưa lưu: bỏ sửa để xem bản mới, hoặc bấm Lưu lần nữa để thay.',
+      'Dòng này vừa được ghi lại ở nơi khác. Chưa lưu gì, chữ bạn gõ vẫn còn; bấm lần nữa sẽ thay bản kia.',
     reset_changed: 'Vừa có thêm câu sửa tay (giờ là {{n}}). Chưa gỡ gì; hãy xem lại rồi bấm lần nữa.',
     queue_changed: 'Bộ truyện vừa có thêm tập cần làm. Hãy bấm lại để xem chi phí.',
     export_only_changed:

@@ -88,7 +88,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   const saved = /^\/segments\/(\d+)$/.exec(path)
   if (method === 'PUT' && saved) {
     const row = db.segments[Number(saved[1]) - 1]
-    if (body?.seen !== row.translation.text) return undefined // refused: another window wrote it
+    if (body?.seen !== null && body?.seen !== row.translation.text) return { code: 'line_changed', detail: 'x' }
     row.translation = { ...row.translation, text: String(body?.text).trim(), origin: 'human', human_locked: true }
     return row
   }
@@ -222,7 +222,7 @@ beforeEach(async () => {
     if (req.method !== 'GET') writes.push({ method: req.method, path, body })
     const out = await answer(req.method, path, body, url.searchParams)
     return new Response(JSON.stringify(out ?? { detail: 'nf' }), {
-      status: out === undefined ? 404 : 200,
+      status: out === undefined ? 404 : (out as { code?: string }).code === 'line_changed' ? 409 : 200,
       headers: { 'content-type': 'application/json' },
     })
   })
@@ -858,6 +858,23 @@ describe('what is typed is never dropped without a word', () => {
     expect(box(2)).toBeVisible()
   })
 
+  it('keeps a refused quick fix in reach, and replaces the other text once told', async () => {
+    const quick = await openQuickFix()
+    type(quick(), 'Của tôi.')
+    db.segments[1] = { ...db.segments[1], translation: { ...db.segments[1].translation, text: 'Ở cửa sổ kia.' } }
+    db.issues = () => ({ total: 0, kinds: [], segment_ids: [], items: [] }) // the other window's text has nothing wrong
+    const press = async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: i18n.t('flow.saveEdit') })[0]!)
+      await settle()
+    }
+    await press()
+    expect(db.segments[1].translation.text).toBe('Ở cửa sổ kia.')
+    expect(quick()).toHaveValue('Của tôi.')
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('errors.line_changed'))
+    await press()
+    expect(db.segments[1].translation.text).toBe('Của tôi.')
+  })
+
   it('takes no words while a quick fix is being saved: its row may go away then', async () => {
     const quick = await openQuickFix()
     const release = hold('/segments/2')
@@ -971,6 +988,30 @@ it('a preview that comes after the search was changed is not offered for writing
   await settle()
   expect(screen.queryByText('Lin')).toBeNull()
   expect(screen.queryByRole('button', { name: i18n.t('tools.apply', { count: 1 }) })).toBeNull()
+})
+
+it('writes a replacement only over the text its preview showed', async () => {
+  const sent: unknown[] = []
+  const other = globalThis.fetch
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const match = { segment_id: 1, volume_id: 1, ordinal: 1, before: 'Rin đây.', after: 'Lin đây.', error: null }
+    let out: unknown = { matches: [match], truncated: false }
+    if (req.url.endsWith('/replace/apply')) {
+      sent.push(await req.json())
+      out = { applied: 1, skipped: 0, preview: { matches: [], truncated: false } }
+    } else if (!req.url.endsWith('/replace/preview')) return other(req)
+    return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } })
+  })
+  await open('/v/1/tools')
+  const find = await screen.findByRole('textbox', { name: i18n.t('tools.find') })
+  fireEvent.change(find, { target: { value: 'Rin' } })
+  fireEvent.submit(find.closest('form')!)
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('tools.apply', { count: 1 }) }))
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+  await settle()
+  expect(sent).toMatchObject([{ segment_ids: [1], before: { 1: 'Rin đây.' } }])
 })
 
 it('what was typed for one volume is not there in the next one', async () => {

@@ -1595,7 +1595,7 @@ export const en: Dict = {
       '{{segments}} segments still have an old translation (not yet retranslated after the notebook change): retranslate them or confirm exporting with the old text',
     export_missing: 'Volume {{volume}} has no export yet',
     line_changed:
-      'This line was just rewritten somewhere else. Your edit is still here, not saved: discard it to see the new text, or save again to replace it.',
+      'This line was just rewritten somewhere else. Nothing was saved and your words are still here; pressing again replaces that text.',
     reset_changed: 'There are more lines edited by hand by now ({{n}}). Nothing was removed; look again, then press once more.',
     queue_changed: 'The series has another volume to do by now. Press the button again to see the cost.',
     export_only_changed:

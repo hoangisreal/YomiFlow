@@ -4320,6 +4320,11 @@ export interface components {
             /** Spent Usd */
             spent_usd: number;
         };
+        /** RestoreBody */
+        RestoreBody: {
+            /** Seen */
+            seen?: string | null;
+        };
         /** ReviewActionLog */
         ReviewActionLog: {
             /**
@@ -6417,7 +6422,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreBody"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

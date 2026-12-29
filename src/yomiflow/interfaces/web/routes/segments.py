@@ -22,6 +22,10 @@ class SegmentBody(BaseModel):
     seen: str | None = None  # the stored text on the reader's screen; 409 when it is another by now
 
 
+class RestoreBody(BaseModel):
+    seen: str | None = None  # as in SegmentBody
+
+
 class NoteBody(BaseModel):
     text: str  # the translator's note; empty removes it
 
@@ -81,5 +85,8 @@ def add_routes(r: APIRouter, settings: Settings) -> None:
         return store_call(lambda: services.segment_attempts(settings, sid))
 
     @r.post("/segments/{sid}/attempts/{aid}/restore")
-    def segment_restore(sid: int, aid: int) -> services.SegmentView:
-        return edit_call(lambda: services.restore_attempt(settings, sid, aid))
+    def segment_restore(
+        sid: int, aid: int, body: RestoreBody | None = None
+    ) -> services.SegmentView:
+        seen = body.seen if body is not None else None
+        return edit_call(lambda: services.restore_attempt(settings, sid, aid, seen=seen))

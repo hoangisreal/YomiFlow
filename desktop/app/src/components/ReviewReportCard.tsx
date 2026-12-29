@@ -411,7 +411,6 @@ function Finding({ vid, f, onDone }: { vid: number; f: ReadFinding; onDone: Done
       onDone({ done: 'one', finding: f })
       return refresh()
     },
-    onError: refresh, // refused: the line or the review is another by now
   })
   const dismiss = useMutation({
     mutationFn: () => dismissFinding(vid, f),

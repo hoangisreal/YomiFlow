@@ -5236,6 +5236,23 @@
     "title": "ResetPreview",
     "type": "object"
    },
+   "RestoreBody": {
+    "properties": {
+     "seen": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seen"
+     }
+    },
+    "title": "RestoreBody",
+    "type": "object"
+   },
    "ReviewActionLog": {
     "properties": {
      "after": {
@@ -9089,6 +9106,23 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/RestoreBody"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "content": {

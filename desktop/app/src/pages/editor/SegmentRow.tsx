@@ -107,12 +107,22 @@ function RowCells({
     if (focused) ref.current?.focus()
   }, [focused])
   const refresh = () => void qc.invalidateQueries({ queryKey: ['volume', vid] })
+  const stored = useRef(server)
+  useEffect(() => {
+    stored.current = server
+  }, [server])
   const save = useMutation({
-    mutationFn: async ({ sent, seen }: { sent: string; seen: string; moveOn?: boolean }) =>
+    // Two quick saves go one after the other: the second is an edit of what the first stored.
+    scope: { id: `segment-${view.segment.id}` },
+    mutationFn: async ({ sent }: { sent: string; moveOn?: boolean }) =>
       unwrap(
-        await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: view.segment.id } }, body: { text: sent, seen } }),
+        await (await api()).PUT('/api/v1/segments/{sid}', {
+          params: { path: { sid: view.segment.id } },
+          body: { text: sent, seen: stored.current },
+        }),
       ),
     onSuccess: (saved, { sent, moveOn }) => {
+      stored.current = saved.translation?.text ?? ''
       const typed = ref.current?.value // undefined: the row was closed meanwhile
       setDraft(view.segment.id, afterSave(sent, saved.translation?.text ?? ''))
       // The saved line shows at once, not the old text until the refetch below is back.
@@ -124,9 +134,6 @@ function RowCells({
     },
     onError: refresh, // refused as another window wrote the line: the row then says so
   })
-  // Sent again while the first save is on its way: that one is then what is stored.
-  const store = (moveOn = false) =>
-    save.mutate({ sent: text, seen: save.isPending ? save.variables.sent.trim() : server, moveOn })
   const unlock = useMutation({
     mutationFn: async () =>
       unwrap(await (await api()).POST('/api/v1/segments/{sid}/unlock', { params: { path: { sid: view.segment.id } } })),
@@ -142,11 +149,11 @@ function RowCells({
       if (onNext) {
         // Reading view: moving on closes this row, and with it the error box. Move only once
         // the save went through, so a refused edit (a tag out of place) stays open and says why.
-        if (dirty) store(true)
+        if (dirty) save.mutate({ sent: text, moveOn: true })
         else onNext()
         return
       }
-      if (dirty) store()
+      if (dirty) save.mutate({ sent: text })
       const next = e.currentTarget.closest('li')?.nextElementSibling?.querySelector<HTMLElement>('textarea, [data-far]')
       next?.focus()
     }
@@ -202,7 +209,7 @@ function RowCells({
             </Button>
           )}
           {dirty && (
-            <Button size="sm" onClick={() => store()} disabled={save.isPending} pending={save.isPending}>
+            <Button size="sm" onClick={() => save.mutate({ sent: text })} disabled={save.isPending} pending={save.isPending}>
               {t('editor.save')}
             </Button>
           )}

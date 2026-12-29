@@ -1,6 +1,7 @@
 """Find & replace across a volume or series, with a preview, written as hand edits."""
 
 import io
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -207,12 +208,19 @@ def test_an_edit_from_an_old_window_does_not_replace_a_newer_one(tmp_path: Path)
     conn = connect(settings.db_path)
     lines = repo.list_segments(conn, volume_id=vid)
     old = "Alpha nói, Tomo ạ."
+    decomposed = unicodedata.normalize("NFD", "Bản B.")  # stored composed
     url = f"/api/v1/segments/{lines[0].id}"
     assert client.put(url, json={"text": "Bản B.", "seen": old}).status_code == 200
     late = client.put(url, json={"text": "Bản C.", "seen": old})
     assert (late.status_code, late.json()["code"]) == (409, "line_changed")
     assert repo.get_translations(conn, [lines[0].id])[lines[0].id].text == "Bản B."
+    # The same for an earlier text taken back from the history.
+    first = client.get(f"{url}/attempts").json()[-1]
+    back = f"{url}/attempts/{first['id']}/restore"
+    assert client.post(back, json={"seen": old}).json()["code"] == "line_changed"
+    assert client.post(back, json={"seen": "Bản B."}).json()["translation"]["text"] == old
+    client.put(url, json={"text": "Bản B."})
     # Having seen B, the reader may replace it; a line without a translation shows as empty.
-    assert client.put(url, json={"text": "Bản C.", "seen": "Bản B."}).status_code == 200
+    assert client.put(url, json={"text": "Bản C.", "seen": decomposed}).status_code == 200
     empty = f"/api/v1/segments/{lines[3].id}"
     assert client.put(empty, json={"text": "Delta chờ.", "seen": ""}).status_code == 200

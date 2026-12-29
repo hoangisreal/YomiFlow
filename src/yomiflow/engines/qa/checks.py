@@ -21,6 +21,7 @@ from yomiflow.engines.qa.volume_checks import (
     volume_issues,
 )
 from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import transaction
 
 # Style checks a reader may switch off per series (repo.set_qa_rule). The rest guard the book
 # itself (broken placeholders, untranslated, echoed or stale lines, hand-edit conflicts) and stay
@@ -46,6 +47,14 @@ SWITCHABLE_CODES = frozenset(
 def run_qa(
     conn: sqlite3.Connection, volume_id: int, *, segment_ids: list[int] | None = None
 ) -> list[Issue]:
+    """Check a volume, or some of its lines, and store the findings."""
+    # The write lock from the first read on: a line edited while a long book is looked at got the
+    # findings of its old text back. A second at most, and only other writers wait.
+    with transaction(conn):
+        return _run_qa(conn, volume_id, segment_ids)
+
+
+def _run_qa(conn: sqlite3.Connection, volume_id: int, segment_ids: list[int] | None) -> list[Issue]:
     volume = repo.get_volume(conn, volume_id)
     bible = load_bible(conn, volume.series_id)
     chapters = {c.id: c.ordinal for c in repo.list_chapters(conn, volume_id)}

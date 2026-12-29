@@ -1,11 +1,14 @@
-"""What a reimport keeps of paid reading: a scene refined, a chapter scored or read, a finding
-the reader dismissed. All of it is stored under ids, and a reimported volume has new ones."""
+"""What a reimport keeps of paid reading: a scene refined and the doubts left in it, a chapter
+scored or read, a finding the reader dismissed. All of it is stored under ids, and a reimported
+volume has new ones."""
 
 from __future__ import annotations
 
 import sqlite3
+from collections import Counter
 from collections.abc import Mapping
 
+from yomiflow.engines.qa.volume_checks import UNRESOLVED_EVENT
 from yomiflow.engines.translate.answers import (
     CHAPTER_KEYS_EVENT,
     ScenesRead,
@@ -28,24 +31,46 @@ def carry_reviews(
     new = {s.id: s for s in repo.list_segments(conn, volume_id=new_volume)}
     _carry_refined(conn, old, new, new_volume, lines, ScenesRead(conn, old_volume))
 
+    for event in repo.list_events(conn, volume_id=old_volume, kind=UNRESOLVED_EVENT):
+        moved_ids = {
+            part: {
+                str(lines[int(i)]): v for i, v in (event.get(part) or {}).items() if int(i) in lines
+            }
+            for part in ("reviewed", "doubts")
+        }
+        repo.add_event(conn, volume_id=new_volume, kind=UNRESOLVED_EVENT, payload=moved_ids)
+
     # Scores and readings are found by everything the model was shown, so a chapter that changed
     # finds none; what is left to say is which old chapter the ids in those keys mean.
     chapters: dict[int, set[int]] = {}
     for was, now in lines.items():
         chapters.setdefault(new[now].chapter_id, set()).add(old[was].chapter_id)
     keys = chapter_keys(conn, old_volume)
-    same = {now: was.pop() for now, was in chapters.items() if len(was) == 1}
+    parts = Counter(was for whole in chapters.values() for was in whole)
+    # A chapter split in two is neither half, even when both read the same.
+    same = {
+        now: was
+        for now, whole in chapters.items()
+        for was in whole
+        if len(whole) == 1 and parts[was] == 1
+    }
     payload = {"chapters": {str(now): keys.get(was, was) for now, was in same.items()}}
     repo.add_event(conn, volume_id=new_volume, kind=CHAPTER_KEYS_EVENT, payload=payload)
     for event in repo.list_events(conn, volume_id=old_volume, kind=SCORE_EVENT):
         repo.add_event(conn, volume_id=new_volume, kind=SCORE_EVENT, payload=event)
+    number = {c.id: c.ordinal for c in repo.list_chapters(conn, new_volume)}
     for event in repo.list_events(conn, volume_id=old_volume, kind=READ_EVENT):
         findings = event.get("findings", [])
         if any(f["segment_id"] not in lines for f in findings):
             continue  # about a line that is gone: that part reads otherwise now
         there = [new[lines[f["segment_id"]]] for f in findings]
         moved = [
-            {**f, "segment_id": s.id, "chapter_id": s.chapter_id}
+            {
+                **f,
+                "segment_id": s.id,
+                "chapter_id": s.chapter_id,
+                "chapter": number[s.chapter_id],
+            }
             for f, s in zip(findings, there, strict=True)
         ]
         repo.add_event(
@@ -79,12 +104,17 @@ def _carry_refined(
         return scenes
 
     texts = {i: t.text for i, t in repo.get_translations(conn, [*old, *new]).items()}
-    now_scenes = {tuple(ids): scene for scene, ids in by_scene(new).items()}
+    now_scenes = by_scene(new)
     for scene, ids in by_scene(old).items():
-        moved = tuple(lines.get(i, 0) for i in ids)
-        there = now_scenes.get(moved)
-        if there is None or any(
-            texts.get(a) != texts.get(b) for a, b in zip(ids, moved, strict=True)
+        there = next((new[lines[i]].scene_id for i in ids if i in lines), None)
+        if there is None or len(now_scenes[there]) != len(ids):
+            continue
+        # A line without a translation is not in ``lines``: its source says it is the same.
+        if any(
+            lines.get(a, b) != b
+            or texts.get(a) != texts.get(b)
+            or old[a].plain_text != new[b].plain_text
+            for a, b in zip(ids, now_scenes[there], strict=True)
         ):
             continue
         for tag in sorted(read.tags(scene)):

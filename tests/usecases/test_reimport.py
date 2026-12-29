@@ -387,6 +387,73 @@ def test_paid_reading_is_not_paid_for_again(tmp_path: Path, edited: bool) -> Non
     assert [(f.segment_id, f.chapter_id) for f in found[0].findings] == [(line.id, line.chapter_id)]
 
 
+def test_a_scene_not_all_translated_yet_stays_read(tmp_path: Path) -> None:
+    db = tmp_path / "s.db"
+    conn = connect(db)
+    vol = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, vol)
+    conn.execute(
+        "DELETE FROM translation WHERE segment_id = ?",
+        (repo.list_segments(conn, volume_id=vol)[-1].id,),
+    )
+    conn.commit()
+
+    def edit(runner: LLMRunner) -> object:
+        return Translator(db, runner=runner, model="m").refine_volume(vol, mode="editor")
+
+    assert [_paid(db, vol, edit), _paid(db, vol, edit)] == [2, 0]
+    vol = reimport_volume(conn, vol, None, books_dir=tmp_path / "b").volume_id
+    assert _paid(db, vol, edit) == 0
+
+
+def test_an_editors_doubt_is_still_listed(tmp_path: Path) -> None:
+    db = tmp_path / "s.db"
+    conn = connect(db)
+    vol = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, vol)
+    mock = MockProvider(responder=lambda _r: "? [2] who speaks here?")
+    runner = LLMRunner(mock, retry=RetryPolicy(sleep=lambda _: None))
+    Translator(db, runner=runner, model="m").refine_volume(vol, mode="editor")
+
+    def doubted() -> list[str]:
+        run_qa(conn, vol)
+        of = {s.id: s.plain_text for s in repo.list_segments(conn, volume_id=vol)}
+        issues = repo.list_qa_issues(conn, volume_id=vol)
+        return [of[i.segment_id or 0] for i in issues if i.code == "refine_unresolved"]
+
+    before = doubted()
+    assert len(before) == 2  # one in each chapter
+    vol = reimport_volume(conn, vol, None, books_dir=tmp_path / "b").volume_id
+    assert doubted() == before
+
+
+@pytest.mark.parametrize("change", ["split", "swapped"])
+def test_findings_follow_their_lines_to_other_chapters(tmp_path: Path, change: str) -> None:
+    """Two chapters made of one that said everything twice; two chapters that change places."""
+    db = tmp_path / "s.db"
+    conn = connect(db)
+    one, two = (f"<h1>One</h1><p>{P[1]}</p>", f"<h1>Two</h1><p>{P[2]}</p>")
+
+    def book(name: str, *bodies: str) -> Path:
+        titled = [Chapter(f"{name}{i}.xhtml", b[4:7], b) for i, b in enumerate(bodies)]
+        return build_epub(tmp_path / f"{name}.epub", titled)
+
+    was = book("a", one + one) if change == "split" else book("a", one, two)
+    now = book("b", one, one) if change == "split" else book("b", two, one)
+    vol = import_epub(conn, was, books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, vol)
+    read: list[ReadResult] = []
+    _paid(db, vol, lambda r: read.append(read_volume(db, r, "m", vol)))
+    assert read[0].findings
+    vol = reimport_volume(conn, vol, now, books_dir=tmp_path / "b").volume_id
+    _paid(db, vol, lambda r: read.append(read_volume(db, r, "m", vol)))
+    number = {c.id: c.ordinal for c in repo.list_chapters(conn, vol)}
+    lines = [s for s in repo.list_segments(conn, volume_id=vol) if s.plain_text == P[1]]
+    assert [(f.segment_id, f.chapter_id, f.chapter) for f in read[1].findings] == [
+        (s.id, s.chapter_id, number[s.chapter_id]) for s in lines
+    ]
+
+
 def test_a_dismissed_review_finding_stays_dismissed(tmp_path: Path) -> None:
     db = tmp_path / "s.db"
     conn = connect(db)

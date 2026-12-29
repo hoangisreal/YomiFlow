@@ -143,12 +143,30 @@ def test_the_same_words_confirm_the_pair_and_fill_a_missing_call_name() -> None:
         {"address": [{**ADDRESS, "self": "bàn"}]},  # not a form of address
         {"address": [{**ADDRESS, "evidence": "Rin nói bên"}]},  # quote without the words
         {"address": [{**ADDRESS, "listener": ""}]},
+        # The words are in the quote, but not in the translation.
+        {
+            "address": [
+                {
+                    **ADDRESS,
+                    "self": "anh",
+                    "other": "em",
+                    "evidence": "Anh...Rin nói bên Cổng Trăng",
+                }
+            ]
+        },
     ],
 )
 def test_an_ungrounded_answer_is_dropped(reply: dict[str, Any]) -> None:
     tally = learn.Tally()
     tally.add(learn.LearnReply.model_validate(reply), [LINE])
     assert tally.dropped == 1 and not (tally.names or tally.terms or tally.address)
+
+
+def test_a_short_part_of_a_quote_counts_when_the_translation_has_it() -> None:
+    bible = Bible(series="S")
+    quote = {**ADDRESS, "evidence": "Tớ...Rin nói bên Cổng Trăng"}
+    assert _counts(_merge(bible, address=[quote]))[0] > 0
+    assert [(e.self_term, e.other_term) for e in bible.edges] == [("tớ", "cậu")]
 
 
 def test_a_speaker_is_not_paired_with_themselves() -> None:

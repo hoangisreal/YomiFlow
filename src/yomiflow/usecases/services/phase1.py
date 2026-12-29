@@ -7,6 +7,7 @@ import threading
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Bible, confirm_volume_edges
 from yomiflow.engines.prescan.phase1 import run_prescan
+from yomiflow.infra.llm.errors import ProviderError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.usecases.config import Settings, effort_for
@@ -15,6 +16,7 @@ from yomiflow.usecases.services.locks import _locked
 from yomiflow.usecases.services.runners import (
     Progress,
     RetryNotice,
+    _free_refused,
     make_runner,
     offpeak_gate,
     volume_budget,
@@ -32,6 +34,9 @@ def prescan(
 ) -> Bible:
     # One event for the runners and the off-peak wait: Ctrl-C sets it.
     cancel = cancel or threading.Event()
+    for choice in (settings.prescan_map, settings.prescan_reduce):
+        if choice.model.endswith(":free"):
+            raise _free_refused(ProviderError, choice, "bước đọc trước")
     # A broken user rule file must stop the run before anything is paid for.
     rules = address_rules()
     with open_db(settings.db_path) as conn:

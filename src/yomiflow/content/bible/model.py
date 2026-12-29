@@ -41,6 +41,10 @@ REFERENCE: Final = (
     "reference"  # ``Edge.terms_from`` / ``origin`` of values learnt from a translation
 )
 
+USER: Final = "user"  # ``Edge.terms_from`` of words a person wrote
+# Words no guess of a model replaces, reviewed or not: it may only suggest others.
+_OUTWEIGHS_A_GUESS = (REFERENCE, USER)
+
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="ignore")
@@ -444,12 +448,14 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
     # stacking edges with different anchors next to it; reviewed edges stay. A partial
     # run (a chapter map failed) does not replace: it would drop that chapter's edges.
     if replace:
-        # Edges learnt from the user's reference translation are not this run's output.
+        # Edges a person wrote, or learnt from their reference, are not this run's output.
         merged.edges = [
             e
             for e in merged.edges
             if not (
-                e.source_volume == volume and e.status == "proposed" and e.terms_from != REFERENCE
+                e.source_volume == volume
+                and e.status == "proposed"
+                and e.terms_from not in _OUTWEIGHS_A_GUESS
             )
         ]
         merged.proposals = [
@@ -521,15 +527,15 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
             current.evidence = list(dict.fromkeys(current.evidence + edge.evidence))[:6]
             # Same words, fresh facts: an unreviewed edge takes them (a bible from before
             # red-v3 would otherwise never get relations); a reviewed one keeps its own.
-            if current.terms_from == REFERENCE:
-                # The reference's words stay; the relation is still useful to the reviewer.
+            if current.terms_from in _OUTWEIGHS_A_GUESS:
+                # The words stay as theirs; the relation is still useful to the reviewer.
                 current.relation = current.relation or edge.relation
             elif current.status == "proposed" and edge.relation is not None:
                 current.relation, current.terms_from = edge.relation, edge.terms_from
                 current.suggested = edge.suggested  # the model's pair travels with its facts
-        elif current.status != "proposed" or current.terms_from == REFERENCE:
-            # A reviewed edge is the user's decision, and words seen in the user's reference
-            # translation are evidence a model's guess does not outweigh: only suggest.
+        elif current.status != "proposed" or current.terms_from in _OUTWEIGHS_A_GUESS:
+            # A reviewed edge is the user's decision, as are words they wrote; those seen in their
+            # reference translation are evidence a model's guess does not outweigh: only suggest.
             same = (volume, edge_key(edge))  # each try after a failed chapter suggests it again
             merged.proposals = [
                 p for p in merged.proposals if (p.source_volume, edge_key(p)) != same

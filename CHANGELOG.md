@@ -17,6 +17,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Lines that wait for a new translation are left out of reviews and fixes, which mended a text about to be replaced.
 - The AI review no longer refuses the correction of a terse line because it is a letter or two shorter, and bug reports name its reason when it refuses one.
 - Several calls at once no longer end a run on its budget while there is still room: a call waits for what the others only reserved. The limit itself is as strict as before.
+- Reading a volume ahead again keeps the forms of address a person wrote into the notebook, also when they are not marked as reviewed.
+- An app that closes just as reading ahead ends no longer leaves the new notebook approved without anyone having seen it.
+- Learning from a reference no longer takes a form of address on the word of the model alone: the quoted words must be in the translation.
+- Reading ahead refuses the free models of OpenRouter, as every other step does.
 - What a failed try did cost is counted, also when a gateway reports the failure inside a normal answer.
 - Stop ends the wait before a retry. With a provider that asked for a minute, the job stayed on "stopping" for up to five.
 - Closing the app sends no further call.

@@ -59,31 +59,36 @@ def carry_reviews(
     for event in repo.list_events(conn, volume_id=old_volume, kind=SCORE_EVENT):
         repo.add_event(conn, volume_id=new_volume, kind=SCORE_EVENT, payload=event)
     number = {c.id: c.ordinal for c in repo.list_chapters(conn, new_volume)}
+    # An answer is found again only where the request says the same, line numbers included: its
+    # findings are about the lines of those numbers, whichever of two equal lines came from where.
+    now_of = {was: now for now, was in same.items()}
+    at = {(s.chapter_id, s.ordinal): s for s in new.values()}
     for event in repo.list_events(conn, volume_id=old_volume, kind=READ_EVENT):
         findings = event.get("findings", [])
-        if any(f["segment_id"] not in lines for f in findings):
-            continue  # about a line that is gone: that part reads otherwise now
-        there = [new[lines[f["segment_id"]]] for f in findings]
-        moved = [
-            {
-                **f,
-                "segment_id": s.id,
-                "chapter_id": s.chapter_id,
-                "chapter": number[s.chapter_id],
-            }
-            for f, s in zip(findings, there, strict=True)
-        ]
+        moved = []
+        for f in findings:
+            about = old.get(f["segment_id"])
+            line = about and at.get((now_of.get(about.chapter_id, 0), about.ordinal))
+            if line:
+                place = {
+                    "segment_id": line.id,
+                    "chapter_id": line.chapter_id,
+                    "chapter": number[line.chapter_id],
+                }
+                moved.append({**f, **place})
+        if len(moved) < len(findings):
+            continue
         repo.add_event(
             conn, volume_id=new_volume, kind=READ_EVENT, payload={**event, "findings": moved}
         )
     reset = repo.newest_event_id(conn, old_volume, repo.VOLUME_RESET)
     for event in repo.list_events(conn, volume_id=old_volume, kind=DISMISSED_EVENT, after_id=reset):
-        if (line := lines.get(event["segment_id"])) is not None:
+        if (there := lines.get(event["segment_id"])) is not None:
             repo.add_event(
                 conn,
                 volume_id=new_volume,
                 kind=DISMISSED_EVENT,
-                payload={**event, "segment_id": line},
+                payload={**event, "segment_id": there},
             )
 
 
@@ -113,7 +118,7 @@ def _carry_refined(
         if any(
             lines.get(a, b) != b
             or texts.get(a) != texts.get(b)
-            or old[a].plain_text != new[b].plain_text
+            or old[a].source_text != new[b].source_text
             for a, b in zip(ids, now_scenes[there], strict=True)
         ):
             continue

@@ -39,17 +39,21 @@ def _book(path: Path, paras: list[str], css: str = "p { margin: 0 }") -> Path:
     )
 
 
+def _translate(conn: sqlite3.Connection, s: repo.SegmentRow, text: str) -> None:
+    repo.write_machine_translation(
+        conn,
+        segment_id=s.id,
+        text=text,
+        origin="llm",
+        model="m",
+        cache_key=None,
+        notes=f"⟦{s.ordinal}#1|ri>to⟧",
+    )
+
+
 def _translate_all(conn: sqlite3.Connection, vol: int) -> None:
     for s in repo.list_segments(conn, volume_id=vol):
-        repo.write_machine_translation(
-            conn,
-            segment_id=s.id,
-            text="VI " + s.source_text,
-            origin="llm",
-            model="m",
-            cache_key=None,
-            notes=f"⟦{s.ordinal}#1|ri>to⟧",
-        )
+        _translate(conn, s, "VI " + s.source_text)
 
 
 def _texts(conn: sqlite3.Connection, vol: int) -> dict[str, repo.TranslationRow]:
@@ -452,6 +456,46 @@ def test_findings_follow_their_lines_to_other_chapters(tmp_path: Path, change: s
     assert [(f.segment_id, f.chapter_id, f.chapter) for f in read[1].findings] == [
         (s.id, s.chapter_id, number[s.chapter_id]) for s in lines
     ]
+
+
+@pytest.mark.parametrize("change", ["emphasis", "repeats"])
+def test_a_change_the_text_does_not_show_is_read_again(tmp_path: Path, change: str) -> None:
+    """Other words in italics; a line said twice whose neighbours went, so either may be meant."""
+    db = tmp_path / "s.db"
+    conn = connect(db)
+    a, b, c = P[1], "Quite another line.", "And a third one."
+    was, now = {
+        "emphasis": ([f"<em>One</em> {b}", c], ["One <em>Quite</em> another line.", c]),
+        "repeats": (["First.", a, b, a, c], ["Other.", a, c, a]),
+    }[change]
+
+    def book(name: str, paras: list[str]) -> Path:
+        body = "<h1>One</h1>" + "".join(f"<p>{t}</p>" for t in paras)
+        return build_epub(tmp_path / name, [Chapter("c1.xhtml", "One", body)])
+
+    vol = import_epub(conn, book("a.epub", was), books_dir=tmp_path / "b", series="S")
+    for s in repo.list_segments(conn, volume_id=vol):
+        if change == "emphasis" or s.plain_text == a:
+            _translate(conn, s, "VI " + s.source_text)
+
+    def edit(runner: LLMRunner) -> object:
+        return Translator(db, runner=runner, model="m").refine_volume(vol, mode="editor")
+
+    read: list[ReadResult] = []
+
+    def reread(runner: LLMRunner) -> object:
+        read.append(read_volume(db, runner, "m", vol))
+        return read
+
+    assert _paid(db, vol, edit if change == "emphasis" else reread) == 1
+    vol = reimport_volume(conn, vol, book("b.epub", now), books_dir=tmp_path / "b").volume_id
+    if change == "emphasis":
+        assert _paid(db, vol, edit) == 1
+        return
+    _paid(db, vol, reread)
+    at = {s.id: s.ordinal for s in repo.list_segments(conn, volume_id=vol)}
+    first = min(o for sid, o in at.items() if repo.get_segment(conn, sid).plain_text == a)
+    assert [at[f.segment_id] for f in read[1].findings] == [first]
 
 
 def test_a_dismissed_review_finding_stays_dismissed(tmp_path: Path) -> None:

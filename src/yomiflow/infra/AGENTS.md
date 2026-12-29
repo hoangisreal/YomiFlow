@@ -24,7 +24,7 @@ The database has its own guide, `store/`.
 - `llm/runtime.py`: `LLMRunner` (budget, `_fit_caps`, retries, usage; `stop_calls`, `keep_bad_reply`), `RetryPolicy`,
   `CallRecord`, `call_place` (the chapter and scene the calls inside are for)
 - `llm/vendor_text.py`: `vendor_message`, `mask` (the only way to quote an error body)
-- `llm/openai_compat.py`: `OpenAICompatProvider`, `_mapped_errors`, `_cache_tokens`
+- `llm/openai_compat.py`: `OpenAICompatProvider`, `_mapped_errors`, `_failed_upstream`, `_cache_tokens`
 - `llm/deepseek.py`: `DeepSeekProvider` · `llm/gemini.py`: `GeminiProvider`
 - `llm/anthropic.py`: `AnthropicNativeProvider`, `thinking_fields` (what each Claude model accepts)
 - `llm/claude_code.py`: `claude_argv`, `read_claude`, `find_tool` (a program that is not on PATH)

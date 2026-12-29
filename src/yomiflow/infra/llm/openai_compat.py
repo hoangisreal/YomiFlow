@@ -75,7 +75,17 @@ def _retry_after(exc: openai.APIStatusError) -> float | None:
 
 
 def _int(obj: Any, name: str) -> int:
-    return int(getattr(obj, name, 0) or 0)
+    """A token count; 0 when the vendor left it out or sent something that is not a number."""
+    return int(_non_negative_float(getattr(obj, name, None)) or 0)
+
+
+def _text(content: Any) -> str:
+    """The answer without its reasoning: Mistral's reasoning models send a list of typed chunks
+    where the others send a string."""
+    if isinstance(content, list):
+        parts = [_extra_field(c, "text") for c in content if _extra_field(c, "type") == "text"]
+        return "".join(p for p in parts if isinstance(p, str))
+    return content if isinstance(content, str) else ""
 
 
 def _non_negative_float(value: Any) -> float | None:
@@ -193,6 +203,8 @@ def session_id(messages: Sequence[Message]) -> str:
 # OpenAI (and gateways copying it) report an empty balance as HTTP 429 with one of these in the
 # error's ``code``/``type`` instead of 402; backing off cannot refill the account.
 _NO_CREDIT_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached"})
+# Request timeout and conflict: the SDK's own retries, which are off here, repeat them too.
+_PASSING_4XX = frozenset({408, 409})
 
 
 def _unreachable(who: str) -> str:
@@ -247,11 +259,14 @@ def _mapped_errors(who: str) -> Iterator[None]:
             raise ConnectionLostError(_unreachable(who)) from exc
         raise TransientError(f"{who}: kết nối bị ngắt giữa chừng") from exc
     except openai.APIStatusError as exc:
-        if exc.status_code in {502, 503, 504, 529}:
-            raise TransientError(f"{who}: máy chủ bận (HTTP {exc.status_code})") from exc
         # The vendor's message only through vendor_message, and no chained cause: error bodies
         # can echo part of the key ("****abcd") and a traceback of the cause would log it.
-        raise http_error(who, exc.status_code, vendor_message(exc.body)) from None
+        said = vendor_message(exc.body)
+        if exc.status_code in _PASSING_4XX:
+            raise TransientError(
+                f"{who}: máy chủ bận hoặc lỗi tạm thời (HTTP {exc.status_code}){quoted(said)}"
+            ) from None
+        raise http_error(who, exc.status_code, said) from None
 
 
 class OpenAICompatProvider:
@@ -385,40 +400,41 @@ class OpenAICompatProvider:
         if not hasattr(resp, "choices"):  # the SDK hands a web page over as a plain str
             raise _not_openai(who)
         if not resp.choices:
-            raise ProviderError(f"{who} không trả về câu trả lời nào (choices rỗng)")
-        choice = resp.choices[0]
-        refused = getattr(choice, "finish_reason", None) == "content_filter"
-        if not refused and getattr(choice, "message", None) is None:
-            if getattr(choice, "finish_reason", None) == "error" or hasattr(choice, "error"):
-                # A gateway passing on its upstream's failure: this call only, not the address.
-                raise ProviderError(f"{who} không trả về câu trả lời nào (choices báo lỗi)")
+            raise _failed_upstream(who, _extra_field(resp, "error"), "choices rỗng")
+        if not isinstance(resp.choices, list):
             raise _not_openai(who)
+        choice = resp.choices[0]
+        finish = getattr(choice, "finish_reason", None)
+        refused = finish == "content_filter"
+        error = _extra_field(choice, "error")
+        if not refused and (error or finish == "error"):
+            raise _failed_upstream(who, error, "choices báo lỗi")
+        message = getattr(choice, "message", None)
+        if not refused and not hasattr(message, "content"):
+            raise _not_openai(who)
+        text = _text(getattr(message, "content", None))  # never reasoning_content
         u = resp.usage
         hit, miss, write = _cache_tokens(u)
         details = getattr(u, "completion_tokens_details", None)
         usage = Usage(
-            input_tokens=u.prompt_tokens if u else 0,
+            input_tokens=_int(u, "prompt_tokens"),
             cache_hit_tokens=hit,
             cache_miss_tokens=miss,
             cache_write_tokens=write,
-            output_tokens=u.completion_tokens if u else 0,
+            output_tokens=_int(u, "completion_tokens"),
             reasoning_tokens=_int(details, "reasoning_tokens"),
             cost_usd=_usage_cost(u),
         )
         if refused:
             raise RefusalError(f"{who}: bộ lọc nội dung đã chặn câu trả lời", usage)
-        if choice.finish_reason == "length":
-            raise TruncatedError(
-                f"câu trả lời của {who} chạm giới hạn max_tokens",
-                usage,
-                choice.message.content or "",
-            )
+        if finish == "length":
+            raise TruncatedError(f"câu trả lời của {who} chạm giới hạn max_tokens", usage, text)
         return LLMResult(
             provider=self.name,
-            model=resp.model or request.model,
-            text=choice.message.content or "",  # never reasoning_content
+            model=resp.model if resp.model and isinstance(resp.model, str) else request.model,
+            text=text,
             usage=usage,
-            finish_reason=choice.finish_reason,
+            finish_reason=finish if isinstance(finish, str) else None,
             latency_ms=latency,
         )
 
@@ -434,6 +450,20 @@ def _not_openai(who: str) -> ProviderError:
         "llm_not_openai",
         conn=who,
     )
+
+
+def _failed_upstream(who: str, error: Any, what: str) -> LLMError:
+    """A gateway answered 200 and then its upstream failed (OpenRouter): the status is in the
+    body, and any text beside it stops halfway. Never fatal: this call only, not the address.
+    OpenRouter does not bill such a reply, so there is no usage to count."""
+    code = str(_extra_field(error, "code") or "")
+    status = int(code) if code.isascii() and code.isdigit() else None
+    said = quoted(vendor_message({"error": error})) if error else ""
+    if status == 429:
+        return RateLimitError(f"{who}: đang bị giới hạn tốc độ (HTTP 429){said}")
+    if status is not None and (status in _PASSING_4XX or status >= 500):
+        return TransientError(f"{who}: máy chủ bận hoặc lỗi tạm thời (HTTP {status}){said}")
+    return ProviderError(f"{who} không trả về câu trả lời nào ({what}){said}", status)
 
 
 def _unreadable_json(who: str, exc: json.JSONDecodeError | UnicodeDecodeError) -> LLMError:

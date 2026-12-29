@@ -41,8 +41,8 @@ def test_cross_origin_writes_are_refused_but_reads_and_same_origin_pass(tmp_path
 
 
 def test_an_empty_token_does_not_open_the_api(tmp_path: Path) -> None:
-    client = _client(tmp_path, access_token="")
-    assert client.get("/api/v1/health").status_code == 401
+    with pytest.raises(ValueError, match="empty"):
+        _client(tmp_path, access_token="")
 
 
 def test_the_token_guards_every_route_once_set(tmp_path: Path) -> None:

@@ -34,6 +34,8 @@ def create_app(
 ) -> FastAPI:
     """The API app. ``serve`` always passes a token; tests may omit it. Loopback names only:
     there is deliberately no way to widen the Host allow-list."""
+    if access_token == "":  # it would let in every program that sends "Bearer "
+        raise ValueError("an API token must not be empty")
     settings = settings or Settings.load()
     settings.ensure_dirs()
     app = FastAPI(title="YomiFlow", version=__version__, lifespan=api_lifespan)
@@ -42,7 +44,7 @@ def create_app(
     app.state.settings = settings
     app.state.jobs = jobs
     api_v1.install(app, settings, jobs)
-    if access_token is not None:  # an empty one must not open the API
+    if access_token is not None:
         app.add_middleware(TokenAuth, token=access_token)
     if cors:
         # Outside TokenAuth: a preflight carries no Authorization header, and a 401 still carries

@@ -245,12 +245,17 @@ def settled(translations: Mapping[int, TranslationRow]) -> dict[int, Translation
     return {sid: t for sid, t in translations.items() if t.human_locked or t.flag != RESTART_FLAG}
 
 
-def editable(translations: Mapping[int, TranslationRow]) -> dict[int, TranslationRow]:
-    """The lines an editing step may work on: not the reader's own, nor old text about to go
-    (paying to polish it is waste, and the edit would hide why the line could not be redone)."""
+def current(translations: Mapping[int, TranslationRow]) -> dict[int, TranslationRow]:
+    """The lines a review may read: without old text about to go. Paying to judge or polish it is
+    waste, and an edit would take off the mark that says it is old."""
     return {
-        sid: t for sid, t in translations.items() if not t.human_locked and t.flag != RESTART_FLAG
+        sid: t for sid, t in translations.items() if t.human_locked or t.flag not in OLD_TEXT_FLAGS
     }
+
+
+def editable(translations: Mapping[int, TranslationRow]) -> dict[int, TranslationRow]:
+    """The lines an editing step may work on: current, and not the reader's own."""
+    return {sid: t for sid, t in current(translations).items() if not t.human_locked}
 
 
 def count_stale(conn: sqlite3.Connection, volume_id: int) -> int:

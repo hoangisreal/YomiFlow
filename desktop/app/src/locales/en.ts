@@ -1302,6 +1302,7 @@ export const en: Dict = {
     noCharacters: 'No characters yet. "Read ahead" finds them and how they address each other.',
     noNameVi: 'no Vietnamese name yet',
     editNameVi: 'Edit the Vietnamese name of {{name}}',
+    nowReads: 'Changed to “{{value}}” meanwhile',
     editTarget: 'Edit the translation of “{{source}}”',
     edit: 'Edit',
     save: 'Save',

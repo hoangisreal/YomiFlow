@@ -1237,6 +1237,7 @@ export const vi = {
     noCharacters: 'Chưa có nhân vật. Bước "Đọc trước" sẽ tự nhận ra nhân vật và cách họ xưng hô.',
     noNameVi: 'chưa có tên tiếng Việt',
     editNameVi: 'Sửa tên tiếng Việt của {{name}}',
+    nowReads: 'Vừa được đổi thành “{{value}}”',
     editTarget: 'Sửa bản dịch của “{{source}}”',
     edit: 'Sửa',
     save: 'Lưu',

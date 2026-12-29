@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
@@ -99,7 +99,7 @@ function RowCells({
     const base = edit?.base ?? server
     // An edit taken back is none, or it would hide what a job writes next. While it is being saved
     // the old words are an edit again.
-    setEdit(value === base && !save.isPending ? null : { text: value, base })
+    setEdit(value === base && !saving ? null : { text: value, base })
   }
   const [tags, setTags] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -107,22 +107,20 @@ function RowCells({
     if (focused) ref.current?.focus()
   }, [focused])
   const refresh = () => void qc.invalidateQueries({ queryKey: ['volume', vid] })
-  const stored = useRef(server)
-  useEffect(() => {
-    stored.current = server
-  }, [server])
+  // One save of a line at a time, also when the row was closed and opened again meanwhile: a second
+  // one would not know yet what the first stored.
+  const saveKey = ['save-segment', view.segment.id]
+  const saving = useIsMutating({ mutationKey: saveKey }) > 0
   const save = useMutation({
-    // Two quick saves go one after the other: the second is an edit of what the first stored.
-    scope: { id: `segment-${view.segment.id}` },
+    mutationKey: saveKey,
     mutationFn: async ({ sent }: { sent: string; moveOn?: boolean }) =>
       unwrap(
         await (await api()).PUT('/api/v1/segments/{sid}', {
           params: { path: { sid: view.segment.id } },
-          body: { text: sent, seen: stored.current },
+          body: { text: sent, seen: server },
         }),
       ),
     onSuccess: (saved, { sent, moveOn }) => {
-      stored.current = saved.translation?.text ?? ''
       const typed = ref.current?.value // undefined: the row was closed meanwhile
       setDraft(view.segment.id, afterSave(sent, saved.translation?.text ?? ''))
       // The saved line shows at once, not the old text until the refetch below is back.
@@ -146,6 +144,7 @@ function RowCells({
   function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault()
+      if (saving) return
       if (onNext) {
         // Reading view: moving on closes this row, and with it the error box. Move only once
         // the save went through, so a refused edit (a tag out of place) stays open and says why.
@@ -209,7 +208,7 @@ function RowCells({
             </Button>
           )}
           {dirty && (
-            <Button size="sm" onClick={() => save.mutate({ sent: text })} disabled={save.isPending} pending={save.isPending}>
+            <Button size="sm" onClick={() => save.mutate({ sent: text })} disabled={saving} pending={saving}>
               {t('editor.save')}
             </Button>
           )}

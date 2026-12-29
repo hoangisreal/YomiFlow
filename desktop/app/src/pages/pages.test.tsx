@@ -812,16 +812,22 @@ describe('what is typed is never dropped without a word', () => {
     expect(screen.queryByText(i18n.t('editor.changedMeanwhile'))).toBeNull()
   })
 
-  it('sends a second save while the first is on its way as an edit of it', async () => {
+  it('sends no second save of a line while the first is on its way', async () => {
     await open('/v/1/editor', { chapter: 1 })
     fireEvent.click(para(1))
     const release = hold('/segments/1')
     type(box(1), 'Lần một. ')
     fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
     await settle()
+    fireEvent.click(para(2)) // closed and opened again meanwhile
+    fireEvent.click(para(1))
     type(box(1), 'Lần hai.')
     fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
     await release()
+    expect(db.segments[0].translation.text).toBe('Lần một.')
+    expect(box(1)).toHaveValue('Lần hai.') // kept, and not saved
+    fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
+    await settle()
     expect(db.segments[0].translation.text).toBe('Lần hai.')
   })
 

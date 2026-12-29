@@ -32,6 +32,7 @@ export function InlineEdit({
 }) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState<string | null>(null)
+  const [base, setBase] = useState(value) // what the edit started from
   if (draft === null) {
     return (
       <span className="inline-flex items-center gap-1.5">
@@ -40,7 +41,10 @@ export function InlineEdit({
           type="button"
           aria-label={label}
           disabled={disabled}
-          onClick={() => setDraft(value)}
+          onClick={() => {
+            setDraft(value)
+            setBase(value)
+          }}
           className="rounded px-1 text-xs font-medium text-moss underline-offset-2 hover:underline disabled:opacity-50"
         >
           {t('bible.edit')}
@@ -54,7 +58,13 @@ export function InlineEdit({
     if (!ok || disabled) return
     // Close only once saved: a refused save (409, 422) keeps what was typed, and so does one
     // that comes back after more was typed.
-    void onSave(draft).then(() => setDraft((now) => (now === draft ? null : now)), () => undefined)
+    void onSave(draft).then(
+      () => {
+        setDraft((now) => (now === draft ? null : now))
+        setBase(text)
+      },
+      () => undefined,
+    )
   }
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
@@ -70,6 +80,8 @@ export function InlineEdit({
         }}
         className={`${BOX} h-9 w-44`}
       />
+      {/* Another window or a job wrote it meanwhile: saving would replace that. */}
+      {!disabled && value !== base && <StatusChip tone="running">{t('bible.nowReads', { value })}</StatusChip>}
       <Button onClick={commit} disabled={!ok || disabled}>
         {t('bible.save')}
       </Button>

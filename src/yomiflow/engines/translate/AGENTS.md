@@ -45,7 +45,6 @@
 - `edits.py`: `edit_problem` (the gate) · `choices.py`: `undoable_batch` · `reviewer.py`: `resolve_open_issues`, `review_volume_consistency` · `audit.py`: `audit_volume_quality` · `reading.py`:
   `read_volume` (every line, errors by line), `still_open`
 - `rules.py`: `apply_rules`, `apply_rules_to_volume`, `problem_of` · `regex_safety.py`: `is_unsafe`
-- `suggest.py`: `suggest` (rules, terms from hand edits)
-- `probe.py`: `probe` (a paid test line) · `dryrun.py`: `echo_reply` (offline provider answers)
+- `suggest.py`: `suggest` (from hand edits) · `probe.py`: `probe` (paid test line) · `dryrun.py`: `echo_reply` (offline answers)
 
 Tests: `tests/engines/translate/`. ADRs: 0005, 0006, 0014, 0023.

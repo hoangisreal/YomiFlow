@@ -6,6 +6,7 @@ Map results are checkpointed per chapter, so a killed run resumes without paying
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import sqlite3
 import threading
@@ -15,9 +16,11 @@ from pathlib import Path
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import (
     Bible,
+    Character,
     ScenePov,
     apply_style,
     established_edges,
+    free_id,
     merge_bibles,
 )
 from yomiflow.content.bible.xungho import (
@@ -127,6 +130,18 @@ def run_prescan(
         )
     finally:
         conn.close()
+
+
+def _named(who: str, *bibles: Bible) -> Character | None:
+    """Whom a chapter means by ``who``: somebody's own name before a nickname, in any of the
+    bibles, and a nickname before a code, which can be the name of somebody else."""
+    low = who.strip().lower()
+    ways: tuple[Callable[[Bible], Character | None], ...] = (
+        lambda b: next((c for c in b.characters if c.name.strip().lower() == low), None),
+        lambda b: b.by_name(who),
+        lambda b: b.character(who),
+    )
+    return next((c for find in ways for b in bibles if (c := find(b)) is not None), None)
 
 
 def _run(
@@ -419,7 +434,23 @@ def _run(
             )
     # The convention the user chose for this series decides which rules apply.
     style = load_bible(conn, volume.series_id).address_style
-    reduced = fix_edges(reduce_runner, reduce_model, reduced, rules, style)
+    fixes_stage = None if reduce_stage is None else f"{reduce_stage}#edges"
+    fixes: dict[str, str] | None = None
+    if fixes_stage is not None:
+        fixes = json.loads(repo.get_prescan(conn, volume_id=volume_id, stage=fixes_stage) or "{}")
+    paid = dict(fixes or {})
+    reduced = fix_edges(
+        reduce_runner,
+        reduce_model,
+        reduced,
+        rules,
+        style,
+        before_call=lambda: before_call(reduce_model),
+        stored=fixes,
+    )
+    if fixes_stage is not None and fixes != paid:
+        data = json.dumps(fixes, ensure_ascii=False)
+        repo.put_prescan(conn, volume_id=volume_id, stage=fixes_stage, data=data)
     fresh = reduced_to_bible(
         reduced, series=volume.series_name, volume=volume.ordinal, rules=rules, style=style
     )
@@ -429,10 +460,14 @@ def _run(
             continue
         # Reduce may leave a recurring narrator out of a later volume: the series bible's id is
         # valid after the merge too.
-        narrator = fresh.character(facts_.narrator) or series_bible.character(facts_.narrator)
+        narrator = _named(facts_.narrator, fresh, series_bible)
         if narrator is None:
             logger.warning("chương %d: người kể %r không khớp nhân vật nào", ch_no, facts_.narrator)
             continue
+        if narrator not in fresh.characters:
+            # Under an id nobody has in ``fresh``: the merge finds the person by name again.
+            narrator = narrator.model_copy(deep=True, update={"id": free_id(fresh, narrator.id)})
+            fresh.characters.append(narrator)
         fresh.pov.append(
             ScenePov(volume=volume.ordinal, chapter=ch_no, scene=0, character=narrator.id)
         )

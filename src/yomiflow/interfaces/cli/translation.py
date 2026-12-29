@@ -59,7 +59,10 @@ def _bible_retranslate(args: argparse.Namespace, settings: Settings) -> int:
 
     with open_db(settings.db_path) as conn:
         bible = load_bible(conn, repo.get_volume(conn, args.volume_id).series_id)
-    found = {ref: bible.character(ref) for ref in args.characters}
+    found = {
+        ref: bible.by_id(ref) or bible.by_name(ref) or bible.character(ref)
+        for ref in args.characters
+    }
     if unknown := [ref for ref, c in found.items() if c is None]:
         # A typo must not report a successful run of nothing.
         known = ", ".join(c.id for c in bible.characters) or "chưa có ai"

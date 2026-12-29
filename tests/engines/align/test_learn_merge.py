@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any
 
 import pytest
@@ -13,6 +14,7 @@ from yomiflow.content.bible.model import (
     Edge,
     GlossaryEntry,
     Status,
+    merge_bibles,
 )
 from yomiflow.engines.align import learn
 
@@ -154,3 +156,22 @@ def test_a_speaker_is_not_paired_with_themselves() -> None:
     before = len(bible.edges)
     _merge(bible, address=[{**ADDRESS, "listener": "Rin"}])
     assert len(bible.edges) == before and bible.proposals == []
+
+
+def test_what_the_translation_agrees_with_outlasts_a_later_guess() -> None:
+    bible = Bible(
+        series="S",
+        characters=[Character(id="rin", name="Rin", name_vi="Lâm")],
+        glossary=[GlossaryEntry(source="Guild", target="Hội")],
+    )
+    tally = learn.Tally()
+    tally.names["rin"] = Counter({"Lâm": 2})
+    tally.terms["guild"] = Counter({"Hội": 2})
+    assert learn.merge_learned(bible, tally, volume=1).confirmed == 2
+    guess = Bible(
+        series="S",
+        characters=[Character(id="rin", name="Rin", name_vi="Rin")],
+        glossary=[GlossaryEntry(source="Guild", target="Bang hội")],
+    )
+    merged = merge_bibles(bible, guess, volume=1)
+    assert (merged.characters[0].name_vi, merged.glossary[0].target) == ("Lâm", "Hội")

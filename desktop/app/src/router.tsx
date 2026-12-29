@@ -54,6 +54,8 @@ export const router = createRouter({
   // (the router checks); older WebKitGTK just navigates and the page's own fade plays.
   defaultViewTransition: true,
   defaultErrorComponent: PageError,
+  // Another volume is another page: nothing typed, opened or chosen for this one stays.
+  defaultRemountDeps: ({ params }) => params,
 })
 
 declare module '@tanstack/react-router' {

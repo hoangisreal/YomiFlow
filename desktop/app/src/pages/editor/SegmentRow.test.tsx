@@ -127,3 +127,11 @@ it('shows what a job wrote into a line out of view', () => {
   update(LINES.map((v) => (v.segment.id === 3 ? { ...v, translation: { ...v.translation!, text: 'Dòng dịch lại.' } } : v)))
   expect(row(3)).toHaveTextContent('Dòng dịch lại.')
 })
+
+it('shows what a job wrote into a line whose edit was taken back', () => {
+  const update = open(() => true)
+  fireEvent.change(box(3)!, { target: { value: 'Dòng 3. Thêm' } })
+  fireEvent.change(box(3)!, { target: { value: 'Dòng 3.' } })
+  update(LINES.map((v) => (v.segment.id === 3 ? { ...v, translation: { ...v.translation!, text: 'Dòng dịch lại.' } } : v)))
+  expect(box(3)).toHaveValue('Dòng dịch lại.')
+})

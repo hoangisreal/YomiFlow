@@ -19,6 +19,7 @@ import { useCoverUrl } from '../../lib/ui/cover'
 import { doneKind } from '../../lib/jobs/finished'
 import { useVolumeJob } from '../../lib/jobs/jobs'
 import { firstMode, planMode, usePlan, useVid, type RunMode } from '../../lib/jobs/volume'
+import { isUnsaved, useDrafts, useLeaveGuard } from '../editor/drafts'
 import { Contents } from './Contents'
 import { EstimatePanel } from './EstimatePanel'
 import { ExportActions } from './ExportActions'
@@ -46,6 +47,9 @@ export function Volume() {
     queryFn: async () =>
       unwrap(await (await api()).GET('/api/v1/volumes/{vid}/bible', { params: { path: { vid } } })),
   })
+  // Quick fixes typed and not saved: here, as a job takes the list of findings off the page.
+  const [drafts, setDraft] = useDrafts()
+  useLeaveGuard([...drafts.values()].filter(isUnsaved).length)
   if (summary.isPending) return <Page><Loading /></Page>
   if (summary.isError) {
     return (
@@ -92,7 +96,7 @@ export function Volume() {
           {job ? (
             <Running job={job} />
           ) : finished ? (
-            <Finished s={s} />
+            <Finished s={s} drafts={drafts} setDraft={setDraft} />
           ) : (
             <Start s={s} plan={plan} mode={mode} onModeChange={setMode} />
           )}

@@ -18,7 +18,10 @@ const row = (more: Partial<Schemas['AddressRow']> = {}): Schemas['AddressRow'] =
 
 let sent: { path: string; body: unknown }[] = []
 
+let client: QueryClient
+
 beforeEach(async () => {
+  client = new QueryClient()
   await i18n.changeLanguage('en')
   sent = []
   vi.stubGlobal('fetch', async (req: Request) => {
@@ -33,16 +36,16 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const show = (r: Schemas['AddressRow']) =>
-  render(
-    <QueryClientProvider client={new QueryClient()}>
+const page = (r: Schemas['AddressRow']) => (
+    <QueryClientProvider client={client}>
       <table>
         <tbody>
           <AddressLine row={r} revision="r1" vid={1} />
         </tbody>
       </table>
-    </QueryClientProvider>,
-  )
+    </QueryClientProvider>
+)
+const show = (r: Schemas['AddressRow']) => render(page(r))
 
 it.each([
   ['Use tôi / cậu', 'tôi', 'cậu'],
@@ -62,4 +65,23 @@ it('offers nothing without a suggestion, and says from which volume a pair count
   show(row({ suggestion: null, volume: 2, chapter: 1 }))
   expect(screen.queryByRole('button')).toBeNull()
   expect(screen.getByText('from volume 2, chapter 1')).toBeInTheDocument()
+})
+
+it('follows a relation changed elsewhere, but for the part being chosen here', async () => {
+  const known = (relation: Schemas['Relation']) => row({ suggestion: null, relation })
+  const { rerender } = show(known({ bond: 'friend', age: 'same', tone: 'warm' }))
+  const part = (name: string) => screen.getByRole('combobox', { name: i18n.t(`bible.relationPart.${name}`) })
+  rerender(page(known({ bond: 'rival', age: 'same', tone: 'cold' })))
+  expect(part('bond')).toHaveValue('rival')
+  expect(screen.queryByRole('button', { name: i18n.t('bible.setRelation') })).toBeNull() // nothing to save
+  fireEvent.change(part('age'), { target: { value: 'older' } })
+  rerender(page(known({ bond: 'lovers', age: 'same', tone: 'cold' })))
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('bible.setRelation') }))
+  await waitFor(() => expect(sent).toHaveLength(1))
+  expect(sent[0].body).toMatchObject({ relation: { bond: 'lovers', age: 'older', tone: 'cold' } })
+  // Saved: from here on every part is the notebook's again.
+  await waitFor(() => expect(screen.queryByRole('button', { name: i18n.t('bible.setRelation') })).toBeNull())
+  rerender(page(known({ bond: 'rival', age: 'younger', tone: 'warm' })))
+  expect([part('bond'), part('age'), part('tone')].map((el) => (el as HTMLSelectElement).value)).toEqual(['rival', 'younger', 'warm'])
+  expect(screen.queryByRole('button', { name: i18n.t('bible.setRelation') })).toBeNull()
 })

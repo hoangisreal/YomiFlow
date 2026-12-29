@@ -7,6 +7,7 @@ import { Button, ErrorBox, Loading } from '../../components/ui'
 import { checksCut, doneKind } from '../../lib/jobs/finished'
 import { issuePageKey, useIssuePage, type IssueFilter } from '../../lib/text/issuePage'
 import { useStartJob } from '../../lib/jobs/volume'
+import type { Drafts, SetDraft } from '../editor/drafts'
 import { IssueRow } from './IssueRow'
 import { LastJob } from './LastRun'
 import { MoreActions, NextStepPanel } from './NextStepPanel'
@@ -17,7 +18,7 @@ import { money, type Summary } from './plan'
 const SHOWN = 4
 
 /** Done: what it cost, the next things to do, and the few lines worth a look, grouped by how sure. */
-export function Finished({ s }: { s: Summary }) {
+export function Finished({ s, drafts, setDraft }: { s: Summary; drafts: Drafts; setDraft: SetDraft }) {
   const { t, i18n } = useTranslation()
   const vid = s.volume.id
   const costs = useQuery({
@@ -132,7 +133,14 @@ export function Finished({ s }: { s: Summary }) {
                 </div>
                 <ul className="mt-2">
                   {page.items.map((i) => (
-                    <IssueRow key={i.issue.id} vid={vid} item={i} pageKey={issuePageKey(vid, filters[g])} />
+                    <IssueRow
+                      key={i.issue.id}
+                      vid={vid}
+                      item={i}
+                      pageKey={issuePageKey(vid, filters[g])}
+                      edit={drafts.get(i.line?.segment.id ?? 0) ?? null}
+                      setDraft={setDraft}
+                    />
                   ))}
                 </ul>
               </div>

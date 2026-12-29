@@ -22,7 +22,7 @@ Editor
 - `editor/Editor.tsx`: `Editor` · `editor/Reader.tsx`: `Reader` (read mode), `Paragraph`
 - `editor/SegmentRow.tsx`: `SegmentRow` (side by side), `FarCells` (its text only, while out of view) ·
   `editor/useNearView.ts`: `useNearView` · `editor/TranslatorNote.tsx`: `TranslatorNote`
-- `editor/Layers.tsx`: `Layers` (versions) · `editor/drafts.ts`: `useDrafts`, `afterSave` (unsaved edits)
+- `editor/Layers.tsx`: `Layers` (versions) · `editor/drafts.ts`: `useDrafts`, `useLeaveGuard` (unsaved edits)
 - `editor/EditorBar.tsx`: `EditorBar`, `ModeSwitch` · `editor/ChapterPager.tsx`: `ChapterPager`
 - `editor/nextIssue.ts`: `findNextIssueChapter` · `editor/TypoPanel.tsx`: `TypoPanel` · `editor/typo.ts`: `loadTypo`
 - `editor/style.ts`: `EDIT_BOX`

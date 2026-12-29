@@ -99,7 +99,9 @@ function FindReplace({ vid }: { vid: number }) {
     e.preventDefault()
     if (q.find) preview.mutate(q)
   }
-  const matches = shown ? (preview.data?.matches ?? []) : []
+  // `q` is replaced by every edit: a preview that came late belongs to an older one.
+  const current = shown === q ? shown : null
+  const matches = current ? (preview.data?.matches ?? []) : []
 
   return (
     <Card title={t('tools.replace')}>
@@ -130,7 +132,7 @@ function FindReplace({ vid }: { vid: number }) {
           )}
         </p>
       )}
-      {shown && (
+      {current && (
         <div className="mt-4 space-y-3">
           <p className="text-sm text-ink-muted">
             {matches.length ? t('tools.found', { count: matches.length }) : t('tools.noneFound')}
@@ -156,7 +158,7 @@ function FindReplace({ vid }: { vid: number }) {
           </ul>
           {matches.some((m) => !m.error) && (
             <div className="flex flex-wrap items-center gap-4">
-              <Button onClick={() => apply.mutate(shown)} disabled={apply.isPending}>
+              <Button onClick={() => apply.mutate(current)} disabled={apply.isPending}>
                 {t('tools.apply')}
               </Button>
               <Check label={t('tools.lockEdits')} checked={lock} onChange={setLock} />

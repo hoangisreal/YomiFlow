@@ -95,7 +95,12 @@ function RowCells({
   const setEdit = (d: Draft | null) => setDraft(view.segment.id, d)
   const server = tr?.text ?? ''
   const text = edit?.text ?? server
-  const setText = (value: string) => setEdit({ text: value, base: edit?.base ?? server })
+  const setText = (value: string) => {
+    const base = edit?.base ?? server
+    // An edit taken back is none, or it would hide what a job writes next. While it is being saved
+    // the old words are an edit again.
+    setEdit(value === base && !save.isPending ? null : { text: value, base })
+  }
   const [tags, setTags] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {

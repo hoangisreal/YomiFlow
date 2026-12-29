@@ -109,6 +109,13 @@ def reimport_volume(
                 lang=lang,
                 name=source_name or src.name,
             )
+            return _store(conn, volume_id, prep, src=src, force=force)
+    return _store(conn, volume_id, prep, src=None, force=force)
+
+
+def _store(
+    conn: sqlite3.Connection, volume_id: int, prep: PreparedImport, *, src: Path | None, force: bool
+) -> ReimportReport:
     with drop_copy_on_error(conn, prep):
         return _reimport_prepared(conn, volume_id, prep, src=src, force=force)
 

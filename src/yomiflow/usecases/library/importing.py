@@ -76,6 +76,7 @@ def source_file(source_path: str, books_dir: Path | None) -> Path:
 
 @dataclass
 class PreparedImport:
+    src: Path  # what ``stored`` is a copy of; there until the import ends
     stored: Path
     digest: str
     title: str
@@ -92,8 +93,15 @@ def drop_copy_on_error(conn: sqlite3.Connection, prep: PreparedImport) -> Iterat
     try:
         yield
     except BaseException:
-        if prep.fresh and not repo.source_in_use(conn, str(prep.stored.resolve())):
-            prep.stored.unlink(missing_ok=True)
+        if prep.fresh:
+            try:
+                # Under the write lock, as store_volume: another import of the same book has
+                # its volume by now, or will find the file gone.
+                with transaction(conn):
+                    if not repo.source_in_use(conn, str(prep.stored.resolve())):
+                        prep.stored.unlink(missing_ok=True)
+            except (sqlite3.Error, OSError) as exc:  # the import's own error says more
+                logger.warning("chưa xóa được %s: %s", prep.stored, exc)
         raise
 
 
@@ -175,7 +183,7 @@ def prepare_import(
             gap.missing,
             gap.total,
         )
-    return PreparedImport(stored, digest, book.title, chapters, gaps, fresh, lang)
+    return PreparedImport(src, stored, digest, book.title, chapters, gaps, fresh, lang)
 
 
 def store_volume(
@@ -185,6 +193,8 @@ def store_volume(
 
     Returns the volume id and each segment with its new row id, in book order.
     """
+    if not prep.stored.is_file():  # another import of the same book failed, and took its copy
+        _copy_atomic(prep.src, prep.stored)
     vol_id = repo.create_volume(
         conn,
         series_id=series_id,
@@ -336,16 +346,16 @@ def import_epub(
             lang=source_lang,
             name=source_name or src.name,
         )
-    with drop_copy_on_error(conn, prep):
-        return _import_prepared(
-            conn,
-            prep,
-            name=source_name or src.name,
-            series=series,
-            volume=volume,
-            title=title,
-            force=force,
-        )
+        with drop_copy_on_error(conn, prep):
+            return _import_prepared(
+                conn,
+                prep,
+                name=source_name or src.name,
+                series=series,
+                volume=volume,
+                title=title,
+                force=force,
+            )
 
 
 def _import_prepared(
@@ -403,7 +413,8 @@ def _import_prepared(
         vol_id, _rows = store_volume(
             conn, prep, series_id=series_id, ordinal=volume, title=title or prep.title
         )
-    locked = repo.apply_overrides(conn, volume_id=vol_id)
+        # With the volume or not at all: nothing would put the hand edits back later.
+        locked = repo.apply_overrides(conn, volume_id=vol_id)
     if locked:
         logger.info("reused %d hand-edited segments from earlier volumes", locked)
     return vol_id

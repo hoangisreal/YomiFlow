@@ -313,14 +313,12 @@ def test_a_book_that_could_be_imported_can_be_exported(tmp_path: Path, flaw: str
         assert all(b.metadata("language") == ["vi"] for b in books)
 
 
-def test_a_title_in_an_old_dc_metadata_block_is_the_title(tmp_path: Path) -> None:
+@pytest.mark.parametrize("first", [b"<dc:identifier", b"<dc:title"])  # all, or a mix
+def test_a_title_in_an_old_dc_metadata_block_is_the_title(tmp_path: Path, first: bytes) -> None:
     epub = _edited(
         build_epub(tmp_path / "in.epub", [Chapter("c.xhtml", "C", SCENE_BREAK_BODY)], title="Old"),
-        lambda _n, data: re.sub(
-            rb"(<metadata[^>]*>)(.*?)(</metadata>)",
-            rb"\1<dc-metadata>\2</dc-metadata>\3",
-            data,
-            flags=re.S,
+        lambda _n, data: data.replace(first, b"<dc-metadata>" + first).replace(
+            b"</dc:language>", b"</dc:language></dc-metadata>"
         ),
     )
     settings = Settings(data_dir=tmp_path / "d").all_on("echo")

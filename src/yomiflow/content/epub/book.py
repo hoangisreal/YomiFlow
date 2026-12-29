@@ -607,7 +607,10 @@ class EpubBook:
             target.set("id", "yomiflow-uid")
         package.set("unique-identifier", target.get("id") or "yomiflow-uid")
         # First among identifiers: readers take the Adobe font key from the first urn:uuid.
-        metadata.remove(target)
+        if (
+            parent := target.getparent()
+        ) is not None:  # not always ``metadata``: a book can mix both
+            parent.remove(target)
         first = metadata.find("dc:identifier", NS)
         if first is not None:
             first.addprevious(target)

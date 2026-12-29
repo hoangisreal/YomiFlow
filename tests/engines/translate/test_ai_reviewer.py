@@ -15,7 +15,7 @@ from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Character, Edge
 from yomiflow.engines.qa import checks as qa_checks
 from yomiflow.engines.qa import line_checks
-from yomiflow.engines.translate import reviewer
+from yomiflow.engines.translate import audit, reviewer
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.llm.runtime import LLMRunner
@@ -160,7 +160,7 @@ def test_resolve_fixes_dismisses_and_never_touches_human_locked(tmp_path: Path) 
         assert trs[segs[2].id].text == "“Hôm nay cậu thế nào?” Rin hỏi."
         assert trs[segs[3].id].text == "“Tôi ổn, cảm ơn cậu,” Tomo đáp."
         assert trs[segs[3].id].human_locked is True
-        view = reviewer.load_review_report(conn, vol)
+        view = audit.load_review_report(conn, vol)
         assert len(view.actions) == 2
 
 
@@ -221,7 +221,7 @@ def test_audit_volume_quality_computes_weighted_otqs_and_persists(tmp_path: Path
         )
 
     runner = LLMRunner(MockProvider(responder=responder), budget=Budget(10.0))
-    report = reviewer.audit_volume_quality(
+    report = audit.audit_volume_quality(
         settings.db_path, runner, "mock-model", vol, score_with_llm=True
     )
     # 0.3*90 + 0.3*80 + 0.4*85 = 27 + 24 + 34 = 85
@@ -312,7 +312,7 @@ def test_consistency_fallback_and_deterministic_audit(tmp_path: Path) -> None:
     assert len(findings) == 1
     assert findings[0].code == "pronoun_flip"
 
-    report = reviewer.audit_volume_quality(
+    report = audit.audit_volume_quality(
         settings.db_path,
         runner,
         "mock-model",
@@ -438,10 +438,10 @@ def test_audit_volume_quality_scopes_edges_to_samples(tmp_path: Path) -> None:
     with open_db(settings.db_path) as conn:
         ch_segs = repo.list_segments(conn, volume_id=vol)
         trs = repo.get_translations(conn, [s.id for s in ch_segs])
-        sampled = reviewer._pick_samples(ch_segs, trs)
+        sampled = audit._pick_samples(ch_segs, trs)
     assert all("Mika" not in src for _, src, _ in sampled)
     runner = LLMRunner(MockProvider(responder=responder), budget=Budget(10.0))
-    reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol)
+    audit.audit_volume_quality(settings.db_path, runner, "mock-model", vol)
     assert len(seen_prompts) == 1
     assert "mk→rn" not in seen_prompts[0]
 
@@ -581,9 +581,9 @@ def test_auto_review_redo_pass_targets_remaining_issues_and_marks_the_report(
 
     def fake_audit(
         _db: object, _runner: object, model: str, volume_id: int, **kw: Any
-    ) -> reviewer.AuditReport:
+    ) -> audit.AuditReport:
         audit_kwargs.update(kw)
-        return reviewer.AuditReport(
+        return audit.AuditReport(
             volume_id=volume_id,
             model=model,
             ran_at="2026-12-23T00:00:00+00:00",
@@ -604,7 +604,7 @@ def test_auto_review_redo_pass_targets_remaining_issues_and_marks_the_report(
     monkeypatch.setattr(review_mod, "redo_segments", fake_redo)
     monkeypatch.setattr(reviewer, "resolve_open_issues", fake_resolve)
     monkeypatch.setattr(reviewer, "review_volume_consistency", lambda *_a, **_k: [])
-    monkeypatch.setattr(reviewer, "audit_volume_quality", fake_audit)
+    monkeypatch.setattr(audit, "audit_volume_quality", fake_audit)
     report = review_mod.auto_review(
         settings,
         vol,
@@ -651,7 +651,7 @@ def test_the_review_after_a_redo_pass_counts_what_the_redo_spent(
         self.route_state().budget.charge(4.0)
         return RunStats(segments_written=1)
 
-    def audit(_db: object, runner: LLMRunner, *_a: Any, **_k: Any) -> reviewer.AuditReport:
+    def too_dear(_db: object, runner: LLMRunner, *_a: Any, **_k: Any) -> audit.AuditReport:
         runner.budget.check(2.0)
         raise AssertionError("4 + 2 USD passed a cap of 5")
 
@@ -659,7 +659,7 @@ def test_the_review_after_a_redo_pass_counts_what_the_redo_spent(
     monkeypatch.setattr(translation_mod, "make_runner", runner)
     monkeypatch.setattr(Translator, "fix_lines", costly_redo)
     monkeypatch.setattr(reviewer, "resolve_open_issues", lambda *_a, **_k: ([], 0, 1))
-    monkeypatch.setattr(reviewer, "audit_volume_quality", audit)
+    monkeypatch.setattr(audit, "audit_volume_quality", too_dear)
     with pytest.raises(BudgetExceededError):
         review_mod.auto_review(
             settings, vol, run_editor=False, check_consistency=False, redo_rounds=1
@@ -673,7 +673,7 @@ def test_auto_cycle_current_needs_an_auto_audit_newer_than_the_text(tmp_path: Pa
     assert not review_mod.auto_cycle_current(settings, vol)
 
     def record(**changes: Any) -> None:
-        report = reviewer.AuditReport(
+        report = audit.AuditReport(
             volume_id=vol,
             model="mock-model",
             ran_at="2999-01-01T00:00:00+00:00",
@@ -688,7 +688,7 @@ def test_auto_cycle_current_needs_an_auto_audit_newer_than_the_text(tmp_path: Pa
             repo.add_event(
                 conn,
                 volume_id=vol,
-                kind=reviewer.AUDIT_EVENT,
+                kind=audit.AUDIT_EVENT,
                 payload=report.model_dump(),
             )
 

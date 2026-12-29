@@ -1,8 +1,10 @@
-"""AI review: a chapter the model did not score is never given a made-up score (ADR-0023)."""
+"""AI review: a chapter the model did not score is never given a made-up score, and one it scored
+is not paid for again (ADR-0023)."""
 
 from __future__ import annotations
 
 import json
+import re
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -10,7 +12,7 @@ from pathlib import Path
 import pytest
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow.engines.translate import reviewer
+from yomiflow.engines.translate import audit, reviewer
 from yomiflow.infra.llm.errors import RefusalError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
@@ -19,6 +21,7 @@ from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.interfaces.web.jobs.kinds import job_fn
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
@@ -62,9 +65,9 @@ def _failing(*parts: int) -> Callable[[LLMRequest], str]:
 
 def _audit(
     settings: Settings, vol: int, responder: Callable[[LLMRequest], str]
-) -> reviewer.AuditReport:
+) -> audit.AuditReport:
     runner = LLMRunner(MockProvider(responder=responder), budget=Budget(None))
-    return reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol)
+    return audit.audit_volume_quality(settings.db_path, runner, "mock-model", vol)
 
 
 def test_no_chapter_scored_means_no_score_and_not_ready(tmp_path: Path) -> None:
@@ -111,7 +114,7 @@ def test_reports_stored_before_the_change_still_load(tmp_path: Path) -> None:
         "chapters": [{"chapter_id": 1, "ordinal": 1, "title": "One", **scores}],
     }
     with open_db(settings.db_path) as conn, transaction(conn):
-        repo.add_event(conn, volume_id=vol, kind=reviewer.AUDIT_EVENT, payload=old)
+        repo.add_event(conn, volume_id=vol, kind=audit.AUDIT_EVENT, payload=old)
     report = services.last_review_report(settings, vol).report
     assert report is not None
     assert (report.overall_score, report.chapters_unscored) == (92, 0)
@@ -187,3 +190,66 @@ def test_resolve_replies_leave_room_for_reasoning(
     else:
         services.resolve_issues(settings, vol)
     assert caps == [16_000]
+
+
+def test_a_chapter_already_scored_is_asked_again_only_when_it_changed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vol = _volume(tmp_path, 5)
+    asked: list[str] = []
+    cancel = threading.Event()
+
+    def reply(request: LLMRequest) -> str:
+        if "terminology_score" not in request.messages[0].content:
+            return json.dumps({"decisions": []})
+        [part] = re.findall(r"Part \d+", request.messages[-1].content)
+        asked.append(part)
+        if len(asked) == 3:
+            cancel.set()
+        return json.dumps({**SCORES, "style_score": 70 + len(asked), "highlights": [part]})
+
+    mock = MockProvider(responder=reply)
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: mock)
+
+    def review(stop: threading.Event | None = None) -> audit.AuditReport:
+        asked.clear()
+        return services.auto_review(settings, vol, cancel=stop)
+
+    with pytest.raises(Cancelled):
+        review(cancel)
+    assert asked == ["Part 01", "Part 02", "Part 03"]
+    report = review()
+    assert asked == ["Part 04", "Part 05"]
+    assert [c.style_score for c in report.chapters] == [71, 72, 73, 71, 72]
+    assert [c.highlights for c in report.chapters] == [[f"Part {n:02d}"] for n in range(1, 6)]
+    assert review().overall_score == report.overall_score and asked == []
+
+    with open_db(settings.db_path) as conn, transaction(conn):
+        chapter = repo.list_chapters(conn, vol)[1]
+        repo.write_machine_translation(
+            conn,
+            segment_id=repo.list_segments(conn, chapter_id=chapter.id)[0].id,
+            text="Mưa rơi trên con phố.",
+            origin="llm",
+            model="m",
+            cache_key=None,
+        )
+    review()
+    assert asked == ["Part 02"]
+
+
+def test_a_chapter_without_a_score_is_asked_again(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 2)
+    assert _audit(settings, vol, _failing(1)).chapters_unscored == 1
+    report = _audit(settings, vol, _failing(2))  # the second one is not asked, so cannot fail
+    assert (report.chapters_unscored, report.overall_score) == (0, 90)
+
+
+def test_another_model_gives_its_own_scores(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    mock = MockProvider(responder=_failing())
+    calls = []
+    for model in ("mock-model", "mock-model", "other-model"):
+        audit.audit_volume_quality(settings.db_path, LLMRunner(mock), model, vol)
+        calls.append(len(mock.calls))
+    assert calls == [1, 1, 2]

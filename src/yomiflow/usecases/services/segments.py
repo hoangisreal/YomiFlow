@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from yomiflow.engines.lines import translator_note_of
 from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.translate.audit import load_review_report
 from yomiflow.engines.translate.choices import (
     APPLIED_EVENT,
     DISMISSED_EVENT,
@@ -20,7 +21,6 @@ from yomiflow.engines.translate.choices import (
     undoable_batch,
 )
 from yomiflow.engines.translate.reading import Kind, ReadFinding
-from yomiflow.engines.translate.reviewer import load_review_report
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError, StoreError

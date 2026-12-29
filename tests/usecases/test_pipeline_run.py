@@ -685,7 +685,7 @@ def test_auto_run_names_the_file_it_could_not_write(
 def test_auto_run_reviews_even_when_the_setting_is_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.engines.translate.reviewer import AuditReport
+    from yomiflow.engines.translate.audit import AuditReport
 
     settings, vid = _volume(tmp_path)
     settings = settings.model_copy(update={"auto_review": False})

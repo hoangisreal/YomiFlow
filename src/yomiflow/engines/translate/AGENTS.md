@@ -41,7 +41,7 @@
 - `prompt.py`: `system_prompt`, `chapter_message`, `scene_request`, `repair_request`, `pronoun_fix_request`
 - `parse.py`: `parse_output`, `length_problem`, `refine_problem`, `polish`, `parse_reply_text` (one stored line:
   `lines.py`)
-- `choices.py`: `undoable_batch` · `reviewer.py`: `resolve_open_issues`, `review_volume_consistency`, `audit_volume_quality` · `reading.py`:
+- `choices.py`: `undoable_batch` · `reviewer.py`: `resolve_open_issues`, `review_volume_consistency` · `audit.py`: `audit_volume_quality` · `reading.py`:
   `read_volume` (every line, errors by line, writes no text), `still_open`
 - `rules.py`: `apply_rules`, `apply_rules_to_volume`, `problem_of` · `regex_safety.py`: `is_unsafe`
 - `suggest.py`: `suggest` (rules and terms from repeated hand edits)

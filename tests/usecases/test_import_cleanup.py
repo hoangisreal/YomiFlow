@@ -15,7 +15,7 @@ from yomiflow.content.segment.structure import Chapter as SegmentedChapter
 from yomiflow.content.segment.structure import segment_book
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
-from yomiflow.infra.store.errors import VolumeTakenError
+from yomiflow.infra.store.errors import AlreadyImportedError, VolumeTakenError
 from yomiflow.usecases.library import importing
 from yomiflow.usecases.library.importing import import_epub
 
@@ -69,6 +69,7 @@ def test_a_failed_import_does_not_take_the_book_of_another_one(
     segment = segment_book
     ready, refused = threading.Event(), threading.Event()
     second: list[Future[int]] = []
+    first = threading.current_thread()
 
     def import_second() -> int:
         return import_epub(connect(db), new, books_dir=books, series="S", volume=2)
@@ -77,7 +78,7 @@ def test_a_failed_import_does_not_take_the_book_of_another_one(
 
         def interleaved(*args: Any, **kwargs: Any) -> list[SegmentedChapter]:
             made = segment(*args, **kwargs)
-            if second:  # the other window
+            if threading.current_thread() is not first:  # the other window
                 ready.set()
                 assert refused.wait(10)
             else:
@@ -91,6 +92,18 @@ def test_a_failed_import_does_not_take_the_book_of_another_one(
         refused.set()
         vol = second[0].result()
     assert Path(repo.get_volume(conn, vol).source_path).read_bytes() == new.read_bytes()
+
+
+def test_a_refused_import_leaves_the_book_it_restored_in_a_moved_library(tmp_path: Path) -> None:
+    """The volume still names the folder of its import; its lost file came back, then went."""
+    conn = connect(tmp_path / "s.db")
+    book = build_epub(tmp_path / "a.epub", [Chapter("c.xhtml", "C", SCENE_BREAK_BODY)])
+    vol = import_epub(conn, book, books_dir=tmp_path / "old", series="S")
+    Path(repo.get_volume(conn, vol).source_path).unlink()
+    with pytest.raises(AlreadyImportedError):
+        import_epub(conn, book, books_dir=tmp_path / "b", series="S")
+    found = importing.source_file(repo.get_volume(conn, vol).source_path, tmp_path / "b")
+    assert found.read_bytes() == book.read_bytes()
 
 
 def test_an_import_stopped_while_reading_leaves_the_copy_another_one_uses(

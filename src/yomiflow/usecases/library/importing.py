@@ -93,10 +93,11 @@ def write_volume(conn: sqlite3.Connection, prep: PreparedImport) -> Iterator[Non
     Two imports can bring the same file: it is put there and taken away only under the write
     lock, and never taken from a volume. A failed import leaves none (release audit)."""
     placed = False
+    # Not cut short by a crash of an old version. Read before the lock: a large book takes time.
+    whole = prep.stored.is_file() and file_sha256(prep.stored) == prep.sha
     try:
         with transaction(conn):
-            # Missing, or cut short by a crash of an old version.
-            placed = not prep.stored.is_file() or file_sha256(prep.stored) != prep.sha
+            placed = not whole or not prep.stored.is_file()
             if placed:
                 os.replace(prep.part, prep.stored)
             yield

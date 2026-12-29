@@ -399,12 +399,12 @@ class LLMRunner:
                     mask(str(exc)),
                 )
                 if exc.usage is not None:  # the last try's cost is settled by complete()
+                    self.budget.charge(self._cost(request.model, exc.usage))
                     self._record_failed(purpose, request.model, exc, attempt + 1, started)
                     if retried:
                         self._notify(None)
                     # No room left for another try: stop here.
-                    cost = self._cost(request.model, exc.usage)
-                    self.budget.renew(reserved, cost, self._cancel.is_set)
+                    self.budget.renew(reserved, self._cancel.is_set)
                 self._notify(Retrying(attempt + 1, limit, wait, lost))
                 retried = True
                 if self.retry.sleep is None:

@@ -238,6 +238,19 @@ def test_a_billed_try_with_no_room_left_ends_and_is_counted_once() -> None:
         runner.complete(_ASK, purpose="t")
     assert len(failing.calls) == 1
     assert budget.spent_usd == pytest.approx(0.6)
+    assert (budget._held, budget._open) == (0.0, 0)  # or later calls wait wrongly
+
+
+def test_a_billed_try_counts_even_when_it_cannot_be_recorded() -> None:
+    def full_disk(_call: object) -> None:
+        raise OSError("disk full")
+
+    budget = Budget(1.0)
+    runner = _priced_runner(budget, MockProvider([_billed(170)]))
+    runner.recorder = full_disk
+    with pytest.raises(OSError):
+        runner.complete(_ASK, purpose="t")
+    assert budget.spent_usd == pytest.approx(0.102)
 
 
 def test_a_plan_spends_no_money_whatever_its_model_is_called() -> None:

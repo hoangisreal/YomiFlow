@@ -663,6 +663,7 @@ def test_auto_run_approves_the_notebook_and_never_stops(
     ("error", "says"),
     [
         (PermissionError(13, "Permission denied", "S 1.epub"), "auto_export_locked"),
+        (PermissionError(13, "Denied", "a.tmp", None, "S 1.epub"), "auto_export_locked"),
         (OSError(28, "No space left on device", "S 1.epub"), "auto_export_failed"),
     ],
 )

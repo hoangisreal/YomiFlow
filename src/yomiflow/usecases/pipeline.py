@@ -361,7 +361,9 @@ def _export(settings: Settings, volume_id: int) -> ExportReport:
     try:
         return services.export(settings, volume_id)
     except OSError as exc:
-        path, reason = str(exc.filename or settings.out_dir), str(exc.strerror or exc)
+        # filename2: the book itself when it is the temporary file that cannot take its place.
+        path = str(exc.filename2 or exc.filename or settings.out_dir)
+        reason = str(exc.strerror or exc)
         if isinstance(exc, PermissionError):  # the last export is open in a reader (Windows)
             raise coded(
                 PipelineError(

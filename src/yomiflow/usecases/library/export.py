@@ -307,7 +307,7 @@ def export_volume(
     if title and title.strip():
         book.set_title(title.strip())
     elif bilingual:
-        base_title = book.title.strip()
+        base_title = (book.title if book.metadata("title") else vol.title).strip()
         if base_title and "(song ngữ)" not in base_title.lower():
             book.set_title(f"{base_title} (song ngữ)")
     if vol.ordinal > 0:

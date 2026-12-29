@@ -10,6 +10,7 @@ from lxml import etree
 from yomiflow.content.epub.book import EpubBook, resolve_href
 from yomiflow.content.epub.markup import NS, XHTML, text_of
 from yomiflow.content.segment.placeholder import (
+    EPUB_TYPE,
     Skeleton,
     local_name,
     unescape,
@@ -116,16 +117,20 @@ def translate_toc(
 
     for item in book.manifest.values():
         if "nav" in item.properties and book.has(item.path):
-            root = book.document(item.path).getroot()
-            for a in root.iter(f"{XHTML}a"):
+            if (tree := book.side_document(item.path)) is None:
+                continue
+            for a in tree.iter(f"{XHTML}a"):
+                if any("page-list" in (n.get(EPUB_TYPE) or "") for n in a.iterancestors()):
+                    continue  # page numbers: one often points to where a chapter begins
                 vi = vi_for(item.path, a.get("href") or "", text_of(a))
                 if vi:
                     for child in list(a):
                         a.remove(child)
                     a.text = vi
         elif item.media_type == "application/x-dtbncx+xml" and book.has(item.path):
-            root = book.document(item.path).getroot()
-            for point in root.iter(f"{{{NS['ncx']}}}navPoint"):
+            if (tree := book.side_document(item.path)) is None:
+                continue
+            for point in tree.iter(f"{{{NS['ncx']}}}navPoint"):
                 text_el = point.find("ncx:navLabel/ncx:text", NS)
                 content = point.find("ncx:content", NS)
                 if text_el is None or content is None:

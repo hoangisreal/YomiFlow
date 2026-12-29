@@ -444,8 +444,10 @@ def _book_chars(book: EpubBook) -> str:
             continue
         chars.update(text_of(book.document(item.path).getroot()))
     for item in book.manifest.values():
-        if "nav" in item.properties and book.has(item.path):
-            chars.update(text_of(book.document(item.path).getroot()))
+        if "nav" not in item.properties or not book.has(item.path):
+            continue
+        if (tree := book.side_document(item.path)) is not None:
+            chars.update(text_of(tree.getroot()))
     return "".join(chars)
 
 

@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from lxml import etree
-from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+from support.epub_builder import (
+    SCENE_BREAK_BODY,
+    Chapter,
+    Resource,
+    build_epub,
+    build_font,
+)
 
 from yomiflow.content.epub.book import EpubBook
 from yomiflow.content.epub.validate import check_epub
@@ -219,3 +227,75 @@ def test_an_epubcheck_that_did_not_run_found_nothing(
     assert shown in text and ("cảnh báo: epubcheck" in text) == bool(shown)
     report = services.last_export(settings, vid)[0].report
     assert report is not None and (report.epubcheck, report.epubcheck_ran) == (said, ran)
+
+
+def _edited(src: Path, edit: Callable[[str, bytes], bytes], twice: str = "") -> Path:
+    out = src.with_name("edited.epub")
+    with zipfile.ZipFile(src) as old, zipfile.ZipFile(out, "w") as new:
+        for info in old.infolist():
+            new.writestr(info, edit(info.filename, old.read(info)), info.compress_type)
+        if twice:
+            new.writestr(twice, old.read(twice))
+    return out
+
+
+def _translated(settings: Settings, epub: Path) -> int:
+    settings.ensure_dirs()
+    vid = services.import_book(settings, epub, series="S", volume=1).volume_id
+    with open_db(settings.db_path) as conn:
+        for seg in repo.list_segments(conn, volume_id=vid):
+            text = re.sub(r"[^<>]+(?=<|$)", "Chữ Việt", seg.source_text)
+            repo.write_machine_translation(
+                conn, segment_id=seg.id, text=text, origin="llm", model="m", cache_key=None
+            )
+    return vid
+
+
+EMPTY_NCX = Resource("toc.ncx", "application/x-dtbncx+xml", b"", "ncx")
+EMPTY_PAGE = Resource("Text/x.xhtml", "application/xhtml+xml", b"", "x")
+FONT = Resource("Fonts/f.ttf", "font/ttf", build_font("abc"), "f1")
+
+
+@pytest.mark.parametrize("flaw", ["empty ncx", "empty page", "no title", "font stored twice"])
+@pytest.mark.filterwarnings("ignore:Duplicate name")
+def test_a_book_that_could_be_imported_can_be_exported(tmp_path: Path, flaw: str) -> None:
+    """Each of these was imported and translated without a word, and then never exported."""
+    css = "@font-face{font-family:F;src:url(../Fonts/f.ttf)} p{font-family:F}"
+    resources = {"empty ncx": [EMPTY_NCX], "empty page": [EMPTY_PAGE]}.get(flaw, [FONT])
+    ja = flaw == "empty page"  # only a Japanese book is turned horizontal, page by page
+    body = "<h1>第一章</h1><p>「こんにちは」と彼は言った。静かな朝だった。</p>"
+    chapter = Chapter("c.xhtml", "C", body if ja else SCENE_BREAK_BODY, lang="ja" if ja else "en")
+    lang = "ja" if ja else "en"
+    epub = build_epub(tmp_path / "in.epub", [chapter], css=css, resources=resources, language=lang)
+    if flaw == "no title":
+        epub = _edited(epub, lambda _n, data: re.sub(rb"<dc:title>.*?</dc:title>", b"", data))
+    if flaw == "font stored twice":
+        epub = _edited(epub, lambda _n, data: data, twice="OEBPS/Fonts/f.ttf")
+    settings = Settings(data_dir=tmp_path / "d").all_on("echo")
+    vid = _translated(settings, epub)
+    for bilingual in (False, True):
+        services.export(settings, vid, bilingual=bilingual)
+    books = [EpubBook.open(p) for p in settings.out_dir.glob("*.epub")]
+    assert len(books) == 2
+    for book in books:
+        assert any(b"Vi\xe1\xbb\x87t" in book.read_bytes(i.path) for i in book.spine_documents())
+    if flaw == "no title":  # named by the volume, not by the library's own file name
+        with open_db(settings.db_path) as conn:
+            title = repo.get_volume(conn, vid).title
+        assert f"{title} (song ngữ)" in [b.title for b in books]
+
+
+def test_page_numbers_are_not_renamed_to_chapters(tmp_path: Path) -> None:
+    chapter = Chapter("c.xhtml", "Chapter One", "<h1>Chapter One</h1><p>Hello there.</p>")
+    pages = (
+        b'<nav epub:type="page-list"><ol><li><a href="Text/c.xhtml">17</a></li></ol></nav></body>'
+    )
+    epub = _edited(
+        build_epub(tmp_path / "in.epub", [chapter]),
+        lambda name, data: data.replace(b"</body>", pages) if name.endswith("nav.xhtml") else data,
+    )
+    settings = Settings(data_dir=tmp_path / "d").all_on("echo")
+    services.export(settings, _translated(settings, epub))
+    [out] = settings.out_dir.glob("*.epub")
+    nav = EpubBook.open(out).read_bytes("OEBPS/nav.xhtml").decode()
+    assert ">17</a>" in nav and "Chapter One</a>" not in nav  # the contents are translated

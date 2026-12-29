@@ -112,7 +112,7 @@ class EpubBook:
                 infos = zf.infolist()
                 check_zip(source, infos)
                 entries = {i.filename: _Entry(i, read_entry(zf, i)) for i in infos}
-                order = [i.filename for i in infos]
+                order = list(entries)  # a zip may hold two entries of one name: the last counts
         except (*ZIP_ERRORS, OSError) as exc:
             raise coded(
                 EpubError(f"{source}: không đọc được tệp zip ({exc})"),
@@ -229,6 +229,16 @@ class EpubBook:
         if path not in self._docs:
             self._docs[path] = parse_xml(self.read_bytes(path), name=path)
         return self._docs[path]
+
+    def side_document(self, path: str) -> etree._ElementTree | None:
+        """A document beside the text (the table of contents, a page outside the reading order),
+        or None when it cannot be read: it then stays as it is. The import never looked at it,
+        so an export that failed on it came after the whole translation was paid for."""
+        try:
+            return self.document(path)
+        except EpubError as exc:
+            logger.warning("%s giữ nguyên: %s", path, exc)
+            return None
 
     def _read_encryption(self) -> None:
         """Accept font obfuscation, refuse real encryption (DRM) with a clear message."""
@@ -459,9 +469,9 @@ class EpubBook:
         docs = [i.path for i in self.spine_documents()]
         docs += [i.path for i in self.manifest.values() if "nav" in i.properties]
         for path in dict.fromkeys(docs):
-            if not self.has(path):
+            if not self.has(path) or (tree := self.side_document(path)) is None:
                 continue
-            root = self.document(path).getroot()
+            root = tree.getroot()
             root.set("lang", lang)
             root.set(XML_LANG, lang)
             for el in root.iter():
@@ -473,7 +483,9 @@ class EpubBook:
                         el.set(attr, lang)
         for item in self.manifest.values():
             if item.media_type == "application/x-dtbncx+xml" and self.has(item.path):
-                ncx_root = self.document(item.path).getroot()
+                if (tree := self.side_document(item.path)) is None:
+                    continue
+                ncx_root = tree.getroot()
                 if (ncx_root.get(XML_LANG) or source).lower().split("-")[0] == source:
                     ncx_root.set(XML_LANG, lang)
         metadata = self.opf.find(".//opf:metadata", NS)
@@ -563,10 +575,13 @@ class EpubBook:
         self._opf_dirty = True
 
     def set_title(self, title: str) -> None:
-        titles = self.opf.findall(".//opf:metadata/dc:title", NS)
-        if not titles:
-            raise EpubError("tệp OPF không có <dc:title>")
-        titles[0].text = title
+        el = self.opf.find(".//opf:metadata/dc:title", NS)
+        if el is None:
+            metadata = self.opf.find(".//opf:metadata", NS)
+            if metadata is None:
+                raise EpubError("tệp OPF không có <metadata>")
+            el = etree.SubElement(metadata, f"{{{NS['dc']}}}title")
+        el.text = title
         self._opf_dirty = True
 
     def set_identifier(self, value: str) -> None:
@@ -603,8 +618,9 @@ class EpubBook:
             (i for i in self.manifest.values() if i.media_type == "application/x-dtbncx+xml"),
             None,
         )
-        if ncx is not None and self.has(ncx.path):
-            for meta in self.document(ncx.path).getroot().iter(f"{{{NS['ncx']}}}meta"):
+        tree = self.side_document(ncx.path) if ncx is not None and self.has(ncx.path) else None
+        if tree is not None:
+            for meta in tree.getroot().iter(f"{{{NS['ncx']}}}meta"):
                 if meta.get("name") == "dtb:uid" and meta.get("content", "").strip() in {
                     old.strip(),
                     "",

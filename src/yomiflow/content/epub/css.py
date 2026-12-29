@@ -362,8 +362,8 @@ def make_horizontal(book: EpubBook) -> int:
                 changed += n
     docs = [i.path for i in book.manifest.values() if i.is_xhtml and book.has(i.path)]
     for path in docs:
-        root = book.document(path).getroot()
-        for el in root.iter():
+        tree = book.side_document(path)
+        for el in tree.iter() if tree is not None else ():
             if not isinstance(el.tag, str):
                 continue
             if el.tag == f"{XHTML}style" and el.text:

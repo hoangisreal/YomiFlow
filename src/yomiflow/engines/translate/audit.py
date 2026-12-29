@@ -7,6 +7,7 @@ Overall Translation Quality Score (MAS-LitEval); a whole read stands in its plac
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import sqlite3
 import threading
@@ -48,6 +49,7 @@ from yomiflow.shared.errors import Cancelled
 logger = logging.getLogger(__name__)
 
 AUDIT_EVENT = "review.audit"
+SCORE_EVENT = "review.score"  # the answer for one chapter of an audit
 
 Verdict = Literal["ready", "minor_review", "needs_attention"]
 
@@ -223,6 +225,9 @@ def audit_volume_quality(
         all_issues = repo.list_qa_issues(conn, volume_id=volume_id)
         all_segs = repo.list_segments(conn, volume_id=volume_id)
         trs = repo.get_translations(conn, [s.id for s in all_segs])
+        stored = {
+            str(e["key"]): e for e in repo.list_events(conn, volume_id=volume_id, kind=SCORE_EVENT)
+        }
 
     segs_by_ch: dict[int, list[repo.SegmentRow]] = {}
     for s in all_segs:
@@ -261,25 +266,48 @@ def audit_volume_quality(
             at = (vol.ordinal, ch.ordinal, sample_segs[0].ordinal)
             until = (vol.ordinal, ch.ordinal, sample_segs[-1].ordinal)
             edges = bible.edges_for(present, at, until)
+            request = prompt.audit_chapter_request(
+                chapter_title=ch.title,
+                bible=bible,
+                edges=edges,
+                samples=samples,
+                open_issues=len(ch_issues),
+                lang=lang,
+            )
+            # Everything the score depends on: a stopped audit goes on where it was, and a later
+            # one pays only for the chapters that changed.
+            asked = "\x1f".join(
+                (
+                    prompt.version_for(prompt.AUDIT_VERSION, lang),
+                    f"{runner.provider.name}:{model}:{thinking}",
+                    str(ch.id),
+                    sys_prompt,
+                    request,
+                )
+            )
+            key = hashlib.sha256(asked.encode()).hexdigest()[:24]
             try:
-                with call_place(ch.id):
-                    res = ask_json(
-                        runner,
-                        model=model,
-                        system=sys_prompt,
-                        user=prompt.audit_chapter_request(
-                            chapter_title=ch.title,
-                            bible=bible,
-                            edges=edges,
-                            samples=samples,
-                            open_issues=len(ch_issues),
-                            lang=lang,
-                        ),
-                        schema=ChapterAuditReply,
-                        purpose="review.audit",
-                        thinking=thinking,
-                        max_output_tokens=max_output_tokens,
-                    )
+                if key in stored:
+                    res = ChapterAuditReply.model_validate(stored[key]["reply"])
+                else:
+                    with call_place(ch.id):
+                        res = ask_json(
+                            runner,
+                            model=model,
+                            system=sys_prompt,
+                            user=request,
+                            schema=ChapterAuditReply,
+                            purpose="review.audit",
+                            thinking=thinking,
+                            max_output_tokens=max_output_tokens,
+                        )
+                    with open_db(db_path) as conn, transaction(conn):
+                        repo.add_event(
+                            conn,
+                            volume_id=volume_id,
+                            kind=SCORE_EVENT,
+                            payload={"key": key, "reply": res.model_dump()},
+                        )
                 scores = (res.terminology_score, res.consistency_score, res.style_score)
                 note = res.note.strip()
                 highlights = [h.strip() for h in res.highlights[:3] if h.strip()]

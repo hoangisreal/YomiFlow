@@ -1,6 +1,6 @@
 # ADR-0023: Autonomous AI review, targeted issue resolution, and quality audit
 
-**Status:** accepted (2026-12-21, amended 2026-12-27)
+**Status:** accepted (2026-12-21, amended 2026-12-29)
 
 ## Context
 After the whole chain readers still went through open QA findings by hand. Research on literary post-editing agrees on
@@ -38,7 +38,9 @@ verify an edit before trusting the evaluator that asked for it, and leave clean 
     part does not count as reviewed (`auto_cycle_current`): the next automatic run does the rest of the reading and
     nothing else, and one that gets no further settles it, for some models refuse some scenes for good. A volume
     reviewed before this existed counts.
-- **Audit of a sample:** up to 12 lines per chapter scored on terminology (0.3), address (0.3) and style (0.4).
+- **Audit of a sample:** up to 12 lines per chapter scored on terminology (0.3), address (0.3) and style (0.4). Each
+  chapter's answer is an `event` row keyed like a part of the whole read (added 2026-12-29), so a stopped audit goes on
+  where it was and a later one asks only about chapters whose sample, notebook entries or number of findings changed.
 - **A score is never made up.** A chapter whose audit fails has none and is counted in `chapters_unscored`. `ready`
   needs 80% of the sampled chapters scored, `minor_review` 50%.
 - Reports are `event` rows, so there is no migration.

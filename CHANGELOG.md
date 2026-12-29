@@ -34,6 +34,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Words typed into a name or a term of the notebook while it is being saved are kept.
 - The app asks before leaving a quick fix that is not saved, and nothing typed for one volume stays on screen in another.
 - A line you unlocked stays unlocked when its volume is moved to another series and back, then imported again.
+- Reading a volume ahead again keeps the forms of address a person wrote into the notebook, also when they are not marked as reviewed.
+- An app that closes just as reading ahead ends no longer leaves the new notebook approved without anyone having seen it.
+- Learning from a reference no longer takes a form of address on the word of the model alone: the quoted words must be in the translation.
+- Reading ahead refuses the free models of OpenRouter, as every other step does.
 - A check that runs while you edit a line no longer puts a warning about the old text on it.
 - A dismissed finding about the whole volume stays dismissed after an edit.
 - People and address pairs of the notebook are no longer mixed up when one's short code is another's name, and all names in kanji no longer share one.

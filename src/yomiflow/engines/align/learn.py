@@ -238,17 +238,17 @@ def _has_word(haystack: str, word: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(_norm(word))}(?!\w)", haystack) is not None
 
 
-def _grounded(evidence: str, batch: Sequence[PairText], pair: int | None) -> bool:
-    """The excerpt really is in the Vietnamese text (of its pair, when the number is valid)."""
-    q = _norm(evidence).strip("\"' .")
-    if len(q) < MIN_EVIDENCE_CHARS:
-        return False
+def _grounded(evidence: str, batch: Sequence[PairText], pair: int | None) -> str:
+    """The parts of the excerpt that really are in the Vietnamese text (of its pair, when the
+    number is valid); "" when one is not. Bits too short to prove anything may add a word."""
     where = [batch[pair - 1]] if pair is not None and 0 < pair <= len(batch) else batch
     hay = " ".join(_norm(p.vi) for p in where)
-    pieces = [x.strip("\"' .") for x in q.split("...")]
-    return all(x in hay for x in pieces if len(x) >= MIN_EVIDENCE_CHARS) and any(
-        len(x) >= MIN_EVIDENCE_CHARS for x in pieces
-    )
+    # Whole words only: "anh về" is not in "nhanh về".
+    pieces = [re.sub(r"^\W+|\W+$", "", x) for x in _norm(evidence).split("...")]
+    long = [x for x in pieces if len(x) >= MIN_EVIDENCE_CHARS]
+    if not long or not all(_has_word(hay, x) for x in long):
+        return ""
+    return " ... ".join(x for x in pieces if x in long or (x and _has_word(hay, x)))
 
 
 @dataclass
@@ -300,13 +300,12 @@ class Tally:
             )
         for a in reply.address:
             words = (a.self_term.strip().lower(), a.other_term.strip().lower())
-            ev = _norm(a.evidence)
+            shown = _grounded(a.evidence, batch, a.pair)
             if (
                 not (a.speaker.strip() and a.listener.strip())
                 or not all(is_address_term(w) for w in words)
-                or not _grounded(a.evidence, batch, a.pair)
                 # The quote must show the words, or it proves nothing about them.
-                or not any(_has_word(ev, w) for w in words)
+                or not any(_has_word(shown, w) for w in words)
             ):
                 self.dropped += 1
                 continue

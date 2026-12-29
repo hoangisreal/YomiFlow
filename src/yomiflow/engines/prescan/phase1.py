@@ -195,8 +195,11 @@ class _ReadAhead:
             style=style,
         )
         self._name_narrators(fresh)
-        merged = self._merge(fresh, style)
-        self._finish(merged)
+        # Together: a program that ends in between would leave a new notebook under the approval
+        # of the old one.
+        with transaction(self.conn):
+            merged = self._merge(fresh, style)
+            self._finish(merged)
         self.progress(1.0, "done")
         return merged
 

@@ -796,6 +796,46 @@ def test_account_errors_during_map_stop_phase1(tmp_path: Path) -> None:
     assert raised.value.status == 418
 
 
+def test_a_rerun_keeps_the_words_a_person_wrote(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    mock = MockProvider(responder=translator_responder)
+    _prescan(db, vol, mock)
+    bible = load_bible(conn, 1)
+    mine = bible.edges[0]  # from an imported notebook: theirs, not marked as reviewed
+    mine.self_term, mine.other_term, mine.terms_from = "em", "anh", "user"
+    save_bible(conn, 1, bible)
+    again = _prescan(db, vol, mock)
+    [kept] = [e for e in again.edges if (e.src, e.dst) == (mine.src, mine.dst)]
+    assert (kept.self_term, kept.other_term, kept.terms_from) == ("em", "anh", "user")
+    assert [(p.src, p.dst) for p in again.proposals] == [(mine.src, mine.dst)]
+
+
+def test_a_rerun_that_ends_early_never_leaves_a_new_notebook_approved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    mock = MockProvider(responder=translator_responder)
+    _prescan(db, vol, mock)
+    repo.approve_bible(conn, vol)
+    bible = load_bible(conn, 1)
+    bible.edges.clear()  # so that the rerun has something to write
+    save_bible(conn, 1, bible)
+    before = load_bible(conn, 1)
+    add_event = repo.add_event
+
+    def dies(conn: Any, *, kind: str, **kw: Any) -> None:
+        if kind == "prescan.done":
+            raise KeyboardInterrupt
+        add_event(conn, kind=kind, **kw)
+
+    monkeypatch.setattr(repo, "add_event", dies)
+    with pytest.raises(KeyboardInterrupt):
+        _prescan(db, vol, mock)
+    assert repo.bible_approved(conn, vol) and load_bible(conn, 1) == before
+    monkeypatch.setattr(repo, "add_event", add_event)
+    assert _prescan(db, vol, mock).edges and not repo.bible_approved(conn, vol)
+
+
 def test_rerun_keeps_one_proposal_against_a_reviewed_edge(tmp_path: Path) -> None:
     db, conn, vol = fixture_volume(tmp_path)
     terms = {"self": "tớ"}

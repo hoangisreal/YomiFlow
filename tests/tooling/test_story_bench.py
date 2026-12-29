@@ -102,6 +102,21 @@ def test_tokens_runs_every_step_offline(
     assert (tmp_path / "tokens.md").is_file()
 
 
+def test_review_reads_a_story_clean_and_with_each_error_set_offline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(bench, "OUT", tmp_path)
+    monkeypatch.setattr(bench.Settings, "load", classmethod(lambda _: Settings()))
+
+    assert bench.main(["review", "--config", "echo:echo", "--story", "night-library"]) == 0
+
+    lines = list(bench.read_story(REPO_ROOT / "bench" / "stories" / "night-library.txt").lines())
+    planted = [line.planted[n] for line in lines for n in (1, 2) if n in line.planted]
+    # The offline model reads nothing, so every planted error counts as missed.
+    assert f"| 0/{sum(p.major for p in planted)} (0%) |" in capsys.readouterr().out
+    assert (tmp_path / "review.md").is_file()
+
+
 def test_table_gives_reasoning_per_token_of_answer() -> None:
     step = bench.StepTokens(calls=1, output_tokens=150, reasoning_tokens=50, seconds=2)
     assert "| 0.50 | 2 |" in bench.tokens_table({"m": {"translate.scene": step}})

@@ -185,10 +185,11 @@ def main(argv: list[str]) -> int:
         return 1
     if checked:
         print(f"{checked} signature(s) match UPDATER_PUBKEY")
-    if data["platforms"]:
+    platforms = data["platforms"]
+    if isinstance(platforms, dict) and platforms:
         text = json.dumps(data, ensure_ascii=False, indent=1)
         (dist / "latest.json").write_text(text + "\n", encoding="utf-8")
-        print(f"latest.json: {', '.join(sorted(data['platforms']))}")  # type: ignore[arg-type]
+        print(f"latest.json: {', '.join(sorted(platforms))}")
     else:
         print("no updater signatures: latest.json not written")
     return 0

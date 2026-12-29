@@ -411,7 +411,9 @@ def read_story_volume(settings: Settings, story: Story, errors: ErrorSet) -> Fou
     level = settings.effort.review or "off"
     result = read_volume(
         settings.db_path,
-        make_runner(choice, settings, volume_id, budget, RetryNotice(None), thinking=level),
+        make_runner(
+            choice, settings, volume_id, budget, RetryNotice(None), cancel=None, thinking=level
+        ),
         choice.model,
         volume_id,
         thinking=level,

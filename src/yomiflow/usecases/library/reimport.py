@@ -17,6 +17,7 @@ from yomiflow.content.segment.structure import (
 )
 from yomiflow.engines.lines import check_line
 from yomiflow.engines.translate import prompt
+from yomiflow.engines.translate.carry import carry_reviews
 from yomiflow.infra.store import repo
 from yomiflow.shared.errors import coded
 from yomiflow.shared.source_lang import SourceLang
@@ -216,6 +217,7 @@ def _reimport_prepared(
         same_text = {rest[k][0]: left[i] for i, k in pairs}
         used.update(s.id for s in same_text.values())
 
+        carried: dict[int, int] = {}  # old segment → the new one that has its translation
         for pos, (seg, seg_id) in enumerate(rows):
             queue = by_hash[(seg.doc_path, seg.hash)]
             match, choice = same_doc.get(pos), len(queue) > 1
@@ -243,6 +245,7 @@ def _reimport_prepared(
                 tr = tr.model_copy(update={"raw_text": None})
             repo.carry_translation(conn, segment_id=seg_id, tr=tr, notes=notes)
             repo.carry_dismissals(conn, from_segment=match.id, to_segment=seg_id, text=tr.text)
+            carried[match.id] = seg_id
             report.kept += 1
             if tr.human_locked:
                 report.locked_kept += 1
@@ -265,6 +268,8 @@ def _reimport_prepared(
             _carry_phase1(conn, volume_id, new_id)
         repo.apply_overrides(conn, volume_id=new_id)  # before the turns: they replay this text
         _rebuild_turns(conn, new_id)
+        carry_reviews(conn, old_volume=volume_id, new_volume=new_id, lines=carried)
+        repo.carry_volume_dismissals(conn, from_volume=volume_id, to_volume=new_id)
         segs = repo.list_segments(conn, volume_id=new_id)
         current = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
         report.untranslated = len(segs) - len(current)

@@ -104,6 +104,16 @@ def mark_refined(
     )
 
 
+CHAPTER_KEYS_EVENT = "review.chapter_keys"
+
+
+def chapter_keys(conn: sqlite3.Connection, volume_id: int) -> dict[int, int]:
+    """Chapter → the id it goes by in the keys of stored review answers, where that is not its
+    own: the chapter it was before a reimport."""
+    last = repo.latest_event(conn, volume_id=volume_id, kind=CHAPTER_KEYS_EVENT) or {}
+    return {int(now): was for now, was in last.get("chapters", {}).items()}
+
+
 class ScenesRead:
     """The scenes refine passes have read as they stand. A scene the AI review then edits stays
     read, or the next run would proofread, and pay for, the review's own work."""
@@ -115,6 +125,10 @@ class ScenesRead:
         for scene, draft, tag in _refined(conn, volume_id):
             if self._drafts.get(scene) == draft:
                 self._tags.setdefault(scene, set()).add(tag)
+
+    def tags(self, scene: int) -> set[str]:
+        """The passes that have read the scene as it stands."""
+        return self._tags.get(scene, set())
 
     def _now(self, conn: sqlite3.Connection) -> tuple[dict[int, str], dict[int, set[str]]]:
         scenes: dict[int, list[repo.SegmentRow]] = {}

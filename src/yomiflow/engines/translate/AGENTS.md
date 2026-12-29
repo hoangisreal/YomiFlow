@@ -37,14 +37,14 @@
 - `rescue.py`: `LineRescuer`: `_rescue`, `_rescue_lines` (lines still missing, then next models) ·
   `window.py`: `LineWindow`, `line_window` (a few lines with neighbours and address pairs; shared with `fix.py`)
 - `state.py`: `RunStats`, `RouteEntry`, `Ctx` · `budget.py`: `estimate_output_tokens`, `group_parts`
-- `answers.py`: `scene_answer`, `ScenesRead`, `merge_notes`
+- `answers.py`: `scene_answer`, `ScenesRead`, `merge_notes` · `carry.py`: `carry_reviews` (reimport)
 - `prompt.py`: `system_prompt`, `chapter_message`, `scene_request`, `repair_request`, `pronoun_fix_request`
 - `parse.py`: `parse_output`, `length_problem`, `refine_problem`, `polish`, `parse_reply_text` (one stored line:
   `lines.py`)
 - `choices.py`: `undoable_batch` · `reviewer.py`: `resolve_open_issues`, `review_volume_consistency` · `audit.py`: `audit_volume_quality` · `reading.py`:
-  `read_volume` (every line, errors by line, writes no text), `still_open`
+  `read_volume` (every line, errors by line), `still_open`
 - `rules.py`: `apply_rules`, `apply_rules_to_volume`, `problem_of` · `regex_safety.py`: `is_unsafe`
-- `suggest.py`: `suggest` (rules and terms from repeated hand edits)
-- `probe.py`: `probe` (one paid test line) · `dryrun.py`: `echo_reply` (offline provider answers)
+- `suggest.py`: `suggest` (rules, terms from hand edits)
+- `probe.py`: `probe` (a paid test line) · `dryrun.py`: `echo_reply` (offline provider answers)
 
 Tests: `tests/engines/translate/`. ADRs: 0005, 0006, 0014, 0023.

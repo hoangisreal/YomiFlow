@@ -601,10 +601,13 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
             replay = ctx.fix if ctx.fix is not None else ctx.review
             if replay is not None:
                 # Never translate in fix/review mode: a line without a translation stays as it is,
-                # and does not keep the lines beside it from being fixed.
-                ready = [s for s in need if s.id in translations]
+                # and does not keep the lines beside it from being fixed. Only a redo, which
+                # is a new translation, takes on a line left behind by an earlier one.
+                redo = ctx.fix is not None and ctx.fix_mode == "redo"
+                usable = translations if redo else repo.editable(translations)
+                ready = [s for s in need if s.id in usable]
                 skip = turn is None or (bool(need) and not ready)
-                if ctx.fix is not None and ctx.fix_mode == "redo" and scene.id in replay:
+                if redo and scene.id in replay:
                     # Asked lines that are not redone: the job must not read "0 lỗi".
                     asked_ids = replay[scene.id]
                     lost = [i for i in asked_ids if skip or i not in translations]

@@ -36,8 +36,10 @@ def draft_hash(conn: sqlite3.Connection, scene_id: int) -> str:
 def _draft_hash(segs: list[repo.SegmentRow], trs: dict[int, repo.TranslationRow]) -> str:
     # The translator's note is left out (only when there is one, so older checkpoints hold):
     # refine never touches it, and editing it by hand must not pay for a second refine.
+    # Old text is marked: refine leaves it out, so the same words translated anew are unread.
     parts = [
         f"{s.id}\x1f{t.text}\x1f{_without_tn(t.notes)}\x1f{int(t.human_locked)}"
+        + ("\x1fold" if t.flag in repo.OLD_TEXT_FLAGS and not t.human_locked else "")
         if (t := trs.get(s.id))
         else ""
         for s in segs

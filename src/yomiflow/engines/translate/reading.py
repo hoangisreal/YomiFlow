@@ -84,7 +84,7 @@ class ReadFinding(BaseModel):
 
 
 class ReadResult(BaseModel):
-    lines_total: int = 0  # translated lines of the volume
+    lines_total: int = 0  # translated lines of the volume, old text left out
     lines_read: int = 0
     dropped: int = 0  # findings that quoted words the line does not have
     findings: list[ReadFinding] = Field(default_factory=list)
@@ -148,7 +148,7 @@ def _parts(
     parts: list[_Part] = []
     for chapter in repo.list_chapters(conn, volume.id):
         segs = repo.list_segments(conn, chapter_id=chapter.id)
-        trs = repo.get_translations(conn, [s.id for s in segs])
+        trs = repo.current(repo.get_translations(conn, [s.id for s in segs]))
         done = [s for s in segs if s.id in trs and trs[s.id].text.strip()]
         narrator_id = bible.narrator_at(volume.ordinal, chapter.ordinal)
         start = 0

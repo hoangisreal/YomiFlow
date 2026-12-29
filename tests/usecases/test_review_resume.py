@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import re
@@ -385,6 +386,29 @@ def test_a_changed_line_does_not_have_the_other_pronouns_asked_again(desk: Desk)
         )
     [question] = _pronouns_asked(desk, settings)
     assert re.findall(r"\[(\d+)\]", question) == [str(second.ordinal)]
+
+
+@pytest.mark.parametrize("ending", ["stop", "refused"])
+def test_only_pronouns_without_an_answer_are_asked_on_the_next_run(desk: Desk, ending: str) -> None:
+    """Stopped in the second chapter, or refused there: the first one was answered and paid for."""
+    settings = desk.copy()
+    cancel = threading.Event()
+
+    def second_chapter(_nth: int) -> None:
+        kinds = [kind for kind, _ in desk.calls]
+        if kinds.count("pronoun") == 2 and kinds[-1] == "pronoun":
+            if ending == "refused":
+                raise RefusalError("no")
+            cancel.set()
+            raise Cancelled
+
+    desk.on_call = second_chapter
+    with contextlib.suppress(Cancelled):
+        desk.run(settings, cancel, go=pipeline.run)
+    assert [kind for kind, _ in desk.calls].count("pronoun") == 2
+    desk.on_call = lambda _nth: None
+    assert len(_pronouns_asked(desk, settings)) == 1
+    assert _pronouns_asked(desk, settings) == []
 
 
 def test_pronouns_asked_by_an_older_version_are_not_paid_for_again(desk: Desk) -> None:

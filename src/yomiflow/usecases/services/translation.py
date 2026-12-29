@@ -44,11 +44,12 @@ def fix_pronouns(
     *,
     standalone: bool = False,
     only: Collection[int] | None = None,
+    answered: set[int] | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> RunStats:
     """Redo the lines with open pronoun warnings (``only`` these), one targeted request per
-    scene."""
+    scene. ``answered`` gets the lines the model replied about, also when this ends early."""
     with open_db(settings.db_path) as conn:
         problems: dict[int, list[str]] = {}
         for issue in repo.list_qa_issues(conn, volume_id=volume_id):
@@ -59,8 +60,12 @@ def fix_pronouns(
     if not problems:
         return RunStats()
     eng = translator(settings, volume_id, progress=progress, cancel=cancel)
-    with _live_route(volume_id, eng):
-        stats = eng.fix_pronouns(volume_id, problems, standalone=standalone)
+    try:
+        with _live_route(volume_id, eng):
+            stats = eng.fix_pronouns(volume_id, problems, standalone=standalone)
+    finally:
+        if answered is not None:
+            answered |= eng.answered
     with open_db(settings.db_path) as conn:
         run_qa(conn, volume_id, segment_ids=list(problems))
     return stats

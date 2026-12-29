@@ -431,8 +431,8 @@ def run_auto_queue(
 _FIXED_EVENT = "pipeline.pronoun_fixed"
 
 
-def _flagged_pronouns(conn: sqlite3.Connection, volume_id: int) -> dict[str, str]:
-    """Each line with an open pronoun warning, and a digest of its text."""
+def _open_pronouns(conn: sqlite3.Connection, volume_id: int) -> dict[int, str]:
+    """Each line with an open pronoun warning, and its text."""
     flagged = sorted(
         {
             i.segment_id
@@ -441,7 +441,7 @@ def _flagged_pronouns(conn: sqlite3.Connection, volume_id: int) -> dict[str, str
         }
     )
     trs = repo.get_translations(conn, flagged)
-    return {str(sid): _digest(trs[sid].text if sid in trs else "") for sid in flagged}
+    return {sid: trs[sid].text if sid in trs else "" for sid in flagged}
 
 
 def _digest(text: str) -> str:
@@ -449,18 +449,15 @@ def _digest(text: str) -> str:
 
 
 def _asked_pronouns(
-    conn: sqlite3.Connection, volume_id: int, flagged: dict[str, str]
-) -> dict[str, str]:
-    """The flagged lines, as they were when the model was last asked about them."""
+    conn: sqlite3.Connection, volume_id: int, flagged: dict[int, str]
+) -> dict[int, str]:
+    """Digest of each line the model was asked about, as it was left then."""
     last = repo.latest_event(conn, volume_id=volume_id, kind=_FIXED_EVENT) or {}
     if "state" not in last:
-        return dict(last.get("lines", {}))
+        return {int(sid): text for sid, text in last.get("lines", {}).items()}
     # Up to 0.6.2 there was one digest of all of them: the same lines were asked, or unknown ones.
-    trs = repo.get_translations(conn, [int(sid) for sid in flagged])
-    text = "\x1e".join(
-        f"{sid}\x1f{trs[int(sid)].text if int(sid) in trs else ''}" for sid in flagged
-    )
-    return flagged if last["state"] == _digest(text) else {}
+    same = last["state"] == _digest("\x1e".join(f"{i}\x1f{text}" for i, text in flagged.items()))
+    return {sid: _digest(text) for sid, text in flagged.items()} if same else {}
 
 
 def _fix_new_pronouns(
@@ -473,19 +470,31 @@ def _fix_new_pronouns(
     """Ask about flagged lines the model has not seen as they are now: what is still flagged after
     a fix was asked once, and a rerun must not pay for it again because another line changed."""
     with open_db(settings.db_path) as conn:
-        flagged = _flagged_pronouns(conn, volume_id)
+        flagged = _open_pronouns(conn, volume_id)
         asked = _asked_pronouns(conn, volume_id, flagged)
-    new = {int(sid) for sid, text in flagged.items() if asked.get(sid) != text}
-    if new:
-        services.fix_pronouns(settings, volume_id, only=new, progress=progress, cancel=cancel)
-        _record_pronouns(settings, volume_id)
+        may_edit = repo.editable(repo.get_translations(conn, list(flagged)))
+    new = {
+        sid for sid, text in flagged.items() if sid in may_edit and asked.get(sid) != _digest(text)
+    }
+    if not new:
+        return
+    answered: set[int] = set()
+    try:
+        services.fix_pronouns(
+            settings, volume_id, only=new, answered=answered, progress=progress, cancel=cancel
+        )
+    finally:  # a stop, or a scene whose request failed, leaves the others asked
+        _record_pronouns(settings, volume_id, not_asked=new - answered)
 
 
-def _record_pronouns(settings: Settings, volume_id: int) -> None:
+def _record_pronouns(
+    settings: Settings, volume_id: int, *, not_asked: Collection[int] = ()
+) -> None:
     with open_db(settings.db_path) as conn, transaction(conn):
-        flagged = _flagged_pronouns(conn, volume_id)
-        if flagged != _asked_pronouns(conn, volume_id, flagged):
-            repo.add_event(conn, volume_id=volume_id, kind=_FIXED_EVENT, payload={"lines": flagged})
+        flagged = _open_pronouns(conn, volume_id)
+        lines = {sid: _digest(text) for sid, text in flagged.items() if sid not in not_asked}
+        if lines != _asked_pronouns(conn, volume_id, flagged):
+            repo.add_event(conn, volume_id=volume_id, kind=_FIXED_EVENT, payload={"lines": lines})
 
 
 def _review(settings: Settings, volume_id: int, **options: Any) -> AuditReport:

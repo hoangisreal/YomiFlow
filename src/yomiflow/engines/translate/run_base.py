@@ -142,6 +142,7 @@ class RunBase:
         # Chapters that lost a scene to an outage (not to a refusal): worth one more pass.
         self._outage_chapters: set[int] = set()
         self._stats = RunStats()
+        self.answered: set[int] = set()  # lines asked again whose reply came, used or not
         self._done_scenes = 0
         self._total_scenes = 1
         # translate_volume counts replayed scenes as done (a resume); re-translation modes only

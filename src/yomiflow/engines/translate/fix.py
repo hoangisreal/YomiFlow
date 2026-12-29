@@ -87,6 +87,8 @@ class LineFixer(RunBase):
             logger.warning("soát xưng hô (standalone) cho cảnh %d thất bại: %s", scene.id, exc)
             self._tick(reused=False)
             return
+        with self._lock:
+            self.answered |= {s.id for s in targets.values()}
         accepted: dict[int, ParsedLine] = {}
         short: dict[int, ParsedLine] = {}
         problems = self._accept(
@@ -152,6 +154,8 @@ class LineFixer(RunBase):
         except LLMError as exc:
             logger.warning("%s cho cảnh %d thất bại: %s", label, scene.id, exc)
             return  # the old text stays; QA keeps flagging it
+        with self._lock:
+            self.answered |= {s.id for s in targets.values()}
         accepted: dict[int, ParsedLine] = {}
         short: dict[int, ParsedLine] = {}
         problems = self._accept(

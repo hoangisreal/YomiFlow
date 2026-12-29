@@ -222,10 +222,11 @@ def _run(
     failed: dict[int, str] = {}
     first_error: LLMError | None = None
 
-    def map_part(ch: repo.ChapterRow, n: int, heading: str, text: str) -> ChapterFacts:
+    def map_part(ch: repo.ChapterRow, heading: str, text: str) -> ChapterFacts:
         """One part of a long chapter, stored by itself: a run that ends before the last part
-        (Ctrl-C, budget, a failed call) does not pay for this one again."""
-        stage = f"{stage_of(ch)}#{n}"
+        (Ctrl-C, budget, a failed call) does not pay for this one again. The key holds the text:
+        a reimport keeps a chapter's checkpoints even when a scene break moved the cut."""
+        stage = f"{stage_of(ch)}#{hashlib.sha256(text.encode()).hexdigest()[:16]}"
         with open_db(db_path) as worker:
             stored = repo.get_prescan(worker, volume_id=volume_id, stage=stage, chapter_id=ch.id)
         if stored is not None:
@@ -273,7 +274,7 @@ def _run(
             else:
                 facts = merge_facts(
                     [
-                        map_part(ch, n, f"{heading} (part {n}/{len(units)})", unit)
+                        map_part(ch, f"{heading} (part {n}/{len(units)})", unit)
                         for n, unit in enumerate(units, start=1)
                     ]
                 )

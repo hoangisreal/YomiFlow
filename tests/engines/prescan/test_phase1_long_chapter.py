@@ -7,6 +7,7 @@ import pytest
 from support.epub_builder import Chapter, build_epub
 from support.yf_helpers import translator_responder
 
+from yomiflow.engines.prescan import phase1
 from yomiflow.engines.prescan.chapter_map import split_for_map
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.engines.prescan.prompts import MAP_MAX_CHARS
@@ -62,7 +63,10 @@ def test_a_name_after_the_map_limit_reaches_a_map_call(tmp_path: Path) -> None:
     assert done is not None and done["map_failed"] == []
 
 
-def test_a_part_paid_for_is_not_asked_again_when_a_later_one_ends_the_run(tmp_path: Path) -> None:
+@pytest.mark.parametrize("recut", [False, True])
+def test_a_part_paid_for_is_not_asked_again_when_a_later_one_ends_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recut: bool
+) -> None:
     db, vol = _long_volume(tmp_path)
     maps: list[str] = []
     broke = True
@@ -81,9 +85,14 @@ def test_a_part_paid_for_is_not_asked_again_when_a_later_one_ends_the_run(tmp_pa
     with pytest.raises(AccountError):
         run_prescan(db, vol, **models)  # type: ignore[arg-type]
     broke = False
+    if recut:  # a reimport moved a scene break: as many parts, cut elsewhere
+        maps.clear()
+        halves = range(1, 101), range(101, 802)
+        cut = ["\n".join(f"[{n}] {n}" for n in half) for half in halves]
+        monkeypatch.setattr(phase1, "split_for_map", lambda *_a: cut)
     run_prescan(db, vol, **models)  # type: ignore[arg-type]
-    assert len(maps) >= 2
-    assert len(set(maps)) == len(maps)  # every part once, the first one from the first run
+    assert len(maps) == 2
+    assert len(set(maps)) == 2  # every part once, the first one from the first run
 
 
 @pytest.mark.parametrize(

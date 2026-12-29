@@ -342,6 +342,8 @@ def audit_volume_quality(
         cons_avg = _average([c.consistency_score for c in ch_scores])
         style_avg = _average([c.style_score for c in ch_scores])
         overall = _weighted_otqs(term_avg, cons_avg, style_avg)
+    if progress is not None and read is None and chapters:
+        progress(1.0, f"chấm chương {len(chapters)}/{len(chapters)}")
     open_errors = sum(1 for i in all_issues if i.severity == "error")
     report = AuditReport(
         volume_id=volume_id,

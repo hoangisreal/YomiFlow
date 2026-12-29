@@ -111,11 +111,17 @@ def _review(args: argparse.Namespace, settings: Settings) -> int:
     )
     print(report.model_dump_json(indent=2))
     _result(report)
-    if report.chapters_unscored == 0:
-        return ExitCode.OK
-    message = f"{report.chapters_unscored} chương chưa chấm được; chạy lại đúng lệnh này để thử lại"
+    unread = report.read.lines_total - report.read.lines_read if report.read is not None else 0
+    if args.dry_run or not (report.chapters_unscored or unread):
+        return ExitCode.OK  # the offline echo model never scores or reads anything
+    kind, missed = (
+        ("LinesUnread", f"{unread} dòng chưa đọc soát được")
+        if unread
+        else ("ChaptersUnscored", f"{report.chapters_unscored} chương chưa chấm được")
+    )
+    message = f"{missed}; chạy lại đúng lệnh này để thử lại"
     _say_warning(message)
-    _OUT.fail("ChaptersUnscored", message)
+    _OUT.fail(kind, message)
     return ExitCode.ERROR
 
 

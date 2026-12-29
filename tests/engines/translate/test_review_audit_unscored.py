@@ -140,7 +140,36 @@ def test_the_command_fails_when_chapters_were_not_scored(
     assert code == end["exit_code"] == (1 if failing else 0) and end["ok"] is not bool(failing)
     assert end["data"]["chapters_unscored"] == len(failing)
     assert (end["error"] or {}).get("type") == ("ChaptersUnscored" if failing else None)
-    assert any(line.get("event") == "progress" for line in lines)
+    assert [line["fraction"] for line in lines if line.get("event") == "progress"][-1] == 1.0
+
+
+@pytest.mark.parametrize("answers", [True, False])
+def test_the_command_fails_when_lines_were_not_read(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    answers: bool,
+) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    reply = '{"errors": []}' if answers else "sorry"
+    monkeypatch.setattr(
+        services.runners,
+        "make_provider",
+        lambda *_a, **_k: MockProvider(responder=lambda _r: reply),
+    )
+    argv = ["--data-dir", str(settings.data_dir), "--json", "--yes", "review", str(vol)]
+    argv += ["--no-editor", "--no-resolve", "--read", "whole"]
+    for _ in range(2):  # the second run gets no further: still not a volume that was read
+        code = cli.main(argv)
+        end = json.loads(capsys.readouterr().out.splitlines()[-1])
+        assert code == end["exit_code"] == (0 if answers else 1)
+        assert (end["error"] or {}).get("type") == (None if answers else "LinesUnread")
+
+
+def test_a_dry_run_has_no_scores_to_miss(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    argv = ["--data-dir", str(settings.data_dir), "--dry-run", "review", str(vol)]
+    assert cli.main([*argv, "--no-editor", "--no-resolve"]) == 0
 
 
 @pytest.mark.parametrize(

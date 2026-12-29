@@ -21,6 +21,7 @@ from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases.config import ModelChoice, Settings, effort_for
 from yomiflow.usecases.services.app_settings import review_model
 from yomiflow.usecases.services.locks import _locked
+from yomiflow.usecases.services.quality import _checked_if_cut_short
 from yomiflow.usecases.services.runners import (
     Progress,
     RetryNotice,
@@ -81,6 +82,7 @@ def _part(progress: Progress | None, start: float, end: float) -> Progress | Non
 
 
 @_locked
+@_checked_if_cut_short
 def refine(
     settings: Settings,
     volume_id: int,
@@ -167,6 +169,7 @@ def _redo_ids(conn: sqlite3.Connection, volume_id: int) -> list[int]:
 
 
 @_locked
+@_checked_if_cut_short
 def auto_review(
     settings: Settings,
     volume_id: int,
@@ -372,6 +375,7 @@ def auto_review(
 
 
 @_locked
+@_checked_if_cut_short
 def resolve_issues(
     settings: Settings,
     volume_id: int,

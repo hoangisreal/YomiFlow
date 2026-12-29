@@ -20,8 +20,8 @@ from yomiflow.infra.store.errors import StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import ModelChoice, Settings, effort_for, spare_effort
 from yomiflow.usecases.services.app_settings import review_model
-from yomiflow.usecases.services.locks import _locked, volume_lock
-from yomiflow.usecases.services.quality import qa_chapters
+from yomiflow.usecases.services.locks import _locked
+from yomiflow.usecases.services.quality import _checked_if_cut_short, qa_chapters
 from yomiflow.usecases.services.readiness import can_start
 from yomiflow.usecases.services.routes import _live_route, _record_switch
 from yomiflow.usecases.services.runners import (
@@ -36,6 +36,7 @@ logger = logging.getLogger(__name__)
 
 
 @_locked
+@_checked_if_cut_short
 def fix_pronouns(
     settings: Settings,
     volume_id: int,
@@ -132,6 +133,7 @@ def redo_segments(
 
 
 @_locked
+@_checked_if_cut_short
 def retranslate_segments(
     settings: Settings,
     volume_id: int,
@@ -313,6 +315,7 @@ def missing_allowed(total: int) -> int:
 
 
 @_locked
+@_checked_if_cut_short
 def translate(
     settings: Settings,
     volume_id: int,
@@ -437,17 +440,29 @@ def retranslate_scene(
 ) -> RunStats:
     with open_db(settings.db_path) as conn:
         chapter = repo.get_chapter(conn, repo.get_scene(conn, scene_id).chapter_id)
+    return _retranslate_scene(settings, chapter.volume_id, scene_id, progress, cancel)
+
+
+@_locked
+@_checked_if_cut_short
+def _retranslate_scene(
+    settings: Settings,
+    volume_id: int,
+    scene_id: int,
+    progress: Progress | None,
+    cancel: threading.Event | None,
+) -> RunStats:
+    eng = translator(settings, volume_id, progress=progress, cancel=cancel)
+    with _live_route(volume_id, eng):
+        stats = eng.retranslate_scene(scene_id)
+    with open_db(settings.db_path) as conn:
         seg_ids = [s.id for s in repo.list_segments(conn, scene_id=scene_id)]
-    with volume_lock(settings, chapter.volume_id):
-        eng = translator(settings, chapter.volume_id, progress=progress, cancel=cancel)
-        with _live_route(chapter.volume_id, eng):
-            stats = eng.retranslate_scene(scene_id)
-        with open_db(settings.db_path) as conn:
-            run_qa(conn, chapter.volume_id, segment_ids=seg_ids)
+        run_qa(conn, volume_id, segment_ids=seg_ids)
     return stats
 
 
 @_locked
+@_checked_if_cut_short
 def retranslate_for_bible(
     settings: Settings,
     volume_id: int,

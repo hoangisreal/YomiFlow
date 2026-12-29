@@ -465,10 +465,10 @@ def _resolve_round(
 
     def resolve(item: tuple[int, list[repo.SegmentRow]]) -> None:
         nonlocal started
-        if cancel is not None and cancel.is_set():
-            return
         scene_id, batch = item
         with lock:
+            if cancel is not None and cancel.is_set():  # it may have come during the wait
+                return
             started += 1
             if progress is not None:
                 progress(

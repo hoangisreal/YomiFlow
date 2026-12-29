@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -872,3 +873,24 @@ def test_a_stop_keeps_the_answers_on_their_way(tmp_path: Path, step: Step) -> No
         qa_checks.run_qa(conn, vol)  # as the services do after a stop
     again, _ = _run_step(step, settings, vol, _review_reply, concurrency=3)
     assert sent + again == 8
+
+
+def test_nothing_is_asked_after_a_stop_that_came_while_an_answer_was_written(
+    tmp_path: Path,
+) -> None:
+    settings, vol = _flagged_book(tmp_path)
+    cancel = threading.Event()
+    mock = MockProvider(responder=_review_reply)
+
+    def save() -> None:  # the other scenes wait here for their turn
+        if len(mock.calls) >= 2 and not cancel.is_set():
+            time.sleep(0.3)
+            cancel.set()
+            sent.append(len(mock.calls))
+
+    sent: list[int] = []
+    with pytest.raises(Cancelled):
+        reviewer.resolve_open_issues(
+            settings.db_path, LLMRunner(mock), "m", vol, concurrency=3, cancel=cancel, save=save
+        )
+    assert len(mock.calls) == sent[0]

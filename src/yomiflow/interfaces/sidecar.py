@@ -18,13 +18,10 @@ import threading
 
 import uvicorn
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from yomiflow import __version__
 from yomiflow.infra.llm.keys import install_log_redaction
-from yomiflow.interfaces.web import api_v1
-from yomiflow.interfaces.web.auth import TokenAuth, api_lifespan
-from yomiflow.interfaces.web.guards import install_loopback_guard
+from yomiflow.interfaces.web import app as web_app
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ConfigError, Settings
@@ -56,25 +53,8 @@ def allowed_origins(dev_origin: str | None) -> list[str]:
 def create_app(
     token: str, origins: list[str] | None = None, settings: Settings | None = None
 ) -> FastAPI:
-    app = FastAPI(title="YomiFlow", version=__version__, lifespan=api_lifespan)
-    settings = settings or Settings.load()
-    settings.ensure_dirs()
-    jobs = JobManager(settings.db_path)
-    app.state.jobs = jobs
-    api_v1.install(app, settings, jobs)
-    app.add_middleware(TokenAuth, token=token)
-    # Added last = outermost: CORS preflight (no Authorization header) is answered before auth,
-    # and 401 responses still carry CORS headers so the WebView can read the status.
-    allowed = origins or TAURI_ORIGINS
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=allowed,
-        allow_methods=["*"],
-        allow_headers=["Authorization", "Content-Type"],
-    )
-    # Outermost: the token does not replace the Host and Origin checks (README promises both).
-    install_loopback_guard(app, allowed)
-    return app
+    """The app of ``serve`` for the shell: always behind a token, open to the WebView's origins."""
+    return web_app.create_app(settings, access_token=token, origins=origins or TAURI_ORIGINS)
 
 
 def _watch_stdin(server: uvicorn.Server, jobs: JobManager) -> None:

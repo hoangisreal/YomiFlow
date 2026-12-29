@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import functools
-import math
 import sqlite3
-import time
+import sys
 import zipfile
 from pathlib import Path
 
@@ -150,22 +149,30 @@ def test_import_errors_name_the_users_file(tmp_path: Path) -> None:
         import_epub(conn, src, books_dir=tmp_path / "books", series="S")
 
 
-def test_import_time_grows_with_the_page_not_with_its_square(tmp_path: Path) -> None:
-    def seconds(lines: int) -> float:
+def test_import_work_grows_with_the_page_not_with_its_square(tmp_path: Path) -> None:
+    def steps(lines: int) -> int:
+        """Python lines run and jumps taken. Seconds would depend on what else the machine does.
+        Not seen: a walk that stays inside lxml, such as ``list(el.itersiblings())``."""
         rows = "".join(f"<p>Line <span>number</span> {i}.</p>" for i in range(lines))
         loose = "".join(f"Row <span>number</span> {i}.<br/>" for i in range(lines))
         body = f"{rows}<div>{loose}</div>"
         src = build_epub(tmp_path / f"{lines}.epub", [Chapter("c.xhtml", "C", body)])
-        start = time.process_time()
-        segment_book(_open(src))
-        return time.process_time() - start
+        count = 0
 
-    # 8 times the lines take about 9 times the work; walking over every block's earlier siblings
-    # makes it about 22. A busy machine can slow any one round down, never make it faster than the
-    # work it does: the fastest of a few counts.
-    small = large = math.inf
-    for _round in range(5):
-        small, large = min(small, seconds(1500)), min(large, seconds(12000))
-        if large < small * 13:
-            return
-    raise AssertionError(f"{large / small:.0f} times the work for 8 times the lines")
+        def step(*_event: object) -> None:
+            nonlocal count
+            count += 1
+
+        watch, tool = sys.monitoring, sys.monitoring.OPTIMIZER_ID
+        watch.use_tool_id(tool, "steps")
+        try:
+            for event in (watch.events.LINE, watch.events.JUMP):
+                watch.register_callback(tool, event, step)
+            watch.set_events(tool, watch.events.LINE | watch.events.JUMP)
+            segment_book(_open(src))
+        finally:
+            watch.set_events(tool, 0)
+            watch.free_tool_id(tool)
+        return count
+
+    assert steps(1600) < 8.5 * steps(200)

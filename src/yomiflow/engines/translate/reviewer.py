@@ -290,12 +290,11 @@ def _fix(
     if not cand_raw:
         return "rejected"
     new_text = repo.nfc(polish(seg.source_text, cand_raw))
-    ruled, _used = rules.apply_rules(seg.source_text, new_text, view.rules)
     problem = edit_problem(
         seg,
         old,
         cand_raw,
-        ruled,
+        replace=view.rules,
         notes=(old.notes,),
         utterances=utterances,
         bible=view.bible,
@@ -320,6 +319,7 @@ def _fix(
         return "rejected"
     if new_text == old.base_text:
         return None
+    ruled, _used = rules.apply_rules(seg.source_text, new_text, view.rules)
     try:
         with transaction(conn):  # the notes are read and written under one lock
             now = repo.get_translations(conn, [seg.id]).get(seg.id)

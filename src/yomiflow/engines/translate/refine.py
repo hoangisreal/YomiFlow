@@ -13,7 +13,7 @@ from yomiflow.engines.lines import (
     parse_notes,
 )
 from yomiflow.engines.qa import leftovers, volume_checks
-from yomiflow.engines.translate import prompt, rules
+from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.answers import (
     draft_hash,
     mark_refined,
@@ -276,14 +276,11 @@ class SceneEditor(RunBase):
             old_tr = trs[seg.id]
             new_text = polish(seg.source_text, line.text)
             new_notes = merge_notes(old_tr.notes, line)
-            ruled, _used = rules.apply_rules(
-                seg.source_text, repo.nfc(new_text), self._rules_for(conn, seg.volume_id)
-            )
             issue = edit_problem(
                 seg,
                 old_tr,
                 line.text,
-                ruled,
+                replace=self._rules_for(conn, seg.volume_id),
                 # Also judged by the draft's own speaker/addressee notes: an edit may not
                 # re-assign an utterance just to make a pronoun slip look right (benchmark
                 # ch.3 #132). The pronoun table wins over the editor; a refused line keeps the

@@ -2,12 +2,19 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 
 from yomiflow.content.bible.model import Bible
 from yomiflow.engines.lines import check_line
 from yomiflow.engines.qa import line_checks
-from yomiflow.engines.translate.parse import SHORT, length_problem, plain_len, refine_problem
+from yomiflow.engines.translate import rules
+from yomiflow.engines.translate.parse import (
+    SHORT,
+    length_problem,
+    plain_len,
+    polish,
+    refine_problem,
+)
 from yomiflow.infra.store import repo
 
 SHORT_EDIT_RATIO = 0.85
@@ -23,8 +30,8 @@ def edit_problem(
     seg: repo.SegmentRow,
     old: repo.TranslationRow,
     text: str,
-    ruled: str,
     *,
+    replace: Sequence[rules.CompiledRule],
     notes: Iterable[str],
     utterances: list[repo.UtteranceRow],
     bible: Bible,
@@ -37,8 +44,8 @@ def edit_problem(
     lost text, or it adds a QA warning ``old`` did not have (a lost quote, a pronoun slip).
 
     The model saw ``base_text`` (before the rules), so its answer is compared with that. QA is
-    judged on ``ruled``, what would be stored: the draft's text is after the rules too (a rule
-    fixing "Senpai" must not make every edit "worse"), once with each of ``notes``.
+    judged on what would be stored, after the rules ``replace``: the draft's text is after them
+    too (a rule fixing "Senpai" must not make every edit "worse"), once with each of ``notes``.
     """
     problem = check_line(seg.source_text, text) or refine_problem(
         old.base_text, text, source_text=seg.source_text, lang=lang
@@ -49,6 +56,8 @@ def edit_problem(
             problem = None
     if problem is not None:
         return problem
+    new = repo.nfc(polish(seg.source_text, text))
+    ruled, _used = rules.apply_rules(seg.source_text, new, replace)
     worse: dict[str, None] = {}
     for said in dict.fromkeys(notes):
         found = line_checks.regressions(

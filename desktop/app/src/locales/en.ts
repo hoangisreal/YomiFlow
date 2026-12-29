@@ -1612,7 +1612,7 @@ export const en: Dict = {
     route_empty: 'At least one model is needed',
     route_job_ended: 'The job ended before the model could be changed',
     disk_full_now: 'The disk is full, so this was not saved. Free some space, then try again',
-    file_locked: '{{path}} could not be written ({{reason}}). Close the file if it is open, then try again',
+    file_locked: '{{path}} could not be read or written ({{reason}}). Close it if another program has it open, or check its permissions, then try again',
     disk_full:
       'The disk is full, so nothing more can be saved: stopped, and what was saved is kept. Free some space and run it again to continue',
     export_stale:

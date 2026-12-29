@@ -117,7 +117,10 @@ def _fixable(err: Exception) -> HTTPException | None:
         return http_error(507, err, detail, "disk_full_now")
     if isinstance(err, PermissionError) and err.filename is not None:
         path, reason = str(err.filename2 or err.filename), str(err.strerror or err)
-        detail = f"không ghi được {path} ({reason}); đóng file nếu đang mở rồi thử lại"
+        detail = (
+            f"không đọc hoặc ghi được {path} ({reason}); đóng file nếu app khác đang mở, hoặc xem "
+            "lại quyền của nó, rồi thử lại"
+        )
         return http_error(409, err, detail, "file_locked", path=path, reason=reason)
     return None
 

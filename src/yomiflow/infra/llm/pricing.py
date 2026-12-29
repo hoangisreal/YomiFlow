@@ -203,9 +203,9 @@ class Budget:
             while self.limit_usd is not None and self.spent_usd + estimate > self.limit_usd:
                 lacks_only_held = self.spent_usd - self._held + estimate <= self.limit_usd
                 if stopped is not None and self._open and lacks_only_held:
-                    if stopped():
-                        raise Cancelled
                     self._lock.wait(BUDGET_POLL_S)
+                    if stopped():  # also when there is room now
+                        raise Cancelled
                     continue
                 raise coded(
                     BudgetExceededError(

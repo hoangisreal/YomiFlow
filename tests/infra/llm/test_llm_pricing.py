@@ -204,26 +204,32 @@ def test_a_call_waits_for_the_room_others_only_reserved() -> None:
 def test_the_wait_for_room_ends_when_the_others_did_spend_it() -> None:
     budget = Budget(1.0)
     first = budget.reserve(0.6)
-    threading.Timer(0.05, budget.settle, (first, 0.6)).start()
+    threading.Timer(0.05, budget.settle, (first, 0.5)).start()
     with pytest.raises(BudgetExceededError):
         budget.reserve(0.6, lambda: False)
-    assert budget.spent_usd == pytest.approx(0.6)
+    assert budget.spent_usd == pytest.approx(0.5)  # it did wait for the first to settle
     with pytest.raises(BudgetExceededError):  # what is spent leaves no room: nothing to wait for
         budget.settle(budget.reserve(0.3), 0.3)
-        budget.reserve(0.2, lambda: False)
+        budget.reserve(0.3, lambda: False)
 
 
-def test_a_stop_ends_the_wait_for_room() -> None:
+@pytest.mark.parametrize("room_too", [False, True])
+def test_a_stop_ends_the_wait_for_room(room_too: bool) -> None:
     cancel = threading.Event()
     budget = Budget(1.0)
     held = budget.reserve(0.6)
     mock = MockProvider()
-    threading.Timer(0.05, cancel.set).start()
+
+    def stop() -> None:
+        cancel.set()
+        if room_too:  # the call on its way ends before the waiting one looks at the stop
+            budget.settle(held, 0.1)
+
+    threading.Timer(0.05, stop).start()
     with pytest.raises(Cancelled):
         _priced_runner(budget, mock, cancel).complete(_ASK, purpose="t")
     assert not mock.calls
-    budget.settle(held, 0.0)
-    assert budget.spent_usd == 0.0
+    assert budget.spent_usd == pytest.approx(0.1 if room_too else 0.6)
 
 
 def test_cost_usd_cache_write_and_batch_discount() -> None:

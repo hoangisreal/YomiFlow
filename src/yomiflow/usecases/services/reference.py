@@ -96,7 +96,6 @@ def _reference_view(
 
 
 REFERENCE_EVENT = "reference.learned"
-REPLY_EVENT = "reference.reply"  # one batch's answer, until a run has heard them all
 
 
 class ReferenceMismatchError(FormatError):
@@ -171,13 +170,14 @@ def reference_view(settings: Settings, volume_id: int) -> ReferenceView | None:
         return _reference_view(conn, settings, volume_id, alignment)
 
 
+@_locked
 def remove_reference(settings: Settings, volume_id: int) -> bool:
     """Delete the stored alignment (the user's copy of the text). The notebook keeps what was
     learnt, and the style examples stay until the user clears them."""
     with open_db(settings.db_path) as conn:
         repo.get_volume(conn, volume_id)
         with transaction(conn):  # the answers of a stopped run quote that text
-            repo.delete_events(conn, volume_id=volume_id, kind=REPLY_EVENT)
+            repo.delete_events(conn, volume_id=volume_id, kind=ref_learn.REPLY_EVENT)
     return delete_alignment(settings.data_dir, volume_id)
 
 
@@ -217,13 +217,13 @@ def learn_from_reference(
         known = [c.name for c in load_bible(conn, vol.series_id).characters]
         stored = {
             str(e["key"]): ref_learn.LearnReply.model_validate(e["reply"])
-            for e in repo.list_events(conn, volume_id=volume_id, kind=REPLY_EVENT)
+            for e in repo.list_events(conn, volume_id=volume_id, kind=ref_learn.REPLY_EVENT)
         }
 
     def keep(key: str, reply: ref_learn.LearnReply) -> None:
         payload = {"key": key, "reply": reply.model_dump(by_alias=True)}
         with open_db(settings.db_path) as conn, transaction(conn):
-            repo.add_event(conn, volume_id=volume_id, kind=REPLY_EVENT, payload=payload)
+            repo.add_event(conn, volume_id=volume_id, kind=ref_learn.REPLY_EVENT, payload=payload)
 
     notice = RetryNotice(progress)
     runner = make_runner(settings.prescan_map, settings, volume_id, budget, notice, cancel=cancel)
@@ -262,7 +262,7 @@ def learn_from_reference(
                 },
             )
             if not failed:
-                repo.delete_events(conn, volume_id=volume_id, kind=REPLY_EVENT)
+                repo.delete_events(conn, volume_id=volume_id, kind=ref_learn.REPLY_EVENT)
             if merged.added or merged.updated or merged.proposals:
                 # New or changed suggestions need the same review as Phase 1's: an approved
                 # volume goes back to waiting for approval before it is translated.

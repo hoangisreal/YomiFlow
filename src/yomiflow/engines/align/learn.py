@@ -58,6 +58,7 @@ logger = logging.getLogger(__name__)
 LEARN_VERSION = "lrn-v1"
 LEARN_VERSION_JA = f"{LEARN_VERSION}-ja-v1"
 LEARN_HEADER = "TASK: learn reference"
+REPLY_EVENT = "reference.reply"  # one batch's answer, until a run has heard them all
 # Input per call (English + Vietnamese characters) and for the whole volume: a volume is
 # ~1M characters of both, but names and address pairs repeat; dialogue carries them.
 BATCH_CHARS = 30_000

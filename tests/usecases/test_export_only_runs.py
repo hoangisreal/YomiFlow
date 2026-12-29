@@ -108,6 +108,24 @@ def test_starting_over_is_never_taken_for_writing_the_book(
         start_checked(JobManager(settings.db_path), settings, vid, "auto", start_over="keep")
 
 
+def test_a_volume_to_be_read_again_is_not_finished(tmp_path: Path) -> None:
+    """Every line is the reader's own, so starting over leaves only the reading ahead to do."""
+    settings = Settings(data_dir=tmp_path / "d").all_on("echo")
+    settings.ensure_dirs()
+    epub = build_epub(tmp_path / "1.epub", [Chapter("c.xhtml", "C", SCENE_BREAK_BODY)])
+    vid = services.import_book(settings, epub, series="S", volume=1).volume_id
+    pipeline.run_auto(settings, vid)
+    with open_db(settings.db_path) as conn:
+        for line in repo.list_segments(conn, volume_id=vid):
+            repo.set_human_translation(conn, segment_id=line.id, text="Câu của tôi.")
+    pipeline.run_auto(settings, vid)
+    assert services.models_done(settings, vid)
+    services.start_over(settings.all_on("deepseek", "deepseek-flash"), vid, "reread")
+    assert not services.models_done(settings, vid)
+    assert pipeline.run_auto(settings, vid).steps_done == list(pipeline.AUTO_STEPS)
+    assert services.models_done(settings, vid)
+
+
 def test_a_line_changed_since_the_question_does_not_turn_it_into_a_paid_run(
     series: tuple[Settings, int, list[int]],
 ) -> None:

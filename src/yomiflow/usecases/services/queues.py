@@ -117,7 +117,7 @@ def _queue_finished(
     if mode != "auto":
         return True
     # The run ends with the book: one that stopped before writing it still has that to do.
-    return auto_cycle_current(settings, vol.id) and export_current(conn, settings, vol.id)
+    return models_done(settings, vol.id) and export_current(conn, settings, vol.id)
 
 
 def _translated(conn: sqlite3.Connection, settings: Settings, vol: repo.VolumeRow) -> bool:
@@ -127,11 +127,14 @@ def _translated(conn: sqlite3.Connection, settings: Settings, vol: repo.VolumeRo
 
 
 def models_done(settings: Settings, volume_id: int) -> bool:
-    """Nothing in the volume waits for a model: translated, and reviewed by the automatic mode.
+    """Nothing in the volume waits for a model: read ahead, translated, and reviewed by the
+    automatic mode (with every line the reader's own, starting over leaves just the first).
     Another automatic run only writes the book: going through the paid steps again would edit,
     and charge for, what is finished."""
     with open_db(settings.db_path) as conn:
-        done = _translated(conn, settings, repo.get_volume(conn, volume_id))
+        done = repo.phase1_done(conn, volume_id) and _translated(
+            conn, settings, repo.get_volume(conn, volume_id)
+        )
     return done and auto_cycle_current(settings, volume_id)
 
 

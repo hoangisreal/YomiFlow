@@ -48,6 +48,7 @@ from yomiflow.shared.errors import Cancelled, code_of
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.library.importing import import_epub
+from yomiflow.usecases.library.reimport import reimport_volume
 
 
 # ------------------------------------------------------------------ aligner
@@ -435,11 +436,38 @@ def test_removing_the_translation_removes_the_answers_about_it(
 
     def kept() -> int:
         with open_db(settings.db_path) as conn:
-            return len(repo.list_events(conn, volume_id=vid, kind=services.reference.REPLY_EVENT))
+            return len(repo.list_events(conn, volume_id=vid, kind=learn.REPLY_EVENT))
 
     assert kept() >= 1
+    # Not under a run that is still learning: its next answer would be stored after this.
+    with services.volume_lock(settings, vid), pytest.raises(StoreError, match="lượt chạy khác"):
+        services.remove_reference(settings, vid)
     services.remove_reference(settings, vid)
     assert kept() == 0
+
+
+def test_a_reimport_keeps_the_answers_of_a_stopped_learn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(learn, "batches", partial(learn.batches, limit=1_500))
+    settings, vid = _volume(tmp_path)
+    settings = settings.model_copy(update={"concurrency": 1})
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    cancel = threading.Event()
+
+    def stopping(request: LLMRequest) -> str:
+        if len(mock.calls) == 2:
+            cancel.set()
+        return _reply(request)
+
+    mock = MockProvider(responder=stopping)
+    _mock_runner(monkeypatch, mock)
+    with pytest.raises(Cancelled):
+        services.learn_from_reference(settings, vid, cancel=cancel)
+    with open_db(settings.db_path) as conn:
+        new = reimport_volume(conn, vid, None, books_dir=settings.books_dir).volume_id
+    services.add_reference(settings, new, _vi_file(tmp_path))
+    assert services.learn_from_reference(settings, new).batches == len(mock.calls)
 
 
 def test_learning_needs_a_reference_and_runs_under_budget_and_lock(

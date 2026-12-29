@@ -169,7 +169,8 @@ class _ReadAhead:
         }
         self.texts = {cid: "\n".join(p) for cid, p in self.parts.items()}
 
-        # What the parallel map calls share, under the lock.
+        # What the parallel map calls share. The lock guards the first three; ``room`` is only a
+        # hint, and a call that reads an old one asks again with more.
         self.lock = threading.Lock()
         self.maps: dict[int, ChapterFacts] = {}
         self.failed: dict[int, str] = {}

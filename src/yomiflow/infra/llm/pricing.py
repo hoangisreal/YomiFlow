@@ -8,14 +8,14 @@ Re-check them before a large run; they change.
 from __future__ import annotations
 
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from yomiflow.infra.llm.errors import BudgetExceededError
 from yomiflow.infra.llm.types import Usage
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 
 if TYPE_CHECKING:
     from yomiflow.infra.llm.profiles import ModelPrice
@@ -180,18 +180,33 @@ def estimate_cost(
     )
 
 
+BUDGET_POLL_S = 0.2  # how often a call that waits for room looks whether the job was stopped
+
+
 class Budget:
     """Thread-safe spending cap shared by every call of a run."""
 
     def __init__(self, limit_usd: float | None, spent_usd: float = 0.0) -> None:
         self.limit_usd = limit_usd
         self.spent_usd = spent_usd
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
+        self._held, self._open = 0.0, 0  # the part of spent_usd only reserved, by how many calls
 
-    def reserve(self, estimate: float) -> float:
-        """Hold ``estimate`` until :meth:`settle`, so parallel calls cannot all pass the cap."""
+    def reserve(self, estimate: float, stopped: Callable[[], bool] | None = None) -> float:
+        """Hold ``estimate`` until :meth:`settle`, so parallel calls cannot all pass the cap.
+
+        Estimates are worst cases, and most calls cost far less. With ``stopped``, a call that
+        only lacks what others still hold waits for them instead of ending the run, and raises
+        ``Cancelled`` once ``stopped()``. Never pass it while you hold a reservation yourself.
+        """
         with self._lock:
-            if self.limit_usd is not None and self.spent_usd + estimate > self.limit_usd:
+            while self.limit_usd is not None and self.spent_usd + estimate > self.limit_usd:
+                lacks_only_held = self.spent_usd - self._held + estimate <= self.limit_usd
+                if stopped is not None and self._open and lacks_only_held:
+                    self._lock.wait(BUDGET_POLL_S)
+                    if stopped():  # also when there is room now
+                        raise Cancelled
+                    continue
                 raise coded(
                     BudgetExceededError(
                         f"sắp vượt ngân sách {self.limit_usd:.2f} USD (đã tiêu "
@@ -201,11 +216,16 @@ class Budget:
                     limit=f"{self.limit_usd:.2f}",
                 )
             self.spent_usd += estimate
+            self._held += estimate
+            self._open += 1
             return estimate
 
     def settle(self, reserved: float, actual: float) -> None:
         with self._lock:
             self.spent_usd += actual - reserved
+            self._open -= 1
+            self._held = self._held - reserved if self._open else 0.0  # no rounding is left over
+            self._lock.notify_all()
 
     def check(self, estimate: float) -> None:
         self.settle(self.reserve(estimate), 0.0)

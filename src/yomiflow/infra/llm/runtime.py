@@ -272,7 +272,8 @@ class LLMRunner:
                 self.prices,
                 self.vendor,
                 fetched=self.fetched_prices,
-            )
+            ),
+            self._stopped_waiting,
         )
         request = self._fit_caps(request)
         spent, answered = 0.0, False
@@ -312,14 +313,19 @@ class LLMRunner:
             drop["max_output_tokens"] = None
         return request.model_copy(update=drop) if drop else request
 
+    def _stopped_waiting(self) -> bool:
+        """Whether a stop ends the wait of a call not sent yet. One for the next answer of work
+        already paid for only heeds the strong stop: without it the lines are stored for good
+        without their notes."""
+        place = _place.get()
+        at_work = place is not None and place.paid
+        return self._halted() if at_work else self._cancel.is_set()
+
     @contextlib.contextmanager
     def _turn(self, *, retry: bool) -> Iterator[None]:
         """One of the calls the provider runs at once; ``Cancelled`` instead when a stop came
-        first. A call that queues for the next answer of work already paid for only heeds the
-        strong stop: without it the lines are stored for good without their notes."""
-        place = _place.get()
-        at_work = place is not None and place.paid
-        stopped = self._halted if at_work and not retry else self._cancel.is_set
+        first."""
+        stopped = self._cancel.is_set if retry else self._stopped_waiting
         waited = retry
         held = self._slots is None or self._slots.acquire(blocking=False)
         while self._slots is not None and not held:

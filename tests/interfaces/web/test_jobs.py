@@ -15,7 +15,14 @@ from yomiflow.content.bible.model import Bible, Character, Edge
 from yomiflow.engines.translate.state import RunStats
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.errors import StoreError
-from yomiflow.interfaces.web.jobs.kinds import CompareSpec, LineSelection, UnknownJobError, job_fn
+from yomiflow.interfaces.web.jobs.kinds import (
+    _WORK,
+    JOB_KINDS,
+    CompareSpec,
+    LineSelection,
+    UnknownJobError,
+    job_fn,
+)
 from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome
 from yomiflow.shared.errors import code_of
 from yomiflow.usecases import comparing, pipeline, services
@@ -39,6 +46,10 @@ def test_job_fn_rejects_unknown_kind_and_missing_required_specs(tmp_path: Path) 
         job_fn(settings, 1, "segments", lines=LineSelection())
     with pytest.raises(UnknownJobError):
         job_fn(settings, 1, "compare")
+
+
+def test_every_kind_the_api_takes_has_its_work() -> None:
+    assert set(_WORK) == JOB_KINDS
 
 
 def test_job_fn_maps_every_kind_to_its_structured_outcome(

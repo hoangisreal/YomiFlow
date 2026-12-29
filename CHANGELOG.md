@@ -17,10 +17,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Lines that wait for a new translation are left out of reviews and fixes, which mended a text about to be replaced.
 - The AI review no longer refuses the correction of a terse line because it is a letter or two shorter, and bug reports name its reason when it refuses one.
 - Several calls at once no longer end a run on its budget while there is still room: a call waits for what the others only reserved. The limit itself is as strict as before.
-- A line that comes back in a later scene no longer takes the translation, speaker and note of the first one when a run answers it from what was stored.
-- A book that shares only a repeated sentence with a volume is no longer taken for a new edition of it when you import it again.
-- A refused scene goes to a spare model once, also when it is listed twice.
-- Text files in UTF-32 (big-endian) open.
+- Two queues of one series, in the app and on the command line, no longer spend its budget twice: the second is refused while the first runs.
+- A subscription no longer uses up a budget in dollars when its model has the name of a priced one.
 - What a failed try did cost is counted, also when a gateway reports the failure inside a normal answer.
 - Stop ends the wait before a retry. With a provider that asked for a minute, the job stayed on "stopping" for up to five.
 - Closing the app sends no further call.
@@ -28,6 +26,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Fixing lines and "translate again" move on to the next model you listed when an account runs dry, as translating did.
 - Every upgrade of the library makes a backup of the data as it is now. It was skipped when an older copy for the same two versions existed (#186).
 - Importing one file from two windows can no longer leave a volume whose book is gone, and the hand edits a series remembers are stored together with the new volume.
+- A line that comes back in a later scene no longer takes the translation, speaker and note of the first one when a run answers it from what was stored.
+- A book that shares only a repeated sentence with a volume is no longer taken for a new edition of it when you import it again.
+- A refused scene goes to a spare model once, also when it is listed twice.
+- Text files in UTF-32 (big-endian) open.
+||||||| 8f462a6
 - The app asks before leaving a quick fix that is not saved, and nothing typed for one volume stays on screen in another.
 - A line you unlocked stays unlocked when its volume is moved to another series and back, then imported again.
 - A check that runs while you edit a line no longer puts a warning about the old text on it.

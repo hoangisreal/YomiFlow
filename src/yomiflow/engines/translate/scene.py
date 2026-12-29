@@ -187,6 +187,9 @@ class SceneTranslator(RunBase):
             if dyn
             else context_hash
         )
+        # The same words again later on may be another speaker, or mean something else: that line
+        # has an answer of its own. The first keeps the key it always had.
+        repeats: dict[int, int] = getattr(self._tls, "repeats", {})
         keys = {
             s.id: repo.cache_key(
                 source_text=s.source_text,
@@ -194,7 +197,7 @@ class SceneTranslator(RunBase):
                     prompt.prompt_version(ctx.bible, compact_tags=self.compact_tags), ctx.lang
                 ),
                 model=self.model,
-                context_hash=effective_hash,
+                context_hash=effective_hash + (f"#{repeats[s.id]}" if s.id in repeats else ""),
             )
             for s in need
         }
@@ -511,7 +514,12 @@ class SceneTranslator(RunBase):
         # otherwise bill that vendor for every scene of it. Only the chain the user listed
         # may take over.
         if self.fallback is not None and not why.outage:
-            candidates.append((*self.fallback, False))
+            runner, model = self.fallback
+            # Also in the route: it was asked, or is about to be, and would refuse again.
+            if (runner.provider.name, model) not in {
+                (r.provider.name, m) for r, m, _in_route in candidates
+            }:
+                candidates.append((runner, model, False))
         if not candidates:
             if not why.outage:
                 text = "cảnh %d: %s và chưa cấu hình model dự phòng"

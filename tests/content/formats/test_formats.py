@@ -1,5 +1,6 @@
 """Format layer: content probing, TXT decoding/chapters → EPUB, Calibre as a process."""
 
+import codecs
 import os
 import sys
 import zipfile
@@ -438,6 +439,8 @@ def test_probe_reads_content_not_the_name(tmp_path: Path) -> None:
     assert probe(mobi) == "calibre"
     assert probe(b"<?xml version='1.0'?><FictionBook>") == "calibre"
     assert probe(b"Chapter 1\n\nHello") == "txt"
+    for bom, codec in ((codecs.BOM_UTF32_LE, "utf-32-le"), (codecs.BOM_UTF32_BE, "utf-32-be")):
+        assert probe(bom + "Chapter 1".encode(codec), "book.txt") == "txt"
     for bad in (b"%PDF-1.7\n", b"\xeaDRMION\xee", b"\x00\x01\x02binary\x00"):
         with pytest.raises(UnsupportedFormatError):
             probe(bad)

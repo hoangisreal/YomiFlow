@@ -85,8 +85,9 @@ def _detect(head: bytes, name: str, zip_path: Path | None) -> tuple[Kind, str]:
         return "calibre", ".fb2"
     if head.startswith(b"{\\rtf"):
         return "calibre", ".rtf"
-    utf16 = head.startswith((b"\xff\xfe", b"\xfe\xff"))
-    if b"\x00" in head and not utf16:
+    # UTF-16 and UTF-32, both ways round (UTF-32 LE starts as UTF-16 LE does).
+    wide = head.startswith((b"\xff\xfe", b"\xfe\xff", b"\x00\x00\xfe\xff"))
+    if b"\x00" in head and not wide:
         raise coded(
             UnsupportedFormatError(f"không nhận ra định dạng tệp {name or ''}".strip()),
             "format_unknown",

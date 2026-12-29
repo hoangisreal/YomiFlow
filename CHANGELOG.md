@@ -17,6 +17,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Lines that wait for a new translation are left out of reviews and fixes, which mended a text about to be replaced.
 - The AI review no longer refuses the correction of a terse line because it is a letter or two shorter, and bug reports name its reason when it refuses one.
 - Several calls at once no longer end a run on its budget while there is still room: a call waits for what the others only reserved. The limit itself is as strict as before.
+- A line that comes back in a later scene no longer takes the translation, speaker and note of the first one when a run answers it from what was stored.
+- A book that shares only a repeated sentence with a volume is no longer taken for a new edition of it when you import it again.
+- A refused scene goes to a spare model once, also when it is listed twice.
+- Text files in UTF-32 (big-endian) open.
 - What a failed try did cost is counted, also when a gateway reports the failure inside a normal answer.
 - Stop ends the wait before a retry. With a provider that asked for a minute, the job stayed on "stopping" for up to five.
 - Closing the app sends no further call.

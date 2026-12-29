@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import sqlite3
+from collections import Counter
 from collections.abc import Callable, Sequence
 
 from yomiflow.content.bible.model import (
@@ -530,6 +531,13 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         self._tls.scene_pairs = pairs_map
         self._tls.scene_chapter = {sc.id: chapter for sc in part}
         self._tls.scene_dynamic = dyn_map
+        seen: Counter[str] = Counter()
+        repeats: dict[int, int] = {}
+        for s in all_segs:
+            if seen[s.source_text]:
+                repeats[s.id] = seen[s.source_text]
+            seen[s.source_text] += 1
+        self._tls.repeats = repeats
         context_hash = hashlib.sha256((ctx.system + "\x1e" + chapter_msg).encode()).hexdigest()[:24]
         history: list[Message] = [
             Message(role="system", content=ctx.system),
@@ -558,6 +566,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         finally:
             self._tls.scene_pairs = {}
             self._tls.scene_chapter = {}
+            self._tls.repeats = {}
             self._tls.scene_dynamic = {}
             self._end_scenes()
 

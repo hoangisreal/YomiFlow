@@ -44,6 +44,9 @@
      that still translates the test line only declined those scenes; the run goes on.
   3. `switch_route` by hand applies at the next scene.
 
+  Fixing pronouns and translating lines again follow the translate route too. An editing pass has its one model: the
+  session pass is only worth asking of the model whose cache holds the session (ADR-0006).
+
   Never switch on a sandbox violation, a 404, or a main model that refuses everything. All models share one `Budget`.
 - `fallback` is for refusals only: running out of money is no reason to send text to another vendor, unless the user
   listed it in the chain.

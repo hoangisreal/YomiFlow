@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 import unicodedata
 from collections.abc import Sequence
+from pathlib import PureWindowsPath
 
 from yomiflow.infra.store.db import transaction
 from yomiflow.infra.store.errors import NotFoundError, StoreError
@@ -190,9 +191,13 @@ def unarchive_volume(conn: sqlite3.Connection, volume_id: int, *, ordinal: int) 
 
 
 def source_in_use(conn: sqlite3.Connection, source_path: str) -> bool:
-    """A volume (active or archived) keeps its book at ``source_path``."""
-    row = conn.execute("SELECT 1 FROM volume WHERE source_path = ? LIMIT 1", (source_path,))
-    return row.fetchone() is not None
+    """A volume (active or archived) keeps its book in this file of the library.
+
+    By file name, as ``source_file`` finds it: the stored path is the one of the import, and the
+    library may have moved since. The name is a digest, so no other book has it."""
+    name = PureWindowsPath(source_path).name  # splits at "/" too
+    rows = conn.execute("SELECT source_path FROM volume")
+    return any(PureWindowsPath(r["source_path"]).name == name for r in rows)
 
 
 def archive_volume(conn: sqlite3.Connection, volume_id: int) -> None:

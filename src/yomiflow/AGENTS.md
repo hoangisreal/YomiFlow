@@ -22,7 +22,7 @@ Docs leave the layer out: `store/` is `infra/store/`.
   `apply_export_style` → identifier, title, series → `save` (`check_epub` before the old file is replaced) → optional epubcheck.
 
 ## Files
-- `usecases/library/importing.py`: `import_epub` → `prepare_import` → `store_volume`; `source_file`, `book_language`
+- `usecases/library/importing.py`: `import_epub` → `prepare_import` → `write_volume`: `store_volume`; `source_file`, `book_language`
 - `usecases/library/reimport.py`: `reimport_volume`, `_carry_phase1`, `_rebuild_turns`
 - `usecases/library/naming.py`: `guess_place` (series and volume a book seems to belong to)
 - `usecases/library/sample.py`: `CHAPTERS`, `write_sample` (the project's own English story; never add a translation)

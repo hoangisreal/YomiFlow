@@ -29,7 +29,7 @@ EPUB
 - `epub/css.py`: `StyleResolver`, `clean_book` (span soup), `make_horizontal` (Japanese vertical books)
 - `epub/fonts.py`: `fix_fonts`, `missing_vietnamese`
 - `epub/style.py`: `ExportStyle`, `apply_export_style`, `_mark_page`, `save_custom_font`, `_subset_font`
-- `epub/bilingual.py`: `pair_block`, `add_source_copies`, `drop_untranslated_runs`
+- `epub/bilingual.py`: `SourceCopies`, `pair_block`, `add_source_copies`, `drop_untranslated_runs`
 - `epub/footnotes.py`: `FootnoteWriter` (translator's notes) · `epub/cover.py`: `find_cover`, `read_cover`
 
 Segments

@@ -132,6 +132,11 @@ class Segment:
         return self.skeleton.text
 
     @property
+    def flat_text(self) -> str:
+        """The plain text as one line, as the labels of a table of contents are compared."""
+        return " ".join(self.skeleton.plain.split())
+
+    @property
     def hash(self) -> str:
         return source_hash(self.skeleton.text)
 

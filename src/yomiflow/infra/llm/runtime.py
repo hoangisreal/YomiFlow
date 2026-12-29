@@ -190,6 +190,9 @@ class LLMRunner:
         profile = getattr(provider, "profile", None)
         self.vendor = vendor_of(profile) if isinstance(profile, ProviderProfile) else None
         self._warned_unpriced: set[str] = set()
+        # Plan quota, not money: the budget has nothing to count, whatever the API's price for a
+        # model of the same name.
+        self._plan = bool(getattr(provider, "subscription", False))
         # Two strengths of a stop. The job's Stop (``cancel``) ends the waits, sends no retry and
         # begins no scene that queued for its turn, but the scene at work is finished (call_place).
         # stop_calls() (Ctrl-C) and a closing program (StopSignal) send nothing more at all.
@@ -238,8 +241,7 @@ class LLMRunner:
             model in self._warned_unpriced
             or self.budget.limit_usd is None
             or self.provider.name in {"echo", "mock"}
-            # Plan quota, not money: the budget has nothing to count.
-            or getattr(self.provider, "subscription", False)
+            or self._plan
             or price_for(
                 model,
                 extra=self.prices,
@@ -264,21 +266,19 @@ class LLMRunner:
         if self.thinking is not None:
             request = request.model_copy(update={"thinking": self.thinking})
         chars = sum(len(m.content) for m in request.messages)
-        reserved = self.budget.reserve(
-            estimate_cost(
-                request.model,
-                chars // 3,
-                request.max_output_tokens or chars // 3,
-                self.prices,
-                self.vendor,
-                fetched=self.fetched_prices,
-            ),
-            self._stopped_waiting,
+        worst = estimate_cost(
+            request.model,
+            chars // 3,
+            request.max_output_tokens or chars // 3,
+            self.prices,
+            self.vendor,
+            fetched=self.fetched_prices,
         )
+        reserved = self.budget.reserve(0.0 if self._plan else worst, self._stopped_waiting)
         request = self._fit_caps(request)
         spent, answered = 0.0, False
         try:
-            result, attempts = self._attempts(request, purpose)
+            result, attempts = self._attempts(request, purpose, reserved)
             spent = self._cost(request.model, result.usage)
             answered = True
         except LLMError as exc:
@@ -294,7 +294,7 @@ class LLMRunner:
         return result
 
     def _cost(self, model: str, usage: Usage | None) -> float:
-        if usage is None:
+        if usage is None or self._plan:
             return 0.0
         return cost_usd(
             model, usage, extra=self.prices, vendor=self.vendor, fetched=self.fetched_prices
@@ -341,8 +341,10 @@ class LLMRunner:
             if self._slots is not None:
                 self._slots.release()
 
-    def _attempts(self, request: LLMRequest, purpose: str) -> tuple[LLMResult, int]:
-        """The answer and how many tries it took."""
+    def _attempts(
+        self, request: LLMRequest, purpose: str, reserved: float
+    ) -> tuple[LLMResult, int]:
+        """The answer and how many tries it took. ``reserved`` is held for the one at work."""
         last: LLMError | None = None
         started = time.monotonic()
         attempt = 0
@@ -401,7 +403,8 @@ class LLMRunner:
                     self._record_failed(purpose, request.model, exc, attempt + 1, started)
                     if retried:
                         self._notify(None)
-                    self.budget.check(0.0)  # no room left for another try: stop here
+                    # No room left for another try: stop here.
+                    self.budget.renew(reserved, self._cancel.is_set)
                 self._notify(Retrying(attempt + 1, limit, wait, lost))
                 retried = True
                 if self.retry.sleep is None:

@@ -16,6 +16,7 @@ from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import Cancelled, coded
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.services.exports import export_current
+from yomiflow.usecases.services.locks import series_locked
 from yomiflow.usecases.services.phase1 import approve_bible, prescan, prescan_map_failures
 from yomiflow.usecases.services.review import auto_cycle_current
 from yomiflow.usecases.services.runners import Progress
@@ -149,6 +150,7 @@ def export_only_changed() -> StoreError:
     )
 
 
+@series_locked
 def run_series_queue(
     settings: Settings,
     series_id: int,

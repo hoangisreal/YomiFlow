@@ -177,10 +177,9 @@ def test_offpeak_pricing_and_budget() -> None:
     assert g26 is not None and g27 is not None and g27.input_miss == 2 * g26.input_miss
     usage = Usage(input_tokens=1_000_000, cache_hit_tokens=0, cache_miss_tokens=1_000_000)
     assert cost_usd("deepseek-flash", usage, peak) == pytest.approx(0.30)
-    budget = Budget(0.01)
-    budget.charge(0.009)
+    budget = Budget(0.01, spent_usd=0.009)
     with pytest.raises(BudgetExceededError):
-        budget.check(0.002)
+        budget.reserve(0.002)
     runner = LLMRunner(MockProvider(["x"]), budget=Budget(0.0))
     with pytest.raises(BudgetExceededError):
         runner.complete(REQ, purpose="t")

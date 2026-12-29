@@ -1441,6 +1441,7 @@ export const vi = {
     cli_missing_tool: 'Nhà cung cấp {{name}} chưa chọn CLI',
     master_password_length: 'Mật khẩu chủ phải dài 1 đến {{max}} ký tự',
     master_password_short: 'Mật khẩu chủ mới cần ít nhất {{min}} ký tự',
+    series_queue_busy: 'Bộ truyện này đang được một hàng đợi khác dịch (dòng lệnh hoặc app); chờ nó xong hoặc dừng nó',
     volume_busy: 'Tập này đang được một lượt chạy khác xử lý (dòng lệnh hoặc app); chờ nó xong hoặc dừng nó',
     budget_exceeded: 'Sắp vượt ngân sách {{limit}} USD của tập: đã dừng trước lượt gọi đó. Nâng ngân sách rồi chạy tiếp',
     series_budget_exceeded: 'Đã tiêu hết ngân sách cả bộ {{limit}} USD; nâng mức rồi chạy lại hàng đợi',

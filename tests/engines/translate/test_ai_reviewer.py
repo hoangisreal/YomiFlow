@@ -729,11 +729,11 @@ def test_the_review_after_a_redo_pass_counts_what_the_redo_spent(
         return LLMRunner(MockProvider(responder=lambda _r: "{}"), budget=budget)
 
     def costly_redo(self: Translator, *_a: Any, **_k: Any) -> RunStats:
-        self.route_state().budget.charge(4.0)
+        self.route_state().budget.spent_usd += 4.0
         return RunStats(segments_written=1)
 
     def too_dear(_db: object, runner: LLMRunner, *_a: Any, **_k: Any) -> audit.AuditReport:
-        runner.budget.check(2.0)
+        runner.budget.reserve(2.0)
         raise AssertionError("4 + 2 USD passed a cap of 5")
 
     monkeypatch.setattr(review_mod, "make_runner", runner)

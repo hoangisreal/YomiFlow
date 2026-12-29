@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
-from yomiflow.infra.llm.errors import BudgetExceededError
+from yomiflow.infra.llm.errors import BudgetExceededError, TransientError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import (
     Budget,
@@ -22,7 +22,7 @@ from yomiflow.infra.llm.pricing import (
     seconds_until_offpeak,
 )
 from yomiflow.infra.llm.profiles import ModelPrice
-from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 from yomiflow.shared.errors import Cancelled, code_of
 
@@ -119,7 +119,7 @@ def test_cost_usd_and_estimate_cost_cover_cache_and_reasoning_boundaries() -> No
     assert estimate_cost("m", 500_000, 250_000, extra=extra) == pytest.approx(2.0)
 
 
-def test_budget_boundaries_settle_check_charge_and_concurrency() -> None:
+def test_budget_boundaries_settle_and_concurrency() -> None:
     # Unlimited budget accepts arbitrarily large reservations.
     unlimited = Budget(None)
     assert unlimited.reserve(999.0) == 999.0
@@ -128,7 +128,7 @@ def test_budget_boundaries_settle_check_charge_and_concurrency() -> None:
 
     # Exact cap boundary: spent + est == limit passes; exceeding raises coded BudgetExceededError.
     cap = Budget(1.0, spent_usd=0.6)
-    cap.check(0.4)  # check does not consume spent_usd
+    cap.settle(cap.reserve(0.4), 0.0)
     assert cap.spent_usd == pytest.approx(0.6)
     with pytest.raises(BudgetExceededError) as err:
         cap.reserve(0.4001)
@@ -139,8 +139,6 @@ def test_budget_boundaries_settle_check_charge_and_concurrency() -> None:
     assert cap.spent_usd == pytest.approx(1.0)
     cap.settle(held, 0.1)
     assert cap.spent_usd == pytest.approx(0.7)
-    cap.charge(0.05)
-    assert cap.spent_usd == pytest.approx(0.75)
 
     # Multi-threaded reservations must never let total reserved exceed limit_usd.
     shared = Budget(1.0)
@@ -199,6 +197,78 @@ def test_a_call_waits_for_the_room_others_only_reserved() -> None:
     assert budget.spent_usd == pytest.approx(5 * 0.096)
     with pytest.raises(BudgetExceededError):
         runner.complete(_ASK, purpose="t")
+
+
+def _billed(output_tokens: int) -> TransientError:
+    err = TransientError("busy")
+    err.usage = Usage(output_tokens=output_tokens)
+    return err
+
+
+def test_a_billed_try_waits_for_the_room_others_only_reserved() -> None:
+    both = threading.Barrier(2)
+    tries: list[int] = []
+
+    class Failing(MockProvider):
+        def complete(self, request: LLMRequest) -> LLMResult:
+            tries.append(1)
+            if len(tries) <= 2:
+                both.wait(5)
+                raise _billed(170)
+            return LLMResult(provider="mock", model="m", text="a", usage=Usage(output_tokens=170))
+
+    # 0.45 each may be spent. Once both first tries were billed (0.10 each), only one fits at a
+    # time: the other waits for it, and the two never wait for each other.
+    budget = Budget(1.0)
+    runner = _priced_runner(budget, Failing())
+    runner.retry = RetryPolicy(sleep=lambda _s: None)
+    ask = _ASK.model_copy(update={"max_output_tokens": 750})
+    with ThreadPoolExecutor(2) as pool:
+        calls = [pool.submit(runner.complete, ask, purpose="t") for _ in range(2)]
+    assert [c.result().text for c in calls] == ["a"] * 2
+    assert budget.spent_usd == pytest.approx(4 * 0.102)
+
+
+def test_a_billed_try_with_no_room_left_ends_and_is_counted_once() -> None:
+    budget = Budget(1.0)
+    failing = MockProvider([_billed(1000), "a"])
+    runner = _priced_runner(budget, failing)
+    runner.retry = RetryPolicy(sleep=lambda _s: None)
+    with pytest.raises(BudgetExceededError):
+        runner.complete(_ASK, purpose="t")
+    assert len(failing.calls) == 1
+    assert budget.spent_usd == pytest.approx(0.6)
+    assert (budget._held, budget._open) == (0.0, 0)  # or later calls wait wrongly
+
+
+def test_a_billed_try_counts_even_when_it_cannot_be_recorded() -> None:
+    def full_disk(_call: object) -> None:
+        raise OSError("disk full")
+
+    budget = Budget(1.0)
+    runner = _priced_runner(budget, MockProvider([_billed(170)]))
+    runner.recorder = full_disk
+    with pytest.raises(OSError):
+        runner.complete(_ASK, purpose="t")
+    assert budget.spent_usd == pytest.approx(0.102)
+
+
+def test_a_plan_spends_no_money_whatever_its_model_is_called() -> None:
+    class Plan(MockProvider):
+        subscription = True
+
+    costs: list[float] = []
+    budget = Budget(0.001)
+    runner = LLMRunner(
+        Plan(["a", _billed(1000), "b"]),
+        budget=budget,
+        retry=RetryPolicy(sleep=lambda _s: None),
+        recorder=lambda call: costs.append(call.cost_usd),
+    )
+    ask = _ASK.model_copy(update={"model": "gemini-3.8-flash"})
+    assert price_for(ask.model) is not None  # the API sells one of the same name
+    assert [runner.complete(ask, purpose="t").text for _ in range(2)] == ["a", "b"]
+    assert budget.spent_usd == 0 and costs == [0.0] * 3
 
 
 def test_the_wait_for_room_ends_when_the_others_did_spend_it() -> None:

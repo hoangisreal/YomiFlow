@@ -253,10 +253,12 @@ def test_stop_sends_nothing_that_queues_for_a_one_at_a_time_model(
     ended: list[float] = []
     attempts = LLMRunner._attempts
 
-    def watched(self: LLMRunner, request: LLMRequest, purpose: str) -> tuple[LLMResult, int]:
+    def watched(
+        self: LLMRunner, request: LLMRequest, purpose: str, reserved: float
+    ) -> tuple[LLMResult, int]:
         asked.append(purpose)
         try:
-            return attempts(self, request, purpose)
+            return attempts(self, request, purpose, reserved)
         except Cancelled:
             ended.append(time.monotonic())
             raise

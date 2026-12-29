@@ -273,7 +273,7 @@ class EpubBook:
         fonts and replacing the identifier must agree on one element.
         """
         uid = self.opf.getroot().get("unique-identifier")
-        ids = list(self.opf.iterfind(".//opf:metadata/dc:identifier", NS))
+        ids = list(self.opf.iterfind(".//opf:metadata//dc:identifier", NS))
         return next((el for el in ids if el.get("id") == uid), ids[0] if ids else None)
 
     def unique_identifier(self) -> str:
@@ -287,7 +287,7 @@ class EpubBook:
     def _uuid_key(self) -> bytes | None:
         """Adobe's key: the 16 bytes of the book's UUID identifier (not always the unique one)."""
         ids = [self._unique_identifier()] + [
-            el.text or "" for el in self.opf.iterfind(".//opf:metadata/dc:identifier", NS)
+            el.text or "" for el in self.opf.iterfind(".//opf:metadata//dc:identifier", NS)
         ]
         for value in ids:
             hexed = re.sub(r"[^0-9a-fA-F]", "", value.strip().removeprefix("urn:uuid:"))
@@ -313,7 +313,7 @@ class EpubBook:
     def metadata(self, tag: str) -> list[str]:
         return [
             (el.text or "").strip()
-            for el in self.opf.iterfind(f".//opf:metadata/dc:{tag}", NS)
+            for el in self.opf.iterfind(f".//opf:metadata//dc:{tag}", NS)
             if (el.text or "").strip()
         ]
 
@@ -458,6 +458,20 @@ class EpubBook:
         )
         self._replaced.add(ENCRYPTION)
 
+    def _metadata(self) -> etree._Element:
+        """The OPF's ``<metadata>``, made when the book has none: it was imported all the same."""
+        found = self.opf.find(".//opf:metadata", NS)
+        if found is None:
+            found = etree.Element(f"{{{NS['opf']}}}metadata", nsmap={"dc": NS["dc"]})
+            self.opf.getroot().insert(0, found)
+        return found
+
+    def _dc_metadata(self) -> etree._Element:
+        """Where the ``dc:`` elements are: old EPUB 2 books keep them in a ``<dc-metadata>``."""
+        metadata = self._metadata()
+        inner = metadata.find("opf:dc-metadata", NS)
+        return metadata if inner is None else inner
+
     def set_language(self, lang: str, *, source: str = "en") -> None:
         """Set ``lang``/``xml:lang`` on every spine document and ``dc:language`` in the OPF.
 
@@ -488,9 +502,7 @@ class EpubBook:
                 ncx_root = tree.getroot()
                 if (ncx_root.get(XML_LANG) or source).lower().split("-")[0] == source:
                     ncx_root.set(XML_LANG, lang)
-        metadata = self.opf.find(".//opf:metadata", NS)
-        if metadata is None:
-            raise EpubError("tệp OPF không có <metadata>")
+        metadata = self._dc_metadata()
         langs = metadata.findall("dc:language", NS)
         if not langs:
             el = etree.SubElement(metadata, f"{{{NS['dc']}}}language")
@@ -548,9 +560,7 @@ class EpubBook:
         EPUB 3 readers (Apple Books, Thorium, KOReader) read the collection; Calibre and older
         apps read its own meta, which stays valid in EPUB 3 as a legacy OPF 2 meta.
         """
-        metadata = self.opf.find(".//opf:metadata", NS)
-        if metadata is None:
-            raise EpubError("tệp OPF không có <metadata>")
+        metadata = self._metadata()
         old_ids = set()
         for el in list(metadata.iterfind("opf:meta", NS)):
             if el.get("property") == "belongs-to-collection":
@@ -575,12 +585,9 @@ class EpubBook:
         self._opf_dirty = True
 
     def set_title(self, title: str) -> None:
-        el = self.opf.find(".//opf:metadata/dc:title", NS)
+        el = self.opf.find(".//opf:metadata//dc:title", NS)
         if el is None:
-            metadata = self.opf.find(".//opf:metadata", NS)
-            if metadata is None:
-                raise EpubError("tệp OPF không có <metadata>")
-            el = etree.SubElement(metadata, f"{{{NS['dc']}}}title")
+            el = etree.SubElement(self._dc_metadata(), f"{{{NS['dc']}}}title")
         el.text = title
         self._opf_dirty = True
 
@@ -592,9 +599,7 @@ class EpubBook:
         """
         real = {path: self.font_bytes(path) for path in self.obfuscated if self.has(path)}
         package = self.opf.getroot()
-        metadata = self.opf.find(".//opf:metadata", NS)
-        if metadata is None:
-            raise EpubError("tệp OPF không có <metadata>")
+        metadata = self._dc_metadata()
         target = self._identifier_element()
         if target is None:
             target = etree.SubElement(metadata, f"{{{NS['dc']}}}identifier")

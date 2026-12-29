@@ -437,10 +437,21 @@ def unlock_translation(conn: sqlite3.Connection, *, segment_id: int) -> None:
             "UPDATE translation SET human_locked = 0, locked_at = NULL WHERE segment_id = ?",
             (segment_id,),
         )
+        own = get_volume(conn, seg.volume_id).series_id
         conn.execute(
-            "DELETE FROM human_override WHERE source_hash = ? AND series_id = "
-            "(SELECT series_id FROM volume WHERE id = ?)",
-            (seg.source_hash, seg.volume_id),
+            "DELETE FROM human_override WHERE series_id = ? AND source_hash = ?",
+            (own, seg.source_hash),
+        )
+        # Also in the series the volume has left, or moving it back would lock the line again;
+        # but only this line's own edits, not what was typed for another volume there since.
+        conn.executemany(
+            "DELETE FROM human_override WHERE series_id = ? AND source_hash = ? AND text IN "
+            "(SELECT text FROM translation WHERE segment_id = ? UNION "
+            "SELECT text FROM translation_attempt WHERE segment_id = ? AND origin = 'human')",
+            [
+                (sid, seg.source_hash, segment_id, segment_id)
+                for sid in series_left(conn, seg.volume_id) - {own}
+            ],
         )
 
 

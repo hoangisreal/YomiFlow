@@ -154,7 +154,12 @@ def drop_incoming(settings: Settings, incoming_id: str) -> None:
 def sweep_incoming(settings: Settings, *, older_than_s: float = KEEP_S) -> int:
     """Remove books left waiting (the app was closed); returns how many. Copies a killed upload or
     import left half made go too."""
-    halves = [*settings.data_dir.glob("*.upload"), *settings.books_dir.glob(".*.part")]
+    # Only names our ``mkstemp`` calls give (eight random characters; ``.<book>-`` until 0.6.2,
+    # ``.import-`` now): the folder may hold files of the user's own.
+    halves = [
+        *settings.data_dir.glob("tmp????????.upload"),
+        *settings.books_dir.glob(".*-????????.part"),
+    ]
     for half in halves:
         with contextlib.suppress(OSError):  # another process was faster, or still has it open
             if time.time() - half.stat().st_mtime > older_than_s:

@@ -14,7 +14,14 @@ from support.pipeline import run_mock_prescan as _prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible, save_bible
-from yomiflow.content.bible.model import Bible, Character, merge_bibles
+from yomiflow.content.bible.model import (
+    Bible,
+    Character,
+    assign_codes,
+    free_id,
+    merge_bibles,
+    slugify,
+)
 from yomiflow.engines.prescan import prompts
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.infra.llm.errors import AccountError, BudgetExceededError, FatalProviderError
@@ -1248,3 +1255,36 @@ def test_the_narrator_is_who_has_the_name_not_who_has_it_as_a_code(tmp_path: Pat
 
     bible = _prescan(db, vol, MockProvider(responder=answer))
     assert {p.character for p in bible.pov} == {"yu"}
+
+
+@pytest.mark.parametrize(
+    ("known", "reduced", "narrator"),
+    [
+        # Volume 2 has somebody new whose name in kanji comes to the same id.
+        (["佐藤"], [{"name": "水城"}], "佐藤"),
+        # The model takes Aoi for a nickname of Rin; the series knows both.
+        (["Rin", "Aoi"], [{"name": "Rin", "aliases": ["Aoi"]}], "Aoi"),
+    ],
+)
+def test_a_narrator_only_the_series_knows_is_not_taken_for_somebody_else(
+    tmp_path: Path, known: list[str], reduced: list[dict[str, Any]], narrator: str
+) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    series = repo.get_volume(conn, vol).series_id
+    before = Bible(series="S")
+    for name in known:
+        before.characters.append(Character(id=free_id(before, slugify(name)), name=name))
+    assign_codes(before)
+    save_bible(conn, series, before)
+    conn.commit()
+
+    def answer(request: LLMRequest) -> str:
+        task = request.messages[0].content.splitlines()[0]
+        if task == "TASK: map":
+            return json.dumps({"present": [narrator], "narrator": narrator})
+        return json.dumps({"characters": reduced})
+
+    bible = _prescan(db, vol, MockProvider(responder=answer))
+    names = {c.id: c.name for c in bible.characters}
+    assert {names[p.character] for p in bible.pov} == {narrator}
+    assert sorted(names.values()) == sorted({*known, *(r["name"] for r in reduced)})

@@ -471,6 +471,7 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
             taken = {c.code for c in merged.characters} | {
                 o for c in merged.characters for o in c.old_codes
             }
+            taken |= {n.lower() for c in merged.characters for n in c.names()}  # see assign_codes
             nc.code = "" if nc.code in taken else nc.code
             merged.characters.append(nc)
             # Edges of `new` still use the original id: map it to the (possibly renamed) one.
@@ -527,6 +528,10 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
         elif current.status != "proposed" or current.terms_from == REFERENCE:
             # A reviewed edge is the user's decision, and words seen in the user's reference
             # translation are evidence a model's guess does not outweigh: only suggest.
+            same = (volume, edge_key(edge))  # each try after a failed chapter suggests it again
+            merged.proposals = [
+                p for p in merged.proposals if (p.source_volume, edge_key(p)) != same
+            ]
             merged.proposals.append(edge)
         elif current.anchor_key() == edge.anchor_key():
             merged.edges[merged.edges.index(current)] = edge

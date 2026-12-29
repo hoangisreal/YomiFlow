@@ -268,3 +268,17 @@ def test_a_partial_run_keeps_the_narrators_of_the_chapters_it_could_not_read() -
     for replace, told in ((False, {1: "tom", 2: "rin"}), (True, {1: "tom"})):
         merged = merge_bibles(old, new, volume=1, replace=replace)
         assert {p.chapter: p.character for p in merged.pov} == told
+
+
+def test_a_newcomer_brings_no_code_that_is_a_nickname_here() -> None:
+    merged = merge_bibles(_cast("Aoi", aoi=["Yu"]), _cast("Yuki"), volume=2)
+    assert {c.id: c.code for c in merged.characters}["yuki"] != "yu"
+
+
+def test_a_partial_run_tried_again_suggests_a_pair_once() -> None:
+    old, new = _cast("Rin", "Tom"), _cast("Rin", "Tom")
+    old.edges = [Edge(src="rin", dst="tom", self_term="em", other_term="anh", status="pinned")]
+    new.edges = [Edge(src="rin", dst="tom", self_term="tôi", other_term="cậu")]
+    for _ in range(2):
+        old = merge_bibles(old, new, volume=1, replace=False)
+    assert [(p.self_term, p.other_term) for p in old.proposals] == [("tôi", "cậu")]

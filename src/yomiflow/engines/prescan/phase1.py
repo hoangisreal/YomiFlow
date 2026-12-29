@@ -16,9 +16,11 @@ from pathlib import Path
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import (
     Bible,
+    Character,
     ScenePov,
     apply_style,
     established_edges,
+    free_id,
     merge_bibles,
 )
 from yomiflow.content.bible.xungho import (
@@ -128,6 +130,18 @@ def run_prescan(
         )
     finally:
         conn.close()
+
+
+def _named(who: str, *bibles: Bible) -> Character | None:
+    """Whom a chapter means by ``who``: somebody's own name before a nickname, in any of the
+    bibles, and a nickname before a code, which can be the name of somebody else."""
+    low = who.strip().lower()
+    ways: tuple[Callable[[Bible], Character | None], ...] = (
+        lambda b: next((c for c in b.characters if c.name.strip().lower() == low), None),
+        lambda b: b.by_name(who),
+        lambda b: b.character(who),
+    )
+    return next((c for find in ways for b in bibles if (c := find(b)) is not None), None)
 
 
 def _run(
@@ -446,16 +460,14 @@ def _run(
             continue
         # Reduce may leave a recurring narrator out of a later volume: the series bible's id is
         # valid after the merge too.
-        who = facts_.narrator  # a name, which can also be the code of somebody else
-        narrator = (
-            fresh.by_name(who)
-            or series_bible.by_name(who)
-            or fresh.character(who)
-            or series_bible.character(who)
-        )
+        narrator = _named(facts_.narrator, fresh, series_bible)
         if narrator is None:
             logger.warning("chương %d: người kể %r không khớp nhân vật nào", ch_no, facts_.narrator)
             continue
+        if narrator not in fresh.characters:
+            # Under an id nobody has in ``fresh``: the merge finds the person by name again.
+            narrator = narrator.model_copy(deep=True, update={"id": free_id(fresh, narrator.id)})
+            fresh.characters.append(narrator)
         fresh.pov.append(
             ScenePov(volume=volume.ordinal, chapter=ch_no, scene=0, character=narrator.id)
         )

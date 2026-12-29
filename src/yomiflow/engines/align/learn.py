@@ -360,6 +360,8 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
             continue
         if existing.name_vi == vi:
             existing.evidence = list(dict.fromkeys(existing.evidence + evidence))[:MAX_EVIDENCE]
+            if existing.status == "proposed":  # a later guess must not replace it
+                existing.origin = REFERENCE
             report.confirmed += 1
         elif existing.status != "proposed":
             report.kept.append(
@@ -389,6 +391,8 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
             report.added += 1
         elif g.target == vi:
             g.evidence = list(dict.fromkeys(g.evidence + evidence))[:MAX_EVIDENCE]
+            if g.status == "proposed":
+                g.origin = REFERENCE
             report.confirmed += 1
         elif g.status != "proposed":
             report.kept.append(f"{g.source}: bạn chọn “{g.target}”, bản dịch viết “{vi}”")

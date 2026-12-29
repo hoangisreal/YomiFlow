@@ -55,7 +55,7 @@ Paths without a top folder are in `src/yomiflow/`.
 ```bash
 uv run pytest -q                      # never touches the network: LLMs are mocked
 uv run ruff format . && uv run ruff check .
-uv run mypy                           # strict, src + tests
+uv run mypy                           # strict, every .py file of the repo
 pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir desktop/app test
 ```
 The API contract is snapshotted: after changing `/api/v1`, run

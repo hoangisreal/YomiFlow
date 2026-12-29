@@ -1,21 +1,32 @@
 """Reimport a volume (its source or a Sigil-fixed EPUB), keeping translations, locks."""
 
+import json
+import re
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from support.epub_builder import Chapter, build_epub
 from support.yf_helpers import translator_responder
 
+from yomiflow.content.bible.io import save_bible
+from yomiflow.content.bible.model import Bible, GlossaryEntry
 from yomiflow.content.segment.structure import PIPELINE_VERSION
+from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.translate.audit import audit_volume_quality
+from yomiflow.engines.translate.choices import DISMISSED_EVENT, without_dismissed
 from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.reading import ReadResult, read_volume
+from yomiflow.engines.translate.state import RefineMode
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
 from yomiflow.usecases.library.export import export_volume
 from yomiflow.usecases.library.importing import file_sha256, import_epub
-from yomiflow.usecases.library.reimport import reimport_volume
+from yomiflow.usecases.library.reimport import _rebuild_turns, reimport_volume
 
 P = [f"Paragraph number {i} walks along the river with a steady pace." for i in range(6)]
 
@@ -287,8 +298,6 @@ def test_archived_volume_refuses_work_and_points_to_its_replacement(tmp_path: Pa
 
 
 def test_qa_dismissals_follow_carried_text(tmp_path: Path) -> None:
-    from yomiflow.engines.qa.checks import run_qa
-
     conn = connect(tmp_path / "s.db")
     old = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
     _translate_all(conn, old)
@@ -321,3 +330,87 @@ def test_a_cut_short_library_copy_is_copied_again(tmp_path: Path) -> None:
     import_epub(conn, src, books_dir=books, series="S")
     assert stored.read_bytes() == src.read_bytes()
     assert [p.name for p in books.iterdir()] == [stored.name]  # no temp file left behind
+
+
+def _paid(db: Path, vol: int, asks: Callable[[LLMRunner], object]) -> int:
+    """How many requests ``asks`` sends."""
+
+    def answer(request: LLMRequest) -> str:
+        schema = "\n".join(m.content for m in request.messages)
+        if "terminology_score" in schema:
+            return json.dumps(dict.fromkeys(SCORES, 90))
+        found = re.search(r"\[(\d+)\]\n[^\n]*number 1 ", request.messages[-1].content)
+        if '"errors"' in schema:
+            wrong = {"kind": "style", "severity": "minor", "quote": "number 1"}
+            return json.dumps({"errors": [wrong | {"line": int(found[1])}] if found else []})
+        return "OK"
+
+    mock = MockProvider(responder=answer)
+    asks(LLMRunner(mock, retry=RetryPolicy(sleep=lambda _: None)))
+    return len(mock.calls)
+
+
+SCORES = ("terminology_score", "consistency_score", "style_score")
+
+
+@pytest.mark.parametrize("edited", [False, True])
+def test_paid_reading_is_not_paid_for_again(tmp_path: Path, edited: bool) -> None:
+    db = tmp_path / "s.db"
+    conn = connect(db)
+    vol = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, vol)
+    _rebuild_turns(conn, vol)
+
+    def refine(mode: RefineMode) -> Callable[[LLMRunner], object]:
+        return lambda r: Translator(db, runner=r, model="m").refine_volume(vol, mode=mode)
+
+    steps: dict[str, Callable[[LLMRunner], object]] = {
+        "session": refine("session"),
+        "editor": refine("editor"),
+        "score": lambda r: audit_volume_quality(db, r, "m", vol),
+        "read": lambda r: read_volume(db, r, "m", vol),
+    }
+    assert {name: _paid(db, vol, step) for name, step in steps.items()} == dict.fromkeys(steps, 2)
+    assert {name: _paid(db, vol, step) for name, step in steps.items()} == dict.fromkeys(steps, 0)
+    # Twice: the second one starts from ids that were themselves carried over.
+    new = [*P[:3], "Quite another paragraph stands here now.", *P[4:]] if edited else P
+    for name in ("b.epub", "c.epub"):
+        book = _book(tmp_path / name, new, css=f"p {{ margin: {name[0]} }}")
+        vol = reimport_volume(conn, vol, book, books_dir=tmp_path / "b").volume_id
+    # Only the second chapter changed. The session pass skips it: it is not all translated now.
+    again = 1 if edited else 0
+    expected = {"session": 0, "editor": again, "score": again, "read": again}
+    assert {name: _paid(db, vol, step) for name, step in steps.items()} == expected
+    line = next(s for s in repo.list_segments(conn, volume_id=vol) if s.plain_text == P[1])
+    found: list[ReadResult] = []
+    _paid(db, vol, lambda r: found.append(read_volume(db, r, "m", vol)))
+    assert [(f.segment_id, f.chapter_id) for f in found[0].findings] == [(line.id, line.chapter_id)]
+
+
+def test_a_dismissed_review_finding_stays_dismissed(tmp_path: Path) -> None:
+    db = tmp_path / "s.db"
+    conn = connect(db)
+    vol = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, vol)
+    read: list[ReadResult] = []
+    _paid(db, vol, lambda r: read.append(read_volume(db, r, "m", vol)))
+    (f,) = read[0].findings
+    payload = {"segment_id": f.segment_id, "kind": f.kind, "line_hash": f.line_hash}
+    repo.add_event(conn, volume_id=vol, kind=DISMISSED_EVENT, payload=payload | {"dismissed": True})
+    vol = reimport_volume(conn, vol, None, books_dir=tmp_path / "b").volume_id
+    _paid(db, vol, lambda r: read.append(read_volume(db, r, "m", vol)))
+    assert without_dismissed(conn, vol, read[1], 0).dismissed == 1
+
+
+def test_a_dismissed_finding_about_the_volume_stays_dismissed(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(conn, _book(tmp_path / "a.epub", P), books_dir=tmp_path / "b", series="S")
+    _translate_all(conn, vol)
+    term = GlossaryEntry(source="river", target="sông", status="confirmed")
+    save_bible(conn, 1, Bible(series="S", glossary=[term]))
+    run_qa(conn, vol)
+    (drift,) = [i for i in repo.list_qa_issues(conn, volume_id=vol) if i.segment_id is None]
+    repo.resolve_qa_issue(conn, drift.id)
+    vol = reimport_volume(conn, vol, None, books_dir=tmp_path / "b").volume_id
+    run_qa(conn, vol)
+    assert not [i for i in repo.list_qa_issues(conn, volume_id=vol) if i.segment_id is None]

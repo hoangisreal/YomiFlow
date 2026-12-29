@@ -27,6 +27,7 @@ from yomiflow.content.segment.placeholder import unescape
 from yomiflow.engines.lines import TAG_RE, parse_notes, without_translator_note
 from yomiflow.engines.pool import run_pool
 from yomiflow.engines.translate import prompt
+from yomiflow.engines.translate.answers import chapter_keys
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -146,6 +147,7 @@ def _parts(
     lang: str,
 ) -> list[_Part]:
     parts: list[_Part] = []
+    known_as = chapter_keys(conn, volume.id)
     for chapter in repo.list_chapters(conn, volume.id):
         segs = repo.list_segments(conn, chapter_id=chapter.id)
         trs = repo.current(repo.get_translations(conn, [s.id for s in segs]))
@@ -186,7 +188,7 @@ def _parts(
                 (
                     prompt.version_for(prompt.READ_VERSION, lang),
                     asker,
-                    str(chapter.id),
+                    str(known_as.get(chapter.id, chapter.id)),
                     system,
                     user,
                 )

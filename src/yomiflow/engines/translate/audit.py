@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 
 from yomiflow.content.bible.io import load_bible
 from yomiflow.engines.translate import prompt
+from yomiflow.engines.translate.answers import chapter_keys
 from yomiflow.engines.translate.choices import (
     UndoableBatch,
     undoable_batch,
@@ -225,6 +226,7 @@ def audit_volume_quality(
         all_issues = repo.list_qa_issues(conn, volume_id=volume_id)
         all_segs = repo.list_segments(conn, volume_id=volume_id)
         trs = repo.current(repo.get_translations(conn, [s.id for s in all_segs]))
+        known_as = chapter_keys(conn, volume_id)
         stored = {
             str(e["key"]): e for e in repo.list_events(conn, volume_id=volume_id, kind=SCORE_EVENT)
         }
@@ -280,7 +282,7 @@ def audit_volume_quality(
                 (
                     prompt.version_for(prompt.AUDIT_VERSION, lang),
                     f"{runner.provider.name}:{model}:{thinking}",
-                    str(ch.id),
+                    str(known_as.get(ch.id, ch.id)),
                     sys_prompt,
                     request,
                 )

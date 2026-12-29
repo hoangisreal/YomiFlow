@@ -37,6 +37,16 @@ def carry_dismissals(
         )
 
 
+def carry_volume_dismissals(conn: sqlite3.Connection, *, from_volume: int, to_volume: int) -> None:
+    """Dismissed findings about a whole volume stay dismissed on the one that replaces it."""
+    conn.execute(
+        "INSERT INTO qa_issue (volume_id, severity, code, message, resolved, fingerprint) "
+        "SELECT ?, severity, code, message, 1, fingerprint FROM qa_issue "
+        "WHERE volume_id = ? AND segment_id IS NULL AND resolved = 1",
+        (to_volume, from_volume),
+    )
+
+
 # ------------------------------------------------------------------ QA inbox
 def clear_qa_issues(
     conn: sqlite3.Connection, *, volume_id: int, segment_ids: Sequence[int], whole: bool

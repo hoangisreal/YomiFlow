@@ -77,6 +77,7 @@ from yomiflow.infra.store.repo.events import (
 )
 from yomiflow.infra.store.repo.issues import (
     carry_dismissals,
+    carry_volume_dismissals,
     clear_qa_issues,
     filter_qa_issues,
     get_qa_issue,
@@ -309,6 +310,7 @@ __all__ = [
     "carry_dismissals",
     "carry_prescan",
     "carry_translation",
+    "carry_volume_dismissals",
     "chapter_progress",
     "clear_machine_translations",
     "clear_prescan",

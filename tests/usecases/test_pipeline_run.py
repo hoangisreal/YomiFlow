@@ -749,7 +749,7 @@ def test_auto_run_skips_a_current_audit_and_keeps_its_counts(
     assert calls == 1
     second = pipeline.run_auto(settings, vid)
     assert calls == 1
-    assert second.steps_done == list(pipeline.AUTO_STEPS)
+    assert second.steps_done == ["qa", "export"]  # no model has anything left to do
     assert (second.open_issues, second.score) == (first.open_issues, first.score)
     assert (second.redo_written, second.redo_rounds) == (
         first.redo_written,

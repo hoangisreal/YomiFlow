@@ -205,7 +205,7 @@ def test_an_automatic_run_that_only_lacked_its_book_is_not_free_to_start_over(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings, vol, _hand = _library(tmp_path)
-    monkeypatch.setattr(services, "only_export_left", lambda *_a: True)
+    monkeypatch.setattr(services, "models_done", lambda *_a: True)
     monkeypatch.setattr(planning, "RANGE", (1e4, 2e4))  # the tiny book costs less than a cent
     assert planning.plan(settings, vol, mode="auto").high_usd == 0
     again = planning.plan(settings, vol, mode="auto", start_over="keep")

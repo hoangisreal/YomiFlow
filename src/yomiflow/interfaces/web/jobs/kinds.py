@@ -371,7 +371,7 @@ def start_checked(
     UnknownJobError."""
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, vid)
-    export_only = kind == "auto" and start_over is None and services.only_export_left(settings, vid)
+    export_only = kind == "auto" and start_over is None and services.models_done(settings, vid)
     fn = job_fn(
         settings,
         vid,

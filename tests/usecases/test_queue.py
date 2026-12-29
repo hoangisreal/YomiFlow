@@ -335,7 +335,7 @@ def test_a_finished_volume_whose_book_is_gone_gets_only_its_book_again(tmp_path:
         todo = [v.id for v in services.queue_volumes(at, sid, mode="auto")]
         for vid in (v1, v2):  # the page offers the book exactly while the queue counts it
             assert services.last_export(at, vid)[0].downloadable == (vid not in todo)
-            assert services.only_export_left(at, vid) == (vid in todo)
+            assert planning.plan(at, vid, mode="auto").export_only
         return todo
 
     pipeline.run_auto_queue(settings, sid)

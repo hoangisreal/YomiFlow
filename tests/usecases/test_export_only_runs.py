@@ -89,6 +89,13 @@ def test_one_volume_gets_its_book_without_a_key(series: tuple[Settings, int, lis
     job, _new = start_checked(manager, settings, vid, "auto")
     assert _ended(settings, job) == "done"
     assert _books(settings) == 1
+    # The volume is finished now, its book is there: asked for again, the book is all there is.
+    plan = planning.plan(settings, vid, mode="auto")
+    assert (plan.export_only, plan.ready, plan.high_usd, plan.high_minutes) == (True, True, 0, 0)
+    job, _new = start_checked(manager, settings, vid, "auto")
+    assert _ended(settings, job) == "done"
+    _needs_review(settings, vid)
+    assert not planning.plan(settings, vid, mode="auto").export_only
 
 
 def test_starting_over_is_never_taken_for_writing_the_book(

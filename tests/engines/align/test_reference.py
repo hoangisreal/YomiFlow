@@ -9,6 +9,7 @@ import json
 import threading
 import time
 from collections import Counter
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -32,7 +33,7 @@ from yomiflow.engines.align.aligner import align_chapters, align_paragraphs
 from yomiflow.engines.align.reader import read_reference
 from yomiflow.engines.align.store import load_alignment, reference_path
 from yomiflow.engines.translate.prompt import STYLE_EXAMPLES_HEADING, system_prompt
-from yomiflow.infra.llm.errors import BudgetExceededError, FatalProviderError
+from yomiflow.infra.llm.errors import BudgetExceededError, FatalProviderError, ProviderError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
@@ -43,7 +44,7 @@ from yomiflow.infra.store.errors import StoreError
 from yomiflow.infra.system import filelock
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.shared.errors import code_of
+from yomiflow.shared.errors import Cancelled, code_of
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.library.importing import import_epub
@@ -369,6 +370,76 @@ def test_learned_words_fill_a_new_pair_and_survive_a_phase1_rerun() -> None:
     assert merged.glossary[0].target == "Cổng Trăng"
     merged_tomo = merged.by_name("Tomo")
     assert merged_tomo is not None and merged_tomo.name_vi == "Tomo"
+
+
+def test_a_stopped_learn_goes_on_with_the_batches_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(learn, "batches", partial(learn.batches, limit=1_500))
+    settings, vid = _volume(tmp_path)
+    settings = settings.model_copy(update={"concurrency": 1})
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    whole = MockProvider(responder=_reply)
+    _mock_runner(monkeypatch, whole)
+    other, theirs = _volume(tmp_path / "other")
+    services.add_reference(other, theirs, _vi_file(tmp_path / "other"))
+    at_once = services.learn_from_reference(other, theirs)
+    total = len(whole.calls)
+    assert total >= 4
+
+    cancel = threading.Event()
+
+    def stopping(request: LLMRequest) -> str:
+        if len(mock.calls) == 3:
+            cancel.set()
+        if len(mock.calls) == 5:
+            raise ProviderError("trả lời hỏng")
+        return _reply(request)
+
+    mock = MockProvider(responder=stopping)
+    _mock_runner(monkeypatch, mock)
+    with pytest.raises(Cancelled):
+        services.learn_from_reference(settings, vid, cancel=cancel)
+    assert len(mock.calls) == 3
+    # One batch fails for good: what the others said is merged, and only it is asked again.
+    first = services.learn_from_reference(settings, vid)
+    assert (first.batches, first.failed_batches, len(mock.calls)) == (total, 1, total)
+    second = services.learn_from_reference(settings, vid)
+    assert (second.failed_batches, len(mock.calls)) == (0, total + 1)
+    assert second.dropped == at_once.dropped
+    with open_db(settings.db_path) as conn, open_db(other.db_path) as conn2:
+        got, want = load_bible(conn, 1), load_bible(conn2, 1)
+    assert {(e.src, e.dst, e.self_term) for e in got.edges} == {
+        (e.src, e.dst, e.self_term) for e in want.edges
+    }
+    # A run that heard every batch is over: learning again asks again.
+    services.learn_from_reference(settings, vid)
+    assert len(mock.calls) == total + 1 + total
+
+
+def test_removing_the_translation_removes_the_answers_about_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(learn, "batches", partial(learn.batches, limit=1_500))
+    settings, vid = _volume(tmp_path)
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    cancel = threading.Event()
+
+    def stopping(request: LLMRequest) -> str:
+        cancel.set()
+        return _reply(request)
+
+    _mock_runner(monkeypatch, MockProvider(responder=stopping))
+    with pytest.raises(Cancelled):
+        services.learn_from_reference(settings, vid, cancel=cancel)
+
+    def kept() -> int:
+        with open_db(settings.db_path) as conn:
+            return len(repo.list_events(conn, volume_id=vid, kind=services.reference.REPLY_EVENT))
+
+    assert kept() >= 1
+    services.remove_reference(settings, vid)
+    assert kept() == 0
 
 
 def test_learning_needs_a_reference_and_runs_under_budget_and_lock(

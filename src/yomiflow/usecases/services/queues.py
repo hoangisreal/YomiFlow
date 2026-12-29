@@ -126,16 +126,10 @@ def _translated(conn: sqlite3.Connection, settings: Settings, vol: repo.VolumeRo
     return vol.status == "translated" and (dry or not repo.has_dry_run(conn, vol.id))
 
 
-def only_export_left(settings: Settings, volume_id: int) -> bool:
-    """An automatic run got through its review and stopped before the book was written: going
-    through the paid steps again would edit, and charge for, what is finished."""
-    with open_db(settings.db_path) as conn:
-        exported = export_current(conn, settings, volume_id)
-    return not exported and models_done(settings, volume_id)
-
-
 def models_done(settings: Settings, volume_id: int) -> bool:
-    """Nothing in the volume waits for a model: translated, and reviewed by the automatic mode."""
+    """Nothing in the volume waits for a model: translated, and reviewed by the automatic mode.
+    Another automatic run only writes the book: going through the paid steps again would edit,
+    and charge for, what is finished."""
     with open_db(settings.db_path) as conn:
         done = _translated(conn, settings, repo.get_volume(conn, volume_id))
     return done and auto_cycle_current(settings, volume_id)

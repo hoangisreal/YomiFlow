@@ -12,6 +12,8 @@
   never DeepSeek off-peak on a gateway). When a response reports `usage.cost` (e.g. OpenRouter), that exact USD is
   recorded and counted by `Budget`. A model still without an upfront price is never blocked and confirms once,
   deferring spending limits to the provider account. No OpenRouter `:free` models.
+- **Budget under parallel calls:** each call reserves its worst case before it is sent. One that only lacks what calls
+  on their way still hold waits for them; the run ends on the budget only when what is spent leaves no room.
 - **Prompt cache:** a vendor that documents a way to keep a conversation on the server holding its cache gets one:
   a hash of its first two messages, as a header (`session_header`) or `prompt_cache_key`. Where a cache must be asked
   for (Anthropic; Claude and Qwen on OpenRouter, `cache_marks`), `cache_points` marks the system prompt, the chapter

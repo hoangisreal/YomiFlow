@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
 
 from yomiflow.infra.llm.errors import BudgetExceededError
+from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import (
     Budget,
     Price,
@@ -19,8 +22,9 @@ from yomiflow.infra.llm.pricing import (
     seconds_until_offpeak,
 )
 from yomiflow.infra.llm.profiles import ModelPrice
-from yomiflow.infra.llm.types import Usage
-from yomiflow.shared.errors import code_of
+from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
+from yomiflow.shared.errors import Cancelled, code_of
 
 
 @pytest.mark.parametrize(
@@ -161,6 +165,65 @@ def test_budget_boundaries_settle_check_charge_and_concurrency() -> None:
         t.join()
     assert wins == 4
     assert shared.spent_usd == pytest.approx(1.0)
+
+
+def _priced_runner(
+    budget: Budget, provider: MockProvider, cancel: threading.Event | None = None
+) -> LLMRunner:
+    # 1000 output tokens may cost 0.60 USD; the replies below use a sixth of them.
+    prices = {"m": ModelPrice(input=0.0, cached_input=0.0, output=600.0)}
+    return LLMRunner(provider, budget=budget, fetched_prices=prices, cancel=cancel)
+
+
+_ASK = LLMRequest(model="m", messages=(Message(role="user", content="q"),), max_output_tokens=1000)
+
+
+def test_a_call_waits_for_the_room_others_only_reserved() -> None:
+    at_once: list[int] = []
+
+    class Slow(MockProvider):
+        def complete(self, request: LLMRequest) -> LLMResult:
+            at_once.append(1)
+            time.sleep(0.05)
+            at_once.append(-1)
+            usage = Usage(output_tokens=160)
+            return LLMResult(provider="mock", model="m", text="a", usage=usage)
+
+    budget = Budget(1.0)
+    runner = _priced_runner(budget, Slow())
+    # One after the other they all fit: 0.096 each, and before the fifth 0.384 + 0.60 < 1.
+    with ThreadPoolExecutor(5) as pool:
+        calls = [pool.submit(runner.complete, _ASK, purpose="t") for _ in range(5)]
+    assert [c.result().text for c in calls] == ["a"] * 5
+    assert at_once == [1, -1] * 5  # two worst cases never fit, so two calls never ran together
+    assert budget.spent_usd == pytest.approx(5 * 0.096)
+    with pytest.raises(BudgetExceededError):
+        runner.complete(_ASK, purpose="t")
+
+
+def test_the_wait_for_room_ends_when_the_others_did_spend_it() -> None:
+    budget = Budget(1.0)
+    first = budget.reserve(0.6)
+    threading.Timer(0.05, budget.settle, (first, 0.6)).start()
+    with pytest.raises(BudgetExceededError):
+        budget.reserve(0.6, lambda: False)
+    assert budget.spent_usd == pytest.approx(0.6)
+    with pytest.raises(BudgetExceededError):  # what is spent leaves no room: nothing to wait for
+        budget.settle(budget.reserve(0.3), 0.3)
+        budget.reserve(0.2, lambda: False)
+
+
+def test_a_stop_ends_the_wait_for_room() -> None:
+    cancel = threading.Event()
+    budget = Budget(1.0)
+    held = budget.reserve(0.6)
+    mock = MockProvider()
+    threading.Timer(0.05, cancel.set).start()
+    with pytest.raises(Cancelled):
+        _priced_runner(budget, mock, cancel).complete(_ASK, purpose="t")
+    assert not mock.calls
+    budget.settle(held, 0.0)
+    assert budget.spent_usd == 0.0
 
 
 def test_cost_usd_cache_write_and_batch_discount() -> None:

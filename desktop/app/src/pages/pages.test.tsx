@@ -764,10 +764,21 @@ it('side by side, a save does not scroll back to the line the link named', async
   expect(scrolled).toEqual(['seg-4'])
 })
 
-describe('what is typed in the editor is never dropped without a word', () => {
+describe('what is typed is never dropped without a word', () => {
   const box = (id: number) => document.querySelector<HTMLTextAreaElement>(`#seg-${id} textarea`)!
   const type = (el: Element, value: string) => fireEvent.change(el, { target: { value } })
   const para = (id: number) => document.querySelector(`#para-${id} > p`)!
+  /** A finished volume with one finding, its quick fix open. */
+  const openQuickFix = async () => {
+    const issue = { id: 9, segment_id: 2, code: 'length', severity: 'error', message: 'ngắn', resolved: false }
+    db.issues = () => ({
+      total: 1, kinds: [{ code: 'length', severity: 'error', issues: 1, lines: 1 }], segment_ids: [2],
+      items: [{ issue, line: db.segments[1], before: null, after: null }],
+    })
+    await open('/v/1')
+    fireEvent.click((await screen.findAllByRole('button', { name: i18n.t('flow.fix') }))[0]!)
+    return () => screen.getAllByRole('textbox', { name: i18n.t('flow.saveEdit') })[0]!
+  }
   /** The sidecar answers PUTs to `path` only once the returned function is called. */
   const hold = (path: string) => {
     const answerNow = globalThis.fetch
@@ -817,6 +828,31 @@ describe('what is typed in the editor is never dropped without a word', () => {
     expect(box(2)).toBeVisible()
   })
 
+  it('takes no words while a quick fix is being saved: its row may go away then', async () => {
+    const quick = await openQuickFix()
+    const release = hold('/segments/2')
+    type(quick(), 'Sửa lần một.')
+    fireEvent.click(screen.getAllByRole('button', { name: i18n.t('flow.saveEdit') })[0]!)
+    await settle()
+    expect(quick()).toHaveAttribute('readonly')
+    await release()
+    expect(db.segments[1].translation.text).toBe('Sửa lần một.')
+    expect(quick()).not.toHaveAttribute('readonly')
+    expect(quick()).toHaveValue('Sửa lần một.')
+  })
+
+  it('asks before leaving a quick fix that is not saved', async () => {
+    const quick = await openQuickFix()
+    type(quick(), 'Sửa dở.')
+    void router.navigate({ to: '/settings' })
+    await settle()
+    expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('editor.leaveUnsaved', { count: 1 }))
+    expect(router.state.location.pathname).toBe('/v/1')
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+    await settle()
+    expect(router.state.location.pathname).toBe('/settings')
+  })
+
   it("keeps a half-typed translator's note when another paragraph opens", async () => {
     db.notes = true
     await open('/v/1/editor', { chapter: 1 })
@@ -844,6 +880,50 @@ describe('what is typed in the editor is never dropped without a word', () => {
     await settle()
     expect(router.state.location.pathname).toBe('/v/1')
   })
+})
+
+it('a save in the editor does not load every line of the book again', async () => {
+  await open('/v/1/editor', { segment: 2 }) // a link that names no chapter: the book is searched once
+  const whole = () => fetched.filter((path) => path === '/volumes/1/segments').length
+  expect(whole()).toBe(1)
+  const box = () => document.querySelector<HTMLTextAreaElement>('#seg-2 textarea')!
+  fireEvent.change(box(), { target: { value: 'Sửa.' } })
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.save') }))
+  await settle()
+  expect(db.segments[1].translation.text).toBe('Sửa.')
+  expect(whole()).toBe(1)
+})
+
+it('a preview that comes after the search was changed is not offered for writing', async () => {
+  let release = () => {}
+  const gate = new Promise<void>((r) => (release = r))
+  const other = globalThis.fetch
+  vi.stubGlobal('fetch', async (req: Request) => {
+    if (!req.url.endsWith('/replace/preview')) return other(req)
+    await gate
+    const match = { segment_id: 1, chapter: 'One', ordinal: 1, before: 'Rin', after: 'Lin', error: null, human_locked: false }
+    return new Response(JSON.stringify({ matches: [match], truncated: false }), { headers: { 'content-type': 'application/json' } })
+  })
+  await open('/v/1/tools')
+  const find = await screen.findByRole('textbox', { name: i18n.t('tools.find') })
+  fireEvent.change(find, { target: { value: 'Rin' } })
+  fireEvent.submit(find.closest('form')!)
+  await settle()
+  fireEvent.change(find, { target: { value: 'Rina' } })
+  release()
+  await settle()
+  expect(screen.queryByText('Lin')).toBeNull()
+  expect(screen.queryByRole('button', { name: i18n.t('tools.apply', { count: 1 }) })).toBeNull()
+})
+
+it('what was typed for one volume is not there in the next one', async () => {
+  const same = globalThis.fetch
+  vi.stubGlobal('fetch', (req: Request) => same(new Request(req.url.replace('/volumes/2', '/volumes/1'), req)))
+  await open('/v/1/tools')
+  const find = () => screen.findByRole('textbox', { name: i18n.t('tools.find') })
+  fireEvent.change(await find(), { target: { value: 'Rin' } })
+  await go('/v/2/tools')
+  expect(await find()).toHaveValue('')
 })
 
 it('the reader shows an ampersand as one, not as its code', async () => {

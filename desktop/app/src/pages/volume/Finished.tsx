@@ -7,6 +7,7 @@ import { Button, ErrorBox, Loading } from '../../components/ui'
 import { checksCut, doneKind } from '../../lib/jobs/finished'
 import { issuePageKey, useIssuePage, type IssueFilter } from '../../lib/text/issuePage'
 import { useStartJob } from '../../lib/jobs/volume'
+import { isUnsaved, useDrafts, useLeaveGuard } from '../editor/drafts'
 import { IssueRow } from './IssueRow'
 import { LastJob } from './LastRun'
 import { MoreActions, NextStepPanel } from './NextStepPanel'
@@ -38,6 +39,8 @@ export function Finished({ s }: { s: Summary }) {
     guess: useIssuePage(vid, filters.guess),
   }
   const issues = pages.certain
+  const [drafts, setDraft] = useDrafts() // quick fixes typed and not saved
+  useLeaveGuard([...drafts.values()].filter(isUnsaved).length)
   const start = useStartJob(vid)
   // Distinct lines, not issues: one line can carry several findings (the server also skips
   // hand-locked lines, so the count is an upper bound, never an overstatement of the batch).
@@ -132,7 +135,14 @@ export function Finished({ s }: { s: Summary }) {
                 </div>
                 <ul className="mt-2">
                   {page.items.map((i) => (
-                    <IssueRow key={i.issue.id} vid={vid} item={i} pageKey={issuePageKey(vid, filters[g])} />
+                    <IssueRow
+                      key={i.issue.id}
+                      vid={vid}
+                      item={i}
+                      pageKey={issuePageKey(vid, filters[g])}
+                      edit={drafts.get(i.line?.segment.id ?? 0) ?? null}
+                      setDraft={setDraft}
+                    />
                   ))}
                 </ul>
               </div>

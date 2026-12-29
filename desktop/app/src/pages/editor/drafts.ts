@@ -1,6 +1,9 @@
 // Edits typed but not saved yet.
+import { useBlocker } from '@tanstack/react-router'
 import { useCallback, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import type { Schemas } from '../../api/client'
+import { useConfirm } from '../../lib/ui/confirm'
 
 export type SegmentView = Schemas['SegmentView']
 
@@ -29,6 +32,20 @@ export function useDrafts(): [Drafts, SetDraft] {
 }
 
 export const isUnsaved = (d: Draft) => d.text !== d.base
+
+/** Leaving the page (a link, Alt+Left, closing the window) would drop the drafts without a word:
+ *  ask first. Another chapter or view of the same page keeps them. */
+export function useLeaveGuard(unsaved: number) {
+  const { t } = useTranslation()
+  const confirm = useConfirm()
+  useBlocker({
+    shouldBlockFn: async ({ current, next }) =>
+      unsaved > 0 &&
+      next.pathname !== current.pathname &&
+      !(await confirm(t('editor.leaveUnsaved', { count: unsaved }), { leaving: true })),
+    enableBeforeUnload: () => unsaved > 0,
+  })
+}
 
 /** What is left to save once `sent` is stored as `stored`: the words typed meanwhile, if any. */
 export const afterSave = (sent: string, stored: string) => (current: Draft | null): Draft | null =>

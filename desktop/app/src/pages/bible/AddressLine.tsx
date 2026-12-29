@@ -41,16 +41,27 @@ export function AddressLine({
 }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
-  const [rel, setRel] = useState<Relation>(row.relation ?? { bond: 'unknown', age: 'unknown', tone: 'unknown' })
+  const known: Relation = row.relation ?? { bond: 'unknown', age: 'unknown', tone: 'unknown' }
+  // Only what is chosen here: the rest follows the notebook, which a job or another page changes.
+  const [chosen, setChosen] = useState<Partial<Relation>>({})
+  const rel: Relation = { ...known, ...chosen }
   const save = useMutation({
-    mutationFn: async () =>
+    mutationFn: async (relation: Relation) =>
       unwrap(
         await (await api()).PUT('/api/v1/volumes/{vid}/bible/address', {
           params: { path: { vid } },
-          body: { key: row.key, relation: rel, revision },
+          body: { key: row.key, relation, revision },
         }),
       ),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }),
+    onSuccess: async (_saved, relation) => {
+      await qc.invalidateQueries({ queryKey: ['volume', vid] })
+      // Saved: the notebook's own from here on. Something chosen meanwhile stays.
+      setChosen((now) => ({
+        ...(now.bond !== relation.bond && { bond: now.bond }),
+        ...(now.age !== relation.age && { age: now.age }),
+        ...(now.tone !== relation.tone && { tone: now.tone }),
+      }))
+    },
   })
   // The translation's own pair, or the notebook's again: both settle the question.
   const words = useMutation({
@@ -69,7 +80,7 @@ export function AddressLine({
     <select
       aria-label={t(`bible.relationPart.${String(field)}`, { defaultValue: String(field) })}
       value={rel[field]}
-      onChange={(e) => setRel({ ...rel, [field]: e.target.value as Relation[K] })}
+      onChange={(e) => setChosen({ ...chosen, [field]: e.target.value as Relation[K] })}
       className="h-9 min-w-36 flex-1 basis-36 rounded-lg border border-line bg-paper-raised px-2 text-xs text-ink focus:border-moss focus:outline-none focus-visible:outline-2 focus-visible:outline-focus"
     >
       {choices.map((k) => (
@@ -79,7 +90,7 @@ export function AddressLine({
       ))}
     </select>
   )
-  const dirty = JSON.stringify(rel) !== JSON.stringify(row.relation ?? { bond: 'unknown', age: 'unknown', tone: 'unknown' })
+  const dirty = (['bond', 'age', 'tone'] as const).some((part) => rel[part] !== known[part])
   return (
     <>
     <tr className={`${offer ? '' : 'border-b border-line'} align-top transition-colors duration-150 ${dirty ? 'bg-paper-sunk' : 'hover:bg-paper-sunk/60'}`}>
@@ -115,12 +126,12 @@ export function AddressLine({
         )}
         {!dirty && !offer && row.doubt && (
           // Agreeing with the relation as it stands is a decision too: it clears the doubt.
-          <Button variant="ghost" onClick={() => save.mutate()} disabled={save.isPending}>
+          <Button variant="ghost" onClick={() => save.mutate(rel)} disabled={save.isPending}>
             {t('bible.keepRelation')}
           </Button>
         )}
         {dirty && (
-          <Button onClick={() => save.mutate()} disabled={save.isPending}>
+          <Button onClick={() => save.mutate(rel)} disabled={save.isPending}>
             {t('bible.setRelation')}
           </Button>
         )}

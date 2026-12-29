@@ -121,6 +121,7 @@ function SeriesField({ value, options, onChange }: { value: string; options: str
         placeholder={t('shelf.seriesPlaceholder')}
         typedLabel={(name) => t('shelf.newSeries', { name })}
         empty={t('shelf.noSeries')}
+        keepTyped
       />
     </div>
   )

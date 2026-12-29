@@ -9,10 +9,23 @@ import { dropIssue, issuePageKey, type IssueItem, type IssuePage } from '../../l
 import { readableIssueMessage, suggestKeep, TEACHABLE } from '../../lib/text/issues'
 import { issueText } from '../../lib/text/issueText'
 import { stripTags } from '../../lib/text/text'
+import type { Draft, SetDraft } from '../editor/drafts'
 
 /** One finding: the line, why it was flagged, and — opened — its context with a quick hand edit.
  *  "Ignore" dismisses a false alarm until the line's translation changes (server fingerprint). */
-export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem; pageKey: ReturnType<typeof issuePageKey> }) {
+export function IssueRow({
+  vid,
+  item,
+  pageKey,
+  edit,
+  setDraft,
+}: {
+  vid: number
+  item: IssueItem
+  pageKey: ReturnType<typeof issuePageKey>
+  edit: Draft | null // the page's: it asks before leaving with one
+  setDraft: SetDraft
+}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const bible = useQuery({
@@ -24,8 +37,6 @@ export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem;
   const issue = item.issue
   const row = item.line ?? undefined
   const server = row?.translation?.text ?? ''
-  const [text, setText] = useState<string | null>(null)
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['volume', vid] })
   const ignore = useMutation({
     mutationFn: async () =>
       unwrap(await (await api()).POST('/api/v1/issues/{iid}/resolve', { params: { path: { iid: issue.id } } })),
@@ -40,9 +51,11 @@ export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem;
   const save = useMutation({
     mutationFn: async (body: string) =>
       unwrap(await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: row?.segment.id ?? 0 } }, body: { text: body } })),
-    onSuccess: () => {
-      setText(null)
-      refresh()
+    // Pending until the list is back, and the box read-only: the row of a mended line goes away
+    // then, with anything typed meanwhile.
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: ['volume', vid] })
+      if (row) setDraft(row.segment.id, null)
     },
   })
   // "Always keep as is": the suggested phrase while its form is open, null when closed.
@@ -52,7 +65,8 @@ export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem;
     !r ? '' : stripTags(typeof r === 'string' ? r : (r.translation?.text ?? r.segment.plain_text))
   // Placeholder tags carry italics/notes: a plain textarea would drop them, the editor keeps them.
   const tagged = row?.segment.source_text.includes('<t') ?? false
-  const draft = text ?? server
+  const draft = edit?.text ?? server
+  const dirty = edit !== null && edit.text !== server
   return (
     <li className="border-b border-line py-3 text-sm">
       <div className="flex items-baseline justify-between gap-4">
@@ -66,7 +80,7 @@ export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem;
               {t('flow.openNotebook')}
             </Link>
           )}
-          <button type="button" title={t('flow.ignoreHint')} className={LINK} disabled={ignore.isPending} onClick={() => ignore.mutate()}>
+          <button type="button" title={t('flow.ignoreHint')} className={LINK} disabled={ignore.isPending || dirty} onClick={() => ignore.mutate()}>
             {t('flow.ignore')}
           </button>
           {TEACHABLE.has(issue.code) && row && (
@@ -97,13 +111,17 @@ export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem;
               className={`text-reading-vi ${AREA}`}
               rows={Math.min(8, Math.max(2, Math.ceil(draft.length / 80)))}
               value={draft}
-              onChange={(e) => setText(e.target.value)}
+              readOnly={save.isPending}
+              onChange={(e) => {
+                const base = edit?.base ?? server
+                setDraft(row.segment.id, e.target.value === base ? null : { text: e.target.value, base })
+              }}
             />
           )}
           {near(1) && <p className="text-ink-muted">{shown(near(1))}</p>}
           <div className="flex flex-wrap items-center gap-4">
             {!tagged && (
-              <Button size="sm" disabled={text === null || text === server || !text.trim() || save.isPending} onClick={() => save.mutate(draft)}>
+              <Button size="sm" disabled={!dirty || !draft.trim() || save.isPending} onClick={() => save.mutate(draft)}>
                 {t('flow.saveEdit')}
               </Button>
             )}

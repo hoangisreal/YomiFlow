@@ -14,7 +14,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from yomiflow.infra.secrets.backend import BackendChoiceNeeded, VaultLocked
 from yomiflow.infra.secrets.store import SecretStoreError
 from yomiflow.infra.secrets.vault import WrongPasswordError
-from yomiflow.infra.store.errors import NotFoundError, StoreError
+from yomiflow.infra.store.errors import NotFoundError, StoreError, is_disk_full
 from yomiflow.interfaces.web.jobs.kinds import UnknownJobError
 from yomiflow.interfaces.web.jobs.manager import INTERNAL_ERROR
 from yomiflow.shared.errors import Param, code_of, coded
@@ -110,6 +110,18 @@ def edit_call[T](fn: Callable[[], T]) -> T:
         raise http_error(422, err) from None
 
 
+def _fixable(err: Exception) -> HTTPException | None:
+    """What the reader can put right alone, wherever a route met it: not a crash of ours."""
+    if is_disk_full(err):
+        detail = "ổ đĩa đã đầy nên chưa lưu được; hãy giải phóng dung lượng rồi thử lại"
+        return http_error(507, err, detail, "disk_full_now")
+    if isinstance(err, PermissionError) and err.filename is not None:
+        path, reason = str(err.filename2 or err.filename), str(err.strerror or err)
+        detail = f"không ghi được {path} ({reason}); đóng file nếu đang mở rồi thử lại"
+        return http_error(409, err, detail, "file_locked", path=path, reason=reason)
+    return None
+
+
 class CatchCrash:
     """An exception no route expected becomes a coded 500 whose ``ref`` finds the traceback in
     the log. Starlette's own handler sits outside CORS, so the app saw its plain 500 as "cannot
@@ -134,6 +146,11 @@ class CatchCrash:
         except Exception as exc:
             if started:  # the headers are gone: only the connection can still say it failed
                 raise
+            if (known := _fixable(exc)) is not None:
+                logger.warning("%s %s: %s", scope["method"], scope["path"], known.detail)
+                answer = await on_http_error(Request(scope), known)
+                await answer(scope, receive, send)
+                return
             ref = secrets.token_hex(3)
             logger.exception("lỗi %s ở %s %s", ref, scope["method"], scope["path"])
             # The class only: a validation error quotes its input, which can be the book's text.

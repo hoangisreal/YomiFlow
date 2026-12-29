@@ -1540,6 +1540,8 @@ export const vi = {
     route_no_job: 'Tập này không có việc dịch đang chạy; hãy đổi model trong Cài đặt',
     route_empty: 'Cần ít nhất một model',
     route_job_ended: 'Việc vừa kết thúc trước khi đổi được model',
+    disk_full_now: 'Ổ đĩa đã đầy nên chưa lưu được. Hãy giải phóng dung lượng rồi thử lại',
+    file_locked: 'Không ghi được {{path}} ({{reason}}). Đóng file nếu đang mở rồi thử lại',
     disk_full:
       'Ổ đĩa đã đầy nên không lưu thêm được: đã dừng và giữ phần đã lưu. Hãy giải phóng dung lượng rồi chạy lại để làm tiếp',
     export_stale:

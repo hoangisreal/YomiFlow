@@ -178,9 +178,14 @@ class JobManager:
         give_up = time.monotonic() + wait
         while self._cancel and time.monotonic() < give_up:
             time.sleep(0.05)
-        with self._lock:
-            self._owner.close()
-            self._first = False
+        # Not for ever: a job being started holds it for as long as the database is busy, and
+        # the end of the program closes the file as well.
+        if self._lock.acquire(timeout=max(1.0, give_up - time.monotonic())):
+            try:
+                self._owner.close()
+                self._first = False
+            finally:
+                self._lock.release()
 
     def sweep(self) -> None:
         """Close the rows of jobs whose process is gone. An open window calls this all the time

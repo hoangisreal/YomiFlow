@@ -39,6 +39,8 @@ async def api_lifespan(app: FastAPI) -> AsyncIterator[None]:
     try:
         yield
     finally:
+        if hasattr(app.state, "jobs"):
+            app.state.jobs.stop_all()  # first: a job goes on paying while a download ends
         if hasattr(app.state, "opds_share"):
             app.state.opds_share.stop()
         if hasattr(app.state, "jobs"):

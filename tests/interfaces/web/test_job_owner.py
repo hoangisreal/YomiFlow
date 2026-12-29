@@ -369,6 +369,9 @@ def test_closing_stops_the_jobs_while_another_one_waits_for_the_database(library
         closing.start()
         closing.join(timeout=5)
         assert not closing.is_alive()
+        started = time.monotonic()
+        manager.close(wait=0.1)
+        assert time.monotonic() - started < 5
     _until(lambda: library.row(running).status == "cancelled")
     manager.close(wait=10)
 

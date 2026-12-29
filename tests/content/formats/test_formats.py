@@ -62,6 +62,9 @@ def test_decode_respects_bom_strict_utf8_and_refuses_a_wrong_explicit_encoding()
     assert (plain.text, plain.encoding, plain.guessed) == ("Chào\nbạn", "utf-8", False)
     with pytest.raises(EncodingError):
         decode("Tiếng Việt".encode(), "ascii")
+    for codec in ("utf-16", "utf-32"):  # cut short
+        with pytest.raises(EncodingError):
+            decode("Tiếng Việt".encode(codec)[:-1])
 
 
 def test_decode_guesses_a_legacy_encoding_and_says_so() -> None:

@@ -514,12 +514,13 @@ class SceneTranslator(RunBase):
         # otherwise bill that vendor for every scene of it. Only the chain the user listed
         # may take over.
         if self.fallback is not None and not why.outage:
-            runner, model = self.fallback
-            # Also in the route: it was asked, or is about to be, and would refuse again.
-            if (runner.provider.name, model) not in {
-                (r.provider.name, m) for r, m, _in_route in candidates
-            }:
-                candidates.append((runner, model, False))
+            candidates.append((*self.fallback, False))
+        # Each model once: it would refuse again, as would the one that just did.
+        once: dict[tuple[str, str], tuple[LLMRunner, str, bool]] = {}
+        for spare in candidates:
+            once.setdefault((spare[0].provider.name, spare[1]), spare)
+        once.pop((route[index].runner.provider.name, route[index].model), None)
+        candidates = list(once.values())
         if not candidates:
             if not why.outage:
                 text = "cảnh %d: %s và chưa cấu hình model dự phòng"

@@ -226,7 +226,8 @@ def test_a_line_said_twice_is_asked_twice(tmp_path: Path) -> None:
     assert stored() == list(said.values()) and len(mock.calls) == before
 
 
-def test_a_refused_scene_asks_each_model_once(tmp_path: Path) -> None:
+@pytest.mark.parametrize("fallback", ["spare", "m"])  # listed twice, or the one that refused
+def test_a_refused_scene_asks_each_model_once(tmp_path: Path, fallback: str) -> None:
     db, conn, vol = fixture_volume(tmp_path)
     ch2 = repo.list_chapters(conn, vol)[1]
 
@@ -238,15 +239,15 @@ def test_a_refused_scene_asks_each_model_once(tmp_path: Path) -> None:
         db,
         runner=_runner(mock),
         model="m",
-        chain=[RouteEntry(_runner(mock), "spare", "x")],
-        fallback=(_runner(mock), "spare"),
+        chain=[RouteEntry(_runner(mock), "spare", "x")] * 2,
+        fallback=(_runner(mock), fallback),
         concurrency=1,
     )
     t.translate_volume(vol, chapter_ids=[ch2.id])
     whole = [
         c.model for c in mock.calls if c.messages[-1].content == mock.calls[0].messages[-1].content
     ]
-    assert whole[:2] == ["m", "spare"] and whole.count("spare") == 1
+    assert whole == ["m", "spare"]
 
 
 def test_echo_provider_dry_run(tmp_path: Path) -> None:

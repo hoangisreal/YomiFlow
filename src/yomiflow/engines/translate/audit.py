@@ -224,7 +224,7 @@ def audit_volume_quality(
         chapters = repo.list_chapters(conn, volume_id)
         all_issues = repo.list_qa_issues(conn, volume_id=volume_id)
         all_segs = repo.list_segments(conn, volume_id=volume_id)
-        trs = repo.get_translations(conn, [s.id for s in all_segs])
+        trs = repo.current(repo.get_translations(conn, [s.id for s in all_segs]))
         stored = {
             str(e["key"]): e for e in repo.list_events(conn, volume_id=volume_id, kind=SCORE_EVENT)
         }

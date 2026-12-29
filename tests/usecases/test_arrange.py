@@ -519,6 +519,27 @@ def test_a_line_unlocked_away_stays_unlocked_back_home(settings: Settings, tmp_p
     assert rows and not any(t.human_locked for t in rows.values())
 
 
+def test_unlocking_a_line_away_leaves_the_edits_of_the_old_series(
+    settings: Settings, tmp_path: Path
+) -> None:
+    moved, stays = (_book(settings, tmp_path, "A", n) for n in (1, 2))
+    lines = []
+    for vid in (moved, stays):
+        with open_db(settings.db_path) as conn:
+            segs = repo.list_segments(conn, volume_id=vid)
+        lines.append(next(s.id for s in segs if s.plain_text == LONG))
+    services.edit_segment(settings, lines[0], "Câu của tập một.")
+    away = Arrangement(volumes=[Place(volume_id=moved, ordinal=1)], new_series="B")
+    services.arrange_volumes(settings, away)
+    services.edit_segment(settings, lines[1], "Câu của tập hai.")
+    services.unlock_segment(settings, lines[0])
+    later = _book(settings, tmp_path, "A", 3)
+    with open_db(settings.db_path) as conn:
+        ids = [s.id for s in repo.list_segments(conn, volume_id=later)]
+        rows = repo.get_translations(conn, ids)
+    assert [t.text for t in rows.values()] == ["Câu của tập hai."]
+
+
 def test_two_lone_books_become_a_series(settings: Settings, tmp_path: Path) -> None:
     a, b = _book(settings, tmp_path, "A", 1), _book(settings, tmp_path, "B", 1)
     _move(settings, (a, None, 1), (b, None, 2), new="Bộ mới")

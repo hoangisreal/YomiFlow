@@ -22,6 +22,7 @@ NS = {
     "ncx": "http://www.daisy.org/z3986/2005/ncx/",
 }
 XHTML = "{" + NS["xhtml"] + "}"
+EPUB_TYPE = "{" + NS["epub"] + "}type"
 XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 
 
@@ -98,6 +99,10 @@ _CLOSES_P = frozenset(
 _P_SCOPE = frozenset({"div", "li", "td", "th", "dd", "dt", "blockquote", "section", "body"})
 # "&" not starting an entity or character reference: escaped instead of dropped by recover mode.
 _BARE_AMP = re.compile(r"&(?!#\d+;|#[xX][0-9a-fA-F]+;|[A-Za-z][A-Za-z0-9]*;)")
+
+
+def local_name(el: etree._Element) -> str:
+    return etree.QName(el).localname if isinstance(el.tag, str) else ""
 
 
 def _local(tag: str) -> str:

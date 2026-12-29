@@ -367,18 +367,23 @@ def test_model_refusals_and_cut_offs_are_vietnamese() -> None:
         make_gemini_response,
     )
 
-    from yomiflow.infra.llm.deepseek import DeepSeekProvider
     from yomiflow.infra.llm.errors import RefusalError, TruncatedError
     from yomiflow.infra.llm.gemini import GeminiProvider
+    from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
+    from yomiflow.infra.llm.profiles import PRESETS
 
     with pytest.raises(RefusalError, match="gemini dừng vì SAFETY"):
         GeminiProvider(client=FakeGenai(make_gemini_response("SAFETY"))).complete(SAMPLE_REQ)
     with pytest.raises(TruncatedError, match="chạm giới hạn max_output_tokens"):
         GeminiProvider(client=FakeGenai(make_gemini_response("MAX_TOKENS"))).complete(SAMPLE_REQ)
     with pytest.raises(RefusalError, match="bộ lọc nội dung"):
-        DeepSeekProvider(client=FakeOpenAI(make_completion("content_filter"))).complete(SAMPLE_REQ)
+        OpenAICompatProvider(
+            PRESETS["deepseek"], client=FakeOpenAI(make_completion("content_filter"))
+        ).complete(SAMPLE_REQ)
     with pytest.raises(TruncatedError, match="chạm giới hạn max_tokens"):
-        DeepSeekProvider(client=FakeOpenAI(make_completion("length"))).complete(SAMPLE_REQ)
+        OpenAICompatProvider(
+            PRESETS["deepseek"], client=FakeOpenAI(make_completion("length"))
+        ).complete(SAMPLE_REQ)
 
 
 # --------------------------------------------------------------------------- the rest

@@ -19,4 +19,4 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
 done
 [ -z "$revs" ] && exit 0
 # shellcheck disable=SC2086  # $revs is a list of "--rev <sha>" words on purpose
-exec uv run --quiet python scripts/public_snapshot.py --scan-only $revs
+exec uv run --quiet python scripts/public_snapshot.py $revs

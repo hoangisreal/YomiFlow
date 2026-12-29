@@ -69,7 +69,6 @@ ResolveAction = Literal["fix", "dismiss", "escalate"]
 
 BATCH_TARGET_LIMIT = 12
 CONTEXT_RADIUS = 2
-REVIEW_TEMPERATURE = 0.2
 
 
 # ---------------------------------------------------------------- JSON reply schemas

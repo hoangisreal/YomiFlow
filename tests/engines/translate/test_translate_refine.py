@@ -19,7 +19,7 @@ from yomiflow.content.bible.model import GlossaryEntry
 from yomiflow.engines.lines import translator_note_of, with_translator_note
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.volume_checks import unresolved_issues
-from yomiflow.engines.translate.budget import estimate_source_tokens, pack_short_scenes_for_cache
+from yomiflow.engines.translate.budget import estimate_source_tokens
 from yomiflow.engines.translate.parse import ParsedLine
 from yomiflow.engines.translate.state import Ctx, RefineMode, RunStats
 from yomiflow.infra.llm.errors import (
@@ -786,7 +786,7 @@ def test_sequential_sub_batches_narrow_pronoun_pairs(
     assert "mk→rn" not in seen_reqs[1]
 
 
-def test_compact_tags_prompt_and_gemini4_scene_packing(tmp_path: Path) -> None:
+def test_compact_tags_prompt(tmp_path: Path) -> None:
     from yomiflow.engines.translate import prompt
 
     _db, conn, _vol = fixture_volume(tmp_path)
@@ -805,14 +805,3 @@ def test_compact_tags_prompt_and_gemini4_scene_packing(tmp_path: Path) -> None:
     assert prompt.FORMAT_RULES in plain_sys
     assert prompt.COMPACT_FORMAT_RULES in compact_sys
     assert len(compact_sys) < len(plain_sys)
-
-    scenes = [repo.SceneRow(id=i, chapter_id=1, ordinal=i, token_estimate=900) for i in range(1, 5)]
-    assert len(pack_short_scenes_for_cache(scenes, model="deepseek-flash")) == 4
-    packed = pack_short_scenes_for_cache(scenes, model="gemini-4-pro")
-    # 900*3 = 2700 >= 2050, trailing 900 merges back into the last group.
-    assert len(packed) == 1 and len(packed[0]) == 4
-    packed_exact = pack_short_scenes_for_cache(
-        [repo.SceneRow(id=i, chapter_id=1, ordinal=i, token_estimate=1100) for i in range(1, 5)],
-        model="gemini-4-flash",
-    )
-    assert [len(g) for g in packed_exact] == [2, 2]

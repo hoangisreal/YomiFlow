@@ -24,7 +24,3 @@ def freeze(conn: sqlite3.Connection, series_id: int, bible: Bible) -> str:
     digest = bible.digest()
     repo.save_snapshot(conn, series_id=series_id, digest=digest, data=bible.canonical_json())
     return digest
-
-
-def load_frozen(conn: sqlite3.Connection, digest: str) -> Bible:
-    return Bible.model_validate_json(repo.load_snapshot(conn, digest))

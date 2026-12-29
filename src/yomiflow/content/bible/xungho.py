@@ -44,11 +44,6 @@ GenderValue = Literal["unknown", "male", "female", "other"]
 AddressStyle = Literal["modern", "classic"]
 
 BONDS: tuple[str, ...] = get_args(Bond)
-STYLES: tuple[str, ...] = get_args(AddressStyle)
-STYLE_LABELS: dict[str, str] = {
-    "modern": "Light novel hiện đại (học đường, đời thường)",
-    "classic": "Tiểu thuyết cổ điển / văn học dịch",
-}
 AGES: tuple[str, ...] = get_args(Age)
 TONES: tuple[str, ...] = get_args(Tone)
 

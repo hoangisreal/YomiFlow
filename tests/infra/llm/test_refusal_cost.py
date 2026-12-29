@@ -9,12 +9,12 @@ from support.llm_fakes import SAMPLE_REQ, FakeGenai, FakeOpenAI, make_completion
 from support.llm_fakes import make_gemini_response as gemini_response
 
 from yomiflow.infra.llm.anthropic import AnthropicNativeProvider
-from yomiflow.infra.llm.deepseek import DeepSeekProvider
 from yomiflow.infra.llm.errors import ConnectionLostError, RefusalError, TransientError
 from yomiflow.infra.llm.gemini import GeminiProvider
 from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
 from yomiflow.infra.llm.pricing import Budget
-from yomiflow.infra.llm.profiles import ProviderProfile
+from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 
@@ -42,7 +42,9 @@ def test_refused_reply_is_charged_and_recorded() -> None:
 
 def test_adapters_report_the_tokens_of_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(RefusalError) as openai_like:
-        DeepSeekProvider(client=FakeOpenAI(make_completion("content_filter"))).complete(SAMPLE_REQ)
+        OpenAICompatProvider(
+            PRESETS["deepseek"], client=FakeOpenAI(make_completion("content_filter"))
+        ).complete(SAMPLE_REQ)
     with pytest.raises(RefusalError) as gemini:
         GeminiProvider(client=FakeGenai(gemini_response("SAFETY"))).complete(SAMPLE_REQ)
     claude = AnthropicNativeProvider(_ANTHROPIC, api_key="k")

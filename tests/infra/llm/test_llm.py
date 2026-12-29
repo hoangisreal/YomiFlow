@@ -21,8 +21,6 @@ from support.llm_fakes import (
     make_gemini_response as _gresp,
 )
 
-from yomiflow.infra.llm.base import read_api_key
-from yomiflow.infra.llm.deepseek import DeepSeekProvider
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     MissingAPIKeyError,
@@ -32,7 +30,9 @@ from yomiflow.infra.llm.errors import (
     TransientError,
 )
 from yomiflow.infra.llm.gemini import GeminiProvider
+from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
 from yomiflow.infra.llm.pricing import Budget, cost_usd, is_deepseek_offpeak, price_for
 from yomiflow.infra.llm.profiles import PRESETS
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
@@ -42,7 +42,7 @@ from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 def test_missing_key_names_var_not_value(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     with pytest.raises(MissingAPIKeyError, match="DEEPSEEK_API_KEY"):
-        read_api_key("DEEPSEEK_API_KEY")
+        resolve_key("DEEPSEEK_API_KEY", who="DEEPSEEK_API_KEY")
 
 
 def test_mock_records_and_raises() -> None:
@@ -62,7 +62,7 @@ def _status_error(cls: type[openai.APIStatusError], code: int, headers: dict[str
 
 def test_deepseek_maps_usage_and_disables_thinking() -> None:
     fake = _FakeOpenAI(_completion())
-    result = DeepSeekProvider(client=fake).complete(REQ)
+    result = OpenAICompatProvider(PRESETS["deepseek"], client=fake).complete(REQ)
     assert result.text == "Chào"
     assert (result.usage.cache_hit_tokens, result.usage.cache_miss_tokens) == (80, 20)
     assert fake.completions.kwargs["extra_body"] == {"thinking": {"type": "disabled"}}
@@ -80,7 +80,7 @@ def test_deepseek_maps_usage_and_disables_thinking() -> None:
 )
 def test_deepseek_error_mapping(outcome: Any, expected: type[Exception]) -> None:
     with pytest.raises(expected) as exc:
-        DeepSeekProvider(client=_FakeOpenAI(outcome)).complete(REQ)
+        OpenAICompatProvider(PRESETS["deepseek"], client=_FakeOpenAI(outcome)).complete(REQ)
     if isinstance(exc.value, RateLimitError):
         assert exc.value.retry_after == 3.0
 
@@ -258,7 +258,7 @@ def test_http_errors_say_what_went_wrong_without_the_body(
     response: Any = httpx.Response(code, request=req, json=secret_body)
     err = cls("x", response=response, body=secret_body)
     with pytest.raises(ProviderError) as exc:
-        DeepSeekProvider(client=_FakeOpenAI(err)).complete(REQ)
+        OpenAICompatProvider(PRESETS["deepseek"], client=_FakeOpenAI(err)).complete(REQ)
     assert type(exc.value).__name__ == kind and exc.value.status == code
     assert hint in str(exc.value) and "abcd" not in str(exc.value)
     assert exc.value.__cause__ is None

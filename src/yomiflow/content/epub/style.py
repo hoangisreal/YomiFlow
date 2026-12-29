@@ -32,7 +32,7 @@ from yomiflow.content.epub.book import EpubBook
 from yomiflow.content.epub.css import StyleResolver, document_stylesheets
 from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.epub.fonts import VI_CHARS, missing_vietnamese
-from yomiflow.content.epub.markup import XHTML, text_of
+from yomiflow.content.epub.markup import XHTML, local_name, text_of
 from yomiflow.infra.store.errors import NotFoundError
 from yomiflow.shared.errors import coded
 
@@ -113,31 +113,6 @@ class ExportStyle(BaseModel):
             and self.page_margin_pct is None
             and not self.disable_hyphens
         )
-
-
-STYLE_PRESETS: dict[str, ExportStyle] = {
-    "book": ExportStyle(),
-    "novel": ExportStyle(
-        font_preset="liberation-serif",
-        font_apply_headings=False,
-        subset_fonts=True,
-        line_height=1.5,
-        text_align="justify",
-        text_indent_em=1.3,
-        paragraph_gap_em=0.15,
-        disable_hyphens=True,
-    ),
-    "modern": ExportStyle(
-        font_preset="open-sans",
-        font_apply_headings=True,
-        subset_fonts=True,
-        line_height=1.55,
-        text_align="left",
-        text_indent_em=0.0,
-        paragraph_gap_em=0.55,
-        disable_hyphens=True,
-    ),
-}
 
 
 class FontFaceInfo(BaseModel):
@@ -590,12 +565,8 @@ def _css_block(
     return "\n".join(lines) + "\n"
 
 
-def _local(el: etree._Element) -> str:
-    return etree.QName(el).localname if isinstance(el.tag, str) else ""
-
-
 def _has_text(el: etree._Element) -> bool:
-    if isinstance(el.tag, str) and _local(el) not in {"script", "style", "svg", "math"}:
+    if isinstance(el.tag, str) and local_name(el) not in {"script", "style", "svg", "math"}:
         if (el.text or "").strip():
             return True
         return any(_has_text(c) or (c.tail or "").strip() for c in el)
@@ -608,7 +579,7 @@ _ASIDE = frozenset({"center", "middle", "right", "end", "-webkit-center", "-webk
 def _alignment(el: etree._Element, declared: dict[str, str], parent: str) -> str:
     """``text-align`` of an element: the book's CSS, else the old ``align`` / ``<center>``."""
     value = declared.get("text-align", "").lower() or (el.get("align") or "").strip().lower()
-    if not value and _local(el) == "center":
+    if not value and local_name(el) == "center":
         return "center"
     return parent if value in {"", "inherit", "unset"} else value
 
@@ -631,7 +602,7 @@ def _mark_page(body: etree._Element, resolver: StyleResolver, css: str, *, headi
     keep_out: set[etree._Element] = set()
     if not headings:
         for el in body.iter():
-            if _local(el) in _HEADINGS:
+            if local_name(el) in _HEADINGS:
                 keep_out.update([el, *el.iterancestors()])
 
     declared = {
@@ -642,7 +613,7 @@ def _mark_page(body: etree._Element, resolver: StyleResolver, css: str, *, headi
     def visit(el: etree._Element, align: str, covered: bool, leading: bool) -> None:
         """``covered``: the font is settled by an ancestor; ``leading``: a wrapper below <body>
         sets a line height."""
-        name = _local(el)
+        name = local_name(el)
         if not name or name in _NOT_TEXT:
             return
         own = declared[el]
@@ -659,11 +630,11 @@ def _mark_page(body: etree._Element, resolver: StyleResolver, css: str, *, headi
         elif font:
             # The book's own font stays on inline text and on set-apart lines (signs, letters);
             # a wrapper keeps it too, but the paragraphs inside take the chosen one.
-            covered = block or not any(_local(d) in _FONT_BLOCKS for d in el.iterdescendants())
+            covered = block or not any(local_name(d) in _FONT_BLOCKS for d in el.iterdescendants())
         if el is not body and not aside:
             # A quote that holds a heading would pass its alignment on to it.
             quote_text = name == "blockquote" and not any(
-                _local(d) in _HEADINGS for d in el.iterdescendants()
+                local_name(d) in _HEADINGS for d in el.iterdescendants()
             )
             if (name == "p" or quote_text) and _has_text(el):
                 mark(el, TEXT_CLASS)

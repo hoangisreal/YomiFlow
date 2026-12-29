@@ -96,7 +96,7 @@ def test_plan_prices_fix_and_refine_on_a_translated_volume(
     )
     plan = planning.plan(settings, vid)
     assert not plan.needs_prescan
-    whole = est.source_tokens / 1000 * planning.FIX_REFINE_RATIO
+    whole = est.source_tokens / 1000 * (planning.FIX_RATIO + planning.REFINE_RATIO)
     assert plan.low_usd == pytest.approx(whole * planning.RANGE[0]) and plan.high_usd
 
 

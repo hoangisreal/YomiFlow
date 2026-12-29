@@ -52,7 +52,6 @@ AUTO_REVIEW_RATIO = 0.35  # Auto-Resolve + consistency + MAS-LitEval audit (ADR-
 # quote (ADR-0025), to be calibrated from recorded calls like the other ratios.
 AUTO_REDO_RATIO = 0.2
 AUTO_REDO_ROUNDS = 1  # redo passes over lines whose QA findings remain
-FIX_REFINE_RATIO = FIX_RATIO + REFINE_RATIO
 RANGE = (0.85, 1.3)
 
 _Call = tuple[ModelChoice, ReasoningStep, Thinking]  # a step, who does it, at what level

@@ -1,5 +1,7 @@
 """Per-segment and volume-level QA checks: English leftovers, quotes, echo, drift and pronouns."""
 
+import re
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -7,7 +9,15 @@ from support.pipeline import run_mock_prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible, save_bible
-from yomiflow.content.bible.model import Bible, Character, Edge, GlossaryEntry, assign_codes
+from yomiflow.content.bible.model import (
+    Anchor,
+    Bible,
+    Character,
+    Edge,
+    GlossaryEntry,
+    assign_codes,
+)
+from yomiflow.content.bible.usage import usage
 from yomiflow.content.segment.structure import split_utterances
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.leftovers import english_leftovers
@@ -347,3 +357,76 @@ def test_qa_flags_glossary_drift_bible_suspect_and_friend_nouns(tmp_path: Path) 
         repo.resolve_qa_issue(conn, row.id)
     run_qa(conn, vol)
     assert not [r for r in repo.list_qa_issues(conn, volume_id=vol) if r.segment_id is None]
+    # Nor does it come back because a line was edited and the counts in it moved...
+    line = next(s for s in segs if re.search(r"\bthe\b", s.plain_text, re.IGNORECASE))
+    repo.write_machine_translation(
+        conn,
+        segment_id=line.id,
+        text="Từ khóa chốt ở đây rồi.",
+        origin="llm",
+        model="m",
+        cache_key=None,
+        notes="",
+    )
+    now = {(i.code, i.message) for i in run_qa(conn, vol) if i.segment_id is None}
+    assert now - {(r.code, r.message) for r in vol_rows}
+    assert not [r for r in repo.list_qa_issues(conn, volume_id=vol) if r.segment_id is None]
+    # ...while the same finding about another term is another finding.
+    bible.glossary = [GlossaryEntry(source="the", target="từ khác", status="confirmed")]
+    save_bible(conn, 1, bible)
+    run_qa(conn, vol)
+    left = [r for r in repo.list_qa_issues(conn, volume_id=vol) if r.segment_id is None]
+    assert [r.code for r in left] == ["glossary_drift"]
+
+
+@pytest.mark.parametrize(
+    ("target", "line", "found"),
+    [
+        ("Cổng Thuỷ", "Cổng Thủy mở ra.", True),
+        ("Cổng Thủy", "cổng thuỷ mở ra.", True),
+        ("Hoả Hoàn", unicodedata.normalize("NFD", "Hỏa Hoàn cháy."), True),
+        ("Khoẻ", "Khỏe rồi.", True),
+        ("Cổng Thuỷ", "Cổng Thúy mở ra.", False),  # another tone is another word
+        ("Cổng Thuỷ", "Cổng Thuy mở ra.", False),
+        ("Ủy", "Con quỷ đã đi.", False),  # the u of "qu" bears no tone
+    ],
+)
+def test_a_term_is_found_in_either_spelling(target: str, line: str, found: bool) -> None:
+    bible = Bible(
+        series="S", glossary=[GlossaryEntry(source="Gate", target=target, status="confirmed")]
+    )
+    seg, tr = _seg("The Gate opened."), _tr(line)
+    codes = {i.code for i in check_segment(seg, tr, [], bible, 1, {1: 1}, set())}
+    assert ("glossary" not in codes) is found
+    (row,) = usage(bible, [seg], {seg.id: tr})
+    assert row.missing == (0 if found else 1)
+
+
+def test_a_dismissed_switch_hides_no_switch_in_another_chapter(tmp_path: Path) -> None:
+    _db, conn, vol = fixture_volume(tmp_path)
+    at = "a→b: đổi xưng hô từ “tôi” sang “anh” ở chương {} đoạn 3 mà sổ tay chưa ghi"
+    first, other, tenth = (at.format(n) for n in (1, 2, 12))
+    repo.replace_qa_issues(conn, volume_id=vol, issues=[(None, "warning", "pronoun_flip", first)])
+    (row,) = repo.list_qa_issues(conn, volume_id=vol)
+    repo.resolve_qa_issue(conn, row.id)
+    found = [(None, "warning", "pronoun_flip", m) for m in (first, other, tenth)]
+    repo.replace_qa_issues(conn, volume_id=vol, issues=found)
+    assert [r.message for r in repo.list_qa_issues(conn, volume_id=vol)] == [other, tenth]
+
+
+def test_an_edge_is_the_last_one_in_force() -> None:
+    def edge(word: str, *anchor: int) -> Edge:
+        at = Anchor(volume=anchor[0], chapter=anchor[1], segment=anchor[2]) if anchor else None
+        return Edge(src="a", dst="b", self_term=word, other_term="cậu", anchor=at)
+
+    other = Edge(src="b", dst="a", self_term="em", other_term="anh")
+    bible = Bible(series="S", edges=[edge("ta", 2, 1, 1), other, edge("tôi"), edge("tớ", 1, 3, 1)])
+    in_force = {
+        at: e.self_term if (e := bible.effective_edge("a", "b", at)) else None
+        for at in [(1, 1, 1), (1, 3, 1), (1, 9, 9), (2, 1, 1)]
+    }
+    assert list(in_force.values()) == ["tôi", "tớ", "tớ", "ta"]
+    bible.edges.append(edge("mình", 2, 1, 1))  # of two from one place, the later entry
+    last = bible.effective_edge("a", "b", (3, 1, 1))
+    assert last is not None and last.self_term == "mình"
+    assert bible.effective_edge("a", "c", (3, 1, 1)) is None

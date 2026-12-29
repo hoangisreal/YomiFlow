@@ -14,6 +14,7 @@ from typing import Literal
 
 from yomiflow.content.bible.match import TermMatcher
 from yomiflow.content.bible.model import Bible
+from yomiflow.content.bible.terms import spelling_key
 from yomiflow.infra.store.repo import SegmentRow, TranslationRow
 
 Kind = Literal["character", "term"]
@@ -78,16 +79,16 @@ def usage(
     matcher = TermMatcher(by_name)
     hits = [0] * len(entries)
     missing = [0] * len(entries)
-    targets = [t.lower() if k == "term" and t else "" for k, _key, _l, t, _n in entries]
+    targets = [spelling_key(t) if k == "term" and t else "" for k, _key, _l, t, _n in entries]
     for s in segments:
         found = matcher.found(s.plain_text)
         if not found:
             continue
         tr = translations.get(s.id)
-        vi_low = tr.text.lower() if tr else ""
+        vi_key = spelling_key(tr.text) if tr else ""
         for i in {i for name in found for i in by_name[name]}:
             hits[i] += 1
-            if targets[i] and tr and targets[i] not in vi_low:
+            if targets[i] and tr and targets[i] not in vi_key:
                 missing[i] += 1
     return [
         EntryUsage(kind, key, label, target, hits[i], missing[i] if targets[i] else None)

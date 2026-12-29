@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from yomiflow.content.bible.match import TermMatcher
 from yomiflow.content.bible.model import GROUP, Bible
+from yomiflow.content.bible.terms import spelling_key
 from yomiflow.content.segment.structure import SPEECH_QUOTES
 from yomiflow.engines.lines import (
     TRANSLATOR_NOTE_MAX_WORDS,
@@ -229,9 +230,9 @@ def check_segment(
                     f"nhưng bảng xưng hô là {edge.self_term}/{edge.other_term}",
                 )
             )
-    vi_low = vi.lower()
+    vi_key = spelling_key(vi)
     for source, target in (glossary or active_glossary(bible)).hits(en):
-        if target.lower() not in vi_low:
+        if spelling_key(target) not in vi_key:
             issues.append(
                 Issue(sid, "warning", "glossary", f"Thiếu thuật ngữ đã chốt: {source} → {target}")
             )

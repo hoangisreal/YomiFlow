@@ -56,11 +56,7 @@ export function AddressLine({
     onSuccess: async (_saved, relation) => {
       await qc.invalidateQueries({ queryKey: ['volume', vid] })
       // Saved: the notebook's own from here on. Something chosen meanwhile stays.
-      setChosen((now) => ({
-        ...(now.bond !== relation.bond && { bond: now.bond }),
-        ...(now.age !== relation.age && { age: now.age }),
-        ...(now.tone !== relation.tone && { tone: now.tone }),
-      }))
+      setChosen((now) => Object.fromEntries(Object.entries(now).filter(([part, value]) => value !== relation[part as keyof Relation])))
     },
   })
   // The translation's own pair, or the notebook's again: both settle the question.

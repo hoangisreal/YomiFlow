@@ -841,6 +841,33 @@ describe('what is typed is never dropped without a word', () => {
     expect(quick()).toHaveValue('Sửa lần một.')
   })
 
+  it('keeps what another finding of the same line has been given meanwhile', async () => {
+    const quick = await openQuickFix()
+    const release = hold('/segments/2')
+    type(quick(), 'Sửa lần một.')
+    fireEvent.click(screen.getAllByRole('button', { name: i18n.t('flow.saveEdit') })[0]!)
+    await settle()
+    fireEvent.click(screen.getAllByRole('button', { name: i18n.t('flow.fix') })[1]!)
+    type(screen.getAllByRole('textbox', { name: i18n.t('flow.saveEdit') })[1]!, 'Sửa lần hai.')
+    await release()
+    expect(quick()).toHaveValue('Sửa lần hai.')
+  })
+
+  it('keeps a quick fix while a job takes the findings off the page', async () => {
+    const quick = await openQuickFix()
+    type(quick(), 'Sửa dở.')
+    const job = jobRow({ kind: 'qa', status: 'running', outcome: null })
+    await jobEvent(job)
+    expect(screen.queryByRole('textbox', { name: i18n.t('flow.saveEdit') })).toBeNull()
+    await jobEvent({ ...job, status: 'done' })
+    await screen.findByText(i18n.t('flow.done'))
+    await settle()
+    expect(quick()).toHaveValue('Sửa dở.')
+    fireEvent.change(quick(), { target: { value: 'Dòng 2.' } }) // taken back: leaving asks nothing
+    await go('/settings')
+    expect(router.state.location.pathname).toBe('/settings')
+  })
+
   it('asks before leaving a quick fix that is not saved', async () => {
     const quick = await openQuickFix()
     type(quick(), 'Sửa dở.')

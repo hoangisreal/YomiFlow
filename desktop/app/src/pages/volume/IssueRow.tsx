@@ -9,7 +9,7 @@ import { dropIssue, issuePageKey, type IssueItem, type IssuePage } from '../../l
 import { readableIssueMessage, suggestKeep, TEACHABLE } from '../../lib/text/issues'
 import { issueText } from '../../lib/text/issueText'
 import { stripTags } from '../../lib/text/text'
-import type { Draft, SetDraft } from '../editor/drafts'
+import { afterSave, type Draft, type SetDraft } from '../editor/drafts'
 
 /** One finding: the line, why it was flagged, and — opened — its context with a quick hand edit.
  *  "Ignore" dismisses a false alarm until the line's translation changes (server fingerprint). */
@@ -33,7 +33,7 @@ export function IssueRow({
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes/{vid}/bible', { params: { path: { vid } } })),
   })
   const characters = bible.data?.bible.characters ?? []
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(edit !== null) // a job ran meanwhile, and the page is back
   const issue = item.issue
   const row = item.line ?? undefined
   const server = row?.translation?.text ?? ''
@@ -53,9 +53,10 @@ export function IssueRow({
       unwrap(await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: row?.segment.id ?? 0 } }, body: { text: body } })),
     // Pending until the list is back, and the box read-only: the row of a mended line goes away
     // then, with anything typed meanwhile.
-    onSuccess: async () => {
+    onSuccess: async (saved, sent) => {
       await qc.invalidateQueries({ queryKey: ['volume', vid] })
-      if (row) setDraft(row.segment.id, null)
+      // Another finding of the same line shares the draft, and may have more in it by now.
+      setDraft(saved.segment.id, afterSave(sent, saved.translation?.text ?? ''))
     },
   })
   // "Always keep as is": the suggested phrase while its form is open, null when closed.
@@ -84,7 +85,7 @@ export function IssueRow({
             {t('flow.ignore')}
           </button>
           {TEACHABLE.has(issue.code) && row && (
-            <button type="button" title={t('flow.keepHint')} className={LINK} onClick={() => setKeep(keep === null ? suggestKeep(issue, shown(row)) : null)}>
+            <button type="button" title={t('flow.keepHint')} className={LINK} disabled={dirty} onClick={() => setKeep(keep === null ? suggestKeep(issue, shown(row)) : null)}>
               {t('flow.keep')}
             </button>
           )}

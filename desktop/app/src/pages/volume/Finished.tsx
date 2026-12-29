@@ -7,7 +7,7 @@ import { Button, ErrorBox, Loading } from '../../components/ui'
 import { checksCut, doneKind } from '../../lib/jobs/finished'
 import { issuePageKey, useIssuePage, type IssueFilter } from '../../lib/text/issuePage'
 import { useStartJob } from '../../lib/jobs/volume'
-import { isUnsaved, useDrafts, useLeaveGuard } from '../editor/drafts'
+import type { Drafts, SetDraft } from '../editor/drafts'
 import { IssueRow } from './IssueRow'
 import { LastJob } from './LastRun'
 import { MoreActions, NextStepPanel } from './NextStepPanel'
@@ -18,7 +18,7 @@ import { money, type Summary } from './plan'
 const SHOWN = 4
 
 /** Done: what it cost, the next things to do, and the few lines worth a look, grouped by how sure. */
-export function Finished({ s }: { s: Summary }) {
+export function Finished({ s, drafts, setDraft }: { s: Summary; drafts: Drafts; setDraft: SetDraft }) {
   const { t, i18n } = useTranslation()
   const vid = s.volume.id
   const costs = useQuery({
@@ -39,8 +39,6 @@ export function Finished({ s }: { s: Summary }) {
     guess: useIssuePage(vid, filters.guess),
   }
   const issues = pages.certain
-  const [drafts, setDraft] = useDrafts() // quick fixes typed and not saved
-  useLeaveGuard([...drafts.values()].filter(isUnsaved).length)
   const start = useStartJob(vid)
   // Distinct lines, not issues: one line can carry several findings (the server also skips
   // hand-locked lines, so the count is an upper bound, never an overstatement of the batch).

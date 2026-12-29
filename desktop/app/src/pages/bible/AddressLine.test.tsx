@@ -79,4 +79,9 @@ it('follows a relation changed elsewhere, but for the part being chosen here', a
   fireEvent.click(screen.getByRole('button', { name: i18n.t('bible.setRelation') }))
   await waitFor(() => expect(sent).toHaveLength(1))
   expect(sent[0].body).toMatchObject({ relation: { bond: 'lovers', age: 'older', tone: 'cold' } })
+  // Saved: from here on every part is the notebook's again.
+  await waitFor(() => expect(screen.queryByRole('button', { name: i18n.t('bible.setRelation') })).toBeNull())
+  rerender(page(known({ bond: 'rival', age: 'younger', tone: 'warm' })))
+  expect([part('bond'), part('age'), part('tone')].map((el) => (el as HTMLSelectElement).value)).toEqual(['rival', 'younger', 'warm'])
+  expect(screen.queryByRole('button', { name: i18n.t('bible.setRelation') })).toBeNull()
 })

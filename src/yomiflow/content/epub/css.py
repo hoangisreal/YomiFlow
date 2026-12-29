@@ -12,6 +12,7 @@ import logging
 import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import cssselect2
 import tinycss2
@@ -178,27 +179,33 @@ def _style_rules(
             yield from _style_rules(inner, certain and applies is True)
 
 
+@lru_cache(maxsize=4)  # the documents of a book share their stylesheets
+def _matcher(stylesheets: tuple[str, ...]) -> cssselect2.Matcher:
+    matcher = cssselect2.Matcher()
+    order = 0
+    for css in stylesheets:
+        top = tinycss2.parse_stylesheet(css, skip_whitespace=True, skip_comments=True)
+        for rule, certain in _style_rules(top):
+            try:
+                selectors = cssselect2.compile_selector_list(rule.prelude)
+            except cssselect2.SelectorError:
+                continue
+            decls = list(_declarations(rule.content))
+            if not decls:
+                continue
+            if not certain:
+                decls.append((UNCERTAIN, "1", False))
+            order += 1
+            for sel in selectors:
+                matcher.add_selector(sel, (order, decls))
+    return matcher
+
+
 class StyleResolver:
     """Cascade of a fixed list of stylesheets over one document."""
 
     def __init__(self, stylesheets: Iterable[str]) -> None:
-        self._matcher = cssselect2.Matcher()
-        order = 0
-        for css in stylesheets:
-            top = tinycss2.parse_stylesheet(css, skip_whitespace=True, skip_comments=True)
-            for rule, certain in _style_rules(top):
-                try:
-                    selectors = cssselect2.compile_selector_list(rule.prelude)
-                except cssselect2.SelectorError:
-                    continue
-                decls = list(_declarations(rule.content))
-                if not decls:
-                    continue
-                if not certain:
-                    decls.append((UNCERTAIN, "1", False))
-                order += 1
-                for sel in selectors:
-                    self._matcher.add_selector(sel, (order, decls))
+        self._matcher = _matcher(tuple(stylesheets))
 
     def declared(self, wrapper: cssselect2.ElementWrapper) -> dict[str, str]:
         """Winning declared value per property for one element (UA < author < inline)."""
@@ -277,11 +284,10 @@ def _cascade(parent: Style, declared: dict[str, str]) -> Style:
 _MAX_IMPORT_DEPTH = 5
 
 
-def _with_imports(
-    book: EpubBook, css: str, base: str, seen: frozenset[str], depth: int = 0
-) -> list[str]:
-    """``css`` preceded by the sheets it @imports (cascade order), cycles and depth bounded."""
-    sheets: list[str] = []
+@lru_cache(maxsize=16)
+def _imported(css: str) -> tuple[str, ...]:
+    """What the @import rules of ``css`` that may apply on screen point to."""
+    hrefs: list[str] = []
     for rule in tinycss2.parse_stylesheet(css, skip_whitespace=True, skip_comments=True):
         if rule.type != "at-rule" or rule.lower_at_keyword != "import":
             continue
@@ -293,7 +299,17 @@ def _with_imports(
         rest = rule.prelude[rule.prelude.index(target) + 1 :] if target in rule.prelude else []
         if rest and _media_applies(rest) is False:
             continue
-        path = resolve_href(base, str(target.value))
+        hrefs.append(str(target.value))
+    return tuple(hrefs)
+
+
+def _with_imports(
+    book: EpubBook, css: str, base: str, seen: frozenset[str], depth: int = 0
+) -> list[str]:
+    """``css`` preceded by the sheets it @imports (cascade order), cycles and depth bounded."""
+    sheets: list[str] = []
+    for href in _imported(css):
+        path = resolve_href(base, href)
         if path in seen or depth >= _MAX_IMPORT_DEPTH or not book.has(path):
             continue
         text = book.read_bytes(path).decode("utf-8", errors="replace")

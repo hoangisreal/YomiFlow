@@ -124,6 +124,7 @@ def test_reimport_after_a_span_rule_change(tmp_path: Path, monkeypatch: pytest.M
     other = next(s for s in segs if s.plain_text == P[1])
     repo.set_human_translation(conn, segment_id=other.id, text="Tay.")
     monkeypatch.setattr(css_mod, "_media_applies", original)  # the rule changes
+    css_mod._matcher.cache_clear()  # as in the new version's own process
     report = reimport_volume(conn, old, None, books_dir=tmp_path / "b")  # from its own source
     texts = _texts(conn, report.volume_id)
     assert texts[P[1]].text == "Tay." and texts[P[1]].human_locked

@@ -18,6 +18,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from yomiflow.content.bible.io import load_bible
+from yomiflow.engines.pool import run_pool
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.answers import chapter_keys
 from yomiflow.engines.translate.choices import (
@@ -200,6 +201,7 @@ def audit_volume_quality(
     *,
     thinking: Thinking = "off",
     max_output_tokens: int = 4_000,
+    concurrency: int = 1,
     rounds_run: int = 0,
     editor_edits: int = 0,
     actions: list[ResolvedAction] | None = None,
@@ -241,85 +243,99 @@ def audit_volume_quality(
             issues_by_ch.setdefault(seg_to_ch[iss.segment_id], []).append(iss)
 
     sys_prompt = prompt.audit_system_prompt(bible, lang)
-    ch_scores: list[ChapterAuditScore] = []
-    sampled = unscored = 0  # chapters the model was asked about, and those it did not score
-    for idx, ch in enumerate(chapters if read is None else [], start=1):
-        if cancel is not None and cancel.is_set():
-            raise Cancelled
-        if progress is not None:
-            progress((idx - 1) / max(1, len(chapters)), f"chấm chương {idx}/{len(chapters)}")
+    asked: dict[int, tuple[str, str]] = {}  # chapter → (key, request)
+    for ch in chapters if read is None and score_with_llm else []:
         ch_segs = segs_by_ch.get(ch.id, [])
-        ch_issues = issues_by_ch.get(ch.id, [])
-        ch_errors = sum(1 for i in ch_issues if i.severity == "error")
         samples = _pick_samples(ch_segs, trs)
-        scores: tuple[int, int, int] | None = _deterministic_chapter_scores(
-            len(ch_issues), ch_errors, len(ch_segs)
+        if not samples:
+            continue
+        sample_ords = {ord_ for ord_, _, _ in samples}
+        sample_segs = [s for s in ch_segs if s.ordinal in sample_ords] or ch_segs
+        present = bible.present_characters(" ".join(s.plain_text for s in sample_segs))
+        narr_id = bible.narrator_at(vol.ordinal, ch.ordinal)
+        if narr_id:
+            present.add(narr_id)
+        at = (vol.ordinal, ch.ordinal, sample_segs[0].ordinal)
+        until = (vol.ordinal, ch.ordinal, sample_segs[-1].ordinal)
+        request = prompt.audit_chapter_request(
+            chapter_title=ch.title,
+            bible=bible,
+            edges=bible.edges_for(present, at, until),
+            samples=samples,
+            open_issues=len(issues_by_ch.get(ch.id, [])),
+            lang=lang,
         )
-        note = ""
-        highlights: list[str] = []
-        if score_with_llm and samples:
-            sampled += 1
-            sample_ords = {ord_ for ord_, _, _ in samples}
-            sample_segs = [s for s in ch_segs if s.ordinal in sample_ords] or ch_segs
-            present = bible.present_characters(" ".join(s.plain_text for s in sample_segs))
-            narr_id = bible.narrator_at(vol.ordinal, ch.ordinal)
-            if narr_id:
-                present.add(narr_id)
-            at = (vol.ordinal, ch.ordinal, sample_segs[0].ordinal)
-            until = (vol.ordinal, ch.ordinal, sample_segs[-1].ordinal)
-            edges = bible.edges_for(present, at, until)
-            request = prompt.audit_chapter_request(
-                chapter_title=ch.title,
-                bible=bible,
-                edges=edges,
-                samples=samples,
-                open_issues=len(ch_issues),
-                lang=lang,
-            )
-            # Everything the score depends on: a stopped audit goes on where it was, and a later
-            # one pays only for the chapters that changed.
-            asked = "\x1f".join(
-                (
-                    prompt.version_for(prompt.AUDIT_VERSION, lang),
-                    f"{runner.provider.name}:{model}:{thinking}",
-                    str(known_as.get(ch.id, ch.id)),
-                    sys_prompt,
-                    request,
+        # Everything the score depends on: a stopped audit goes on where it was, and a later
+        # one pays only for the chapters that changed.
+        parts = (
+            prompt.version_for(prompt.AUDIT_VERSION, lang),
+            f"{runner.provider.name}:{model}:{thinking}",
+            str(known_as.get(ch.id, ch.id)),
+            sys_prompt,
+            request,
+        )
+        asked[ch.id] = (hashlib.sha256("\x1f".join(parts).encode()).hexdigest()[:24], request)
+    replies = {
+        ch_id: ChapterAuditReply.model_validate(stored[key]["reply"])
+        for ch_id, (key, _) in asked.items()
+        if key in stored
+    }
+    lock = threading.Lock()
+    settled = len(chapters) - len(asked) + len(replies)
+
+    def score(ch_id: int) -> None:
+        nonlocal settled
+        if cancel is not None and cancel.is_set():
+            return
+        key, request = asked[ch_id]
+        try:
+            with call_place(ch_id):
+                reply = ask_json(
+                    runner,
+                    model=model,
+                    system=sys_prompt,
+                    user=request,
+                    schema=ChapterAuditReply,
+                    purpose="review.audit",
+                    thinking=thinking,
+                    max_output_tokens=max_output_tokens,
                 )
+        except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
+            raise
+        except LLMError as exc:
+            logger.warning("chấm điểm chương %d thất bại: %s", ch_id, exc)
+        else:
+            with open_db(db_path) as conn, transaction(conn):
+                payload = {"key": key, "reply": reply.model_dump()}
+                repo.add_event(conn, volume_id=volume_id, kind=SCORE_EVENT, payload=payload)
+            replies[ch_id] = reply
+        with lock:
+            settled += 1
+            if progress is not None:
+                progress(settled / len(chapters), f"chấm chương {settled}/{len(chapters)}")
+
+    todo = [ch_id for ch_id in asked if ch_id not in replies]
+    run_pool(score, todo, workers=concurrency, halt=runner.stop_calls, first_alone=True)
+    if cancel is not None and cancel.is_set():
+        raise Cancelled
+
+    ch_scores: list[ChapterAuditScore] = []
+    # Chapters the model was asked about, and those it did not score.
+    sampled, unscored = len(asked), len(asked) - len(replies)
+    for ch in chapters if read is None else []:
+        ch_issues = issues_by_ch.get(ch.id, [])
+        scores: tuple[int, int, int] | None
+        res = replies.get(ch.id)
+        if res is not None:
+            scores = (res.terminology_score, res.consistency_score, res.style_score)
+        elif ch.id in asked:
+            # A computed score here would stand under the model's name (92 when QA is clean).
+            scores = None
+        else:
+            ch_errors = sum(1 for i in ch_issues if i.severity == "error")
+            scores = _deterministic_chapter_scores(
+                len(ch_issues), ch_errors, len(segs_by_ch.get(ch.id, []))
             )
-            key = hashlib.sha256(asked.encode()).hexdigest()[:24]
-            try:
-                if key in stored:
-                    res = ChapterAuditReply.model_validate(stored[key]["reply"])
-                else:
-                    with call_place(ch.id):
-                        res = ask_json(
-                            runner,
-                            model=model,
-                            system=sys_prompt,
-                            user=request,
-                            schema=ChapterAuditReply,
-                            purpose="review.audit",
-                            thinking=thinking,
-                            max_output_tokens=max_output_tokens,
-                        )
-                    with open_db(db_path) as conn, transaction(conn):
-                        repo.add_event(
-                            conn,
-                            volume_id=volume_id,
-                            kind=SCORE_EVENT,
-                            payload={"key": key, "reply": res.model_dump()},
-                        )
-                scores = (res.terminology_score, res.consistency_score, res.style_score)
-                note = res.note.strip()
-                highlights = [h.strip() for h in res.highlights[:3] if h.strip()]
-            except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
-                raise
-            except LLMError as exc:
-                logger.warning("chấm điểm chương %d thất bại: %s", ch.id, exc)
-                # A computed score here would stand under the model's name (92 when QA is clean).
-                scores = None
-                unscored += 1
         term_s, cons_s, style_s = scores or (None, None, None)
         ch_scores.append(
             ChapterAuditScore(
@@ -331,8 +347,8 @@ def audit_volume_quality(
                 style_score=style_s,
                 overall_score=None if scores is None else _weighted_otqs(*scores),
                 open_issues=len(ch_issues),
-                note=note,
-                highlights=highlights,
+                note=res.note.strip() if res is not None else "",
+                highlights=[h.strip() for h in res.highlights[:3] if h.strip()] if res else [],
             )
         )
 

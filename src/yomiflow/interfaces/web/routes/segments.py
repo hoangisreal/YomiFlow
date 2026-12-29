@@ -13,10 +13,17 @@ class ReplaceBody(BaseModel):
     query: services.ReplaceQuery
     segment_ids: list[int]  # lines picked from the preview
     lock: bool = False  # write them as locked hand edits (default: they stay as they were)
+    # What the preview showed for each picked line; one changed since is skipped.
+    before: dict[int, str] | None = None
 
 
 class SegmentBody(BaseModel):
     text: str
+    seen: str | None = None  # the stored text on the reader's screen; 409 when it is another by now
+
+
+class RestoreBody(BaseModel):
+    seen: str | None = None  # as in SegmentBody
 
 
 class NoteBody(BaseModel):
@@ -50,14 +57,14 @@ def add_routes(r: APIRouter, settings: Settings) -> None:
         volume (its lock)."""
         return store_call(
             lambda: services.apply_replace(
-                settings, vid, body.query, body.segment_ids, lock=body.lock
+                settings, vid, body.query, body.segment_ids, lock=body.lock, before=body.before
             )
         )
 
     @r.put("/segments/{sid}")
     def segment_put(sid: int, body: SegmentBody) -> services.SegmentView:
         """A hand edit: locked (``human_locked``) so no machine run overwrites it."""
-        return edit_call(lambda: services.edit_segment(settings, sid, body.text))
+        return edit_call(lambda: services.edit_segment(settings, sid, body.text, seen=body.seen))
 
     @r.put("/segments/{sid}/note")
     def segment_note_put(sid: int, body: NoteBody) -> services.SegmentView:
@@ -78,5 +85,8 @@ def add_routes(r: APIRouter, settings: Settings) -> None:
         return store_call(lambda: services.segment_attempts(settings, sid))
 
     @r.post("/segments/{sid}/attempts/{aid}/restore")
-    def segment_restore(sid: int, aid: int) -> services.SegmentView:
-        return edit_call(lambda: services.restore_attempt(settings, sid, aid))
+    def segment_restore(
+        sid: int, aid: int, body: RestoreBody | None = None
+    ) -> services.SegmentView:
+        seen = body.seen if body is not None else None
+        return edit_call(lambda: services.restore_attempt(settings, sid, aid, seen=seen))

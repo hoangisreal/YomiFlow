@@ -20,7 +20,7 @@ from yomiflow.infra.llm.errors import FatalProviderError, RefusalError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.llm.runtime import LLMRunner
-from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.llm.types import LLMRequest, Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.interfaces.web.app import create_app
@@ -353,7 +353,7 @@ def test_the_shown_report_leaves_out_lines_changed_since(tmp_path: Path) -> None
 
 
 def _reported(
-    settings: Settings, vol: int, **changes: str
+    settings: Settings, vol: int, *, thinking: Thinking = "off", **changes: str
 ) -> tuple[TestClient, list[dict[str, Any]]]:
     """A stored whole read with one finding for each part, as the app gets it."""
     settings.ensure_dirs()
@@ -362,7 +362,7 @@ def _reported(
         return _answer(_error(_asked(request)[0], **changes))
 
     runner = LLMRunner(MockProvider(responder=answer), budget=Budget(None))
-    result = _read(settings, vol, answer)
+    result = _read(settings, vol, answer, thinking=thinking)
     audit.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
     client = TestClient(base_url="http://localhost", app=create_app(settings))
     report = client.get(f"/api/v1/volumes/{vol}/review-report").json()["report"]
@@ -400,6 +400,21 @@ def test_a_suggestion_never_replaces_a_line_changed_since(tmp_path: Path) -> Non
         said = client.post(f"/api/v1/volumes/{vol}/review-report/apply", json=_body(finding))
         assert said.status_code == 409 and "review_line_changed" in said.text
     assert _texts(settings, vol) == before
+
+
+def test_only_the_suggestion_the_reader_saw_is_taken(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    _client, (old, _) = _reported(settings, vol, fix="Mưa rơi khắp phố.")
+    # Another review of the same unchanged line, while the first list is still on the screen.
+    client, (new, _) = _reported(settings, vol, thinking="high", fix="Mưa đổ khắp phố.")
+    assert _body(old) == _body(new)
+    before = _texts(settings, vol)
+    url = f"/api/v1/volumes/{vol}/review-report/apply"
+    said = client.post(url, json=_body(old) | {"suggestion": old["suggestion"]})
+    assert said.status_code == 409 and "review_changed" in said.text
+    assert _texts(settings, vol) == before
+    saved = client.post(url, json=_body(new) | {"suggestion": new["suggestion"]})
+    assert saved.json()["translation"]["text"] == "Mưa đổ khắp phố."
 
 
 @pytest.mark.parametrize("fix", ["Mưa <t1>rơi</t1>.", ""])

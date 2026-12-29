@@ -9,6 +9,8 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome, Progress
@@ -129,6 +131,24 @@ def test_reset_shows_what_goes_and_refuses_nonsense(client: TestClient) -> None:
             assert client.post(path, json=body).status_code == want, (path, body)
     client.delete(f"/api/v1/volumes/{vid}")
     assert client.post("/api/v1/reset", json={"volume_ids": [vid]}).status_code == 409
+
+
+def test_a_reset_takes_no_more_hand_edits_than_the_reader_agreed_to(
+    client: TestClient, settings: Settings
+) -> None:
+    vid = _cards(client)["S", 1]["id"]
+    with open_db(settings.db_path) as conn:
+        lines = [s.id for s in repo.list_segments(conn, volume_id=vid)]
+    ask = {"volume_ids": [vid], "hand_edits": True}
+    client.put(f"/api/v1/segments/{lines[0]}", json={"text": "Một."})
+    seen = client.post("/api/v1/reset/preview", json=ask).json()["hand_edits"]
+    assert seen == 1
+    client.put(f"/api/v1/segments/{lines[1]}", json={"text": "Hai."})  # in another window
+    late = client.post("/api/v1/reset", json=ask | {"hand_edits_seen": seen})
+    assert (late.status_code, late.json()["code"]) == (409, "reset_changed")
+    assert client.post("/api/v1/reset/preview", json=ask).json()["hand_edits"] == 2
+    done = client.post("/api/v1/reset", json=ask | {"hand_edits_seen": 2})
+    assert done.json()["hand_edits"] == 2
 
 
 def test_a_reset_holds_off_jobs_of_every_volume_it_touches(

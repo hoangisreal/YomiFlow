@@ -18,7 +18,8 @@ from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Bible
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import backup_db, open_db, transaction
-from yomiflow.infra.store.errors import NotFoundError
+from yomiflow.infra.store.errors import NotFoundError, StoreError
+from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.services.locks import volume_lock
 
@@ -33,6 +34,8 @@ class ResetAsk(BaseModel):
     translations: bool = True
     notebook: bool = False
     hand_edits: bool = False  # remove the reader's own lines too
+    # How many of them the question named; refused when there are more by now.
+    hand_edits_seen: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _makes_sense(self) -> ResetAsk:
@@ -97,6 +100,7 @@ def reset(settings: Settings, ask: ResetAsk) -> ResetDone:
         for vid in reset_volumes(settings, ask):
             held.enter_context(volume_lock(settings, vid))
         with open_db(settings.db_path) as conn, transaction(conn):
+            _refuse_unseen(conn, ask)
             # Copied while nobody else can write: an edit saved meanwhile would be lost.
             backup = _backup(settings) if _hand_made(conn, ask) else None
             lines = removed = 0
@@ -112,6 +116,19 @@ def reset(settings: Settings, ask: ResetAsk) -> ResetDone:
     return ResetDone(
         lines=lines, hand_edits=removed, backup=None if backup is None else str(backup)
     )
+
+
+def _refuse_unseen(conn: sqlite3.Connection, ask: ResetAsk) -> None:
+    """An edit saved in another window while the question was open was never agreed to go."""
+    if not ask.hand_edits or ask.hand_edits_seen is None:
+        return
+    now = sum(repo.count_lines(conn, segment_ids=_lines_of(conn, v, ask))[1] for v in _ids(ask))
+    if now > ask.hand_edits_seen:
+        raise coded(
+            StoreError(f"vừa có thêm câu sửa tay (giờ là {now}); chưa gỡ gì, hãy xem lại"),
+            "reset_changed",
+            n=now,
+        )
 
 
 def _ids(ask: ResetAsk) -> list[int]:

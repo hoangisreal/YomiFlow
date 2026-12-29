@@ -44,7 +44,7 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
     def reset(body: services.ResetAsk) -> services.ResetDone:
         """Take volumes, chapters or the notebooks of their series back to how they were after
         the import; calls no model. Hand edits go only with ``hand_edits``. 409 while a volume
-        it touches is at work."""
+        it touches is at work, or with more hand edits than ``hand_edits_seen``."""
 
         def run() -> services.ResetDone:
             with manager.idle_volumes(services.reset_volumes(settings, body)):

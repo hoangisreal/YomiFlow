@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { NEUTRAL_STYLE, previewClasses, STYLE_PRESETS, styleEquals, type FontFamilyInfo } from './features'
+import { describe, expect, it, vi } from 'vitest'
+import { applySuggestion, NEUTRAL_STYLE, previewClasses, STYLE_PRESETS, styleEquals, type FontFamilyInfo } from './features'
 
 const FONTS: FontFamilyInfo[] = [
   {
@@ -23,6 +23,20 @@ const FONTS: FontFamilyInfo[] = [
     woff2_warning: false,
   },
 ]
+
+const post = vi.hoisted(() => vi.fn(async (_path: string, _init: unknown) => ({ data: {}, response: new Response() })))
+vi.mock('../../api/client', async (real) => ({
+  ...(await real<typeof import('../../api/client')>()),
+  api: async () => ({ POST: post }),
+}))
+
+it('asks for the very suggestion on the screen', async () => {
+  await applySuggestion(3, {
+    segment_id: 7, kind: 'meaning', line_hash: 'h', suggestion: 'Mưa.', current: '', source: '',
+    chapter_id: 1, chapter: 1, ordinal: 1, severity: 'major', quote: 'q', reason: 'r',
+  })
+  expect(post.mock.calls[0]![1]).toMatchObject({ body: { segment_id: 7, line_hash: 'h', suggestion: 'Mưa.' } })
+})
 
 describe('export style helpers', () => {
   it('maps presets onto discrete CSP-safe preview classes', () => {

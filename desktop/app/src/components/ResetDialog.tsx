@@ -62,11 +62,14 @@ export function ResetDialog({
       onClose={onClose}
       onSubmit={async () => {
         if (dropsHand && !(await confirm(t('reset.askHand', { n: p?.hand_edits })))) return false
-        const done = unwrap(
-          await (await api()).POST('/api/v1/reset', {
-            body: { ...what, translations: text, notebook, hand_edits: dropsHand },
-          }),
-        )
+        const answer = await (await api()).POST('/api/v1/reset', {
+          body: {
+            ...what, translations: text, notebook, hand_edits: dropsHand,
+            hand_edits_seen: dropsHand ? p?.hand_edits : null,
+          },
+        })
+        if (answer.error) void preview.refetch() // more hand edits than it named, for one
+        const done = unwrap(answer)
         void qc.invalidateQueries({ queryKey: ['volumes'] })
         void qc.invalidateQueries({ queryKey: ['volume'] })
         void qc.invalidateQueries({ queryKey: ['chapters'] })

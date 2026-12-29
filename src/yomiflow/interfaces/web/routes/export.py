@@ -36,6 +36,10 @@ class SuggestionBody(BaseModel):
     line_hash: str
 
 
+class ApplyBody(SuggestionBody):
+    suggestion: str | None = None  # the text on the reader's screen; 409 when it is another by now
+
+
 class ApplyAllBody(BaseModel):
     kinds: list[Kind] = Field(min_length=1)  # which findings; the lines are worked out here
     ran_at: str  # of the report the reader is looking at
@@ -129,12 +133,17 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
         return store_call(lambda: services.last_review_report(settings, vid))
 
     @r.post("/volumes/{vid}/review-report/apply")
-    def review_suggestion_apply(vid: int, body: SuggestionBody) -> services.SegmentView:
-        """Write the suggested line of one finding as a hand edit (locked). 409 when the line
-        changed since it was read, 422 when the suggestion breaks the line's tags."""
+    def review_suggestion_apply(vid: int, body: ApplyBody) -> services.SegmentView:
+        """Write the suggested line of one finding as a hand edit (locked). 409 when the line or
+        the suggestion changed since it was read, 422 when the suggestion breaks the line's tags."""
         return edit_call(
             lambda: services.apply_suggestion(
-                settings, vid, body.segment_id, body.kind, body.line_hash
+                settings,
+                vid,
+                body.segment_id,
+                body.kind,
+                body.line_hash,
+                suggestion=body.suggestion,
             )
         )
 

@@ -78,7 +78,12 @@ function FindReplace({ vid }: { vid: number }) {
       const done = unwrap(
         await (await api()).POST('/api/v1/volumes/{vid}/replace/apply', {
           params: { path: { vid } },
-          body: { query, segment_ids: hits.map((m) => m.segment_id), lock },
+          body: {
+            query,
+            segment_ids: hits.map((m) => m.segment_id),
+            lock,
+            before: Object.fromEntries(hits.map((m) => [m.segment_id, m.before])),
+          },
         }),
       )
       // Only a truncated preview leaves lines behind; otherwise what "still matches" is just

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, unwrap } from '../../api/client'
+import { api, ApiError, unwrap } from '../../api/client'
 import { KeepForm, LINK } from '../../components/IssueTools'
 import { AREA, Button, ErrorBox } from '../../components/ui'
 import { dropIssue, issuePageKey, type IssueItem, type IssuePage } from '../../lib/text/issuePage'
@@ -49,16 +49,23 @@ export function IssueRow({
     },
   })
   const save = useMutation({
-    mutationFn: async (body: string) =>
-      unwrap(await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: row?.segment.id ?? 0 } }, body: { text: body } })),
+    mutationFn: async ({ sent, seen }: { sent: string; seen: string | null }) =>
+      unwrap(
+        await (await api()).PUT('/api/v1/segments/{sid}', {
+          params: { path: { sid: row?.segment.id ?? 0 } },
+          body: { text: sent, seen },
+        }),
+      ),
     // Pending until the list is back, and the box read-only: the row of a mended line goes away
     // then, with anything typed meanwhile.
-    onSuccess: async (saved, sent) => {
+    onSuccess: async (saved, { sent }) => {
       await qc.invalidateQueries({ queryKey: ['volume', vid] })
       // Another finding of the same line shares the draft, and may have more in it by now.
       setDraft(saved.segment.id, afterSave(sent, saved.translation?.text ?? ''))
     },
   })
+  // Refused as the line was written elsewhere: told so, the reader may still replace it.
+  const told = save.error instanceof ApiError && save.error.code === 'line_changed'
   // "Always keep as is": the suggested phrase while its form is open, null when closed.
   const [keep, setKeep] = useState<string | null>(null)
   const near = (d: number) => (d < 0 ? item.before : item.after) ?? undefined
@@ -122,7 +129,7 @@ export function IssueRow({
           {near(1) && <p className="text-ink-muted">{shown(near(1))}</p>}
           <div className="flex flex-wrap items-center gap-4">
             {!tagged && (
-              <Button size="sm" disabled={!dirty || !draft.trim() || save.isPending} onClick={() => save.mutate(draft)}>
+              <Button size="sm" disabled={!dirty || !draft.trim() || save.isPending} onClick={() => save.mutate({ sent: draft, seen: told ? null : server })}>
                 {t('flow.saveEdit')}
               </Button>
             )}

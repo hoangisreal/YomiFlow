@@ -88,7 +88,8 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   const saved = /^\/segments\/(\d+)$/.exec(path)
   if (method === 'PUT' && saved) {
     const row = db.segments[Number(saved[1]) - 1]
-    row.translation = { ...row.translation, text: String(body?.text), origin: 'human', human_locked: true }
+    if (body?.seen !== null && body?.seen !== row.translation.text) return { code: 'line_changed', detail: 'x' }
+    row.translation = { ...row.translation, text: String(body?.text).trim(), origin: 'human', human_locked: true }
     return row
   }
   if (path === '/volumes' && db.empty) return []
@@ -221,7 +222,7 @@ beforeEach(async () => {
     if (req.method !== 'GET') writes.push({ method: req.method, path, body })
     const out = await answer(req.method, path, body, url.searchParams)
     return new Response(JSON.stringify(out ?? { detail: 'nf' }), {
-      status: out === undefined ? 404 : 200,
+      status: out === undefined ? 404 : (out as { code?: string }).code === 'line_changed' ? 409 : 200,
       headers: { 'content-type': 'application/json' },
     })
   })
@@ -811,6 +812,55 @@ describe('what is typed is never dropped without a word', () => {
     expect(screen.queryByText(i18n.t('editor.changedMeanwhile'))).toBeNull()
   })
 
+  it('sends one save for a key pressed twice at once', async () => {
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(para(1))
+    const release = hold('/segments/1')
+    type(box(1), 'Một.')
+    act(() => {
+      for (let i = 0; i < 2; i++) {
+        box(1).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }))
+      }
+    })
+    await release()
+    expect(writes.filter((w) => w.path === '/segments/1')).toHaveLength(1)
+  })
+
+  it('sends no second save of a line while the first is on its way', async () => {
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(para(1))
+    const release = hold('/segments/1')
+    type(box(1), 'Lần một. ')
+    fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
+    await settle()
+    fireEvent.click(para(2)) // closed and opened again meanwhile
+    fireEvent.click(para(1))
+    type(box(1), 'Lần hai.')
+    fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
+    await release()
+    expect(db.segments[0].translation.text).toBe('Lần một.')
+    expect(box(1)).toHaveValue('Lần hai.') // kept, and not saved
+    fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
+    await settle()
+    expect(db.segments[0].translation.text).toBe('Lần hai.')
+  })
+
+  it('refuses to write over what another window saved, until the reader has seen it', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(await screen.findByText(i18n.t('reader.side')))
+    type(box(2), 'Của tôi.')
+    db.segments[1] = { ...db.segments[1], translation: { ...db.segments[1].translation, text: 'Ở cửa sổ kia.' } }
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.save') }))
+    await settle()
+    expect(db.segments[1].translation.text).toBe('Ở cửa sổ kia.')
+    expect(box(2)).toHaveValue('Của tôi.')
+    expect(await screen.findByText(i18n.t('editor.changedMeanwhile'))).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.save') }))
+    await settle()
+    expect(db.segments[1].translation.text).toBe('Của tôi.')
+  })
+
   it('in the reading view, moves on after a save only if nothing more was typed', async () => {
     await open('/v/1/editor', { chapter: 1 })
     fireEvent.click(para(1))
@@ -826,6 +876,23 @@ describe('what is typed is never dropped without a word', () => {
     expect(db.segments[0].translation.text).toBe('Sửa. Thêm.')
     expect(box(1)).toBeNull()
     expect(box(2)).toBeVisible()
+  })
+
+  it('keeps a refused quick fix in reach, and replaces the other text once told', async () => {
+    const quick = await openQuickFix()
+    type(quick(), 'Của tôi.')
+    db.segments[1] = { ...db.segments[1], translation: { ...db.segments[1].translation, text: 'Ở cửa sổ kia.' } }
+    db.issues = () => ({ total: 0, kinds: [], segment_ids: [], items: [] }) // the other window's text has nothing wrong
+    const press = async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: i18n.t('flow.saveEdit') })[0]!)
+      await settle()
+    }
+    await press()
+    expect(db.segments[1].translation.text).toBe('Ở cửa sổ kia.')
+    expect(quick()).toHaveValue('Của tôi.')
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('errors.line_changed'))
+    await press()
+    expect(db.segments[1].translation.text).toBe('Của tôi.')
   })
 
   it('takes no words while a quick fix is being saved: its row may go away then', async () => {
@@ -941,6 +1008,30 @@ it('a preview that comes after the search was changed is not offered for writing
   await settle()
   expect(screen.queryByText('Lin')).toBeNull()
   expect(screen.queryByRole('button', { name: i18n.t('tools.apply', { count: 1 }) })).toBeNull()
+})
+
+it('writes a replacement only over the text its preview showed', async () => {
+  const sent: unknown[] = []
+  const other = globalThis.fetch
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const match = { segment_id: 1, volume_id: 1, ordinal: 1, before: 'Rin đây.', after: 'Lin đây.', error: null }
+    let out: unknown = { matches: [match], truncated: false }
+    if (req.url.endsWith('/replace/apply')) {
+      sent.push(await req.json())
+      out = { applied: 1, skipped: 0, preview: { matches: [], truncated: false } }
+    } else if (!req.url.endsWith('/replace/preview')) return other(req)
+    return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } })
+  })
+  await open('/v/1/tools')
+  const find = await screen.findByRole('textbox', { name: i18n.t('tools.find') })
+  fireEvent.change(find, { target: { value: 'Rin' } })
+  fireEvent.submit(find.closest('form')!)
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('tools.apply', { count: 1 }) }))
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+  await settle()
+  expect(sent).toMatchObject([{ segment_ids: [1], before: { 1: 'Rin đây.' } }])
 })
 
 it('what was typed for one volume is not there in the next one', async () => {

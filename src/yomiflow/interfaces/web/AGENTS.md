@@ -14,7 +14,7 @@
 - **The API contract is snapshotted.** After any change to a route, body or returned model:
   `uv run python desktop/scripts/openapi.py desktop/app/openapi.json && pnpm --dir desktop/app gen:api`
 - New route: use case → body model and route in `routes/<area>.py` → snapshot → test in `tests/interfaces/web/` → UI.
-- New job kind: `JobKind` + branch in `job_fn` returning an `Outcome` + `_stages_for`; strings `status.kinds.<kind>`
+- New job kind: `JobKind` + a function returning an `Outcome` in `_WORK` + `_stages_for`; strings `status.kinds.<kind>`
   and `jobs.outcome.<code>`; `PAID` in `lib/jobs/volume.ts` when it costs money.
 
 ## Files
@@ -29,7 +29,7 @@
   `CatchCrash` (anything else → a 500 with a reference to the log)
 - `uploads.py`: `UploadLimit`, `UPLOAD_PATHS`, `save_upload`
 - `jobs/manager.py`: `JobManager` (one job per volume; `start_series`, `idle_volumes`), `JobLock`, `Outcome`
-- `jobs/kinds.py`: `JobKind`, `job_fn` (what each kind does), `start_checked` · `jobs/series.py`: `series_queue_fn`
+- `jobs/kinds.py`: `JobKind`, `_WORK` (what each kind does), `job_fn`, `start_checked` · `jobs/series.py`: `series_queue_fn`
   (pipeline and automatic modes), `start_series_queue`
 - `jobs/watch.py`: `JobWatcher`, `JobEvent` (rows + cost → SSE events)
 - `auth.py`: `TokenAuth`, `api_lifespan` (also used by the sidecar)

@@ -24,20 +24,17 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from yomiflow.content.bible.io import load_bible
-from yomiflow.content.bible.model import Bible, Character
-from yomiflow.engines.lines import check_line, parse_notes
+from yomiflow.content.bible.model import Bible
 from yomiflow.engines.pool import run_pool
 from yomiflow.engines.qa import checks as qa_checks
-from yomiflow.engines.qa import leftovers, line_checks
+from yomiflow.engines.qa import leftovers
 from yomiflow.engines.translate import prompt, rules
+from yomiflow.engines.translate.edits import edit_problem
 from yomiflow.engines.translate.parse import (
-    SHORT,
-    _plain_len,
-    length_problem,
     parse_reply_text,
     polish,
-    refine_problem,
 )
+from yomiflow.engines.translate.window import who_is_there
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -198,15 +195,12 @@ def _batch_request(view: _Round, scene_id: int, batch: list[repo.SegmentRow]) ->
     ch = view.chapters[batch[0].chapter_id]
     narr_id = bible.narrator_at(view.vol.ordinal, ch.ordinal)
     narr_char = bible.by_id(narr_id) if narr_id else None
-    present = bible.present_characters(" ".join(s.plain_text for s in shown))
-    if isinstance(narr_char, Character):
-        present.add(narr_char.id)
-    for s in shown:
-        if s.id in trs:
-            for note in parse_notes(trs[s.id].notes or ""):
-                for code in (note.speaker, note.addressee):
-                    if (who := bible.character(code)) is not None:
-                        present.add(who.id)
+    present = who_is_there(
+        bible,
+        (view.vol.ordinal, ch.ordinal),
+        shown,
+        [trs[s.id] for s in shown if s.id in trs],
+    )
     return prompt.resolve_batch_request(
         title=ch.title,
         scene_no=view.scenes[scene_id].ordinal,
@@ -277,40 +271,6 @@ def _dismiss(
     return done.model_copy(update={"before": fresh.text})
 
 
-def _fix_problem(
-    view: _Round,
-    seg: repo.SegmentRow,
-    old: repo.TranslationRow,
-    text: str,
-    ruled: str,
-    utterances: list[repo.UtteranceRow],
-) -> str | None:
-    """Why this correction may not replace the line, or None."""
-    problem = check_line(seg.source_text, text) or refine_problem(
-        old.base_text, text, source_text=seg.source_text, lang=view.lang
-    )
-    if problem is not None:
-        return problem
-    problem = length_problem(seg.source_text, text, lang=view.lang)
-    if problem is not None and not (
-        problem == SHORT and _plain_len(text) >= _plain_len(old.base_text)
-    ):
-        return problem
-    worse = line_checks.regressions(
-        seg,
-        old,
-        ruled,
-        old.notes,
-        utterances,
-        view.bible,
-        view.vol.ordinal,
-        {c.id: c.ordinal for c in view.chapters.values()},
-        view.allowed,
-        lang=view.lang,
-    )
-    return "QA kém hơn bản trước: " + "; ".join(worse) if worse else None
-
-
 def _fix(
     conn: sqlite3.Connection,
     view: _Round,
@@ -327,8 +287,19 @@ def _fix(
     if not cand_raw:
         return "rejected"
     new_text = repo.nfc(polish(seg.source_text, cand_raw))
-    ruled, _used = rules.apply_rules(seg.source_text, new_text, view.rules)
-    problem = _fix_problem(view, seg, old, cand_raw, ruled, utterances)
+    problem = edit_problem(
+        seg,
+        old,
+        cand_raw,
+        replace=view.rules,
+        notes=(old.notes,),
+        utterances=utterances,
+        bible=view.bible,
+        volume_ordinal=view.vol.ordinal,
+        chapters={c.id: c.ordinal for c in view.chapters.values()},
+        allowed=view.allowed,
+        lang=view.lang,
+    )
     if problem is not None:
         logger.warning("AI review bị từ chối ở đoạn %d: %s", seg.id, problem)
         with transaction(conn):
@@ -345,6 +316,7 @@ def _fix(
         return "rejected"
     if new_text == old.base_text:
         return None
+    ruled, _used = rules.apply_rules(seg.source_text, new_text, view.rules)
     try:
         with transaction(conn):  # the notes are read and written under one lock
             now = repo.get_translations(conn, [seg.id]).get(seg.id)

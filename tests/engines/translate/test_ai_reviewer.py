@@ -31,6 +31,7 @@ from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.export import export_volume
 from yomiflow.usecases.library.importing import import_epub
+from yomiflow.usecases.services import monitor
 
 
 def _setup_volume(tmp_path: Path) -> tuple[Settings, int, list[repo.SegmentRow]]:
@@ -498,6 +499,42 @@ def _resolve_with(
         settings.db_path, runner, "mock-model", vol, max_rounds=1
     )
     return actions, rejected
+
+
+def test_a_terse_line_may_be_corrected_but_not_cut(tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path / "data").all_on("echo")
+    settings.ensure_dirs()
+    said = "I really do not think that we should be going into that old house at this hour"
+    book = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", f"<p>“{said},” Rin said.</p>")])
+    with open_db(settings.db_path) as conn:
+        vol = import_epub(conn, book, books_dir=settings.books_dir, series="S")
+        line = repo.list_segments(conn, volume_id=vol)[-1]
+        with transaction(conn):
+            repo.write_machine_translation(
+                conn,
+                segment_id=line.id,
+                text="“Tôi không vào đó đâu,” Rin nói.",
+                origin="llm",
+                model="m",
+                cache_key=None,
+                notes="",
+            )
+    _seed_fix(settings, vol, line, "")
+    assert _resolve_with(settings, vol, line.ordinal, "“Tớ không,” Rin nói.") == ([], 1)
+    [done], rejected = _resolve_with(settings, vol, line.ordinal, "“Tớ không vào đó đâu,” Rin nói.")
+    assert (done.after, rejected) == ("“Tớ không vào đó đâu,” Rin nói.", 0)
+
+
+def test_a_fix_refused_by_qa_gives_the_reason_a_bug_report_knows(tmp_path: Path) -> None:
+    settings, vol, segs = _setup_volume(tmp_path)
+    _seed_fix(settings, vol, segs[2], "")
+    assert _resolve_with(settings, vol, segs[2].ordinal, "Hôm nay cậu thế nào? Rin hỏi tớ.") == (
+        [],
+        1,
+    )
+    with open_db(settings.db_path) as conn:
+        [(error,)] = conn.execute("SELECT error FROM translation_attempt WHERE valid = 0")
+    assert monitor._refusal(error) == "QA kém hơn bản nháp"
 
 
 def _exported(settings: Settings, vol: int, out: Path) -> str:

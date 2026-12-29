@@ -114,7 +114,7 @@ class RunBase:
         self.max_output_tokens = max_output_tokens
         # Per-part scene metadata stored on thread-local storage (never mutated across threads).
         self._tls.scene_pairs = {}
-        self._tls.scene_meta = {}
+        self._tls.scene_chapter = {}
         self._tls.scene_dynamic = {}
         self.temperature = temperature
         self.repair_rounds = repair_rounds

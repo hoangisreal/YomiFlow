@@ -9,7 +9,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from yomiflow.content.bible.match import TermMatcher
-from yomiflow.content.bible.model import GROUP, Bible
+from yomiflow.content.bible.model import GROUP, Bible, Character
 from yomiflow.content.bible.terms import spelling_key
 from yomiflow.content.segment.structure import SPEECH_QUOTES
 from yomiflow.engines.lines import (
@@ -180,7 +180,7 @@ def check_segment(
             )
         )
     speech = [u for u in utterances if u.kind == "speech"]
-    vi_quotes = [q for q in QUOTES.findall(vi) if any(c.isalpha() for c in q)]
+    vi_quotes = spoken(vi)
     if speech and len(vi_quotes) != len(speech):
         issues.append(
             Issue(
@@ -195,15 +195,15 @@ def check_segment(
     at = (volume_ordinal, chapter_ordinal.get(seg.chapter_id, 1), seg.ordinal)
     notes = parse_notes(tr.notes) if len(vi_quotes) == len(speech) else []
     for note in [*notes, *_unnoted(notes, len(speech), en)]:
-        sp, to = bible.character(note.speaker), bible.character(note.addressee)
-        if sp is None or (to is None and note.addressee != "*group"):
+        if (pair := who_to_whom(bible, note.speaker, note.addressee)) is None:
             continue
-        edge = bible.effective_edge(sp.id, to.id if to else GROUP, at)
+        sp, dst = pair
+        edge = bible.effective_edge(sp.id, dst, at)
         if edge is None or not 1 <= note.utterance <= len(vi_quotes):
             continue
         said = vi_quotes[note.utterance - 1]
         original = speech[note.utterance - 1].text if lang == "en" else None
-        also = called_words(bible, sp.id, to.id if to else GROUP, at, original or "")
+        also = called_words(bible, sp.id, dst, at, original or "")
         bad = forbidden_pronouns(said, edge.self_term, edge.other_term, original, also)
         if bad and note.deviation:
             # "On purpose" covers the words it names. Weak models add the mark to half of their
@@ -237,6 +237,20 @@ def check_segment(
                 Issue(sid, "warning", "glossary", f"Thiếu thuật ngữ đã chốt: {source} → {target}")
             )
     return issues
+
+
+def spoken(vi: str) -> list[str]:
+    """The quotes of a translated line that hold words, in the order the notes count them."""
+    return [q for q in QUOTES.findall(vi) if any(c.isalpha() for c in q)]
+
+
+def who_to_whom(bible: Bible, speaker: str, addressee: str) -> tuple[Character, str] | None:
+    """The two sides of a note as the address table names them (``GROUP`` for a whole group);
+    None when the notebook does not know one of them."""
+    sp, to = bible.character(speaker), bible.character(addressee)
+    if sp is None or (to is None and addressee != GROUP):
+        return None
+    return sp, to.id if to else GROUP
 
 
 _CALLS = r"(?:[Hh]ey|[Oo]h|[Hh]i|[Hh]ello|[Tt]hanks|[Tt]hank you|[Ss]orry|[Ww]ait)"

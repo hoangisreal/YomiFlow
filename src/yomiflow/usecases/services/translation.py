@@ -6,6 +6,7 @@ import functools
 import logging
 import sqlite3
 import threading
+from collections.abc import Collection
 from typing import Literal
 
 from yomiflow.engines.qa.checks import run_qa
@@ -42,14 +43,18 @@ def fix_pronouns(
     volume_id: int,
     *,
     standalone: bool = False,
+    only: Collection[int] | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> RunStats:
-    """Redo the lines with open pronoun warnings, one targeted request per scene."""
+    """Redo the lines with open pronoun warnings (``only`` these), one targeted request per
+    scene."""
     with open_db(settings.db_path) as conn:
         problems: dict[int, list[str]] = {}
         for issue in repo.list_qa_issues(conn, volume_id=volume_id):
-            if issue.code == "pronoun" and issue.segment_id is not None:
+            if issue.code != "pronoun" or issue.segment_id is None:
+                continue
+            if only is None or issue.segment_id in only:
                 problems.setdefault(issue.segment_id, []).append(issue.message)
     if not problems:
         return RunStats()

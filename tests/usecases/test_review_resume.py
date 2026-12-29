@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -356,3 +357,44 @@ def test_a_review_asked_for_by_hand_is_always_done(desk: Desk) -> None:
     services.auto_review(settings, desk.vol, run_editor=False)
     services.auto_review(settings, desk.vol, run_editor=False)
     assert [kind for kind, _ in desk.calls].count("resolve") == 2 * CHAPTERS
+
+
+def _rude(desk: Desk, settings: Settings) -> list[repo.SegmentRow]:
+    """The lines whose pronouns stay wrong, one in each chapter."""
+    with open_db(settings.db_path) as conn:
+        lines = repo.list_segments(conn, volume_id=desk.vol)
+    return [s for i, s in enumerate(lines) if i % len(SOURCE) == RUDE]
+
+
+def _pronouns_asked(desk: Desk, settings: Settings) -> list[str]:
+    asked = desk.run(settings, go=pipeline.run)
+    return [question.splitlines()[0] for kind, question in asked if kind == "pronoun"]
+
+
+def test_a_changed_line_does_not_have_the_other_pronouns_asked_again(desk: Desk) -> None:
+    settings = desk.copy()
+    assert len(_pronouns_asked(desk, settings)) == CHAPTERS
+    first, second = _rude(desk, settings)
+    services.edit_segment(settings, first.id, "“Cậu nên về nhà ngay đi,” Rin nói với Tomo.")
+    assert _pronouns_asked(desk, settings) == []
+    # Another machine text of a line that is still wrong is a new question: that line's alone.
+    with open_db(settings.db_path) as conn, transaction(conn):
+        conn.execute(
+            "UPDATE translation SET text = replace(text, 'ngay', 'luôn') WHERE segment_id = ?",
+            (second.id,),
+        )
+    [question] = _pronouns_asked(desk, settings)
+    assert re.findall(r"\[(\d+)\]", question) == [str(second.ordinal)]
+
+
+def test_pronouns_asked_by_an_older_version_are_not_paid_for_again(desk: Desk) -> None:
+    """Up to 0.6.2 the pipeline kept one digest of all the lines it had asked about."""
+    settings = desk.copy()
+    _pronouns_asked(desk, settings)
+    ids = sorted(s.id for s in _rude(desk, settings))
+    with open_db(settings.db_path) as conn, transaction(conn):
+        trs = repo.get_translations(conn, ids)
+        state = hashlib.sha256("\x1e".join(f"{i}\x1f{trs[i].text}" for i in ids).encode())
+        payload = {"state": state.hexdigest()[:24]}
+        repo.add_event(conn, volume_id=desk.vol, kind="pipeline.pronoun_fixed", payload=payload)
+    assert _pronouns_asked(desk, settings) == []

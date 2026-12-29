@@ -20,6 +20,7 @@ counted under "translate" in :func:`yomiflow.usecases.planning.step_costs`.
 from __future__ import annotations
 
 import hashlib
+import sqlite3
 import threading
 from collections.abc import Callable, Collection
 from pathlib import Path
@@ -190,12 +191,7 @@ def run(
                     stopped_on_errors=True,
                 )
         elif step == "pronoun-fix":
-            state = _pronoun_state(settings, volume_id)
-            if state and state != _last_pronoun_state(settings, volume_id):
-                services.fix_pronouns(settings, volume_id, progress=report, cancel=cancel)
-                # What is still flagged after this fix was already asked once: a rerun of the
-                # pipeline must not pay for the same lines again.
-                _record_pronoun_state(settings, volume_id)
+            _fix_new_pronouns(settings, volume_id, progress=report, cancel=cancel)
         elif step == "refine":
             services.refine(
                 settings,
@@ -287,10 +283,7 @@ def run_auto(
                     steps_done=done, written=written, failed=failed, stopped_on_errors=True
                 )
         elif step == "pronoun-fix":
-            state = _pronoun_state(settings, volume_id)
-            if state and state != _last_pronoun_state(settings, volume_id):
-                services.fix_pronouns(settings, volume_id, progress=say, cancel=cancel)
-                _record_pronoun_state(settings, volume_id)
+            _fix_new_pronouns(settings, volume_id, progress=say, cancel=cancel)
         elif step == "refine":
             services.refine(
                 settings,
@@ -438,35 +431,61 @@ def run_auto_queue(
 _FIXED_EVENT = "pipeline.pronoun_fixed"
 
 
-def _pronoun_state(settings: Settings, volume_id: int) -> str:
-    """Digest of the open pronoun warnings and the text they are about ("" = none open)."""
-    with open_db(settings.db_path) as conn:
-        flagged = sorted(
-            {
-                i.segment_id
-                for i in repo.list_qa_issues(conn, volume_id=volume_id)
-                if i.code == "pronoun" and i.segment_id is not None
-            }
-        )
-        trs = repo.get_translations(conn, flagged)
-    if not flagged:
-        return ""
-    text = "\x1e".join(f"{sid}\x1f{trs[sid].text if sid in trs else ''}" for sid in flagged)
+def _flagged_pronouns(conn: sqlite3.Connection, volume_id: int) -> dict[str, str]:
+    """Each line with an open pronoun warning, and a digest of its text."""
+    flagged = sorted(
+        {
+            i.segment_id
+            for i in repo.list_qa_issues(conn, volume_id=volume_id)
+            if i.code == "pronoun" and i.segment_id is not None
+        }
+    )
+    trs = repo.get_translations(conn, flagged)
+    return {str(sid): _digest(trs[sid].text if sid in trs else "") for sid in flagged}
+
+
+def _digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:24]
 
 
-def _last_pronoun_state(settings: Settings, volume_id: int) -> str:
+def _asked_pronouns(
+    conn: sqlite3.Connection, volume_id: int, flagged: dict[str, str]
+) -> dict[str, str]:
+    """The flagged lines, as they were when the model was last asked about them."""
+    last = repo.latest_event(conn, volume_id=volume_id, kind=_FIXED_EVENT) or {}
+    if "state" not in last:
+        return dict(last.get("lines", {}))
+    # Up to 0.6.2 there was one digest of all of them: the same lines were asked, or unknown ones.
+    trs = repo.get_translations(conn, [int(sid) for sid in flagged])
+    text = "\x1e".join(
+        f"{sid}\x1f{trs[int(sid)].text if int(sid) in trs else ''}" for sid in flagged
+    )
+    return flagged if last["state"] == _digest(text) else {}
+
+
+def _fix_new_pronouns(
+    settings: Settings,
+    volume_id: int,
+    *,
+    progress: Progress | None,
+    cancel: threading.Event | None,
+) -> None:
+    """Ask about flagged lines the model has not seen as they are now: what is still flagged after
+    a fix was asked once, and a rerun must not pay for it again because another line changed."""
     with open_db(settings.db_path) as conn:
-        last = repo.latest_event(conn, volume_id=volume_id, kind=_FIXED_EVENT)
-    return str((last or {}).get("state", ""))
+        flagged = _flagged_pronouns(conn, volume_id)
+        asked = _asked_pronouns(conn, volume_id, flagged)
+    new = {int(sid) for sid, text in flagged.items() if asked.get(sid) != text}
+    if new:
+        services.fix_pronouns(settings, volume_id, only=new, progress=progress, cancel=cancel)
+        _record_pronouns(settings, volume_id)
 
 
-def _record_pronoun_state(settings: Settings, volume_id: int) -> None:
-    state = _pronoun_state(settings, volume_id)
-    if state == _last_pronoun_state(settings, volume_id):
-        return
+def _record_pronouns(settings: Settings, volume_id: int) -> None:
     with open_db(settings.db_path) as conn, transaction(conn):
-        repo.add_event(conn, volume_id=volume_id, kind=_FIXED_EVENT, payload={"state": state})
+        flagged = _flagged_pronouns(conn, volume_id)
+        if flagged != _asked_pronouns(conn, volume_id, flagged):
+            repo.add_event(conn, volume_id=volume_id, kind=_FIXED_EVENT, payload={"lines": flagged})
 
 
 def _review(settings: Settings, volume_id: int, **options: Any) -> AuditReport:
@@ -476,7 +495,7 @@ def _review(settings: Settings, volume_id: int, **options: Any) -> AuditReport:
     finally:
         # Its corrections change the lines still flagged, or their text. They all had their turn,
         # so the pronoun step of the next run must not take them for new ones.
-        _record_pronoun_state(settings, volume_id)
+        _record_pronouns(settings, volume_id)
 
 
 def _approved(settings: Settings, volume_id: int) -> bool:

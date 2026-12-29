@@ -75,7 +75,7 @@ from yomiflow.infra.llm.jsonout import BadJSONError, ask_json
 from yomiflow.infra.llm.keys import redact
 from yomiflow.infra.llm.runtime import LLMRunner, call_place
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import connect, transaction
+from yomiflow.infra.store.db import connect, open_db, transaction
 from yomiflow.shared.errors import Cancelled, coded
 
 logger = logging.getLogger(__name__)
@@ -222,6 +222,27 @@ def _run(
     failed: dict[int, str] = {}
     first_error: LLMError | None = None
 
+    def map_part(ch: repo.ChapterRow, n: int, heading: str, text: str) -> ChapterFacts:
+        """One part of a long chapter, stored by itself: a run that ends before the last part
+        (Ctrl-C, budget, a failed call) does not pay for this one again."""
+        stage = f"{stage_of(ch)}#{n}"
+        with open_db(db_path) as worker:
+            stored = repo.get_prescan(worker, volume_id=volume_id, stage=stage, chapter_id=ch.id)
+        if stored is not None:
+            return ChapterFacts.model_validate_json(stored)
+        facts = map_text(
+            map_runner, map_model, cast_text, heading, text, system=map_system, room=room
+        )
+        with open_db(db_path) as worker:
+            repo.put_prescan(
+                worker,
+                volume_id=volume_id,
+                stage=stage,
+                chapter_id=ch.id,
+                data=facts.model_dump_json(),
+            )
+        return facts
+
     def map_one(ch: repo.ChapterRow) -> None:
         nonlocal done, first_error
         if cancel.is_set():
@@ -252,15 +273,7 @@ def _run(
             else:
                 facts = merge_facts(
                     [
-                        map_text(
-                            map_runner,
-                            map_model,
-                            cast_text,
-                            f"{heading} (part {n}/{len(units)})",
-                            unit,
-                            system=map_system,
-                            room=room,
-                        )
+                        map_part(ch, n, f"{heading} (part {n}/{len(units)})", unit)
                         for n, unit in enumerate(units, start=1)
                     ]
                 )

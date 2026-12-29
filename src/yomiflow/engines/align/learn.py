@@ -490,6 +490,7 @@ def ask_batches(
     replies: dict[int, LearnReply] = {}
     failed: list[LLMError] = []
     lock = threading.Lock()
+    stop = threading.Event()
     done = 0
 
     def one(k: int) -> None:
@@ -497,7 +498,7 @@ def ask_batches(
         if cancel.is_set():
             return
         before_call(model)
-        if cancel.is_set():
+        if cancel.is_set() or stop.is_set():  # another batch failed for all during the wait
             return
         try:
             reply = ask_json(
@@ -510,6 +511,7 @@ def ask_batches(
                 max_output_tokens=MAX_OUTPUT_TOKENS,
             )
         except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
+            stop.set()
             raise  # every other batch would fail the same way
         except LLMError as exc:
             logger.warning("học từ bản dịch: lô %d lỗi: %s", k + 1, exc)

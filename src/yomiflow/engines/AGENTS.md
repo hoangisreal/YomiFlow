@@ -12,7 +12,7 @@
 - The product always reduces with `checkpoint_reduce`; `compact_reduce` is the CLI's opt-in `--compact-reduce`.
 - A reference translation is only a file the user picks from disk: no URL, no download, the file is not kept.
 - Many calls at once go through `run_pool`, never a pool of your own: it is what makes Ctrl-C end the waits, send
-  nothing more and still save the replies on their way. Its `halt` must end every wait inside the work.
+  nothing more and still wait for the replies on their way, for the work to save. Its `halt` must end every wait inside the work.
 
 ## Files
 - `pool.py`: `run_pool` (shared by `translate/`, `prescan/` and `align/`)

@@ -23,6 +23,14 @@ def add_event(
     return int(cur.lastrowid or 0)
 
 
+def replace_event(
+    conn: sqlite3.Connection, *, volume_id: int, kind: str, payload: dict[str, Any]
+) -> int:
+    """Add an event in place of the volume's earlier ones of ``kind``: a state, not a history."""
+    conn.execute("DELETE FROM event WHERE volume_id = ? AND kind = ?", (volume_id, kind))
+    return add_event(conn, volume_id=volume_id, kind=kind, payload=payload)
+
+
 def latest_event(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> dict[str, Any] | None:
     """Payload of the newest event of ``kind`` for a volume, or None."""
     row = conn.execute(

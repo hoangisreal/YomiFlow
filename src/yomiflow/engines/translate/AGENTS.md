@@ -37,7 +37,7 @@
 - `rescue.py`: `LineRescuer`: `_rescue`, `_rescue_lines` (lines still missing, then next models) ·
   `window.py`: `LineWindow`, `line_window` (a few lines with neighbours and address pairs; shared with `fix.py`)
 - `state.py`: `RunStats`, `RouteEntry`, `Ctx` · `budget.py`: `estimate_output_tokens`, `group_parts`
-- `answers.py`: `scene_answer`, `refined_drafts`, `merge_notes`
+- `answers.py`: `scene_answer`, `ScenesRead`, `merge_notes`
 - `prompt.py`: `system_prompt`, `chapter_message`, `scene_request`, `repair_request`, `pronoun_fix_request`
 - `parse.py`: `parse_output`, `length_problem`, `refine_problem`, `polish`, `parse_reply_text` (one stored line:
   `lines.py`)

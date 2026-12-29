@@ -1,6 +1,6 @@
 # ADR-0025: Two run modes — the readable pipeline and the automatic one-click run
 
-**Status:** accepted (2026-12-23)
+**Status:** accepted (2026-12-23, amended 2026-12-29)
 
 ## Context
 The one-button pipeline (ADR-0013) still stops for notebook review and leaves AI review (ADR-0023), issue
@@ -18,7 +18,8 @@ the volume/series budget and the `human_locked` guard.
     retranslation pass (`AUTO_REDO_ROUNDS = 1`, at most `MAX_REDO_LINES` lines) over the lines whose findings remain,
     one more Auto-Resolve round, consistency check and a single audit report;
   - skips that cycle when the newest audit already came from automatic mode and is newer than every rewrite
-    (`auto_cycle_current`), so stop-and-continue does not pay for it again;
+    (`auto_cycle_current`), so stop-and-continue does not pay for it again; one stopped halfway goes on
+    where it was (added 2026-12-29, ADR-0023);
   - stops on partial notebooks exactly as pipeline mode does, and never starts on import;
   - ends by exporting the EPUB into the library's folder (changed 2026-12-24: "one click" means the reader gets the
     book; the step costs nothing). The series queue takes up a volume again while its newest EPUB is older than its

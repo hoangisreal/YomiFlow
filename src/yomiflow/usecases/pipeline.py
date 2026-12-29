@@ -23,6 +23,7 @@ import hashlib
 import threading
 from collections.abc import Callable, Collection
 from pathlib import Path
+from typing import Any
 
 from pydantic import BaseModel
 
@@ -207,16 +208,7 @@ def run(
             services.qa(settings, volume_id, chapter_ids=chapter_ids)
             if settings.auto_review and not chapter_ids:
                 report(0.5, "tổng duyệt AI")
-                services.auto_review(
-                    settings,
-                    volume_id,
-                    run_editor=False,
-                    resolve_issues=True,
-                    check_consistency=True,
-                    score_audit=True,
-                    progress=report,
-                    cancel=cancel,
-                )
+                _review(settings, volume_id, only_if_changed=True, progress=report, cancel=cancel)
         report(1.0, "xong")
         base += _WEIGHT[step] / scale
         done.append(step)
@@ -314,13 +306,9 @@ def run_auto(
             # A line edited since this run began does not turn writing the book into a paid review.
             if not book_only and not services.auto_cycle_current(settings, volume_id):
                 say(0.05, "tổng duyệt AI")
-                review = services.auto_review(
+                review = _review(
                     settings,
                     volume_id,
-                    run_editor=False,
-                    resolve_issues=True,
-                    check_consistency=True,
-                    score_audit=True,
                     max_rounds=AUTO_REVIEW_MAX_ROUNDS,
                     redo_rounds=AUTO_REDO_ROUNDS,
                     auto_cycle=True,
@@ -475,8 +463,20 @@ def _last_pronoun_state(settings: Settings, volume_id: int) -> str:
 
 def _record_pronoun_state(settings: Settings, volume_id: int) -> None:
     state = _pronoun_state(settings, volume_id)
+    if state == _last_pronoun_state(settings, volume_id):
+        return
     with open_db(settings.db_path) as conn, transaction(conn):
         repo.add_event(conn, volume_id=volume_id, kind=_FIXED_EVENT, payload={"state": state})
+
+
+def _review(settings: Settings, volume_id: int, **options: Any) -> AuditReport:
+    """The AI review as a step: the editing before it was the refine step's work."""
+    try:
+        return services.auto_review(settings, volume_id, run_editor=False, **options)
+    finally:
+        # Its corrections change the lines still flagged, or their text. They all had their turn,
+        # so the pronoun step of the next run must not take them for new ones.
+        _record_pronoun_state(settings, volume_id)
 
 
 def _approved(settings: Settings, volume_id: int) -> bool:

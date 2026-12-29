@@ -30,7 +30,10 @@ def draft_hash(conn: sqlite3.Connection, scene_id: int) -> str:
     must not re-refine the whole volume, while a re-translated or hand-edited scene must.
     """
     segs = repo.list_segments(conn, scene_id=scene_id)
-    trs = repo.get_translations(conn, [s.id for s in segs])
+    return _draft_hash(segs, repo.get_translations(conn, [s.id for s in segs]))
+
+
+def _draft_hash(segs: list[repo.SegmentRow], trs: dict[int, repo.TranslationRow]) -> str:
     # The translator's note is left out (only when there is one, so older checkpoints hold):
     # refine never touches it, and editing it by hand must not pay for a second refine.
     parts = [
@@ -71,15 +74,69 @@ def answer_lines(response: str) -> dict[int, str]:
     return out
 
 
+REFINED_EVENT = "refine.scene"
+
+
 def refined_drafts(conn: sqlite3.Connection, volume_id: int, tag: str) -> set[tuple[int, str]]:
     """(scene id, draft hash) pairs a refine pass with ``tag`` already left behind."""
+    return {(scene, draft) for scene, draft, by in _refined(conn, volume_id) if by == tag}
+
+
+def _refined(conn: sqlite3.Connection, volume_id: int) -> set[tuple[int, str, str]]:
     return {
-        (ev["scene_id"], ev["draft"])
-        for ev in repo.list_events(conn, volume_id=volume_id, kind="refine.scene")
-        if ev.get("tag") == tag
-        and isinstance(ev.get("scene_id"), int)
-        and isinstance(ev.get("draft"), str)
+        (ev["scene_id"], ev["draft"], str(ev.get("tag")))
+        for ev in repo.list_events(conn, volume_id=volume_id, kind=REFINED_EVENT)
+        if isinstance(ev.get("scene_id"), int) and isinstance(ev.get("draft"), str)
     }
+
+
+def mark_refined(
+    conn: sqlite3.Connection, volume_id: int, scene: int, draft: str, tag: str
+) -> None:
+    """Checkpoint: the pass kept under ``tag`` has read this text of the scene."""
+    repo.add_event(
+        conn,
+        volume_id=volume_id,
+        kind=REFINED_EVENT,
+        payload={"scene_id": scene, "tag": tag, "draft": draft},
+    )
+
+
+class ScenesRead:
+    """The scenes refine passes have read as they stand. A scene the AI review then edits stays
+    read, or the next run would proofread, and pay for, the review's own work."""
+
+    def __init__(self, conn: sqlite3.Connection, volume_id: int) -> None:
+        self._volume_id = volume_id
+        self._drafts, self._hand = self._now(conn)
+        self._tags: dict[int, set[str]] = {}
+        for scene, draft, tag in _refined(conn, volume_id):
+            if self._drafts.get(scene) == draft:
+                self._tags.setdefault(scene, set()).add(tag)
+
+    def _now(self, conn: sqlite3.Connection) -> tuple[dict[int, str], dict[int, set[str]]]:
+        scenes: dict[int, list[repo.SegmentRow]] = {}
+        for seg in repo.list_segments(conn, volume_id=self._volume_id):
+            scenes.setdefault(seg.scene_id, []).append(seg)
+        trs = repo.get_translations(conn, [s.id for segs in scenes.values() for s in segs])
+        drafts = {scene: _draft_hash(segs, trs) for scene, segs in scenes.items()}
+        hand = {
+            scene: {t.text for s in segs if (t := trs.get(s.id)) and t.human_locked}
+            for scene, segs in scenes.items()
+        }
+        return drafts, hand
+
+    def keep(self, conn: sqlite3.Connection) -> None:
+        """Mark the scenes edited since the last call, in the caller's transaction. One the reader
+        edited meanwhile is to be read again, as after any hand edit."""
+        now, hand = self._now(conn)
+        for scene, tags in self._tags.items():
+            if hand[scene] != self._hand[scene]:
+                continue
+            if now[scene] != self._drafts[scene]:
+                for tag in sorted(tags):
+                    mark_refined(conn, self._volume_id, scene, now[scene], tag)
+        self._drafts = now
 
 
 def merge_notes(old: str, line: ParsedLine) -> str:

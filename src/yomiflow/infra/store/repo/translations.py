@@ -670,6 +670,17 @@ def list_attempts(conn: sqlite3.Connection, segment_id: int) -> list[AttemptRow]
     return [AttemptRow(**dict(r)) for r in rows]
 
 
+def newest_attempts(conn: sqlite3.Connection, volume_id: int) -> dict[int, tuple[int, bool]]:
+    """A model's newest answer for each line: its id, and whether it was good enough."""
+    rows = conn.execute(
+        "SELECT a.segment_id, a.valid, MAX(a.id) AS newest FROM translation_attempt a "
+        "JOIN segment s ON s.id = a.segment_id "
+        "WHERE s.volume_id = ? AND a.origin IN ('llm', 'fallback') GROUP BY a.segment_id",
+        (volume_id,),
+    )
+    return {int(r["segment_id"]): (int(r["newest"]), bool(r["valid"])) for r in rows}
+
+
 def last_failures(conn: sqlite3.Connection, volume_id: int) -> dict[int, str]:
     """Why the newest try failed, per segment of the volume that has no translation at all, or
     only the old text a start-over could not replace. Tries from before a reset do not count: the

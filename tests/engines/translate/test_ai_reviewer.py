@@ -293,6 +293,36 @@ def test_resolve_preserves_concurrent_notes_and_human_lock_on_dismiss(tmp_path: 
         assert "Chú thích mới" in (trs[segs[2].id].notes or "")
 
 
+def test_a_note_written_while_a_fix_is_checked_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vol, segs = _setup_volume(tmp_path)
+    line = segs[2]
+    with open_db(settings.db_path) as conn, transaction(conn):
+        repo.replace_qa_issues(
+            conn, volume_id=vol, issues=[(line.id, "warning", "pronoun", "sai xưng hô")]
+        )
+    real = line_checks.regressions
+
+    def checked(*args: Any, **kwargs: Any) -> list[str]:
+        with open_db(settings.db_path) as conn:
+            notes = repo.get_translations(conn, [line.id])[line.id].notes
+            repo.set_translation_notes(
+                conn, segment_id=line.id, notes=f"{notes} ⟦{line.ordinal}#tn|Chú thích mới⟧"
+            )
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(line_checks, "regressions", checked)
+    decision = {"ordinal": line.ordinal, "action": "fix", "text": "“Hôm nay cậu sao rồi?” Rin hỏi."}
+    mock = MockProvider(responder=lambda _r: json.dumps({"decisions": [decision]}))
+    [done], _, _ = reviewer.resolve_open_issues(
+        settings.db_path, LLMRunner(mock, budget=Budget(None)), "m", vol, max_rounds=1
+    )
+    assert done.action == "fix"
+    with open_db(settings.db_path) as conn:
+        assert "Chú thích mới" in repo.get_translations(conn, [line.id])[line.id].notes
+
+
 def test_consistency_fallback_and_deterministic_audit(tmp_path: Path) -> None:
     from yomiflow.infra.llm.errors import ProviderError
 
@@ -577,6 +607,15 @@ def test_auto_review_redo_pass_targets_remaining_issues_and_marks_the_report(
 
     def fake_redo(_settings: object, _volume: int, ids: list[int], **_kw: Any) -> RunStats:
         redo_ids.update(ids)
+        with open_db(settings.db_path) as conn:
+            repo.write_machine_translation(
+                conn,
+                segment_id=segs[2].id,
+                text="Bản mới.",
+                origin="llm",
+                model="m",
+                cache_key=None,
+            )
         return RunStats(segments_sent=1, segments_written=1, skipped_locked=1)
 
     def fake_audit(

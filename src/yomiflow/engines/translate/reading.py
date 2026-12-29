@@ -14,7 +14,6 @@ import sqlite3
 import threading
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -26,8 +25,8 @@ from yomiflow.content.bible.io import load_bible
 from yomiflow.content.bible.model import Bible
 from yomiflow.content.segment.placeholder import unescape
 from yomiflow.engines.lines import TAG_RE, parse_notes, without_translator_note
+from yomiflow.engines.pool import run_pool
 from yomiflow.engines.translate import prompt
-from yomiflow.engines.translate.state import SAVE_ERRORS
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -332,8 +331,7 @@ def read_volume(
                     max_output_tokens=max_output_tokens,
                 )
         except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
-            stop.set()
-            raise
+            raise  # every other part would fail the same way
         except LLMError as exc:
             logger.warning("đọc soát chương %d thất bại: %s", part.chapter.id, exc)
             with lock:
@@ -342,21 +340,18 @@ def read_volume(
                     stop.set()
         else:
             findings, dropped = _checked(part, reply)
-            try:
-                with open_db(db_path) as conn, transaction(conn):
-                    repo.add_event(
-                        conn,
-                        volume_id=volume_id,
-                        kind=READ_EVENT,
-                        payload={
-                            "key": part.key,
-                            "dropped": dropped,
-                            "findings": [f.model_dump() for f in findings],
-                        },
-                    )
-            except SAVE_ERRORS:  # answers that cannot be kept are not worth asking for
-                stop.set()
-                raise
+            # An error here ends the run: answers that cannot be kept are not worth asking for.
+            with open_db(db_path) as conn, transaction(conn):
+                repo.add_event(
+                    conn,
+                    volume_id=volume_id,
+                    kind=READ_EVENT,
+                    payload={
+                        "key": part.key,
+                        "dropped": dropped,
+                        "findings": [f.model_dump() for f in findings],
+                    },
+                )
             with lock:
                 failed_in_a_row = 0
                 answers[part.key] = (findings, dropped)
@@ -365,21 +360,7 @@ def read_volume(
             if progress is not None:
                 progress(settled / len(parts), f"đọc soát phần {settled}/{len(parts)}")
 
-    # The first call alone: the others then find the notebook in the provider's cache.
-    if todo:
-        read(todo[0])
-        with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
-            futures = [pool.submit(read, part) for part in todo[1:]]
-            try:
-                # Short waits: Windows delivers Ctrl-C to the main thread only between them.
-                while wait(futures, timeout=0.5).not_done:
-                    pass
-            except KeyboardInterrupt:
-                stop.set()
-                runner.stop_calls()
-                raise  # once the calls in flight are saved
-        for future in futures:
-            future.result()
+    run_pool(read, todo, workers=concurrency, halt=runner.stop_calls, first_alone=True)
     if cancel is not None and cancel.is_set():
         raise Cancelled
 

@@ -14,6 +14,7 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 
+from yomiflow.engines import pool
 from yomiflow.engines.translate import reading, reviewer
 from yomiflow.infra.llm.errors import FatalProviderError, RefusalError
 from yomiflow.infra.llm.mock import MockProvider
@@ -265,7 +266,7 @@ def test_ctrl_c_and_a_full_disk_send_no_further_request(
 
     model = Model(lambda _r: _answer())
     with monkeypatch.context() as patch:
-        patch.setattr(reading, "wait", interrupted)
+        patch.setattr(pool, "wait", interrupted)
         with pytest.raises(KeyboardInterrupt):
             _read(settings, vol, model, concurrency=1)
     assert stopped == [True]

@@ -30,6 +30,8 @@ def prescan(
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> Bible:
+    # One event for the runners and the off-peak wait: Ctrl-C sets it.
+    cancel = cancel or threading.Event()
     # A broken user rule file must stop the run before anything is paid for.
     rules = address_rules()
     with open_db(settings.db_path) as conn:

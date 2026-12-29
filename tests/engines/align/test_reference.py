@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from support.llm_fakes import InterruptedWait
 from support.ref_builder import make_chapters, write_en, write_vi
 
 from yomiflow.content.bible.io import load_bible, save_bible
@@ -684,6 +685,20 @@ def test_call_name_change_on_matching_edge_counts_as_updated() -> None:
     report = learn.merge_learned(bible, tally, volume=1)
     assert report.updated == 1 and report.confirmed == 0
     assert bible.edges[0].call_name == "Tomo-kun"
+
+
+def test_ctrl_c_ends_the_wait_before_a_retry_while_learning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vid = _volume(tmp_path)
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    busy = InterruptedWait(_reply, good=0)
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: busy)
+    started = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        services.learn_from_reference(settings, vid)
+    assert time.monotonic() - started < 10
+    assert busy.calls <= settings.concurrency
 
 
 def test_ask_batches_stops_queued_batches_on_fatal_error() -> None:

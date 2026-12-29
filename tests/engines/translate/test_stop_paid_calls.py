@@ -9,13 +9,16 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from support.epub_builder import Chapter, build_epub
+from support.llm_fakes import InterruptedWait
 from support.pipeline import make_translator
 from support.yf_helpers import translator_responder
 
+from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.engines.translate.engine import Translator
 from yomiflow.infra.llm.errors import RateLimitError, TransientError
 from yomiflow.infra.llm.mock import MockProvider
@@ -225,6 +228,62 @@ def test_stop_ends_the_wait_before_a_retry(
     assert time.monotonic() - started < 10  # not the minute, five times over
     assert busy.calls == 1
     assert conn.execute("SELECT COUNT(*) FROM translation_attempt").fetchone()[0] == attempts
+
+
+def test_ctrl_c_ends_the_wait_before_a_retry_in_phase_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _library(tmp_path)
+    busy = InterruptedWait(translator_responder, good=2)  # the cast list and the first chapter
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: busy)
+    started = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        services.prescan(settings, 1)
+    assert time.monotonic() - started < 10
+    assert busy.calls <= 2 + settings.concurrency  # no retry, no further chapter
+
+
+def test_ctrl_c_ends_the_wait_for_off_peak_hours_in_phase_1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _library(tmp_path).all_on("deepseek", "deepseek-flash")
+    settings = settings.model_copy(update={"offpeak_only": True})
+    mock = MockProvider(responder=translator_responder)
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: mock)
+    pressed = threading.Event()
+
+    def now() -> datetime:
+        if len(mock.calls) < 2:
+            return datetime(2026, 12, 6, 12, 0, tzinfo=UTC)  # a Sunday
+        if not pressed.is_set():
+            pressed.set()
+            threading.Timer(0.3, _thread.interrupt_main).start()
+        return datetime(2026, 12, 7, 2, 30, tzinfo=UTC)  # full price for another 90 minutes
+
+    monkeypatch.setattr(services.runners, "_utcnow", now)
+    started = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        services.prescan(settings, 1)
+    assert time.monotonic() - started < 10
+    assert len(mock.calls) == 2
+
+
+def test_ctrl_c_during_the_first_chapter_of_phase_1_keeps_its_reply(tmp_path: Path) -> None:
+    settings = _library(tmp_path)
+    model = _CtrlC(translator_responder, at=2)  # after the cast list
+    model.runner = LLMRunner(MockProvider(responder=model))
+    with pytest.raises(KeyboardInterrupt):
+        run_prescan(
+            settings.db_path,
+            1,
+            map_runner=model.runner,
+            map_model="m",
+            reduce_runner=model.runner,
+            reduce_model="m",
+        )
+    assert model.calls == 2
+    conn = connect(settings.db_path)
+    assert conn.execute("SELECT COUNT(*) FROM prescan_result").fetchone()[0] == 2
 
 
 def test_ctrl_c_while_the_workers_start_still_waits_for_the_reply(

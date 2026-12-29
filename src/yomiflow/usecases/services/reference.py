@@ -202,6 +202,8 @@ def learn_from_reference(
     proposals (ADR-0017). Uses the Phase 1 map model, the volume budget and the volume lock."""
     if settings.prescan_map.model.endswith(":free"):
         raise _free_refused(ProviderError, settings.prescan_map, "bước học từ bản dịch tham khảo")
+    # One event for the runner and the off-peak wait: Ctrl-C sets it.
+    cancel = cancel or threading.Event()
     alignment = _alignment(settings, volume_id)
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, volume_id)
@@ -221,7 +223,7 @@ def learn_from_reference(
         known,
         concurrency=settings.concurrency,
         progress=report,
-        cancel=cancel or threading.Event(),
+        cancel=cancel,
         before_call=offpeak_gate(settings, cancel) or (lambda _m: None),
         lang=vol.source_lang,
     )

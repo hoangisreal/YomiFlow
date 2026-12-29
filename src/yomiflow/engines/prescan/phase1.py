@@ -10,7 +10,6 @@ import logging
 import sqlite3
 import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from yomiflow.content.bible.io import load_bible, save_bible
@@ -25,6 +24,7 @@ from yomiflow.content.bible.xungho import (
     Rule,
     load_rules,
 )
+from yomiflow.engines.pool import run_pool
 from yomiflow.engines.prescan.chapter_map import (
     OutputRoom,
     chapter_scenes,
@@ -302,16 +302,12 @@ def _run(
         with call_place(ch.id):
             map_one(ch)
 
-    # Warm the shared MAP_SYSTEM + # Cast prefix cache with one chapter before fanning out,
-    # avoiding a cold-start miss storm across parallel workers.
-    if len(todo) > 1 and concurrency > 1:
-        map_placed(todo[0])
-        rest = todo[1:]
-    else:
-        rest = todo
-    if rest and not cancel.is_set():
-        with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
-            list(pool.map(map_placed, rest))
+    def halt() -> None:
+        cancel.set()  # also ends the wait for off-peak hours
+        map_runner.stop_calls()
+
+    # The chapters share MAP_SYSTEM and the cast list: the first call puts both in the cache.
+    run_pool(map_placed, todo, workers=concurrency, halt=halt, first_alone=True)
     if cancel.is_set():
         raise Cancelled
     if failed:

@@ -4,24 +4,29 @@ from __future__ import annotations
 
 import json
 import re
+import threading
+import time
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from support.epub_builder import Chapter, build_epub
 
 from yomiflow.content.bible.io import load_bible, save_bible
-from yomiflow.content.bible.model import Character, Edge
+from yomiflow.content.bible.model import Bible, Character, Edge
 from yomiflow.engines.qa import checks as qa_checks
 from yomiflow.engines.qa import line_checks
 from yomiflow.engines.translate import audit, reviewer
+from yomiflow.engines.translate.engine import Translator
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.export import export_volume
@@ -737,3 +742,155 @@ def test_auto_cycle_current_needs_an_auto_audit_newer_than_the_text(tmp_path: Pa
     assert not review_mod.auto_cycle_current(settings, vol)
     record(ran_at="2000-01-01T00:00:00+00:00")
     assert not review_mod.auto_cycle_current(settings, vol)
+
+
+# ---------------------------------------------------------------- several scenes at once
+def _flagged_book(tmp_path: Path, chapters: int = 8) -> tuple[Settings, int]:
+    """One line with a wrong pronoun in each chapter."""
+    settings = Settings(data_dir=tmp_path / "data").all_on("echo")
+    settings.ensure_dirs()
+    epub = build_epub(
+        tmp_path / "book.epub",
+        [
+            Chapter(f"c{n}.xhtml", f"C{n}", f"<p>“How are you, number {n}?” Rin asked Tomo.</p>")
+            for n in range(1, chapters + 1)
+        ],
+    )
+    with open_db(settings.db_path) as conn:
+        vol = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+        rin = Character(id="rin", code="Rn", name="Rin")
+        tomo = Character(id="tomo", code="Tm", name="Tomo")
+        edge = Edge(src="rin", dst="tomo", self_term="tớ", other_term="cậu", status="confirmed")
+        save_bible(conn, 1, Bible(series="S", characters=[rin, tomo], edges=[edge]))
+        for seg in repo.list_segments(conn, volume_id=vol):
+            repo.write_machine_translation(
+                conn,
+                segment_id=seg.id,
+                text="“Mày thế nào?” Rin hỏi Tomo.",
+                origin="llm",
+                model="m",
+                cache_key=None,
+                notes=f"⟦{seg.ordinal}#1|Rn>Tm⟧",
+            )
+        qa_checks.run_qa(conn, vol)
+    return settings, vol
+
+
+def _review_reply(request: LLMRequest) -> str:
+    text = request.messages[-1].content
+    if "Mẫu trích đoạn" in text:
+        return json.dumps(
+            {"terminology_score": 90, "consistency_score": 90, "style_score": 90, "note": "ok"}
+        )
+    if "CẦN XỬ LÝ" in text:
+        fix = {"ordinal": 1, "action": "fix", "text": "“Cậu thế nào?” Rin hỏi Tomo.", "reason": "x"}
+        return json.dumps({"decisions": [fix]})
+    return "[1] “Cậu thế nào?” Rin hỏi Tomo."
+
+
+Step = Literal["resolve", "score", "pronouns"]
+
+
+def _run_step(
+    step: Step,
+    settings: Settings,
+    vol: int,
+    answer: Callable[[LLMRequest], str],
+    concurrency: int,
+    cancel: threading.Event | None = None,
+) -> tuple[int, object]:
+    """(requests sent, what the step found or wrote)"""
+    mock = MockProvider(responder=answer)
+    runner = LLMRunner(mock)
+    db = settings.db_path
+    result: object
+    try:
+        if step == "resolve":
+            actions, _, _ = reviewer.resolve_open_issues(
+                db, runner, "m", vol, max_rounds=1, concurrency=concurrency, cancel=cancel
+            )
+            result = [(a.segment_id, a.action, a.after) for a in actions]
+        elif step == "score":
+            report = audit.audit_volume_quality(
+                db, runner, "m", vol, concurrency=concurrency, cancel=cancel
+            )
+            result = [(c.ordinal, c.overall_score, c.note) for c in report.chapters]
+        else:
+            with open_db(db) as conn:
+                open_issues = repo.list_qa_issues(conn, volume_id=vol)
+            wrong = {i.segment_id: [i.message] for i in open_issues if i.segment_id is not None}
+            fixer = Translator(db, runner=runner, model="m", concurrency=concurrency, cancel=cancel)
+            fixer.fix_pronouns(vol, wrong, standalone=True)
+            result = fixer.answered
+    except Cancelled:
+        result = "cancelled"
+    return len(mock.calls), result
+
+
+@pytest.mark.parametrize("step", ["resolve", "score", "pronouns"])
+def test_review_steps_ask_about_several_scenes_at_once(tmp_path: Path, step: Step) -> None:
+    settings, vol = _flagged_book(tmp_path)
+    count, together = threading.Condition(), threading.Event()
+    calls = waiting = 0
+
+    def answer(request: LLMRequest) -> str:
+        nonlocal calls, waiting
+        with count:
+            calls += 1
+            waiting += 1
+            if waiting == 3:
+                together.set()
+        # The first may be sent alone, for the vendor's cache.
+        assert calls == 1 or together.wait(10), "the scenes wait for each other"
+        with count:
+            waiting -= 1
+        return _review_reply(request)
+
+    sent, found = _run_step(step, settings, vol, answer, concurrency=3)
+    assert sent == 8
+    one_by_one, same_vol = _flagged_book(tmp_path / "serial")
+    assert _run_step(step, one_by_one, same_vol, _review_reply, concurrency=1) == (8, found)
+
+
+@pytest.mark.parametrize("step", ["resolve", "score", "pronouns"])
+def test_a_stop_keeps_the_answers_on_their_way(tmp_path: Path, step: Step) -> None:
+    settings, vol = _flagged_book(tmp_path)
+    cancel = threading.Event()
+    lock = threading.Lock()
+    calls = 0
+
+    def answer(request: LLMRequest) -> str:
+        nonlocal calls
+        with lock:
+            calls += 1
+            if calls == 3:
+                cancel.set()
+        return _review_reply(request)
+
+    sent, found = _run_step(step, settings, vol, answer, concurrency=3, cancel=cancel)
+    assert 3 <= sent <= 5 and found == "cancelled"
+    with open_db(settings.db_path) as conn:
+        qa_checks.run_qa(conn, vol)  # as the services do after a stop
+    again, _ = _run_step(step, settings, vol, _review_reply, concurrency=3)
+    assert sent + again == 8
+
+
+def test_nothing_is_asked_after_a_stop_that_came_while_an_answer_was_written(
+    tmp_path: Path,
+) -> None:
+    settings, vol = _flagged_book(tmp_path)
+    cancel = threading.Event()
+    mock = MockProvider(responder=_review_reply)
+
+    def save() -> None:  # the other scenes wait here for their turn
+        if len(mock.calls) >= 2 and not cancel.is_set():
+            time.sleep(0.3)
+            cancel.set()
+            sent.append(len(mock.calls))
+
+    sent: list[int] = []
+    with pytest.raises(Cancelled):
+        reviewer.resolve_open_issues(
+            settings.db_path, LLMRunner(mock), "m", vol, concurrency=3, cancel=cancel, save=save
+        )
+    assert len(mock.calls) == sent[0]

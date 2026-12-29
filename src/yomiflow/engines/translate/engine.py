@@ -184,32 +184,36 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
     def _fix_pronouns_standalone(self, ctx: Ctx, fix: dict[int, dict[int, list[str]]]) -> None:
         """Compact ±2-line window pronoun fix per scene (falls back to session replay when a
         scene has more than ``STANDALONE_PRONOUN_FIX_LIMIT`` flagged lines)."""
-        replay_chapters: list[int] = []
-        replay_fix: dict[int, dict[int, list[str]]] = {}
-        with open_db(self.db_path) as conn:
-            sys_msg = Message(
-                role="system", content=prompt.pronoun_fix_system_prompt(ctx.bible, ctx.lang)
-            )
-            for scene_id, findings in fix.items():
-                if len(findings) > STANDALONE_PRONOUN_FIX_LIMIT:
-                    sc = repo.get_scene(conn, scene_id)
-                    replay_fix[scene_id] = findings
-                    if sc.chapter_id not in replay_chapters:
-                        replay_chapters.append(sc.chapter_id)
-                    continue
-                if self.cancel.is_set() or self._abort.is_set():
-                    return
+        replay_fix = {k: v for k, v in fix.items() if len(v) > STANDALONE_PRONOUN_FIX_LIMIT}
+        sys_msg = Message(
+            role="system", content=prompt.pronoun_fix_system_prompt(ctx.bible, ctx.lang)
+        )
+
+        def fix_one(scene_id: int) -> None:
+            if self.cancel.is_set() or self._abort.is_set():
+                return
+            try:
                 self._await_offpeak()
                 self._begin_scene()
-                try:
-                    with call_place(None, scene_id):
-                        self._on_route(
-                            self._fix_scene_standalone, conn, ctx, scene_id, findings, sys_msg
-                        )
-                finally:
-                    self._end_scenes()
+                with open_db(self.db_path) as conn, call_place(None, scene_id):
+                    self._on_route(
+                        self._fix_scene_standalone, conn, ctx, scene_id, fix[scene_id], sys_msg
+                    )
+            except Cancelled:
+                return
+            except SAVE_ERRORS:
+                self._abort.set()
+                raise
+            finally:
+                self._end_scenes()
+
+        self._run_pool(fix_one, [scene_id for scene_id in fix if scene_id not in replay_fix])
+        if self.cancel.is_set():
+            raise Cancelled  # like the other modes: stopped halfway is not "done"
         if replay_fix:
             ctx.fix = replay_fix
+            with open_db(self.db_path) as conn:
+                replay_chapters = {repo.get_scene(conn, sc).chapter_id for sc in replay_fix}
             order = {c.id: c.ordinal for c in self._chapters_of(ctx.volume.id)}
             self._run_chapters(ctx, sorted(replay_chapters, key=lambda c: order.get(c, 0)))
 

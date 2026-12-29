@@ -156,8 +156,8 @@ def volume_cost(conn: sqlite3.Connection, volume_id: int | None = None) -> CostS
         "COALESCE(SUM(cache_hit_tokens), 0) AS cache_hit_tokens, "
         "COALESCE(SUM(cache_miss_tokens), 0) AS cache_miss_tokens, "
         "COALESCE(SUM(cost_usd), 0) AS cost_usd FROM llm_call "
-        "WHERE ? IS NULL OR volume_id = ?",
-        (volume_id, volume_id),
+        + ("" if volume_id is None else "WHERE volume_id = ?"),
+        () if volume_id is None else (volume_id,),
     ).fetchone()
     return CostSummary(**dict(row))
 

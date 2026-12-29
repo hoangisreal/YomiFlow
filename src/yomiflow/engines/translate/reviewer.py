@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from yomiflow.content.bible.io import load_bible
 from yomiflow.content.bible.model import Bible, Character
 from yomiflow.engines.lines import check_line, parse_notes
+from yomiflow.engines.pool import run_pool
 from yomiflow.engines.qa import checks as qa_checks
 from yomiflow.engines.qa import leftovers, line_checks
 from yomiflow.engines.translate import prompt, rules
@@ -440,6 +441,71 @@ def _carry_out(
     state.frozen.extend(sorted(frozen))
 
 
+def _resolve_round(
+    db_path: Path,
+    runner: LLMRunner,
+    model: str,
+    view: _Round,
+    state: ResolveState,
+    *,
+    max_rounds: int,
+    thinking: Thinking,
+    max_output_tokens: int,
+    concurrency: int,
+    progress: Progress | None,
+    cancel: threading.Event | None,
+    save: Callable[[], None] | None,
+) -> None:
+    """Ask about every batch of the round. Each request shows the lines as the round found them,
+    so the batches do not wait for each other; what they decide is written one at a time."""
+    system = prompt.resolve_system_prompt(view.bible, view.lang)
+    total, last = len(view.batches), max(1, max_rounds)
+    lock = threading.Lock()
+    started = 0
+
+    def resolve(item: tuple[int, list[repo.SegmentRow]]) -> None:
+        nonlocal started
+        scene_id, batch = item
+        with lock:
+            if cancel is not None and cancel.is_set():  # it may have come during the wait
+                return
+            started += 1
+            if progress is not None:
+                progress(
+                    min(0.99, (state.round - 1 + (started - 1) / total) / last),
+                    f"lượt {state.round}/{max_rounds}: cảnh {started}/{total}",
+                )
+        decisions: list[ResolveDecision] | None = None
+        try:
+            with call_place(batch[0].chapter_id, scene_id):
+                decisions = ask_json(
+                    runner,
+                    model=model,
+                    system=system,
+                    user=_batch_request(view, scene_id, batch),
+                    schema=ResolveBatchReply,
+                    purpose="review.resolve",
+                    thinking=thinking,
+                    max_output_tokens=max_output_tokens,
+                ).decisions
+        except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
+            raise
+        except LLMError as exc:
+            logger.warning("tự xử lý lỗi QA ở cảnh %d thất bại: %s", scene_id, exc)
+        with lock:
+            state.unanswered |= decisions is None
+            with open_db(db_path) as conn:
+                _carry_out(conn, view, batch, decisions or [], state, model)
+            state.asked.extend(s.id for s in batch)
+            if save is not None:
+                save()
+
+    run_pool(resolve, view.batches, workers=concurrency, halt=runner.stop_calls, first_alone=True)
+    if cancel is not None and cancel.is_set():
+        raise Cancelled
+    state.actions.sort(key=lambda a: (a.round, a.chapter_id, a.ordinal))
+
+
 def resolve_open_issues(
     db_path: Path,
     runner: LLMRunner,
@@ -449,6 +515,7 @@ def resolve_open_issues(
     max_rounds: int = 2,
     thinking: Thinking = "off",
     max_output_tokens: int = 8_000,
+    concurrency: int = 1,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
     state: ResolveState | None = None,
@@ -469,39 +536,20 @@ def resolve_open_issues(
         if not view.batches and not state.asked:
             break
         state.rounds_run = state.round
-        sys_prompt = prompt.resolve_system_prompt(view.bible, view.lang)
-        for idx, (scene_id, batch) in enumerate(view.batches, start=1):
-            if cancel is not None and cancel.is_set():
-                raise Cancelled
-            if progress is not None:
-                progress(
-                    min(0.99, (state.round - 1 + (idx - 1) / len(view.batches)) / last),
-                    f"lượt {state.round}/{max_rounds}: cảnh {idx}/{len(view.batches)}",
-                )
-            decisions: list[ResolveDecision] = []
-            try:
-                with call_place(batch[0].chapter_id, scene_id):
-                    decisions = ask_json(
-                        runner,
-                        model=model,
-                        system=sys_prompt,
-                        user=_batch_request(view, scene_id, batch),
-                        schema=ResolveBatchReply,
-                        purpose="review.resolve",
-                        thinking=thinking,
-                        max_output_tokens=max_output_tokens,
-                    ).decisions
-            except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
-                raise
-            except LLMError as exc:
-                logger.warning("tự xử lý lỗi QA ở cảnh %d thất bại: %s", scene_id, exc)
-                state.unanswered = True
-            with open_db(db_path) as conn:
-                _carry_out(conn, view, batch, decisions, state, model)
-            state.asked.extend(s.id for s in batch)
-            if save is not None:
-                save()
-
+        _resolve_round(
+            db_path,
+            runner,
+            model,
+            view,
+            state,
+            max_rounds=max_rounds,
+            thinking=thinking,
+            max_output_tokens=max_output_tokens,
+            concurrency=concurrency,
+            progress=progress,
+            cancel=cancel,
+            save=save,
+        )
         with open_db(db_path) as conn:
             qa_checks.run_qa(conn, volume_id)
         if not state.changed:

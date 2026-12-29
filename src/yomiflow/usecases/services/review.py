@@ -304,6 +304,7 @@ class _Cycle:
             max_rounds=rounds,
             thinking=self.thinking,
             max_output_tokens=_review_cap(self.settings, REFINE_MAX_OUTPUT, self.thinking),
+            concurrency=self.settings.concurrency,
             progress=self._bar(start, span, "tự sửa: "),
             cancel=self.cancel,
             state=self.state.resolve,
@@ -415,6 +416,7 @@ class _Cycle:
             self.volume_id,
             thinking=self.thinking,
             max_output_tokens=_review_cap(self.settings, REVIEW_MAX_OUTPUT, self.thinking),
+            concurrency=self.settings.concurrency,
             rounds_run=state.rounds_run,
             editor_edits=state.editor_edits,
             actions=state.actions,
@@ -545,6 +547,7 @@ def resolve_issues(
         max_rounds=max_rounds,
         thinking=eff_thinking,
         max_output_tokens=_review_cap(settings, REFINE_MAX_OUTPUT, eff_thinking),
+        concurrency=settings.concurrency,
         progress=progress,
         cancel=cancel,
     )

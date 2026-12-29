@@ -41,6 +41,9 @@ verify an edit before trusting the evaluator that asked for it, and leave clean 
 - **Audit of a sample:** up to 12 lines per chapter scored on terminology (0.3), address (0.3) and style (0.4). Each
   chapter's answer is an `event` row keyed like a part of the whole read (added 2026-12-29), so a stopped audit goes on
   where it was and a later one asks only about chapters whose sample, notebook entries or number of findings changed.
+- **Several scenes at once** (added 2026-12-29): the requests of an Auto-Resolve round all show the lines as the round
+  found them, so they are sent together, up to `concurrency`, like the chapters of the audit and the short pronoun fixes.
+  Decisions are still written one scene at a time.
 - **A stopped review goes on where it was** (added 2026-12-29; before, a stop in the last step paid for all the earlier
   ones again). After each reply that was carried out, one `review.cycle` event per volume says which steps are done
   and what they came to. It counts only for the same request, model, effort, checks and notebook, and while no

@@ -5,7 +5,8 @@
 - A use case that calls a model runs under `@_locked` (or `volume_lock`), takes its budget from `volume_budget`
   (counts what was spent, refuses archived volumes) and its runners from `make_runner` (writes `llm_call`).
   `probe_model` is the exception: no volume, its own small cap.
-- After writing translations run `run_qa`, with `segment_ids` when few lines changed.
+- After writing translations run `run_qa`, with `segment_ids` when few lines changed. A step that mends listed lines is
+  also `@_checked_if_cut_short`, or the lines it mended before a Stop are paid for again.
 - Refuse `:free` models (`_free_refused`). A fallback of the same family as the main model is dropped.
 - A plan names every model a run may turn to: a new one the engine can fall back on joins `spare_models`.
 - Stop is a `threading.Event` named `cancel`; `make_runner` takes it too, so that Stop ends a wait to retry.

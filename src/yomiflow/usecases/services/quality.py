@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import functools
+import logging
 import sqlite3
+from collections.abc import Callable
 from typing import Literal
 
 from pydantic import BaseModel
@@ -16,6 +19,8 @@ from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.services.segments import SegmentView, _segment_views
+
+logger = logging.getLogger(__name__)
 
 
 def qa(settings: Settings, volume_id: int, *, chapter_ids: list[int] | None = None) -> list[Issue]:
@@ -33,6 +38,34 @@ def qa_chapters(
         return run_qa(conn, volume_id)
     ids = [s.id for c in chapter_ids for s in repo.list_segments(conn, chapter_id=c)]
     return run_qa(conn, volume_id, segment_ids=ids)
+
+
+def _checked_if_cut_short[**P, R](fn: Callable[P, R]) -> Callable[P, R]:
+    """Check the lines again when a step that mends them ends early (Stop, Ctrl-C, an empty
+    budget); its args are ``(settings, volume_id, ...)``. A step checks them itself once it is
+    done, but until then a line it has mended stays on the list, and the next run pays for it
+    again."""
+
+    @functools.wraps(fn)
+    def wrapper(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return fn(*args, **kwargs)
+        except BaseException:
+            settings, volume_id = args[0], args[1]
+            assert isinstance(settings, Settings) and isinstance(volume_id, int)
+            try:
+                with open_db(settings.db_path) as conn:
+                    # Not the lines still to be translated, or translated again: a finding there
+                    # would have the next step pay to mend a text about to be replaced.
+                    ids = [s.id for s in repo.list_segments(conn, volume_id=volume_id)]
+                    trs = repo.get_translations(conn, ids)
+                    ids = [i for i, tr in trs.items() if tr.flag not in repo.OLD_TEXT_FLAGS]
+                    run_qa(conn, volume_id, segment_ids=ids)
+            except Exception as exc:  # what ended the step is what the user has to see
+                logger.warning("chưa kiểm tra lại được tập %d: %s", volume_id, exc)
+            raise
+
+    return wrapper
 
 
 def list_issues(

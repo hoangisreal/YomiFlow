@@ -5,12 +5,15 @@ from __future__ import annotations
 import _thread
 import errno
 import gc
+import json
+import re
 import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import pytest
 from support.epub_builder import Chapter, build_epub
@@ -18,15 +21,17 @@ from support.llm_fakes import InterruptedWait
 from support.pipeline import make_translator
 from support.yf_helpers import translator_responder
 
+from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import Character, Edge
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.infra.llm.errors import RateLimitError, TransientError
+from yomiflow.infra.llm.errors import BudgetExceededError, RateLimitError, TransientError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.profiles import PRESETS
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest, LLMResult
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import connect
+from yomiflow.infra.store.db import connect, open_db
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.jobs import manager as jobs
 from yomiflow.shared.errors import Cancelled
@@ -313,6 +318,143 @@ def test_ctrl_c_while_the_workers_start_still_waits_for_the_reply(
     conn = connect(settings.db_path)
     ids = [s.id for s in repo.list_segments(conn, volume_id=1)]
     assert len(repo.get_translations(conn, ids)) == 2
+
+
+def _wrong_pronouns(tmp_path: Path) -> Settings:
+    """Three chapters of one scene, and every line has Rin call Tomo "mày"."""
+    settings = Settings(data_dir=tmp_path / "d", concurrency=1)
+    settings.ensure_dirs()
+    line = "<p>“How are you today, number {0}-{1}?” Rin asked Tomo.</p>"
+    chapters = [
+        Chapter(f"c{c}.xhtml", f"Part {c}", "".join(line.format(c, i) for i in range(3)))
+        for c in range(1, 4)
+    ]
+    epub = build_epub(tmp_path / "src.epub", chapters)
+    with open_db(settings.db_path) as conn:
+        import_epub(conn, epub, books_dir=settings.books_dir, series="S")
+        bible = load_bible(conn, 1)
+        bible.characters = [
+            Character(id="rin", code="Rn", name="Rin", gender="female"),
+            Character(id="tomo", code="Tm", name="Tomo", gender="male"),
+        ]
+        bible.edges = [
+            Edge(src="rin", dst="tomo", self_term="tớ", other_term="cậu", status="confirmed")
+        ]
+        save_bible(conn, 1, bible)
+    make_translator(
+        settings.db_path, MockProvider(responder=translator_responder)
+    ).translate_volume(1)
+    with open_db(settings.db_path) as conn:
+        for seg in repo.list_segments(conn, volume_id=1):
+            repo.write_machine_translation(
+                conn,
+                segment_id=seg.id,
+                text=f"“Hôm nay mày thế nào, số {seg.ordinal}?” Rin hỏi Tomo.",
+                origin="llm",
+                model="m",
+                cache_key=None,
+                notes=f"⟦{seg.ordinal}#1|Rn>Tm⟧",
+            )
+    services.qa(settings, 1)
+    return settings
+
+
+def _right_pronouns(request: LLMRequest) -> str:
+    """Mends every line it is asked about, in the shape that the step asked for."""
+    ask = request.messages[-1].content
+    fixed = "“Hôm nay cậu thế nào, số {0}?” Rin hỏi Tomo."
+    if targets := re.findall(r"CẦN XỬ LÝ #(\d+)", ask):
+        decisions = [
+            {"ordinal": int(n), "action": "fix", "text": fixed.format(n), "reason": "x"}
+            for n in targets
+        ]
+        return json.dumps({"decisions": decisions})
+    numbers = dict.fromkeys(re.findall(r"\[(\d+)\]", ask))
+    return "\n".join(f"[{n}] {fixed.format(n)} ⟦{n}#1|Rn>Tm⟧" for n in numbers)
+
+
+def _wrong_and_listed(settings: Settings) -> tuple[set[int], set[int]]:
+    """The lines that still say "mày", and those with an open pronoun warning."""
+    with open_db(settings.db_path) as conn:
+        ids = [s.id for s in repo.list_segments(conn, volume_id=1)]
+        wrong = {i for i, t in repo.get_translations(conn, ids).items() if "mày" in t.text}
+        found = repo.list_qa_issues(conn, volume_id=1)
+    return wrong, {i.segment_id for i in found if i.segment_id and i.code == "pronoun"}
+
+
+MENDING: dict[str, tuple[tuple[Any, ...], dict[str, Any]]] = {
+    "fix_pronouns": ((), {}),
+    "retranslate_segments": (([],), {"issue_code": "pronoun"}),
+    "resolve_issues": ((), {}),
+    "translate": ((), {}),  # after a start_over
+    "refine": ((), {"mode": "session"}),
+    "auto_review": ((), {}),
+    "retranslate_for_bible": (({"rin"},), {}),
+}
+
+
+@pytest.mark.parametrize("end", ["stop", "budget"])
+@pytest.mark.parametrize("job", MENDING)
+def test_a_line_mended_before_the_end_of_a_run_is_not_paid_for_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str, end: str
+) -> None:
+    settings = _wrong_pronouns(tmp_path)
+    if job == "translate":
+        services.start_over(settings, 1)
+    cancel = threading.Event()
+    asked: list[LLMRequest] = []
+    resumed = False
+
+    def reply(request: LLMRequest) -> str:
+        asked.append(request)
+        if not resumed and end == "stop":
+            cancel.set()
+        elif not resumed and len(asked) == 2:
+            raise BudgetExceededError("no money left")
+        return _right_pronouns(request)
+
+    mock = MockProvider(responder=reply)
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: mock)
+    args, named = MENDING[job]
+    before, _ = _wrong_and_listed(settings)
+    with pytest.raises((Cancelled, BudgetExceededError)):
+        getattr(services, job)(settings, 1, *args, cancel=cancel, **named)
+    wrong, listed = _wrong_and_listed(settings)
+    assert 0 < len(wrong) < len(before)
+    assert listed == wrong
+    # A line still to be redone is no new finding: the next step would pay to mend its old text.
+    with open_db(settings.db_path) as conn:
+        assert "stale" not in {i.code for i in repo.list_qa_issues(conn, volume_id=1)}
+    if job not in ("fix_pronouns", "retranslate_segments", "resolve_issues"):
+        return  # these also ask about lines without a warning
+    asked.clear()
+    resumed = True
+    getattr(services, job)(settings, 1, *args, **named)
+    assert _wrong_and_listed(settings) == (set(), set())
+    assert len(asked) == len(wrong) // 3  # one request for each scene left
+
+
+def test_a_scene_redone_in_part_is_checked_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _wrong_pronouns(tmp_path)
+    calls: list[LLMRequest] = []
+
+    def reply(request: LLMRequest) -> str:
+        calls.append(request)
+        if len(calls) == 2:  # the repair of the line that the first reply left out
+            raise BudgetExceededError("no money left")
+        return "\n".join(_right_pronouns(request).splitlines()[:2])
+
+    mock = MockProvider(responder=reply)
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: mock)
+    with open_db(settings.db_path) as conn:
+        scene = repo.list_scenes(conn, repo.list_chapters(conn, 1)[0].id)[0].id
+    with pytest.raises(BudgetExceededError):
+        services.retranslate_scene(settings, scene)
+    wrong, listed = _wrong_and_listed(settings)
+    assert len(wrong) == 7
+    assert listed == wrong
 
 
 # ------------------------------------------------------------------ a database that is full

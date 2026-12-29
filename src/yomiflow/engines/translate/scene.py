@@ -69,7 +69,7 @@ NOTES_MIN_MISSING = 4  # fewer lines without a speaker note are not worth a requ
 
 @dataclass(frozen=True)
 class _Answer:
-    """A reply with lines in it, and who gave it."""
+    """A reply, and who gave it. A rescuer's may hold none of the lines asked for."""
 
     reply: str
     runner: LLMRunner

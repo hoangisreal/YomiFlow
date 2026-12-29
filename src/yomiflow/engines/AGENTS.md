@@ -20,8 +20,8 @@
   `translator_note_of` (one stored line, shared by `translate/` and `qa/`)
 
 Phase 1
-- `prescan/phase1.py`: `run_prescan` → `_run`: cast → `map_one` per chapter → gather → reduce → fix pairs → merge
-- `prescan/prompts.py`: `CAST_SYSTEM`, `MAP_SYSTEM`, `REDUCE_SYSTEM`, `EDGE_FIX_SYSTEM`, Japanese variants, versions
+- `prescan/phase1.py`: `run_prescan` → `_ReadAhead`: its `run` names the steps: `_cast` → `_map_chapters` → `_reduce` → `_fix_pairs` → `_merge`
+- `prescan/prompts.py`: `CAST_SYSTEM`, `MAP_SYSTEM`, `REDUCE_SYSTEM`, `EDGE_FIX_SYSTEM`, Japanese variants, versions, `prompts_for`
 - `prescan/schema.py`: what the model answers (`CastList`, `ChapterFacts`, `Reduced`)
 - `prescan/chapter_map.py`: `map_text`, `OutputRoom`, `split_for_map`, `merge_facts`, `verify_chapter_facts`
 - `prescan/reduce.py`: `aggregate`, `check_reduced`, `reduced_to_bible`

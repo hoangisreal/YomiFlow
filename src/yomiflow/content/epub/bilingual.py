@@ -11,9 +11,11 @@ a link lands at the start of the pair.
 
 from __future__ import annotations
 
+import copy
 import posixpath
+from collections import defaultdict
 from collections.abc import Container
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from lxml import etree
 
@@ -184,6 +186,54 @@ def _drop_media(source: etree._Element) -> None:
             if parent is source or len(parent) or (parent.text or "").strip():
                 break
             node, parent = parent, parent.getparent()
+
+
+class SourceCopies:
+    """The paragraphs a bilingual book shows in both languages.
+
+    :meth:`before` keeps a paragraph as it was, :meth:`after` says that its translation is in the
+    book, and :meth:`write` puts the originals above the translations at the end.
+    """
+
+    def __init__(self, book: EpubBook) -> None:
+        self._book = book
+        self._toc_ids: dict[str, set[str]] = defaultdict(set)
+        self._toc_labels: dict[str, set[str]] = defaultdict(set)
+        for entry in book.toc():
+            if entry.fragment:
+                self._toc_ids[entry.path].add(unquote(entry.fragment))
+            else:
+                # Only whole-document entries match by text, and only inside their own file so a
+                # title like "Wait" never suppresses prose with the same words elsewhere.
+                self._toc_labels[entry.path].add(" ".join(entry.label.split()))
+        # block → (document, copy taken before any of its text was replaced)
+        self._sources: dict[etree._Element, tuple[str, etree._Element]] = {}
+        self._translated: dict[etree._Element, None] = {}  # in the order of the book
+        # block → its sentence runs whose translation was applied (long paragraphs only)
+        self._runs: dict[etree._Element, set[etree._Element]] = defaultdict(set)
+
+    def before(self, path: str, el: etree._Element, text: str) -> etree._Element | None:
+        """The block to show in both languages for the line ``text`` in ``el``, or None."""
+        if text in self._toc_labels[path]:
+            return None  # a paragraph that repeats a TOC label is a styled title: one language
+        block = pair_block(el, self._toc_ids[path])
+        if block is not None and block not in self._sources:
+            self._sources[block] = (path, copy.deepcopy(block))
+        return block
+
+    def after(self, block: etree._Element, el: etree._Element) -> None:
+        self._translated.setdefault(block)
+        if block is not el:
+            self._runs[block].add(el)
+
+    def write(self, *, source_lang: str) -> int:
+        """Returns how many paragraphs are shown in both languages."""
+        for block, done in self._runs.items():
+            drop_untranslated_runs(block, self._sources[block][1], done)
+        if not self._translated:
+            return 0
+        pairs = [(path, vi, en) for vi in self._translated for path, en in (self._sources[vi],)]
+        return add_source_copies(self._book, pairs, source_lang=source_lang)
 
 
 def drop_untranslated_runs(

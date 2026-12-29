@@ -1,4 +1,4 @@
-# `scripts/`, `.github/`, `bench/` — version, CI, public tree, benchmarks
+# `scripts/`, `.github/`, `bench/` — version, CI, scan before a push, benchmarks
 
 ## Rules
 - The version lives in eight files. Change it only with `uv run python scripts/set_version.py X.Y.Z`, then
@@ -12,15 +12,14 @@
 - Install Ubuntu packages only through `.github/workflows/ci_apt_install.sh`, never `apt-get` directly.
 - Third-party actions are pinned to commit SHAs.
 - A new bundled dependency needs a licence text (`desktop/licenses/`).
-- A new top-level or `docs/` file joins `ALLOW` in `public_snapshot.py`.
 - Benchmarks cost money: only when a human asks, on a copy. Output stays in `bench/out/`; only aggregate tables go
   to `docs/BENCHMARK.md`.
 
 ## Files
 - `set_version.py`: `set_version`, `versions`, `changelog_problem`, `suggest`
-- `public_snapshot.py`: `ALLOW`, `scan` (secrets, private words, links to docs that do not ship), `select`
+- `public_snapshot.py`: `committed_files`, `scan` (secrets, private words, books, links to docs that do not exist)
 - `support_status.py`: `rows`, `problem` (lines of `docs/SUPPORT.md` whose real run is missing or outdated)
-- `pre-push`: hook that runs the public-tree scan
+- `pre-push`: hook that scans every commit a push would publish
 - `bench/run_bench.py`: `run_config`, `write_report` (same chapters, several models)
 - `bench/blind_pack.py`: `pack`, `tally`, `score` (blind A/B, no new calls)
 - `bench/story_bench.py`: `read_story`, `import_translated`, `tokens`, `review` (every step on `bench/stories/*.txt`, written for

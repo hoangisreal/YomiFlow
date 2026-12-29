@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import math
 import sqlite3
 import time
 import zipfile
@@ -159,6 +160,11 @@ def test_import_time_grows_with_the_page_not_with_its_square(tmp_path: Path) -> 
         segment_book(_open(src))
         return time.process_time() - start
 
-    seconds(200)  # warm up
-    small, large = seconds(1500), seconds(12000)
-    assert large < small * 24  # 8 times the lines; the square would be 64 times the work
+    # 8 times the lines; the square would be 64 times the work. A busy machine can slow any one
+    # round down, never make it faster than the work it does: the fastest of a few counts.
+    small = large = math.inf
+    for _round in range(5):
+        small, large = min(small, seconds(1500)), min(large, seconds(12000))
+        if large < small * 24:
+            return
+    raise AssertionError(f"{large / small:.0f} times the work for 8 times the lines")

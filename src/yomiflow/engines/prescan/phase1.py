@@ -6,6 +6,7 @@ Map results are checkpointed per chapter, so a killed run resumes without paying
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import sqlite3
 import threading
@@ -419,7 +420,23 @@ def _run(
             )
     # The convention the user chose for this series decides which rules apply.
     style = load_bible(conn, volume.series_id).address_style
-    reduced = fix_edges(reduce_runner, reduce_model, reduced, rules, style)
+    fixes_stage = None if reduce_stage is None else f"{reduce_stage}#edges"
+    fixes: dict[str, str] | None = None
+    if fixes_stage is not None:
+        fixes = json.loads(repo.get_prescan(conn, volume_id=volume_id, stage=fixes_stage) or "{}")
+    paid = dict(fixes or {})
+    reduced = fix_edges(
+        reduce_runner,
+        reduce_model,
+        reduced,
+        rules,
+        style,
+        before_call=lambda: before_call(reduce_model),
+        stored=fixes,
+    )
+    if fixes_stage is not None and fixes != paid:
+        data = json.dumps(fixes, ensure_ascii=False)
+        repo.put_prescan(conn, volume_id=volume_id, stage=fixes_stage, data=data)
     fresh = reduced_to_bible(
         reduced, series=volume.series_name, volume=volume.ordinal, rules=rules, style=style
     )
@@ -429,7 +446,13 @@ def _run(
             continue
         # Reduce may leave a recurring narrator out of a later volume: the series bible's id is
         # valid after the merge too.
-        narrator = fresh.character(facts_.narrator) or series_bible.character(facts_.narrator)
+        who = facts_.narrator  # a name, which can also be the code of somebody else
+        narrator = (
+            fresh.by_name(who)
+            or series_bible.by_name(who)
+            or fresh.character(who)
+            or series_bible.character(who)
+        )
         if narrator is None:
             logger.warning("chương %d: người kể %r không khớp nhân vật nào", ch_no, facts_.narrator)
             continue

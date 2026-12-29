@@ -33,6 +33,7 @@ from yomiflow.content.bible.model import (
     Edge,
     GlossaryEntry,
     StyleExample,
+    free_id,
     slugify,
 )
 from yomiflow.content.bible.terms import is_address_term
@@ -328,14 +329,6 @@ class MergeReport(BaseModel):
     kept: list[str] = Field(default_factory=list)  # what differs from your choices, readable
 
 
-def _new_id(bible: Bible, name: str) -> str:
-    base = slugify(name)
-    cid, n = base, 2
-    while bible.by_id(cid) is not None:
-        cid, n = f"{base}-{n}", n + 1
-    return cid
-
-
 def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
     """Put what was learnt into ``bible`` as proposed entries; reviewed ones are never changed.
 
@@ -352,7 +345,7 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
         en = name_of(key)
         found = bible.by_name(en)
         if found is None:
-            found = Character(id=_new_id(bible, en), name=en, origin=REFERENCE)
+            found = Character(id=free_id(bible, slugify(en)), name=en, origin=REFERENCE)
             bible.characters.append(found)
             report.added += 1
         return found

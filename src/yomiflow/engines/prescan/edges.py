@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from yomiflow.content.bible.terms import is_address_term
 from yomiflow.content.bible.xungho import (
@@ -23,7 +24,10 @@ from yomiflow.engines.prescan.prompts import (
 )
 from yomiflow.engines.prescan.schema import EdgeFixes, Reduced, ReducedEdge
 from yomiflow.infra.llm.errors import (
-    LLMError,
+    FatalProviderError,
+    ProviderError,
+    RefusalError,
+    TruncatedError,
 )
 from yomiflow.infra.llm.jsonout import ask_json
 from yomiflow.infra.llm.runtime import LLMRunner
@@ -123,6 +127,9 @@ def fix_edges(
     reduced: Reduced,
     rules: Sequence[Rule] | None = None,
     style: str = "modern",
+    *,
+    before_call: Callable[[], None] = lambda: None,
+    stored: dict[str, str] | None = None,
 ) -> Reduced:
     """One targeted repair call for edges whose terms are names, not Vietnamese pronouns.
 
@@ -132,6 +139,10 @@ def fix_edges(
     rule table decides are skipped: their terms are replaced anyway. Since red-v3 the model
     may leave the terms empty; a pair no rule covers (a colleague, an unknown gender) is
     repaired here too instead of vanishing from the bible.
+
+    A model that does not manage loses the pairs. One that could not be asked (no budget, no
+    connection, a refused key) ends the step instead: the reduce reply is kept, so trying again
+    asks only this. ``stored`` keeps the reply by its request.
     """
     rules = load_rules() if rules is None else rules
     reduced = edge_facts(reduced)
@@ -154,22 +165,33 @@ def fix_edges(
     payload = json.dumps(
         [reduced.edges[i].model_dump(exclude={"evidence"}) for i in bad], ensure_ascii=False
     )
-    try:
-        fixes = ask_json(
-            runner,
-            model=model,
-            system=EDGE_FIX_SYSTEM,
-            user=f"# Nhân vật\n{cast}\n\n# Cạnh cần sửa\n{payload}",
-            schema=EdgeFixes,
-            purpose="prescan.fix_edges",
-            # The same room as for a chapter: thinking counts too, and a cut reply loses the pairs.
-            max_output_tokens=MAP_MAX_OUTPUT
-            if runner.thinking in {None, "off"}
-            else MAP_MAX_OUTPUT_REASONING,
-        )
-    except LLMError as exc:
-        logger.warning("sửa quan hệ xưng hô thất bại (%s); các quan hệ lỗi sẽ bị bỏ", exc)
-        return reduced
+    user = f"# Nhân vật\n{cast}\n\n# Cạnh cần sửa\n{payload}"
+    key = hashlib.sha256(f"{model}\x1f{EDGE_FIX_SYSTEM}\x1f{user}".encode()).hexdigest()[:16]
+    if stored is not None and key in stored:
+        fixes = EdgeFixes.model_validate_json(stored[key])
+    else:
+        before_call()
+        try:
+            fixes = ask_json(
+                runner,
+                model=model,
+                system=EDGE_FIX_SYSTEM,
+                user=user,
+                schema=EdgeFixes,
+                purpose="prescan.fix_edges",
+                # The same room as for a chapter: thinking counts too, and a cut reply loses the
+                # pairs.
+                max_output_tokens=MAP_MAX_OUTPUT
+                if runner.thinking in {None, "off"}
+                else MAP_MAX_OUTPUT_REASONING,
+            )
+        except FatalProviderError:
+            raise
+        except (RefusalError, TruncatedError, ProviderError) as exc:
+            logger.warning("sửa quan hệ xưng hô thất bại (%s); các quan hệ lỗi sẽ bị bỏ", exc)
+            return reduced
+        if stored is not None:
+            stored[key] = fixes.model_dump_json()
     by_key = {(f.src, f.dst, f.chapter, f.segment): f for f in fixes.edges}
     edges = list(reduced.edges)
     for i in bad:

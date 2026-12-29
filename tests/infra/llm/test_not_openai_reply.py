@@ -257,6 +257,7 @@ def test_a_reply_that_ended_in_an_error_is_not_taken_for_a_whole_one(error: obje
         ({"code": "insufficient_quota"}, AccountError),
         ({"code": 1008, "message": "a vendor's own number"}, ProviderError),
         ({"code": "9" * 5000}, ProviderError),
+        ({"code": [502], "type": {}}, ProviderError),
     ],
 )
 def test_a_lasting_failure_inside_a_reply_is_not_retried(
@@ -285,7 +286,7 @@ def test_a_failed_reply_that_states_a_cost_is_charged(limit: float, code: int, s
     assert isinstance(err.value, BudgetExceededError) is (sent == 2)
     assert len(calls) == sent
     assert budget.spent_usd == pytest.approx(0.04 * sent)
-    assert sum(row.cost_usd for row in rows) == pytest.approx(0.04 * sent)
+    assert [row.cost_usd for row in rows] == [0.04] * sent  # one row for each reply
 
 
 @pytest.mark.parametrize("body", [b'{"choices": {"a": 1}}', _reply(message="xin")])

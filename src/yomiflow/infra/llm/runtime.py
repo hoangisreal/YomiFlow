@@ -289,8 +289,6 @@ class LLMRunner:
                         if retried:
                             self._notify(None)
                         raise Cancelled
-                    if last is not None and last.usage is not None:
-                        self.budget.check(0.0)  # the failed try was billed: is there room left?
                     result = self.provider.complete(request)
             except (RateLimitError, TransientError) as exc:
                 last = exc
@@ -336,6 +334,9 @@ class LLMRunner:
                 if exc.usage is not None:  # the last try's cost is settled by complete()
                     self.budget.charge(self._cost(request.model, exc.usage))
                     self._record_failed(purpose, request.model, exc, attempt + 1, started)
+                    if retried:
+                        self._notify(None)
+                    self.budget.check(0.0)  # no room left for another try: stop here
                 self._notify(Retrying(attempt + 1, limit, wait, lost))
                 retried = True
                 if self.retry.sleep is None:

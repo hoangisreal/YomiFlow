@@ -463,7 +463,8 @@ def _failed_upstream(who: str, error: Any, what: str, usage: Usage) -> LLMError:
     status = int(_non_negative_float(code) or 0)
     said = vendor_message({"error": error}) if error else ""
     err: LLMError
-    if any(c in _NO_CREDIT_CODES for c in (code, _extra_field(error, "type")) if c):
+    kinds = {c for c in (code, _extra_field(error, "type")) if isinstance(c, str)}
+    if kinds & _NO_CREDIT_CODES:
         err = http_error(who, 402, said)
     elif status == 429:
         err = RateLimitError(f"{who}: đang bị giới hạn tốc độ (HTTP 429){quoted(said)}")

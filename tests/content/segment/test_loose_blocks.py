@@ -160,11 +160,12 @@ def test_import_time_grows_with_the_page_not_with_its_square(tmp_path: Path) -> 
         segment_book(_open(src))
         return time.process_time() - start
 
-    # 8 times the lines; the square would be 64 times the work. A busy machine can slow any one
-    # round down, never make it faster than the work it does: the fastest of a few counts.
+    # 8 times the lines take about 9 times the work; walking over every block's earlier siblings
+    # makes it about 22. A busy machine can slow any one round down, never make it faster than the
+    # work it does: the fastest of a few counts.
     small = large = math.inf
     for _round in range(5):
         small, large = min(small, seconds(1500)), min(large, seconds(12000))
-        if large < small * 24:
+        if large < small * 13:
             return
     raise AssertionError(f"{large / small:.0f} times the work for 8 times the lines")

@@ -9,9 +9,6 @@ from yomiflow.content.bible.model import (
     Character,
     Edge,
 )
-from yomiflow.engines.lines import (
-    parse_notes,
-)
 from yomiflow.engines.qa import leftovers, volume_checks
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.answers import (
@@ -32,6 +29,7 @@ from yomiflow.engines.translate.parse import (
 )
 from yomiflow.engines.translate.run_base import RunBase
 from yomiflow.engines.translate.state import Ctx, RefinePolicy
+from yomiflow.engines.translate.window import who_is_there
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -73,17 +71,9 @@ class SceneEditor(RunBase):
             return bool(repo.list_utterances(conn, [s.id for s in segs]))
         # policy == "flagged": also keep scenes with >= 3 distinct characters (including those
         # named in utterance notes, matching _refine_scene).
-        present = ctx.bible.present_characters(" ".join(s.plain_text for s in segs))
-        narr_id = ctx.bible.narrator_at(ctx.volume.ordinal, chapter.ordinal)
-        if narr_id:
-            present.add(narr_id)
-        for tr in repo.get_translations(conn, [s.id for s in segs]).values():
-            for note in parse_notes(tr.notes or ""):
-                for code in (note.speaker, note.addressee):
-                    who = ctx.bible.character(code)
-                    if who is not None:
-                        present.add(who.id)
-        return len(present) >= 3
+        trs = repo.get_translations(conn, [s.id for s in segs])
+        at = (ctx.volume.ordinal, chapter.ordinal)
+        return len(who_is_there(ctx.bible, at, segs, trs.values())) >= 3
 
     def _refine_scene(
         self,
@@ -111,17 +101,8 @@ class SceneEditor(RunBase):
         if not targets:
             self._tick(reused=True)
             return
-        text = " ".join(s.plain_text for s in segs)
-        present = ctx.bible.present_characters(text)
         narr_char = narrator if isinstance(narrator, Character) else None
-        if narr_char is not None:
-            present.add(narr_char.id)
-        for tr in trs.values():
-            for note in parse_notes(tr.notes or ""):
-                for code in (note.speaker, note.addressee):
-                    who = ctx.bible.character(code)
-                    if who is not None:
-                        present.add(who.id)
+        present = who_is_there(ctx.bible, (ctx.volume.ordinal, chapter.ordinal), segs, trs.values())
         at = (ctx.volume.ordinal, chapter.ordinal, segs[0].ordinal)
         until = (ctx.volume.ordinal, chapter.ordinal, segs[-1].ordinal)
         edges = ctx.bible.edges_for(present, at, until)

@@ -51,6 +51,20 @@ def test_body_font_missing_glyph_is_removed(tmp_path: Path) -> None:
     assert out.has("OEBPS/Fonts/deco.ttf")
 
 
+def test_a_picture_named_as_the_font_is_kept(tmp_path: Path) -> None:
+    css = "@font-face { font-family: Odd; src: url(../Images/map.png) } p { font-family: Odd }"
+    picture = Resource("Images/map.png", "image/png", b"\x89PNG", "map")
+    body = '<p>One.</p><p><img src="../Images/map.png" alt=""/></p>'
+    book = EpubBook.open(
+        build_epub(
+            tmp_path / "b.epub", [Chapter("c.xhtml", "C", body)], css=css, resources=[picture]
+        )
+    )
+    report = fix_fonts(book)
+    assert (report.removed_families, report.removed_files) == (["Odd"], [])
+    assert EpubBook.open(book.save(tmp_path / "o.epub")).has("OEBPS/Images/map.png")
+
+
 @pytest.mark.parametrize(
     "bad",
     [

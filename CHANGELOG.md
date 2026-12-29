@@ -30,6 +30,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - A dismissed finding about the whole volume stays dismissed after an edit.
 - People and address pairs of the notebook are no longer mixed up when one's short code is another's name, and all names in kanji no longer share one.
 - Books with an empty table of contents, no title or metadata, an unreadable side page or a damaged font were imported and translated, then failed at every export. They are exported now.
+- Importing a volume again from a book that holds only pictures is refused. It replaced the volume, and none of its translation came along.
+- Removing a font without Vietnamese letters no longer removes a picture that the book's style sheet names as that font by mistake.
 - Page numbers in a page list are no longer replaced by chapter titles.
 - Two uploaded font families whose names have no Latin letters are kept apart.
 - A full disk and a locked file are said for what they are.

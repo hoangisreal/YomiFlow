@@ -162,6 +162,15 @@ def prepare_import(
         if lang is None:
             lang = book_language(book)
         chapters = segment_book(book, cap=session_cap, lang=lang)
+        if not any(ch.segments for ch in chapters):
+            # An image-only book (art book, scanned manga) has nothing for the pipeline to do,
+            # and in place of a volume it would drop every line of it.
+            shown = name or src.name
+            raise coded(
+                FormatError(f"{shown}: không có chữ để dịch (sách chỉ có ảnh?)"),
+                "no_text",
+                name=shown,
+            )
         gaps = coverage_gaps(book, chapters)
         for gap in gaps:
             if not gap.total:
@@ -362,11 +371,6 @@ def _import_prepared(
     title: str | None,
     force: bool,
 ) -> int:
-    if not any(ch.segments for ch in prep.chapters):
-        # An image-only book (art book, scanned manga) has nothing for the pipeline to do.
-        raise coded(
-            FormatError(f"{name}: không có chữ để dịch (sách chỉ có ảnh?)"), "no_text", name=name
-        )
     series_name = series.strip() or infer_series_name(title or prep.title)
     with write_volume(conn, prep):
         series_id = repo.get_or_create_series(conn, name=series_name)

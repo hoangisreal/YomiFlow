@@ -1511,6 +1511,7 @@ export const en: Dict = {
     cli_missing_tool: 'Provider {{name}} has no CLI set',
     master_password_length: 'The master password must be 1 to {{max}} characters',
     master_password_short: 'A new master password needs at least {{min}} characters',
+    series_queue_busy: 'Another queue (command line or app) is translating this series; wait for it or stop it',
     volume_busy: 'Another run (command line or app) is working on this volume; wait for it or stop it',
     budget_exceeded: 'The next call would go over this volume’s {{limit}} USD budget, so it stopped first. Raise the budget, then continue',
     series_budget_exceeded: 'The series budget of {{limit}} USD is used up; raise it, then run the queue again',

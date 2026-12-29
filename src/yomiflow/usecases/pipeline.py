@@ -374,6 +374,7 @@ def _export(settings: Settings, volume_id: int) -> ExportReport:
         ) from exc
 
 
+@services.series_locked
 def run_auto_queue(
     settings: Settings,
     series_id: int,

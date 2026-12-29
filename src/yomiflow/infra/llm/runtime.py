@@ -30,7 +30,7 @@ from yomiflow.infra.llm.errors import (
 )
 from yomiflow.infra.llm.pricing import Budget, ExtraPrices, cost_usd, estimate_cost, price_for
 from yomiflow.infra.llm.profiles import ProviderProfile, vendor_of
-from yomiflow.infra.llm.types import LLMRequest, LLMResult, Thinking
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Thinking, Usage
 from yomiflow.infra.llm.vendor_text import mask
 from yomiflow.shared.errors import Cancelled, code_of
 
@@ -246,28 +246,22 @@ class LLMRunner:
         spent = 0.0
         try:
             result, attempts = self._attempts(request, purpose)
-            spent = cost_usd(
-                request.model,
-                result.usage,
-                extra=self.prices,
-                vendor=self.vendor,
-                fetched=self.fetched_prices,
-            )
-        except (TruncatedError, RefusalError) as exc:
+            spent = self._cost(request.model, result.usage)
+        except LLMError as exc:
             # Billed although unusable: count it so the budget sees the real spend.
-            if exc.usage is not None:
-                spent = cost_usd(
-                    request.model,
-                    exc.usage,
-                    extra=self.prices,
-                    vendor=self.vendor,
-                    fetched=self.fetched_prices,
-                )
+            spent = self._cost(request.model, exc.usage)
             raise
         finally:
             self.budget.settle(reserved, spent)
         self._record(purpose, request.model, result, spent, attempts)
         return result
+
+    def _cost(self, model: str, usage: Usage | None) -> float:
+        if usage is None:
+            return 0.0
+        return cost_usd(
+            model, usage, extra=self.prices, vendor=self.vendor, fetched=self.fetched_prices
+        )
 
     def _fit_caps(self, request: LLMRequest) -> LLMRequest:
         """Drop parameters the model rejects (some refuse temperature/max_output_tokens)."""
@@ -337,6 +331,12 @@ class LLMRunner:
                     wait,
                     mask(str(exc)),
                 )
+                if exc.usage is not None:  # the last try's cost is settled by complete()
+                    self.budget.charge(self._cost(request.model, exc.usage))
+                    self._record_failed(purpose, request.model, exc, attempt + 1, started)
+                    if retried:
+                        self._notify(None)
+                    self.budget.check(0.0)  # no room left for another try: stop here
                 self._notify(Retrying(attempt + 1, limit, wait, lost))
                 retried = True
                 if self.retry.sleep is None:
@@ -345,37 +345,14 @@ class LLMRunner:
                     self.retry.sleep(wait)
                 attempt += 1
                 continue
-            except (TruncatedError, RefusalError) as exc:
-                self.reached = True
-                if retried:
-                    self._notify(None)
-                usage = exc.usage
-                partial = (
-                    LLMResult(
-                        provider=self.provider.name, model=request.model, text="", usage=usage
-                    )
-                    if usage is not None
-                    else None
-                )
-                cost = (
-                    cost_usd(
-                        request.model,
-                        usage,
-                        extra=self.prices,
-                        vendor=self.vendor,
-                        fetched=self.fetched_prices,
-                    )
-                    if usage
-                    else 0.0
-                )
-                self._record(purpose, request.model, partial, cost, attempt + 1, started, exc)
-                raise
             except LLMError as exc:
-                if isinstance(exc, ProviderError) and not isinstance(exc, NetworkDownError):
+                if isinstance(
+                    exc, (ProviderError, TruncatedError, RefusalError)
+                ) and not isinstance(exc, NetworkDownError):
                     self.reached = True  # the server answered, if only with an error status
                 if retried:
                     self._notify(None)
-                self._record(purpose, request.model, None, 0.0, attempt + 1, started, exc)
+                self._record_failed(purpose, request.model, exc, attempt + 1, started)
                 raise
             self.reached = True
             self.offline = False
@@ -383,8 +360,18 @@ class LLMRunner:
                 self._notify(None)
             return result, attempt + 1
         assert last is not None
-        self._record(purpose, request.model, None, 0.0, attempt + 1, started, last)
+        self._record_failed(purpose, request.model, last, attempt + 1, started)
         raise last
+
+    def _record_failed(
+        self, purpose: str, model: str, exc: LLMError, attempts: int, started: float
+    ) -> None:
+        reply = (
+            LLMResult(provider=self.provider.name, model=model, text="", usage=exc.usage)
+            if exc.usage is not None
+            else None
+        )
+        self._record(purpose, model, reply, self._cost(model, exc.usage), attempts, started, exc)
 
     def _notify(self, retrying: Retrying | None) -> None:
         if self.on_retry is None:

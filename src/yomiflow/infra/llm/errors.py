@@ -25,6 +25,7 @@ class LLMError(Exception):
     """Base class for every provider failure."""
 
     call: FailedCall | None = None  # set by LLMRunner when it gives the call up
+    usage: Usage | None = None  # what the vendor reported for the failed reply: it may be billed
 
 
 class MissingAPIKeyError(LLMError):

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import sqlite3
+from dataclasses import dataclass
 
 from yomiflow.content.bible.model import (
     render_dynamic_context,
@@ -64,6 +65,37 @@ from yomiflow.shared.errors import Cancelled, coded
 logger = logging.getLogger(__name__)
 
 NOTES_MIN_MISSING = 4  # fewer lines without a speaker note are not worth a request
+
+
+@dataclass(frozen=True)
+class _Answer:
+    """A reply, and who gave it. A rescuer's may hold none of the lines asked for."""
+
+    reply: str
+    runner: LLMRunner
+    model: str
+    origin: str  # as stored with the lines: "llm" or "fallback"
+    rescuer: bool = False  # it stood in for the scene's own model
+    rescuer_in_route: bool = False  # ...and is one of the chain the user listed
+
+
+@dataclass(frozen=True)
+class _NoAnswer:
+    reason: str
+    outage: bool = False  # the model is down, throttled or silent, not refusing this scene
+    lost: bool = False  # it could not even be reached: the network may be gone
+    final: bool = False  # no other model is asked
+
+
+@dataclass(frozen=True)
+class _Lines:
+    """What became of the lines asked for once the repair rounds are over."""
+
+    accepted: dict[int, ParsedLine]
+    soft: set[int]  # accepted although they look too short
+    problems: dict[int, str]  # the rest, and what is wrong with each
+    talk: list[Message]
+    fatal: LLMError | Cancelled | None  # what ends the run after the good lines are stored
 
 
 class SceneTranslator(RunBase):
@@ -341,165 +373,215 @@ class SceneTranslator(RunBase):
         history: list[Message],
         keys: dict[int, str],
     ) -> dict[int, ParsedLine]:
+        """Ask for the lines of ``need`` once, repair what is wrong and store what is good."""
         by_ord = {s.ordinal: s for s in need}
         messages = [*history, Message(role="user", content=request)]
         index, route = self._pinned()
-        entry = route[index]
-        runner, model = entry.runner, entry.model
-        # Past the route's first entry is a switch the user did not make by hand: flag it.
-        origin = "llm" if index == 0 else "fallback"
+        got = self._ask_pinned(scene, messages, by_ord, index, route)
+        if isinstance(got, _NoAnswer) and not got.final:
+            got = self._ask_rescuers(scene, messages, index, route, got)
+        if isinstance(got, _NoAnswer):
+            self._fail(conn, need, keys, got.reason)
+            if not got.final:
+                self._note_outage(scene, got.outage)
+                self._count_lost(got.lost)
+            return {}
+        self._count_lost(False)
+
+        lines = self._accept_and_repair(ctx, scene, messages, by_ord, got)
+        accepted, fatal = lines.accepted, lines.fatal
+        # The compact format lets the model leave notes out while two people take turns.
+        # After a repair request that failed, the model is not asked for anything more.
+        answered = lines.talk[-1].role == "assistant"
+        if fatal is None and answered and self.repair_rounds > 0 and not self.compact_tags:
+            fatal = self._ask_notes(
+                conn, scene, got.runner, got.model, lines.talk, by_ord, accepted
+            )
+        self._limit_translator_notes(conn, ctx, by_ord, accepted)
+        flag = "fallback" if got.origin == "fallback" else None
+        for ordinal, line in accepted.items():
+            seg = by_ord[ordinal]
+            # A soft-accepted line may really be cut off: never serve it from cache later.
+            key = "" if ordinal in lines.soft else keys[seg.id]
+            self._write(conn, seg, line.text, got.origin, line.notes_text(), key, flag, got.model)
+        failed = [by_ord[n] for n in lines.problems]
+        # After a stop these lines are missing, not failed: it took the turns they had left.
+        if failed and not isinstance(lines.fatal, Cancelled):
+            why = "; ".join(f"[{n}] {m}" for n, m in lines.problems.items())
+            self._fail(conn, failed, keys, why)
+        if fatal is not None:
+            raise fatal
+        return accepted
+
+    def _ask_pinned(
+        self,
+        scene: repo.SceneRow,
+        messages: list[Message],
+        by_ord: dict[int, repo.SegmentRow],
+        index: int,
+        route: list[RouteEntry],
+    ) -> _Answer | _NoAnswer:
+        """The scene's own model: its reply holds at least one of the lines asked for."""
+        runner, model = route[index].runner, route[index].model
         # Keyed by model too: after a switch, the next model may well accept this session.
         prefix = hashlib.sha256(
-            "\x1e".join([model, *(m.content for m in history[:2])]).encode()
+            "\x1e".join([model, *(m.content for m in messages[:-1][:2])]).encode()
         ).hexdigest()
         with self._lock:
-            skip_primary = prefix in self._rejected_prefixes
-        rescuer, rescuer_in_route = False, False  # set when a candidate answers a refused scene
-        outage = False  # the primary is down/throttled, not refusing this scene
-        lost = False  # ...and could not even be reached: the network may be gone
-        reason = "đã bị từ chối trước đó trong phiên này"
-        reply: str | None = None
-        notice: str | None = None  # what the model said when it gave no requested line
-        if not skip_primary:
-            try:
-                reply = self._complete(runner, model, messages, "translate.scene")
-                with self._lock:
-                    # A scene still pinned to a model the job left must not vouch for the
-                    # new one (that would silence its breaker).
-                    if self._is_active(index, route):
-                        self._primary_ok = True
-                if by_ord.keys().isdisjoint(parse_output(reply)):
-                    notice = reply
-                    runner.keep_bad_reply(
-                        "translate.scene", model, "không có dòng [n] nào được yêu cầu", reply
-                    )
-                    reply = self._remind(runner, model, messages, reply, by_ord)
-            except FatalProviderError:
-                raise
-            except RefusalError:
-                reason = "bị từ chối"
-            except NoModelCallError as exc:
-                notice = exc.notice
-            except (TransientError, RateLimitError) as exc:
-                # The runner already spent its retries: the provider is down or throttling.
-                # A later route model may still answer; otherwise only this scene fails
-                # (recorded, so resume retries it) instead of the error dropping the rest of the
-                # chapter. Not the breaker: an outage says nothing about the key or model.
-                logger.warning("cảnh %d: %s", scene.id, exc)
-                reason = f"thất bại sau nhiều lần thử ({exc})"
-                outage = True
-                lost = isinstance(exc, ConnectionLostError)
-            except RequestRejectedError as exc:
-                # 400/422: bad request or DeepSeek's input content filter; both repeat for every
-                # later scene of this session, so remember the prefix.
-                reason = str(exc)
-                with self._lock:
-                    self._rejected_prefixes.add(prefix)
-                self._check_breaker(prefix, exc, index, route)
-            except ProviderError as exc:
-                logger.warning("cảnh %d: %s", scene.id, exc)
-                self._check_breaker(prefix, exc, index, route)
-                self._fail(conn, need, keys, str(exc))
-                return {}
-            if reply is not None:
-                with self._lock:
-                    if self._is_active(index, route):
-                        self._silent_scenes.clear()
-            elif notice is not None:
-                quote = " ".join(notice.split())
-                if len(quote) > SILENT_QUOTE:
-                    quote = quote[:SILENT_QUOTE] + "…"
-                self._check_silent(scene.id, quote, runner, index, route)
-                # Like an outage: the user's own route may take the scene, the refusal-only
-                # fallback may not.
-                reason, outage = f"model không dịch câu nào, chỉ nói: “{quote}”", True
-        if reply is None:
-            # Later route models of another family (the same vendor's filter would refuse
-            # again; an unknown family counts as different), then the refusal-only fallback.
-            with self._lock:  # entries the job already left behind are known dead
-                start = max(index, self._active) if route is self._route else index
-            candidates = [
-                (e.runner, e.model, True)
-                for e in route[start + 1 :]
-                if not (entry.family and e.family == entry.family)
-            ]
-            # The legacy `fallback` key means refusals only (ADR-0008): an outage would
-            # otherwise bill that vendor for every scene of it. Only the chain the user listed
-            # may take over.
-            if self.fallback is not None and not outage:
-                candidates.append((*self.fallback, False))
-            if not candidates:
-                if not outage:
-                    logger.warning("cảnh %d: %s và chưa cấu hình model dự phòng", scene.id, reason)
-                elif self.fallback is not None:
-                    logger.warning(
-                        "cảnh %d: %s; model dự phòng chỉ nhận cảnh bị từ chối, không nhận lúc mất "
-                        "kết nối, và tuyến không còn model nào khác; chạy tiếp sẽ thử lại cảnh này",
-                        scene.id,
-                        reason,
-                    )
-                else:
-                    logger.warning(
-                        "cảnh %d: %s; tuyến không còn model nào khác; chạy tiếp sẽ thử lại "
-                        "cảnh này",
-                        scene.id,
-                        reason,
-                    )
-                self._fail(conn, need, keys, reason)
-                self._note_outage(scene, outage)
-                self._count_lost(lost)
-                return {}
-            origin = "fallback"
-            rescuer = True
+            if prefix in self._rejected_prefixes:
+                return _NoAnswer("đã bị từ chối trước đó trong phiên này")
+        try:
+            reply = self._complete(runner, model, messages, "translate.scene")
             with self._lock:
-                self._fallback_ids.add(scene.id)  # batches and halves of one scene count once
-                self._stats.fallback_scenes = len(self._fallback_ids)
-            for runner, model, in_route in candidates:
-                rescuer_in_route = in_route
-                logger.warning("cảnh %d: %s; chuyển sang %s", scene.id, reason, model)
-                try:
-                    reply = self._complete(runner, model, messages, "translate.fallback")
-                    break
-                except AccountError as exc:
-                    if in_route:
-                        # The active model is healthy; a later route model without credit
-                        # only loses this refused scene its chance there.
-                        reason = f"model dự phòng {model}: {exc}"
-                        continue
+                # A scene still pinned to a model the job left must not vouch for the
+                # new one (that would silence its breaker).
+                if self._is_active(index, route):
+                    self._primary_ok = True
+            if not by_ord.keys().isdisjoint(parse_output(reply)):
+                return self._answered(reply, index, route)
+            runner.keep_bad_reply(
+                "translate.scene", model, "không có dòng [n] nào được yêu cầu", reply
+            )
+            again = self._remind(runner, model, messages, reply, by_ord)
+            if again is not None:
+                return self._answered(again, index, route)
+            notice = reply
+        except FatalProviderError:
+            raise
+        except RefusalError:
+            return _NoAnswer("bị từ chối")
+        except NoModelCallError as exc:
+            notice = exc.notice
+        except (TransientError, RateLimitError) as exc:
+            # The runner already spent its retries: the provider is down or throttling.
+            # A later route model may still answer; otherwise only this scene fails
+            # (recorded, so resume retries it) instead of the error dropping the rest of the
+            # chapter. Not the breaker: an outage says nothing about the key or model.
+            logger.warning("cảnh %d: %s", scene.id, exc)
+            return _NoAnswer(
+                f"thất bại sau nhiều lần thử ({exc})",
+                outage=True,
+                lost=isinstance(exc, ConnectionLostError),
+            )
+        except RequestRejectedError as exc:
+            # 400/422: bad request or DeepSeek's input content filter; both repeat for every
+            # later scene of this session, so remember the prefix.
+            with self._lock:
+                self._rejected_prefixes.add(prefix)
+            self._check_breaker(prefix, exc, index, route)
+            return _NoAnswer(str(exc))
+        except ProviderError as exc:
+            logger.warning("cảnh %d: %s", scene.id, exc)
+            self._check_breaker(prefix, exc, index, route)
+            return _NoAnswer(str(exc), final=True)
+        quote = " ".join(notice.split())
+        if len(quote) > SILENT_QUOTE:
+            quote = quote[:SILENT_QUOTE] + "…"
+        self._check_silent(scene.id, quote, runner, index, route)
+        # Like an outage: the user's own route may take the scene, the refusal-only
+        # fallback may not.
+        return _NoAnswer(f"model không dịch câu nào, chỉ nói: “{quote}”", outage=True)
+
+    def _answered(self, reply: str, index: int, route: list[RouteEntry]) -> _Answer:
+        with self._lock:
+            if self._is_active(index, route):
+                self._silent_scenes.clear()
+        # Past the route's first entry is a switch the user did not make by hand: flag it.
+        origin = "llm" if index == 0 else "fallback"
+        return _Answer(reply, route[index].runner, route[index].model, origin)
+
+    def _ask_rescuers(
+        self,
+        scene: repo.SceneRow,
+        messages: list[Message],
+        index: int,
+        route: list[RouteEntry],
+        why: _NoAnswer,
+    ) -> _Answer | _NoAnswer:
+        """Another model for a scene its own did not translate, for the reason ``why``."""
+        # Later route models of another family (the same vendor's filter would refuse
+        # again; an unknown family counts as different), then the refusal-only fallback.
+        family = route[index].family
+        with self._lock:  # entries the job already left behind are known dead
+            start = max(index, self._active) if route is self._route else index
+        candidates = [
+            (e.runner, e.model, True)
+            for e in route[start + 1 :]
+            if not (family and e.family == family)
+        ]
+        # The legacy `fallback` key means refusals only (ADR-0008): an outage would
+        # otherwise bill that vendor for every scene of it. Only the chain the user listed
+        # may take over.
+        if self.fallback is not None and not why.outage:
+            candidates.append((*self.fallback, False))
+        if not candidates:
+            if not why.outage:
+                text = "cảnh %d: %s và chưa cấu hình model dự phòng"
+            elif self.fallback is not None:
+                text = (
+                    "cảnh %d: %s; model dự phòng chỉ nhận cảnh bị từ chối, không nhận lúc mất "
+                    "kết nối, và tuyến không còn model nào khác; chạy tiếp sẽ thử lại cảnh này"
+                )
+            else:
+                text = "cảnh %d: %s; tuyến không còn model nào khác; chạy tiếp sẽ thử lại cảnh này"
+            logger.warning(text, scene.id, why.reason)
+            return why
+        with self._lock:
+            self._fallback_ids.add(scene.id)  # batches and halves of one scene count once
+            self._stats.fallback_scenes = len(self._fallback_ids)
+        reason, lost = why.reason, why.lost
+        for runner, model, in_route in candidates:
+            logger.warning("cảnh %d: %s; chuyển sang %s", scene.id, reason, model)
+            try:
+                reply = self._complete(runner, model, messages, "translate.fallback")
+            except AccountError as exc:
+                if not in_route:
                     # The legacy fallback stops the run as before, but must not read as the
                     # active model's account failing (that would switch the route).
                     raise FatalProviderError(str(exc), exc.status) from exc
-                except FatalProviderError:
-                    raise
-                except (RefusalError, ProviderError, TransientError, RateLimitError) as exc:
-                    reason = f"model dự phòng: {exc}"
-                    lost = lost and isinstance(exc, ConnectionLostError)
-            if reply is None:
-                self._fail(conn, need, keys, reason)
-                self._note_outage(scene, outage)
-                self._count_lost(lost)
-                return {}
-        self._count_lost(False)
+                # The active model is healthy; a later route model without credit
+                # only loses this refused scene its chance there.
+                reason = f"model dự phòng {model}: {exc}"
+            except FatalProviderError:
+                raise
+            except (RefusalError, ProviderError, TransientError, RateLimitError) as exc:
+                reason = f"model dự phòng: {exc}"
+                lost = lost and isinstance(exc, ConnectionLostError)
+            else:
+                return _Answer(
+                    reply, runner, model, "fallback", rescuer=True, rescuer_in_route=in_route
+                )
+        return _NoAnswer(reason, outage=why.outage, lost=lost)
 
+    def _accept_and_repair(
+        self,
+        ctx: Ctx,
+        scene: repo.SceneRow,
+        messages: list[Message],
+        by_ord: dict[int, repo.SegmentRow],
+        got: _Answer,
+    ) -> _Lines:
+        """The good lines of the answer, after asking again for those that are not."""
         accepted: dict[int, ParsedLine] = {}
         short: dict[int, ParsedLine] = {}
-        parsed = parse_output(reply)
-        problems = self._accept(parsed, by_ord, accepted, short, by_ord, lang=ctx.lang)
+        problems = self._accept(
+            parse_output(got.reply), by_ord, accepted, short, by_ord, lang=ctx.lang
+        )
         if problems:
-            self._keep_bad(runner, model, problems, reply, rescuer=rescuer)
-        rounds = 0
+            self._keep_bad(got.runner, got.model, problems, got.reply, rescuer=got.rescuer)
         fatal: LLMError | Cancelled | None = None
         # Each round continues the conversation, so the model sees its latest attempt.
-        repair_msgs = [*messages, Message(role="assistant", content=reply)]
+        talk = [*messages, Message(role="assistant", content=got.reply)]
+        rounds = 0
         while problems and rounds < self.repair_rounds:
             rounds += 1
-            repair_msgs.append(Message(role="user", content=prompt.repair_request(problems)))
+            talk.append(Message(role="user", content=prompt.repair_request(problems)))
             try:
-                fixed = self._complete(runner, model, repair_msgs, "translate.repair")
+                fixed = self._complete(got.runner, got.model, talk, "translate.repair")
             except AccountError as exc:
-                if not rescuer:
+                if not got.rescuer:
                     fatal = exc  # the active model's account: write what was accepted, switch
-                elif not rescuer_in_route:
+                elif not got.rescuer_in_route:
                     # The legacy fallback ran dry: stop as before, never switch the route.
                     fatal = FatalProviderError(str(exc), exc.status)
                     fatal.__cause__ = exc  # raised after the lines are written: keep its call
@@ -515,7 +597,7 @@ class SceneTranslator(RunBase):
             except LLMError as exc:
                 logger.warning("sửa lỗi cảnh %d thất bại: %s", scene.id, exc)
                 break
-            repair_msgs.append(Message(role="assistant", content=fixed))
+            talk.append(Message(role="assistant", content=fixed))
             problems = self._accept(
                 parse_output(fixed),
                 {n: by_ord[n] for n in problems},
@@ -524,32 +606,12 @@ class SceneTranslator(RunBase):
                 by_ord,
                 lang=ctx.lang,
             )
-        cut_short = isinstance(fatal, Cancelled)  # a stop took the turns these lines had left
         # A line still short after repair is probably just terse: better Vietnamese than English
         # (QA still flags the length). Merged lines are not kept: the next one would print twice.
-        soft = [n for n in problems if n in short]
-        for n in soft:
-            accepted[n] = short[n]
-            del problems[n]
-
-        # The compact format lets the model leave notes out while two people take turns.
-        # After a repair request that failed, the model is not asked for anything more.
-        answered = repair_msgs[-1].role == "assistant"
-        if fatal is None and answered and self.repair_rounds > 0 and not self.compact_tags:
-            fatal = self._ask_notes(conn, scene, runner, model, repair_msgs, by_ord, accepted)
-        self._limit_translator_notes(conn, ctx, by_ord, accepted)
-        flag = "fallback" if origin == "fallback" else None
-        for ordinal, line in accepted.items():
-            seg = by_ord[ordinal]
-            # A soft-accepted line may really be cut off: never serve it from cache later.
-            key = "" if ordinal in soft else keys[seg.id]
-            self._write(conn, seg, line.text, origin, line.notes_text(), key, flag, model)
-        failed = [by_ord[n] for n in problems]
-        if failed and not cut_short:  # else missing, not failed
-            self._fail(conn, failed, keys, "; ".join(f"[{n}] {m}" for n, m in problems.items()))
-        if fatal is not None:
-            raise fatal
-        return accepted
+        soft = {n for n in problems if n in short}
+        accepted |= {n: short[n] for n in problems if n in soft}
+        left = {n: m for n, m in problems.items() if n not in soft}
+        return _Lines(accepted, soft, left, talk, fatal)
 
     @staticmethod
     def _keep_bad(

@@ -5,8 +5,15 @@ from __future__ import annotations
 import argparse
 from typing import Literal
 
-from yomiflow.interfaces.cli.common import _chapter_ids, _no_chapters, _stats_code
-from yomiflow.interfaces.cli.output import _OUT, ExitCode, _progress, _result, _say_error
+from yomiflow.interfaces.cli.common import _chapter_ids, _stats_code
+from yomiflow.interfaces.cli.output import (
+    _OUT,
+    ExitCode,
+    _progress,
+    _result,
+    _say_error,
+    _say_warning,
+)
 from yomiflow.usecases.config import Settings
 
 
@@ -100,10 +107,22 @@ def _review(args: argparse.Namespace, settings: Settings) -> int:
         max_rounds=max(1, args.max_rounds),
         depth=args.read,
         model=settings.translate if args.model else None,
+        progress=_progress,
     )
     print(report.model_dump_json(indent=2))
     _result(report)
-    return 0
+    unread = report.read.lines_total - report.read.lines_read if report.read is not None else 0
+    if args.dry_run or not (report.chapters_unscored or unread):
+        return ExitCode.OK  # the offline echo model never scores or reads anything
+    kind, missed = (
+        ("LinesUnread", f"{unread} dòng chưa đọc soát được")
+        if unread
+        else ("ChaptersUnscored", f"{report.chapters_unscored} chương chưa chấm được")
+    )
+    message = f"{missed}; chạy lại đúng lệnh này để thử lại"
+    _say_warning(message)
+    _OUT.fail(kind, message)
+    return ExitCode.ERROR
 
 
 def _replace(args: argparse.Namespace, settings: Settings) -> int:
@@ -140,7 +159,7 @@ def _refine(args: argparse.Namespace, settings: Settings) -> int:
 
     chapter_ids = _chapter_ids(settings, args.volume_id, args.chapters)
     if chapter_ids == []:
-        return _no_chapters(args.chapters)
+        return ExitCode.USAGE
     # --model given on the CLI wins; otherwise services.refine picks the model for the mode.
     override = settings.translate if args.model else None
     stats = services.refine(

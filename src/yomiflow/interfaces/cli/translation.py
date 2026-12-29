@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 
 from yomiflow.infra.llm.keys import redact
-from yomiflow.interfaces.cli.common import _chapter_ids, _no_chapters, _source_lang, _stats_code
+from yomiflow.interfaces.cli.common import _chapter_ids, _source_lang, _stats_code
 from yomiflow.interfaces.cli.exports import _warn_export
 from yomiflow.interfaces.cli.output import (
     _OUT,
@@ -84,7 +84,7 @@ def _translate(args: argparse.Namespace, settings: Settings) -> int:
 
     chapter_ids = _chapter_ids(settings, args.volume_id, args.chapters)
     if chapter_ids == []:  # a typo must not report a successful run of nothing
-        return _no_chapters(args.chapters)
+        return ExitCode.USAGE
     vid = args.volume_id
     if args.start_over:
         how = args.start_over
@@ -153,7 +153,7 @@ def _translate(args: argparse.Namespace, settings: Settings) -> int:
 def _retranslate_scene(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.usecases import services
 
-    stats = services.retranslate_scene(settings, args.scene_id)
+    stats = services.retranslate_scene(settings, args.scene_id, progress=_progress)
     print(f"retranslated {stats.segments_written} segments, {stats.segments_failed} failed")
     _result({"stats": stats})
     return _stats_code(stats)

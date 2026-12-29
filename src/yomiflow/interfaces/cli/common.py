@@ -38,7 +38,8 @@ def _hint_bible_retranslate(volume_id: int, characters: Sequence[str]) -> None:
 def _chapter_ids(
     settings: Settings, volume_id: int, ordinals: list[int] | None
 ) -> list[int] | None:
-    """``--chapters`` ordinals → chapter ids; None = every chapter, [] = none of them exist."""
+    """``--chapters`` ordinals → chapter ids; None = every chapter, [] = one of them does not
+    exist: a run without it must not report that all of it was done."""
     from yomiflow.infra.store import repo
     from yomiflow.infra.store.db import open_db
 
@@ -46,13 +47,14 @@ def _chapter_ids(
         return None
     with open_db(settings.db_path) as conn:
         by_ord = {c.ordinal: c.id for c in repo.list_chapters(conn, volume_id)}
-    return [by_ord[n] for n in ordinals if n in by_ord]
-
-
-def _no_chapters(ordinals: list[int]) -> int:
-    _say_error(f"không có chương nào khớp với {ordinals}")
-    _OUT.fail("UsageError", f"không có chương nào khớp với {ordinals}")
-    return 2
+    if missing := [n for n in ordinals if n not in by_ord]:
+        message = (
+            f"tập này không có chương {', '.join(map(str, missing))} (có {len(by_ord)} chương)"
+        )
+        _say_error(message)
+        _OUT.fail("UsageError", message)
+        return []
+    return [by_ord[n] for n in ordinals]
 
 
 def _stats_code(stats: RunStats) -> int:

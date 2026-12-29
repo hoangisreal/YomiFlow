@@ -29,7 +29,7 @@ Never start a paid command without the user's go-ahead and a budget.
 | Code | Meaning | What to do |
 |---|---|---|
 | 0 | done | |
-| 1 | other error (full disk, failed chapters in reading ahead…), or some segments failed | read `error`; rerun the same command to resume |
+| 1 | other error (full disk, failed chapters in reading ahead…), or some segments failed or the AI review left chapters unscored or lines unread | read `error`; rerun the same command to resume |
 | 2 | bad arguments/config, or paid command not confirmed | fix the call; ask the user for a budget |
 | 3 | the series bible waits for review (`queue`) | ask the user to review, then `approve <id>` |
 | 4 | the volume budget would be exceeded | ask the user to raise `--budget` |
@@ -49,7 +49,7 @@ yomiflow --json bible 1 --review                                # pronoun pairs;
 yomiflow --json approve 1                                       # only after the user reviewed the bible
 yomiflow --json --budget 2 translate 1                          # resumable; exit 1 = some segments failed
 yomiflow --json qa 1                                            # data = list of issues
-yomiflow --json --budget 2 review 1                             # optional AI review/resolve/audit (ADR-0023); null score = not scored
+yomiflow --json --budget 2 review 1                             # optional AI review/resolve/audit (ADR-0023); null score = not scored; exit 1 = some chapters not scored (`--read whole`: lines not read), rerun
 yomiflow --json export 1 -o "out.epub"                          # data.output; report untranslated, stale, mismatched > 0
 yomiflow --json export 1 --bilingual                            # source above VI; "… (vi) (song ngữ).epub"
 yomiflow --json status 1                                        # progress, cost, recent jobs, duplicate_series

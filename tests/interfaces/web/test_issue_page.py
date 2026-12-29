@@ -3,11 +3,15 @@
 
 from __future__ import annotations
 
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from pathlib import Path
+from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
+from yomiflow.engines.qa import checks, volume_checks
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
@@ -97,3 +101,33 @@ def test_issue_page_pages_filters_and_counts(tmp_path: Path) -> None:
     assert client.get(f"{base}?offset=10000").json()["items"] == []
     assert client.get(f"{base}?limit=0").status_code == 422
     assert client.get("/api/v1/volumes/99999/issues/page").status_code == 404
+
+
+def test_a_line_edited_during_a_recheck_stays_settled(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recheck had read the old text, and put its findings back on the corrected line."""
+    settings, vid = _volume(tmp_path)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    issues = f"/api/v1/volumes/{vid}/issues"
+    line = next(i["segment_id"] for i in client.get(issues).json() if i["code"] == "echo")
+    check = volume_checks.unresolved_issues
+    edits: list[Future[int]] = []
+
+    def edit() -> int:
+        body = {"text": "Rin đi tới hội quán."}
+        return client.put(f"/api/v1/segments/{line}", json=body).status_code
+
+    with ThreadPoolExecutor(1) as other, monkeypatch.context() as patch:
+
+        def edited_meanwhile(*args: Any) -> list[Any]:  # every line has been read by now
+            if not edits:
+                edits.append(other.submit(edit))
+                wait(edits, timeout=0.5)
+            return check(*args)
+
+        patch.setattr(checks, "unresolved_issues", edited_meanwhile)
+        assert client.post(f"/api/v1/volumes/{vid}/qa").status_code == 200
+        assert edits[0].result() == 200
+    left = client.get(issues).json()
+    assert left and line not in [i["segment_id"] for i in left]

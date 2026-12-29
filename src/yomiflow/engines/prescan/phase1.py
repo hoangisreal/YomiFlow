@@ -246,9 +246,12 @@ def _run(
             stored = repo.get_prescan(worker, volume_id=volume_id, stage=stage, chapter_id=ch.id)
         if stored is not None:
             return ChapterFacts.model_validate_json(stored)
-        facts = map_text(
-            map_runner, map_model, cast_text, heading, text, system=map_system, room=room
-        )
+        if cancel.is_set():  # the parts before this one are stored
+            raise Cancelled
+        with call_place(ch.id):
+            facts = map_text(
+                map_runner, map_model, cast_text, heading, text, system=map_system, room=room
+            )
         with open_db(db_path) as worker:
             repo.put_prescan(
                 worker,

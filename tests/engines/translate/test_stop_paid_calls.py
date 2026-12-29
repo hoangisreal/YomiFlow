@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import _thread
+import contextlib
 import errno
 import gc
 import json
@@ -11,6 +12,7 @@ import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -25,11 +27,16 @@ from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Character, Edge
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.infra.llm.errors import BudgetExceededError, RateLimitError, TransientError
+from yomiflow.infra.llm.errors import (
+    BudgetExceededError,
+    RateLimitError,
+    TransientError,
+    TruncatedError,
+)
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.profiles import PRESETS
-from yomiflow.infra.llm.runtime import LLMRunner
-from yomiflow.infra.llm.types import LLMRequest, LLMResult
+from yomiflow.infra.llm.runtime import LLMRunner, StopSignal, call_place
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, open_db
 from yomiflow.interfaces import cli
@@ -233,6 +240,140 @@ def test_stop_ends_the_wait_before_a_retry(
     assert time.monotonic() - started < 10  # not the minute, five times over
     assert busy.calls == 1
     assert conn.execute("SELECT COUNT(*) FROM translation_attempt").fetchone()[0] == attempts
+
+
+def test_stop_sends_nothing_that_queues_for_a_one_at_a_time_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A model on this computer answers one call at a time: the chapters behind the first had
+    passed their last look at Stop, and each still sent its scene."""
+    settings = _library(tmp_path)
+    cancel = threading.Event()
+    asked: list[str] = []
+    ended: list[float] = []
+    attempts = LLMRunner._attempts
+
+    def watched(self: LLMRunner, request: LLMRequest, purpose: str) -> tuple[LLMResult, int]:
+        asked.append(purpose)
+        try:
+            return attempts(self, request, purpose)
+        except Cancelled:
+            ended.append(time.monotonic())
+            raise
+
+    monkeypatch.setattr(LLMRunner, "_attempts", watched)
+    answered: list[float] = []
+
+    def answer(request: LLMRequest) -> str:
+        if not cancel.is_set():
+            deadline = time.monotonic() + 10
+            while len(asked) < 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            time.sleep(0.1)  # from asking to standing in the queue
+            cancel.set()
+            time.sleep(1)
+            answered.append(time.monotonic())
+        return translator_responder(request)
+
+    mock = MockProvider(responder=answer)
+    mock.profile = PRESETS["codex-cli"].model_copy(update={"max_parallel": 1})  # type: ignore[attr-defined]
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: mock)
+    with pytest.raises(Cancelled):
+        services.translate(settings, 1, cancel=cancel)
+    assert len(asked) >= 2 and len(mock.calls) == 1
+    assert ended and max(ended) < answered[0]  # free to store their lines before the slot is
+    conn = connect(settings.db_path)
+    ids = [s.id for s in repo.list_segments(conn, volume_id=1)]
+    assert len(repo.get_translations(conn, ids)) == 2  # the scene that was paid for
+
+
+@pytest.mark.parametrize(
+    ("first_answer", "how", "sent"),
+    [
+        ("whole", "stop", True),
+        ("cut", "stop", True),
+        ("none", "stop", False),
+        ("whole", "ctrl-c", False),
+        ("whole", "closing", False),
+    ],
+)
+def test_stop_lets_queued_calls_through_only_for_work_already_paid_for(
+    first_answer: str, how: str, sent: bool
+) -> None:
+    """The speaker notes of a scene just translated, the second half of a chapter whose reply was
+    cut: dropped, the scene kept no notes for good and the chapter was paid for again."""
+    asked, busy, free = threading.Event(), threading.Event(), threading.Event()
+
+    def answer(request: LLMRequest) -> str:
+        text = request.messages[-1].content
+        if text == "first" and first_answer == "cut":
+            raise TruncatedError("cut", Usage(output_tokens=9))
+        if text == "other":
+            busy.set()
+            assert free.wait(10)
+        return "ok"
+
+    mock = MockProvider(responder=answer)
+    mock.profile = PRESETS["codex-cli"].model_copy(update={"max_parallel": 1})  # type: ignore[attr-defined]
+    cancel = StopSignal()
+    runner = LLMRunner(mock, cancel=cancel)
+
+    def ask(text: str) -> None:
+        message = Message(role="user", content=text)
+        runner.complete(LLMRequest(model="m", messages=(message,)), purpose="t")
+
+    def other() -> None:
+        with call_place(2):
+            ask("other")
+
+    def work() -> bool:
+        with call_place(1):
+            if first_answer != "none":
+                with contextlib.suppress(TruncatedError):
+                    ask("first")
+            asked.set()
+            assert busy.wait(10)  # the other chapter has the only slot
+            try:
+                ask("second")
+            except Cancelled:
+                return False
+            return True
+
+    with ThreadPoolExecutor(2) as pool:
+        working = pool.submit(work)
+        assert asked.wait(10)
+        blocking = pool.submit(other)
+        assert busy.wait(10)
+        time.sleep(0.1)  # "second" stands in the queue
+        {"stop": cancel.set, "ctrl-c": runner.stop_calls, "closing": cancel.set_at_once}[how]()
+        try:
+            if not sent:
+                assert working.result(timeout=5) is False  # at once, not when the slot is free
+        finally:
+            free.set()
+        assert working.result(timeout=10) is sent
+        blocking.result(timeout=10)
+    assert ("second" in [r.messages[-1].content for r in mock.calls]) is sent
+
+
+def test_closing_stores_the_good_lines_instead_of_asking_for_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The repair of one line takes longer than the closing program waits: every line was lost."""
+    settings = _library(tmp_path)
+    cancel = StopSignal()
+
+    def answer(request: LLMRequest) -> str:
+        cancel.set_at_once()
+        return translator_responder(request).splitlines()[0]  # one line of two
+
+    mock = MockProvider(responder=answer)
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: mock)
+    with pytest.raises(Cancelled):
+        services.translate(settings.model_copy(update={"concurrency": 1}), 1, cancel=cancel)
+    conn = connect(settings.db_path)
+    ids = [s.id for s in repo.list_segments(conn, volume_id=1)]
+    assert len(mock.calls) == 1 and len(repo.get_translations(conn, ids)) == 1
 
 
 def test_ctrl_c_ends_the_wait_before_a_retry_in_phase_1(

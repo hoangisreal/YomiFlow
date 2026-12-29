@@ -42,6 +42,7 @@ from yomiflow.infra.llm.errors import (
     MissingAPIKeyError,
 )
 from yomiflow.infra.llm.keys import redact
+from yomiflow.infra.llm.runtime import call_place
 from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import transaction
@@ -206,12 +207,13 @@ class SceneEditor(RunBase):
             lang=ctx.lang,
         )
         try:
-            return self._complete(
-                self.runner,
-                self.model,
-                [sys_msg, Message(role="user", content=req_text)],
-                "translate.refine",
-            )
+            with call_place(chapter.id, scene.id):  # each batch is stored by itself
+                return self._complete(
+                    self.runner,
+                    self.model,
+                    [sys_msg, Message(role="user", content=req_text)],
+                    "translate.refine",
+                )
         except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
             self._abort.set()
             raise

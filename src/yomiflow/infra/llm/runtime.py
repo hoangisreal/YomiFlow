@@ -37,6 +37,7 @@ from yomiflow.shared.errors import Cancelled, code_of
 logger = logging.getLogger(__name__)
 
 DETAIL_MAX = 500  # of an error's text, per recorded call
+QUEUE_POLL_S = 0.2  # how often a call queued for its turn looks whether the job was stopped
 
 
 @dataclass(frozen=True)
@@ -73,15 +74,24 @@ class BadReply:
     scene_id: int | None
 
 
-# (chapter, scene) this thread's calls are for: passing them through every request would touch
-# each caller for something only the log needs.
-_place: ContextVar[tuple[int | None, int | None]] = ContextVar("llm_place", default=(None, None))
+@dataclass
+class _Place:
+    """The piece of work this thread's calls are for."""
+
+    chapter_id: int | None = None
+    scene_id: int | None = None
+    paid: bool = False  # it has an answer already, which a stop must not throw away
+
+
+# Passing it through every request would touch each caller for something only the runner needs.
+_place: ContextVar[_Place | None] = ContextVar("llm_place", default=None)
 
 
 @contextlib.contextmanager
 def call_place(chapter_id: int | None, scene_id: int | None = None) -> Iterator[None]:
-    """Record the calls made inside as belonging to this chapter and scene."""
-    token = _place.set((chapter_id, scene_id))
+    """The calls made inside are one piece of work, for this chapter and scene: a stop lets it
+    finish once its first answer is paid for. Look at Stop yourself before you open one."""
+    token = _place.set(_Place(chapter_id, scene_id))
     try:
         yield
     finally:
@@ -127,6 +137,17 @@ class RetryPolicy:
         return self.unreached_delay * (attempt + 1) * self.rng.uniform(0.5, 1.0)
 
 
+class StopSignal(threading.Event):
+    """A job's Stop that can also be a strong one: the program is ending, and an answer that is
+    not stored within seconds is lost, so nothing more is asked for, as after a Ctrl-C."""
+
+    at_once = False
+
+    def set_at_once(self) -> None:
+        self.at_once = True
+        self.set()
+
+
 class LLMRunner:
     """A provider + model choice with retries, a budget and a usage recorder."""
 
@@ -169,9 +190,9 @@ class LLMRunner:
         profile = getattr(provider, "profile", None)
         self.vendor = vendor_of(profile) if isinstance(profile, ProviderProfile) else None
         self._warned_unpriced: set[str] = set()
-        # Two strengths of a stop. The job's Stop (``cancel``) ends the waits and sends no retry,
-        # but a new request still goes out: the scene at work is finished. stop_calls() (Ctrl-C)
-        # sends nothing more at all.
+        # Two strengths of a stop. The job's Stop (``cancel``) ends the waits, sends no retry and
+        # begins no scene that queued for its turn, but the scene at work is finished (call_place).
+        # stop_calls() (Ctrl-C) and a closing program (StopSignal) send nothing more at all.
         self._cancel = cancel or threading.Event()
         self._stopped = threading.Event()
         # Workers beyond what the provider runs at once queue here, where stop_calls() reaches
@@ -184,18 +205,29 @@ class LLMRunner:
         self._stopped.set()
         self._cancel.set()  # ends the waits before a retry
 
+    def _halted(self) -> bool:
+        """The strong stop."""
+        cancel = self._cancel
+        return self._stopped.is_set() or (isinstance(cancel, StopSignal) and cancel.at_once)
+
     def keep_bad_reply(self, purpose: str, model: str, problem: str, reply: str) -> None:
         """Keep a reply the caller could not use, for the call it was just answered by."""
         if self.on_bad_reply is None or not reply.strip():
             return
-        chapter_id, scene_id = _place.get()
+        place = _place.get() or _Place()
         # A lone surrogate (a JSON "\ud83d" cut in half) is not storable text.
         text = reply.encode("utf-8", "replace").decode("utf-8")
         purpose = self.purpose_prefix + purpose
         try:
             self.on_bad_reply(
                 BadReply(
-                    purpose, self.provider.name, model, mask(problem), text, chapter_id, scene_id
+                    purpose,
+                    self.provider.name,
+                    model,
+                    mask(problem),
+                    text,
+                    place.chapter_id,
+                    place.scene_id,
                 )
             )
         except Exception as exc:  # a note for later must never cost lines already paid for
@@ -243,16 +275,20 @@ class LLMRunner:
             )
         )
         request = self._fit_caps(request)
-        spent = 0.0
+        spent, answered = 0.0, False
         try:
             result, attempts = self._attempts(request, purpose)
             spent = self._cost(request.model, result.usage)
+            answered = True
         except LLMError as exc:
             # Billed although unusable: count it so the budget sees the real spend.
             spent = self._cost(request.model, exc.usage)
+            answered = exc.usage is not None
             raise
         finally:
             self.budget.settle(reserved, spent)
+            if answered and (place := _place.get()) is not None:
+                place.paid = True
         self._record(purpose, request.model, result, spent, attempts)
         return result
 
@@ -276,6 +312,29 @@ class LLMRunner:
             drop["max_output_tokens"] = None
         return request.model_copy(update=drop) if drop else request
 
+    @contextlib.contextmanager
+    def _turn(self, *, retry: bool) -> Iterator[None]:
+        """One of the calls the provider runs at once; ``Cancelled`` instead when a stop came
+        first. A call that queues for the next answer of work already paid for only heeds the
+        strong stop: without it the lines are stored for good without their notes."""
+        place = _place.get()
+        at_work = place is not None and place.paid
+        stopped = self._halted if at_work and not retry else self._cancel.is_set
+        waited = retry
+        held = self._slots is None or self._slots.acquire(blocking=False)
+        while self._slots is not None and not held:
+            waited = True
+            if stopped():
+                raise Cancelled
+            held = self._slots.acquire(timeout=QUEUE_POLL_S)
+        try:
+            if self._halted() or (waited and stopped()):
+                raise Cancelled
+            yield
+        finally:
+            if self._slots is not None:
+                self._slots.release()
+
     def _attempts(self, request: LLMRequest, purpose: str) -> tuple[LLMResult, int]:
         """The answer and how many tries it took."""
         last: LLMError | None = None
@@ -284,12 +343,12 @@ class LLMRunner:
         retried = False
         while True:
             try:
-                with self._slots or contextlib.nullcontext():
-                    if self._stopped.is_set() or (attempt and self._cancel.is_set()):
-                        if retried:
-                            self._notify(None)
-                        raise Cancelled
+                with self._turn(retry=attempt > 0):
                     result = self.provider.complete(request)
+            except Cancelled:
+                if retried:
+                    self._notify(None)
+                raise
             except (RateLimitError, TransientError) as exc:
                 last = exc
                 lost = isinstance(exc, ConnectionLostError)
@@ -398,7 +457,7 @@ class LLMRunner:
             error.call = FailedCall(self.provider.name, model, purpose, attempts)
         if self.recorder is None:
             return
-        chapter_id, scene_id = _place.get()
+        place = _place.get() or _Place()
         found = code_of(error) if error is not None else None
         self.recorder(
             CallRecord(
@@ -417,7 +476,7 @@ class LLMRunner:
                 if error is not None
                 else None,
                 error_detail=mask(str(error))[:DETAIL_MAX] if error is not None else None,
-                chapter_id=chapter_id,
-                scene_id=scene_id,
+                chapter_id=place.chapter_id,
+                scene_id=place.scene_id,
             )
         )

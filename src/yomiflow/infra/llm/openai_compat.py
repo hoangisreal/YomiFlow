@@ -94,7 +94,7 @@ def _non_negative_float(value: Any) -> float | None:
         return None
     try:
         parsed = float(value)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return None
     if not math.isfinite(parsed) or parsed < 0:
         return None
@@ -166,6 +166,19 @@ def _cache_tokens(u: Any) -> tuple[int, int, int]:
     hit = _int(details, "cached_tokens") or _int(u, "cached_tokens")
     prompt = _int(u, "prompt_tokens")
     return hit, max(prompt - hit - write, 0), write
+
+
+def _usage(u: Any) -> Usage:
+    hit, miss, write = _cache_tokens(u)
+    return Usage(
+        input_tokens=_int(u, "prompt_tokens"),
+        cache_hit_tokens=hit,
+        cache_miss_tokens=miss,
+        cache_write_tokens=write,
+        output_tokens=_int(u, "completion_tokens"),
+        reasoning_tokens=_int(getattr(u, "completion_tokens_details", None), "reasoning_tokens"),
+        cost_usd=_usage_cost(u),
+    )
 
 
 def user_agent() -> str:
@@ -399,32 +412,21 @@ class OpenAICompatProvider:
             raise TransientError(f"{who}: câu trả lời trống")
         if not hasattr(resp, "choices"):  # the SDK hands a web page over as a plain str
             raise _not_openai(who)
+        usage = _usage(getattr(resp, "usage", None))
         if not resp.choices:
-            raise _failed_upstream(who, _extra_field(resp, "error"), "choices rỗng")
+            raise _failed_upstream(who, _extra_field(resp, "error"), "choices rỗng", usage)
         if not isinstance(resp.choices, list):
             raise _not_openai(who)
         choice = resp.choices[0]
         finish = getattr(choice, "finish_reason", None)
         refused = finish == "content_filter"
-        error = _extra_field(choice, "error")
+        error = _extra_field(choice, "error") or _extra_field(resp, "error")
         if not refused and (error or finish == "error"):
-            raise _failed_upstream(who, error, "choices báo lỗi")
+            raise _failed_upstream(who, error, "choices báo lỗi", usage)
         message = getattr(choice, "message", None)
         if not refused and not hasattr(message, "content"):
             raise _not_openai(who)
         text = _text(getattr(message, "content", None))  # never reasoning_content
-        u = resp.usage
-        hit, miss, write = _cache_tokens(u)
-        details = getattr(u, "completion_tokens_details", None)
-        usage = Usage(
-            input_tokens=_int(u, "prompt_tokens"),
-            cache_hit_tokens=hit,
-            cache_miss_tokens=miss,
-            cache_write_tokens=write,
-            output_tokens=_int(u, "completion_tokens"),
-            reasoning_tokens=_int(details, "reasoning_tokens"),
-            cost_usd=_usage_cost(u),
-        )
         if refused:
             raise RefusalError(f"{who}: bộ lọc nội dung đã chặn câu trả lời", usage)
         if finish == "length":
@@ -452,18 +454,27 @@ def _not_openai(who: str) -> ProviderError:
     )
 
 
-def _failed_upstream(who: str, error: Any, what: str) -> LLMError:
+def _failed_upstream(who: str, error: Any, what: str, usage: Usage) -> LLMError:
     """A gateway answered 200 and then its upstream failed (OpenRouter): the status is in the
-    body, and any text beside it stops halfway. Never fatal: this call only, not the address.
-    OpenRouter does not bill such a reply, so there is no usage to count."""
-    code = str(_extra_field(error, "code") or "")
-    status = int(code) if code.isascii() and code.isdigit() else None
-    said = quoted(vendor_message({"error": error})) if error else ""
-    if status == 429:
-        return RateLimitError(f"{who}: đang bị giới hạn tốc độ (HTTP 429){said}")
-    if status is not None and (status in _PASSING_4XX or status >= 500):
-        return TransientError(f"{who}: máy chủ bận hoặc lỗi tạm thời (HTTP {status}){said}")
-    return ProviderError(f"{who} không trả về câu trả lời nào ({what}){said}", status)
+    body, and any text beside it stops halfway. The same kinds as ``_mapped_errors``, but a
+    refused key or model is not fatal here: it is the upstream's, and the gateway may pick
+    another one for the next call."""
+    code = _extra_field(error, "code")
+    status = int(_non_negative_float(code) or 0)
+    said = vendor_message({"error": error}) if error else ""
+    err: LLMError
+    if any(c in _NO_CREDIT_CODES for c in (code, _extra_field(error, "type")) if c):
+        err = http_error(who, 402, said)
+    elif status == 429:
+        err = RateLimitError(f"{who}: đang bị giới hạn tốc độ (HTTP 429){quoted(said)}")
+    elif status in _PASSING_4XX or 500 <= status < 600:
+        err = TransientError(f"{who}: máy chủ bận hoặc lỗi tạm thời (HTTP {status}){quoted(said)}")
+    elif status in {400, 422}:
+        err = http_error(who, status, said)
+    else:
+        err = ProviderError(f"{who} không trả về câu trả lời nào ({what}){quoted(said)}")
+    err.usage = usage if usage != Usage() else None
+    return err
 
 
 def _unreadable_json(who: str, exc: json.JSONDecodeError | UnicodeDecodeError) -> LLMError:

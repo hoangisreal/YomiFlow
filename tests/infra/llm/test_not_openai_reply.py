@@ -9,7 +9,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from yomiflow.infra.llm import openai_compat
-from yomiflow.infra.llm.errors import FatalProviderError, ProviderError, TransientError
+from yomiflow.infra.llm.errors import (
+    AccountError,
+    BudgetExceededError,
+    FatalProviderError,
+    LLMError,
+    ProviderError,
+    RequestRejectedError,
+    TransientError,
+)
 from yomiflow.infra.llm.openai_compat import OpenAICompatProvider, make_client
 from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.llm.profiles import PRESETS, ModelPrice, ProviderProfile
@@ -174,6 +182,7 @@ CHUNKS = [
         ("xin chào", {}, (0, 0)),
         ("xin chào", {"prompt_tokens": 1000, "completion_tokens": None}, (1000, 0)),
         ("xin chào", {"prompt_tokens": "many", "completion_tokens": 2000}, (0, 2000)),
+        ("xin chào", {"prompt_tokens": 10**400, "completion_tokens": 2000}, (0, 2000)),
     ],
 )
 def test_a_paid_reply_of_another_shape_is_read_and_charged(
@@ -195,7 +204,7 @@ def test_a_paid_reply_of_another_shape_is_read_and_charged(
 
 
 @pytest.mark.parametrize("code", [408, 409, 429, "429", 502])
-@pytest.mark.parametrize("place", ["status", "body", "choice", "partial"])
+@pytest.mark.parametrize("place", ["status", "body", "choice", "partial", "beside"])
 def test_a_passing_failure_is_retried_wherever_the_gateway_reports_it(
     place: str, code: int | str
 ) -> None:
@@ -206,6 +215,7 @@ def test_a_passing_failure_is_retried_wherever_the_gateway_reports_it(
         "body": json.dumps({"id": "gen-1", "error": error}).encode(),
         "choice": _reply(finish_reason="error", error=error, message=None),
         "partial": _reply(finish_reason="error", error=error, message=partial),
+        "beside": _reply(message=partial)[:-1] + b', "error": ' + json.dumps(error).encode() + b"}",
     }
     calls: list[int] = []
 
@@ -236,6 +246,46 @@ def test_a_reply_that_ended_in_an_error_is_not_taken_for_a_whole_one(error: obje
     assert not isinstance(err.value, FatalProviderError)  # this call only, not the address
     assert ("Input was flagged" in str(err.value)) is (error is not None)
     assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("error", "kind"),
+    [
+        # The scene goes on to the spare model, or the route to its next one, as for the status.
+        ({"code": 400, "message": "Content Exists Risk"}, RequestRejectedError),
+        ({"code": 429, "type": "insufficient_quota"}, AccountError),
+        ({"code": "insufficient_quota"}, AccountError),
+        ({"code": 1008, "message": "a vendor's own number"}, ProviderError),
+        ({"code": "9" * 5000}, ProviderError),
+    ],
+)
+def test_a_lasting_failure_inside_a_reply_is_not_retried(
+    error: dict[str, object], kind: type[LLMError]
+) -> None:
+    provider, calls = _provider((json.dumps({"error": error}).encode(), "application/json"))
+    with pytest.raises(LLMError) as err:
+        LLMRunner(provider, retry=RetryPolicy(sleep=lambda _s: None)).complete(REQ, purpose="t")
+    assert type(err.value) is kind
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("limit", "code", "sent"),
+    [(5.0, 502, 3), (0.05, 502, 2), (5.0, 403, 1)],  # out of tries, out of money, not retried
+)
+def test_a_failed_reply_that_states_a_cost_is_charged(limit: float, code: int, sent: int) -> None:
+    body = _reply({"cost": 0.04}, finish_reason="error", error={"code": code})
+    provider, calls = _provider((body, "application/json"))
+    rows: list[CallRecord] = []
+    budget = Budget(limit)
+    retry = RetryPolicy(attempts=3, sleep=lambda _s: None)
+    runner = LLMRunner(provider, budget=budget, recorder=rows.append, retry=retry)
+    with pytest.raises(LLMError) as err:
+        runner.complete(REQ, purpose="t")
+    assert isinstance(err.value, BudgetExceededError) is (sent == 2)
+    assert len(calls) == sent
+    assert budget.spent_usd == pytest.approx(0.04 * sent)
+    assert sum(row.cost_usd for row in rows) == pytest.approx(0.04 * sent)
 
 
 @pytest.mark.parametrize("body", [b'{"choices": {"a": 1}}', _reply(message="xin")])

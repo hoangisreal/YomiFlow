@@ -12,16 +12,14 @@ switch and price table. Vendor differences handled here (checked 2026-12-06):
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import logging
 import math
-import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import openai
 from openai import OpenAI
@@ -39,7 +37,9 @@ from yomiflow.infra.llm.errors import (
     TruncatedError,
     http_error,
     quoted,
+    retry_after,
 )
+from yomiflow.infra.llm.gate import shared_gate
 from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import (
     DEEPSEEK_EFFORTS,
@@ -64,14 +64,6 @@ LIST_MODELS_TIMEOUT_S = 15.0
 # in seconds, not after timeout_s (600 s for a cloud API). The SDK's own default is 5 s; 10 s
 # leaves room for a slow but working link (trial report 2026-12-18).
 CONNECT_TIMEOUT_S = 10.0
-
-
-def _retry_after(exc: openai.APIStatusError) -> float | None:
-    value = exc.response.headers.get("retry-after") if exc.response is not None else None
-    try:
-        return float(value) if value is not None else None
-    except ValueError:
-        return None
 
 
 def _int(obj: Any, name: str) -> int:
@@ -254,7 +246,8 @@ def _mapped_errors(who: str) -> Iterator[None]:
             raise http_error(who, 402, vendor_message(exc.body)) from None
         said = quoted(vendor_message(exc.body))
         raise RateLimitError(
-            f"{who}: đang bị giới hạn tốc độ (HTTP 429){said}", _retry_after(exc)
+            f"{who}: đang bị giới hạn tốc độ (HTTP 429){said}",
+            retry_after(exc.response.headers.get("retry-after")),
         ) from exc
     except openai.InternalServerError as exc:
         said = quoted(vendor_message(exc.body))
@@ -283,11 +276,6 @@ def _mapped_errors(who: str) -> Iterator[None]:
 
 
 class OpenAICompatProvider:
-    # One gate per provider name for the whole process: every job and runner shares it, so a
-    # local server gets one request at a time however many chapters run (max_parallel).
-    _gates: ClassVar[dict[str, threading.BoundedSemaphore]] = {}
-    _gates_lock: ClassVar[threading.Lock] = threading.Lock()
-
     def __init__(
         self,
         profile: ProviderProfile,
@@ -301,13 +289,7 @@ class OpenAICompatProvider:
         self.last_model_reasoning: dict[str, ModelReasoning] = {}
         # Reasoning metadata from an earlier GET /models cache (model id -> capabilities).
         self.model_reasoning = dict(model_reasoning or {})
-        limit = profile.parallel_limit()
-        self._gate: threading.BoundedSemaphore | None = None
-        if limit is not None:
-            with OpenAICompatProvider._gates_lock:
-                self._gate = OpenAICompatProvider._gates.setdefault(
-                    f"{profile.name}:{limit}", threading.BoundedSemaphore(limit)
-                )
+        self._gate = shared_gate(profile.name, profile.parallel_limit())
         if client is None:
             profile.check_transport()
             if profile.requires_key:
@@ -398,7 +380,7 @@ class OpenAICompatProvider:
                 messages[i]["content"] = [{**part, "cache_control": {"type": "ephemeral"}}]
         who = self.name
         started = time.monotonic()
-        with self._gate or contextlib.nullcontext(), _mapped_errors(who):
+        with self._gate, _mapped_errors(who):
             started = time.monotonic()  # time in the queue is not the model's latency
             try:
                 resp = self._client.chat.completions.create(

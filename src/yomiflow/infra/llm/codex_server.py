@@ -25,7 +25,7 @@ import tempfile
 import threading
 import time
 import weakref
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -133,7 +133,8 @@ class CodexServer:
         self._errors = threading.Thread(target=self._drain, name="codex-stderr", daemon=True)
         self._errors.start()
         threading.Thread(target=self._read, name="codex-stdout", daemon=True).start()
-        threading.Thread(target=self._write, name="codex-stdin", daemon=True).start()
+        self._writer = threading.Thread(target=self._write, name="codex-stdin", daemon=True)
+        self._writer.start()
 
     def start(self) -> None:
         self.call(
@@ -358,6 +359,7 @@ class CodexSessions:
         self._env = env
         self._lock = threading.Lock()
         self._server: CodexServer | None = None
+        self._close_server: Callable[[], object] | None = None
         self._threads: list[_Thread] = []
 
     def complete(self, request: LLMRequest, timeout: float) -> tuple[str, Usage]:
@@ -409,6 +411,9 @@ class CodexSessions:
     def _running(self) -> CodexServer:
         if self._server is not None and not self._server.dead:
             return self._server
+        if self._close_server is not None:  # it died: its pipes, threads and folder are left
+            self._close_server()
+            self._close_server = None
         self._threads = []
         switches = [*self._switches, *self._user_mcp_off()]
         while True:
@@ -430,7 +435,7 @@ class CodexSessions:
             self._switches = [s for s in switches if not s.startswith("mcp_servers.")]
             self._server = server
             # Closed with this object, or at exit; the reader threads only know the server.
-            weakref.finalize(self, server.close)
+            self._close_server = weakref.finalize(self, server.close)
             return server
 
     def _user_mcp_off(self) -> list[str]:

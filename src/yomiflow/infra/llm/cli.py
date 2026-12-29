@@ -32,7 +32,7 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 from yomiflow.infra.llm.catalog import entry_for
 from yomiflow.infra.llm.claude_code import (
@@ -52,6 +52,7 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
 )
+from yomiflow.infra.llm.gate import shared_gate
 from yomiflow.infra.llm.profiles import ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 from yomiflow.infra.llm.vendor_text import mask
@@ -344,9 +345,6 @@ class CLIProvider:
     """One vendor CLI behind the provider interface (``complete`` is thread-safe)."""
 
     subscription = True
-    # One gate per profile name across every provider instance: the quota is per account.
-    _gates: ClassVar[dict[str, threading.BoundedSemaphore]] = {}
-    _gates_lock: ClassVar[threading.Lock] = threading.Lock()
 
     def __init__(
         self,
@@ -377,12 +375,7 @@ class CLIProvider:
         # new one each time would keep Anthropic's cache from finding what follows it.
         self._folder: tempfile.TemporaryDirectory[str] | None = None
         self._live_lock = threading.Lock()
-        with CLIProvider._gates_lock:
-            gate = CLIProvider._gates.get(profile.name)
-            if gate is None:
-                gate = threading.BoundedSemaphore(profile.parallel_limit() or 1)
-                CLIProvider._gates[profile.name] = gate
-        self._gate = gate
+        self._gate = shared_gate(profile.name, profile.parallel_limit() or 1)
 
     def list_models(self) -> list[str]:
         """The models codex offers this account (``codex debug models``: local, no quota);

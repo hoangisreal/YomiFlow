@@ -34,6 +34,7 @@ from yomiflow.infra.llm.errors import (
 from yomiflow.infra.llm.gemini import GeminiProvider
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget, cost_usd, is_deepseek_offpeak, price_for
+from yomiflow.infra.llm.profiles import PRESETS
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 
@@ -232,6 +233,8 @@ def test_gemini_client_has_a_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(google_genai, "Client", lambda **kw: made.update(kw) or object())
     GeminiProvider()
     assert made["http_options"].timeout == gem.TIMEOUT_MS
+    GeminiProvider(profile=PRESETS["gemini"].model_copy(update={"timeout_s": 1200}))
+    assert made["http_options"].timeout == 1_200_000  # the SDK counts in milliseconds
 
 
 @pytest.mark.parametrize(

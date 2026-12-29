@@ -7,6 +7,33 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Changed
 - Breaking, command line: `yomiflow review` ends with exit code 1 when the model could not score some chapters or, reading the whole volume, some lines; the report is still printed, and the same command asks for those again. It said 0, as if the volume had been reviewed (#205).
 - Command line: `--chapters` with a chapter the volume does not have is refused. The others were translated and the wrong number was dropped without a word.
+- The AI review asks about several scenes at once, as translating does: its repairs, scores and pronoun fixes take about a third of the time with four calls at once.
+- A book with one large stylesheet for many chapters is imported and exported about three times faster, and the price of a series and the start of the app take less work.
+
+### Fixed
+- A step that ends early (Stop, Ctrl-C, an empty budget, a closed app) no longer pays again for what was already answered. The AI review goes on where it was, each chapter keeps its score, a long chapter keeps the parts read ahead, and learning from a reference and the model comparison keep their answers.
+- Importing a book again keeps the proofreading, scores and dismissed findings of the text that did not change.
+- Editing or dismissing one pronoun warning no longer makes the next run ask about all the others again.
+- Lines that wait for a new translation are left out of reviews and fixes, which mended a text about to be replaced.
+- Several calls at once no longer end a run on its budget while there is still room: a call waits for what the others only reserved. The limit itself is as strict as before.
+- What a failed try did cost is counted, also when a gateway reports the failure inside a normal answer.
+- Stop ends the wait before a retry. With a provider that asked for a minute, the job stayed on "stopping" for up to five.
+- Closing the app sends no further call.
+- Waits asked for by Anthropic are kept, being offline is said in seconds, and Gemini follows the timeout of its profile.
+- Fixing lines and "translate again" move on to the next model you listed when an account runs dry, as translating did.
+- Every upgrade of the library makes a backup of the data as it is now. It was skipped when an older copy for the same two versions existed (#186).
+- Importing one file from two windows can no longer leave a volume whose book is gone, and the hand edits a series remembers are stored together with the new volume.
+- The app asks before leaving a quick fix that is not saved, and nothing typed for one volume stays on screen in another.
+- A line you unlocked stays unlocked when its volume is moved to another series and back, then imported again.
+- A check that runs while you edit a line no longer puts a warning about the old text on it.
+- A dismissed finding about the whole volume stays dismissed after an edit.
+- People and address pairs of the notebook are no longer mixed up when one's short code is another's name, and all names in kanji no longer share one.
+- Books with an empty table of contents, no title or metadata, an unreadable side page or a damaged font were imported and translated, then failed at every export. They are exported now.
+- Page numbers in a page list are no longer replaced by chapter titles.
+- Two uploaded font families whose names have no Latin letters are kept apart.
+- A full disk and a locked file are said for what they are.
+- "Thuỷ" and "Thủy" count as the same word when a confirmed term is looked for.
+- Answers of Mistral's reasoning models, and of servers that leave out token counts, are read.
 
 ### Security
 - Linux app: another program on the same computer can no longer cut the app off from the desktop's message bus, which it sends notifications over (RUSTSEC-2026-0724).

@@ -10,10 +10,9 @@ from yomiflow.content.bible.model import (
     Edge,
 )
 from yomiflow.engines.lines import (
-    check_line,
     parse_notes,
 )
-from yomiflow.engines.qa import leftovers, line_checks, volume_checks
+from yomiflow.engines.qa import leftovers, volume_checks
 from yomiflow.engines.translate import prompt, rules
 from yomiflow.engines.translate.answers import (
     draft_hash,
@@ -24,14 +23,12 @@ from yomiflow.engines.translate.answers import (
 from yomiflow.engines.translate.budget import (
     estimate_source_tokens,
 )
+from yomiflow.engines.translate.edits import edit_problem
 from yomiflow.engines.translate.parse import (
-    SHORT,
     ParsedLine,
-    length_problem,
     parse_output,
     parse_unresolved,
     polish,
-    refine_problem,
 )
 from yomiflow.engines.translate.run_base import RunBase
 from yomiflow.engines.translate.state import Ctx, RefinePolicy
@@ -265,11 +262,7 @@ class SceneEditor(RunBase):
         trs: dict[int, repo.TranslationRow],
         parsed: dict[int, ParsedLine],
     ) -> bool:
-        """Write the editor's lines that pass every guard; True when a line was refused.
-
-        A line is refused when its placeholders break, it lost text, or it adds a QA warning
-        the draft did not have (a lost quote, merged utterances, a pronoun slip).
-        """
+        """Write the editor's lines that pass ``edit_problem``; True when a line was refused."""
         segs = [by_ord[o] for o in parsed if o in by_ord]
         utts: dict[int, list[repo.UtteranceRow]] = {}
         for u in repo.list_utterances(conn, [s.id for s in segs]):
@@ -281,48 +274,28 @@ class SceneEditor(RunBase):
             if seg is None or seg.id not in trs:
                 continue
             old_tr = trs[seg.id]
-            # The editor saw base_text (pre-rules), so its answer is compared with that.
-            old_base = old_tr.base_text
-            issue = check_line(seg.source_text, line.text)
-            if issue is None:
-                issue = refine_problem(
-                    old_base, line.text, source_text=seg.source_text, lang=ctx.lang
-                )
-            if issue is None:
-                lp = length_problem(seg.source_text, line.text, lang=ctx.lang)
-                if lp == SHORT and len(line.text) >= 0.85 * len(old_base):
-                    lp = None
-                issue = lp
             new_text = polish(seg.source_text, line.text)
             new_notes = merge_notes(old_tr.notes, line)
-            if issue is None:
-                worse: list[str] = []
-                # QA is judged on what would be stored: the draft's text is after the rules, so
-                # the candidate is too (a rule fixing "Senpai" must not make every edit "worse").
-                ruled, _used = rules.apply_rules(
-                    seg.source_text, repo.nfc(new_text), self._rules_for(conn, seg.volume_id)
-                )
-                # Also judge the new text by the draft's own speaker/addressee notes: an edit
-                # may not re-assign an utterance just to make a pronoun slip look right
-                # (benchmark ch.3 #132). The pronoun table wins over the editor; a refused line
-                # keeps the draft.
-                for notes in dict.fromkeys((new_notes, old_tr.notes)):
-                    for msg in line_checks.regressions(
-                        seg,
-                        old_tr,
-                        ruled,
-                        notes,
-                        utts.get(seg.id, []),
-                        ctx.bible,
-                        ctx.volume.ordinal,
-                        {chapter.id: chapter.ordinal},
-                        allowed,
-                        lang=ctx.lang,
-                    ):
-                        if msg not in worse:
-                            worse.append(msg)
-                if worse:
-                    issue = "QA kém hơn bản nháp: " + "; ".join(worse)
+            ruled, _used = rules.apply_rules(
+                seg.source_text, repo.nfc(new_text), self._rules_for(conn, seg.volume_id)
+            )
+            issue = edit_problem(
+                seg,
+                old_tr,
+                line.text,
+                ruled,
+                # Also judged by the draft's own speaker/addressee notes: an edit may not
+                # re-assign an utterance just to make a pronoun slip look right (benchmark
+                # ch.3 #132). The pronoun table wins over the editor; a refused line keeps the
+                # draft.
+                notes=(new_notes, old_tr.notes),
+                utterances=utts.get(seg.id, []),
+                bible=ctx.bible,
+                volume_ordinal=ctx.volume.ordinal,
+                chapters={chapter.id: chapter.ordinal},
+                allowed=allowed,
+                lang=ctx.lang,
+            )
             if issue is not None:
                 logger.warning("biên tập bị từ chối ở đoạn %d: %s", seg.id, issue)
                 with transaction(conn):
@@ -341,7 +314,7 @@ class SceneEditor(RunBase):
                     self._stats.edits_rejected += 1
                 refused = True
                 continue
-            if repo.nfc(new_text) == old_base and new_notes == old_tr.notes:
+            if repo.nfc(new_text) == old_tr.base_text and new_notes == old_tr.notes:
                 continue
             if self._write(conn, seg, new_text, "llm", new_notes, "", None, fixing=True):
                 with self._lock:

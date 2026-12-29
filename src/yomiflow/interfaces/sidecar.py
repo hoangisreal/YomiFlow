@@ -77,11 +77,12 @@ def create_app(
     return app
 
 
-def _watch_stdin(server: uvicorn.Server) -> None:
+def _watch_stdin(server: uvicorn.Server, jobs: JobManager) -> None:
     # Blocks until the shell closes its end of the pipe (normal quit or crash).
     for _ in sys.stdin:
         pass
     logger.info("stdin closed; shutting down")
+    jobs.stop_all()  # at once: a job would go on paying while the server says goodbye
     server.should_exit = True
     timer = threading.Timer(EXIT_GRACE_S, os._exit, args=(0,))
     timer.daemon = True
@@ -139,7 +140,7 @@ def _serve(token: str, settings: Settings) -> None:
         timeout_graceful_shutdown=1,
     )
     server = uvicorn.Server(config)
-    threading.Thread(target=_watch_stdin, args=(server,), daemon=True).start()
+    threading.Thread(target=_watch_stdin, args=(server, app.state.jobs), daemon=True).start()
     logger.info("sidecar ready: version %s, port %d", __version__, port)
     print(f"READY {port}", flush=True)
     try:

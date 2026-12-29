@@ -23,6 +23,7 @@ from yomiflow.infra.llm.errors import (
     llm_error_code,
 )
 from yomiflow.infra.llm.keys import redact
+from yomiflow.infra.llm.runtime import StopSignal
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import DiskFullError, StoreError, disk_full_named, is_disk_full
@@ -36,6 +37,7 @@ logger = logging.getLogger(__name__)
 # An exception nobody expected, in a job or a request: ``ref`` finds its traceback in the log.
 INTERNAL_ERROR = "internal_error"
 STOP_POLL_S = 1.0  # how often a running job looks for a stop asked in another window
+CLOSE_WAIT_S = 3.0  # how long a closing program waits for its jobs; the shell kills it after 5
 SWEEP_EVERY_S = 2.0  # how often an open window looks for jobs whose process is gone
 # The last write of a job is retried this long (the user frees disk space), then given up.
 SAVE_RETRY_S = 1.0
@@ -142,7 +144,7 @@ class _End:
 class JobManager:
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
-        self._cancel: dict[int, threading.Event] = {}
+        self._cancel: dict[int, StopSignal] = {}
         self._running: dict[int, int] = {}  # volume_id -> job_id
         # A series queue holds every volume of its series (ADR-0021): series_id -> job_id, and
         # job_id -> the volumes it holds, so a volume job there is refused, not merged into it.
@@ -161,12 +163,29 @@ class JobManager:
         self._next_sweep = 0.0
         self._close_dead_jobs()
 
-    def close(self) -> None:
-        """Release the jobs.lock handle (Windows refuses to move a folder with open handles)."""
-        self._closed.set()
-        with self._lock:
-            self._owner.close()
-            self._first = False
+    def stop_all(self) -> None:
+        """The program is about to end: every job stores what it has and stops, instead of
+        paying for calls whose answer nobody will store."""
+        # Without _lock: a job being started holds it for as long as the database is busy.
+        self._closed.set()  # first, so a job missing from the copy below is born stopped
+        for cancel in list(self._cancel.values()):
+            cancel.set_at_once()
+
+    def close(self, *, wait: float = 0.0) -> None:
+        """Stop the jobs, give them ``wait`` seconds to store what they have and close their row,
+        and release the jobs.lock handle (Windows refuses to move a folder with open handles)."""
+        self.stop_all()
+        give_up = time.monotonic() + wait
+        while self._cancel and time.monotonic() < give_up:
+            time.sleep(0.05)
+        # Not for ever: a job being started holds it for as long as the database is busy, and
+        # the end of the program closes the file as well.
+        if self._lock.acquire(timeout=max(1.0, give_up - time.monotonic())):
+            try:
+                self._owner.close()
+                self._first = False
+            finally:
+                self._lock.release()
 
     def sweep(self) -> None:
         """Close the rows of jobs whose process is gone. An open window calls this all the time
@@ -295,11 +314,16 @@ class JobManager:
                     )
                 return held, False
             job_id, lock, asked_after = self._new_job(volume_id, kind)
-            cancel = threading.Event()
-            self._cancel[job_id] = cancel
+            cancel = self._new_cancel(job_id)
             self._running[volume_id] = job_id
         self._spawn(job_id, (volume_id,), fn, cancel, lock, asked_after)
         return job_id, True
+
+    def _new_cancel(self, job_id: int) -> StopSignal:
+        cancel = self._cancel[job_id] = StopSignal()  # before the look: see stop_all
+        if self._closed.is_set():
+            cancel.set_at_once()
+        return cancel
 
     def _new_job(self, volume_id: int, kind: str) -> tuple[int, JobLock, int]:
         """A 'running' row, its lock, and the last event before it (stop asks come later)."""
@@ -346,8 +370,7 @@ class JobManager:
                     title=vol.title,
                 )
             job_id, lock, asked_after = self._new_job(first, kind)
-            cancel = threading.Event()
-            self._cancel[job_id] = cancel
+            cancel = self._new_cancel(job_id)
             self._series[series_id] = job_id
             self._held[job_id] = tuple(volume_ids)
             for v in volume_ids:
@@ -560,6 +583,8 @@ class JobManager:
                         last_progress = (frac, clean)
                         repo.update_job(conn, job_id, progress=frac, message=clean, log=True)
 
+                if cancel.is_set():  # some jobs pay for a call before their first look
+                    raise Cancelled
                 outcome = fn(progress, cancel)
             return _End(outcome.status, outcome)
         except Cancelled:

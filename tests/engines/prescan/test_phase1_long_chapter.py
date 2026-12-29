@@ -1,6 +1,7 @@
 """Phase 1 maps every part of a chapter longer than MAP_MAX_CHARS (audit: silent truncation)."""
 
 import json
+import threading
 from pathlib import Path
 
 import pytest
@@ -17,6 +18,7 @@ from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases.library.importing import import_epub
 
 LATE_NAME = "Zephyrine"
@@ -93,6 +95,30 @@ def test_a_part_paid_for_is_not_asked_again_when_a_later_one_ends_the_run(
     run_prescan(db, vol, **models)  # type: ignore[arg-type]
     assert len(maps) == 2
     assert len(set(maps)) == 2  # every part once, the first one from the first run
+
+
+def test_stop_does_not_wait_for_the_other_parts_of_a_long_chapter(tmp_path: Path) -> None:
+    db, vol = _long_volume(tmp_path)
+    maps: list[str] = []
+    cancel = threading.Event()
+
+    def responder(request: LLMRequest) -> str:
+        if not request.messages[0].content.startswith("TASK: map"):
+            return translator_responder(request)
+        maps.append(request.messages[-1].content)
+        cancel.set()
+        return json.dumps({"present": ["Rin"], "interactions": []})
+
+    def run(stop: threading.Event) -> None:
+        one = LLMRunner(MockProvider(responder=responder), cancel=stop)
+        models = {"map_runner": one, "map_model": "m", "reduce_runner": one, "reduce_model": "r"}
+        run_prescan(db, vol, cancel=stop, **models)  # type: ignore[arg-type]
+
+    with pytest.raises(Cancelled):
+        run(cancel)
+    assert len(maps) == 1
+    run(threading.Event())
+    assert len(maps) == len(set(maps)) == 2  # the first part was kept
 
 
 @pytest.mark.parametrize(

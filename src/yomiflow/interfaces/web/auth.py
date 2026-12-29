@@ -9,6 +9,8 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 from starlette.websockets import WebSocketClose
 
+from yomiflow.interfaces.web.jobs.manager import CLOSE_WAIT_S
+
 
 class TokenAuth:
     """Plain ASGI so websocket scopes are checked too (BaseHTTPMiddleware skips them)."""
@@ -33,11 +35,14 @@ class TokenAuth:
 
 @asynccontextmanager
 async def api_lifespan(app: FastAPI) -> AsyncIterator[None]:
-    """Stop OPDS and release jobs.lock on clean shutdown for both sidecar and `serve`."""
+    """Stop OPDS and the jobs on clean shutdown for both sidecar and `serve`."""
     try:
         yield
     finally:
+        if hasattr(app.state, "jobs"):
+            app.state.jobs.stop_all()  # first: a job goes on paying while a download ends
         if hasattr(app.state, "opds_share"):
             app.state.opds_share.stop()
         if hasattr(app.state, "jobs"):
-            app.state.jobs.close()
+            # Blocks the loop on purpose: no request is left, only jobs storing their last answer.
+            app.state.jobs.close(wait=CLOSE_WAIT_S)

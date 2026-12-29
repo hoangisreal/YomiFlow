@@ -500,6 +500,25 @@ def test_a_translated_volume_stays_done_and_keeps_hand_edits(
     assert [r["text"] for r in kept] == ["Câu của bộ kia."]
 
 
+def test_a_line_unlocked_away_stays_unlocked_back_home(settings: Settings, tmp_path: Path) -> None:
+    """The series the volume had left still knew the edit, and the next reimport put it back."""
+    vid = _book(settings, tmp_path, "A", 1)
+    with open_db(settings.db_path) as conn:
+        segs = repo.list_segments(conn, volume_id=vid)
+    line = next(s for s in segs if s.plain_text == LONG)  # only long ones are remembered
+    services.edit_segment(settings, line.id, "Bản cũ của người đọc.")
+    moved = services.arrange_volumes(
+        settings, Arrangement(volumes=[Place(volume_id=vid, ordinal=1)], new_series="B")
+    )
+    services.unlock_segment(settings, line.id)
+    services.arrange_volumes(settings, Arrangement(volumes=moved.before))
+    new = services.reimport(settings, vid, force=True).volume_id
+    with open_db(settings.db_path) as conn:
+        ids = [s.id for s in repo.list_segments(conn, volume_id=new)]
+        rows = repo.get_translations(conn, ids)
+    assert rows and not any(t.human_locked for t in rows.values())
+
+
 def test_two_lone_books_become_a_series(settings: Settings, tmp_path: Path) -> None:
     a, b = _book(settings, tmp_path, "A", 1), _book(settings, tmp_path, "B", 1)
     _move(settings, (a, None, 1), (b, None, 2), new="Bộ mới")

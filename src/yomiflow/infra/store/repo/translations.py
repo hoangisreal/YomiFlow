@@ -424,6 +424,11 @@ def replace_unlocked_text(conn: sqlite3.Connection, *, segment_id: int, text: st
         )
 
 
+def _homes(conn: sqlite3.Connection, volume_id: int) -> set[int]:
+    """The series that remember this volume's hand edits: its own and those it has left."""
+    return {get_volume(conn, volume_id).series_id} | series_left(conn, volume_id)
+
+
 def unlock_translation(conn: sqlite3.Connection, *, segment_id: int) -> None:
     """Explicit user action: the text stays, but machine passes may replace it again."""
     with transaction(conn):
@@ -432,10 +437,10 @@ def unlock_translation(conn: sqlite3.Connection, *, segment_id: int) -> None:
             "UPDATE translation SET human_locked = 0, locked_at = NULL WHERE segment_id = ?",
             (segment_id,),
         )
-        conn.execute(
-            "DELETE FROM human_override WHERE source_hash = ? AND series_id = "
-            "(SELECT series_id FROM volume WHERE id = ?)",
-            (seg.source_hash, seg.volume_id),
+        # Also in the series the volume has left, or moving it back would lock the line again.
+        conn.executemany(
+            "DELETE FROM human_override WHERE series_id = ? AND source_hash = ?",
+            [(sid, seg.source_hash) for sid in _homes(conn, seg.volume_id)],
         )
 
 
@@ -529,10 +534,7 @@ def remove_hand_edits(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -
         )
         # Else the next run would put them back, from this volume or another one; or a move back
         # to a series the volume has left would (ADR-0028).
-        homes = {
-            vid: {get_volume(conn, vid).series_id} | series_left(conn, vid)
-            for vid in {int(r["volume_id"]) for r in rows}
-        }
+        homes = {vid: _homes(conn, vid) for vid in {int(r["volume_id"]) for r in rows}}
         conn.executemany(
             "DELETE FROM human_override WHERE series_id = ? AND source_hash = ?",
             [(sid, r["source_hash"]) for r in rows for sid in homes[int(r["volume_id"])]],

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterator
@@ -17,7 +18,7 @@ from dataclasses import dataclass, field
 import tinycss2
 from lxml import etree
 
-from yomiflow.content.epub.book import EpubBook, resolve_href
+from yomiflow.content.epub.book import EpubBook, ManifestItem, resolve_href
 from yomiflow.content.epub.markup import XHTML, text_of
 
 logger = logging.getLogger(__name__)
@@ -84,6 +85,12 @@ def _font_faces(css: str, css_path: str) -> Iterator[FontFace]:
                             srcs.append(resolve_href(css_path, args[0].value))
         if family:
             yield FontFace(family, css_path, tuple(srcs))
+
+
+def _is_font(item: ManifestItem) -> bool:
+    if item.path.lower().endswith((".ttf", ".otf", ".woff", ".woff2")):
+        return True
+    return re.search(r"font|opentype", item.media_type) is not None
 
 
 def _stylesheets(book: EpubBook) -> Iterator[tuple[str, str, etree._Element | None]]:
@@ -227,7 +234,10 @@ def fix_fonts(book: EpubBook) -> FontReport:
             continue
         for font_path in face.font_paths:
             font_item = book.item_by_path(font_path)
-            if font_item is not None and font_path not in still_used:
+            # A careless style sheet may name a picture or itself as the font: pages need those.
+            if font_item is None or not _is_font(font_item):
+                continue
+            if font_path not in still_used:
                 book.remove_item(font_item.id)
                 report.removed_files.append(font_path)
     logger.info("fonts removed for missing Vietnamese glyphs: %s", report.removed_families)

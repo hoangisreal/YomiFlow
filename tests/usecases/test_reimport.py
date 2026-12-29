@@ -12,6 +12,7 @@ from support.yf_helpers import translator_responder
 
 from yomiflow.content.bible.io import save_bible
 from yomiflow.content.bible.model import Bible, GlossaryEntry
+from yomiflow.content.formats import FormatError
 from yomiflow.content.segment.structure import PIPELINE_VERSION
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.translate.audit import audit_volume_quality
@@ -285,6 +286,22 @@ def test_locked_text_with_stale_tags_is_kept_and_listed(tmp_path: Path) -> None:
     )
     assert report.locked_tag_mismatch == [new_seg.id]
     assert repo.get_translations(conn, [new_seg.id])[new_seg.id].human_locked
+
+
+def test_a_book_without_text_does_not_replace_a_volume(tmp_path: Path) -> None:
+    conn = connect(tmp_path / "s.db")
+    vol = import_epub(
+        conn, _book(tmp_path / "a.epub", ["One.", "Two."]), books_dir=tmp_path / "books"
+    )
+    _translate_all(conn, vol)
+    pictures = build_epub(
+        tmp_path / "art.epub", [Chapter("c.xhtml", "", '<p><img src="a.png"/></p>')]
+    )
+    for force in (False, True):
+        with pytest.raises(FormatError, match="không có chữ để dịch"):
+            reimport_volume(conn, vol, pictures, books_dir=tmp_path / "books", force=force)
+    assert [v.id for v in repo.list_volumes(conn)] == [vol]
+    assert "VI Two." in _texts(conn, vol)["Two."].text
 
 
 def test_archived_volume_refuses_work_and_points_to_its_replacement(tmp_path: Path) -> None:

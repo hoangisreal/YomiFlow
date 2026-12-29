@@ -812,6 +812,20 @@ describe('what is typed is never dropped without a word', () => {
     expect(screen.queryByText(i18n.t('editor.changedMeanwhile'))).toBeNull()
   })
 
+  it('sends one save for a key pressed twice at once', async () => {
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(para(1))
+    const release = hold('/segments/1')
+    type(box(1), 'Một.')
+    act(() => {
+      for (let i = 0; i < 2; i++) {
+        box(1).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }))
+      }
+    })
+    await release()
+    expect(writes.filter((w) => w.path === '/segments/1')).toHaveLength(1)
+  })
+
   it('sends no second save of a line while the first is on its way', async () => {
     await open('/v/1/editor', { chapter: 1 })
     fireEvent.click(para(1))

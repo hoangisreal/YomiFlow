@@ -144,7 +144,7 @@ function RowCells({
   function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault()
-      if (saving) return
+      if (qc.isMutating({ mutationKey: saveKey }) > 0) return // asked now: a held key is faster than a render
       if (onNext) {
         // Reading view: moving on closes this row, and with it the error box. Move only once
         // the save went through, so a refused edit (a tag out of place) stays open and says why.

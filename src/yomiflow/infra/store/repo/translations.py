@@ -671,10 +671,11 @@ def list_attempts(conn: sqlite3.Connection, segment_id: int) -> list[AttemptRow]
 
 
 def newest_attempts(conn: sqlite3.Connection, volume_id: int) -> dict[int, tuple[int, bool]]:
-    """The newest answer for each line of the volume: its id, and whether it was good enough."""
+    """A model's newest answer for each line: its id, and whether it was good enough."""
     rows = conn.execute(
         "SELECT a.segment_id, a.valid, MAX(a.id) AS newest FROM translation_attempt a "
-        "JOIN segment s ON s.id = a.segment_id WHERE s.volume_id = ? GROUP BY a.segment_id",
+        "JOIN segment s ON s.id = a.segment_id "
+        "WHERE s.volume_id = ? AND a.origin IN ('llm', 'fallback') GROUP BY a.segment_id",
         (volume_id,),
     )
     return {int(r["segment_id"]): (int(r["newest"]), bool(r["valid"])) for r in rows}

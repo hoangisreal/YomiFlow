@@ -17,6 +17,7 @@ from support.epub_builder import Chapter, build_epub
 
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Character, Edge
+from yomiflow.infra.llm.errors import RefusalError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
@@ -205,8 +206,7 @@ def test_a_killed_review_goes_on_too(desk: Desk) -> None:
     """No chance to store anything at the end: what each reply led to is stored with it."""
     asked = desk.run(desk.copy())
     kinds = [kind for kind, _ in asked]
-    # While lines are translated again only the start of that step is stored.
-    for at in [i for i, kind in enumerate(kinds, 1) if kind in ("resolve", "audit")]:
+    for at in [i for i, kind in enumerate(kinds, 1) if kind in ("resolve", "redo", "audit")]:
         settings, left = desk.copy(), desk.tmp_path / f"left{at}"
 
         def kill(nth: int, at: int = at, db: Path = settings.data_dir, to: Path = left) -> None:
@@ -236,11 +236,15 @@ def test_a_finished_run_pays_nobody_again(
     assert desk.run(by_step, go=pipeline.run) == []
 
 
-def _edit_by_hand(desk: Desk, settings: Settings) -> Settings:
+def _edit_by_hand(desk: Desk, settings: Settings, line: int = FINE) -> Settings:
     with open_db(settings.db_path) as conn:
-        first = repo.list_segments(conn, volume_id=desk.vol)[FINE]
-    services.edit_segment(settings, first.id, "Mưa rơi cả đêm, tôi tự sửa.")
+        seg = repo.list_segments(conn, volume_id=desk.vol)[line]
+    services.edit_segment(settings, seg.id, "Mưa rơi cả đêm, tôi tự sửa.")
     return settings
+
+
+def _edit_a_waiting_line(desk: Desk, settings: Settings) -> Settings:
+    return _edit_by_hand(desk, settings, len(SOURCE) + REDONE)
 
 
 def _note_a_word(desk: Desk, settings: Settings) -> Settings:
@@ -267,6 +271,82 @@ def test_another_text_notebook_or_model_starts_the_review_anew(
     desk.stopped(settings, len(kinds) - 1)  # all but the audit is done
     after = [kind for kind, _ in desk.run(change(desk, settings))]
     assert after.count("resolve") >= CHAPTERS
+
+
+def test_a_hand_edit_of_a_line_waiting_for_its_new_translation_starts_anew(desk: Desk) -> None:
+    kinds = [kind for kind, _ in desk.run(desk.copy())]
+    settings = desk.copy()
+    desk.stopped(settings, kinds.index("redo") + 1)  # the second chapter had no turn yet
+    after = [kind for kind, _ in desk.run(_edit_a_waiting_line(desk, settings))]
+    assert after.count("resolve") > CHAPTERS  # not only the round after the new translation
+    assert "tôi tự sửa" in desk.outcome(settings)[0][len(SOURCE) + REDONE]
+
+
+def test_an_edit_made_while_the_review_runs_is_not_taken_for_its_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk = Desk(tmp_path, monkeypatch, auto_review=True)
+    calls = len(desk.run(desk.copy(), go=pipeline.run))
+    settings = desk.copy()
+
+    def edit(nth: int) -> None:
+        if nth == calls:
+            _edit_by_hand(desk, settings)
+
+    desk.on_call = edit
+    desk.run(settings, go=pipeline.run)
+    desk.on_call = lambda _nth: None
+    again = Counter(kind for kind, _ in desk.run(settings, go=pipeline.run))
+    assert again["refine"] == 1  # the scene of that line, as after any hand edit
+    assert again["resolve"] >= CHAPTERS
+
+
+def test_a_finding_dismissed_after_the_stop_is_not_paid_for(desk: Desk) -> None:
+    kinds = [kind for kind, _ in desk.run(desk.copy())]
+    settings = desk.copy()
+    desk.stopped(settings, kinds.index("redo") + 1)
+    with open_db(settings.db_path) as conn:
+        waiting = repo.list_segments(conn, volume_id=desk.vol)[len(SOURCE) + REDONE]
+        issues = repo.list_qa_issues(conn, volume_id=desk.vol)
+        old = repo.get_translations(conn, [waiting.id])[waiting.id].text
+        for issue in issues:
+            if issue.segment_id == waiting.id:
+                repo.resolve_qa_issue(conn, issue.id)
+    [redo] = [asked for kind, asked in desk.run(settings) if kind == "redo"]
+    assert f"[{waiting.ordinal}]" not in redo
+    assert desk.outcome(settings)[0][len(SOURCE) + REDONE] == old
+
+
+@pytest.mark.parametrize("broken", ["resolve", "audit"])
+def test_a_review_the_model_did_not_answer_is_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    desk = Desk(tmp_path, monkeypatch, auto_review=True)
+    settings = desk.copy()
+
+    def refuse(_nth: int) -> None:
+        if desk.calls[-1][0] == broken:
+            raise RefusalError("no")
+
+    desk.on_call = refuse
+    desk.run(settings, go=pipeline.run)
+    desk.on_call = lambda _nth: None
+    assert broken in {kind for kind, _ in desk.run(settings, go=pipeline.run)}
+    assert desk.run(settings, go=pipeline.run) == []
+
+
+def test_a_check_switched_on_again_is_looked_at(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    desk = Desk(tmp_path, monkeypatch, auto_review=True)
+    settings = desk.copy()
+    with open_db(settings.db_path) as conn:
+        series = repo.get_volume(conn, desk.vol).series_id
+        repo.set_qa_rule(conn, series, "english", on=False)
+    desk.run(settings, go=pipeline.run)
+    with open_db(settings.db_path) as conn:
+        repo.set_qa_rule(conn, series, "english", on=True)
+    assert "resolve" in {kind for kind, _ in desk.run(settings, go=pipeline.run)}
 
 
 def test_a_review_asked_for_by_hand_is_always_done(desk: Desk) -> None:

@@ -115,6 +115,7 @@ class ResolveState(BaseModel):
     asked: list[int] = Field(default_factory=list)  # lines of this round that had their turn
     frozen: list[int] = Field(default_factory=list)  # Lock-on-Clean: not asked in a later round
     changed: bool = False  # this round changed a line, so another one may find something
+    unanswered: bool = False  # the model gave no usable answer about some lines
     rounds_run: int = 0
     rejected: int = 0
     actions: list[ResolvedAction] = Field(default_factory=list)
@@ -345,7 +346,10 @@ def _fix(
     if new_text == old.base_text:
         return None
     try:
-        with transaction(conn):
+        with transaction(conn):  # the notes are read and written under one lock
+            now = repo.get_translations(conn, [seg.id]).get(seg.id)
+            if now is None:
+                return None
             wrote = repo.write_machine_translation(
                 conn,
                 segment_id=seg.id,
@@ -353,8 +357,8 @@ def _fix(
                 origin="llm",
                 model=model,
                 cache_key=None,
-                notes=old.notes,
-                flag=repo.RESTART_FLAG if old.flag == repo.RESTART_FLAG else None,
+                notes=now.notes,
+                flag=repo.RESTART_FLAG if now.flag == repo.RESTART_FLAG else None,
                 raw_text=new_text,
             )
             if not wrote:
@@ -491,6 +495,7 @@ def resolve_open_issues(
                 raise
             except LLMError as exc:
                 logger.warning("tự xử lý lỗi QA ở cảnh %d thất bại: %s", scene_id, exc)
+                state.unanswered = True
             with open_db(db_path) as conn:
                 _carry_out(conn, view, batch, decisions, state, model)
             state.asked.extend(s.id for s in batch)

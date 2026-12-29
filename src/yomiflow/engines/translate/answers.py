@@ -108,23 +108,31 @@ class ScenesRead:
 
     def __init__(self, conn: sqlite3.Connection, volume_id: int) -> None:
         self._volume_id = volume_id
-        self._drafts = self._now(conn)
+        self._drafts, self._hand = self._now(conn)
         self._tags: dict[int, set[str]] = {}
         for scene, draft, tag in _refined(conn, volume_id):
             if self._drafts.get(scene) == draft:
                 self._tags.setdefault(scene, set()).add(tag)
 
-    def _now(self, conn: sqlite3.Connection) -> dict[int, str]:
+    def _now(self, conn: sqlite3.Connection) -> tuple[dict[int, str], dict[int, set[str]]]:
         scenes: dict[int, list[repo.SegmentRow]] = {}
         for seg in repo.list_segments(conn, volume_id=self._volume_id):
             scenes.setdefault(seg.scene_id, []).append(seg)
         trs = repo.get_translations(conn, [s.id for segs in scenes.values() for s in segs])
-        return {scene: _draft_hash(segs, trs) for scene, segs in scenes.items()}
+        drafts = {scene: _draft_hash(segs, trs) for scene, segs in scenes.items()}
+        hand = {
+            scene: {t.text for s in segs if (t := trs.get(s.id)) and t.human_locked}
+            for scene, segs in scenes.items()
+        }
+        return drafts, hand
 
     def keep(self, conn: sqlite3.Connection) -> None:
-        """Mark the scenes edited since the last call, in the caller's transaction."""
-        now = self._now(conn)
+        """Mark the scenes edited since the last call, in the caller's transaction. One the reader
+        edited meanwhile is to be read again, as after any hand edit."""
+        now, hand = self._now(conn)
         for scene, tags in self._tags.items():
+            if hand[scene] != self._hand[scene]:
+                continue
             if now[scene] != self._drafts[scene]:
                 for tag in sorted(tags):
                     mark_refined(conn, self._volume_id, scene, now[scene], tag)

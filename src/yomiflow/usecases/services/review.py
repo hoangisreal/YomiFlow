@@ -30,6 +30,7 @@ from yomiflow.usecases.services.cycle import (
     CycleState,
     CycleStep,
     cycle_key,
+    hand_edits,
     load_cycle,
     save_cycle,
 )
@@ -224,6 +225,7 @@ class _Cycle:
             RetryNotice(self.progress),
             cancel=self.cancel,
         )
+        self.lock = threading.Lock()
         self.start = 0.5 if self.options.run_editor else 0.05  # of the bar: the first repair
 
     def run(self) -> ai_audit.AuditReport:
@@ -257,7 +259,8 @@ class _Cycle:
         return report
 
     def _save(self) -> None:
-        with open_db(self.settings.db_path) as conn:
+        # The workers of the second translation call this too.
+        with self.lock, open_db(self.settings.db_path) as conn:
             save_cycle(conn, self.volume_id, self.state, self.read)
 
     def _say(self, frac: float, detail: str) -> None:
@@ -309,6 +312,7 @@ class _Cycle:
         self.state.actions += actions
         self.state.rejected += rejected
         self.state.rounds_run += rounds_run
+        self.state.unanswered |= self.state.resolve.unanswered
         self.state.resolve = ResolveState()
 
     def _resolve(self) -> CycleStep:
@@ -329,14 +333,17 @@ class _Cycle:
         if not state.redo:
             return "consistency"
         self._save()
-        if left := [i for i in state.redo if i not in self._redone()]:
+        with open_db(self.settings.db_path) as conn:  # not what the reader dismissed meanwhile
+            flagged = {i.segment_id for i in repo.list_qa_issues(conn, volume_id=self.volume_id)}
+        redone = self._redone()
+        if left := [i for i in state.redo if i not in redone and i in flagged]:
             self._say(self.start + 0.25, "dịch lại dòng còn lỗi QA")
             redo_segments(
                 self.settings,
                 self.volume_id,
                 left,
                 budget=self.budget,
-                progress=self._bar(self.start + 0.25, self._redo_span),
+                progress=self._scene_redone,
                 cancel=self.cancel,
             )
         written = sum(self._redone().values())
@@ -344,6 +351,10 @@ class _Cycle:
         state.redo_rounds += 1
         state.redo_written += written
         return "recheck" if written else "consistency"
+
+    def _scene_redone(self, frac: float, detail: str) -> None:
+        self._save()  # the refine passes have read the scene, though it has another text now
+        self._say(self.start + 0.25 + self._redo_span * frac, detail)
 
     def _redone(self) -> dict[int, bool]:
         """The lines of this pass that were answered, and whether the answer was taken."""
@@ -474,16 +485,19 @@ def auto_review(
             "editor_thinking": editor_thinking,
         }
         key = cycle_key(conn, volume_id, asked)
+        hand = hand_edits(conn, volume_id)
         last = load_cycle(conn, volume_id)
         if last is not None and last.key != key:
             last = None
         if only_if_changed and last is not None and last.step == "done":
             report = ai_audit.load_review_report(conn, volume_id).report
-            if report is not None and not _left_to_read(report):
+            # What the model did not answer is asked again.
+            answered = not last.unanswered and report is not None and not report.chapters_unscored
+            if report is not None and answered and not _left_to_read(report):
                 return report
     rest_of = None
     if last is None or last.step == "done":
-        last = CycleState(key=key)
+        last = CycleState(key=key, hand=hand)
         rest_of = _unfinished_reading(settings, volume_id) if auto_cycle and whole else None
         if rest_of is not None:  # the steps before the reading are done and paid for
             last.step = "audit"

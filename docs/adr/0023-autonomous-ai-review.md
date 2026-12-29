@@ -43,10 +43,10 @@ verify an edit before trusting the evaluator that asked for it, and leave clean 
   where it was and a later one asks only about chapters whose sample, notebook entries or number of findings changed.
 - **A stopped review goes on where it was** (added 2026-12-29; before, a stop in the last step paid for all the earlier
   ones again). After each reply that was carried out, one `review.cycle` event per volume says which steps are done
-  and what they came to. It counts only for the same request, model, effort and notebook, and while no line was
-  rewritten since: a hand edit starts the review anew. Which lines the second translation has answered is read from
+  and what they came to. It counts only for the same request, model, effort, checks and notebook, and while no
+  line was rewritten since: a hand edit starts the review anew, also one made while the review ran. Which lines the second translation has answered is read from
   `translation_attempt`. A finished review is done again when the reader asks for it; the pipeline's own
-  (`auto_review` switched on) is not.
+  (`auto_review` switched on) is not, unless the model left something unanswered.
 - **What the review rewrites stays read** for the refine passes and the pronoun step before it (added 2026-12-29).
   Their checkpoints are keyed by the text, so every rerun paid them to go over the review's own corrections, and an
   edit of theirs then started the review anew.

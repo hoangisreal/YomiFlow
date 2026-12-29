@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import sqlite3
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from yomiflow.content.bible.model import (
     render_dynamic_context,
@@ -169,6 +169,18 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         self._run_chapters(ctx, sorted(chapters, key=lambda c: order.get(c, 0)))
         return self._stats
 
+    def _on_route[**P](self, step: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> None:
+        """Run ``step``, again on the route's next model when one's account is used up. For a
+        step whose only request comes before everything it writes."""
+        while True:
+            try:
+                return step(*args, **kwargs)
+            except AccountError as exc:
+                if not self._switch_after(self._tls.index, self._tls.route, exc):
+                    raise
+            self._begin_scene()
+            self._await_offpeak()
+
     def _fix_pronouns_standalone(self, ctx: Ctx, fix: dict[int, dict[int, list[str]]]) -> None:
         """Compact ±2-line window pronoun fix per scene (falls back to session replay when a
         scene has more than ``STANDALONE_PRONOUN_FIX_LIMIT`` flagged lines)."""
@@ -190,16 +202,10 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                 self._await_offpeak()
                 self._begin_scene()
                 try:
-                    while True:
-                        try:
-                            with call_place(None, scene_id):
-                                self._fix_scene_standalone(conn, ctx, scene_id, findings, sys_msg)
-                            break
-                        except AccountError as exc:
-                            if not self._switch_after(self._tls.index, self._tls.route, exc):
-                                raise
-                            self._begin_scene()
-                            self._await_offpeak()
+                    with call_place(None, scene_id):
+                        self._on_route(
+                            self._fix_scene_standalone, conn, ctx, scene_id, findings, sys_msg
+                        )
                 finally:
                     self._end_scenes()
         if replay_fix:
@@ -628,7 +634,10 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                     findings = ctx.fix.get(scene.id)
                     if findings:
                         with call_place(chapter.id, scene.id):
-                            self._fix_scene(conn, ctx, scene, ready, findings, before, current)
+                            self._on_route(
+                                self._fix_scene,
+                                *(conn, ctx, scene, ready, findings, before, current),
+                            )
                         self._tick(reused=False)
                 elif scene.id in replay:
                     with call_place(chapter.id, scene.id):

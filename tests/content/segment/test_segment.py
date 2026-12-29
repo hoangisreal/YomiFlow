@@ -22,12 +22,11 @@ from support.epub_builder import (
 from yomiflow.content.epub.book import EpubBook
 from yomiflow.content.epub.css import clean_book
 from yomiflow.content.epub.errors import EpubError
-from yomiflow.content.epub.markup import XHTML, XML_LANG, parse_xml, text_of
+from yomiflow.content.epub.markup import XHTML, XML_LANG, local_name, parse_xml, text_of
 from yomiflow.content.segment.placeholder import (
     PlaceholderError,
     apply_translation,
     build_skeleton,
-    local_name,
 )
 from yomiflow.content.segment.structure import (
     MERGE_TOKEN_CAP,
@@ -39,7 +38,6 @@ from yomiflow.content.segment.structure import (
     coverage_gaps,
     cut_scene,
     segment_book,
-    split_parts,
     split_utterances,
 )
 from yomiflow.infra.store import repo
@@ -231,14 +229,12 @@ def test_whole_italic_block_is_a_thought(tmp_path: Path) -> None:
     assert segs[1].utterances == []
 
 
-def test_cut_and_split_parts(tmp_path: Path) -> None:
+def test_scenes_are_cut_at_the_cap(tmp_path: Path) -> None:
     body = "\n".join(f"<p>{'word ' * 40}{i}</p>" for i in range(30))
     book = EpubBook.open(build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", body)]))
     ch = segment_book(book, cap=200)[0]
     assert all(sc.tokens <= 200 for sc in ch.scenes)
     assert sum(len(sc.segments) for sc in ch.scenes) == 30
-    parts = split_parts(ch.scenes, cap=400)
-    assert all(sum(sc.tokens for sc in p) <= 400 for p in parts)
     assert cut_scene(Scene(), 10) == [Scene()]
 
 

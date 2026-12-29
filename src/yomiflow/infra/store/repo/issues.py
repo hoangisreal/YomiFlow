@@ -9,7 +9,7 @@ import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 
 from yomiflow.infra.store.db import transaction
-from yomiflow.infra.store.repo.rows import QaIssueRow, SegmentRow, id_marks, one_row
+from yomiflow.infra.store.repo.rows import QaIssueRow, id_marks, one_row
 from yomiflow.infra.store.repo.segments import get_segment
 
 
@@ -205,28 +205,6 @@ def get_qa_issue(conn: sqlite3.Connection, issue_id: int) -> QaIssueRow:
         (issue_id,),
     ).fetchone()
     return QaIssueRow(**dict(one_row(row, f"lỗi QA {issue_id}")))
-
-
-def filter_qa_issues(
-    issues: Sequence[QaIssueRow],
-    segments: Mapping[int, SegmentRow],
-    *,
-    severity: str = "",
-    code: str = "",
-    chapter_id: int | None = None,
-) -> list[QaIssueRow]:
-    """Open issues narrowed by severity, code and chapter (an empty value means any)."""
-    out = []
-    for i in issues:
-        seg = segments.get(i.segment_id) if i.segment_id is not None else None
-        if severity and i.severity != severity:
-            continue
-        if code and i.code != code:
-            continue
-        if chapter_id is not None and (seg is None or seg.chapter_id != chapter_id):
-            continue
-        out.append(i)
-    return out
 
 
 def resolve_qa_issue(conn: sqlite3.Connection, issue_id: int) -> None:

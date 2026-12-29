@@ -44,6 +44,7 @@ class ModelPrice(BaseModel):
     output: float = Field(ge=0)
     cached_input: float | None = Field(default=None, ge=0)
     cache_write: float | None = Field(default=None, ge=0)
+    # Without effect; still read, so that a config.toml naming it opens.
     batch_discount: float | None = Field(default=None, ge=0, le=1)
 
 

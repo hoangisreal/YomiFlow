@@ -48,11 +48,6 @@ def cache_forget(conn: sqlite3.Connection, *, segment_ids: Sequence[int]) -> int
     ).rowcount
 
 
-def cache_clear(conn: sqlite3.Connection) -> int:
-    # The cache holds machine text only, so clearing it can never touch a hand edit.
-    return conn.execute("DELETE FROM translation_cache").rowcount
-
-
 # A scratch copy of the database is named so; :func:`reset_chapter_in_copy` refuses any other.
 SCRATCH_SUFFIX = ".scratch.db"
 

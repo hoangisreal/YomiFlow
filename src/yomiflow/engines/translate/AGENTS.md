@@ -18,9 +18,9 @@
 |---|---|
 | `STYLE_GUIDE`, `FORMAT_RULES`, chapter or scene request | `PLAIN_PROMPT_VERSION` and the three below |
 | `TRANSLATOR_NOTES_RULES` / style examples / both | `NOTES_PROMPT_VERSION` / `EXAMPLES_PROMPT_VERSION` / `PROMPT_VERSION` |
-| `COMPACT_FORMAT_RULES` | `COMPACT_SUFFIX` (ends `COMPACT_TAGS_PROMPT_VERSION`) |
+| `COMPACT_FORMAT_RULES` | `COMPACT_SUFFIX` |
 | `REFINE_GUIDE` / `self_review_request` | `REFINE_PROMPT_VERSION` / `REVIEW_VERSION` |
-| `redo_request` / `pronoun_fix_system_prompt` | `REDO_VERSION` / `PRONOUN_FIX_STANDALONE_VERSION` |
+| `redo_request` / `pronoun_fix_system_prompt` | `REDO_VERSION` / none, its answers are not cached |
 | resolve / consistency / audit / whole-read prompt | `RESOLVE_VERSION` / `CONSISTENCY_VERSION` / `AUDIT_VERSION` / `READ_VERSION` |
 | a `*_JA` text only | its entry in `JA_VERSIONS` |
 

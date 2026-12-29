@@ -141,7 +141,6 @@ def reduced_to_bible(
     *,
     series: str,
     volume: int,
-    first_chapter: int = 1,
     rules: Sequence[Rule] | None = None,
     style: AddressStyle = "modern",
 ) -> Bible:
@@ -216,7 +215,7 @@ def reduced_to_bible(
             continue
         seen_edges.add(key)
         anchor = None
-        if re_.chapter is not None and (re_.chapter > first_chapter or (re_.segment or 1) > 1):
+        if re_.chapter is not None and (re_.chapter > 1 or (re_.segment or 1) > 1):
             anchor = Anchor(volume=volume, chapter=re_.chapter, segment=re_.segment or 1)
         elif volume > 1:
             anchor = Anchor(volume=volume, chapter=1, segment=1)

@@ -35,7 +35,7 @@ Test tự động ở đây dùng máy chủ giả, không gọi nhà cung cấp
 
 | Cách kết nối | Mức | Lần chạy thật | Kiểm tự động | Mã nguồn liên quan | Giới hạn đã biết |
 |---|---|---|---|---|---|
-| DeepSeek (API) | Thử nghiệm | chưa ghi; có [số đo](BENCHMARK.md) từ trước v0.1.0 | `tests/infra/llm/test_llm.py` `tests/infra/llm/test_offpeak.py` | `src/yomiflow/infra/llm/deepseek.py` `src/yomiflow/infra/llm/openai_compat.py` `src/yomiflow/infra/llm/runtime.py` | |
+| DeepSeek (API) | Thử nghiệm | chưa ghi; có [số đo](BENCHMARK.md) từ trước v0.1.0 | `tests/infra/llm/test_llm.py` `tests/infra/llm/test_offpeak.py` | `src/yomiflow/infra/llm/openai_compat.py` `src/yomiflow/infra/llm/runtime.py` | |
 | Gemini (API) | Thử nghiệm | chưa ghi | `tests/infra/llm/test_llm.py` | `src/yomiflow/infra/llm/gemini.py` `src/yomiflow/infra/llm/runtime.py` | |
 | Anthropic (API) | Thử nghiệm | chưa ghi | `tests/infra/llm/test_anthropic_native.py` | `src/yomiflow/infra/llm/anthropic.py` `src/yomiflow/infra/llm/runtime.py` | |
 | OpenAI và các API tương thích khác | Thử nghiệm | chưa ghi | `tests/infra/llm/test_llm.py` `tests/infra/llm/test_provider_catalog.py` | `src/yomiflow/infra/llm/openai_compat.py` `src/yomiflow/infra/llm/profiles.py` `src/yomiflow/infra/llm/runtime.py` | mỗi nơi "tương thích" một kiểu; model lạ có thể chưa có giá |

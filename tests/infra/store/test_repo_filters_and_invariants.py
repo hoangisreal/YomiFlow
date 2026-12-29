@@ -1,4 +1,4 @@
-"""Repository QA filters, legacy dismissal fingerprinting, job updates and cost estimation."""
+"""Legacy dismissal fingerprinting, job updates and cost estimation."""
 
 from __future__ import annotations
 
@@ -10,72 +10,6 @@ from support.yf_helpers import fixture_volume
 from yomiflow.infra.store import repo
 from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.estimate import estimate_volume, phase1_cost, phase2_cost
-
-
-def test_filter_qa_issues_narrows_by_severity_code_and_chapter(tmp_path: Path) -> None:
-    _db, conn, vol = fixture_volume(tmp_path)
-    chapters = repo.list_chapters(conn, vol)
-    segs = repo.list_segments(conn, volume_id=vol)
-    seg_by_id = {s.id: s for s in segs}
-    s_ch1 = next(s for s in segs if s.chapter_id == chapters[0].id)
-    s_ch2 = next(s for s in segs if s.chapter_id == chapters[1].id)
-
-    issues = [
-        repo.QaIssueRow(
-            id=1,
-            volume_id=vol,
-            segment_id=s_ch1.id,
-            severity="error",
-            code="echo",
-            message="a",
-            resolved=False,
-            created_at="2026-01-01",
-        ),
-        repo.QaIssueRow(
-            id=2,
-            volume_id=vol,
-            segment_id=s_ch1.id,
-            severity="warning",
-            code="pronoun",
-            message="b",
-            resolved=False,
-            created_at="2026-01-01",
-        ),
-        repo.QaIssueRow(
-            id=3,
-            volume_id=vol,
-            segment_id=s_ch2.id,
-            severity="warning",
-            code="english",
-            message="c",
-            resolved=False,
-            created_at="2026-01-01",
-        ),
-        repo.QaIssueRow(
-            id=4,
-            volume_id=vol,
-            segment_id=None,
-            severity="warning",
-            code="bible_suspect",
-            message="d",
-            resolved=False,
-            created_at="2026-01-01",
-        ),
-    ]
-    assert [i.id for i in repo.filter_qa_issues(issues, seg_by_id)] == [1, 2, 3, 4]
-    assert [i.id for i in repo.filter_qa_issues(issues, seg_by_id, severity="error")] == [1]
-    assert [i.id for i in repo.filter_qa_issues(issues, seg_by_id, code="english")] == [3]
-    # Volume-level issues (segment_id=None) are excluded when filtering by a specific chapter.
-    assert [i.id for i in repo.filter_qa_issues(issues, seg_by_id, chapter_id=chapters[0].id)] == [
-        1,
-        2,
-    ]
-    assert [
-        i.id
-        for i in repo.filter_qa_issues(
-            issues, seg_by_id, severity="warning", code="pronoun", chapter_id=chapters[0].id
-        )
-    ] == [2]
 
 
 def test_resolve_qa_issue_backfills_legacy_null_fingerprint_and_ignores_missing(

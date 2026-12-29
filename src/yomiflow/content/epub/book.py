@@ -214,13 +214,13 @@ class EpubBook:
     def item_by_path(self, path: str) -> ManifestItem | None:
         return next((i for i in self.manifest.values() if i.path == path), None)
 
-    def spine_documents(self, *, linear_only: bool = False) -> list[ManifestItem]:
+    def spine_documents(self) -> list[ManifestItem]:
         """Each document once, at its first place: a spine may list one twice (invalid, but
         readers show it), and a second pass would clean, segment and translate it again."""
         items: dict[str, ManifestItem] = {}
         for s in self.spine:
             item = self.manifest[s.idref]
-            if item.is_xhtml and (s.linear or not linear_only) and item.path in self._entries:
+            if item.is_xhtml and item.path in self._entries:
                 items.setdefault(item.path, item)
         return list(items.values())
 

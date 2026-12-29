@@ -15,9 +15,8 @@ from dataclasses import dataclass, field
 from lxml import etree
 
 from yomiflow.content.epub.book import EpubBook
-from yomiflow.content.epub.markup import NS, XHTML, XML_BAD
+from yomiflow.content.epub.markup import EPUB_TYPE, NS, XHTML, XML_BAD
 
-EPUB_TYPE = "{" + NS["epub"] + "}type"
 CSS_NAME = "yomiflow-notes.css"
 # Small and quiet: the note must not compete with the text, and a reading app's own footnote
 # pop-up ignores most of it anyway.

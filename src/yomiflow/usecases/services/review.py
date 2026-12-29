@@ -7,6 +7,7 @@ import threading
 from datetime import UTC, datetime
 
 from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.translate import audit as ai_audit
 from yomiflow.engines.translate import reviewer as ai_reviewer
 from yomiflow.engines.translate.budget import REASONING_RESERVE
 from yomiflow.engines.translate.engine import Translator
@@ -186,7 +187,7 @@ def auto_review(
     thinking: Thinking | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
-) -> ai_reviewer.AuditReport:
+) -> ai_audit.AuditReport:
     """Autonomous AI review: optional editor refine → bounded Auto-Resolve → consistency → audit.
 
     Runs under ``volume_lock`` and ``volume_budget`` (ADR-0023), never overwrites ``human_locked``.
@@ -348,10 +349,10 @@ def auto_review(
             cancel=cancel,
         )
         if unfinished is not None:
-            return ai_reviewer.add_rest_of_reading(settings.db_path, unfinished, read)
+            return ai_audit.add_rest_of_reading(settings.db_path, unfinished, read)
     elif progress is not None:
         progress(0.84, "chấm điểm chất lượng")
-    report = ai_reviewer.audit_volume_quality(
+    report = ai_audit.audit_volume_quality(
         settings.db_path,
         runner,
         choice.model,
@@ -408,11 +409,11 @@ def resolve_issues(
     )
 
 
-def last_review_report(settings: Settings, volume_id: int) -> ai_reviewer.ReviewReportView:
+def last_review_report(settings: Settings, volume_id: int) -> ai_audit.ReviewReportView:
     """Latest AI quality audit report and recent auto-fix/dismiss/escalate actions."""
     with open_db(settings.db_path) as conn:
         repo.get_volume(conn, volume_id)
-        return ai_reviewer.load_review_report(conn, volume_id)
+        return ai_audit.load_review_report(conn, volume_id)
 
 
 def _moment(value: str) -> datetime:
@@ -420,13 +421,13 @@ def _moment(value: str) -> datetime:
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
-def _latest_cycle(settings: Settings, volume_id: int) -> ai_reviewer.AuditReport | None:
+def _latest_cycle(settings: Settings, volume_id: int) -> ai_audit.AuditReport | None:
     """The newest audit, when it came from the automatic mode and no line was rewritten since."""
     with open_db(settings.db_path) as conn:
-        latest = repo.latest_event(conn, volume_id=volume_id, kind=ai_reviewer.AUDIT_EVENT)
+        latest = repo.latest_event(conn, volume_id=volume_id, kind=ai_audit.AUDIT_EVENT)
         if latest is None:
             return None
-        report = ai_reviewer.AuditReport.model_validate(latest)
+        report = ai_audit.AuditReport.model_validate(latest)
         if not report.auto_cycle:
             return None
         segs = repo.list_segments(conn, volume_id=volume_id)
@@ -437,11 +438,11 @@ def _latest_cycle(settings: Settings, volume_id: int) -> ai_reviewer.AuditReport
     return report if _moment(report.ran_at) >= newest else None
 
 
-def _left_to_read(report: ai_reviewer.AuditReport) -> bool:
+def _left_to_read(report: ai_audit.AuditReport) -> bool:
     return report.read is not None and not report.read.complete and not report.read.stuck
 
 
-def _unfinished_reading(settings: Settings, volume_id: int) -> ai_reviewer.AuditReport | None:
+def _unfinished_reading(settings: Settings, volume_id: int) -> ai_audit.AuditReport | None:
     report = _latest_cycle(settings, volume_id)
     return report if report is not None and _left_to_read(report) else None
 

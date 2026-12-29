@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from support.epub_builder import Chapter, build_epub
 
-from yomiflow.engines.translate import reviewer
+from yomiflow.engines.translate import audit, reviewer
 from yomiflow.infra.llm.errors import RefusalError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
@@ -62,9 +62,9 @@ def _failing(*parts: int) -> Callable[[LLMRequest], str]:
 
 def _audit(
     settings: Settings, vol: int, responder: Callable[[LLMRequest], str]
-) -> reviewer.AuditReport:
+) -> audit.AuditReport:
     runner = LLMRunner(MockProvider(responder=responder), budget=Budget(None))
-    return reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol)
+    return audit.audit_volume_quality(settings.db_path, runner, "mock-model", vol)
 
 
 def test_no_chapter_scored_means_no_score_and_not_ready(tmp_path: Path) -> None:
@@ -111,7 +111,7 @@ def test_reports_stored_before_the_change_still_load(tmp_path: Path) -> None:
         "chapters": [{"chapter_id": 1, "ordinal": 1, "title": "One", **scores}],
     }
     with open_db(settings.db_path) as conn, transaction(conn):
-        repo.add_event(conn, volume_id=vol, kind=reviewer.AUDIT_EVENT, payload=old)
+        repo.add_event(conn, volume_id=vol, kind=audit.AUDIT_EVENT, payload=old)
     report = services.last_review_report(settings, vol).report
     assert report is not None
     assert (report.overall_score, report.chapters_unscored) == (92, 0)

@@ -26,7 +26,7 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from yomiflow.engines.translate.reviewer import AuditReport
+from yomiflow.engines.translate.audit import AuditReport
 from yomiflow.infra.llm.errors import LLMError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction

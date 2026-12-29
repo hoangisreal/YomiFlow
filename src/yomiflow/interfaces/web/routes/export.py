@@ -8,8 +8,8 @@ from pydantic import BaseModel, Field
 
 from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.epub.style import MAX_FONT_BYTES, ExportStyle, FontFamilyInfo
+from yomiflow.engines.translate.audit import ReviewReportView
 from yomiflow.engines.translate.reading import Kind
-from yomiflow.engines.translate.reviewer import ReviewReportView
 from yomiflow.interfaces.web.errors import call, edit_call, http_error, store_call
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.interfaces.web.uploads import save_upload

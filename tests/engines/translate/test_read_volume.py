@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 from support.llm_fakes import InterruptedWait
 
-from yomiflow.engines.translate import reading, reviewer
+from yomiflow.engines.translate import audit, reading, reviewer
 from yomiflow.infra.llm.errors import FatalProviderError, RefusalError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
@@ -340,7 +340,7 @@ def test_the_shown_report_leaves_out_lines_changed_since(tmp_path: Path) -> None
     settings, vol = _volume(tmp_path)
     result = _read(settings, vol, _first_line_wrong)
     runner = LLMRunner(MockProvider(responder=_first_line_wrong), budget=Budget(None))
-    reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
+    audit.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
     changed, locked, *_ = (f.segment_id for f in result.findings)
     with open_db(settings.db_path) as conn:
         _write(conn, changed, "Mưa rơi dưới phố.")
@@ -363,7 +363,7 @@ def _reported(
 
     runner = LLMRunner(MockProvider(responder=answer), budget=Budget(None))
     result = _read(settings, vol, answer)
-    reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
+    audit.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
     client = TestClient(base_url="http://localhost", app=create_app(settings))
     report = client.get(f"/api/v1/volumes/{vol}/review-report").json()["report"]
     return client, report["read"]["findings"]
@@ -485,7 +485,7 @@ def _stored(settings: Settings, vol: int, *errors: dict[str, str]) -> TestClient
 
     runner = LLMRunner(MockProvider(responder=answer), budget=Budget(None))
     result = _read(settings, vol, answer)
-    reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
+    audit.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
     return TestClient(base_url="http://localhost", app=create_app(settings))
 
 

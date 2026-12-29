@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+import tinycss2
 from lxml import etree
 from support.epub_builder import (
     CALIBRE_CSS,
@@ -154,3 +156,28 @@ def test_import_cycles_do_not_loop(tmp_path: Path) -> None:
     )
     book = EpubBook.open(src)
     assert _style_of_text(book, "x") == (True, False)
+
+
+def test_a_stylesheet_is_parsed_once_for_the_whole_book(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    parsed: list[str] = []
+    parse = tinycss2.parse_stylesheet
+
+    def counted(css: str, **kwargs: bool) -> list[tinycss2.ast.Node]:
+        parsed.append(css)
+        nodes: list[tinycss2.ast.Node] = parse(css, **kwargs)
+        return nodes
+
+    monkeypatch.setattr(tinycss2, "parse_stylesheet", counted)
+    chapters = [Chapter(f"c{i}.xhtml", "C", '<p class="once">Text.</p>') for i in range(5)]
+    css = ".once { font-style: italic }"
+    clean_book(EpubBook.open(build_epub(tmp_path / "s.epub", chapters, css=css)))
+    assert len(parsed) == 2  # for its rules, and for what it imports
+
+    # A book with other rules under the same file names gets its own.
+    other = EpubBook.open(build_epub(tmp_path / "t.epub", chapters, css=".once { color: red }"))
+    doc = "OEBPS/Text/c0.xhtml"
+    tree = other.document(doc)
+    styles = StyleResolver(document_stylesheets(other, doc, tree)).compute(tree)
+    assert not any(style.italic for style, _ in styles.values())

@@ -241,12 +241,12 @@ def _has_word(haystack: str, word: str) -> bool:
 def _grounded(evidence: str, batch: Sequence[PairText], pair: int | None) -> str:
     """The parts of the excerpt that really are in the Vietnamese text (of its pair, when the
     number is valid); "" when one is not. Bits too short to prove anything may add a word."""
-    q = _norm(evidence).strip("\"' .")
     where = [batch[pair - 1]] if pair is not None and 0 < pair <= len(batch) else batch
     hay = " ".join(_norm(p.vi) for p in where)
-    pieces = [x.strip("\"' .") for x in q.split("...")]
+    # Whole words only: "anh về" is not in "nhanh về".
+    pieces = [re.sub(r"^\W+|\W+$", "", x) for x in _norm(evidence).split("...")]
     long = [x for x in pieces if len(x) >= MIN_EVIDENCE_CHARS]
-    if not long or not all(x in hay for x in long):
+    if not long or not all(_has_word(hay, x) for x in long):
         return ""
     return " ... ".join(x for x in pieces if x in long or (x and _has_word(hay, x)))
 

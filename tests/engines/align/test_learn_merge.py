@@ -162,11 +162,29 @@ def test_an_ungrounded_answer_is_dropped(reply: dict[str, Any]) -> None:
     assert tally.dropped == 1 and not (tally.names or tally.terms or tally.address)
 
 
-def test_a_short_part_of_a_quote_counts_when_the_translation_has_it() -> None:
+@pytest.mark.parametrize("evidence", ["Tớ...Rin nói bên Cổng Trăng", "-Tớ chờ cậu…"])
+def test_a_short_or_ragged_quote_counts_when_the_translation_has_it(evidence: str) -> None:
     bible = Bible(series="S")
-    quote = {**ADDRESS, "evidence": "Tớ...Rin nói bên Cổng Trăng"}
+    quote = {**ADDRESS, "evidence": evidence}
     assert _counts(_merge(bible, address=[quote]))[0] > 0
     assert [(e.self_term, e.other_term) for e in bible.edges] == [("tớ", "cậu")]
+
+
+def test_part_of_a_word_is_no_form_of_address() -> None:
+    line = learn.PairText(1, "Go home quickly.", "Đi nhanh về nhà.")
+    said = {**ADDRESS, "self": "anh", "other": "em", "evidence": "anh về nhà"}
+    tally = learn.Tally()
+    tally.add(learn.LearnReply.model_validate({"address": [said]}), [line])
+    assert tally.dropped == 1 and not tally.address
+
+
+def test_a_guess_does_not_replace_what_the_reference_suggested() -> None:
+    mine = _pair(self_term="em", other_term="anh", terms_from="user")
+    _merge(mine, address=[ADDRESS])
+    [learnt] = mine.proposals
+    guess = _pair(self_term="mình", other_term="bạn", terms_from="llm")
+    again = merge_bibles(mine, guess, volume=1)
+    assert again.proposals == [learnt] and again.edges[0].self_term == "em"
 
 
 def test_a_speaker_is_not_paired_with_themselves() -> None:

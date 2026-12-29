@@ -537,6 +537,11 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
             # A reviewed edge is the user's decision, as are words they wrote; those seen in their
             # reference translation are evidence a model's guess does not outweigh: only suggest.
             same = (volume, edge_key(edge))  # each try after a failed chapter suggests it again
+            if any(
+                p.terms_from == REFERENCE and (p.source_volume, edge_key(p)) == same
+                for p in merged.proposals
+            ):
+                continue  # one suggestion is shown, and the reference's outweighs a guess
             merged.proposals = [
                 p for p in merged.proposals if (p.source_volume, edge_key(p)) != same
             ]

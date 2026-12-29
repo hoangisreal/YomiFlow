@@ -25,6 +25,7 @@ from yomiflow.infra.llm.errors import (
     TruncatedError,
     http_error,
     quoted,
+    retry_after,
 )
 from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import ModelPrice, ProviderProfile
@@ -36,6 +37,10 @@ ANTHROPIC_VERSION = "2023-06-01"
 DEFAULT_MAX_TOKENS = 16_000
 THINKING_ROOM = 8_000
 LIST_MODELS_TIMEOUT_S = 15.0
+CONNECT_TIMEOUT_S = 10.0  # as in openai_compat: offline is said in seconds, not after timeout_s
+# A 429 that waiting does not lift: the account is over its spend limit (the SDK's
+# ``*SpendLimitReachedError``, read 2026-12-29).
+_NO_CREDIT_CODES = frozenset({"enforced_spend_limit_reached", "contract_spend_limit_reached"})
 
 # What each model accepts (platform.claude.com, "Thinking configuration", read 2026-12-24).
 # Anything not named here is taken for a newer model: it always thinks and takes an effort.
@@ -61,11 +66,19 @@ def thinking_fields(model: str, level: Thinking) -> dict[str, Any]:
     return {"output_config": {"effort": "low"}}
 
 
-def _said(exc: urllib.error.HTTPError) -> str:
+def _body(exc: urllib.error.HTTPError) -> bytes:
     try:
-        return vendor_message(exc.read(64_000))
+        return exc.read(64_000)
     except http.client.HTTPException, OSError, ValueError:
-        return ""  # the body broke off: the status alone still says enough
+        return b""  # the body broke off: the status alone still says enough
+
+
+def _error_code(body: bytes) -> str:
+    """``error.details.error_code``, the stable name of the cause; "" when there is none."""
+    try:
+        return str(json.loads(body)["error"]["details"]["error_code"])
+    except ValueError, LookupError, TypeError:
+        return ""
 
 
 def _cache_control(long_ttl: bool) -> dict[str, str]:
@@ -161,7 +174,38 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
         raise urllib.error.HTTPError(req.full_url, code, msg, headers, fp)
 
 
-_OPENER = urllib.request.build_opener(_NoRedirectHandler)
+class _HTTPConnection(http.client.HTTPConnection):
+    """Caps opening the connection; the reply then gets the whole timeout."""
+
+    def connect(self) -> None:
+        whole = self.timeout
+        self.timeout = min(whole or CONNECT_TIMEOUT_S, CONNECT_TIMEOUT_S)
+        try:
+            super().connect()
+        finally:
+            self.timeout = whole
+        self.sock.settimeout(whole)
+
+
+class _HTTPSConnection(_HTTPConnection, http.client.HTTPSConnection):
+    """The same with TLS: its handshake belongs to opening the connection."""
+
+
+class _HTTPHandler(urllib.request.HTTPHandler):
+    def do_open(
+        self, http_class: Any, req: urllib.request.Request, **http_conn_args: Any
+    ) -> http.client.HTTPResponse:
+        return super().do_open(_HTTPConnection, req, **http_conn_args)
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def do_open(
+        self, http_class: Any, req: urllib.request.Request, **http_conn_args: Any
+    ) -> http.client.HTTPResponse:
+        return super().do_open(_HTTPSConnection, req, **http_conn_args)
+
+
+_OPENER = urllib.request.build_opener(_NoRedirectHandler, _HTTPHandler, _HTTPSHandler)
 
 
 class AnthropicNativeProvider:
@@ -231,10 +275,14 @@ class AnthropicNativeProvider:
         try:
             yield
         except urllib.error.HTTPError as exc:
-            said = _said(exc)
+            body = _body(exc)
+            said = vendor_message(body)
+            if exc.code == 429 and _error_code(body) in _NO_CREDIT_CODES:
+                raise http_error(self.name, 402, said) from None
             if exc.code == 429:
                 raise RateLimitError(
-                    f"{self.name}: đang bị giới hạn tốc độ (HTTP 429){quoted(said)}"
+                    f"{self.name}: đang bị giới hạn tốc độ (HTTP 429){quoted(said)}",
+                    retry_after(exc.headers.get("retry-after")),
                 ) from None
             if exc.code >= 500:
                 raise TransientError(

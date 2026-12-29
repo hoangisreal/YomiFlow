@@ -33,7 +33,7 @@ from concurrent.futures import Future
 from concurrent.futures import TimeoutError as FutureTimeout
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar, cast
+from typing import Any, cast
 
 import acp
 from acp.schema import (
@@ -60,6 +60,7 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
 )
+from yomiflow.infra.llm.gate import shared_gate
 from yomiflow.infra.llm.live import held
 from yomiflow.infra.llm.profiles import ProviderProfile, nearest_effort
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
@@ -401,8 +402,6 @@ class ACPProvider:
     """One ACP agent behind the provider interface (``complete`` is thread-safe)."""
 
     subscription = True
-    _gates: ClassVar[dict[str, threading.BoundedSemaphore]] = {}
-    _gates_lock: ClassVar[threading.Lock] = threading.Lock()
 
     def __init__(
         self,
@@ -424,11 +423,7 @@ class ACPProvider:
         self._agent = _Agent(profile, child_env(env), limit)
         self._lanes: list[_Lane] = []  # idle ones
         self._lanes_lock = threading.Lock()
-        with ACPProvider._gates_lock:
-            gate = ACPProvider._gates.setdefault(
-                profile.name, threading.BoundedSemaphore(profile.parallel_limit() or 1)
-            )
-        self._gate = gate
+        self._gate = shared_gate(profile.name, profile.parallel_limit() or 1)
         # Whether this agent has reported token usage: only then does a turn without any prove
         # that no model was asked.
         self.metered = False

@@ -50,5 +50,6 @@
 - **Outages:** a scene fails alone after its retries. Three scenes in a row that never reached the server pause the
   run (`network_down`). A timeout is not a lost network.
 - Local servers are probed first (`ai_not_running`). They, `cli` and `acp` take one request at a time with
-  900 s; network APIs are not capped and wait 600 s. `max_parallel` and `timeout_s` override this.
+  900 s; network APIs are not capped and wait 600 s (Gemini 300 s). `max_parallel` and `timeout_s` override this,
+  from the next job on.
 - `estimate` uses measured token ratios × current prices (±30% for Phase 2 on flash).

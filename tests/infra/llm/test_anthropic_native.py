@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import io
+import json
+import socket
+import threading
+import time
 import urllib.error
 import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
 
 import pytest
 
+from yomiflow.infra.llm import anthropic
 from yomiflow.infra.llm.anthropic import AnthropicNativeProvider, build_payload
 from yomiflow.infra.llm.base import make_provider
 from yomiflow.infra.llm.errors import (
@@ -245,3 +253,73 @@ def test_anthropic_transport_redirects_and_decode_errors(
     monkeypatch.setattr(provider, "_post", raise_bad_json)
     with pytest.raises(ProviderError):
         provider.complete(req)
+
+
+_HI = LLMRequest(model="claude-sonnet-4-5", messages=(Message(role="user", content="hi"),))
+
+
+@contextmanager
+def _answering(
+    status: int, body: dict[str, Any], headers: dict[str, str], after_s: float = 0.0
+) -> Iterator[AnthropicNativeProvider]:
+    """The provider against a real HTTP server on this machine."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers["content-length"]))
+            time.sleep(after_s)
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            for name, value in {**headers, "Content-Length": str(len(data))}.items():
+                self.send_header(name, value)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def log_message(self, format: str, *args: Any) -> None: ...
+
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}/v1"
+        yield AnthropicNativeProvider(
+            _PROFILE.model_copy(update={"base_url": url, "timeout_s": 30}), api_key="sk-test"
+        )
+        server.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("header", "seconds"),
+    [("17", 17.0), (None, None), ("soon", None), ("-3", None), ("nan", None)],
+)
+def test_a_rate_limit_says_how_long_to_wait(header: str | None, seconds: float | None) -> None:
+    body = {"type": "error", "error": {"type": "rate_limit_error", "message": "Slow down"}}
+    with (
+        _answering(429, body, {"Retry-After": header} if header else {}) as provider,
+        pytest.raises(RateLimitError, match="Slow down") as err,
+    ):
+        provider.complete(_HI)
+    assert err.value.retry_after == seconds
+
+
+def test_a_spend_limit_is_an_empty_account_not_a_busy_server() -> None:
+    details = {"error_code": "enforced_spend_limit_reached"}
+    body = {"error": {"type": "rate_limit_error", "message": "Spend limit", "details": details}}
+    with (
+        _answering(429, body, {"Retry-After": "9"}) as provider,
+        pytest.raises(AccountError, match="Spend limit"),
+    ):
+        provider.complete(_HI)
+
+
+def test_connecting_gives_up_long_before_a_slow_reply(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert anthropic.CONNECT_TIMEOUT_S == 10.0
+    monkeypatch.setattr(anthropic, "CONNECT_TIMEOUT_S", 0.2)
+    reply = {"stop_reason": "end_turn", "content": [{"type": "text", "text": "Chào."}]}
+    with _answering(200, reply, {}, after_s=0.6) as provider:
+        assert provider.complete(_HI).text == "Chào."  # connected: the reply may take its time
+    with socket.create_server(("127.0.0.1", 0)) as silent:  # never answers the TLS greeting
+        url = f"https://127.0.0.1:{silent.getsockname()[1]}/v1"
+        profile = _PROFILE.model_copy(update={"base_url": url, "timeout_s": 30})
+        started = time.monotonic()
+        with pytest.raises(ConnectionLostError):
+            AnthropicNativeProvider(profile, api_key="sk-test").complete(_HI)
+        assert time.monotonic() - started < 10

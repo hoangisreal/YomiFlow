@@ -15,7 +15,6 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import tinycss2
-from fontTools.ttLib import TTFont
 from lxml import etree
 
 from yomiflow.content.epub.book import EpubBook, resolve_href
@@ -99,6 +98,8 @@ def _stylesheets(book: EpubBook) -> Iterator[tuple[str, str, etree._Element | No
 
 def missing_vietnamese(data: bytes) -> set[str]:
     """Vietnamese letters absent from a TTF/OTF/WOFF/WOFF2 font's cmap."""
+    from fontTools.ttLib import TTFont  # not at start: it takes long, and few runs need it
+
     try:
         font = TTFont(io.BytesIO(data), lazy=True)
         cmap = font.getBestCmap() or {}

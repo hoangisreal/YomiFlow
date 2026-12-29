@@ -391,17 +391,18 @@ def estimate_volume(
     """What Phase 1 and the rest of Phase 2 would cost for this volume, and how long they take.
 
     ``start_over`` prices translating it all again (``reread``: with Phase 1), as if asked now."""
-    segs = repo.list_segments(conn, volume_id=volume_id)
-    done = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
+    segs = repo.segment_texts(conn, volume_id)
+    done = repo.settled(repo.get_translations(conn, [sid for sid, _, _ in segs]))
     if start_over is not None:
         done = {sid: tr for sid, tr in done.items() if tr.human_locked}
     if settings.translate.provider != repo.DRY_RUN_MODEL:
         # A paid run translates over what a --dry-run echoed (Translator.translate_volume).
         done = {sid: tr for sid, tr in done.items() if not repo.is_dry_run(tr)}
     lang = repo.get_volume(conn, volume_id).source_lang
-    source = sum(estimate_tokens(s.plain_text, lang) for s in segs)
-    todo = sum(estimate_tokens(s.plain_text, lang) for s in segs if s.id not in done)
-    chapters_left = len({s.chapter_id for s in segs if s.id not in done})
+    tokens = {sid: estimate_tokens(text, lang) for sid, _, text in segs}
+    source = sum(tokens.values())
+    todo = sum(n for sid, n in tokens.items() if sid not in done)
+    chapters_left = len({chapter for sid, chapter, _ in segs if sid not in done})
     k_todo = todo / 1000
 
     m, r, t = settings.prescan_map, settings.prescan_reduce, settings.translate

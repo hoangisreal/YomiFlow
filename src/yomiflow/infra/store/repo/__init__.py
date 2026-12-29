@@ -174,6 +174,7 @@ from yomiflow.infra.store.repo.segments import (
     list_scenes,
     list_segments,
     list_utterances,
+    segment_texts,
 )
 from yomiflow.infra.store.repo.translations import (
     DRY_RUN_MODEL,
@@ -432,6 +433,7 @@ __all__ = [
     "running_jobs",
     "save_bible_json",
     "save_snapshot",
+    "segment_texts",
     "series_cost",
     "series_left",
     "series_named",

@@ -4,6 +4,8 @@ packages never import each other, and no module grows too big to read in one go.
 from __future__ import annotations
 
 import ast
+import subprocess
+import sys
 from functools import cache
 
 import pytest
@@ -101,3 +103,11 @@ def test_modules_stay_readable() -> None:
         if len((PACKAGE / rel).read_text(encoding="utf-8").splitlines()) > MAX_LINES
     ]
     assert not big, f"split these modules, they pass {MAX_LINES} lines: {big}"
+
+
+def test_starting_loads_no_font_library() -> None:
+    """A fifth of the time the command line took to start, for the few runs that embed a font."""
+    code = "import sys, yomiflow.interfaces.cli, yomiflow.interfaces.web.app; print(*sys.modules)"
+    run = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert "yomiflow.content.epub.style" in run.stdout.split()
+    assert "fontTools" not in run.stdout.split()

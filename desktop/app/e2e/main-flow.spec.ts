@@ -169,6 +169,7 @@ test('a provider too new for the catalog can be added by hand', async ({ page })
   const row = page.getByRole('listitem').filter({ hasText: 'e2e-gw' })
   await expect(row).toBeVisible()
   // It is offered to every step at once, under the user's own group.
+  await page.getByText('The model of each step, and more').click()
   const picker = page.getByLabel('Translate provider')
   await expect(picker.locator('optgroup[label="Added by you"] option[value="e2e-gw"]')).toHaveCount(1)
   // One compact line per provider; its details (URL, edit, delete) open on demand.
@@ -207,6 +208,7 @@ test('a provider’s models come as a list to pick from, and one can be tested',
     }),
   )
   await page.goto('/#/settings')
+  await page.getByText('The model of each step, and more').click()
   await page.getByLabel('Translate provider').selectOption('deepseek')
   const model = page.getByRole('combobox', { name: 'Translate model id' })
   // Typing filters the fetched names (a <datalist> never showed them in WebKitGTK); a slip and
@@ -242,18 +244,15 @@ test('settings never shows a saved key again', async ({ page }) => {
     route.fulfill({ json: { models: [], problem: 'HTTP 401: fake key refused' } }),
   )
   await page.goto('/#/settings')
-  const session = page.getByRole('radio', { name: /^Keep for this session only/ })
-  const open = page.getByRole('button', { name: /^(Add key|Change key) DeepSeek API$/ })
-  await expect(session.or(open).first()).toBeVisible() // a retry finds the store already chosen
-  await open.click()
+  // The key can be typed at once: the store has a default, named under the providers.
+  await page.getByRole('button', { name: /^(Add key|Change key) DeepSeek API$/ }).click()
   const key = page.getByLabel('API key DeepSeek API')
-  if (await session.isVisible()) {
-    // No store chosen yet: the field says where to start instead of failing on "Save key".
-    await expect(key).toBeDisabled()
-    await expect(page.getByText(/^Choose where keys are kept/)).toBeVisible()
-    await session.check()
-    await page.getByRole('button', { name: 'Use this store' }).click()
-  }
+  await expect(key).toBeEnabled()
+  // Not the keyring of the computer the tests run on.
+  await page.getByRole('button', { name: 'Change store' }).click()
+  await page.getByRole('radio', { name: /^Keep for this session only/ }).check()
+  await page.getByRole('button', { name: 'Use this store' }).click()
+  await expect(page.getByText('Keys are kept in: this session only.')).toBeVisible()
   await expect(key).toBeEnabled()
   await key.fill('sk-test-e2e-fake-key-1234')
   await key.locator('..').getByRole('button', { name: 'Save key' }).click()
@@ -322,6 +321,7 @@ test('below 900px the open volume keeps its pages in the top bar', async ({ page
 
 test('quick search stays shut while a cost question is open', async ({ page }) => {
   await page.goto('/#/settings')
+  await page.getByText('The model of each step, and more').click()
   await page.getByRole('button', { name: 'Test the translate model' }).click()
   const ask = page.getByRole('dialog', { name: 'Confirm' })
   await expect(ask).toBeVisible()
@@ -402,10 +402,10 @@ test('a notebook written by hand: add, edit, delete and undo', async ({ page, re
   await expect(button('Edit Sky Lantern')).toBeVisible()
   await expect(page.getByText('Đèn trời', { exact: true })).toBeVisible()
   await tab('Style').click()
-  await button('Edit Style').click()
+  await button('Edit Style note').click()
   await field('What the AI should know about the voice').fill('Short sentences.')
   await save.click()
-  await expect(button('Edit Style')).toBeVisible() // saved: the form is gone
+  await expect(button('Edit Style note')).toBeVisible() // saved: the form is gone
   await expect(page.getByText('Short sentences.', { exact: true })).toBeVisible()
 
   // Everything is on disk, not only on the screen.

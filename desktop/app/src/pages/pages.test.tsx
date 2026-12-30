@@ -62,6 +62,7 @@ const freshDb = () => ({
   calls: [] as Schemas['JobCall'][],
   rules: [] as Schemas['RuleView'][],
   chapters: [{ id: 1, title: 'One' }],
+  matches: [] as object[], // of a find and replace
   dismissable: true, // false: the sidecar refuses to drop a finding
   issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
   notes: false, // translator's notes on for the series
@@ -156,6 +157,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     return bibleView()
   }
   if (method === 'POST' && /^\/issues\/\d+\/resolve$/.test(path)) return db.dismissable ? {} : undefined
+  if (path === '/volumes/1/replace/preview') return { matches: db.matches, truncated: false }
   if (method === 'POST' && path === '/volumes/1/jobs') return { job_id: 1, already_running: false }
   if (method === 'POST' && /^\/jobs\/\d+\/stop$/.test(path)) return db.jobs[0]
   if (method === 'POST' && /^\/jobs\/\d+\/report$/.test(path)) return { path: 'Downloads/report.txt' }
@@ -1077,6 +1079,23 @@ describe('the inbox', () => {
     await settle()
     expect(writes.at(-1)).toMatchObject({ path: '/volumes/1/jobs', body: { kind: 'qa' } })
   })
+})
+
+it('find and replace says how many lines it changes and how many it leaves', async () => {
+  db.matches = [
+    { segment_id: 1, ordinal: 1, before: 'a', after: 'b', error: '' },
+    { segment_id: 2, ordinal: 2, before: 'a', after: '', error: 'empty' },
+    { segment_id: 3, ordinal: 3, before: 'a', after: 'b', error: '' },
+  ]
+  await open('/v/1/tools')
+  const find = within(screen.getByLabelText(i18n.t('tools.find')).closest('form')!)
+  // The same words as in the rules below, and on: the search has always told "Rin" from "rin".
+  expect(find.getByRole('checkbox', { name: i18n.t('tools.caseSensitive') })).toBeChecked()
+  fireEvent.click(find.getByRole('checkbox', { name: i18n.t('tools.caseSensitive') }))
+  fireEvent.change(screen.getByLabelText(i18n.t('tools.find')), { target: { value: 'a' } })
+  fireEvent.click(find.getByRole('button', { name: i18n.t('tools.preview') }))
+  expect(await screen.findByText('2 lines will change · 1 skipped')).toBeVisible()
+  expect(writes.at(-1)).toMatchObject({ body: { find: 'a', ignore_case: true } })
 })
 
 describe('"next issue"', () => {

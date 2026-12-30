@@ -1,10 +1,14 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
+import { LINK } from '../../components/IssueTools'
 import { Badge, BOX, Button, Card, ErrorBox, Loading } from '../../components/ui'
-import { MIN_NEW_PASSWORD, newPasswordProblem, recommendedStore, STORE_CHOICES, type StoreChoice } from '../../lib/ui/secretStore'
+import { MIN_NEW_PASSWORD, newPasswordProblem, recommendedStore, STORE_CHOICES, storeNeeds, type StoreChoice } from '../../lib/ui/secretStore'
+import { useSecretStore } from './useConnections'
 
+/** Where keys are kept: one line while nothing needs doing, the whole choice when asked for or
+ *  when this computer has no keyring. */
 export function SecretStore() {
   const { t } = useTranslation()
   const qc = useQueryClient()
@@ -12,10 +16,7 @@ export function SecretStore() {
   const [again, setAgain] = useState('')
   const [picked, setPicked] = useState<StoreChoice | null>(null)
   const [changing, setChanging] = useState(false)
-  const store = useQuery({
-    queryKey: ['secrets'],
-    queryFn: async () => unwrap(await (await api()).GET('/api/v1/secrets')),
-  })
+  const store = useSecretStore()
   const done = () => {
     setPassword('') // the master password never outlives the request
     setAgain('')
@@ -60,7 +61,26 @@ export function SecretStore() {
       className={`${BOX} w-56`}
     />
   )
-  const choosing = !s.choice || changing
+  const needs = storeNeeds(s)
+  if (!needs && !changing) {
+    return (
+      <div className="px-1 text-sm text-ink-muted">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span>{t(s.choice ? 'settings.storeChoice' : 'settings.storeDefault', { choice: t(`settings.choices.${s.choice ?? 'keyring'}`) })}</span>
+          <button type="button" className={LINK} onClick={() => setChanging(true)}>
+            {t('settings.changeStore')}
+          </button>
+          {s.choice === 'vault' && s.open && (
+            <button type="button" className={LINK} onClick={() => lock.mutate()}>
+              {t('settings.lock')}
+            </button>
+          )}
+        </p>
+        {lock.isError && <ErrorBox error={lock.error} />}
+      </div>
+    )
+  }
+  const choosing = needs === 'choose' || changing
   return (
     <Card title={t('settings.store')}>
       <div className="space-y-3 text-sm">
@@ -79,17 +99,10 @@ export function SecretStore() {
             </Button>
           </div>
         )}
-        {s.choice && !changing && (
-          <div className="flex flex-wrap gap-2">
-            {s.choice === 'vault' && s.open && (
-              <Button variant="ghost" onClick={() => lock.mutate()}>
-                {t('settings.lock')}
-              </Button>
-            )}
-            <Button variant="ghost" onClick={() => setChanging(true)}>
-              {t('settings.changeStore')}
-            </Button>
-          </div>
+        {s.locked && !changing && (
+          <Button variant="ghost" onClick={() => setChanging(true)}>
+            {t('settings.changeStore')}
+          </Button>
         )}
         {choosing && (
           <fieldset className="space-y-2">
@@ -142,7 +155,7 @@ export function SecretStore() {
             </div>
           </fieldset>
         )}
-        {[setup, unlock, lock].map((m, i) => m.isError && <ErrorBox key={i} error={m.error} />)}
+        {[setup, unlock].map((m, i) => m.isError && <ErrorBox key={i} error={m.error} />)}
       </div>
     </Card>
   )

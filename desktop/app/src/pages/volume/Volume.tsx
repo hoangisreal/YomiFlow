@@ -131,7 +131,6 @@ export function Volume() {
             </div>
           )}
           <Contents s={s} busy={Boolean(job)} />
-          <SubLinks vid={v.id} issues={s.open_issues} />
         </div>
       </div>
     </Page>
@@ -182,28 +181,5 @@ function CoverColumn({ s, busy }: { s: Summary; busy: boolean }) {
         />
       )}
     </div>
-  )
-}
-
-/** §5.2.6: the volume's other screens as quiet text tabs. */
-function SubLinks({ vid, issues }: { vid: number; issues: number }) {
-  const { t } = useTranslation()
-  const tab = 'inline-flex h-11 items-center text-sm font-medium text-moss underline-offset-4 hover:underline'
-  const params = { vid: String(vid) }
-  return (
-    <nav aria-label={t('volume.pages')} className="flex flex-wrap gap-x-6 border-t border-line pt-2">
-      <Link className={tab} to="/v/$vid/bible" params={params}>
-        {t('volume.bible')}
-      </Link>
-      <Link className={tab} to="/v/$vid/editor" params={params}>
-        {t('volume.editor')}
-      </Link>
-      <Link className={tab} to="/v/$vid/inbox" params={params}>
-        {t('volume.inboxCount', { count: issues })}
-      </Link>
-      <Link className={tab} to="/v/$vid/tools" params={params}>
-        {t('tools.title')}
-      </Link>
-    </nav>
   )
 }

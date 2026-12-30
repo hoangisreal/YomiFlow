@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { Button, ErrorBox, Loading, Page, Panel, Progress } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
-import { compareStep, listReady, MAX_MODELS, repeated, suggestSecondModel, type Side } from '../lib/text/compare'
+import { compareStep, listReady, MAX_MODELS, repeated, suggestSecondModel, type Side, usable } from '../lib/text/compare'
 import { useConfirm } from '../lib/ui/confirm'
 import { duration, usd } from '../lib/text/format'
 import { onlyQuota, priceRange, withQuota, withReasoning } from '../lib/jobs/costQuestion'
@@ -124,10 +124,10 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
   // Start from the volume's own model and either its first backup model or another distinct
   // model available right away (so a single multi-model provider like agy does not leave B blank).
   const list = conns.data ?? []
-  const own = draft?.[0].spec ?? saved.data?.translate ?? ''
+  const own = draft?.[0].spec ?? (usable(saved.data?.translate, list) || suggestSecondModel('', [], list))
   const at = own.indexOf(':')
   const listed = useModelList(list.find((c) => c.id === (at > 0 ? own.slice(0, at) : '')))
-  const second = saved.data?.translate_chain?.[0] || suggestSecondModel(own, listed.data?.models ?? [], list)
+  const second = usable(saved.data?.translate_chain?.[0], list) || suggestSecondModel(own, listed.data?.models ?? [], list)
   // What each would translate at: the level of the Translate step, unless a backup has its own.
   const usual = saved.data && run.data ? effortOf(saved.data, 'translate', run.data.thinking) : 'off'
   const backup = saved.data ? spareEffort(saved.data, second) : null

@@ -13,6 +13,14 @@ export function useConnections() {
   })
 }
 
+/** Which store keeps the keys, and whether it can take one now. */
+export function useSecretStore() {
+  return useQuery({
+    queryKey: ['secrets'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/secrets')),
+  })
+}
+
 // Which connections can list their models: OpenAI-compatible endpoints (GET /models), codex's
 // local catalog and ACP agents (the models a session offers). All free, so the list loads on its own.
 export function canList(conn: Conn | undefined): boolean {

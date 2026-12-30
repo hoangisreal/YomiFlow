@@ -265,7 +265,7 @@ function VolumeNav({ vid, folded, label, tip }: SectionProps & { vid: number }) 
 }
 
 /** Volumes opened lately (not the open one), with their covers; gone ones drop out. */
-function Recent({ current, label, tip }: SectionProps & { current: number | null }) {
+function Recent({ current, label }: SectionProps & { current: number | null }) {
   const { t } = useTranslation()
   const recent = useRecent().filter((v) => v !== current)
   // Same query as the shelf: no request of its own there.
@@ -285,10 +285,12 @@ function Recent({ current, label, tip }: SectionProps & { current: number | null
           to="/v/$vid"
           params={{ vid: String(v.id) }}
           className={`${NAV} h-12 px-2`}
-          title={tip(`${v.title} · ${v.series_name}`)}
+          title={`${t('cover.volume', { n: v.ordinal })} · ${v.title} · ${v.series_name}`}
         >
           <BookCover volumeId={v.id} bookHash={v.source_sha256} seriesName={v.series_name} ordinal={v.ordinal} hasCover={v.has_cover} size="thumb" className="w-7!" />
-          <span className={`text-[13px] ${label}`}>{v.title}</span>
+          <span className={`text-[13px] ${label}`}>
+            {t('cover.volume', { n: v.ordinal })} · {v.title}
+          </span>
         </Link>
       ))}
     </Section>

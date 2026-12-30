@@ -169,7 +169,9 @@ export function Shell() {
           <span className={label}>{foldLabel}</span>
         </button>
       </aside>
-      <main ref={main} className="min-h-0 min-w-0 flex-1 overflow-y-auto max-[899px]:pb-16">
+      {/* relative: an sr-only element in a long page is placed in here, not in the window, which it
+          made taller than the app (an empty screen below, once something scrolled there). */}
+      <main ref={main} className="relative min-h-0 min-w-0 flex-1 overflow-y-auto max-[899px]:pb-16">
         <Outlet />
       </main>
       <QuickSearch open={searching} onClose={() => setSearching(false)} vid={vid} />

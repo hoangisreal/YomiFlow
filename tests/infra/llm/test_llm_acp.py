@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from support.paths import REPO_ROOT
 
+from yomiflow.engines.prescan.schema import CastList
 from yomiflow.infra.llm.acp import ACPProvider, outside_paths
 from yomiflow.infra.llm.base import make_provider
 from yomiflow.infra.llm.cli import QuotaExhaustedError
@@ -27,7 +28,9 @@ from yomiflow.infra.llm.errors import (
     SandboxViolationError,
     TransientError,
 )
+from yomiflow.infra.llm.jsonout import ask_json
 from yomiflow.infra.llm.profiles import PRESETS, ModelCaps, ProviderProfile
+from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest, Message, Usage
 from yomiflow.shared.errors import code_of
 
@@ -197,6 +200,35 @@ def test_errors_are_classified() -> None:
         _provider("hang", timeout=1.5).complete(REQ)
     with pytest.raises(FatalProviderError, match="gemini-4-neon, gemini-4-carbon"):
         _provider("echo").complete(REQ.model_copy(update={"model": "gpt-9"}))
+
+
+@pytest.mark.parametrize("behaviour", ["blocked", "blocked-midway"])
+def test_a_blocked_request_told_in_words_is_a_refusal(behaviour: str) -> None:
+    # agy ends the turn normally and says it in the answer: the words became bad JSON, or the end
+    # of the last translated line.
+    provider = _provider(behaviour)
+    with pytest.raises(RefusalError) as err:
+        provider.complete(REQ)
+    assert code_of(err.value) == ("agent_refused", {"name": "fake-acp"})
+    assert provider.metered  # it reports tokens, so a later answer without any is a notice
+    assert err.value.usage is not None and err.value.usage.output_tokens == 20
+
+
+def test_a_line_that_quotes_the_filter_is_a_translation() -> None:
+    assert _provider("quotes-filter").complete(REQ).text.startswith("[1] Màn hình hiện")
+
+
+def test_a_blocked_notebook_request_is_asked_once(tmp_path: Path) -> None:
+    with pytest.raises(RefusalError):
+        ask_json(
+            LLMRunner(_provider("blocked", tmp_path)),
+            model="gemini-4-neon",
+            system="TASK: cast",
+            user="Hello",
+            schema=CastList,
+            purpose="prescan.cast",
+        )
+    assert (tmp_path / "asked").read_text() == "x"
 
 
 def test_missing_or_unrunnable_binary_is_fatal(tmp_path: Path) -> None:

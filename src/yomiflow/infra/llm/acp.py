@@ -88,6 +88,11 @@ _WIN_DRIVE = re.compile(r"^[a-z]:[\\/]", re.I)
 # An answer to one of our prompts, whatever words it contains: a numbered line, a doubt
 # (`? [n] reason`), JSON, or the editor's bare "OK" (nothing to change).
 _ANSWER = re.compile(r"^\W*\[\d+\]|^\s*(?:[{\[]|```)|\A\W*OK\W*\Z", re.M | re.I)
+# agy ends a turn that Google's filter stopped like any other and says so in the answer, alone or
+# below the lines already written. Only its own mark may come first: a story can quote the words.
+_BLOCKED = re.compile(
+    r"^[\s⚠\ufe0f]*agent executor error:.*\bblocked by content safety filters\b", re.M | re.I
+)
 CANCEL_WAIT_S = 2.0
 # Listing models starts the agent and opens a session, without a prompt.
 MODEL_LIST_TIMEOUT_S = 60.0
@@ -427,14 +432,20 @@ class ACPProvider:
         self.metered = False
 
     def _check_asked(self, text: str, usage: Usage) -> None:
-        """Raise when the agent ended its turn normally with a notice instead of an answer.
+        """Raise when the agent ended its turn normally with a notice instead of an answer, or
+        with one that says the vendor's filter stopped it.
 
         agy does this when the plan's quota is used up: a message, zero tokens, no error. Such
         text must not count as a translation with every line missing."""
         if usage.input_tokens or usage.output_tokens:
             self.metered = True
-            return
-        if _ANSWER.search(text):
+        if _BLOCKED.search(text):
+            raise coded(
+                RefusalError(f"{self.name}: bộ lọc nội dung đã chặn yêu cầu", usage),
+                "agent_refused",
+                name=self.name,
+            )
+        if usage.input_tokens or usage.output_tokens or _ANSWER.search(text):
             return
         cause = classify(self.name, text)
         if isinstance(cause, AccountError):

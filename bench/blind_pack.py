@@ -142,7 +142,7 @@ class Passage(BaseModel):
     @property
     def words(self) -> int:
         # Japanese has no spaces: its characters are counted instead.
-        return sum(len(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]|\w+", x)) for x in self.source)
+        return sum(len(re.findall(r"[\u3040-\u30ff\u4e00-\u9fff]|[\w'’]+", x)) for x in self.source)
 
 
 def _side(spec: str) -> tuple[Path, int]:

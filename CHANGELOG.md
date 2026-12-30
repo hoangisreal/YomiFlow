@@ -8,10 +8,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The run monitor has "Switch model…" while a step translates: from the next scene on another model goes on, without stopping the run or changing the models in Settings.
 
 ### Changed
-- Breaking, command line: `yomiflow review` ends with exit code 1 when the model could not score some chapters or, reading the whole volume, some lines; the report is still printed, and the same command asks for those again. It said 0, as if the volume had been reviewed (#205).
-- Command line: `--chapters` with a chapter the volume does not have is refused. The others were translated and the wrong number was dropped without a word. The option given twice (`--chapters 1 --chapters 2`) takes both; the last one won.
-- The AI review asks about several scenes at once, as translating does: its repairs, scores and pronoun fixes take about a third of the time with four calls at once.
-- A book with one large stylesheet for many chapters is imported and exported about three times faster, and the price of a series and the start of the app take less work.
+- **Breaking:** `yomiflow review` ends with exit code 1 when the model could not score some chapters or, reading the whole volume, some lines; the report is still printed, and the same command asks for those again. It said 0, as if the volume had been reviewed (#205).
+- **Breaking:** `--chapters` with a chapter the volume does not have is refused; leave that number out. The others were translated and the wrong number was dropped without a word. The option given twice (`--chapters 1 --chapters 2`) takes both; the last one won.
+- **Performance:** the AI review asks about several scenes at once, as translating does: its repairs, scores and pronoun fixes take about a third of the time with four calls at once.
+- **Performance:** a book with one large stylesheet for many chapters is imported about ten times and exported about three times faster, and the price of a series and the start of the app take less work.
+- **Breaking:** a script that runs a model with a price in `config.toml` behind a gateway on this computer needs `--budget` or `--yes`, as for any paid model.
 
 ### Fixed
 - A step that ends early (Stop, Ctrl-C, an empty budget, a closed app) no longer pays again for what was already answered. The AI review goes on where it was, each chapter keeps its score, a long chapter keeps the parts read ahead, and learning from a reference and the model comparison keep their answers.
@@ -22,7 +23,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Several calls at once no longer end a run on its budget while there is still room: a call waits for what the others only reserved. The limit itself is as strict as before.
 - Two queues of one series, in the app and on the command line, no longer spend its budget twice: the second is refused while the first runs.
 - A subscription no longer uses up a budget in dollars when its model has the name of a priced one.
-- A model behind a gateway on this computer that has a price in `config.toml` is no longer shown as "$0 · runs on this machine": its calls were counted, but the estimate left them out. A script that uses one needs `--budget` or `--yes`, as for any paid model.
+- A model behind a gateway on this computer that has a price in `config.toml` is no longer shown as "$0 · runs on this machine": its calls were counted, but the estimate left them out.
 - What a failed try did cost is counted, also when a gateway reports the failure inside a normal answer.
 - Stop ends the wait before a retry. With a provider that asked for a minute, the job stayed on "stopping" for up to five. A model that fails after Stop no longer hands its lines to the next one.
 - Closing the app sends no further call, waits a little longer for the last answers, and puts down an estimated cost for a call that is still unanswered then. Its cost was missing from the budget.

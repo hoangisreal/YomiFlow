@@ -21,6 +21,7 @@ from fastapi import FastAPI
 
 from yomiflow import __version__
 from yomiflow.infra.llm.keys import install_log_redaction
+from yomiflow.infra.llm.runtime import record_unanswered
 from yomiflow.interfaces.web import app as web_app
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.usecases import services
@@ -37,8 +38,10 @@ TAURI_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.l
 # is), but a stray env var must not open the API to a remote page either.
 DEV_ORIGIN_ENV = "YOMIFLOW_DEV_ORIGIN"
 LOOPBACK_ORIGIN = re.compile(r"http://(localhost|127\.0\.0\.1):\d{1,5}")
-# Grace period for a clean uvicorn shutdown before we force the exit.
-EXIT_GRACE_S = 5.0
+# Grace period for a clean uvicorn shutdown and the last answers before we force the exit. The
+# shell kills the process 5 seconds after closing stdin (SHUTDOWN_GRACE in sidecar.rs).
+EXIT_GRACE_S = 4.0
+RECORD_WAIT_S = 0.7  # for writing down what is still unanswered then; the database may be busy
 
 
 def allowed_origins(dev_origin: str | None) -> list[str]:
@@ -64,9 +67,16 @@ def _watch_stdin(server: uvicorn.Server, jobs: JobManager) -> None:
     logger.info("stdin closed; shutting down")
     jobs.stop_all()  # at once: a job would go on paying while the server says goodbye
     server.should_exit = True
-    timer = threading.Timer(EXIT_GRACE_S, os._exit, args=(0,))
+    timer = threading.Timer(EXIT_GRACE_S, _force_exit)
     timer.daemon = True
     timer.start()
+
+
+def _force_exit() -> None:
+    writer = threading.Thread(target=record_unanswered, daemon=True)
+    writer.start()
+    writer.join(RECORD_WAIT_S)
+    os._exit(0)
 
 
 def main() -> int:
@@ -127,7 +137,8 @@ def _serve(token: str, settings: Settings) -> None:
         server.run(sockets=[sock])
     finally:
         app.state.opds_share.stop()
-        app.state.jobs.close()
+        # An answer may still come before the timer ends the process.
+        app.state.jobs.close(wait=EXIT_GRACE_S)
 
 
 if __name__ == "__main__":

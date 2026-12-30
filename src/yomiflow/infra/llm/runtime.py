@@ -5,14 +5,16 @@ This is the only place that retries: SDK clients are built with their own retrie
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import logging
 import random
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field
+from functools import partial
 
 from yomiflow.infra.llm.base import Provider
 from yomiflow.infra.llm.errors import (
@@ -26,6 +28,7 @@ from yomiflow.infra.llm.errors import (
     RefusalError,
     TransientError,
     TruncatedError,
+    UnansweredError,
     llm_error_code,
 )
 from yomiflow.infra.llm.pricing import Budget, ExtraPrices, cost_usd, estimate_cost, price_for
@@ -96,6 +99,42 @@ def call_place(chapter_id: int | None, scene_id: int | None = None) -> Iterator[
         yield
     finally:
         _place.reset(token)
+
+
+# Calls sent and not answered yet, each with what writes it down should the program end first.
+_unanswered: dict[object, Callable[[], None]] = {}
+_unanswered_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def _awaited(write_down: Callable[[], None]) -> Iterator[None]:
+    key = object()
+    with _unanswered_lock:
+        _unanswered[key] = write_down
+    try:
+        yield
+    finally:
+        with _unanswered_lock:
+            counted = _unanswered.pop(key, None) is None
+        if counted:  # the program is ending: its cost must not be counted a second time
+            raise Cancelled
+
+
+def record_unanswered() -> None:
+    """The program ends now: give every call still waiting for its answer a row with an estimated
+    cost. The vendor bills it, and the budget of the next run must know."""
+    with _unanswered_lock:
+        left = list(_unanswered.values())
+        _unanswered.clear()
+    for write_down in left:
+        try:
+            write_down()
+        except Exception:  # the others still have theirs to write
+            logger.exception("không ghi được chi phí của một lượt gọi đang chờ")
+
+
+# Runs once the worker threads are done: only calls made on a daemon thread are still left then.
+atexit.register(record_unanswered)
 
 
 @dataclass(frozen=True)
@@ -351,7 +390,15 @@ class LLMRunner:
         retried = False
         while True:
             try:
-                with self._turn(retry=attempt > 0):
+                write_down = partial(
+                    copy_context().run,  # the chapter and scene of this thread
+                    self._record_unanswered,
+                    purpose,
+                    request,
+                    attempt + 1,
+                    time.monotonic(),
+                )
+                with self._turn(retry=attempt > 0), _awaited(write_down):
                     result = self.provider.complete(request)
             except Cancelled:
                 if retried:
@@ -430,6 +477,19 @@ class LLMRunner:
         assert last is not None
         self._record_failed(purpose, request.model, last, attempt + 1, started)
         raise last
+
+    def _record_unanswered(
+        self, purpose: str, request: LLMRequest, attempts: int, started: float
+    ) -> None:
+        # About as long as what was sent, up to its limit, and none of it cached.
+        tokens = sum(len(m.content) for m in request.messages) // 3
+        reply = min(tokens, request.max_output_tokens or tokens)
+        cost = estimate_cost(
+            request.model, tokens, reply, self.prices, self.vendor, fetched=self.fetched_prices
+        )
+        error = UnansweredError("app đóng khi model chưa trả lời xong; chi phí là ước tính")
+        spent = 0.0 if self._plan else cost
+        self._record(purpose, request.model, None, spent, attempts, started, error)
 
     def _record_failed(
         self, purpose: str, model: str, exc: LLMError, attempts: int, started: float

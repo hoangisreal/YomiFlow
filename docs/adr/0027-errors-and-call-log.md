@@ -1,6 +1,6 @@
 # ADR-0027: Errors name the step, the model and the vendor's words; bad replies stay in the database
 
-**Status:** accepted (2026-12-24)
+**Status:** accepted (2026-12-24, amended 2026-12-30)
 
 ## Context
 A failed run said "HTTP 403: no permission" and nothing else: not the step, not which model of the route, not the
@@ -16,6 +16,9 @@ the app like a dead core. Vendor bodies were dropped on purpose: they can echo p
   says which provider, model, step and attempt failed; a job copies them to `outcome_data` (`at_step`, `at_model`).
 - **`llm_call`** also stores the error code, its masked text, the attempts, the chapter and the scene. The place
   comes from a context variable (`call_place`), not from another argument in every caller.
+- **Calls the program did not wait for:** one still unanswered when the app ends gets a row with an estimated cost
+  (`llm_unanswered`): the vendor bills it, and the volume's budget counts from these rows. A kill or a power cut
+  still leaves none.
 - **`bad_reply`** keeps replies the app could not use (missing lines, invalid JSON, cut off), newest 200 per volume,
   at most 20,000 characters each. They hold the book's text, so they stay in the database: never in a log file, an
   error message or anything exported for a bug report.

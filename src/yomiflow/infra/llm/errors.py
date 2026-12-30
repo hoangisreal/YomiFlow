@@ -178,6 +178,11 @@ def call_of(err: BaseException) -> FailedCall | None:
     return None
 
 
+class UnansweredError(LLMError):
+    """The program ended while the model was still answering: the vendor bills an answer nobody
+    received."""
+
+
 class TruncatedError(LLMError):
     """Output hit the token limit; the reply is incomplete.
 
@@ -206,6 +211,7 @@ def llm_error_code(err: LLMError) -> str:
         (TransientError, "llm_unavailable"),
         (RefusalError, "llm_refused"),
         (TruncatedError, "llm_truncated"),
+        (UnansweredError, "llm_unanswered"),
         (AccountError, "llm_account"),
         (ProviderError, "llm_provider"),
     )

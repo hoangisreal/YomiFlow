@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 import pytest
@@ -13,10 +14,17 @@ from yomiflow.infra.llm.errors import ConnectionLostError, RefusalError, Transie
 from yomiflow.infra.llm.gemini import GeminiProvider
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.openai_compat import OpenAICompatProvider
-from yomiflow.infra.llm.pricing import Budget
+from yomiflow.infra.llm.pricing import Budget, cost_usd
 from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
-from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
+from yomiflow.infra.llm.runtime import (
+    CallRecord,
+    LLMRunner,
+    RetryPolicy,
+    call_place,
+    record_unanswered,
+)
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
+from yomiflow.shared.errors import Cancelled
 
 _ANTHROPIC = ProviderProfile(
     name="claude-native", kind="anthropic", base_url="https://api.anthropic.com/v1"
@@ -81,3 +89,45 @@ def test_anthropic_retries_a_connection_dropped_mid_reply(
     with pytest.raises(TransientError) as err:
         claude.complete(SAMPLE_REQ)
     assert not isinstance(err.value, ConnectionLostError)  # the server was there: full retries
+
+
+def test_a_call_cut_short_by_the_end_of_the_program_is_written_down_once() -> None:
+    sent, answer = threading.Event(), threading.Event()
+
+    def slow(_request: LLMRequest) -> str:
+        sent.set()
+        assert answer.wait(10)
+        return "late"
+
+    rows: list[CallRecord] = []
+    runner = LLMRunner(MockProvider(responder=slow), recorder=rows.append)
+    # 3 million characters: a million tokens in; the answer has at most 1,000.
+    text = Message(role="user", content="x" * 3_000_000)
+    req = LLMRequest(model="deepseek-flash", messages=(text,), max_output_tokens=1_000)
+    ended: list[BaseException] = []
+
+    def ask() -> None:
+        try:
+            with call_place(7, 8):
+                runner.complete(req, purpose="translate.scene")
+        except Cancelled as exc:
+            ended.append(exc)
+
+    asking = threading.Thread(target=ask)
+    asking.start()
+    assert sent.wait(10)
+    record_unanswered()
+    record_unanswered()  # the timer and the normal end may both come to it
+    [row] = rows
+    assert (row.error, row.error_code) == ("UnansweredError", "llm_unanswered")
+    assert (row.chapter_id, row.scene_id, row.result) == (7, 8, None)
+    usage = Usage(input_tokens=1_000_000, cache_miss_tokens=1_000_000, output_tokens=1_000)
+    assert row.cost_usd == pytest.approx(cost_usd("deepseek-flash", usage)) and row.cost_usd > 0
+    answer.set()  # while the program is still busy ending: not counted again
+    asking.join(10)
+    assert ended and len(rows) == 1
+
+    short = LLMRequest(model="m", messages=(Message(role="user", content="x"),))
+    runner.complete(short, purpose="p")
+    record_unanswered()
+    assert len(rows) == 2  # an answered call leaves nothing behind

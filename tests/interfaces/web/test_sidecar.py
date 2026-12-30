@@ -1,17 +1,21 @@
 """Lifecycle of the desktop sidecar: token on stdin, READY line, bearer auth, exit on stdin EOF."""
 
+import json
 import os
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 from fastapi import WebSocket, WebSocketDisconnect
 from fastapi.testclient import TestClient
+from support.yf_helpers import fixture_volume
 
 from yomiflow.interfaces.sidecar import TAURI_ORIGINS, allowed_origins, create_app
 
@@ -120,6 +124,68 @@ def test_exits_when_stdin_closes(sidecar: tuple[subprocess.Popen[str], int]) -> 
     while proc.poll() is None and time.monotonic() < deadline:
         time.sleep(0.1)
     assert proc.poll() == 0
+
+
+def test_a_call_unanswered_when_the_app_closes_leaves_its_row(tmp_path: Path) -> None:
+    """The vendor bills it. The shell kills the sidecar 5 seconds after closing its stdin."""
+    from yomiflow.infra.store.db import open_db
+    from yomiflow.usecases.config import Settings
+
+    asked, done = threading.Event(), threading.Event()
+
+    class Model(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            asked.set()
+            done.wait(20)
+
+        def log_message(self, format: str, *args: object) -> None: ...
+
+    model = ThreadingHTTPServer(("127.0.0.1", 0), Model)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    settings = Settings(data_dir=tmp_path / "data")
+    settings.ensure_dirs()
+    made, conn, vol = fixture_volume(tmp_path)
+    conn.close()
+    made.rename(settings.db_path)
+    config = tmp_path / "config.toml"
+    config.write_text(
+        '[models]\nprescan_map = "fake:m"\nprescan_reduce = "fake:m"\n'
+        f'[providers.fake]\nbase_url = "http://127.0.0.1:{model.server_port}/v1"\n'
+        "requires_key = false\n",
+        encoding="utf-8",
+    )
+    env = {k: v for k, v in os.environ.items() if not k.lower().endswith("_proxy")} | {
+        "YOMIFLOW_DATA_DIR": str(settings.data_dir),
+        "YOMIFLOW_CONFIG": str(config),
+        "XDG_CONFIG_HOME": str(tmp_path),
+    }
+    pipe = subprocess.PIPE
+    proc = subprocess.Popen(SIDECAR_CMD, stdin=pipe, stdout=pipe, text=True, env=env)
+    assert proc.stdin is not None and proc.stdout is not None
+    try:
+        proc.stdin.write(TOKEN + "\n")
+        proc.stdin.flush()
+        port = int(proc.stdout.readline().split()[1])
+        start = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/v1/volumes/{vol}/jobs",
+            data=json.dumps({"kind": "prescan"}).encode(),
+            headers={"Authorization": f"Bearer {TOKEN}", "Content-Type": "application/json"},
+        )
+        urllib.request.urlopen(start, timeout=10).close()
+        assert asked.wait(20)
+        closed = time.monotonic()
+        proc.stdin.close()
+        assert proc.wait(10) == 0
+        assert time.monotonic() - closed < 5
+    finally:
+        done.set()
+        proc.kill()
+        proc.wait(10)
+        model.shutdown()
+        model.server_close()
+    with open_db(settings.db_path) as conn:
+        rows = conn.execute("SELECT volume_id, error_code FROM llm_call").fetchall()
+    assert [tuple(r) for r in rows] == [(vol, "llm_unanswered")]
 
 
 def test_writes_a_log_file_in_the_data_dir(tmp_path: Path) -> None:

@@ -1480,6 +1480,7 @@ export const vi = {
       'Không kết nối được tới máy chủ của model: kiểm tra mạng (hoặc tường lửa, proxy) rồi bấm chạy lại. Phần đã dịch vẫn được giữ',
     llm_refused: 'Model từ chối nội dung này ({{reason}})',
     llm_truncated: 'Câu trả lời của model bị cắt giữa chừng ({{reason}})',
+    llm_unanswered: 'App đóng khi model chưa trả lời xong ({{reason}})',
     llm_account: 'Tài khoản nhà cung cấp không dùng được: {{reason}}',
     llm_provider: 'Nhà cung cấp báo lỗi: {{reason}}',
     llm_bad_json:

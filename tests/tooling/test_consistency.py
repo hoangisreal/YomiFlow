@@ -29,9 +29,12 @@ def _module() -> Any:
     return mod
 
 
-def _volume(data: Path, address: list[str], hall: list[str], edge: str, term: str) -> str:
+def _volume(
+    data: Path, address: list[str], hall: list[str], edge: str, term: str, marked: int = 0
+) -> str:
     """Eight lines Rin says to Tomo about the guild hall, translated with these words for "you"
-    and for the hall; the notebook has ``edge`` and ``term``."""
+    and for the hall; the notebook has ``edge`` and ``term``. Line ``marked`` changes its words on
+    purpose."""
     data.mkdir()
     line = "<p>“You left the guild hall early,” Rin said to Tomo.</p>"
     epub = build_epub(data / "b.epub", [Chapter("c1.xhtml", "One", line * 8)])
@@ -58,7 +61,7 @@ def _volume(data: Path, address: list[str], hall: list[str], edge: str, term: st
                     origin="llm",
                     model="m",
                     cache_key=None,
-                    notes=f"⟦{i + 1}#1|ri>tomo⟧",
+                    notes=f"⟦{i + 1}#1|ri>tomo{'|p=tớ/anh' if i + 1 == marked else ''}⟧",
                 )
     return f"{data}:{vid}"
 
@@ -68,17 +71,19 @@ def test_lost_context_shows_in_the_quarter_where_it_was_lost(
 ) -> None:
     one = _volume(
         tmp_path / "one",
-        ["cậu"] * 6 + ["anh", "cậu"],
+        ["cậu"] * 5 + ["anh", "anh", "cậu"],
         ["hội quán"] * 4 + ["sảnh"] * 2 + ["hội quán"] * 2,
         edge="cậu",
         term="hội quán",
+        marked=6,
     )
     other = _volume(tmp_path / "other", ["anh"] * 8, ["hội quán"] * 8, "anh", "hội quán")
     assert _module().main([one, "--against", other]) == 0
     got = json.loads(capsys.readouterr().out)
     volume = got["volumes"][0]
     assert (volume["lines"], volume["translated"]) == (8, 8)
-    assert volume["address"] == {"percent": 87.5, "lines": 8, "by_quarter": [100, 100, 100, 50]}
+    assert volume["address"] == {"percent": 85.7, "lines": 7, "by_quarter": [100, 100, 100, 50]}
+    assert volume["on_purpose"] == 1
     assert volume["terms"] == {"percent": 75.0, "lines": 8, "by_quarter": [100, 100, 0, 100]}
     assert got["against"]["address"]["percent"] == 100
     assert got["compared"] == [

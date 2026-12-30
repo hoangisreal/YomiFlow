@@ -5,7 +5,8 @@
 Reads finished volumes and calls no model. For each volume, and for each quarter of it:
 
 - ``address``: of the spoken lines whose speaker and listener the notebook knows, how many use only
-  the forms of address the notebook has for that pair at that point of the story;
+  the forms of address the notebook has for that pair at that point of the story. Lines where the
+  model wrote down that it changes them on purpose (anger, a joke) are counted apart;
 - ``terms``: of the lines whose source holds a term of the notebook, how many hold its translation.
 
 A share that falls from quarter to quarter, or from volume to volume, is lost context. With
@@ -59,6 +60,7 @@ class Report:
     volume: int
     lines: int
     translated: int
+    on_purpose: int = 0
     address: list[Share] = field(default_factory=lambda: [Share() for _ in range(QUARTERS)])
     terms: list[Share] = field(default_factory=lambda: [Share() for _ in range(QUARTERS)])
     pairs: dict[tuple[str, str], str] = field(default_factory=dict)  # names → "tôi/cậu"
@@ -106,6 +108,9 @@ def measure(conn: sqlite3.Connection, volume_id: int) -> Report:
             wrong = forbidden_pronouns(
                 quotes[note.utterance - 1], edge.self_term, edge.other_term, original, also
             )
+            if wrong and note.deviation:
+                report.on_purpose += 1
+                continue
             report.address[quarter].add(not wrong)
             pair = (speaker.name, names.get(listener, listener))
             words.setdefault(pair, Counter())[f"{edge.self_term}/{edge.other_term}".lower()] += 1
@@ -130,6 +135,7 @@ def figures(report: Report) -> dict[str, object]:
             "lines": all_of.total,
             "by_quarter": [q.percent for q in quarters],
         }
+    out["on_purpose"] = report.on_purpose
     return out
 
 

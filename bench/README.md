@@ -24,7 +24,8 @@
 ## Có mất ngữ cảnh không
 
 `consistency.py` đếm trong bản dịch đã xong, không gọi model: xưng hô của từng cặp nhân vật và thuật ngữ có theo sổ tay
-không, theo từng phần tư của tập và từng tập của bộ. Tỷ lệ tụt dần nghĩa là mất ngữ cảnh. `--against` so sổ tay của hai
+không, theo từng phần tư của tập và từng tập của bộ. Tỷ lệ tụt dần nghĩa là mất ngữ cảnh. Dòng mà
+model ghi rõ là cố ý đổi xưng hô (nổi giận, đùa) được đếm riêng ở `on_purpose`. `--against` so sổ tay của hai
 lượt dịch, ví dụ một tập dịch riêng và chính tập đó dịch sau các tập trước.
 
 ## Vào và ra

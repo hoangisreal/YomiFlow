@@ -1,6 +1,6 @@
 # ADR-0017: Learn from a reference translation the user already has
 
-**Status:** accepted (2026-12-18)
+**Status:** accepted (2026-12-18, amended 2026-12-29)
 
 ## Context
 Many readers own a Vietnamese translation of earlier volumes. It settles what the notebook asks for: names, terms, how

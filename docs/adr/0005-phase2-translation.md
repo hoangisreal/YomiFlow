@@ -1,6 +1,6 @@
 # ADR-0005: Phase 2 translates scene by scene in cached multi-turn sessions
 
-**Status:** accepted
+**Status:** accepted (amended 2026-12-30)
 
 ## Context
 Input tokens dominate the cost, and cheap providers cache only an exact byte prefix they have already seen. Without

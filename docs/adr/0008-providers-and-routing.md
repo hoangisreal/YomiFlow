@@ -1,6 +1,6 @@
 # ADR-0008: First-party APIs by default, OpenAI-compatible profiles, model routes
 
-**Status:** accepted
+**Status:** accepted (amended 2026-12-30)
 
 ## Decision
 - **Defaults:** `deepseek-flash` for Phase 2 and map, `deepseek-v4-pro` for reduce and refine, `gemini-3.8-flash` for

@@ -58,6 +58,8 @@ uv run ruff format . && uv run ruff check .
 uv run mypy                           # strict, every .py file of the repo
 pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir desktop/app test
 ```
+What else to run, and when: "Testing" in [`AGENTS.md`](AGENTS.md).
+
 The API contract is snapshotted: after changing `/api/v1`, run
 `uv run python desktop/scripts/openapi.py desktop/app/openapi.json` and `pnpm --dir desktop/app gen:api`.
 

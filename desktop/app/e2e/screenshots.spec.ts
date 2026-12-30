@@ -1,10 +1,10 @@
-// UI screenshots per OS (opt-in: SHOTS=<dir> pnpm e2e screenshots). Not a test of behaviour: it
-// walks every page in Vietnamese (the default UI language) at the Tauri window size so the
-// maintainer can eyeball fonts and layout on each OS without owning a Windows or a Mac.
+// UI screenshots, to eyeball fonts and layout on each OS without owning a Windows or a Mac
+// (.github/workflows/ui-shots.yml; here: SHOTS=<dir> pnpm e2e screenshots). It walks every page in
+// Vietnamese (the default UI language) at the Tauri window size. Every `pnpm e2e` walks it too:
+// skipped without SHOTS, it broke for weeks before anybody wanted the pictures.
 import { expect, test, type Page } from '@playwright/test'
 
-const DIR = process.env.SHOTS ?? ''
-test.skip(!DIR, 'set SHOTS=<dir> to capture screenshots')
+const DIR = process.env.SHOTS || 'test-results/shots'
 test.use({ viewport: { width: 1200, height: 800 }, locale: 'vi-VN' })
 
 /** Screenshot once loaders are gone and the page has finished fading up from opacity 0
@@ -20,7 +20,16 @@ async function capture(page: Page, name: string) {
       .getAnimations()
       .every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity),
   )
-  await page.screenshot({ path: `${DIR}/${name}.png`, fullPage: true })
+  // Only <main> scrolls. A document taller than the window shows an empty screen below the app as
+  // soon as something scrolls it: End, or the focus landing on a hidden file input.
+  const beyond = () => page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)
+  expect(await beyond(), `${name}: the window scrolls past the app`).toBeLessThanOrEqual(0)
+  // The whole page in one picture: as tall as what <main> holds.
+  const window_ = page.viewportSize()!
+  const tall = await page.locator('main').evaluate((main) => main.scrollHeight - main.clientHeight)
+  await page.setViewportSize({ width: window_.width, height: Math.min(window_.height + tall, 6000) })
+  await page.screenshot({ path: `${DIR}/${name}.png` })
+  await page.setViewportSize(window_)
 }
 
 test('capture every page', async ({ page }) => {
@@ -37,7 +46,7 @@ test('capture every page', async ({ page }) => {
   await shot('1-thu-vien')
 
   await page.getByRole('link', { name: /Little Fixture Novel/ }).click()
-  const translate = page.getByRole('button', { name: 'Dịch tập này', exact: true })
+  const translate = page.getByRole('button', { name: /^Dịch tự động/ })
   const done = page.getByText('Chạy thử xong (chưa dịch)', { exact: true })
   await expect(translate.or(done)).toBeVisible()
   await settled()

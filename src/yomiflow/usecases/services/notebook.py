@@ -12,7 +12,12 @@ from pydantic import BaseModel
 from yomiflow.content.bible import style_presets, termsets
 from yomiflow.content.bible import usage as bible_usage
 from yomiflow.content.bible.io import load_bible, save_bible
-from yomiflow.content.bible.model import Bible, bible_problems, changed_characters
+from yomiflow.content.bible.model import (
+    Bible,
+    bible_problems,
+    changed_characters,
+    former_narrators,
+)
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError, StoreError
@@ -71,7 +76,8 @@ def dismiss_bible_changes(
 def _note_changes(conn: sqlite3.Connection, volume_id: int, old: Bible, saved: Bible) -> list[str]:
     """Characters an edit changed, remembered with the edit until their scenes are redone."""
     changed = sorted(changed_characters(old, saved))
-    repo.note_bible_change(conn, volume_id, changed)
+    told = former_narrators(old, saved, repo.get_volume(conn, volume_id).ordinal)
+    repo.note_bible_change(conn, volume_id, changed, narrated=told)
     return changed
 
 

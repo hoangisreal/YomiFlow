@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,13 +17,14 @@ from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Bible, Character, Edge, GlossaryEntry
 from yomiflow.engines.prescan import suggest
 from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.cli.output import ExitCode
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases import services
-from yomiflow.usecases.config import ModelChoice, Settings
+from yomiflow.usecases.config import ModelChoice, Settings, StepEffort
 from yomiflow.usecases.library.importing import import_epub
 
 LINE = "The lantern vanished behind the hill."
@@ -121,7 +123,9 @@ def test_a_proposal_waits_until_it_is_ticked(
     assert [e["label"] for e in left["proposal"]["entries"]] == ["Rin → Tom"]
     body = {"changes": first["changes"], "revision": seen["revision"]}
     assert client.post(f"{url}/changes", json=body).status_code == 409
-    assert client.delete(f"{url}/proposal").json()["proposal"] is None
+    assert client.delete(f"{url}/proposal/another").json()["proposal"] is not None
+    seen_id = left["proposal"]["id"]
+    assert client.delete(f"{url}/proposal/{seen_id}").json()["proposal"] is None
     assert client.get(f"{url}/proposal").json()["proposal"] is None
     # It is a cost of its own in the monitor.
     costs = client.get(f"/api/v1/volumes/{vid}/step-costs").json()
@@ -163,6 +167,7 @@ def test_a_failed_answer_leaves_the_proposal_before_it(
         ("deepseek:deepseek-flash", False, True),
         ("agy:gemini-3.8-flash", True, False),  # a plan, though that name has a price
         ("openrouter:some/model", False, False),
+        ("ollama:deepseek-flash", False, False),  # on this computer, whatever its name
     ],
 )
 def test_what_asking_costs_is_known_before_it_is_asked(
@@ -172,6 +177,10 @@ def test_what_asking_costs_is_known_before_it_is_asked(
     choice = settings.model_copy(update={"prescan_reduce": ModelChoice.parse(model)})
     view = services.proposal_view(choice, vid)
     assert (view.model, view.quota, bool(view.usd)) == (model, quota, priced)
+    assert (view.usd is None) == model.startswith("openrouter")
+    if priced:  # reasoning is paid for too
+        thinking = choice.model_copy(update={"effort": StepEffort(prescan_reduce="high")})
+        assert (services.proposal_view(thinking, vid).usd or 0) > 2 * (view.usd or 0)
 
 
 @pytest.mark.parametrize("request_", ["", "   "])
@@ -223,3 +232,104 @@ def test_the_command_line_shows_first_and_saves_only_when_told(
     assert terms() == [LINE, "Moon Gate"]
     left = services.proposal_view(settings, vid).proposal
     assert left is not None and [(e.label, e.state) for e in left.entries] == [("Tom", "deleted")]
+
+
+NOBODY = {"kind": "person", "op": "edit", "key": "Bob", "notes": "x"}
+
+
+@pytest.mark.parametrize(
+    "replies",
+    [
+        ["not JSON", json.dumps({"answer": "", "changes": [TERM, NOBODY]})],
+        [json.dumps({"answer": "", "changes": [TERM, NOBODY]}), "not JSON"],
+        [json.dumps({"answer": "", "changes": [TERM, TERM | {"note": 5}]})] * 2,
+    ],
+    ids=["mended to a mixed one", "mixed and not mended", "one malformed"],
+)
+def test_what_can_be_used_of_a_paid_answer_is_kept(
+    app: tuple[TestClient, Settings, int], monkeypatch: pytest.MonkeyPatch, replies: list[str]
+) -> None:
+    client, settings, vid = app
+    mock = MockProvider(replies)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test")
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: mock)
+    assert _ask(client, vid, "thêm Moon Gate")["status"] == "done"
+    assert len(mock.calls) == 2
+    proposal = services.proposal_view(settings, vid).proposal
+    assert proposal is not None
+    assert [e.label for e in proposal.entries if e.changes] == ["Moon Gate"]
+    assert proposal.malformed == (replies[0] == replies[1])
+
+
+def test_another_object_is_no_answer(
+    app: tuple[TestClient, Settings, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings, vid = app
+    _model(monkeypatch, {"answer": "", "changes": [TERM]})
+    _ask(client, vid, "một")
+    _model(monkeypatch, {"error": "busy"}, {})
+    assert _ask(client, vid, "hai")["status"] == "failed"
+    kept = services.proposal_view(settings, vid).proposal
+    assert kept is not None and kept.request == "một"
+
+
+def test_asking_again_names_no_phrase_that_was_left_out(
+    app: tuple[TestClient, Settings, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, settings, vid = app
+    with open_db(settings.db_path) as conn, transaction(conn):
+        series = repo.get_volume(conn, vid).series_id
+        bible = load_bible(conn, series)
+        bible.glossary[0].aliases = ["Luna"]
+        save_bible(conn, series, bible)
+    taken = TERM | {"aliases": ["Luna"]}
+    mock = _model(monkeypatch, *[{"answer": "", "changes": [taken]}] * 2)
+    _ask(client, vid, "thêm Moon Gate")
+    assert len(mock.calls) == 2
+    assert "change_name_taken" in mock.calls[1].messages[-1].content
+    assert not any(LINE in m.content for c in mock.calls for m in c.messages)
+
+
+def test_stop_asks_no_second_time_and_keeps_the_answer(
+    app: tuple[TestClient, Settings, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _client, settings, vid = app
+    stop = threading.Event()
+
+    def stopped_meanwhile(_request: LLMRequest) -> str:
+        stop.set()
+        return json.dumps({"answer": "", "changes": [TERM, NOBODY]})
+
+    mock = MockProvider(responder=stopped_meanwhile)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test")
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: mock)
+    seen = services.suggest_changes(settings, vid, "thêm Moon Gate", cancel=stop)
+    assert len(mock.calls) == 1 and seen.proposal is not None
+    assert [bool(e.changes) for e in seen.proposal.entries] == [False, True]
+
+
+def test_a_proposal_is_for_the_notebook_it_was_asked_about(
+    app: tuple[TestClient, Settings, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _client, settings, vid = app
+    _model(monkeypatch, {"answer": "", "changes": [TERM]})
+    services.suggest_changes(settings, vid, "thêm Moon Gate")
+    with open_db(settings.db_path) as conn, transaction(conn):
+        home = repo.get_volume(conn, vid).series_id
+        other = conn.execute("INSERT INTO series (name) VALUES ('T') RETURNING id").fetchone()
+        conn.execute("UPDATE volume SET series_id = ? WHERE id = ?", (other[0], vid))
+    assert services.proposal_view(settings, vid).proposal is None
+    with open_db(settings.db_path) as conn, transaction(conn):
+        conn.execute("UPDATE volume SET series_id = ? WHERE id = ?", (home, vid))
+    assert services.proposal_view(settings, vid).proposal is not None
+    with open_db(settings.db_path) as conn, transaction(conn):
+        repo.add_event(conn, volume_id=vid, kind=repo.NOTEBOOK_RESET, payload={})
+    assert services.proposal_view(settings, vid).proposal is None
+
+
+def test_the_proposal_of_an_unknown_volume_is_not_found(
+    app: tuple[TestClient, Settings, int],
+) -> None:
+    client = app[0]
+    assert client.get("/api/v1/volumes/999/bible/proposal").status_code == 404
+    assert client.delete("/api/v1/volumes/999/bible/proposal/x").status_code == 404

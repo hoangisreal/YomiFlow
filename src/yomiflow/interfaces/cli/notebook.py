@@ -155,6 +155,8 @@ def _bible_suggest(args: argparse.Namespace, settings: Settings) -> int:
     for e in entries:
         said = ", ".join(f"{f.name}: {f.mine or '—'} → {f.theirs or '—'}" for f in e.fields)
         print(f"  {signs[e.state]} {e.kind} {e.label}: {said or e.code}")
+    if seen.proposal.malformed:
+        print(f"  bỏ {seen.proposal.malformed} mục model viết sai dạng")
     # Nobody has read the list yet: what would go is left for the reader to tick in the app.
     deletions = sum(e.state == "deleted" for e in entries)
     changes = [change for e in entries if e.state != "deleted" for change in e.changes]

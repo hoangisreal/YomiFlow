@@ -1343,8 +1343,27 @@ export interface paths {
         get: operations["bible_proposal_api_v1_volumes__vid__bible_proposal_get"];
         put?: never;
         post?: never;
-        /** Bible Proposal Dismiss */
-        delete: operations["bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal_delete"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/bible/proposal/{proposal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Bible Proposal Dismiss
+         * @description Drops this one; a newer one stays and is in the answer.
+         */
+        delete: operations["bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal__proposal_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4098,6 +4117,13 @@ export interface components {
             dry_run: boolean;
             /** Entries */
             entries: components["schemas"]["SharedEntry"][];
+            /** Id */
+            id: string;
+            /**
+             * Malformed
+             * @default 0
+             */
+            malformed: number;
             /** Model */
             model: string;
             /** Request */
@@ -7937,12 +7963,13 @@ export interface operations {
             };
         };
     };
-    bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal_delete: {
+    bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal__proposal_id__delete: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 vid: number;
+                proposal_id: string;
             };
             cookie?: never;
         };

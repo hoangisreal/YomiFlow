@@ -83,7 +83,9 @@ const place = (at?: Schemas['Anchor'] | null) => (at ? `${at.volume} ${at.chapte
 function Row({ e, on, off, onFlip }: { e: Entry; on: boolean; off: boolean; onFlip: (on: boolean) => void }) {
   const { t } = useTranslation()
   const label = e.kind === 'style' ? t('bible.styleNotes') : e.label.replace('*group', t('bible.everyone'))
-  const gone = e.fields.find((f) => f.name === 'pairs')
+  // Who goes takes these along; the rest of a person who goes is no news.
+  const along = e.state === 'deleted' ? e.fields.filter((f) => f.name === 'pairs' || f.name === 'chapters') : []
+  const fields = e.state === 'deleted' && e.kind === 'person' ? [] : e.fields
   const value = (field: string, text: string) =>
     field === 'gender' ? t(`bible.genders.${text}`, { defaultValue: text }) : text
   return (
@@ -92,20 +94,25 @@ function Row({ e, on, off, onFlip }: { e: Entry; on: boolean; off: boolean; onFl
       <span className="min-w-0 flex-1">
         <span className="font-medium">{label}</span>
         <span className="block text-xs whitespace-pre-line">
-          {e.state === 'deleted' && (gone ? t('bible.ask.pairsToo', { count: Number(gone.mine) }) : null)}
-          {e.state !== 'deleted' && e.fields.map((f, n) => (
+          {along.map((f) => (
+            <span key={f.name} className="mr-3 inline-block text-rust">
+              {t(`bible.ask.${f.name}Too`, { count: Number(f.mine) })}
+            </span>
+          ))}
+          {fields.map((f, n) => (
             <Fragment key={n}>
-              {f.start && place(f.start) !== place(e.fields[n - 1]?.start) && (
+              {f.start && place(f.start) !== place(fields[n - 1]?.start) && (
                 <span className="block text-ink-muted">{t('bible.from', { volume: f.start.volume, n: f.start.chapter })}</span>
               )}
               <span className="mr-3 inline-block">
                 {e.kind !== 'style' && <span className="text-ink-muted">{t(`bible.share.field.${f.name}`, { defaultValue: f.name })}: </span>}
-                {e.state === 'differs' && f.mine && (
+                {(e.state === 'differs' || e.state === 'deleted') && f.mine && (
                   <>
-                    <del className="text-ink-muted">{value(f.name, f.mine)}</del> →{' '}
+                    <del className="text-ink-muted">{value(f.name, f.mine)}</del>
+                    {(f.theirs || e.state === 'differs') && ' → '}
                   </>
                 )}
-                {f.theirs ? value(f.name, f.theirs) : t('bible.ask.cleared')}
+                {f.theirs ? value(f.name, f.theirs) : e.state === 'deleted' ? null : t('bible.ask.cleared')}
               </span>
             </Fragment>
           ))}

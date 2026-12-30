@@ -4636,6 +4636,15 @@
       "title": "Entries",
       "type": "array"
      },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "malformed": {
+      "default": 0,
+      "title": "Malformed",
+      "type": "integer"
+     },
      "model": {
       "title": "Model",
       "type": "string"
@@ -4646,6 +4655,7 @@
      }
     },
     "required": [
+     "id",
      "request",
      "answer",
      "at",
@@ -11346,46 +11356,6 @@
    }
   },
   "/api/v1/volumes/{vid}/bible/proposal": {
-   "delete": {
-    "operationId": "bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal_delete",
-    "parameters": [
-     {
-      "in": "path",
-      "name": "vid",
-      "required": true,
-      "schema": {
-       "title": "Vid",
-       "type": "integer"
-      }
-     }
-    ],
-    "responses": {
-     "200": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/ProposalView"
-        }
-       }
-      },
-      "description": "Successful Response"
-     },
-     "422": {
-      "content": {
-       "application/json": {
-        "schema": {
-         "$ref": "#/components/schemas/HTTPValidationError"
-        }
-       }
-      },
-      "description": "Validation Error"
-     }
-    },
-    "summary": "Bible Proposal Dismiss",
-    "tags": [
-     "v1"
-    ]
-   },
    "get": {
     "description": "What a model proposed last (job ``notebook-suggest``) against the notebook as it is\nnow, and what asking costs. Send the ``changes`` of the ticked entries to\n``bible/changes``: nothing is saved before.",
     "operationId": "bible_proposal_api_v1_volumes__vid__bible_proposal_get",
@@ -11423,6 +11393,58 @@
      }
     },
     "summary": "Bible Proposal",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/proposal/{proposal_id}": {
+   "delete": {
+    "description": "Drops this one; a newer one stays and is in the answer.",
+    "operationId": "bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal__proposal_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "proposal_id",
+      "required": true,
+      "schema": {
+       "title": "Proposal Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProposalView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Proposal Dismiss",
     "tags": [
      "v1"
     ]

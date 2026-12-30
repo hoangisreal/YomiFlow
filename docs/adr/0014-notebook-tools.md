@@ -37,9 +37,12 @@ Fixing recurring wording by hand is slow, and each series has its own terms and 
 - **A model may propose changes, never make them.** Asked in the reader's words, the reduce model gets the request and
   the notebook (no quotes, no kept phrases, no text of the book) and answers with the same list of changes. They are
   checked like any other, sent back once when some cannot be used, and wait as an `event`, compared with the notebook
-  as it is each time they are shown. The reader ticks what is saved; a deletion is never ticked beforehand. A model
-  cannot set a relation or where a pair starts, since the rule table and the text decide those (ADR-0004). It is one
-  call, paid, under the volume lock and budget. A dry run never replaces a proposal that was paid for.
+  as it is each time they are shown. The reader ticks what is saved, and any choice of the usable ones can be; a
+  deletion is never ticked beforehand. A model cannot set a relation or where a pair starts, nor clear the words of a
+  pair, since the rule table and the text decide those (ADR-0004). It is one paid call, and a second one when some
+  cannot be used, under the volume lock and budget; what is usable of the first answer is kept when the second fails.
+  The names of then are kept with it, so that an id given to somebody else does not pass for the person meant. A dry
+  run never replaces a proposal that was paid for.
 - **The free checks run again after an edit**, over the lines already translated, unless only a note, a
   description or the style changed; a failed check never makes a saved edit look refused. The app offers the paid
   retranslation of the scenes concerned and never starts it.

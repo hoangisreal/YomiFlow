@@ -136,11 +136,12 @@ def add_routes(r: APIRouter, settings: Settings) -> None:
         """What a model proposed last (job ``notebook-suggest``) against the notebook as it is
         now, and what asking costs. Send the ``changes`` of the ticked entries to
         ``bible/changes``: nothing is saved before."""
-        return store_call(lambda: services.proposal_view(settings, vid))
+        return edit_call(lambda: services.proposal_view(settings, vid))
 
-    @r.delete("/volumes/{vid}/bible/proposal")
-    def bible_proposal_dismiss(vid: int) -> services.ProposalView:
-        return store_call(lambda: services.dismiss_proposal(settings, vid))
+    @r.delete("/volumes/{vid}/bible/proposal/{proposal_id}")
+    def bible_proposal_dismiss(vid: int, proposal_id: str) -> services.ProposalView:
+        """Drops this one; a newer one stays and is in the answer."""
+        return edit_call(lambda: services.dismiss_proposal(settings, vid, proposal_id))
 
     @r.post("/volumes/{vid}/reference", status_code=201)
     def reference_add(vid: int, file: Annotated[UploadFile, File()]) -> services.ReferenceView:

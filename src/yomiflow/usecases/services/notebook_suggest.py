@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import uuid
 from typing import Any
 
 from pydantic import BaseModel, TypeAdapter
@@ -19,7 +20,7 @@ from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings, effort_for
-from yomiflow.usecases.estimate import call_price, uses_quota
+from yomiflow.usecases.estimate import call_price, costs_no_money, reasoning_cost, uses_quota
 from yomiflow.usecases.services.address import address_rules
 from yomiflow.usecases.services.locks import _locked
 from yomiflow.usecases.services.runners import (
@@ -38,10 +39,12 @@ _CHANGES: TypeAdapter[list[NotebookChange]] = TypeAdapter(list[NotebookChange])
 
 
 class Proposal(BaseModel):
+    id: str
     request: str
     answer: str  # what the model says about it, in the reader's language
     at: str
     model: str
+    malformed: int = 0  # changes the model wrote in a form nobody can read; left out
     dry_run: bool  # no model was asked: the entries are a sample
     entries: list[SharedEntry]  # against the notebook as it is now; empty: all of it is there
 
@@ -50,8 +53,8 @@ class ProposalView(BaseModel):
     revision: str  # of the notebook the entries were compared with
     proposal: Proposal | None
     model: str  # the one that would be asked
-    quota: bool  # it runs on a subscription: no price then
-    usd: float | None  # what asking once would cost; None without ``quota``: price unknown
+    quota: bool  # it runs on a subscription
+    usd: float | None  # about one call; 0 on a subscription or this computer, None: unknown
 
 
 def proposal_view(settings: Settings, volume_id: int) -> ProposalView:
@@ -68,27 +71,51 @@ def _view(
     vol = repo.get_volume(conn, volume_id)
     bible = load_bible(conn, vol.series_id)
     choice = settings.prescan_reduce
-    quota = uses_quota(settings, choice)
-    tokens = suggest.estimate_tokens(bible, vol.ordinal)
-    kept = kept or repo.latest_event(conn, volume_id=volume_id, kind=SUGGESTED_EVENT)
+    kept = kept or _kept(conn, volume_id)
     proposal = None
-    if kept is not None:
+    # Moved to another series, the volume has another notebook, which nobody asked about.
+    if kept is not None and kept["series_id"] == vol.series_id:
         changes = _CHANGES.validate_python(kept["changes"])
         proposal = Proposal(
+            id=kept["id"],
             request=kept["request"],
             answer=kept["answer"],
             at=kept["at"],
             model=kept["model"],
+            malformed=kept["malformed"],
             dry_run=kept["dry_run"],
-            entries=proposed_entries(bible, changes, volume=vol.ordinal, rules=address_rules()),
+            entries=proposed_entries(
+                bible,
+                changes,
+                volume=vol.ordinal,
+                rules=address_rules(),
+                people=kept["people"],
+            ),
         )
     return ProposalView(
         revision=bible.digest(),
         proposal=proposal,
         model=str(choice),
-        quota=quota,
-        usd=None if quota else call_price(settings, choice, *tokens),
+        quota=uses_quota(settings, choice),
+        usd=_price(settings, suggest.estimate_tokens(bible, vol.ordinal)),
     )
+
+
+def _price(settings: Settings, tokens: tuple[int, int]) -> float | None:
+    choice = settings.prescan_reduce
+    if costs_no_money(settings, choice):
+        return 0.0
+    call = call_price(settings, choice, *tokens)
+    level = effort_for(settings, "prescan_reduce")
+    thought = reasoning_cost(settings, choice, "prescan_reduce", level, tokens[0])
+    return None if call is None or thought is None else call + thought
+
+
+def _kept(conn: sqlite3.Connection, volume_id: int) -> dict[str, Any] | None:
+    row = repo.event_since(
+        conn, volume_id=volume_id, kind=SUGGESTED_EVENT, resets=(repo.NOTEBOOK_RESET,)
+    )
+    return None if row is None else row.payload
 
 
 @_locked
@@ -134,29 +161,36 @@ def suggest_changes(
         thinking=effort_for(settings, "prescan_reduce"),
     )
     reply = suggest.ask_changes(
-        runner, choice.model, bible, request, volume=vol.ordinal, rules=rules
+        runner, choice.model, bible, request, volume=vol.ordinal, rules=rules, cancel=cancel
     )
     payload = {
+        "id": uuid.uuid4().hex,
+        "series_id": vol.series_id,
+        "people": {c.id: c.name for c in bible.characters},
         "request": request,
         "answer": reply.answer.strip(),
         "at": _utcnow().isoformat(timespec="seconds"),
         "model": str(choice),
+        "malformed": reply.malformed,
         "dry_run": runner.provider.name == repo.DRY_RUN_MODEL,
         "version": suggest.SUGGEST_VERSION,
         "changes": _CHANGES.dump_python(reply.changes, mode="json"),
     }
     with open_db(settings.db_path) as conn:
         with transaction(conn):
-            before = repo.latest_event(conn, volume_id=volume_id, kind=SUGGESTED_EVENT)
+            before = _kept(conn, volume_id)
             # A trial without a model does not cost the reader an answer they paid for.
             if before is None or before["dry_run"] or not payload["dry_run"]:
                 repo.replace_event(conn, volume_id=volume_id, kind=SUGGESTED_EVENT, payload=payload)
         return _view(conn, settings, volume_id, payload)
 
 
-def dismiss_proposal(settings: Settings, volume_id: int) -> ProposalView:
+def dismiss_proposal(settings: Settings, volume_id: int, proposal_id: str) -> ProposalView:
+    """Only the one the reader saw: a newer answer, paid for in another window, stays."""
     with open_db(settings.db_path) as conn:
         repo.get_volume(conn, volume_id)
         with transaction(conn):
-            repo.delete_events(conn, volume_id=volume_id, kind=SUGGESTED_EVENT)
+            kept = _kept(conn, volume_id)
+            if kept is not None and kept["id"] == proposal_id:
+                repo.delete_events(conn, volume_id=volume_id, kind=SUGGESTED_EVENT)
         return _view(conn, settings, volume_id)

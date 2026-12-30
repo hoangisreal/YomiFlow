@@ -3,17 +3,28 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+import logging
+import threading
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Final
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
-from yomiflow.content.bible.changes import NotebookChange
+from yomiflow.content.bible.changes import (
+    NotebookChange,
+    PairChange,
+    PersonChange,
+    StyleChange,
+    TermChange,
+)
 from yomiflow.content.bible.model import KEEP_CATEGORY, Bible, edge_key
 from yomiflow.content.bible.proposal import proposed_entries
 from yomiflow.content.bible.xungho import Rule
+from yomiflow.infra.llm.errors import LLMError
 from yomiflow.infra.llm.jsonout import ask_json
 from yomiflow.infra.llm.runtime import LLMRunner
+
+logger = logging.getLogger(__name__)
 
 SUGGEST_VERSION: Final = "sug-v1"
 SUGGEST_HEADER: Final = "TASK: suggest notebook changes"
@@ -55,8 +66,43 @@ Rules:
 
 
 class SuggestReply(BaseModel):
-    answer: Annotated[str, Field(max_length=2000)] = ""
-    changes: Annotated[list[NotebookChange], Field(max_length=MAX_PROPOSED)] = []
+    answer: str = ""
+    changes: list[NotebookChange] = []
+    malformed: int = 0  # changes left out because they could not be read
+
+
+class _Raw(BaseModel):
+    answer: str = ""
+    # Required: a reply without it is no answer, not "nothing to change".
+    changes: Annotated[list[Any], Field(max_length=MAX_PROPOSED)] | None
+
+
+_KINDS: Final[Mapping[str, type[PersonChange | PairChange | TermChange | StyleChange]]] = {
+    "person": PersonChange,
+    "pair": PairChange,
+    "term": TermChange,
+    "style": StyleChange,
+}
+
+
+def _read(raw: _Raw) -> tuple[SuggestReply, list[str]]:
+    """The changes one by one, so that a malformed one costs only itself, and what is wrong with
+    those left out."""
+    changes: list[NotebookChange] = []
+    wrong: list[str] = []
+    for n, item in enumerate(raw.changes or [], 1):
+        kind = _KINDS.get(str(item.get("kind"))) if isinstance(item, dict) else None
+        if kind is None:
+            wrong.append(f"change {n}: unknown kind")
+            continue
+        said = {k: v for k, v in item.items() if k in kind.model_fields and v is not None}
+        try:
+            changes.append(kind.model_validate(said))
+        except ValidationError as err:
+            first = err.errors(include_url=False)[0]
+            wrong.append(f"change {n}: {'.'.join(map(str, first['loc']))}: {first['msg']}")
+    reply = SuggestReply(answer=raw.answer[:2000], changes=changes, malformed=len(wrong))
+    return reply, wrong
 
 
 def ask_changes(
@@ -67,30 +113,43 @@ def ask_changes(
     *,
     volume: int,
     rules: Sequence[Rule],
+    cancel: threading.Event,
 ) -> SuggestReply:
     """What the model proposes. Told once which of its changes the notebook would refuse; those it
-    leaves wrong are shown as such, so that a paid answer is not lost to one bad entry."""
-    told = False
+    leaves wrong are shown as such. An answer that was paid for is never lost to one bad entry,
+    nor to what comes of asking again."""
+    kept: SuggestReply | None = None
 
-    def check(reply: SuggestReply) -> None:
-        nonlocal told
+    def check(raw: _Raw) -> None:
+        nonlocal kept
+        reply, bad = _read(raw)
+        first, kept = kept is None, reply
+        if not first or cancel.is_set():
+            return
         entries = proposed_entries(bible, reply.changes, volume=volume, rules=rules)
-        bad = [f"{e.kind} {e.label}: {e.code} {e.params}" for e in entries if not e.changes]
-        if bad and not told:
-            told = True
+        # Without the params: they may name an entry that is not sent, as a line of the book.
+        bad += [f"{e.kind} {e.label}: {e.code}" for e in entries if not e.changes]
+        if bad:
             raise ValueError("the notebook refuses these changes:\n" + "\n".join(bad))
 
-    return ask_json(
-        runner,
-        model=model,
-        system=SUGGEST_SYSTEM,
-        user=suggest_prompt(bible, request, volume=volume),
-        schema=SuggestReply,
-        purpose=PURPOSE,
-        max_output_tokens=MAX_OUTPUT,
-        max_echo_chars=8000,  # to mend its list the model has to see it
-        check=check,
-    )
+    try:
+        ask_json(
+            runner,
+            model=model,
+            system=SUGGEST_SYSTEM,
+            user=suggest_prompt(bible, request, volume=volume),
+            schema=_Raw,
+            purpose=PURPOSE,
+            max_output_tokens=MAX_OUTPUT,
+            max_echo_chars=8000,  # to mend its list the model has to see it
+            check=check,
+        )
+    except LLMError:
+        if kept is None:
+            raise
+        logger.warning("%s: dùng câu trả lời đầu, lần hỏi lại không xong", PURPOSE)
+    assert kept is not None  # ``check`` saw the reply that was taken
+    return kept
 
 
 def suggest_prompt(bible: Bible, request: str, *, volume: int) -> str:

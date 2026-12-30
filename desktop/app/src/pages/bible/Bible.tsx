@@ -14,7 +14,7 @@ import { stepPrice, usePlan, useStartJob, useVid } from '../../lib/jobs/volume'
 import { useEditing } from './editing'
 import { Pairs } from './Pairs'
 import { People } from './People'
-import { AskAi } from './AskAi'
+import { AskAi, type Asking } from './AskAi'
 import { ShareNotebook } from './ShareNotebook'
 import { Style } from './Style'
 import { Terms } from './Terms'
@@ -70,7 +70,7 @@ function Parts({
   const book = useNotebook(vid, view, revision)
   const editing = useEditing()
   const [tab, setTab] = useState<Tab>(() => (rows.some((r) => r.needs_review) ? 'pairs' : 'people'))
-  const [request, setRequest] = useState('')
+  const [asking, setAsking] = useState<Asking>({ request: '', of: '', picked: {} }) // here: another tab must not lose it
   // How many of this volume's lines use each entry (and miss a confirmed term), nested names.
   const usage = useQuery({
     queryKey: ['volume', vid, 'usage'],
@@ -207,7 +207,7 @@ function Parts({
       )}
       {tab === 'ask' && (
         <TabPanel id="bible" tab="ask">
-          <AskAi book={book} request={request} onRequest={setRequest} />
+          <AskAi book={book} asking={asking} onAsking={setAsking} />
         </TabPanel>
       )}
       {tab === 'files' && (

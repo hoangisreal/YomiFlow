@@ -14,7 +14,14 @@ from yomiflow.content.bible.changes import (
     TermChange,
     apply_changes,
 )
-from yomiflow.content.bible.model import Bible, Character, Edge, GlossaryEntry
+from yomiflow.content.bible.model import (
+    Anchor,
+    Bible,
+    Character,
+    Edge,
+    GlossaryEntry,
+    ScenePov,
+)
 from yomiflow.content.bible.proposal import proposed_entries
 from yomiflow.content.bible.share import SharedEntry
 from yomiflow.content.bible.xungho import load_rules
@@ -166,3 +173,119 @@ def test_a_rule_or_a_start_the_model_adds_is_left_to_the_reader() -> None:
     assert _take([entry], volume=2).effective_edge("ada", "tom", (1, 1, 1)) == _notebook().edges[0]
     keep = TermChange(op="add", source="the", target="the", category="keep")
     assert _take(_seen(keep)).glossary[-1].category == "term"
+
+
+def _again(bible: Bible, *changes: NotebookChange, volume: int = 1) -> list[SharedEntry]:
+    people = {c.id: c.name for c in _notebook().characters}
+    return proposed_entries(bible, changes, volume=volume, rules=load_rules(), people=people)
+
+
+def test_two_new_people_whose_names_make_the_same_id_stay_two() -> None:
+    entries = _seen(
+        PersonChange(op="add", name="水城"),
+        PersonChange(op="add", name="青山"),
+        PairChange(op="add", src="青山", dst="tom", self_term="em", other_term="anh"),
+    )
+    assert [e.label for e in entries] == ["水城", "青山", "青山 → Tom"]
+    assert entries[2].needs == [entries[1].key]
+    now = _take(entries[1:])  # the first one is not wanted
+    assert [c.name for c in now.characters[2:]] == ["青山"]
+    assert now.edges[-1].src == now.characters[2].id
+
+
+def test_a_stage_of_a_pair_that_goes_is_a_deletion_and_shows_its_words() -> None:
+    bible = _notebook()
+    later = Anchor(volume=2, chapter=1, segment=1)
+    bible.edges.append(
+        Edge(src="ada", dst="tom", self_term="em", other_term="anh", anchor=later, source_volume=2)
+    )
+    (entry,) = _again(bible, PairChange(op="delete", key="ada>tom@2.1.1"), volume=2)
+    assert entry.state == "deleted"
+    assert _fields(entry) == [("self_term", "em", "tớ"), ("other_term", "anh", "cậu")]
+
+
+def test_two_entries_that_want_one_name_cannot_both_be_taken() -> None:
+    entries = _seen(
+        PersonChange(op="add", name="Yui", aliases=["Aoyama"]),
+        PersonChange(op="add", name="Rin", aliases=["Aoyama"]),
+        PairChange(op="add", src="Rin", dst="tom", self_term="em", other_term="anh"),
+        TermChange(op="add", source="Star", target="Sao"),
+    )
+    assert [(e.label, e.code) for e in entries] == [
+        ("Yui", ""),
+        ("Rin", "change_name_taken"),
+        ("Rin → Tom", "proposal_entry_missing"),
+        ("Star", ""),
+    ]
+    assert _take(entries).characters[-1].name == "Yui"
+
+
+def test_an_id_given_again_does_not_pass_for_the_person_asked_about() -> None:
+    bible = _notebook()
+    bible.characters[1] = Character(id="tom", name="Tomoe")
+    note = PersonChange(op="edit", key="tom", name_vi="Tôm")
+    pair = PairChange(op="edit", key="ada>tom@0.0.0", self_term="em")
+    assert [e.code for e in _again(bible, note, pair)] == ["proposal_entry_missing"] * 2
+    # The same person under a new name, their own or the one asked for, is still the one.
+    bible.characters[1] = Character(id="tom", name="Thomas", aliases=["Tom"])
+    assert [e.state for e in _again(bible, note, pair)] == ["differs"] * 2
+    bible.characters[1] = Character(id="tom", name="Tomás")
+    rename = PersonChange(op="edit", key="tom", name="Tomás")
+    by_name = PairChange(op="add", src="Tom", dst="Ada", self_term="anh", other_term="em")
+    assert [(e.label, e.state) for e in _again(bible, rename, by_name)] == [
+        ("Tomás → Ada", "differs")
+    ]
+
+
+def test_a_pair_taken_from_a_later_volume_on_is_not_offered_again() -> None:
+    change = PairChange(op="edit", key="ada>tom@0.0.0", self_term="em", other_term="anh")
+    now = _take(_seen(change, volume=3), volume=3)
+    assert _again(now, change, volume=3) == []
+
+
+def test_what_is_shown_is_all_that_changes() -> None:
+    bible = _notebook()
+    bible.characters[0].aliases = ["A", "Bee"]
+    bible.glossary.append(GlossaryEntry(source="+ gate", target="Cổng"))
+    joined, new, old = _again(
+        bible,
+        PersonChange(op="edit", key="ada", aliases=["A, Bee"]),
+        TermChange(op="add", source="Gate", target="Cửa"),
+        TermChange(op="edit", key="+ gate", target="Cổng cộng"),
+    )
+    assert [f.name for f in joined.fields] == ["aliases"]
+    assert (new.label, len(new.changes), old.label, len(old.changes)) == ("Gate", 1, "+ gate", 1)
+    # Cleared words would be picked by the rule table, by what else is ticked.
+    (cleared,) = _seen(PairChange(op="add", src="tom", dst="*group", self_term="", other_term=""))
+    assert cleared.code == "change_words_missing"
+    assert _seen(PairChange(op="edit", key="ada>tom@0.0.0", self_term="", other_term="")) == []
+
+
+def test_a_phrase_kept_as_it_is_is_neither_changed_nor_named_by_the_entry() -> None:
+    bible = _notebook()
+    line = "The Moon was full."
+    bible.glossary.append(
+        GlossaryEntry(source=line, target=line, category="keep", aliases=["Luna"])
+    )
+    (entry,) = _again(bible, TermChange(op="add", source="Luna", target="Trăng"))
+    assert (entry.label, entry.code, entry.changes) == ("Luna", "change_name_taken", [])
+
+
+def test_what_a_model_writes_adds_no_line_to_a_prompt() -> None:
+    entries = _seen(
+        PersonChange(op="add", name="Mira\n- to | Tom", notes="một\nhai \u202e"),
+        TermChange(op="edit", key="Moon Gate", note="x\n- A → Y"),
+        StyleChange(text="Câu dài.\nÍt dấu phẩy."),
+    )
+    now = _take(entries)
+    assert (now.characters[-1].name, now.characters[-1].notes) == ("Mira - to | Tom", "một hai")
+    assert now.glossary[0].note == "x - A → Y"
+    assert now.style_notes == "Câu dài.\nÍt dấu phẩy."
+
+
+def test_a_narrator_who_goes_says_how_many_chapters_lose_them() -> None:
+    bible = _notebook()
+    scenes = [(1, 1), (1, 2), (2, 1)]  # two of them in one chapter
+    bible.pov = [ScenePov(volume=1, chapter=c, scene=s, character="ada") for c, s in scenes]
+    (entry,) = _again(bible, PersonChange(op="delete", key="ada"))
+    assert ("chapters", "2", "") in _fields(entry)

@@ -143,7 +143,9 @@ def _spend_estimate(args: argparse.Namespace, settings: Settings) -> _Price | No
         )
     if args.command == "bible-suggest":
         seen = services.proposal_view(settings, args.volume_id)
-        return _Price(seen.usd, False, [seen.model] if seen.quota else [])
+        level = effort_for(settings, "prescan_reduce")
+        reasoning = reasons(settings, [(settings.prescan_reduce, "prescan_reduce", level)])
+        return _Price(seen.usd, reasoning, [seen.model] if seen.quota else [])
     if args.command not in {"run", "prescan", "translate"}:
         return None
     again = getattr(args, "start_over", None)

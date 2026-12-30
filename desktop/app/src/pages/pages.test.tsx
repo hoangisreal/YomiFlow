@@ -72,7 +72,7 @@ const freshDb = () => ({
   ] as Record<string, unknown>[],
   edges: [{ src: 'rin', dst: 'tom', self_term: 'tớ', other_term: 'cậu' }],
   shared: [] as (Omit<Partial<Schemas['SharedEntry']>, 'changes'> & { key: string; changes?: object[] })[], // what a shared file says that the notebook does not
-  proposal: null as object | null, // what a model proposed for the notebook
+  proposal: null as Record<string, unknown> | null, // what a model proposed for the notebook
   askPrice: { model: 'a:one', usd: 0.02 as number | null, quota: false },
   route: null as Schemas['RouteView'] | null, // null: no step translates
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
@@ -127,8 +127,8 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     db.pending = ['rin'] // the server keeps what an edit left to redo
     return { revision: 'r2', address_style: 'classic', changed_edges: 1, changed_characters: ['rin'] }
   }
-  if (path === '/volumes/1/bible/proposal') {
-    if (method === 'DELETE') db.proposal = null
+  if (path.startsWith('/volumes/1/bible/proposal')) {
+    if (method === 'DELETE' && path.endsWith(`/${db.proposal?.id}`)) db.proposal = null
     return { revision: `r${db.revision}`, proposal: db.proposal, ...db.askPrice }
   }
   if (path === '/volumes/1/bible/share/preview') {
@@ -806,6 +806,7 @@ describe('the notebook', () => {
     const entry = (more: object) => ({ kind: 'person', state: 'new', fields: [], needs: [], changes: [], code: '', params: {}, ...more })
     const kael = { kind: 'person', op: 'add', name: 'Kael' } as const
     const tomName = { kind: 'person', op: 'edit', key: 'tom', name_vi: '' } as const
+    const stage = { kind: 'pair', op: 'delete', key: 'tom>rin@2.1.1' } as const
     const noRin = { kind: 'person', op: 'delete', key: 'rin' } as const
     const box = (name: RegExp) => screen.getByRole('checkbox', { name })
     const openTab = async () => {
@@ -816,11 +817,12 @@ describe('the notebook', () => {
     }
     const proposed = () => {
       db.proposal = {
-        at: '2026-12-30T01:00:00Z', request: 'Rin is gone', answer: 'Kael is new.', dry_run: false, model: 'm', cost_usd: 0.02,
+        id: 'p1', malformed: 0, at: '2026-12-30T01:00:00Z', request: 'Rin is gone', answer: 'Kael is new.', dry_run: false, model: 'm', cost_usd: 0.02,
         entries: [
           entry({ key: 'kael', label: 'Kael', changes: [kael] }),
           entry({ key: 'tom', label: 'Tom', state: 'differs', fields: [{ name: 'name_vi', mine: 'Tôm', theirs: '' }], changes: [tomName] }),
-          entry({ key: 'rin', label: 'Rin', state: 'deleted', fields: [{ name: 'pairs', mine: '2', theirs: '' }], changes: [noRin] }),
+          entry({ key: 'rin', label: 'Rin', state: 'deleted', fields: [{ name: 'pairs', mine: '2', theirs: '' }, { name: 'chapters', mine: '3', theirs: '' }], changes: [noRin] }),
+          entry({ key: 'stage', label: 'Kim → Rin', kind: 'pair', state: 'deleted', fields: [{ name: 'self_term', mine: 'em', theirs: 'tớ' }], changes: [stage] }),
           entry({ key: 'x', label: 'Ghost', state: 'unusable', code: 'proposal_entry_missing', params: { name: 'Ghost' } }),
         ],
       }
@@ -844,11 +846,41 @@ describe('the notebook', () => {
     })
 
     it('asks about the plan, not about money, when a plan pays', async () => {
-      db.askPrice = { model: 'Gemini', usd: null, quota: true }
+      db.askPrice = { model: 'Gemini', usd: 0, quota: true }
       await openTab()
       write(screen.getByLabelText(text('request')), 'Kael is new')
       fireEvent.click(screen.getByRole('button', { name: new RegExp(text('send')) }))
       await asks(text('confirmQuota', { model: 'Gemini' }))
+    })
+
+    it('keeps the request and the ticks on another tab, and starts a new answer with its own', async () => {
+      proposed()
+      await openTab()
+      write(screen.getByLabelText(text('request')), 'more')
+      fireEvent.click(await screen.findByRole('checkbox', { name: /^Kael/ }))
+      for (const part of ['files', 'ask'] as const) {
+        fireEvent.click(screen.getByRole('tab', { name: i18n.t(`bible.tabs.${part}`) }))
+        await settle()
+      }
+      expect(screen.getByLabelText(text('request'))).toHaveValue('more')
+      expect(await screen.findByRole('checkbox', { name: /^Kael/ })).not.toBeChecked()
+      db.proposal = { ...db.proposal!, id: 'p2' }
+      const send = () => screen.getByRole('button', { name: new RegExp(text('send')) })
+      fireEvent.click(send()) // asks what is waiting now
+      await asks(text('replaces'))
+      await say('cancel')
+      expect(box(/^Kael/)).toBeChecked()
+    })
+
+    it('says why the job it started failed', async () => {
+      await openTab()
+      write(screen.getByLabelText(text('request')), 'Kael is new')
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(text('send')) }))
+      await say('confirm')
+      const job = jobRow({ id: 1, kind: 'notebook-suggest', status: 'running', outcome: null })
+      await jobEvent(job)
+      await jobEvent({ ...job, status: 'failed', outcome: 'budget', outcome_data: { detail: 'cap 5 USD' } })
+      expect(screen.getByText(/Over budget: cap 5 USD/)).toBeVisible()
     })
 
     it('asks twice when the price is unknown, and names the model', async () => {
@@ -871,7 +903,9 @@ describe('the notebook', () => {
       expect(box(/^Tom/)).toBeChecked()
       expect(box(/^Tom/)).toHaveAccessibleName(new RegExp(`Tôm.*${text('cleared').replace(/[()]/g, '.')}`))
       expect(box(/^Rin/)).not.toBeChecked()
-      expect(box(/^Rin/)).toHaveAccessibleName(new RegExp(text('pairsToo', { count: 2 })))
+      expect(box(/^Rin/)).toHaveAccessibleName(new RegExp(`${text('pairsToo', { count: 2 })}.*${text('chaptersToo', { count: 3 })}`))
+      expect(box(/^Kim → Rin/)).not.toBeChecked()
+      expect(box(/^Kim → Rin/)).toHaveAccessibleName(/em → tớ/)
       expect(box(/^Ghost/)).toBeDisabled()
       expect(saves()).toEqual([])
       fireEvent.click(box(/^Tom/))
@@ -887,10 +921,10 @@ describe('the notebook', () => {
       db.revision = 5
       fireEvent.click(button(text('take', { count: 2 })))
       await settle()
-      expect(screen.getByText(new RegExp(i18n.t('bible.share.changedMeanwhile')))).toBeVisible()
+      expect(screen.getByText(new RegExp(i18n.t('bible.changedMeanwhile')))).toBeVisible()
       fireEvent.click(button(text('close')))
       await settle()
-      expect(writes.at(-1)).toMatchObject({ method: 'DELETE', path: '/volumes/1/bible/proposal' })
+      expect(writes.at(-1)).toMatchObject({ method: 'DELETE', path: '/volumes/1/bible/proposal/p1' })
       expect(screen.queryByRole('checkbox')).toBeNull()
     })
   })

@@ -146,8 +146,9 @@ def test_a_bare_title_is_counted_once_not_as_a_name() -> None:
         ("佐藤先輩", 0),
         ("先輩", 0),
         ("お兄ちゃん", 1),
-        ("お嬢様", 2),
-        ("田中先生", 3),
+        ("お姉さん", 2),
+        ("お嬢様", 3),
+        ("田中先生", 4),
         # Plain suffixes and bare names say nothing about rank.
         ("水城さん", None),
         ("リンちゃん", None),

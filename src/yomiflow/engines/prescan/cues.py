@@ -24,6 +24,7 @@ class _Cue:
     skip: frozenset[str] = frozenset()
     bond_from: frozenset[str] = frozenset()  # bonds that contradict the cue …
     bond_to: str = ""  # … and become this one
+    gender: str = ""  # whom the word can name; a listener of the other gender is not meant
 
 
 def _end(words: str, ja: str = "") -> re.Pattern[str]:
@@ -33,6 +34,8 @@ def _end(words: str, ja: str = "") -> re.Pattern[str]:
         return re.compile(rf"(?:(?:^|[\s-])(?:{words})|(?:{ja}))$", re.IGNORECASE)
     return re.compile(rf"(?:^|[\s-])(?:{words})$", re.IGNORECASE)
 
+
+_NOT_FAMILY_WORDS = frozenset({"parent_child", "teacher", "lovers", "master_servant"})
 
 # First match wins, so the family words (onii-sama ends in -sama) come before the titles.
 # Bare "-sama" is no cue at all: shop staff say it to customers (ADR-0004).
@@ -47,12 +50,21 @@ _CUES = (
     # People also call an older neighbour onee-san: the age moves, the bond stays.
     _Cue(
         _end(
-            r"o?nii(?:-?(?:chan|san|sama|tan))?|o?nee(?:-?(?:chan|san|sama|tan))?"
-            r"|aniki|aneki|aniue|aneue|big (?:brother|bro|sister|sis)",
-            "お?[兄姉](?:ちゃん|さん|様|さま|貴|上)|お?(?:にい|ねえ|にぃ|ねぇ)(?:ちゃん|さん|さま)",
+            r"o?nii(?:-?(?:chan|san|sama|tan))?|aniki|aniue|big (?:brother|bro)",
+            "お?兄(?:ちゃん|さん|様|さま|貴|上)|お?(?:にい|にぃ)(?:ちゃん|さん|さま)",
         ),
         None,
-        skip=frozenset({"parent_child", "teacher", "lovers", "master_servant"}),
+        skip=_NOT_FAMILY_WORDS,
+        gender="male",
+    ),
+    _Cue(
+        _end(
+            r"o?nee(?:-?(?:chan|san|sama|tan))?|aneki|aneue|big (?:sister|sis)",
+            "お?姉(?:ちゃん|さん|様|さま|貴|上)|お?(?:ねえ|ねぇ)(?:ちゃん|さん|さま)",
+        ),
+        None,
+        skip=_NOT_FAMILY_WORDS,
+        gender="female",
     ),
     # A title only overrides a vague bond; friends calling each other "milady" in jest stay.
     _Cue(
@@ -83,8 +95,12 @@ def honorific_facts(reduced: Reduced) -> Reduced:
     ``senior_junior`` once and ``friend/same`` (→ tớ/cậu) once although he calls her
     "…-senpai". Honorifics are evidence, not law (ADR-0004), so each cue has a
     scope, and an edge the cue changed carries ``doubt`` and goes to the top of review. A pair
-    calling each other by cues carries no signal.
+    calling each other by cues carries no signal, and neither does a family word of the other
+    gender: "Onii-san" said to a little girl is what the speaker calls himself.
     """
+    genders = {
+        name.strip().lower(): c.gender for c in reduced.characters for name in (c.name, *c.aliases)
+    }
 
     def pair(e: ReducedEdge) -> tuple[str, str]:
         return (e.src.strip().lower(), e.dst.strip().lower())
@@ -92,6 +108,9 @@ def honorific_facts(reduced: Reduced) -> Reduced:
     lower: dict[tuple[str, str], tuple[_Cue, str]] = {}
     for e in reduced.edges:
         if (cue := _cue_for(e.call_name)) is not None:
+            listener = genders.get(pair(e)[1])
+            if cue.gender and listener in {"male", "female"} and listener != cue.gender:
+                continue
             lower.setdefault(pair(e), (cue, e.call_name.strip()))
     lower = {(a, b): v for (a, b), v in lower.items() if (b, a) not in lower}
     if not lower:

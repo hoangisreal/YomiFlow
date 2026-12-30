@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 
 from yomiflow.content.bible.io import load_bible, save_bible
-from yomiflow.content.bible.model import GlossaryEntry
+from yomiflow.content.bible.model import Bible, GlossaryEntry
 from yomiflow.engines.translate.rules import Rule, apply_rules
 from yomiflow.engines.translate.suggest import (
     EditedLine,
@@ -395,6 +395,23 @@ def test_api_round_trip_rule_term_and_dismiss(settings: Settings, tmp_path: Path
             == 404
         )
     assert client.post(base + "/rule", json={"old": "", "new": "x"}).status_code == 422
+
+
+def test_a_suggestion_changes_the_term_that_has_its_word_as_another_name(
+    settings: Settings, tmp_path: Path
+) -> None:
+    vid = _seed(settings, tmp_path)
+    senpai = GlossaryEntry(source="先輩", aliases=["senpai"], target="đàn anh", note="lớp trên")
+    with open_db(settings.db_path) as conn:
+        series = repo.get_volume(conn, vid).series_id
+        save_bible(conn, series, Bible(series="S", glossary=[senpai]))
+        conn.commit()
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    key = {"old": "tiền bối", "new": "senpai"}
+    assert client.post(f"/api/v1/volumes/{vid}/rule-suggestions/glossary", json=key).is_success
+    with open_db(settings.db_path) as conn:
+        [term] = load_bible(conn, series).glossary
+    assert (term.names(), term.target, term.note) == (["先輩", "senpai"], "senpai", "lớp trên")
 
 
 def test_dismissed_suggestions_stay_gone_for_the_series(settings: Settings, tmp_path: Path) -> None:

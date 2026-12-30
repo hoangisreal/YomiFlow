@@ -195,7 +195,7 @@ class _ReadAhead:
             volume=self.volume.ordinal,
             rules=self.rules,
             style=style,
-            known_terms=self._known_terms(),
+            known_terms=self.known_terms,
         )
         self._name_narrators(fresh)
         # Together: a program that ends in between would leave a new notebook under the approval
@@ -422,7 +422,10 @@ class _ReadAhead:
             }
             cues = japanese_address_cues(self.maps, lines)
         known = established_edges(self._series_bible(), self.volume.ordinal)
-        return aggregate(cast, self.maps, known, cues, self._known_terms())
+        # Kept for the reply, which may name only what it was shown: another volume can add a term
+        # while the model answers.
+        self.known_terms = self._known_terms()
+        return aggregate(cast, self.maps, known, cues, self.known_terms)
 
     def _known_terms(self) -> list[GlossaryEntry]:
         """What volumes in the other language named; nothing in a series of one language."""
@@ -430,7 +433,7 @@ class _ReadAhead:
         volumes = repo.list_volumes(self.conn, series_id=self.volume.series_id, archived=True)
         if all(v.source_lang == lang for v in volumes):
             return []
-        return terms_of_other_language(self._series_bible(), lang)
+        return terms_of_other_language(self._series_bible(), lang, self.maps)
 
     def _stored_reduce(self, stage: str, cast: CastList) -> Reduced | None:
         raw = self._stored(stage)

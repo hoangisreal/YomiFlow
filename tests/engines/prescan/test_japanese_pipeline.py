@@ -316,14 +316,16 @@ def _series(tmp_path: Path, *languages: str, terms: list[GlossaryEntry]) -> tupl
     return db, vols
 
 
-def _read_ahead(db: Path, vol: int, *glossary: dict[str, str]) -> tuple[Bible, list[str]]:
+def _read_ahead(
+    db: Path, vol: int, *glossary: dict[str, str], terms: tuple[str, ...] = ()
+) -> tuple[Bible, list[str]]:
     """The notebook after reading ``vol`` ahead, and what the merge step was sent."""
     asked: list[str] = []
 
     def responder(request: LLMRequest) -> str:
         system, user = request.messages[0].content, request.messages[-1].content
         if system.startswith("TASK: map"):
-            return json.dumps({"present": ["Rin"]})
+            return json.dumps({"present": ["Rin"], "terms": [{"term": t} for t in terms]})
         if system.startswith("TASK: reduce"):
             asked.append(user)
             people = [{"name": "Rin", "gender": "female"}]
@@ -375,6 +377,24 @@ def test_an_english_volume_takes_over_the_terms_of_the_japanese_ones(tmp_path: P
     assert [(g.source, g.aliases, g.target) for g in bible.glossary] == [
         ("生徒会", ["Student Council"], "Hội học sinh")
     ]
+
+
+def test_a_term_filed_under_its_known_name_keeps_the_known_word(tmp_path: Path) -> None:
+    known = [GlossaryEntry(source="Old Mill", target="Cối Xay Cũ")]
+    db, (_en, ja) = _series(tmp_path, "en", "ja", terms=known)
+    reply = {"source": "Old Mill", "target": "Cối xay gió cổ"}
+    bible, _asked = _read_ahead(db, ja, reply)
+    assert bible.glossary == known
+    assert _read_ahead(db, ja, reply)[1] == []
+
+
+def test_a_latin_name_out_of_a_japanese_volume_is_not_asked_about_again(tmp_path: Path) -> None:
+    db, (_en, ja) = _series(tmp_path, "en", "ja", terms=[])
+    reply = {"source": "VRMMO", "target": "game thực tế ảo"}
+    bible, first = _read_ahead(db, ja, reply, terms=("VRMMO",))
+    again, second = _read_ahead(db, ja, reply, terms=("VRMMO",))
+    assert (len(first), second) == (1, [])
+    assert again.glossary == bible.glossary
 
 
 @pytest.mark.parametrize("lang", ["en", "ja"])
@@ -440,3 +460,6 @@ def test_the_translator_sees_both_names_of_a_term() -> None:
     rare = NounBank(dynamic_glossary=[both])
     assert "Student Council / 生徒会" in render_dynamic_context(rare, "生徒会の部屋だ。")
     assert "aliases" not in Bible(series="S", glossary=[one]).canonical_json()
+    # Kept as is in English, which the Japanese name does not show.
+    title = GlossaryEntry(source="Twin Star", aliases=["双星"], target="Twin Star")
+    assert "双星 → Twin Star" in render_glossary(Bible(series="S", glossary=[title]))

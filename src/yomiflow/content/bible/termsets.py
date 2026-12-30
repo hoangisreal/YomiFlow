@@ -20,7 +20,7 @@ from yomiflow.shared.errors import coded
 DIR_NAME = "termsets"
 FIELDS = ("source", "target", "note")
 # A fourth column when a term has names in another language, joined by this.
-ALIASES, NAME_SEP = "aliases", "|"
+ALIASES, NAME_SEP = "aliases", " | "
 MAX_BYTES = 2_000_000  # a term list, not a book: refuse anything bigger before parsing
 _NAME = re.compile(r"[\w][\w .-]{0,63}")
 _FORMULA_START = frozenset("=+-@")
@@ -177,7 +177,7 @@ def list_termsets(data_dir: Path) -> list[TermsetInfo]:
 
 def merge_terms(bible: Bible, entries: list[GlossaryEntry]) -> MergeResult:
     """Append entries the glossary has under none of their names; never overwrite."""
-    have = {n.casefold() for g in bible.glossary for n in g.names()}
+    have = {n.strip().casefold() for g in bible.glossary for n in g.names()}
     added: list[str] = []
     skipped: list[str] = []
     for e in entries:

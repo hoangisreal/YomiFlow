@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from yomiflow.content.bible.model import (
     GROUP,
@@ -123,21 +123,26 @@ def aggregate(
 
 
 KNOWN_TERMS_RULE = """# Known terms (earlier volumes, read in another language)
-When a term under "# Terms" is the same thing as one of these, give its glossary entry
-"known": "<the name before the arrow, exactly>" and the same target.
+When a term under "# Terms" is the same thing as one of these, its glossary entry has "source" as
+written under "# Terms", "known": "<the name before the arrow, exactly>" and the same target.
 Leave "known" out when unsure."""
 MAX_KNOWN_TERMS = 400  # an imported term set can hold thousands
 
 
-def terms_of_other_language(bible: Bible, lang: str) -> list[GlossaryEntry]:
-    """Terms filed under a name of the series' other language. One that was linked already is
-    still listed: the question of a rerun must not change with its answer."""
+def terms_of_other_language(
+    bible: Bible, lang: str, maps: Mapping[int, ChapterFacts]
+) -> list[GlossaryEntry]:
+    """Terms filed under a name of the series' other language. The question of a rerun must not
+    change with its answer: one that was linked already is still listed, and one this volume uses
+    itself never is ("VRMMO" out of a Japanese volume would count as English from then on)."""
+    own = {t.term.strip().casefold() for facts in maps.values() for t in facts.terms}
     other = [
         g
         for g in bible.glossary
         if g.target
         and g.target.casefold() != g.source.casefold()
         and bool(JA_SCRIPT.search(g.source)) != (lang == "ja")
+        and g.source.strip().casefold() not in own
     ]
     if len(other) > MAX_KNOWN_TERMS:
         other.sort(key=lambda g: g.status == "proposed")  # what a person reviewed goes first
@@ -270,16 +275,17 @@ def reduced_to_bible(
         )
     shown = {g.source.casefold(): g.source for g in known_terms}
     for g in reduced.glossary:
-        # Only a name from the list it was shown: an invented one would hide a new term.
-        if g.source and (known := shown.get(g.known.strip().casefold())):
+        source = g.source.strip()
+        # Only a name from the list it was shown: an invented one would hide a new term. A reply
+        # that files the term under that name itself means the same.
+        known = shown.get(g.known.strip().casefold()) or shown.get(source.casefold())
+        if source and known:
             bible.glossary.append(
-                GlossaryEntry(
-                    source=known, aliases=[g.source], target=g.target, category=g.category
-                )
+                GlossaryEntry(source=known, aliases=[source], target=g.target, category=g.category)
             )
         # An entry mapping a term to itself tells the translator nothing (50 of 130 measured).
-        elif g.source and g.target and g.target.casefold() != g.source.casefold():
+        elif source and g.target and g.target.casefold() != source.casefold():
             bible.glossary.append(
-                GlossaryEntry(source=g.source, target=g.target, category=g.category)
+                GlossaryEntry(source=source, target=g.target, category=g.category)
             )
     return bible

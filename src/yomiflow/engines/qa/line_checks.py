@@ -344,7 +344,7 @@ def active_glossary(bible: Bible) -> ActiveGlossary:
         tuple(
             (g.target, tuple(g.names()))
             for g in bible.glossary
-            if g.status != "proposed" and g.target and g.source
+            if g.status != "proposed" and g.target and g.names()
         )
     )
 

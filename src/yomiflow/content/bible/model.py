@@ -126,6 +126,11 @@ class GlossaryEntry(_Model):
     def names(self) -> list[str]:
         return [n for n in [self.source, *self.aliases] if n.strip()]
 
+    def says_something(self) -> bool:
+        """Whether it tells the translator more than the source text does by itself."""
+        same = self.target.casefold()
+        return bool(self.target) and any(n.casefold() != same for n in self.names())
+
 
 # Style examples go into every translate request's cached prefix: a few short passages.
 MAX_STYLE_EXAMPLES = 5
@@ -573,7 +578,16 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
         same_name = not ng.aliases and cur_g.source.casefold() == ng.source.casefold()
         if same_name and cur_g.status == "proposed" and cur_g.origin != REFERENCE:
             cur_g.target = ng.target
-        cur_g.aliases += [n for n in ng.names() if merged.term(n) is None]
+        for name in ng.names():
+            other = merged.term(name)
+            if other is not None and other is not cur_g:
+                # Read before anything linked the two. A guess gives way to the entry it belongs
+                # to; what a person or their translation settled stays an entry of its own.
+                if other.status != "proposed" or other.origin == REFERENCE or other.aliases:
+                    continue
+                merged.glossary.remove(other)
+            if other is not cur_g:
+                cur_g.aliases.append(name)
     # A rerun replaces this volume's proposed narrators instead of stacking them; reviewed stay,
     # and so does the narrator of a chapter that a partial run could not read.
     told = {p.chapter for p in new.pov if p.volume == volume}
@@ -601,7 +615,7 @@ def render_glossary(bible: Bible) -> str:
     đình"), and entries mapping a term to itself only cost tokens. Insertion order is kept
     stable so appending new terms never invalidates earlier prefix cache."""
 
-    entries = [g for g in bible.glossary if g.target and g.target.casefold() != g.source.casefold()]
+    entries = [g for g in bible.glossary if g.says_something()]
     fixed = [g for g in entries if g.status != "proposed"]
     hints = [g for g in entries if g.status == "proposed"]
     out = [_format_glossary_line(g) for g in fixed]
@@ -645,6 +659,15 @@ def bible_problems(bible: Bible) -> list[str]:
         dup = sorted({v for v in values if values.count(v) > 1})
         if dup:
             problems.append(f"{label} trùng: {', '.join(dup)}")
+    # Two sources spelled alike are an old fault that saving must not trip over; another name is
+    # new, and one that belongs to two terms asks a line for both translations.
+    for g in bible.glossary:
+        for alias in g.aliases:
+            if any(
+                o is not g and alias.casefold() in map(str.casefold, o.names())
+                for o in bible.glossary
+            ):
+                problems.append(f"tên {alias!r} thuộc hai thuật ngữ")
     known = set(ids)
     for e in [*bible.edges, *bible.proposals]:
         for ref in (e.src, e.dst):
@@ -769,7 +792,7 @@ def split_noun_bank(
         key=lambda pair: (-char_score.get(pair[1].id, 0), pair[0]),
     )
     core_c_ids = {c.id for _, c in ranked_chars[:core_chars]}
-    entries = [g for g in bible.glossary if g.target and g.target.casefold() != g.source.casefold()]
+    entries = [g for g in bible.glossary if g.says_something()]
     fixed = [g for g in entries if g.status != "proposed"]
     proposed = [g for g in entries if g.status == "proposed"]
     ordered_g = fixed + proposed
@@ -786,7 +809,7 @@ def render_character_list(characters: list[Character]) -> str:
 
 
 def render_glossary_list(entries: list[GlossaryEntry]) -> str:
-    filtered = [g for g in entries if g.target and g.target.casefold() != g.source.casefold()]
+    filtered = [g for g in entries if g.says_something()]
     fixed = [g for g in filtered if g.status != "proposed"]
     hints = [g for g in filtered if g.status == "proposed"]
     out = [_format_glossary_line(g) for g in fixed]

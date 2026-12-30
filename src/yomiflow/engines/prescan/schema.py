@@ -139,7 +139,8 @@ class ReducedGlossary(BaseModel):
     target: Str
     category: Str = "term"
     # The name, in another language, that an earlier volume gave the same thing.
-    known: Str = ""
+    # Left out while empty: the stored replies of a one-language series stay what they were.
+    known: Str = Field(default="", exclude_if=lambda v: v == "")
 
 
 class EdgeFixes(BaseModel):

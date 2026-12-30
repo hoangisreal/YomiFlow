@@ -19,6 +19,8 @@ from yomiflow.shared.errors import coded
 
 DIR_NAME = "termsets"
 FIELDS = ("source", "target", "note")
+# A fourth column when a term has names in another language, joined by this.
+ALIASES, NAME_SEP = "aliases", " | "
 MAX_BYTES = 2_000_000  # a term list, not a book: refuse anything bigger before parsing
 _NAME = re.compile(r"[\w][\w .-]{0,63}")
 _FORMULA_START = frozenset("=+-@")
@@ -122,6 +124,11 @@ def read_termset(path: Path) -> list[GlossaryEntry]:
                         source=source,
                         target=_nfc(row.get("target") or ""),
                         note=_nfc(row.get("note") or ""),
+                        aliases=[
+                            name
+                            for part in (row.get(ALIASES) or "").split(NAME_SEP)
+                            if (name := _nfc(part)) and name.casefold() != source.casefold()
+                        ],
                         status="confirmed",  # the user wrote it: QA holds translations to it
                     )
                 )
@@ -147,8 +154,11 @@ def write_termset(path: Path, entries: list[GlossaryEntry]) -> None:
     tmp = path.with_suffix(".csv.tmp")
     with tmp.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh)
-        writer.writerow(FIELDS)
-        writer.writerows((_cell(e.source), _cell(e.target), _cell(e.note)) for e in entries)
+        named = any(e.aliases for e in entries)
+        writer.writerow([*FIELDS, ALIASES] if named else FIELDS)
+        for e in entries:
+            cells = [e.source, e.target, e.note, *([NAME_SEP.join(e.aliases)] if named else [])]
+            writer.writerow([_cell(c) for c in cells])
     tmp.replace(path)  # a crash mid-write leaves the old set, not half a file
 
 
@@ -166,15 +176,16 @@ def list_termsets(data_dir: Path) -> list[TermsetInfo]:
 
 
 def merge_terms(bible: Bible, entries: list[GlossaryEntry]) -> MergeResult:
-    """Append entries whose source the glossary lacks (case-insensitive); never overwrite."""
-    have = {g.source.casefold() for g in bible.glossary}
+    """Append entries the glossary has under none of their names; never overwrite."""
+    have = {n.strip().casefold() for g in bible.glossary for n in g.names()}
     added: list[str] = []
     skipped: list[str] = []
     for e in entries:
-        if e.source.casefold() in have:
+        names = {n.casefold() for n in e.names()}
+        if names & have:
             skipped.append(e.source)
             continue
-        have.add(e.source.casefold())
+        have |= names
         bible.glossary.append(e.model_copy())
         added.append(e.source)
     return MergeResult(added, skipped)

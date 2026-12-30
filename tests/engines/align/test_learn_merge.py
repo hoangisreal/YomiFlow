@@ -211,3 +211,10 @@ def test_what_the_translation_agrees_with_outlasts_a_later_guess() -> None:
     )
     merged = merge_bibles(bible, guess, volume=1)
     assert (merged.characters[0].name_vi, merged.glossary[0].target) == ("Lâm", "Hội")
+
+
+def test_a_term_found_by_its_other_name_keeps_the_word_of_the_earlier_volumes() -> None:
+    gate = GlossaryEntry(source="月の門", aliases=["Moon Gate"], target="Nguyệt Môn")
+    bible = Bible(series="S", glossary=[gate.model_copy(deep=True)])
+    report = _merge(bible, terms=[{"en": "Moon Gate", "vi": "Cổng Trăng", "pair": 1}])
+    assert bible.glossary == [gate] and len(report.kept) == 1

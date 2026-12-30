@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
 from yomiflow.content.bible.io import load_bible, save_bible
-from yomiflow.content.bible.model import Character, GlossaryEntry
+from yomiflow.content.bible.model import Bible, Character, GlossaryEntry
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.interfaces.web.app import create_app
@@ -228,6 +228,22 @@ def test_keeping_a_phrase_teaches_the_notebook_and_clears_its_issues(ctx: Ctx) -
     # A bare English word would hide every leftover: refused.
     assert client.post(f"/api/v1/volumes/{vid}/keep", json={"phrase": "The"}).status_code == 422
     assert client.post(f"/api/v1/volumes/{vid + 99}/keep", json={"phrase": "x"}).status_code == 404
+
+
+def test_keeping_one_name_of_a_term_leaves_its_other_name_translated(ctx: Ctx) -> None:
+    client, settings, vid = ctx
+    council = GlossaryEntry(
+        source="Student Council", aliases=["生徒会"], target="Hội học sinh", status="confirmed"
+    )
+    with open_db(settings.db_path) as conn:
+        series = repo.get_volume(conn, vid).series_id
+        save_bible(conn, series, Bible(series="S", glossary=[council]))
+        conn.commit()
+    kept = client.post(f"/api/v1/volumes/{vid}/keep", json={"phrase": "生徒会"})
+    assert kept.json()["added"] is True
+    with open_db(settings.db_path) as conn:
+        terms = {tuple(g.names()): g.target for g in load_bible(conn, series).glossary}
+    assert terms == {("Student Council",): "Hội học sinh", ("生徒会",): "生徒会"}
 
 
 RIVER = "Night fell over the river."

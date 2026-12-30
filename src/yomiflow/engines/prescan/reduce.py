@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from yomiflow.content.bible.model import (
     GROUP,
@@ -27,6 +27,7 @@ from yomiflow.content.bible.xungho import (
 from yomiflow.engines.prescan.cues import address_shifts
 from yomiflow.engines.prescan.edges import by_rule, edge_facts, edge_ok, elder_names, gender_by_name
 from yomiflow.engines.prescan.schema import CastList, ChapterFacts, Reduced
+from yomiflow.shared.source_lang import JA_SCRIPT
 
 logger = logging.getLogger(__name__)
 
@@ -63,8 +64,10 @@ def aggregate(
     maps: dict[int, ChapterFacts],
     established: Sequence[str] = (),
     ja_cues: Sequence[str] = (),
+    known_terms: Sequence[GlossaryEntry] = (),
 ) -> str:
-    """Compact digest of all map results (plus earlier volumes' edges) for the reduce prompt."""
+    """Compact digest of all map results (plus what earlier volumes settled) for the reduce
+    prompt."""
     pairs: dict[tuple[str, str], list[str]] = defaultdict(list)
     changes: list[str] = []
     terms: dict[str, str] = {}
@@ -111,7 +114,39 @@ def aggregate(
     if established:
         out.append("# Established edges (earlier volumes)")
         out += list(established)
+    if known_terms:
+        # The rule stands here and not in the system prompt, which a series of one language would
+        # then pay for again. The checkpoint's key holds this text.
+        out.append(KNOWN_TERMS_RULE)
+        out += [f"- {g.source} → {g.target}" for g in known_terms]
     return "\n".join(out)
+
+
+KNOWN_TERMS_RULE = """# Known terms (earlier volumes, read in another language)
+When a term under "# Terms" is the same thing as one of these, its glossary entry has "source" as
+written under "# Terms", "known": "<the name before the arrow, exactly>" and the same target.
+Leave "known" out when unsure."""
+MAX_KNOWN_TERMS = 400  # an imported term set can hold thousands
+
+
+def terms_of_other_language(
+    bible: Bible, lang: str, maps: Mapping[int, ChapterFacts]
+) -> list[GlossaryEntry]:
+    """Terms filed under a name of the series' other language. The question of a rerun must not
+    change with its answer: one that was linked already is still listed, and one this volume uses
+    itself never is ("VRMMO" out of a Japanese volume would count as English from then on)."""
+    own = {t.term.strip().casefold() for facts in maps.values() for t in facts.terms}
+    other = [
+        g
+        for g in bible.glossary
+        if g.target
+        and g.target.casefold() != g.source.casefold()
+        and bool(JA_SCRIPT.search(g.source)) != (lang == "ja")
+        and g.source.strip().casefold() not in own
+    ]
+    if len(other) > MAX_KNOWN_TERMS:
+        other.sort(key=lambda g: g.status == "proposed")  # what a person reviewed goes first
+    return other[:MAX_KNOWN_TERMS]
 
 
 _GENDERS: dict[str, Gender] = {"male": "male", "female": "female", "other": "other"}
@@ -143,6 +178,7 @@ def reduced_to_bible(
     volume: int,
     rules: Sequence[Rule] | None = None,
     style: AddressStyle = "modern",
+    known_terms: Sequence[GlossaryEntry] = (),
 ) -> Bible:
     """Bible from a reduce reply. An edge whose relation matches a rule gets the rule's terms
     (``terms_from = "rule:<id>"``, the model's own pair kept in ``suggested``); otherwise the
@@ -237,10 +273,19 @@ def reduced_to_bible(
                 doubt=re_.doubt,
             )
         )
-    bible.glossary = [
-        GlossaryEntry(source=g.source, target=g.target, category=g.category)
-        for g in reduced.glossary
+    shown = {g.source.casefold(): g.source for g in known_terms}
+    for g in reduced.glossary:
+        source = g.source.strip()
+        # Only a name from the list it was shown: an invented one would hide a new term. A reply
+        # that files the term under that name itself means the same.
+        known = shown.get(g.known.strip().casefold()) or shown.get(source.casefold())
+        if source and known:
+            bible.glossary.append(
+                GlossaryEntry(source=known, aliases=[source], target=g.target, category=g.category)
+            )
         # An entry mapping a term to itself tells the translator nothing (50 of 130 measured).
-        if g.source and g.target and g.target.casefold() != g.source.casefold()
-    ]
+        elif source and g.target and g.target.casefold() != source.casefold():
+            bible.glossary.append(
+                GlossaryEntry(source=source, target=g.target, category=g.category)
+            )
     return bible

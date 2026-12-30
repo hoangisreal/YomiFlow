@@ -6,6 +6,7 @@ from yomiflow.content.bible.model import (
     GlossaryEntry,
     ScenePov,
     assign_codes,
+    bible_problems,
     changed_characters,
     merge_bibles,
     render_edges,
@@ -282,3 +283,41 @@ def test_a_partial_run_tried_again_suggests_a_pair_once() -> None:
     for _ in range(2):
         old = merge_bibles(old, new, volume=1, replace=False)
     assert [(p.self_term, p.other_term) for p in old.proposals] == [("tôi", "cậu")]
+
+
+def _glossary(*terms: GlossaryEntry) -> Bible:
+    return Bible(series="S", glossary=list(terms))
+
+
+def _merged(old: Bible, new: Bible) -> list[GlossaryEntry]:
+    return merge_bibles(old, new, volume=2).glossary
+
+
+def test_merge_changes_a_proposed_word_only_for_the_same_name() -> None:
+    council = GlossaryEntry(source="Student Council", target="Hội học sinh")
+    renamed = GlossaryEntry(source="student council", target="Ban cán sự")
+    assert _merged(_glossary(council), _glossary(renamed))[0].target == "Ban cán sự"
+    linked = GlossaryEntry(source="Student Council", aliases=["生徒会"], target="Ban cán sự")
+    [merged] = _merged(_glossary(council), _glossary(linked))
+    assert (merged.names(), merged.target) == (["Student Council", "生徒会"], "Hội học sinh")
+    # Found again by the other name alone, as a rerun without the link would.
+    alone = GlossaryEntry(source="生徒会", target="Ban cán sự")
+    [again] = _merged(_glossary(merged), _glossary(alone))
+    assert (again.names(), again.target) == (["Student Council", "生徒会"], "Hội học sinh")
+
+
+def test_a_link_folds_in_the_guess_made_before_it() -> None:
+    council = GlossaryEntry(source="Student Council", target="Hội học sinh")
+    guess = GlossaryEntry(source="生徒会", target="Ban cán sự")
+    linked = GlossaryEntry(source="Student Council", aliases=["生徒会"], target="Hội học sinh")
+    [one] = _merged(_glossary(council, guess), _glossary(linked))
+    assert (one.names(), one.target) == (["Student Council", "生徒会"], "Hội học sinh")
+    chosen = guess.model_copy(update={"status": "confirmed"})
+    assert _merged(_glossary(council, chosen), _glossary(linked)) == [council, chosen]
+
+
+def test_a_name_of_two_terms_is_a_fault() -> None:
+    council = GlossaryEntry(source="Student Council", aliases=["生徒会"], target="Hội học sinh")
+    other = GlossaryEntry(source="生徒会", target="Ban cán sự")
+    assert bible_problems(_glossary(council)) == []
+    assert bible_problems(_glossary(council, other)) == ["tên '生徒会' thuộc hai thuật ngữ"]

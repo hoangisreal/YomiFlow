@@ -54,13 +54,13 @@ def _entries(bible: Bible) -> list[tuple[Kind, str, str, str, tuple[str, ...]]]:
     out: list[tuple[Kind, str, str, str, tuple[str, ...]]] = [
         ("character", c.id, c.name, c.name_vi, tuple(c.names())) for c in bible.characters
     ]
-    out += [("term", g.source, g.source, g.target, (g.source,)) for g in bible.glossary]
+    out += [("term", g.source, g.source, g.target, tuple(g.names())) for g in bible.glossary]
     return out
 
 
 def _matches(names: tuple[str, ...], segments: Iterable[SegmentRow]) -> list[SegmentRow]:
-    pat = _pattern(names)
-    return [] if pat is None else [s for s in segments if pat.search(s.plain_text)]
+    matcher = TermMatcher(names)  # as :func:`usage` counts them, Japanese names too
+    return [s for s in segments if matcher.found(s.plain_text)]
 
 
 def usage(

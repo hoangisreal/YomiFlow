@@ -3376,6 +3376,8 @@ export interface components {
         };
         /** GlossaryEntry */
         GlossaryEntry: {
+            /** Aliases */
+            aliases?: string[];
             /**
              * Category
              * @default term

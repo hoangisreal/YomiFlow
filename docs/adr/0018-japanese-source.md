@@ -1,6 +1,6 @@
 # ADR-0018: Translate from the Japanese original
 
-**Status:** accepted (2026-12-18)
+**Status:** accepted (amended 2026-12-30)
 
 ## Context
 Many light novels have no English edition for years, and an English one has already flattened pronouns (俺/僕/私),
@@ -18,6 +18,10 @@ must not move: segmentation, prompts, caches and QA stay as they are.
 - **Names** are in Hepburn without macrons, family name first, as English editions write them, so one notebook serves
   both. Honorifics stay (`-san`, `-senpai`); a bare title is translated. No Sino-Vietnamese readings unless the
   glossary says so.
+- **Terms** of a series with volumes in both languages are one entry with several names (`GlossaryEntry.aliases`:
+  "Student Council" and 生徒会). Reduce gets the terms filed under the other language as "Known terms" and may name one
+  in `known`; code takes only a name from that list, adds the new name and keeps the Vietnamese. The section and its
+  instruction are left out in a series of one language, so its requests stay the same byte for byte (added 2026-12-30).
 - **Hints:** code counts self-pronouns and call forms in quoted lines and passes them to reduce, as with the
   honorific cues (ADR-0004). Terms in Japanese script match as substrings.
 - **QA:** an echo error when half the letters are still Japanese, a `japanese` warning for leftovers, a VI/JA length

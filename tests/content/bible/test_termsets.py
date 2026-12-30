@@ -139,3 +139,16 @@ def test_list_termsets_marks_corrupt_files_and_merge_never_overwrites(tmp_path: 
     res = termsets.merge_terms(bible, incoming)
     assert res.added == ["Guild"] and res.skipped == ["Mana"]
     assert {g.source: g.target for g in bible.glossary} == {"mana": "Ma năng", "Guild": "Hội"}
+
+
+def test_a_term_set_keeps_the_other_names_of_a_term(tmp_path: Path) -> None:
+    path = termsets.termset_path(tmp_path, "school")
+    council = GlossaryEntry(source="Student Council", aliases=["生徒会"], target="Hội học sinh")
+    termsets.write_termset(path, [council])
+    loaded = termsets.read_termset(path)
+    assert [(e.source, e.aliases) for e in loaded] == [("Student Council", ["生徒会"])]
+    # The notebook has it under its other name already: nothing to add.
+    bible = Bible(series="S", glossary=[GlossaryEntry(source="生徒会", target="Hội học sinh")])
+    assert termsets.merge_terms(bible, loaded).skipped == ["Student Council"]
+    termsets.write_termset(path, [council.model_copy(update={"aliases": []})])
+    assert path.read_text(encoding="utf-8").splitlines()[0] == "source,target,note"

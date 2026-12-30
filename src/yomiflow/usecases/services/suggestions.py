@@ -141,13 +141,17 @@ def suggestion_to_glossary(settings: Settings, volume_id: int, key: SuggestionKe
             bible = load_bible(conn, series_id)
             term = found.source_term
             # The reader's choice replaces what the notebook said for the same English term.
-            same = [g for g in bible.glossary if g.source.strip().casefold() == term.casefold()]
+            key_name = term.casefold()
+            same = [
+                g for g in bible.glossary if key_name in (n.strip().casefold() for n in g.names())
+            ]
             entry = GlossaryEntry(
                 source=same[0].source.strip() if same else term,
                 target=found.new,
                 category=same[0].category if same else "term",
                 status="confirmed",
                 note=same[0].note if same else "",
+                aliases=same[0].aliases if same else [],
             )
             bible.glossary = [g for g in bible.glossary if g not in same] + [entry]
             save_bible(conn, series_id, bible)

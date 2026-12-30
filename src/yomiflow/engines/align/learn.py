@@ -378,7 +378,7 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
             continue  # a name is a character, not a glossary term
         vi = votes.most_common(1)[0][0]
         evidence = tally.evidence.get(f"term:{key}", [])
-        g = next((g for g in bible.glossary if g.source.casefold() == key), None)
+        g = bible.term(key)
         if g is None:
             bible.glossary.append(
                 GlossaryEntry(
@@ -397,6 +397,9 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
             report.confirmed += 1
         elif g.status != "proposed":
             report.kept.append(f"{g.source}: bạn chọn “{g.target}”, bản dịch viết “{vi}”")
+        elif g.source.casefold() != key:
+            # Found by its name in the other language: the volumes in that one keep their word.
+            report.kept.append(f"{g.source}: sổ tay ghi “{g.target}”, bản dịch viết “{vi}”")
         else:
             g.target, g.origin, g.evidence = vi, REFERENCE, evidence
             report.updated += 1

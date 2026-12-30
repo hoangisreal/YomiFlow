@@ -216,12 +216,20 @@ def keep_phrase(settings: Settings, volume_id: int, phrase: str) -> KeptPhrase:
         vol = repo.get_volume(conn, volume_id)
         with transaction(conn):
             bible = load_bible(conn, vol.series_id)
-            same = [g for g in bible.glossary if g.source.strip().casefold() == phrase.casefold()]
+            key = phrase.casefold()
+            same = [g for g in bible.glossary if key in (n.strip().casefold() for n in g.names())]
             added = not any(g.category == KEEP_CATEGORY for g in same)
             if added:
                 # The user's choice wins over a term the notebook translated: it becomes kept.
-                bible.glossary = [g for g in bible.glossary if g not in same]
-                source = same[0].source.strip() if same else phrase
+                # Its names in the other language keep their translation.
+                source = phrase
+                for g in same:
+                    source = next(n.strip() for n in g.names() if n.strip().casefold() == key)
+                    others = [n for n in g.names() if n.strip().casefold() != key]
+                    if others:
+                        g.source, *g.aliases = others
+                    else:
+                        bible.glossary.remove(g)
                 bible.glossary.append(
                     GlossaryEntry(
                         source=source, target=source, category=KEEP_CATEGORY, status="confirmed"

@@ -11,10 +11,25 @@ import re
 from pathlib import Path
 
 import pytest
-from support.epub_builder import JA_BODY, JA_VERTICAL_CSS, Chapter, build_epub
+from support.epub_builder import (
+    JA_BODY,
+    JA_VERTICAL_CSS,
+    SCENE_BREAK_BODY,
+    Chapter,
+    build_epub,
+)
 from support.yf_helpers import translator_responder
 
-from yomiflow.content.bible.model import Bible
+from yomiflow.content.bible.io import save_bible
+from yomiflow.content.bible.model import (
+    Bible,
+    GlossaryEntry,
+    NounBank,
+    merge_bibles,
+    render_dynamic_context,
+    render_glossary,
+)
+from yomiflow.content.bible.usage import lines_with
 from yomiflow.engines.prescan import chapter_map, cues, prompts
 from yomiflow.engines.prescan.cues import _cue_for, japanese_address_cues
 from yomiflow.engines.prescan.phase1 import run_prescan
@@ -276,3 +291,175 @@ def test_names_and_terms_in_japanese_script_match_inside_words() -> None:
     # Mono-ruby (one reading per kanji) must not hide a name or a term.
     assert bible.present_characters("｜水《みず》｜城《き》リンが来た。") == {"rin"}
     assert TermMatcher(["魔法の書"]).found("｜魔《ま》｜法《ほう》の書") == {"魔法の書"}
+
+
+# ---------------------------------------------------------------- terms across languages
+COUNCIL = {"source": "生徒会", "target": "Ban cán sự"}
+
+
+def _series(tmp_path: Path, *languages: str, terms: list[GlossaryEntry]) -> tuple[Path, list[int]]:
+    """One series with a volume per language, and a notebook that already holds ``terms``."""
+    db = tmp_path / "s.db"
+    conn = connect(db)
+    vols = []
+    for n, lang in enumerate(languages, start=1):
+        body = JA_BODY if lang == "ja" else SCENE_BREAK_BODY
+        epub = build_epub(
+            tmp_path / f"{n}.epub",
+            [Chapter("c1.xhtml", f"Chapter {n}", body, lang=lang)],
+            language=lang,
+        )
+        vols.append(import_epub(conn, epub, books_dir=tmp_path / "b", series="S", volume=n))
+    save_bible(conn, repo.get_volume(conn, vols[0]).series_id, Bible(series="S", glossary=terms))
+    conn.commit()
+    conn.close()
+    return db, vols
+
+
+def _read_ahead(
+    db: Path, vol: int, *glossary: dict[str, str], terms: tuple[str, ...] = ()
+) -> tuple[Bible, list[str]]:
+    """The notebook after reading ``vol`` ahead, and what the merge step was sent."""
+    asked: list[str] = []
+
+    def responder(request: LLMRequest) -> str:
+        system, user = request.messages[0].content, request.messages[-1].content
+        if system.startswith("TASK: map"):
+            return json.dumps({"present": ["Rin"], "terms": [{"term": t} for t in terms]})
+        if system.startswith("TASK: reduce"):
+            asked.append(user)
+            people = [{"name": "Rin", "gender": "female"}]
+            return json.dumps({"characters": people, "glossary": glossary}, ensure_ascii=False)
+        return translator_responder(request)
+
+    runner = LLMRunner(MockProvider(responder=responder))
+    bible = run_prescan(
+        db,
+        vol,
+        map_runner=runner,
+        map_model="m",
+        reduce_runner=runner,
+        reduce_model="r",
+        checkpoint_reduce=True,
+    )
+    return bible, asked
+
+
+def test_a_japanese_volume_takes_over_the_terms_of_the_english_ones(tmp_path: Path) -> None:
+    known = [
+        GlossaryEntry(source="Student Council", target="Hội học sinh", status="confirmed"),
+        GlossaryEntry(source="Old Mill", target="Cối Xay Cũ"),
+    ]
+    db, (_en, ja) = _series(tmp_path, "en", "ja", terms=known)
+    reply = [
+        {**COUNCIL, "known": "student council"},
+        {"source": "古い風車", "target": "Cối xay gió cổ", "known": "Old Mill"},
+        # Not on the list it was shown: a term of its own.
+        {"source": "酒場", "target": "quán rượu", "known": "The Tavern"},
+    ]
+    bible, asked = _read_ahead(db, ja, *reply)
+    assert [(g.source, g.aliases, g.target, g.status) for g in bible.glossary] == [
+        ("Student Council", ["生徒会"], "Hội học sinh", "confirmed"),
+        ("Old Mill", ["古い風車"], "Cối Xay Cũ", "proposed"),
+        ("酒場", [], "quán rượu", "proposed"),
+    ]
+    assert "- Student Council → Hội học sinh\n- Old Mill → Cối Xay Cũ" in asked[0]
+    again, asked = _read_ahead(db, ja, *reply)
+    assert asked == []  # what it added does not change the question
+    assert again.glossary == bible.glossary
+
+
+def test_an_english_volume_takes_over_the_terms_of_the_japanese_ones(tmp_path: Path) -> None:
+    known = [GlossaryEntry(source="生徒会", target="Hội học sinh", status="confirmed")]
+    db, (_ja, en) = _series(tmp_path, "ja", "en", terms=known)
+    reply = {"source": "Student Council", "target": "Hội đồng học sinh", "known": "生徒会"}
+    bible, _asked = _read_ahead(db, en, reply)
+    assert [(g.source, g.aliases, g.target) for g in bible.glossary] == [
+        ("生徒会", ["Student Council"], "Hội học sinh")
+    ]
+
+
+def test_a_term_filed_under_its_known_name_keeps_the_known_word(tmp_path: Path) -> None:
+    known = [GlossaryEntry(source="Old Mill", target="Cối Xay Cũ")]
+    db, (_en, ja) = _series(tmp_path, "en", "ja", terms=known)
+    reply = {"source": "Old Mill", "target": "Cối xay gió cổ"}
+    bible, _asked = _read_ahead(db, ja, reply)
+    assert bible.glossary == known
+    assert _read_ahead(db, ja, reply)[1] == []
+
+
+def test_a_latin_name_out_of_a_japanese_volume_is_not_asked_about_again(tmp_path: Path) -> None:
+    db, (_en, ja) = _series(tmp_path, "en", "ja", terms=[])
+    reply = {"source": "VRMMO", "target": "game thực tế ảo"}
+    bible, first = _read_ahead(db, ja, reply, terms=("VRMMO",))
+    again, second = _read_ahead(db, ja, reply, terms=("VRMMO",))
+    assert (len(first), second) == (1, [])
+    assert again.glossary == bible.glossary
+
+
+@pytest.mark.parametrize("lang", ["en", "ja"])
+def test_a_series_of_one_language_is_asked_what_it_was_before(tmp_path: Path, lang: str) -> None:
+    # A Latin name in a Japanese book (and the reverse) is no sign of another edition.
+    known = [
+        GlossaryEntry(source="VRMMO", target="game thực tế ảo"),
+        GlossaryEntry(source="生徒会", target="Hội học sinh"),
+    ]
+    db, (_first, second) = _series(tmp_path, lang, lang, terms=known)
+    _bible, asked = _read_ahead(db, second)
+    assert "Known terms" not in asked[0] and "Hội học sinh" not in asked[0]
+
+
+def test_a_linked_term_stays_linked_when_the_model_forgets_it() -> None:
+    old = Bible(
+        series="S",
+        glossary=[
+            GlossaryEntry(source="Student Council", aliases=["生徒会"], target="Hội học sinh"),
+            GlossaryEntry(source="Committee", target="Ủy ban"),
+        ],
+    )
+    new = Bible(
+        series="S",
+        glossary=[
+            GlossaryEntry(source="生徒会", target="Ban cán sự"),
+            # One name cannot belong to two terms: it stays with the first.
+            GlossaryEntry(source="Committee", aliases=["生徒会"], target="Ủy ban"),
+        ],
+    )
+    merged = merge_bibles(old, new, volume=2)
+    assert merged.glossary == old.glossary
+
+
+def test_a_confirmed_term_is_checked_under_its_japanese_name(tmp_path: Path) -> None:
+    db, vol = _ja_volume(tmp_path)
+    conn = connect(db)
+    segs = repo.list_segments(conn, volume_id=vol)
+    pub = next(s for s in segs if "魔法の書" in s.plain_text)
+    term = GlossaryEntry(
+        source="Tome of Magic", aliases=["魔法の書"], target="Ma Thư", status="confirmed"
+    )
+    save_bible(conn, repo.get_volume(conn, vol).series_id, Bible(series="J", glossary=[term]))
+    assert lines_with(Bible(series="J", glossary=[term]), "term", term.source, segs) == [pub]
+    found = []
+    for text in ("Quán rượu thơm mùi bánh, trên kệ có cuốn “Ma Thư”.", "Quán rượu thơm mùi bánh."):
+        repo.write_machine_translation(
+            conn, segment_id=pub.id, text=text, origin="llm", model="m", cache_key=None
+        )
+        issues = run_qa(conn, vol, segment_ids=[pub.id])
+        found.append([i.message for i in issues if i.code == "glossary"])
+    conn.close()
+    assert found == [[], ["Thiếu thuật ngữ đã chốt: Tome of Magic → Ma Thư"]]
+
+
+def test_the_translator_sees_both_names_of_a_term() -> None:
+    one = GlossaryEntry(source="Student Council", target="Hội học sinh", status="confirmed")
+    both = one.model_copy(update={"aliases": ["生徒会"]})
+    assert "Student Council → Hội học sinh" in render_glossary(Bible(series="S", glossary=[one]))
+    assert "Student Council / 生徒会 → Hội học sinh" in render_glossary(
+        Bible(series="S", glossary=[both])
+    )
+    rare = NounBank(dynamic_glossary=[both])
+    assert "Student Council / 生徒会" in render_dynamic_context(rare, "生徒会の部屋だ。")
+    assert "aliases" not in Bible(series="S", glossary=[one]).canonical_json()
+    # Kept as is in English, which the Japanese name does not show.
+    title = GlossaryEntry(source="Twin Star", aliases=["双星"], target="Twin Star")
+    assert "双星 → Twin Star" in render_glossary(Bible(series="S", glossary=[title]))

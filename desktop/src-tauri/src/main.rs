@@ -121,6 +121,11 @@ fn main() {
             app.manage(CachedUpdate::default());
             app.manage(Dropped::default());
             start_sidecar(app.handle().clone());
+            if cfg!(target_os = "macos") {
+                if let Err(e) = closing::quit_closes_window(app) {
+                    eprintln!("the menu keeps its own Quit: {e}");
+                }
+            }
             Ok(())
         })
         .build(context)

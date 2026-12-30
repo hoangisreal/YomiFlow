@@ -19,7 +19,8 @@ Shell
 - `src-tauri/src/sidecar.rs`: `Sidecar`, `sidecar_info`, `start_sidecar`, `stop_sidecar`, `health_check`
 - `src-tauri/src/updater.rs`: `update_check`, `update_install`, `UpdateInfo`, `updater_enabled`,
   `classify_update_error`
-- `src-tauri/src/closing.rs`: `Unsaved`, `set_unsaved`, `close_window` (asks the page before the window closes)
+- `src-tauri/src/closing.rs`: `Unsaved`, `set_unsaved`, `close_window` (asks the page before the window closes),
+  `quit_closes_window` (macOS: Cmd+Q asks too)
 - `src-tauri/src/dropped.rs`: `Dropped`, `dropped_files`, `dropped_file` (Linux, where WebKitGTK hides dropped files)
 - `src-tauri/src/sidecar/tests.rs`, `src-tauri/src/updater/tests.rs`, `src-tauri/src/dropped/tests.rs`: no window
 
@@ -32,7 +33,7 @@ Sidecar and scripts
 - `scripts/perf_app.mjs`: `SCENARIOS`, `measure` (frame times of the real Linux app on a hidden display; by hand, not in
   CI; its options are at the top) · `scripts/perf_marks.mjs`: `pageMarks`, `breakdown` (reads its sysprof capture)
 - `scripts/readme_demo_server.py`: `demo_reply` (invented library for README screenshots)
-- `scripts/smoke.py`: `run`, `wait_gone` (built app starts, talks to the sidecar, leaves no orphan)
+- `scripts/smoke.py`: `run`, `wait_gone`, `check_cmd_q` (built app starts, talks to the sidecar, leaves no orphan)
 - `scripts/release_manifest.py`: `checksums`, `manifest`, `verify_signature` (updater manifest)
 - `scripts/third_party_licenses.py`: `spdx_texts`, `python_components` (licences an installer bundles)
 - `scripts/lgpl_sources.py`: `bundled_libraries`, `fetch` (sources of bundled LGPL libraries)

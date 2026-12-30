@@ -356,8 +356,7 @@ test('quick search jumps to a volume and to one of its chapters', async ({ page 
   await expect(search).toBeHidden()
 })
 
-test('the notebook edits a Vietnamese name and a term in place', async ({ page, request }) => {
-  // Before: names and terms could only change through bible-import of a JSON file.
+test('a notebook written by hand: add, edit, delete and undo', async ({ page, request }) => {
   const api = 'http://127.0.0.1:8765/api/v1'
   const headers = { Authorization: `Bearer e2e-${'t'.repeat(28)}` }
   const volumes = (await (await request.get(`${api}/volumes`, { headers })).json()) as { id: number }[]
@@ -366,29 +365,84 @@ test('the notebook edits a Vietnamese name and a term in place', async ({ page, 
     bible: Record<string, unknown>
     revision: string
   }
-  const bible = {
-    ...view.bible,
-    characters: [{ id: 'mira', name: 'Mira', name_vi: '', gender: 'female' }],
-    glossary: [{ source: 'Sky Lantern', target: 'Đèn trời' }],
-  }
+  // Empty, whatever an earlier test or try left in it.
+  const bible = { ...view.bible, characters: [], edges: [], glossary: [], pov: [], style_notes: '' }
   const put = await request.put(`${api}/volumes/${vid}/bible`, { headers, data: { bible, revision: view.revision } })
   expect(put.ok()).toBeTruthy()
 
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const field = (name: string) => page.getByLabel(name, { exact: true })
+  const tab = (name: string) => page.getByRole('tab', { name })
+  const save = button('Save')
   await page.goto(`/#/v/${vid}/bible`)
-  await expect(page.getByText('no Vietnamese name yet')).toBeVisible()
-  await page.getByRole('button', { name: 'Edit the Vietnamese name of Mira' }).click()
-  await page.getByRole('textbox', { name: 'Edit the Vietnamese name of Mira' }).fill('Mi Ra')
-  await page.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(page.getByText('Mi Ra', { exact: true })).toBeVisible()
-  // A new Vietnamese name changes how translated scenes read: the retranslate banner says so.
-  await expect(page.getByText('Changed. Re-translate scenes of 1 character?')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Edit the translation of “Sky Lantern”' }).click()
-  const field = page.getByRole('textbox', { name: 'Edit the translation of “Sky Lantern”' })
-  await field.fill('Thiên đăng')
-  await field.press('Enter')
+  for (const [name, gender] of [['Mira', 'Female'], ['Kael', 'Male']]) {
+    await button('Add a character').click()
+    await expect(save).toBeDisabled() // no name yet
+    await field('Name in the book').fill(name)
+    await field('Gender').selectOption(gender)
+    await save.click()
+    await expect(button(`Edit ${name}`)).toBeVisible()
+  }
+  await tab('Forms of address (0)').click()
+  await button('Add a pair').click()
+  await field('Speaker').selectOption('Mira')
+  await field('Listener').selectOption('Kael')
+  await field('Calls themselves').fill('em')
+  await field('Calls the other').fill('anh')
+  await save.click()
+  const pair = (speaker: string) => page.getByRole('region', { name: `${speaker} speaking to` }).getByRole('listitem')
+  await expect(pair('Mira')).toContainText('em / anh')
+  await tab('Terms (0)').click()
+  await button('Add a term').click()
+  await field('Word in the book').fill('Sky Lantern')
+  await field('Translation').fill('Đèn trời')
+  await field('Translation').press('Enter')
+  await expect(button('Edit Sky Lantern')).toBeVisible()
+  await expect(page.getByText('Đèn trời', { exact: true })).toBeVisible()
+  await tab('Style').click()
+  await button('Edit Style').click()
+  await field('What the AI should know about the voice').fill('Short sentences.')
+  await save.click()
+  await expect(button('Edit Style')).toBeVisible() // saved: the form is gone
+  await expect(page.getByText('Short sentences.', { exact: true })).toBeVisible()
+
+  // Everything is on disk, not only on the screen.
+  await page.reload()
+  await tab('Terms (1)').click()
+  await button('Edit Sky Lantern').click()
+  await field('Translation').fill('Thiên đăng')
+  // Leaving the entry asks first, and "no" keeps what was typed.
+  await tab('Characters (2)').click()
+  const ask = page.getByRole('dialog', { name: 'Confirm' })
+  await ask.getByRole('button', { name: 'Cancel' }).click()
+  await expect(field('Translation')).toHaveValue('Thiên đăng')
+  await save.click()
   await expect(page.getByText('Thiên đăng', { exact: true })).toBeVisible()
-  await expect(page.getByText('confirmed').first()).toBeVisible()
+  await expect(button('Edit Sky Lantern')).toBeFocused()
+
+  await tab('Characters (2)').click()
+  await button('Edit Mira').click()
+  await field('Name in the translation').fill('Mi Ra')
+  await save.click()
+  await expect(page.getByText('→ Mi Ra')).toBeVisible()
+  // A new name changes how translated scenes read: the page offers to redo them.
+  await expect(page.getByText(/^Changed\. Re-translate scenes of \d characters?\?$/)).toBeVisible()
+
+  // Deleting a person takes their pair along, after saying so; undo brings both back.
+  await button('Edit Mira').click()
+  await button('Delete').click()
+  await expect(ask).toContainText('Their forms of address go too (1)')
+  await ask.getByRole('button', { name: 'Confirm' }).click()
+  await expect(tab('Characters (1)')).toBeVisible()
+  await expect(tab('Forms of address (0)')).toBeVisible()
+  await expect(button('Undo')).toBeInViewport()
+  await button('Undo').click()
+  await expect(page.getByText('→ Mi Ra')).toBeVisible()
+  await expect(button('Undo')).toBeHidden()
+  await page.reload()
+  await tab('Forms of address (1)').click()
+  await expect(pair('Mi Ra')).toContainText('em / anh')
 })
 
 test('automatic mode translates a volume in one click and leaves a review report', async ({ page }, testInfo) => {

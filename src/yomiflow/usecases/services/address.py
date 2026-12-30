@@ -6,11 +6,11 @@ import sqlite3
 
 from pydantic import BaseModel
 
+from yomiflow.content.bible.changes import from_volume_on
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import (
     GROUP,
     REFERENCE,
-    Anchor,
     Bible,
     Edge,
     Status,
@@ -29,14 +29,13 @@ from yomiflow.content.bible.xungho import (
     Rule,
     load_rules,
 )
-from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.volume_checks import refine_pushback, spoken_pairs
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.shared.errors import coded
 from yomiflow.shared.paths import config_dir
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.services.notebook import BibleConflictError, _note_changes
+from yomiflow.usecases.services.notebook import BibleConflictError, _check_again, _note_changes
 
 
 def address_rules() -> list[Rule]:
@@ -251,19 +250,8 @@ def set_edge_words(
                     words=f"{self_term}/{other_term}",
                 )
             spoken = spoken_pairs(conn, volume_id, old).get(key)
-            start = Anchor(volume=vol.ordinal, chapter=1, segment=1)
-            if (
-                not keep
-                and vol.ordinal > 1
-                and edge.source_volume != vol.ordinal
-                and new.effective_edge(edge.src, edge.dst, start.key()) is edge
-                and edge.anchor != start
-            ):
-                edge = edge.model_copy(
-                    update={"anchor": start, "source_volume": vol.ordinal}, deep=True
-                )
-                new.edges.append(edge)
             if not keep:
+                edge = from_volume_on(new, edge, vol.ordinal)
                 edge.self_term, edge.other_term = words
             edge.terms_from, edge.status, edge.doubt = "user", "pinned", ""
             save_bible(conn, vol.series_id, new)
@@ -272,7 +260,7 @@ def set_edge_words(
             # A running job goes on writing the old pair: its lines will need the offer.
             quiet = keep or (agreed and not repo.job_holds_old_notebook(conn, volume_id))
             changed = [] if quiet else _note_changes(conn, volume_id, old, saved)
-        run_qa(conn, volume_id)
+        _check_again(conn, volume_id)
         saved_key = edge_key(edge)
         row = next(r for r in address_rows(conn, volume_id, saved, rules) if r.key == saved_key)
     return RelationSaved(revision=saved.digest(), changed_characters=changed, row=row)
@@ -312,6 +300,7 @@ def set_edge_relation(
             save_bible(conn, vol.series_id, new)
             saved = load_bible(conn, vol.series_id)
             changed = _note_changes(conn, volume_id, old, saved)
+        _check_again(conn, volume_id)
         row = next(r for r in address_rows(conn, volume_id, saved, rules) if r.key == key)
     return RelationSaved(
         revision=saved.digest(),
@@ -347,6 +336,8 @@ def set_address_style(
             save_bible(conn, vol.series_id, new)
             saved = load_bible(conn, vol.series_id)
             changed = _note_changes(conn, volume_id, old, saved)
+        if edges:
+            _check_again(conn, volume_id)
     return StyleSaved(
         revision=saved.digest(),
         address_style=saved.address_style,

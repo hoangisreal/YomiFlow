@@ -2,9 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
-import { Button, ErrorBox } from '../../components/ui'
+import { BOX, Button, ErrorBox, Panel, SELECT } from '../../components/ui'
 import { useConfirm } from '../../lib/ui/confirm'
-import { FIELD } from './InlineEdit'
 
 /** Shared CSV glossaries in the data folder: import only adds what this series lacks. */
 export function Termsets({ vid }: { vid: number }) {
@@ -45,10 +44,10 @@ export function Termsets({ vid }: { vid: number }) {
     },
   })
   return (
-    <div className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
-      <p className="text-xs font-medium tracking-wider text-ink-muted uppercase">{t('bible.termsets')}</p>
+    <Panel title={t('bible.termsets')}>
+      <div className="space-y-2 text-sm">
       <div className="flex flex-wrap items-center gap-2">
-        <select aria-label={t('bible.termsetPick')} value={pick} onChange={(e) => setPick(e.target.value)} className={FIELD}>
+        <select aria-label={t('bible.termsetPick')} value={pick} onChange={(e) => setPick(e.target.value)} className={SELECT}>
           <option value="">{t('bible.termsetPick')}</option>
           {sets.data?.map((s) => (
             <option key={s.name} value={s.name} disabled={s.entries < 0}>
@@ -62,7 +61,7 @@ export function Termsets({ vid }: { vid: number }) {
         <span className="mx-2 text-line" aria-hidden>
           |
         </span>
-        <input aria-label={t('bible.termsetName')} placeholder={t('bible.termsetName')} value={name} onChange={(e) => setName(e.target.value)} className={`${FIELD} w-40`} />
+        <input aria-label={t('bible.termsetName')} placeholder={t('bible.termsetName')} value={name} onChange={(e) => setName(e.target.value)} className={`${BOX} w-40`} />
         <Button variant="ghost" disabled={!name.trim() || doExport.isPending} onClick={() => doExport.mutate()}>
           {t('bible.termsetExport')}
         </Button>
@@ -75,6 +74,7 @@ export function Termsets({ vid }: { vid: number }) {
         <ErrorBox error={sets.error ?? doImport.error ?? doExport.error} />
       )}
       <p className="text-xs text-ink-muted">{t('bible.termsetHint')}</p>
-    </div>
+      </div>
+    </Panel>
   )
 }

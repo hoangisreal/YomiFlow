@@ -2,7 +2,7 @@
 // (.github/workflows/ui-shots.yml; here: SHOTS=<dir> pnpm e2e screenshots). It walks every page in
 // Vietnamese (the default UI language) at the Tauri window size. Every `pnpm e2e` walks it too:
 // skipped without SHOTS, it broke for weeks before anybody wanted the pictures.
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
 const DIR = process.env.SHOTS || 'test-results/shots'
 test.use({ viewport: { width: 1200, height: 800 }, locale: 'vi-VN' })
@@ -32,7 +32,43 @@ async function capture(page: Page, name: string) {
   await page.setViewportSize(window_)
 }
 
-test('capture every page', async ({ page }) => {
+/** A notebook as long as a real one: the dry run reads nothing ahead, so its lists stay empty. */
+async function fillNotebook(request: APIRequestContext, vid: string) {
+  const url = `http://127.0.0.1:8765/api/v1/volumes/${vid}/bible`
+  const headers = { Authorization: `Bearer e2e-${'t'.repeat(28)}` }
+  const view = (await (await request.get(url, { headers })).json()) as { bible: object; revision: string }
+  const names = ['Mira', 'Kael', 'Tomo', 'Rin', 'Old Baker', 'Captain Ode', 'Lady Ferne', 'Pip']
+  const id = (name: string) => name.toLowerCase().replace(' ', '_')
+  const bible = {
+    ...view.bible,
+    characters: names.map((name, i) => ({
+      id: id(name),
+      name,
+      name_vi: i % 3 ? name : `${name} (tên Việt)`,
+      gender: ['female', 'male', 'unknown'][i % 3],
+      descriptor: i % 2 ? 'Người gác cổng thành phía bắc, ít nói, hay thức khuya và nhớ tên mọi vị khách từng ghé qua' : '',
+      status: i > 5 ? 'proposed' : 'confirmed',
+    })),
+    edges: names.slice(1).map((name, i) => ({
+      src: id(names[i % 3]),
+      dst: id(name) === id(names[i % 3]) ? '*group' : id(name),
+      self_term: 'tôi',
+      other_term: i % 2 ? 'cậu' : 'anh',
+      call_name: i % 2 ? '' : name,
+      ...(i > 4 ? { status: 'proposed' } : { status: 'pinned', terms_from: 'user' }),
+    })),
+    glossary: [
+      { source: 'Sky Lantern', target: 'Đèn trời', aliases: ['天灯'], note: 'Thả lên vào đêm cuối năm', status: 'confirmed' },
+      { source: 'Guild Hall', target: 'Hội quán', status: 'confirmed' },
+      { source: 'North Gate', target: 'Cổng Bắc', status: 'proposed' },
+    ],
+    style_notes: 'Câu ngắn, giọng kể nhẹ nhàng, hài hước vừa phải.',
+  }
+  const put = await request.put(url, { headers, data: { bible, revision: view.revision } })
+  expect(put.ok(), await put.text()).toBeTruthy()
+}
+
+test('capture every page', async ({ page, request }) => {
   const shot = (name: string) => capture(page, name)
   // The SSE job stream keeps a request open, so 'networkidle' never fires: wait for the loaders.
   const settled = async () => {
@@ -62,6 +98,9 @@ test('capture every page', async ({ page }) => {
   await expect(done).toBeVisible({ timeout: 60_000 })
   await settled()
   await shot('4-xong')
+  await fillNotebook(request, page.url().match(/#\/v\/(\d+)/)![1])
+  await page.reload() // what the page had loaded is out of date
+  await settled()
 
   for (const [link, name] of [
     ['Xem sổ tay nhân vật', '5-so-tay'],
@@ -70,6 +109,22 @@ test('capture every page', async ({ page }) => {
     await page.getByRole('link', { name: link }).click()
     await settled()
     await shot(name)
+    if (name === '5-so-tay') {
+      await page.getByRole('tab', { name: 'Nhân vật' }).click()
+      await shot('5a-so-tay-nhan-vat')
+      await page.getByRole('button', { name: 'Sửa Mira', exact: true }).click()
+      await shot('5a-so-tay-nhan-vat-sua')
+      await page.getByRole('button', { name: 'Hủy', exact: true }).click()
+      for (const [tab, part] of [
+        ['Thuật ngữ', '5c-so-tay-thuat-ngu'],
+        ['Văn phong', '5d-so-tay-van-phong'],
+        ['Nhập từ tệp', '5e-so-tay-tep'],
+      ]) {
+        await page.getByRole('tab', { name: tab }).click()
+        await settled()
+        await shot(part)
+      }
+    }
     if (name === '6-ban-dich') {
       await page.locator('[id^="para-"] > p').first().click()
       await page.getByRole('button', { name: 'Cỡ chữ và phông' }).click()

@@ -311,7 +311,7 @@ export const en: Dict = {
       unpriced: 'No upfront price for {{models}} — updates live if the API returns per-call cost.',
     },
     paid: 'This calls an AI model and may cost money. Continue?',
-    paidAbout: 'This calls an AI model, about {{cost}} (within the volume’s budget). Continue?',
+    paidAbout: 'This calls an AI model ({{cost}}, within the volume’s budget). Continue?',
     exportUnfinishedAsk: '{{count}} segments are not translated yet: the EPUB keeps them in the original language. Export anyway?',
     bible: 'Series notebook',
     editor: 'Bilingual editor',
@@ -376,7 +376,7 @@ export const en: Dict = {
     characters: '{{count}} characters',
     characters_one: '{{count}} character',
     stepsLabel: 'Progress',
-    stopAnytime: 'stop any time',
+    stopAnytime: 'You can stop at any time.',
     more: 'More actions',
     chapterState: { done: 'Done', partial: 'In progress', none: 'Not yet' },
     allChapters: 'Show all {{count}} chapters',
@@ -620,8 +620,6 @@ export const en: Dict = {
       'Translate the whole volume: about {{range}}, no spending cap set. Charged to your AI provider account. Start?',
     askUnpriced:
       'Translate the whole volume: no upfront price for {{models}}, so spending follows your AI provider account limit (updates live if the API returns usage.cost). Start?',
-    askUnpricedAgain:
-      "Asking once more: the app cannot count what {{models}} spends. Set a spending limit on your AI provider's site. Translate anyway?",
     askQuota:
       'Translate the whole volume, using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part. Start?',
     modeLabel: 'Run mode',
@@ -631,8 +629,7 @@ export const en: Dict = {
       auto: 'One click, and the AI does everything up to the EPUB. Whatever it is unsure about is left for you to look at.',
     },
     startAuto: 'Translate automatically',
-    howAuto:
-      'YomiFlow approves the notebook itself, translates the whole volume, runs AI review, retranslates lines that still fail QA, then exports the EPUB. If no model can translate a few segments, it still runs to the end and lists them for you.',
+    howAuto: 'YomiFlow approves the notebook itself, translates the volume, has an AI review it, retranslates lines still at fault, then exports the EPUB.',
     askAuto:
       'Translate the whole volume automatically: about {{range}} (~{{time}}), stops before spending past {{cap}}. Automatic mode approves the notebook itself, runs AI review with a bounded redo pass, and leaves remaining findings for you to inspect. Charged to your AI provider account. Start?',
     askAutoNoCap:
@@ -645,7 +642,6 @@ export const en: Dict = {
     quota: "your plan's quota",
     local: 'free · runs on this machine',
     free: 'free',
-    estimate: 'About {{range}} · {{time}} · {{model}}',
     spentSoFar: 'spent {{usd}} so far',
     cap: 'Stops past {{cap}}',
     unpricedCap: 'Spending limit managed by your AI provider',
@@ -726,7 +722,7 @@ export const en: Dict = {
     redoAsk_one:
       'Send this line to the AI again (paid, within the volume’s budget cap). If you edited it by hand, it is kept. Continue?',
     openAll: 'Open the whole translation to read and edit',
-    getBook: 'Get the EPUB',
+    getBook: 'Export or download the EPUB',
     allIssues: 'See all {{count}}',
     steps: {
       title: 'Single steps',
@@ -1206,10 +1202,8 @@ export const en: Dict = {
     nothingYet: 'Nothing to check yet: no line of this volume is translated.',
     nothingYetHint: 'Translate this volume first, then come back here for the lines that need a fix.',
     toVolume: 'Go to the volume',
-    dismiss: 'Dismiss',
     rerun: 'Re-check',
     all: 'All kinds',
-    goto: 'Go to segment',
     volumeLevel: 'Whole volume',
     severity: { error: 'error', warning: 'warning', dev: 'note' },
     redo: 'Retranslate {{count}} lines of this kind',
@@ -1518,6 +1512,8 @@ export const en: Dict = {
     learn: 'Learn names, terms, address',
     learnHint:
       'Learned entries go into the notebook as “AI suggested”, with quotes as evidence; entries you edited or confirmed are never overwritten. When something new is added, the notebook needs approving again before translating.',
+    learnAgain:
+      'Asking once more: YomiFlow cannot count what this learning run spends. Set a spending limit on your AI provider’s site. Learn anyway?',
     learnAskQuota:
       'Send excerpts of the translation to your AI provider to learn names, terms and forms of address? About {{calls}} calls, using the subscription quota of {{models}}. YomiFlow does not know how much is left, and the spending cap cannot stop this part.',
     learnAsk:
@@ -1871,8 +1867,10 @@ export const en: Dict = {
       whole: 'reads the whole volume and lists every wrong line',
       unknown: 'reads the translation',
     },
-    resolveInboxButton: 'Auto-resolve open issues',
-    resolveInboxAsk: 'Run bounded AI auto-resolution on open QA findings (up to 2 rounds, never overwrites hand edits)?',
+    resolveInboxButton: 'Let the AI handle all {{count}}',
+    resolveInboxButton_one: 'Let the AI handle it',
+    resolveInboxAsk: 'The AI looks at all {{count}} open places of this volume, also the kinds not shown now: it mends what is wrong, dismisses false alarms, and leaves what it is unsure about to you. Hand-edited lines stay as they are.',
+    resolveInboxAsk_one: 'The AI looks at the one open place of this volume: it mends it, dismisses a false alarm, or leaves it to you when unsure. Hand-edited lines stay as they are.',
     summaryCounts: 'Fixed {{fixed}} · dismissed {{dismissed}} · escalated {{escalated}} · open {{open}}',
     redoCount: 'The automatic cycle retranslated {{count}} lines',
     redoCount_one: 'The automatic cycle retranslated {{count}} line',

@@ -9,7 +9,7 @@ import { type Chapter, EditorBar, ModeSwitch, type VolumeRow } from './EditorBar
 import { SegmentRow } from './SegmentRow'
 import { TypoPanel } from './TypoPanel'
 import { type Draft, type Drafts, isUnsaved, type SegmentView, type SetDraft } from './drafts'
-import { findNextIssueChapter } from './nextIssue'
+import { findNextIssueChapter, useNextIssue } from './nextIssue'
 import { loadTypo, type Typo, TYPO_KEY } from './typo'
 
 export function Reader({
@@ -51,7 +51,6 @@ export function Reader({
   const [open, setOpen] = useState<number | null>(focus ?? null)
   const [typo, setTypo] = useState<Typo>(loadTypo)
   const [panel, setPanel] = useState(false)
-  const [issueCursor, setIssueCursor] = useState(-1)
   useEffect(() => {
     localStorage.setItem(TYPO_KEY, JSON.stringify(typo))
   }, [typo])
@@ -63,25 +62,21 @@ export function Reader({
   const prevChapter = currentIdx > 0 ? chapters[currentIdx - 1] : undefined
   const nextChapter = currentIdx >= 0 && currentIdx < chapters.length - 1 ? chapters[currentIdx + 1] : undefined
   const currentTitle = current?.title ? plainChapterTitle(current.title) : undefined
-  const flaggedRows = rows.filter((r) => r.issues.length > 0)
-  const flagged = flaggedRows.length
+  const flagged = rows.filter((r) => r.issues.length > 0).length
   const nextIssueChapter = findNextIssueChapter(chapters, chapter, chapterIssues)
-  const jumpNextIssue = () => {
-    if (flaggedRows.length > 0) {
-      const nextIdx = (issueCursor + 1) % flaggedRows.length
-      const target = flaggedRows[nextIdx]
-      setIssueCursor(nextIdx)
-      if (target) {
-        setOpen(target.segment.id)
-        document.getElementById(`para-${target.segment.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      }
-      return
-    }
-    if (nextIssueChapter !== undefined) {
-      setIssueCursor(-1)
-      void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: nextIssueChapter } })
-    }
-  }
+  const openChapter = (id: number) =>
+    void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: id } })
+  const jumpNextIssue = useNextIssue({
+    chapter,
+    rows,
+    focus,
+    nextChapter: nextIssueChapter,
+    show: (id) => {
+      setOpen(id)
+      document.getElementById(`para-${id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    },
+    openChapter,
+  })
 
   return (
     <>
@@ -111,10 +106,7 @@ export function Reader({
                   <button
                     type="button"
                     aria-current={c.id === chapter ? 'page' : undefined}
-                    onClick={() => {
-                      setIssueCursor(-1)
-                      void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: c.id } })
-                    }}
+                    onClick={() => openChapter(c.id)}
                     className={`flex min-h-9 w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 ${c.id === chapter ? 'bg-paper-sunk font-medium text-ink' : 'text-ink-muted hover:bg-paper-sunk hover:text-ink'}`}
                   >
                     <span className="min-w-0 truncate">{plainChapterTitle(c.title) || `#${c.ordinal}`}</span>
@@ -154,7 +146,7 @@ export function Reader({
             ))}
           </div>
           <p className="mt-8 text-sm text-ink-muted">{t('reader.hint')}</p>
-          <ChapterPager vid={vid} prev={prevChapter} next={nextChapter} onMove={() => setIssueCursor(-1)} />
+          <ChapterPager vid={vid} prev={prevChapter} next={nextChapter} />
         </article>
       </div>
     </>

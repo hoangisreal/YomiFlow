@@ -8,24 +8,25 @@ import { api, unwrap } from '../api/client'
 import { CheckCircleIcon } from '../components/icons'
 import { Button, ErrorBox, Loading, Page, SELECT, StatusChip } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
-import { KeepForm, QaRules } from '../components/IssueTools'
+import { KeepForm, LINK, QaRules } from '../components/IssueTools'
+import { stepQuestion } from '../lib/jobs/costQuestion'
 import { useVolumeJob } from '../lib/jobs/jobs'
 import { inboxEmpty } from '../lib/jobs/finished'
 import { dropIssue, issuePageKey, useIssuePage, type IssueItem, type IssuePage } from '../lib/text/issuePage'
 import { issueLabel, readableIssueMessage, suggestKeep, TEACHABLE } from '../lib/text/issues'
 import { issueText } from '../lib/text/issueText'
-import { useStartJob, useVid } from '../lib/jobs/volume'
+import { stripTags } from '../lib/text/text'
+import { stepPrice, usePlan, useStartJob, useVid } from '../lib/jobs/volume'
 
 // Rows per "show more": a book can hold tens of thousands of findings.
 const PAGE = 100
 
 export function Inbox() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const vid = useVid()
   const qc = useQueryClient()
   const [code, setCode] = useState('')
   const [limit, setLimit] = useState(PAGE)
-  const [keeping, setKeeping] = useState<{ id: number; phrase: string } | null>(null)
   const filterKey = { code: code || undefined, limit }
   const issues = useIssuePage(vid, filterKey)
   // Shared with the page header (VolumeCrumb): how many lines are translated decides what an
@@ -49,29 +50,29 @@ export function Inbox() {
   // Adjusting state while rendering (React's "state from the previous render" pattern): the
   // page renders once more for "all" without an effect.
   if (gone) pick('')
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['volume', vid] })
-  const rerun = useMutation({
-    mutationFn: async () => unwrap(await (await api()).POST('/api/v1/volumes/{vid}/qa', { params: { path: { vid } } })),
-    onSuccess: refresh,
-  })
   const start = useStartJob(vid)
+  const plan = usePlan(vid).data
   const job = useVolumeJob(vid)
   const navigate = useNavigate()
+  // A job, not a bare check: its row is what tells every screen that the volume was checked.
+  const recheck = () => start.mutate({ kind: 'qa' })
+  // The job takes every open finding, whatever the filter shows.
+  const open = (issues.data?.kinds ?? []).reduce((n, k) => n + k.issues, 0)
+  const price = stepPrice(plan, 'resolve-issues', i18n.language)
   const resolveAll = () =>
     start.mutate(
-      { kind: 'resolve-issues', ask: t('review.resolveInboxAsk') },
+      {
+        kind: 'resolve-issues',
+        ask: `${t('review.resolveInboxAsk', { count: open })}\n\n${stepQuestion('resolve-issues', plan, price, t)}`,
+      },
       { onSuccess: (res) => void (res && navigate({ to: '/v/$vid', params: { vid: String(vid) } })) },
     )
-  const dismiss = useMutation({
-    mutationFn: async (iid: number) =>
-      unwrap(await (await api()).POST('/api/v1/issues/{iid}/resolve', { params: { path: { iid } } })),
-    // Only the dismissed row changes: drop it here instead of loading every finding again.
-    onSuccess: (_row, iid) => {
-      void qc.invalidateQueries({ queryKey: ['volume', vid, 'issues'], refetchType: 'none' })
-      qc.setQueryData<IssuePage>(issuePageKey(vid, filterKey), (p) => p && dropIssue(p, iid))
-      void qc.invalidateQueries({ queryKey: ['volume', vid, 'summary'] })
-    },
-  })
+  // Only the dismissed row changes: drop it here instead of loading every finding again.
+  const dismissed = (iid: number) => {
+    void qc.invalidateQueries({ queryKey: ['volume', vid, 'issues'], refetchType: 'none' })
+    qc.setQueryData<IssuePage>(issuePageKey(vid, filterKey), (p) => p && dropIssue(p, iid))
+    void qc.invalidateQueries({ queryKey: ['volume', vid, 'summary'] })
+  }
 
   if (issues.isPending || summary.isPending) return <Page><Loading /></Page>
   if (issues.isError || summary.isError) {
@@ -88,7 +89,6 @@ export function Inbox() {
   const codes = [...kinds.keys()]
   const filter = codes.includes(code) ? code : ''
   const shown = gone ? [] : page.items
-  const textOf = (i: IssueItem) => (i.line ? (i.line.translation?.text ?? i.line.segment.plain_text) : '')
   const groups = new Map<string, IssueItem[]>()
   for (const i of shown) groups.set(i.issue.code, [...(groups.get(i.issue.code) ?? []), i])
   const label = (c: string) => issueLabel(c, t)
@@ -102,6 +102,9 @@ export function Inbox() {
       // The volume page shows the running job (null = the cost question was declined).
       { onSuccess: (job) => void (job && navigate({ to: '/v/$vid', params: { vid: String(vid) } })) },
     )
+
+  const busy = Boolean(job) || start.isPending
+  const kind = start.variables?.kind
 
   return (
     <Page className="space-y-6">
@@ -118,22 +121,24 @@ export function Inbox() {
                 </option>
               ))}
             </select>
-            <Button variant="ghost" onClick={() => rerun.mutate()} disabled={rerun.isPending} pending={rerun.isPending}>
+            <Button variant="ghost" onClick={recheck} disabled={busy} pending={start.isPending && kind === 'qa'}>
               {t('inbox.rerun')}
             </Button>
             {shown.length > 0 && (
               <Button
-                variant="primary"
+                variant="ghost"
                 onClick={resolveAll}
-                disabled={Boolean(job) || start.isPending}
-                pending={start.isPending}
+                disabled={busy}
+                pending={start.isPending && kind === 'resolve-issues'}
               >
-                {t('review.resolveInboxButton')}
+                {t('review.resolveInboxButton', { count: open })}
+                {price && <span className="font-normal text-ink-muted">{price}</span>}
               </Button>
             )}
           </>
         }
       />
+      {start.isError && kind !== 'segments' && <ErrorBox error={start.error} />}
       <QaRules vid={vid} />
       {shown.length === 0 &&
         (empty === 'nothing' ? (
@@ -147,6 +152,13 @@ export function Inbox() {
             >
               {t('inbox.toVolume')}
             </Link>
+          </div>
+        ) : empty === 'unchecked' ? (
+          <div className="flex flex-col items-center gap-3 py-16 text-center">
+            <p className="text-heading">{t('flow.unchecked')}</p>
+            <Button variant="ghost" onClick={recheck} disabled={busy}>
+              {t('volume.actions.qa')}
+            </Button>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-3 py-16 text-center">
@@ -169,54 +181,15 @@ export function Inbox() {
             </h2>
             {/* "override" lines follow a hand edit elsewhere: retranslating them is pointless. */}
             {c !== 'override' && lines(c) > 0 && (
-              <Button variant="ghost" size="sm" disabled={start.isPending} onClick={() => redo(c, lines(c))}>
+              <Button variant="ghost" size="sm" disabled={busy} onClick={() => redo(c, lines(c))}>
                 {t('inbox.redo', { count: lines(c) })}
               </Button>
             )}
           </div>
+          {start.isError && kind === 'segments' && start.variables?.issue === c && <ErrorBox error={start.error} />}
           <ul className="text-sm">
-            {rows.map(({ issue: i, ...item }) => (
-              <li
-                key={i.id}
-                className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2 transition-colors duration-150 hover:bg-paper-sunk/60"
-              >
-                <StatusChip tone={i.severity === 'error' ? 'error' : 'running'}>{t(`inbox.severity.${i.severity}`, { defaultValue: i.severity })}</StatusChip>
-                <span className="min-w-0 flex-1 basis-60">{readableIssueMessage(issueText(i.message, t), characters)}</span>
-                {i.segment_id !== null ? (
-                  <Link
-                    className="shrink-0 font-medium text-moss underline-offset-4 hover:underline"
-                    to="/v/$vid/editor"
-                    params={{ vid: String(vid) }}
-                    search={{ chapter: item.line?.segment.chapter_id, segment: i.segment_id }}
-                  >
-                    {t('inbox.goto')}
-                  </Link>
-                ) : i.code === 'bible_suspect' ? (
-                  <Link className="shrink-0 font-medium text-moss underline-offset-4 hover:underline" to="/v/$vid/bible" params={{ vid: String(vid) }}>
-                    {t('flow.openNotebook')}
-                  </Link>
-                ) : (
-                  <span className="shrink-0 text-ink-muted">{t('inbox.volumeLevel')}</span>
-                )}
-                {TEACHABLE.has(i.code) && i.segment_id !== null && (
-                  <Button
-                    variant="quiet"
-                    size="sm"
-                    title={t('flow.keepHint')}
-                    onClick={() => setKeeping(keeping?.id === i.id ? null : { id: i.id, phrase: suggestKeep(i, textOf({ issue: i, ...item })) })}
-                  >
-                    {t('flow.keep')}
-                  </Button>
-                )}
-                <Button variant="quiet" size="sm" onClick={() => dismiss.mutate(i.id)}>
-                  {t('inbox.dismiss')}
-                </Button>
-                {keeping?.id === i.id && (
-                  <div className="w-full">
-                    <KeepForm vid={vid} id={i.id} initial={keeping.phrase} onDone={() => setKeeping(null)} />
-                  </div>
-                )}
-              </li>
+            {rows.map((item) => (
+              <InboxRow key={item.issue.id} vid={vid} item={item} characters={characters} onDismissed={dismissed} />
             ))}
           </ul>
         </section>
@@ -226,9 +199,69 @@ export function Inbox() {
           {t('inbox.more', { count: left })}
         </Button>
       )}
-      {(rerun.isError || dismiss.isError || start.isError) && (
-        <ErrorBox error={rerun.error ?? dismiss.error ?? start.error} />
-      )}
     </Page>
+  )
+}
+
+/** One finding: the line it is about, why it was flagged, and what to do, in the order of the
+ *  finished volume's rows (IssueRow). */
+function InboxRow({
+  vid,
+  item,
+  characters,
+  onDismissed,
+}: {
+  vid: number
+  item: IssueItem
+  characters: Parameters<typeof readableIssueMessage>[1]
+  onDismissed: (iid: number) => void
+}) {
+  const { t } = useTranslation()
+  const { issue: i, line } = item
+  const text = line ? stripTags(line.translation?.text ?? line.segment.plain_text) : ''
+  const [keep, setKeep] = useState<string | null>(null)
+  const dismiss = useMutation({
+    mutationFn: async () =>
+      unwrap(await (await api()).POST('/api/v1/issues/{iid}/resolve', { params: { path: { iid: i.id } } })),
+    onSuccess: () => onDismissed(i.id),
+  })
+  return (
+    <li className="border-b border-line py-3 transition-colors duration-150 hover:bg-paper-sunk/60">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <StatusChip tone={i.severity === 'error' ? 'error' : 'running'}>{t(`inbox.severity.${i.severity}`, { defaultValue: i.severity })}</StatusChip>
+        <span className="min-w-0 flex-1 basis-60">
+          {text && <span className="mb-0.5 line-clamp-3 text-reading-vi">{text}</span>}
+          <span className="text-ink-muted">{readableIssueMessage(issueText(i.message, t), characters)}</span>
+        </span>
+        <span className="flex shrink-0 flex-wrap gap-3">
+          {i.segment_id !== null ? (
+            <Link
+              className={LINK}
+              to="/v/$vid/editor"
+              params={{ vid: String(vid) }}
+              search={{ chapter: line?.segment.chapter_id, segment: i.segment_id }}
+            >
+              {t('flow.fix')}
+            </Link>
+          ) : i.code === 'bible_suspect' ? (
+            <Link className={LINK} to="/v/$vid/bible" params={{ vid: String(vid) }}>
+              {t('flow.openNotebook')}
+            </Link>
+          ) : (
+            <span className="text-ink-muted">{t('inbox.volumeLevel')}</span>
+          )}
+          <button type="button" title={t('flow.ignoreHint')} className={LINK} disabled={dismiss.isPending} onClick={() => dismiss.mutate()}>
+            {t('flow.ignore')}
+          </button>
+          {TEACHABLE.has(i.code) && i.segment_id !== null && (
+            <button type="button" title={t('flow.keepHint')} className={LINK} onClick={() => setKeep(keep === null ? suggestKeep(i, text) : null)}>
+              {t('flow.keep')}
+            </button>
+          )}
+        </span>
+      </div>
+      {keep !== null && <KeepForm vid={vid} id={i.id} initial={keep} onDone={() => setKeep(null)} />}
+      {dismiss.isError && <ErrorBox error={dismiss.error} />}
+    </li>
   )
 }

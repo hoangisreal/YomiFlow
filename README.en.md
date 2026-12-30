@@ -140,7 +140,7 @@ or account needed.
    - **Step by step:** tick **Review characters before translating** and click **Translate this volume**. The app stops after
      reading ahead. Correct the notebook, click **Approve notebook**, then click the translate button on the volume's page
      again.
-5. **Get the book.** Click **Get the EPUB**. If you have not exported yet, or have changed the translation or the layout
+5. **Get the book.** Click **Export or download the EPUB**. If you have not exported yet, or have changed the translation or the layout
    since the last export, click **Export EPUB**. Then click **Download export**.
 
 ## Choosing an AI and what it costs

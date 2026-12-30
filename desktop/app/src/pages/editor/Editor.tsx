@@ -15,7 +15,7 @@ import { EditorBar, type Mode, ModeSwitch } from './EditorBar'
 import { Reader } from './Reader'
 import { SegmentRow } from './SegmentRow'
 import { isUnsaved, useDrafts, useLeaveGuard } from './drafts'
-import { findNextIssueChapter } from './nextIssue'
+import { findNextIssueChapter, useNextIssue } from './nextIssue'
 
 export function Editor() {
   const { t } = useTranslation()
@@ -24,7 +24,6 @@ export function Editor() {
   const search = useSearch({ strict: false }) as { chapter?: number; segment?: number }
   const [onlyIssues, setOnlyIssues] = useState(false)
   const [showRuby, setShowRuby] = useState(false)
-  const [sideIssueCursor, setSideIssueCursor] = useState(-1)
   // "Bản in thử": read the translation as a book by default; the side-by-side rows
   // are one click away for line-by-line work.
   const [mode, setMode] = useState<Mode>('read')
@@ -86,32 +85,30 @@ export function Editor() {
     }
   }, [search.segment, segs.data])
 
+  const chapters = summary.data?.chapters ?? []
+  const chapterIssues = new Map(
+    (summary.data?.chapter_progress ?? []).map((p) => [p.chapter_id, p.open_issues ?? 0]),
+  )
+  const nextIssueChapter = findNextIssueChapter(chapters, chapter, chapterIssues)
+  const openChapter = (id: number) =>
+    void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: id } })
+  const jumpSideIssue = useNextIssue({
+    chapter,
+    rows: segs.data ?? [],
+    focus: search.segment,
+    nextChapter: nextIssueChapter,
+    show: (id) => document.getElementById(`seg-${id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+    openChapter,
+  })
+
   if (summary.isPending || resolving) return <Loading className="p-8" />
   if (summary.isError) return <div className="p-8"><ErrorBox error={summary.error} /></div>
   const rows = (segs.data ?? []).filter((v) => !onlyIssues || v.issues.length > 0)
-  const chapters = summary.data.chapters
-  const chapterIssues = new Map(
-    summary.data.chapter_progress.map((p) => [p.chapter_id, p.open_issues ?? 0]),
-  )
   const currentIdx = chapters.findIndex((c) => c.id === chapter)
   const current = currentIdx >= 0 ? chapters[currentIdx] : undefined
   const prevChapter = currentIdx > 0 ? chapters[currentIdx - 1] : undefined
   const nextChapter = currentIdx >= 0 && currentIdx < chapters.length - 1 ? chapters[currentIdx + 1] : undefined
   const flaggedSide = (segs.data ?? []).filter((v) => v.issues.length > 0)
-  const nextIssueChapter = findNextIssueChapter(chapters, chapter, chapterIssues)
-  const jumpSideIssue = () => {
-    if (flaggedSide.length > 0) {
-      const nextIdx = (sideIssueCursor + 1) % flaggedSide.length
-      setSideIssueCursor(nextIdx)
-      const target = flaggedSide[nextIdx]
-      if (target) document.getElementById(`seg-${target.segment.id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })
-      return
-    }
-    if (nextIssueChapter !== undefined) {
-      setSideIssueCursor(-1)
-      void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: nextIssueChapter } })
-    }
-  }
 
   if (mode === 'read') {
     return (
@@ -149,10 +146,7 @@ export function Editor() {
           <span className="sr-only">{t('editor.chapter')}</span>
           <select
             value={chapter ?? ''}
-            onChange={(e) => {
-              setSideIssueCursor(-1)
-              void navigate({ to: '/v/$vid/editor', params: { vid: String(vid) }, search: { chapter: Number(e.target.value) } })
-            }}
+            onChange={(e) => openChapter(Number(e.target.value))}
             className={`${SELECT_SM} max-w-60`}
           >
             {chapters.map((c) => {
@@ -208,7 +202,7 @@ export function Editor() {
             />
           ))}
         </ul>
-        <ChapterPager vid={vid} prev={prevChapter} next={nextChapter} onMove={() => setSideIssueCursor(-1)} />
+        <ChapterPager vid={vid} prev={prevChapter} next={nextChapter} />
       </div>
     </>
   )

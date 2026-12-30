@@ -77,12 +77,17 @@ export function IssueRow({
   const dirty = edit !== null && edit.text !== server
   return (
     <li className="border-b border-line py-3 text-sm">
-      <div className="flex items-baseline justify-between gap-4">
-        <span className="min-w-0">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <span className="min-w-0 flex-1 basis-80">
           {row && <span className="mb-0.5 block text-reading-vi">{shown(row)}</span>}
           <span className="text-ink-muted">{readableIssueMessage(issueText(issue.message, t), characters)}</span>
         </span>
-        <span className="flex shrink-0 gap-3">
+        <span className="flex shrink-0 flex-wrap gap-3">
+          {row && (
+            <button type="button" aria-expanded={open} className={LINK} onClick={() => setOpen(!open)}>
+              {t('flow.fix')}
+            </button>
+          )}
           {issue.code === 'bible_suspect' && (
             <Link className={LINK} to="/v/$vid/bible" params={{ vid: String(vid) }}>
               {t('flow.openNotebook')}
@@ -94,11 +99,6 @@ export function IssueRow({
           {TEACHABLE.has(issue.code) && row && (
             <button type="button" title={t('flow.keepHint')} className={LINK} disabled={dirty} onClick={() => setKeep(keep === null ? suggestKeep(issue, shown(row)) : null)}>
               {t('flow.keep')}
-            </button>
-          )}
-          {row && (
-            <button type="button" aria-expanded={open} className={LINK} onClick={() => setOpen(!open)}>
-              {t('flow.fix')}
             </button>
           )}
         </span>

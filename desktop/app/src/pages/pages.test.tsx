@@ -35,16 +35,16 @@ const jobRow = (over: Partial<JobRow> = {}): JobRow => ({
   started_at: '2026-12-22T04:05:00.000Z', finished_at: '2026-12-22T04:06:00.000Z',
   outcome: 'segments', outcome_data: { written: 3, failed: 0 }, ...over,
 })
-const line = (id: number) => ({
+const line = (id: number, chapter = 1) => ({
   segment: {
-    id, volume_id: 1, chapter_id: 1, scene_id: 1, ordinal: id, doc_path: 'a.xhtml', doc_index: id, kind: 'p',
+    id, volume_id: 1, chapter_id: chapter, scene_id: 1, ordinal: id, doc_path: 'a.xhtml', doc_index: id, kind: 'p',
     source_text: `Line ${id}.`, plain_text: `Line ${id}.`, source_hash: String(id),
   },
   translation: {
     segment_id: id, text: `Dòng ${id}.`, origin: 'llm', model: 'm', cache_key: null, notes: '', flag: null,
     human_locked: false, locked_at: null as string | null, updated_at: '2026-12-22T04:05:00.000Z', raw_text: null,
   },
-  issues: [],
+  issues: [] as unknown[],
   translator_note: null,
 })
 
@@ -61,6 +61,8 @@ const freshDb = () => ({
   history: [] as JobRow[],
   calls: [] as Schemas['JobCall'][],
   rules: [] as Schemas['RuleView'][],
+  chapters: [{ id: 1, title: 'One' }],
+  dismissable: true, // false: the sidecar refuses to drop a finding
   issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
   notes: false, // translator's notes on for the series
   revision: 1, // of the notebook: every write must name it
@@ -153,6 +155,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     db.pending = db.pending.filter((c) => !gone.includes(c))
     return bibleView()
   }
+  if (method === 'POST' && /^\/issues\/\d+\/resolve$/.test(path)) return db.dismissable ? {} : undefined
   if (method === 'POST' && path === '/volumes/1/jobs') return { job_id: 1, already_running: false }
   if (method === 'POST' && /^\/jobs\/\d+\/stop$/.test(path)) return db.jobs[0]
   if (method === 'POST' && /^\/jobs\/\d+\/report$/.test(path)) return { path: 'Downloads/report.txt' }
@@ -166,11 +169,14 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   }
   const get: Record<string, () => unknown> = {
     '/volumes/1': () => ({
-      volume, chapters: [{ id: 1, volume_id: 1, ordinal: 1, doc_path: 'a.xhtml', title: 'One', token_estimate: 9 }],
+      volume, chapters: db.chapters.map((c) => ({ ...c, volume_id: 1, ordinal: c.id, doc_path: 'a.xhtml', token_estimate: 9 })),
       segments: LINES, translated: db.translated, open_issues: 0, stale: 0, dry_run: 0, left_out: db.leftOut, uncovered: [],
       cost: { calls: 0, input_tokens: 0, output_tokens: 0, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0 },
       jobs: db.jobs, running_job: null,
-      chapter_progress: [{ chapter_id: 1, segments: LINES, translated: db.translated, open_issues: 0 }],
+      chapter_progress: db.chapters.map((c) => ({
+        chapter_id: c.id, segments: LINES, translated: db.translated,
+        open_issues: db.segments.filter((l) => l.segment.chapter_id === c.id).flatMap((l) => l.issues).length,
+      })),
     }),
     '/volumes/1/plan': () =>
       query.get('mode') === 'auto'
@@ -184,7 +190,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     })),
     '/volumes/1/bible/usage': () => ({ entries: [], nested: [] }),
     '/volumes/1/bible/address': () => ({ revision: db.pairs.revision || `r${db.revision}`, rows: db.pairs.rows }),
-    '/volumes/1/segments': () => db.segments,
+    '/volumes/1/segments': () => db.segments.filter((l) => l.segment.chapter_id === Number(query.get('chapter') ?? 1)),
     '/volumes/1/step-costs': () => [{ step: 'translate', ...USAGE, calls: 2, failed: 1, seconds: 3 }],
     '/volumes/1/failed-lines': () => [
       {
@@ -991,6 +997,123 @@ describe('the offer to retranslate after a notebook change', () => {
   })
 })
 
+describe('the steps above a volume', () => {
+  const steps = () => within(screen.getByRole('list', { name: i18n.t('volume.stepsLabel') }))
+
+  it('leave the check open when the last run stopped before it', async () => {
+    db.jobs = [jobRow({ kind: 'pipeline', status: 'cancelled', outcome: 'cancelled' })]
+    await open('/v/1')
+    await screen.findByText(i18n.t('flow.done'))
+    expect(steps().getByText(i18n.t('flow.steps.qa')).closest('li')).toHaveAttribute('aria-current', 'step')
+    db.jobs = [jobRow({ kind: 'qa', outcome: 'qa', outcome_data: { issues: 0 } }), ...db.jobs]
+    await jobEvent(db.jobs[0]!)
+    expect(steps().getByText(i18n.t('flow.steps.qa')).closest('li')).not.toHaveAttribute('aria-current')
+  })
+
+  it('show no moving bar before anything ran, nor an export of the untouched book', async () => {
+    db.translated = 0
+    db.plan.needs_prescan = true
+    await open('/v/1')
+    await screen.findByRole('group', { name: i18n.t('flow.modeLabel') })
+    expect(steps().getByText(i18n.t('flow.steps.prescan')).closest('li')).toHaveAttribute('aria-current', 'step')
+    expect(steps().getByText(i18n.t('flow.steps.prescan')).closest('ol')!.querySelector('progress')).toBeNull()
+    expect(screen.queryByRole('button', { name: i18n.t('volume.export') })).toBeNull()
+  })
+})
+
+describe('the inbox', () => {
+  const issue = (id: number, code: string) => ({
+    id, volume_id: 1, segment_id: id, code, severity: 'warning', message: `Lỗi ${id}`, status: 'open', created_at: '',
+  })
+  beforeEach(() => {
+    db.segments[0]!.translation.text = 'Câu <t1>nghiêng</t1>.'
+    db.issues = () => ({
+      total: 2, segment_ids: [1, 2],
+      kinds: [{ code: 'length', severity: 'warning', issues: 5, lines: 5 }, { code: 'english', severity: 'warning', issues: 2, lines: 2 }],
+      items: [issue(1, 'english'), issue(2, 'length')].map((i) => ({ issue: i, line: db.segments[i.id - 1], before: null, after: null })),
+    })
+  })
+  const row = (text: string) => screen.getByText(text).closest('li')!
+
+  it('quotes the line, and offers the same actions in the same order as the finished volume', async () => {
+    await open('/v/1/inbox')
+    const mine = within(row('Câu nghiêng.'))
+    const actions = [...row('Câu nghiêng.').querySelectorAll('a, button')].map((el) => el.textContent)
+    expect(actions).toEqual(['flow.fix', 'flow.ignore', 'flow.keep'].map((k) => i18n.t(k)))
+    expect(mine.getByRole('link')).toHaveAttribute('href', expect.stringContaining('segment=1'))
+  })
+
+  it('says at the row that a finding could not be dropped', async () => {
+    db.dismissable = false
+    await open('/v/1/inbox')
+    fireEvent.click(within(row('Câu nghiêng.')).getByRole('button', { name: i18n.t('flow.ignore') }))
+    expect(await within(row('Câu nghiêng.')).findByRole('alert')).toBeVisible()
+    expect(within(row('Dòng 2.')).queryByRole('alert')).toBeNull()
+  })
+
+  it('names all the findings and the price before the AI takes them on', async () => {
+    db.plan.step_usd = { 'resolve-issues': 0.04 }
+    await open('/v/1/inbox')
+    fireEvent.change(screen.getByRole('combobox', { name: i18n.t('inbox.all') }), { target: { value: 'english' } })
+    await settle()
+    // 5 + 2: the job takes them all, not only the kind the filter shows.
+    fireEvent.click(screen.getByRole('button', { name: /^Let the AI handle all 7/ }))
+    const ask = await screen.findByRole('dialog')
+    expect(ask).toHaveTextContent('all 7 open places')
+    expect(ask).toHaveTextContent('≈ $0.040')
+    expect(writes).toEqual([])
+    fireEvent.click(within(ask).getByRole('button', { name: i18n.t('common.confirm') }))
+    await settle()
+    expect(writes.at(-1)).toMatchObject({ path: '/volumes/1/jobs', body: { kind: 'resolve-issues' } })
+  })
+
+  it('does not praise a volume whose checks never ran, and runs them as a job', async () => {
+    db.issues = freshDb().issues
+    db.jobs = [jobRow({ kind: 'pipeline', status: 'cancelled', outcome: 'cancelled' })]
+    await open('/v/1/inbox')
+    expect(await screen.findByText(i18n.t('flow.unchecked'))).toBeVisible()
+    expect(screen.queryByText(i18n.t('inbox.empty'))).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('volume.actions.qa') }))
+    await settle()
+    expect(writes.at(-1)).toMatchObject({ path: '/volumes/1/jobs', body: { kind: 'qa' } })
+  })
+})
+
+describe('"next issue"', () => {
+  let shown: string[] = []
+  beforeEach(() => {
+    shown = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function scroll(this: Element) { shown.push(this.id) })
+    // Chapter 1 has two flagged lines, 2 none, 3 one.
+    db.chapters = [{ id: 1, title: 'One' }, { id: 2, title: 'Two' }, { id: 3, title: 'Three' }]
+    db.segments = [line(1), line(2), line(3), line(4, 2), line(5, 3), line(6, 3)]
+    for (const n of [0, 2, 5]) db.segments[n]!.issues = [{ id: n, code: 'length', severity: 'warning', message: 'Dài', segment_id: n + 1 }]
+  })
+  const press = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Next issue$/ }))
+    await settle()
+  }
+
+  it('goes on to the next chapter that has any, and round again', async () => {
+    await open('/v/1/editor', { chapter: 1 })
+    for (let i = 0; i < 4; i += 1) await press()
+    expect(shown).toEqual(['para-1', 'para-3', 'para-6', 'para-1'])
+  })
+
+  it('goes on after the line a link opened, and does not skip one when a line is mended', async () => {
+    await open('/v/1/editor', { chapter: 1, segment: 1 })
+    fireEvent.click(await screen.findByText(i18n.t('reader.side')))
+    await settle()
+    shown = []
+    await press()
+    expect(shown).toEqual(['seg-3'])
+    db.segments[2]!.issues = []
+    await jobEvent(jobRow({ outcome: 'segments' })) // the page loads its lines again
+    await press()
+    expect(shown.at(-1)).toBe('seg-6')
+  })
+})
+
 it('a finished volume leads to its EPUB from the first card', async () => {
   const seen: string[] = []
   Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.id) }
@@ -1015,7 +1138,7 @@ it('automatic mode shows one automatic run with its own cost question', async ()
   await waitFor(() => expect(fetched).toContain('/volumes/1/plan?mode=auto'))
   await waitFor(() => expect(within(group).getByRole('button', { name: i18n.t('flow.modes.auto') })).toHaveAttribute('aria-pressed', 'true'))
   expect(screen.getByText(i18n.t('flow.modeHints.auto'))).toBeVisible()
-  expect(screen.getByText(i18n.t('flow.howAuto'))).toBeVisible()
+  expect(screen.getByText(i18n.t('flow.howAuto'), { exact: false })).toBeVisible()
   expect(screen.queryByRole('checkbox', { name: /Review characters before translating/ })).toBeNull()
   expect(screen.getByRole('button', { name: i18n.t('flow.try') })).toBeVisible()
   expect(screen.getAllByRole('link', { name: i18n.t('flow.compare') }).length).toBeGreaterThan(0)

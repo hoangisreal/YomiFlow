@@ -128,7 +128,7 @@ Muốn xem app trước? Bấm **Xem sách mẫu**: một truyện ngắn tiến
    - **Tự động** → **Dịch tự động:** app hiện chi phí ước tính nếu biết giá, bạn xác nhận một lần rồi chờ.
    - **Từng bước:** đánh dấu **Xem nhân vật trước khi dịch** rồi bấm **Dịch tập này**. App đọc trước xong thì dừng. Sửa sổ
      tay, bấm **Duyệt sổ tay**, rồi về trang tập bấm nút dịch lần nữa.
-5. **Lấy sách.** Bấm **Lấy tệp EPUB**. Nếu chưa xuất, hoặc đã sửa bản dịch hay đổi cách trình bày từ lần xuất trước, thì bấm
+5. **Lấy sách.** Bấm **Xuất hoặc tải EPUB**. Nếu chưa xuất, hoặc đã sửa bản dịch hay đổi cách trình bày từ lần xuất trước, thì bấm
    **Xuất EPUB**. Sau đó bấm **Tải bản đã xuất**.
 
 ## Chọn AI và chi phí

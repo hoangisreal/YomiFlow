@@ -16,7 +16,7 @@ import { ReviewReportCard } from '../../components/ReviewReportCard'
 import { Button, ErrorBox, Loading, Overline, Page, Panel } from '../../components/ui'
 import { useConfirm } from '../../lib/ui/confirm'
 import { useCoverUrl } from '../../lib/ui/cover'
-import { doneKind } from '../../lib/jobs/finished'
+import { doneKind, written } from '../../lib/jobs/finished'
 import { useVolumeJob } from '../../lib/jobs/jobs'
 import { firstMode, planMode, usePlan, useVid, type RunMode } from '../../lib/jobs/volume'
 import { isUnsaved, useDrafts, useLeaveGuard } from '../editor/drafts'
@@ -107,7 +107,7 @@ export function Volume() {
           )}
           {finished ? (
             <>
-              {/* The book comes first: "Get the EPUB" on the card above leads here. */}
+              {/* The book comes first: the card's EPUB button above leads here. */}
               <div id="export" className="scroll-mt-6">
                 <Panel title={t('volume.export')}>
                   <ExportActions key={v.id} s={s} primary />
@@ -120,11 +120,14 @@ export function Volume() {
               />
             </>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className={`grid gap-4 ${written(s) > 0 ? 'min-[1200px]:grid-cols-2' : ''}`}>
               <EstimatePanel plan={plan} />
-              <Panel title={t('volume.export')}>
-                <ExportActions key={v.id} s={s} />
-              </Panel>
+              {/* Nothing translated: the export would be the original book. */}
+              {written(s) > 0 && (
+                <Panel title={t('volume.export')}>
+                  <ExportActions key={v.id} s={s} />
+                </Panel>
+              )}
             </div>
           )}
           <Contents s={s} busy={Boolean(job)} />

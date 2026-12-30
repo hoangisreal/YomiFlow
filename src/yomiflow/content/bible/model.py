@@ -18,7 +18,7 @@ from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from yomiflow.content.bible.match import one_apostrophe
+from yomiflow.content.bible.match import one_apostrophe, term_key
 from yomiflow.content.bible.xungho import (
     AddressStyle,
     Relation,
@@ -185,14 +185,14 @@ class Bible(_Model):
 
     def by_name(self, ref: str) -> Character | None:
         """Find by name or alias only. Use this to match *new* names: short codes would collide."""
-        low = ref.strip().lower()
-        return next((c for c in self.characters if low in (n.lower() for n in c.names())), None)
+        low = one_apostrophe(ref.strip().lower())
+        named = (c for c in self.characters for n in c.names() if one_apostrophe(n.lower()) == low)
+        return next(named, None)
 
     def term(self, name: str) -> GlossaryEntry | None:
         """The glossary entry with this name, in either language."""
-        key = name.strip().casefold()
-        named = (g for g in self.glossary if key in (n.strip().casefold() for n in g.names()))
-        return next(named, None)
+        key = term_key(name)
+        return next((g for g in self.glossary if key in map(term_key, g.names())), None)
 
     def character(self, ref: str) -> Character | None:
         """Find who a model means in a note: by code, id, name or alias. One person's code can be

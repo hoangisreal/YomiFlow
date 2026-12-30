@@ -157,17 +157,6 @@ def list_segments(
     return [SegmentRow(**dict(r)) for r in rows]
 
 
-def translated_sources(conn: sqlite3.Connection, series_id: int, *, but_volume: int) -> list[str]:
-    """Plain text of the translated lines in the other volumes of a series (no removed ones)."""
-    rows = conn.execute(
-        "SELECT s.plain_text FROM segment s JOIN volume v ON v.id = s.volume_id "
-        "JOIN translation t ON t.segment_id = s.id "
-        "WHERE v.series_id = ? AND v.id != ? AND v.archived_at IS NULL",
-        (series_id, but_volume),
-    )
-    return [text for (text,) in rows]
-
-
 def segment_texts(conn: sqlite3.Connection, volume_id: int) -> list[tuple[int, int, str]]:
     """(id, chapter id, plain text) of a volume's lines in reading order, for counting: a third
     of the time :func:`list_segments` takes."""

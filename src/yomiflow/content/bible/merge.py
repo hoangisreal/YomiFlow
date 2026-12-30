@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterable, Mapping
+from collections.abc import Set as AbstractSet
 from typing import NamedTuple
 
+from yomiflow.content.bible.match import term_key
 from yomiflow.content.bible.model import (
     OUTWEIGHS_A_GUESS,
     REFERENCE,
@@ -35,16 +37,16 @@ def _same_person(bible: Bible, nc: Character) -> Character | None:
 
 
 class NamedLines(NamedTuple):
-    """How many lines hold a name."""
+    """Which lines hold a name. Lines, not counts: one line can hold two names of a person."""
 
-    translated: int = 0  # in the other volumes of the series, translated already
-    here: int = 0  # in the volume just read
+    translated: AbstractSet[int] = frozenset()  # in the other volumes, translated already
+    here: AbstractSet[int] = frozenset()  # in the volume just read
 
 
 def _lines_with(names: Iterable[str], lines: Mapping[str, NamedLines]) -> NamedLines:
-    counts = [lines.get(n.strip().lower(), NamedLines()) for n in names]
+    held = [lines.get(n.strip().lower(), NamedLines()) for n in names]
     return NamedLines(
-        max((c.translated for c in counts), default=0), max((c.here for c in counts), default=0)
+        frozenset().union(*(h.translated for h in held)), frozenset().union(*(h.here for h in held))
     )
 
 
@@ -87,7 +89,7 @@ def merge_bibles(
             if not (p.source_volume == volume and p.terms_from != REFERENCE)
         ]
     id_map: dict[str, str] = {}
-    strangers: set[str] = set()
+    strangers: set[str] = set()  # ids in ``new``: who they are mapped to may be somebody else too
     for nc in new.characters:
         existing = _same_person(merged, nc)
         if existing is None:
@@ -110,31 +112,40 @@ def merge_bibles(
             id_map[original_id] = nc.id
             continue
         id_map[nc.id] = existing.id
-        used = _lines_with([*existing.names(), *nc.names()], lines)
+        # A name someone else already answers to stays with them: with both, their lines and pairs
+        # would go to whoever comes first.
+        taken_names = {n for n in nc.names() if merged.by_name(n) not in (None, existing)}
+        used = _lines_with([*existing.names(), *(set(nc.names()) - taken_names)], lines)
         other_gender = "unknown" not in (nc.gender, existing.gender) and (
             nc.gender != existing.gender
         )
-        if other_gender and used.translated >= max(used.here, 1):
+        if other_gender and (
+            existing.status != "proposed" or len(used.translated) >= max(len(used.here), 1)
+        ):
             # A brother and a sister share a surname, or this volume misread the person. Either
             # way the one the series knows better stays, and so do their forms of address.
             logger.info("%s: read as %s in volume %d; left out", existing.name, nc.gender, volume)
-            strangers.add(existing.id)
+            strangers.add(nc.id)
             continue
-        # A name someone else already answers to stays with them: with both, their lines and pairs
-        # would go to whoever comes first.
-        ours = {a for a in nc.names() if merged.by_name(a) in (None, existing)}
-        if dropped := set(nc.names()) - ours:
-            logger.info("%s: %s already name someone else; dropped", existing.name, dropped)
-        existing.aliases = sorted((set(existing.aliases) | ours) - {existing.name})
+        if other_gender:
+            # The series misread them: what followed from that goes with it, but not their names.
+            existing.narrator_self = existing.ref_in_narration = ""
+            merged.edges = [
+                e
+                for e in merged.edges
+                if existing.id not in (e.src, e.dst)
+                or e.status != "proposed"
+                or e.terms_from in OUTWEIGHS_A_GUESS
+            ]
+        if taken_names:
+            logger.info("%s: %s already name someone else; dropped", existing.name, taken_names)
+        existing.aliases = sorted(
+            {*existing.aliases, *(n for n in nc.names() if merged.by_name(n) is None)}
+        )
         if existing.status == "proposed":
             for field in ("name_vi", "descriptor", "narrator_self", "ref_in_narration"):
                 value = getattr(nc, field)
-                if (
-                    field != "descriptor"
-                    and used.translated
-                    and not other_gender
-                    and getattr(existing, field)
-                ):
+                if field != "descriptor" and used.translated and getattr(existing, field):
                     continue
                 # A name taken from the user's reference translation beats the model's guess.
                 if value and not (field == "name_vi" and existing.origin == REFERENCE):
@@ -146,6 +157,8 @@ def merge_bibles(
     # In story order, whatever order the model listed them in: each is compared with the one in
     # force before it, and "back to the old words" would be dropped if the change came later.
     for ne in sorted(new.edges, key=Edge.anchor_key):
+        if ne.src in strangers or ne.dst in strangers:
+            continue
         edge = ne.model_copy(
             update={
                 "src": id_map.get(ne.src, ne.src),
@@ -153,8 +166,6 @@ def merge_bibles(
                 "source_volume": volume,
             }
         )
-        if edge.src in strangers or edge.dst in strangers:
-            continue
         if edge.src == edge.dst:  # two names of one person
             continue
         current = merged.effective_edge(edge.src, edge.dst, edge.anchor_key())
@@ -202,7 +213,7 @@ def merge_bibles(
             continue
         # The volumes before this one were translated with the words it has: another name for it
         # does not change them.
-        same_name = not ng.aliases and cur_g.source.casefold() == ng.source.casefold()
+        same_name = not ng.aliases and term_key(cur_g.source) == term_key(ng.source)
         used = _lines_with(cur_g.names(), lines)
         guess = cur_g.status == "proposed" and cur_g.origin != REFERENCE
         if same_name and guess and not (used.translated and cur_g.target):
@@ -214,12 +225,18 @@ def merge_bibles(
                 # to; what a person or their translation settled stays an entry of its own.
                 if other.status != "proposed" or other.origin == REFERENCE or other.aliases:
                     continue
+                in_use = _lines_with(other.names(), lines).translated
+                if guess and in_use and other.target != cur_g.target:
+                    if used.translated:
+                        continue  # translated volumes use both words
+                    cur_g.target = other.target
                 merged.glossary.remove(other)
             if other is not cur_g:
                 cur_g.aliases.append(name)
     # A rerun replaces this volume's proposed narrators instead of stacking them; reviewed stay,
     # and so does the narrator of a chapter that a partial run could not read.
-    told = {p.chapter for p in new.pov if p.volume == volume}
+    narrators = [p for p in new.pov if p.volume == volume and p.character not in strangers]
+    told = {p.chapter for p in narrators}
     merged.pov = [
         p
         for p in merged.pov
@@ -228,7 +245,7 @@ def merge_bibles(
     reviewed = {(p.chapter, p.scene) for p in merged.pov if p.volume == volume}
     merged.pov.extend(
         p.model_copy(update={"character": id_map.get(p.character, p.character)})
-        for p in new.pov
-        if p.volume == volume and (p.chapter, p.scene) not in reviewed
+        for p in narrators
+        if (p.chapter, p.scene) not in reviewed
     )
     return merged

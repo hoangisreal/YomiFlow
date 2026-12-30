@@ -10,8 +10,7 @@ import json
 import logging
 import sqlite3
 import threading
-from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from yomiflow.content.bible.io import load_bible, save_bible
@@ -200,11 +199,10 @@ class _ReadAhead:
             known_terms=self.known_terms,
         )
         self._name_narrators(fresh)
-        lines = self._lines_naming(fresh)
         # Together: a program that ends in between would leave a new notebook under the approval
         # of the old one.
         with transaction(self.conn):
-            merged = self._merge(fresh, style, lines)
+            merged = self._merge(fresh, style)
             self._finish(merged)
         self.progress(1.0, "done")
         return merged
@@ -528,9 +526,8 @@ class _ReadAhead:
                 ScenePov(volume=self.volume.ordinal, chapter=ch_no, scene=0, character=narrator.id)
             )
 
-    def _lines_naming(self, fresh: Bible) -> dict[str, NamedLines]:
-        """How many lines hold each name of the two notebooks, for ``merge_bibles``."""
-        old = self._series_bible()
+    def _lines_naming(self, old: Bible, fresh: Bible) -> dict[str, NamedLines]:
+        """Which lines hold each name of the two notebooks, for ``merge_bibles``."""
         elsewhere = repo.translated_sources(
             self.conn, self.volume.series_id, but_volume=self.volume_id
         )
@@ -543,17 +540,24 @@ class _ReadAhead:
             )
             for name in names
         )
-        there = Counter(name for text in elsewhere for name in matcher.found(text))
+        there: dict[str, set[int]] = {}
+        for n, text in enumerate(elsewhere):
+            for name in matcher.found(text):
+                there.setdefault(name, set()).add(n)
         if not there:
             return {}
-        here = Counter(
-            name
-            for _id, _chapter, text in repo.segment_texts(self.conn, self.volume_id)
-            for name in matcher.found(text)
-        )
-        return {name: NamedLines(there[name], here[name]) for name in there}
+        here: dict[str, set[int]] = {}
+        unread = {ch.id for ch in self.chapters if ch.ordinal in self.failed}
+        for n, chapter, text in repo.segment_texts(self.conn, self.volume_id):
+            if chapter not in unread:  # ``fresh`` says nothing about it
+                for name in matcher.found(text):
+                    here.setdefault(name, set()).add(n)
+        return {
+            name: NamedLines(there.get(name, set()), here.get(name, set()))
+            for name in there.keys() | here.keys()
+        }
 
-    def _merge(self, fresh: Bible, style: AddressStyle, lines: Mapping[str, NamedLines]) -> Bible:
+    def _merge(self, fresh: Bible, style: AddressStyle) -> Bible:
         """The series' notebook with this volume in it. A --dry-run reads nothing: merging its
         empty result would drop this volume's pairs waiting for review (release audit)."""
         if self.dry:
@@ -570,7 +574,9 @@ class _ReadAhead:
                 fresh,
                 volume=self.volume.ordinal,
                 replace=not self.failed,
-                lines=lines,
+                # Counted under the write lock (0.15 s for five volumes): a line translated in
+                # between would keep a word that this merge replaces.
+                lines=self._lines_naming(series_bible, fresh),
             )
             save_bible(self.conn, self.volume.series_id, merged)
         return merged

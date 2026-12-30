@@ -47,6 +47,11 @@ def one_apostrophe(text: str) -> str:
     return text.replace("’", "'")
 
 
+def term_key(name: str) -> str:
+    """Two spellings of one term have the same key."""
+    return one_apostrophe(name.strip().casefold())
+
+
 class TermMatcher:
     """Which of ``terms`` (compared case-blind) a text contains as whole words."""
 

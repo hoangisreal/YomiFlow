@@ -169,7 +169,6 @@ from yomiflow.infra.store.repo.segments import (
     list_segments,
     list_utterances,
     segment_texts,
-    translated_sources,
 )
 from yomiflow.infra.store.repo.translations import (
     DRY_RUN_MODEL,
@@ -211,6 +210,7 @@ from yomiflow.infra.store.repo.translations import (
     set_translation_notes,
     settled,
     take_back_hand_edit,
+    translated_sources,
     unlock_translation,
     volume_progress,
     write_machine_translation,

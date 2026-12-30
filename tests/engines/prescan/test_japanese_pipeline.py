@@ -24,6 +24,7 @@ from yomiflow.content.bible.io import save_bible
 from yomiflow.content.bible.merge import merge_bibles
 from yomiflow.content.bible.model import (
     Bible,
+    Character,
     GlossaryEntry,
     NounBank,
     render_dynamic_context,
@@ -38,6 +39,7 @@ from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.leftovers import is_japanese_echo, japanese_leftovers
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.parse import SHORT, length_problem
+from yomiflow.infra.llm.errors import ProviderError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
@@ -317,7 +319,11 @@ def _series(tmp_path: Path, *languages: str, terms: list[GlossaryEntry]) -> tupl
 
 
 def _read_ahead(
-    db: Path, vol: int, *glossary: dict[str, str], terms: tuple[str, ...] = ()
+    db: Path,
+    vol: int,
+    *glossary: dict[str, str],
+    terms: tuple[str, ...] = (),
+    failing: str = "",
 ) -> tuple[Bible, list[str]]:
     """The notebook after reading ``vol`` ahead, and what the merge step was sent."""
     asked: list[str] = []
@@ -325,10 +331,12 @@ def _read_ahead(
     def responder(request: LLMRequest) -> str:
         system, user = request.messages[0].content, request.messages[-1].content
         if system.startswith("TASK: map"):
+            if failing and failing in user:
+                raise ProviderError("odd", 418)
             return json.dumps({"present": ["Rin"], "terms": [{"term": t} for t in terms]})
         if system.startswith("TASK: reduce"):
             asked.append(user)
-            people = [{"name": "Rin", "gender": "female"}]
+            people = [{"name": "Rin", "aliases": ["Rinny"], "gender": "female"}]
             return json.dumps({"characters": people, "glossary": glossary}, ensure_ascii=False)
         return translator_responder(request)
 
@@ -388,19 +396,43 @@ def test_a_term_filed_under_its_known_name_keeps_the_known_word(tmp_path: Path) 
     assert _read_ahead(db, ja, reply)[1] == []
 
 
+def _translated(db: Path, vol: int, notebook: Bible, *, model: str = "m") -> None:
+    """``vol`` translated by ``model``, with ``notebook`` as the notebook of its series."""
+    with open_db(db) as conn:
+        save_bible(conn, repo.get_volume(conn, vol).series_id, notebook)
+        for seg in repo.list_segments(conn, volume_id=vol):
+            repo.write_machine_translation(
+                conn, segment_id=seg.id, text="x", origin="llm", model=model, cache_key=None
+            )
+        conn.commit()
+
+
+def test_a_chapter_that_could_not_be_read_has_no_say_in_a_gender(tmp_path: Path) -> None:
+    db, (first, _second) = _series(tmp_path, "en", "en", terms=[])  # Rin is in 2 lines
+    chapters = [
+        Chapter("c1.xhtml", "One", "<p>Rin slept.</p>"),
+        Chapter("c2.xhtml", "Two", "<p>Storm.</p>" + "<p>Rinny ran.</p>" * 4),
+    ]
+    rin = Character(id="rin", code="ri", name="Rin", gender="male")
+    _translated(db, first, Bible(series="S", characters=[rin]))
+    with open_db(db) as conn:
+        epub = build_epub(tmp_path / "3.epub", chapters)
+        third = import_epub(conn, epub, books_dir=tmp_path / "b", series="S", volume=3)
+        conn.commit()
+    assert _read_ahead(db, third, failing="Storm")[0].characters[0].gender == "male"
+    assert _read_ahead(db, third)[0].characters[0].gender == "female"
+
+
 def test_a_term_a_translated_volume_uses_keeps_its_word(tmp_path: Path) -> None:
     hall = GlossaryEntry(source="guild hall", target="sảnh hội")
     db, (first, second) = _series(tmp_path, "en", "en", terms=[hall])
     guess = {"source": "guild hall", "target": "đại sảnh phường hội"}
     bible, _asked = _read_ahead(db, second, guess)
     assert bible.glossary[0].target == guess["target"]  # no translated line holds the old word
-    with open_db(db) as conn:
-        save_bible(conn, repo.get_volume(conn, first).series_id, Bible(series="S", glossary=[hall]))
-        for seg in repo.list_segments(conn, volume_id=first):
-            repo.write_machine_translation(
-                conn, segment_id=seg.id, text="x", origin="llm", model="m", cache_key=None
-            )
-        conn.commit()
+    old = Bible(series="S", glossary=[hall])
+    _translated(db, first, old, model=repo.DRY_RUN_MODEL)  # still the source text
+    assert _read_ahead(db, second, guess)[0].glossary[0].target == guess["target"]
+    _translated(db, first, old)
     assert _read_ahead(db, second, guess)[0].glossary[0].target == "sảnh hội"
     # The volume that is read again does not hold itself to its own old guess.
     assert _read_ahead(db, first, guess)[0].glossary[0].target == guess["target"]

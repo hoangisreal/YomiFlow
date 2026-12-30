@@ -309,8 +309,16 @@ def test_merge_changes_a_proposed_word_only_for_the_same_name() -> None:
 
 
 def _read(old: Bible, new: Bible, **lines: tuple[int, int]) -> Bible:
-    named = {name.replace("_", " "): NamedLines(*n) for name, n in lines.items()}
+    """``new`` merged as volume 2; ``mori=(3, 4)``: in 3 translated lines and 4 of volume 2."""
+    named = {
+        name.replace("_", " "): NamedLines(_numbers(there), _numbers(here))
+        for name, (there, here) in lines.items()
+    }
     return merge_bibles(old, new, volume=2, lines=named)
+
+
+def _numbers(n: int) -> frozenset[int]:
+    return frozenset(range(n))
 
 
 def test_the_words_of_translated_volumes_outlive_the_next_guess() -> None:
@@ -347,6 +355,95 @@ def test_who_is_named_in_more_lines_settles_a_gender(before: int, here: int, gen
         ("cô ấy", ["Junior"]) if took else ("cậu ta", [])
     )
     assert len(merged.edges) == took
+
+
+def _mori(gender: str, *aliases: str, terms: tuple[str, str] = ("em", "anh")) -> Bible:
+    """Mori speaking to Tom, read as ``gender``."""
+    bible = _cast("Mori", "Tom", mori=list(aliases))
+    bible.characters[0].gender = gender  # type: ignore[assignment]
+    bible.edges = [Edge(src="mori", dst="tom", self_term=terms[0], other_term=terms[1])]
+    return bible
+
+
+def test_a_misread_person_loses_the_words_of_that_gender_but_not_their_names() -> None:
+    old, new = _mori("male", "Mo", terms=("tớ", "cậu")), _mori("female")
+    old.characters[0].ref_in_narration = old.characters[0].narrator_self = "anh ấy"
+    old.characters[0].name_vi = "Mộc"
+    old.edges.append(
+        Edge(src="tom", dst="mori", self_term="tao", other_term="mày", status="pinned")
+    )
+    merged = _read(old, new, mori=(1, 3))
+    mori = merged.characters[0]
+    assert (mori.gender, mori.ref_in_narration, mori.narrator_self) == ("female", "", "")
+    assert (mori.name_vi, mori.aliases) == ("Mộc", ["Mo"])
+    assert [(e.src, e.self_term) for e in merged.edges] == [("tom", "tao"), ("mori", "em")]
+
+
+def test_a_reviewed_gender_is_not_outvoted() -> None:
+    old = _mori("male", terms=("tớ", "cậu"))
+    old.characters[0].status = "confirmed"
+    merged = _read(old, _mori("female", "Emi"), mori=(1, 9))
+    assert (merged.characters[0].gender, merged.characters[0].aliases) == ("male", [])
+    assert [e.self_term for e in merged.edges] == ["tớ"]
+
+
+def test_a_gender_counts_each_line_once_under_all_names() -> None:
+    def gender(old: Bible, new: Bible, **lines: tuple[set[int], set[int]]) -> str:
+        named = {name: NamedLines(*held) for name, held in lines.items()}
+        return merge_bibles(old, new, volume=2, lines=named).characters[0].gender
+
+    # A nickname only the new volume uses counts for it, and a line with both names is one line.
+    old, new = _mori("male"), _mori("female", "Mimi")
+    assert gender(old, new, mori=({1, 2}, set()), mimi=(set(), {1, 2, 3})) == "female"
+    assert gender(old, new, mori=({1, 2}, {1, 2}), mimi=(set(), {1, 2})) == "male"
+    both = _mori("male", "Mo")
+    assert gender(both, new, mori=({1, 2}, {1, 2, 3}), mo=({3, 4}, set())) == "male"
+    # "Tom" is somebody else here, whatever the new reading says.
+    wrong = _mori("female", "Tom")
+    wrong.characters.pop()
+    wrong.edges = []
+    assert gender(old, wrong, mori=({1, 2}, {1}), tom=(set(), {4, 5, 6})) == "male"
+
+
+def test_only_the_misread_one_of_two_readings_is_left_out() -> None:
+    # Volume 2 has a sister Mori, and the brother under his full name.
+    old = _cast("Mori", "Tom", mori=["Ken Mori"])
+    old.characters[0].gender = "male"
+    new = _cast("Mori", "Ken Mori", "Tom")
+    sister, brother, _tom = new.characters
+    sister.gender, brother.gender = "female", "male"
+    new.edges = [
+        Edge(src=sister.id, dst="tom", self_term="em", other_term="anh"),
+        Edge(src=brother.id, dst="tom", self_term="tớ", other_term="cậu"),
+    ]
+    new.pov = [
+        ScenePov(volume=2, chapter=1, scene=0, character=sister.id),
+        ScenePov(volume=2, chapter=2, scene=0, character=brother.id),
+    ]
+    merged = _read(old, new, mori=(9, 2))
+    assert [(e.src, e.self_term) for e in merged.edges] == [("mori", "tớ")]
+    assert [(p.chapter, p.character) for p in merged.pov] == [(2, "mori")]
+
+
+@pytest.mark.parametrize(("known", "read"), [("O'Lin", "O’Lin"), ("O’Lin", "O'Lin")])
+def test_a_curled_apostrophe_is_not_another_name(known: str, read: str) -> None:
+    old, new = _cast(known), _cast(read)
+    old.glossary = [GlossaryEntry(source="Lord's Gate", target="Cổng Chúa")]
+    new.glossary = [GlossaryEntry(source="Lord’s Gate", target="Cổng Vua")]
+    merged = merge_bibles(old, new, volume=2)
+    assert [c.names() for c in merged.characters] == [[known]]
+    assert [(g.names(), g.target) for g in merged.glossary] == [(["Lord's Gate"], "Cổng Vua")]
+
+
+def test_a_link_keeps_the_word_translated_lines_use() -> None:
+    mill = GlossaryEntry(source="Old Mill", target="Cối Xay Cũ")
+    ja = GlossaryEntry(source="古い風車", target="Cối xay gió cổ")
+    linked = GlossaryEntry(source="Old Mill", aliases=["古い風車"], target="Cối Xay")
+    old, new = _glossary(mill, ja), _glossary(linked)
+    [one] = _read(old, new, 古い風車=(4, 0)).glossary
+    assert (one.names(), one.target) == (["Old Mill", "古い風車"], "Cối xay gió cổ")
+    # Both words are in translated volumes: neither may change under its lines.
+    assert _read(old, new, 古い風車=(4, 0), old_mill=(2, 0)).glossary == [mill, ja]
 
 
 def test_a_link_folds_in_the_guess_made_before_it() -> None:

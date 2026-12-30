@@ -19,10 +19,14 @@ Fixing recurring wording by hand is slow, and each series has its own terms and 
   note) applied to the notebook by one pure function, `apply_changes`, all of them or none. A change names only the
   fields it sets, so an edit made elsewhere to the others stays. Only the entries named are checked: a fault an old
   notebook has does not block the rest. What the reader writes is `confirmed`. A person goes with their pairs and
-  narrated chapters; the app says how many first. A pair edited in a later volume leaves the earlier ones alone.
+  narrated chapters; the app says how many first, and their code is never given to another, since the notes of
+  translated lines name speakers by code. A pair edited in a later volume leaves the earlier ones alone; a deletion
+  cannot, so the app asks first.
 - **A stale edit is refused**, never merged: each save carries the `revision` it was made from. Undo saves the
-  notebook from before a deletion, with the revision right after it, so it cannot take back anything later.
-- **The free checks run again after an edit**, over the lines already translated; it offers the paid
+  notebook from before a deletion, with the revision right after it, so it cannot take back anything later. It is
+  accepted with the faults that notebook had: the server kept it.
+- **The free checks run again after an edit**, over the lines already translated, unless only a note, a
+  description or the style changed; a failed check never makes a saved edit look refused. The app offers the paid
   retranslation of the scenes concerned and never starts it.
 - **Find, replace and redo** pick lines by QA code or status. Job `segments` runs under the volume lock and budget.
 - **Model probe:** one fixed sentence, with latency, tokens and cost. It is paid, so it asks first.

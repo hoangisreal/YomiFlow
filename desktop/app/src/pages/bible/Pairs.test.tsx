@@ -43,6 +43,6 @@ it.each([
 
 it('offers only to edit a settled pair, and says who is spoken to and from which volume', () => {
   show(row({ suggestion: null, needs_review: false, volume: 2, chapter: 1, dst: '*group', dst_name: '*group' }))
-  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Edit Mei → everyone'])
+  expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Edit Mei → everyone (from volume 2, chapter 1)'])
   expect(screen.getByText(/from volume 2, chapter 1/)).toBeInTheDocument()
 })

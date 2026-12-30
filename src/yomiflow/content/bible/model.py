@@ -167,6 +167,8 @@ class Bible(_Model):
     glossary: list[GlossaryEntry] = Field(default_factory=list)
     pov: list[ScenePov] = Field(default_factory=list)
     proposals: list[Edge] = Field(default_factory=list)  # suggestions that conflict with pins
+    # Codes of deleted characters: stored utterance notes still use them, so nobody gets them.
+    retired_codes: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
     # Passages from the user's reference translation shown to the translator (ADR-0017).
     style_examples: list[StyleExample] = Field(default_factory=list, exclude_if=lambda v: not v)
 
@@ -287,6 +289,7 @@ def assign_codes(bible: Bible) -> None:
     """Give every character a unique short code (2-3 letters) used in utterance notes."""
     used = {c.code for c in bible.characters if c.code}
     used |= {o for c in bible.characters for o in c.old_codes}  # never re-issue a merged code
+    used |= set(bible.retired_codes)
     for c in bible.characters:
         if c.code:
             continue

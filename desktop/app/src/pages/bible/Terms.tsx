@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import type { Schemas } from '../../api/client'
 import { Panel, StatusChip } from '../../components/ui'
 import { matches } from '../../lib/text/search'
-import { fromLines, NEW, toLines, useEntryForm, type Editing } from './editing'
+import { fromLines, NEW, toLines, useEntryForm, useEntryGone, type Editing } from './editing'
 import { EditButton, EntryFormBox, Field, FromReference, ListBar } from './entries'
 import type { Bible, Notebook } from './useNotebook'
 
@@ -22,6 +22,7 @@ export function Terms({
   const [query, setQuery] = useState('')
   const [only, setOnly] = useState(false)
   const terms = book.view.bible.glossary ?? []
+  useEntryGone(editing, (source) => terms.some((g) => g.source === source))
   const used = new Map((usage?.entries ?? []).filter((e) => e.kind === 'term').map((e) => [e.key, e]))
   const proposed = terms.filter((g) => g.status === 'proposed').length
   const shown = terms.filter(
@@ -100,8 +101,8 @@ function TermForm({ book, editing, g }: { book: Notebook; editing: Editing; g?: 
     editing,
     current: { source: g?.source ?? '', target: g?.target ?? '', aliases: toLines(g?.aliases), note: g?.note ?? '' },
     required: ['source', 'target'],
-    save: ({ aliases, ...text }) =>
-      book.change([
+    save: async ({ aliases, ...text }) => {
+      await book.change([
         {
           kind: 'term',
           op: g ? 'edit' : 'add',
@@ -109,7 +110,9 @@ function TermForm({ book, editing, g }: { book: Notebook; editing: Editing; g?: 
           ...text,
           ...(aliases !== undefined && { aliases: fromLines(aliases) }),
         },
-      ]),
+      ])
+      return g && text.source // its key: the button to go back to has it too
+    },
   })
   return (
     <EntryFormBox

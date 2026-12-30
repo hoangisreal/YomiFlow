@@ -44,7 +44,7 @@ export function EntryFormBox<K extends string>({
           {t('bible.cancel')}
         </Button>
         {onDelete && (
-          <Button type="button" size="sm" variant="quietDanger" className="ml-auto" disabled={form.busy} onClick={() => void form.run(onDelete)}>
+          <Button type="button" size="sm" variant="quietDanger" className="ml-auto" disabled={form.busy} onClick={() => void form.run(onDelete, true)}>
             {t('bible.delete')}
           </Button>
         )}
@@ -83,13 +83,15 @@ export function Field<K extends string>({
     autoFocus,
     onChange: (e: { target: { value: string } }) => form.set(name, e.target.value),
   }
+  // Read only while it is being saved (`editing.type`); a select cannot be, so it is only ignored.
+  const text = { ...shared, readOnly: form.busy }
   return (
     <div className="min-w-0">
       <label htmlFor={id} className="mb-1 block text-xs font-medium text-ink-muted">
         {label}
       </label>
       {choices ? (
-        <select {...shared} className={`${BOX} w-full pr-8`}>
+        <select {...shared} aria-disabled={form.busy || undefined} className={`${BOX} w-full pr-8`}>
           {choices.map((c) => (
             <option key={c.value} value={c.value}>
               {c.label}
@@ -97,9 +99,9 @@ export function Field<K extends string>({
           ))}
         </select>
       ) : rows ? (
-        <textarea {...shared} rows={rows} maxLength={max} className={TEXTAREA} />
+        <textarea {...text} rows={rows} maxLength={max} className={TEXTAREA} />
       ) : (
-        <input {...shared} maxLength={max} className={`${BOX} w-full`} />
+        <input {...text} maxLength={max} className={`${BOX} w-full`} />
       )}
       <div id={`${id}-note`}>
         {hint && <p className="mt-1 text-xs text-ink-muted">{hint}</p>}

@@ -69,6 +69,8 @@ def test_a_merge_right_after_a_save_is_not_handed_out(
     def then_phase1_merges(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         with real(conn) as c:
             yield c
+        # One merge, after the save: the checks that follow it have a transaction of their own.
+        monkeypatch.setattr(services.notebook, "transaction", real)
         with open_db(settings.db_path) as other, real(other):
             series = repo.get_volume(other, vid).series_id
             merged = load_bible(other, series)
@@ -78,7 +80,6 @@ def test_a_merge_right_after_a_save_is_not_handed_out(
     monkeypatch.setattr(services.notebook, "transaction", then_phase1_merges)
     bible = view["bible"] | {"characters": [_character("rin")]}
     saved = client.put(url, json={"bible": bible, "revision": view["revision"]}).json()
-    monkeypatch.setattr(services.notebook, "transaction", real)
     assert saved["changed_characters"] == ["rin"]  # the merge is not the client's change
     again = client.put(url, json={"bible": bible, "revision": saved["revision"]})
     assert again.status_code == 409  # the merged "phase1" character is not overwritten

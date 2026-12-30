@@ -642,6 +642,13 @@
       "title": "Proposals",
       "type": "array"
      },
+     "retired_codes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Retired Codes",
+      "type": "array"
+     },
      "series": {
       "title": "Series",
       "type": "string"
@@ -727,11 +734,16 @@
      "revision": {
       "title": "Revision",
       "type": "string"
+     },
+     "volume": {
+      "title": "Volume",
+      "type": "integer"
      }
     },
     "required": [
      "bible",
      "revision",
+     "volume",
      "approved",
      "pending_characters"
     ],

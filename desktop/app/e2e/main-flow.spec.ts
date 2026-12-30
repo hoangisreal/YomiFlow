@@ -432,7 +432,7 @@ test('a notebook written by hand: add, edit, delete and undo', async ({ page, re
   // Deleting a person takes their pair along, after saying so; undo brings both back.
   await button('Edit Mira').click()
   await button('Delete').click()
-  await expect(ask).toContainText('pairs with them (1)')
+  await expect(ask).toContainText('Their forms of address go too (1)')
   await ask.getByRole('button', { name: 'Confirm' }).click()
   await expect(tab('Characters (1)')).toBeVisible()
   await expect(tab('Forms of address (0)')).toBeVisible()

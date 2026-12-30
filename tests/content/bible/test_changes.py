@@ -1,21 +1,15 @@
-"""Changes to the notebook entry by entry: the pure core and the route the app calls."""
+"""Changes to the notebook entry by entry, as a pure function (the route: tests/interfaces/web)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
-from pathlib import Path
 from typing import Any
 
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import TypeAdapter
-from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
 from yomiflow.content.bible.changes import ChangeError, NotebookChange, apply_changes
-from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.merge import merge_bibles
 from yomiflow.content.bible.model import (
-    Anchor,
     Bible,
     Character,
     Edge,
@@ -24,12 +18,7 @@ from yomiflow.content.bible.model import (
     edge_key,
 )
 from yomiflow.content.bible.xungho import load_rules
-from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import open_db, transaction
-from yomiflow.interfaces.web.app import create_app
 from yomiflow.shared.errors import code_of
-from yomiflow.usecases.config import Settings
-from yomiflow.usecases.library.importing import import_epub
 
 _CHANGES = TypeAdapter(list[NotebookChange])
 
@@ -144,6 +133,118 @@ def test_a_pair_edited_in_a_later_volume_leaves_the_earlier_ones_alone() -> None
     assert len(in_first.edges) == 2 and in_first.edges[0].status == "pinned"
 
 
+def test_a_pair_replaced_by_a_later_one_is_not_edited_from_after_it() -> None:
+    """The edit would change volume 1, which the reader is not looking at, and nothing else."""
+    old = _cast()
+    first = edge_key(old.edges[0])
+    later = _change(
+        old,
+        {"kind": "pair", "op": "edit", "key": first, "self_term": "tớ", "other_term": "cậu"},
+        volume=2,
+    )
+    again = {"kind": "pair", "op": "edit", "key": first, "self_term": "tôi", "other_term": "cậu"}
+    with pytest.raises(ChangeError) as err:
+        _change(later, again, volume=3)
+    assert (code_of(err.value) or [""])[0] == "edge_past"
+    # Volume 1 itself may still change it.
+    fixed = _change(later, again, volume=1)
+    assert [(e.self_term, e.anchor_key()[0]) for e in fixed.edges if e.src == "rin"] == [
+        ("tôi", 0),
+        ("tớ", 2),
+    ]
+
+
+def test_words_an_older_notebook_holds_do_not_block_the_rest_of_the_pair() -> None:
+    old = _cast()
+    old.characters[0].gender, old.characters[1].gender = "female", "male"
+    old.edges[0].self_term, old.edges[0].other_term = "Rin", "Anh"  # a name, a capital
+    edit = {"kind": "pair", "op": "edit", "key": edge_key(old.edges[0])}
+    named = _change(old, {**edit, "call_name": "Tomo"}).edges[0]
+    assert (named.self_term, named.other_term, named.call_name) == ("Rin", "Anh", "Tomo")
+    half = _change(old, {**edit, "other_term": "cậu"}).edges[0]
+    assert (half.self_term.lower(), half.other_term) == ("rin", "cậu")
+    lovers = {"bond": "lovers", "age": "younger", "tone": "warm"}
+    ruled = _change(old, {**edit, "relation": lovers}).edges[0]
+    assert ruled.terms_from.startswith("rule:") and ruled.self_term == "em"
+
+
+def test_a_name_made_the_main_one_is_no_alias_any_more() -> None:
+    old = _cast()
+    old.characters[0].aliases = ["凛"]
+    new = _change(
+        old,
+        {"kind": "term", "op": "edit", "key": "Moon Gate", "source": "月の門"},
+        {"kind": "person", "op": "edit", "key": "rin", "name": "凛"},
+    )
+    assert new.glossary[0].names() == ["月の門"]
+    assert new.characters[0].names() == ["凛"]
+
+
+def test_a_relation_no_rule_knows_leaves_the_words_to_be_reviewed() -> None:
+    old = _cast()
+    old.edges[0].terms_from, old.edges[0].status = "rule:lovers", "proposed"
+    edit = {"kind": "pair", "op": "edit", "key": edge_key(old.edges[0])}
+    unknown = {"bond": "unknown", "age": "unknown", "tone": "unknown"}
+    edge = _change(old, {**edit, "relation": unknown}).edges[0]
+    assert (edge.self_term, edge.terms_from, edge.status) == ("em", "llm", "confirmed")
+    # A name to call by says nothing about the words either.
+    named = _change(old, {**edit, "call_name": "Tomo"}).edges[0]
+    assert (named.call_name, named.terms_from, named.status) == ("Tomo", "rule:lovers", "confirmed")
+
+
+def test_both_words_cleared_ask_the_rule_table_or_are_refused() -> None:
+    old = _cast()
+    old.characters[0].gender, old.characters[1].gender = "female", "male"
+    old.edges[0].self_term, old.edges[0].other_term = "tớ", "cậu"
+    clear = {
+        "kind": "pair",
+        "op": "edit",
+        "key": edge_key(old.edges[0]),
+        "self_term": "",
+        "other_term": "",
+    }
+    assert _refused(old, clear) == "change_words_missing"
+    lovers = {"bond": "lovers", "age": "younger", "tone": "warm"}
+    edge = _change(old, {**clear, "relation": lovers}).edges[0]
+    assert (edge.self_term, edge.other_term, edge.status) == ("em", "anh", "pinned")
+
+
+def test_the_code_of_a_deleted_person_goes_to_nobody_else() -> None:
+    """Notes of translated lines say who speaks by code: Rita would have become their speaker."""
+    old = _change(_cast(), {"kind": "style", "text": "x"})  # gives the codes
+    rin = old.characters[0].code
+    assert rin
+    new = _change(
+        old,
+        {"kind": "person", "op": "delete", "key": "rin"},
+        {"kind": "person", "op": "add", "name": "Rita"},
+        {"kind": "person", "op": "add", "name": "Rin"},
+    )
+    assert rin not in [c.code for c in new.characters]
+    # And not after a volume was read ahead either.
+    merged = merge_bibles(
+        new, Bible(series="S", characters=[Character(id="rio", name="Rio")]), volume=2
+    )
+    assert rin not in [c.code for c in _change(merged, {"kind": "style", "text": "y"}).characters]
+
+
+def test_a_deleted_pair_takes_the_suggestion_against_it_along() -> None:
+    old = _cast()
+    old.proposals = [
+        Edge(src=a, dst=b, self_term="tôi", other_term="cô")
+        for a, b in (("rin", "tom"), ("tom", "rin"))
+    ]
+    new = _change(old, {"kind": "pair", "op": "delete", "key": edge_key(old.edges[0])})
+    assert [p.pair() for p in new.proposals] == [("tom", "rin")]
+
+
+def test_one_name_in_two_unicode_spellings_is_one_name() -> None:
+    old = _cast()
+    old.glossary = [GlossaryEntry(source="Caf\u00e9", target="Quán")]
+    add = {"kind": "term", "op": "add", "source": "Cafe\u0301", "target": "Tiệm"}
+    assert _refused(old, add) == "change_name_taken"
+
+
 def test_a_relation_alone_takes_the_words_of_the_rule_table() -> None:
     old = _cast()
     old.edges = []
@@ -211,123 +312,3 @@ def test_one_entry_is_deleted_and_the_others_stay() -> None:
 def test_a_change_the_notebook_cannot_take(change: dict[str, Any], code: str) -> None:
     # After one it can take: nothing of the list may stay.
     assert _refused(_cast(), {"kind": "style", "text": "x"}, change) == code
-
-
-@pytest.fixture
-def app(tmp_path: Path) -> Iterator[tuple[TestClient, Settings, int]]:
-    settings = Settings(data_dir=tmp_path)
-    epub = build_epub(tmp_path / "b.epub", [Chapter("c1.xhtml", "One", SCENE_BREAK_BODY)])
-    with open_db(settings.db_path) as conn:
-        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="S")
-    with TestClient(create_app(settings), base_url="http://localhost") as client:
-        yield client, settings, vid
-
-
-def test_the_app_changes_a_notebook_nobody_read_ahead(
-    app: tuple[TestClient, Settings, int],
-) -> None:
-    client, _settings, vid = app
-    url = f"/api/v1/volumes/{vid}/bible"
-    revision = client.get(url).json()["revision"]
-    add = [{"kind": "person", "op": "add", "name": n} for n in ("Rin", "Tom")]
-    saved = client.post(f"{url}/changes", json={"changes": add, "revision": revision})
-    assert saved.status_code == 200 and saved.json()["changed_characters"] == ["rin", "tom"]
-    seen = client.get(url).json()
-    assert [c["name"] for c in seen["bible"]["characters"]] == ["Rin", "Tom"]
-    assert seen["revision"] == saved.json()["revision"]
-    # From what another window still shows.
-    late = client.post(f"{url}/changes", json={"changes": add[:1], "revision": revision})
-    assert (late.status_code, late.json()["code"]) == (409, "bible_changed")
-    twice = client.post(f"{url}/changes", json={"changes": add, "revision": seen["revision"]})
-    assert (twice.status_code, twice.json()["code"]) == (422, "change_name_taken")
-    assert client.get(url).json()["revision"] == seen["revision"]
-    typo = {"changes": [{"kind": "term", "op": "add", "word": "x"}], "revision": seen["revision"]}
-    assert client.post(f"{url}/changes", json=typo).status_code == 422
-    gone = {"changes": add, "revision": "x"}
-    assert client.post("/api/v1/volumes/999/bible/changes", json=gone).status_code == 404
-
-
-def test_an_old_fault_does_not_keep_the_rest_from_being_edited(
-    app: tuple[TestClient, Settings, int],
-) -> None:
-    client, settings, vid = app
-    broken = _cast()
-    broken.edges.append(
-        Edge(src="ghost", dst="tom", self_term="ta", other_term="ngươi", anchor=Anchor(chapter=2))
-    )
-    with open_db(settings.db_path) as conn, transaction(conn):
-        series = repo.get_volume(conn, vid).series_id
-        save_bible(conn, series, broken)
-    url = f"/api/v1/volumes/{vid}/bible"
-    body = {
-        "changes": [{"kind": "term", "op": "delete", "key": "Moon Gate"}],
-        "revision": client.get(url).json()["revision"],
-    }
-    assert client.post(f"{url}/changes", json=body).status_code == 200
-    with open_db(settings.db_path) as conn:
-        assert load_bible(conn, series).glossary == []
-
-
-def _translate(settings: Settings, texts: dict[int, str]) -> None:
-    with open_db(settings.db_path) as conn, transaction(conn):
-        for sid, text in texts.items():
-            repo.write_machine_translation(
-                conn, segment_id=sid, text=text, origin="llm", model="m", cache_key=None, notes=""
-            )
-
-
-def test_a_changed_term_is_checked_in_the_lines_already_translated(
-    app: tuple[TestClient, Settings, int],
-) -> None:
-    client, settings, vid = app
-    url = f"/api/v1/volumes/{vid}/bible"
-    term = {"kind": "term", "op": "add", "source": "guild hall", "target": "hội quán"}
-
-    def change(*changes: dict[str, Any]) -> None:
-        body = {"changes": changes, "revision": client.get(url).json()["revision"]}
-        assert client.post(f"{url}/changes", json=body).status_code == 200
-
-    def found() -> list[tuple[int | None, str]]:
-        issues = client.get(f"/api/v1/volumes/{vid}/issues").json()
-        return [(i["segment_id"], i["code"]) for i in issues]
-
-    # Nothing is translated: an entry written first must not list the whole book as missing.
-    change(term)
-    assert found() == []
-    with open_db(settings.db_path) as conn:
-        lines = repo.list_segments(conn, volume_id=vid)
-    hall = next(s.id for s in lines if "guild hall" in s.plain_text)
-    _translate(settings, {hall: "Phòng hội thơm mùi bánh mì."})
-    change({**term, "op": "edit", "key": "guild hall", "note": "ở quảng trường"})
-    assert found() == [(hall, "glossary")]
-    before = client.get(url).json()["bible"]
-    change({"kind": "term", "op": "delete", "key": "guild hall"})
-    assert found() == []
-    # Undo in the app: the notebook from before, saved whole.
-    undo = {"bible": before, "revision": client.get(url).json()["revision"]}
-    assert client.put(url, json=undo).status_code == 200
-    assert found() == [(hall, "glossary")]
-    change({"kind": "term", "op": "edit", "key": "guild hall", "target": "phòng hội"})
-    assert found() == []
-
-
-def test_a_change_after_the_whole_volume_is_checked_as_a_whole(
-    app: tuple[TestClient, Settings, int],
-) -> None:
-    """Findings about the volume, not a line, are looked for only when every line is there."""
-    client, settings, vid = app
-    with open_db(settings.db_path) as conn:
-        lines = [s for s in repo.list_segments(conn, volume_id=vid) if "*" not in s.source_text]
-    _translate(settings, {s.id: s.source_text for s in lines})
-    with open_db(settings.db_path) as conn, transaction(conn):
-        repo.replace_qa_issues(
-            conn, volume_id=vid, issues=[(None, "warning", "bible_suspect", "old finding")]
-        )
-    url = f"/api/v1/volumes/{vid}/bible"
-    body = {
-        "changes": [{"kind": "person", "op": "add", "name": "Rin"}],
-        "revision": client.get(url).json()["revision"],
-    }
-    assert client.post(f"{url}/changes", json=body).status_code == 200
-    issues = client.get(f"/api/v1/volumes/{vid}/issues").json()
-    assert "old finding" not in [i["message"] for i in issues]

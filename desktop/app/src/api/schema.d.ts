@@ -2494,6 +2494,8 @@ export interface components {
             pov?: components["schemas"]["ScenePov"][];
             /** Proposals */
             proposals?: components["schemas"]["Edge"][];
+            /** Retired Codes */
+            retired_codes?: string[];
             /** Series */
             series: string;
             /** Style Examples */
@@ -2531,6 +2533,8 @@ export interface components {
             pending_characters: string[];
             /** Revision */
             revision: string;
+            /** Volume */
+            volume: number;
         };
         /** Body_fonts_upload_api_v1_fonts_post */
         Body_fonts_upload_api_v1_fonts_post: {

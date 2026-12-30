@@ -37,30 +37,35 @@ export function Bible() {
   })
   // Both: which part opens first depends on the pairs that wait for review.
   if (bible.isPending || review.isPending) return <Page><Loading /></Page>
-  if (bible.isError) {
+  // Only with nothing to show: a reload that fails must not take the page, and what is typed in it.
+  if (!bible.data) {
     return (
       <Page>
         <ErrorBox error={bible.error} onRetry={() => void bible.refetch()} />
       </Page>
     )
   }
-  return <Parts key={vid} vid={vid} view={bible.data} rows={review.data?.rows ?? []} pairsError={review.error} />
+  return <Parts key={vid} vid={vid} view={bible.data} rows={review.data?.rows ?? []} revision={review.data?.revision} pairsError={review.error} loadError={bible.error} />
 }
 
 function Parts({
   vid,
   view,
   rows,
+  revision,
   pairsError,
+  loadError,
 }: {
   vid: number
   view: Schemas['BibleView']
   rows: Schemas['AddressRow'][]
+  revision: string | undefined // of the notebook the rows were read from
   pairsError: Error | null
+  loadError: Error | null // the last reload failed: what is shown may be out of date
 }) {
   const { t, i18n } = useTranslation()
   const qc = useQueryClient()
-  const book = useNotebook(vid, view)
+  const book = useNotebook(vid, view, revision)
   const editing = useEditing()
   const [tab, setTab] = useState<Tab>(() => (rows.some((r) => r.needs_review) ? 'pairs' : 'people'))
   // How many of this volume's lines use each entry (and miss a confirmed term), nested names.
@@ -84,7 +89,10 @@ function Parts({
           body: { characters: ids },
         }),
       ),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['volume', vid, 'bible'] }),
+    // The pairs too: both show one revision of the notebook.
+    onSuccess: () => {
+      for (const part of ['bible', 'address']) void qc.invalidateQueries({ queryKey: ['volume', vid, part] })
+    },
   })
   const prescanPrice = stepPrice(usePlan(vid).data, 'prescan', i18n.language)
   const people = view.bible.characters ?? []
@@ -121,6 +129,7 @@ function Parts({
           )
         }
       />
+      {loadError && <ErrorBox error={loadError} onRetry={() => void qc.invalidateQueries({ queryKey: ['volume', vid] })} />}
       {approve.isError && <ErrorBox error={approve.error} />}
       {people.length === 0 && (
         <div className="flex flex-wrap items-center gap-3 rounded-(--radius-card) bg-amber-soft px-5 py-4 text-sm text-amber">
@@ -179,7 +188,8 @@ function Parts({
       )}
       {tab === 'pairs' && (
         <TabPanel id="bible" tab="pairs">
-          {pairsError ? <ErrorBox error={pairsError} /> : <Pairs book={book} editing={editing} rows={rows} />}
+          {pairsError && <ErrorBox error={pairsError} />}
+          {revision !== undefined && <Pairs book={book} editing={editing} rows={rows} />}
         </TabPanel>
       )}
       {tab === 'terms' && (

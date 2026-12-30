@@ -2,7 +2,7 @@
 // or another window that wrote meanwhile is refused (409), never overwritten.
 import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, unwrap, type Schemas } from '../../api/client'
+import { api, ApiError, unwrap, type Schemas } from '../../api/client'
 
 export type Bible = Schemas['BibleView']['bible']
 export type Change =
@@ -18,7 +18,8 @@ export interface Undo {
   revision: string // right after the deletion: anything saved since makes the undo a 409
 }
 
-export function useNotebook(vid: number, view: Schemas['BibleView']) {
+/** `pairs` is the revision the list of pairs was read at: it comes with a request of its own. */
+export function useNotebook(vid: number, view: Schemas['BibleView'], pairs: string | undefined) {
   const qc = useQueryClient()
   const [undo, setUndo] = useState<Undo | null>(null)
   const path = { vid }
@@ -37,14 +38,20 @@ export function useNotebook(vid: number, view: Schemas['BibleView']) {
       await settle()
     }
   }
-  const send = async (changes: Change[]) =>
-    unwrap(
+  /** A pair shown from an older notebook must not be saved with the revision of a newer one. */
+  const pairsInStep = () => {
+    if (pairs !== view.revision) throw new ApiError(409, 'the pairs shown are out of date', 'bible_changed')
+  }
+  const send = async (changes: Change[]) => {
+    if (changes.some((c) => c.kind === 'pair')) pairsInStep()
+    return unwrap(
       await (await api()).POST('/api/v1/volumes/{vid}/bible/changes', {
         params: { path },
         // Fields left out keep what the entry says; the generated type wants `key` always.
         body: { changes: changes as Schemas['ChangesBody']['changes'], revision: view.revision },
       }),
     )
+  }
   /** After it the last deletion cannot be undone: that would take this back too. */
   const write = (call: () => Promise<unknown>) =>
     saved(async () => {
@@ -76,14 +83,15 @@ export function useNotebook(vid: number, view: Schemas['BibleView']) {
       }),
     /** The words of a pair as picked, or its own again: both settle it. */
     settleWords: (key: string, pair: { self_term: string; other_term: string }) =>
-      write(async () =>
-        unwrap(
+      write(async () => {
+        pairsInStep()
+        return unwrap(
           await (await api()).PUT('/api/v1/volumes/{vid}/bible/address/words', {
             params: { path },
             body: { key, self_term: pair.self_term, other_term: pair.other_term, revision: view.revision },
           }),
-        ),
-      ),
+        )
+      }),
     /** Any other call that saves the notebook. */
     write,
   }

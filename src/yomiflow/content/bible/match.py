@@ -49,7 +49,8 @@ def one_apostrophe(text: str) -> str:
 
 def term_key(name: str) -> str:
     """Two spellings of one term have the same key."""
-    return one_apostrophe(name.strip().casefold())
+    # Composed, as TermMatcher compares: "é" may be typed or stored as e + accent.
+    return one_apostrophe(unicodedata.normalize("NFC", name.strip()).casefold())
 
 
 class TermMatcher:

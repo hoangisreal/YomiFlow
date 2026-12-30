@@ -4,7 +4,7 @@ import { Panel, StatusChip } from '../../components/ui'
 import { matches } from '../../lib/text/search'
 import { useConfirm } from '../../lib/ui/confirm'
 import { toneIndex } from '../../lib/ui/cover'
-import { fromLines, NEW, toLines, useEntryForm, type Editing } from './editing'
+import { fromLines, NEW, toLines, useEntryForm, useEntryGone, type Editing } from './editing'
 import { EditButton, EntryFormBox, Field, FromReference, ListBar } from './entries'
 import type { Bible, Notebook } from './useNotebook'
 
@@ -16,6 +16,7 @@ export function People({ book, editing, hits }: { book: Notebook; editing: Editi
   const [query, setQuery] = useState('')
   const [only, setOnly] = useState(false)
   const people = book.view.bible.characters ?? []
+  useEntryGone(editing, (id) => people.some((c) => c.id === id))
   const proposed = people.filter((c) => c.status === 'proposed').length
   const shown = people.filter(
     (c) =>

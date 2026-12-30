@@ -123,16 +123,21 @@ def apply_changes(
 
 def from_volume_on(bible: Bible, edge: Edge, volume: int) -> Edge:
     """The edge to edit so that volumes before ``volume`` keep their words: ``edge`` itself, or a
-    copy added to ``bible`` that starts with this volume."""
+    copy added to ``bible`` that starts with this volume.
+
+    Raises :class:`ChangeError` for a pair whose words another one has replaced by then: the edit
+    would change only the earlier volumes."""
     start = Anchor(volume=volume, chapter=1, segment=1)
-    if (
-        volume > 1
-        and edge.source_volume != volume
-        and bible.effective_edge(edge.src, edge.dst, start.key()) is edge
-        and edge.anchor != start
-    ):
-        edge = edge.model_copy(update={"anchor": start, "source_volume": volume}, deep=True)
-        bible.edges.append(edge)
+    if edge.source_volume == volume or edge.anchor_key() >= start.key():
+        return edge
+    if bible.effective_edge(edge.src, edge.dst, start.key()) is not edge:
+        raise coded(
+            ChangeError(f"cặp {edge_key(edge)} chỉ còn dùng ở tập trước; mở tập đó để sửa"),
+            "edge_past",
+            volume=volume,
+        )
+    edge = edge.model_copy(update={"anchor": start, "source_volume": volume}, deep=True)
+    bible.edges.append(edge)
     return edge
 
 
@@ -149,15 +154,17 @@ def _change_person(bible: Bible, change: PersonChange) -> None:
         person = found
     if change.op == "delete":
         bible.characters.remove(person)
+        bible.retired_codes += [c for c in (person.code, *person.old_codes) if c]
         for edges in (bible.edges, bible.proposals):
             edges[:] = [e for e in edges if person.id not in e.pair()]
         bible.pov = [p for p in bible.pov if p.character != person.id]
         return
     if change.name is not None:
         person.name = _named(change.name)
-    if change.aliases is not None:
-        person.aliases = _names(change.aliases, but=person.name)
     if change.name is not None or change.aliases is not None:
+        # Again without the main name, which may have been one of them until now.
+        aliases = person.aliases if change.aliases is None else change.aliases
+        person.aliases = _names(aliases, but=person.name)
         for name in person.names():
             for other in bible.characters:
                 if other is not person and _holds(other.names(), name):
@@ -192,6 +199,10 @@ def _change_pair(bible: Bible, change: PairChange, volume: int, rules: Sequence[
             )
         if change.op == "delete":
             bible.edges = [e for e in bible.edges if e not in found]
+            # A suggestion was made against the pair that is gone.
+            left = {e.pair() for e in bible.edges}
+            gone = found[0].pair()
+            bible.proposals = [p for p in bible.proposals if p.pair() != gone or gone in left]
             return
         if len(found) > 1:  # editing "the first" of two would be a guess
             raise coded(
@@ -206,31 +217,42 @@ def _change_pair(bible: Bible, change: PairChange, volume: int, rules: Sequence[
         before[1] if change.other_term is None else change.other_term.strip().lower(),
     )
     # Words kept as they are stay valid: an older notebook may hold a name there.
-    typed = tuple(w.lower() for w in before) != words and any(words)
-    if typed and all(words) and not all(map(is_address_term, words)):
+    typed = tuple(map(str.lower, before)) != tuple(map(str.lower, words)) and any(words)
+    settled = typed
+    fresh = [w for w, was in zip(words, before, strict=True) if w.lower() != was.lower()]
+    if typed and all(words) and not all(map(is_address_term, fresh)):
         shown = "/".join(words)
         raise coded(
             ChangeError(f"không phải từ xưng hô tiếng Việt: {shown}"),
             "address_words_invalid",
             words=shown,
         )
-    if change.op == "edit" and (typed or change.relation or change.call_name is not None):
+    cleared = not any(words)  # both: the rule table is to pick them
+    given = typed or cleared or change.relation or change.call_name is not None
+    if change.op == "edit" and given:
         edge = from_volume_on(bible, edge, volume)
     if change.call_name is not None:
         edge.call_name = change.call_name.strip()
     if change.relation is not None:
-        edge.relation = change.relation
-        if not typed and (ruled := derive_terms(bible, edge, rules)) is not None:
-            take_rule(edge, ruled)
+        edge.relation, edge.doubt = change.relation, ""
     if typed:
         edge.self_term, edge.other_term = words
         edge.terms_from = USER
-    if not (edge.self_term and edge.other_term):
+    elif cleared or change.relation is not None:
+        if (ruled := derive_terms(bible, edge, rules)) is not None:
+            take_rule(edge, ruled)
+            settled = True
+        elif edge.terms_from.startswith("rule:"):
+            edge.terms_from = "llm"  # the words are not the rule's any more: to be reviewed
+    if (cleared and not settled) or not (edge.self_term and edge.other_term):
         raise coded(
             ChangeError("cặp xưng hô cần cả hai từ: tự xưng và gọi người kia"),
             "change_words_missing",
         )
-    edge.status, edge.doubt = "pinned", ""
+    if settled:
+        edge.status, edge.doubt = "pinned", ""
+    elif edge.status == "proposed":
+        edge.status = "confirmed"
 
 
 def _new_pair(bible: Bible, change: PairChange, volume: int) -> Edge:
@@ -277,9 +299,9 @@ def _change_term(bible: Bible, change: TermChange) -> None:
         return
     if change.source is not None:
         entry.source = _named(change.source)
-    if change.aliases is not None:
-        entry.aliases = _names(change.aliases, but=entry.source)
     if change.source is not None or change.aliases is not None:
+        aliases = entry.aliases if change.aliases is None else change.aliases
+        entry.aliases = _names(aliases, but=entry.source)
         for name in entry.names():
             for other in bible.glossary:
                 if other is not entry and _holds(other.names(), name):

@@ -1,13 +1,15 @@
 // Who calls whom what. A pair is a line of text; its choices are only there while it is edited:
 // a series has a hundred pairs, and three select boxes on each could not be read.
 import { useMutation } from '@tanstack/react-query'
+import type { TFunction } from 'i18next'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Schemas } from '../../api/client'
 import { LockIcon } from '../../components/icons'
 import { Button, ErrorBox, Panel, StatusChip } from '../../components/ui'
 import { matches } from '../../lib/text/search'
-import { NEW, useEntryForm, type Editing } from './editing'
+import { useConfirm } from '../../lib/ui/confirm'
+import { NEW, useEntryForm, useEntryGone, type Editing } from './editing'
 import { EditButton, EntryFormBox, Field, FromReference, ListBar } from './entries'
 import type { Notebook } from './useNotebook'
 
@@ -39,6 +41,7 @@ export function Pairs({ book, editing, rows }: { book: Notebook; editing: Editin
   const { t } = useTranslation()
   const [query, setQuery] = useState('')
   const [only, setOnly] = useState(false)
+  useEntryGone(editing, (key) => rows.some((r) => r.key === key))
   const waiting = rows.filter((r) => r.needs_review).length
   const text = (r: Row) => [r.src_name, r.dst_name, r.self_term, r.other_term, r.call_name].join(' ')
   const shown = rows.filter(
@@ -89,10 +92,16 @@ export function Pairs({ book, editing, rows }: { book: Notebook; editing: Editin
   )
 }
 
+/** With where it starts: two people may have a pair for each stage of what they are. */
+function pairName(t: TFunction, row: Row) {
+  const pair = `${row.src_name} → ${row.dst === GROUP ? t('bible.everyone') : row.dst_name}`
+  return row.chapter === null ? pair : `${pair} (${t('bible.from', { volume: row.volume, n: row.chapter })})`
+}
+
 export function PairRow({ book, editing, row }: { book: Notebook; editing: Editing; row: Row }) {
   const { t } = useTranslation()
   const dst = row.dst === GROUP ? t('bible.everyone') : row.dst_name
-  const pair = `${row.src_name} → ${dst}`
+  const pair = pairName(t, row)
   // The translation's own pair, or the notebook's again: both settle the question.
   const settle = useMutation({ mutationFn: (words: Words) => book.settleWords(row.key, words) })
   const offer = row.suggestion
@@ -156,6 +165,7 @@ export function PairRow({ book, editing, row }: { book: Notebook; editing: Editi
 
 function PairForm({ book, editing, row }: { book: Notebook; editing: Editing; row?: Row }) {
   const { t } = useTranslation()
+  const confirm = useConfirm()
   const people = (book.view.bible.characters ?? []).map((c) => ({ value: c.id, label: c.name }))
   const nobody = { value: '', label: t('bible.pickPerson') }
   const everyone = { value: GROUP, label: t('bible.everyone') }
@@ -187,13 +197,19 @@ function PairForm({ book, editing, row }: { book: Notebook; editing: Editing; ro
       ])
     },
   })
-  const name = row ? `${row.src_name} → ${row.dst === GROUP ? everyone.label : row.dst_name}` : ''
+  const name = row ? pairName(t, row) : ''
+  // An edit starts with this volume; a deletion cannot, so the earlier ones are named first.
+  const remove = async (gone: Row) => {
+    const { volume } = book.view
+    if ((gone.volume ?? 1) < volume && !(await confirm(t('bible.deletePairAsk', { name, volume })))) return false
+    return book.remove({ kind: 'pair', op: 'delete', key: gone.key }, t('bible.deleted', { name }))
+  }
   return (
     <EntryFormBox
       form={form}
       editing={editing}
       label={row ? t('bible.editEntry', { name }) : t('bible.addPair')}
-      onDelete={row && (() => book.remove({ kind: 'pair', op: 'delete', key: row.key }, t('bible.deleted', { name })))}
+      onDelete={row && (() => remove(row))}
     >
       {row ? (
         <p className="font-semibold">{name}</p>

@@ -64,6 +64,8 @@ const freshDb = () => ({
   issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
   notes: false, // translator's notes on for the series
   revision: 1, // of the notebook: every write must name it
+  down: false, // the sidecar answers everything with an error
+  pairs: { revision: '', rows: [] as Schemas['AddressRow'][] }, // revision '' = the notebook's
   people: [
     { id: 'rin', name: 'Rin', name_vi: 'Rin', code: 'RI', gender: 'female' },
     { id: 'tom', name: 'Tom', name_vi: '', code: 'TO', gender: 'unknown' },
@@ -89,6 +91,7 @@ const bibleView = () => ({
     characters: db.people,
   },
   revision: `r${db.revision}`,
+  volume: 3,
   approved: true,
   pending_characters: db.pending,
 })
@@ -128,6 +131,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     }
     for (const { kind: _kind, op, key, ...fields } of (body.changes ?? []) as Record<string, unknown>[]) {
       if (op === 'edit') db.people = db.people.map((c) => (c.id === key ? { ...c, ...fields } : c))
+      if (op === 'add') db.people = [...db.people, { ...db.people[0], ...fields, id: 'added' } as (typeof db.people)[number]]
       if (op === 'delete') db.people = db.people.filter((c) => c.id !== key)
     }
     return { revision: `r${++db.revision}`, changed_characters: [] }
@@ -167,7 +171,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
       badge: '', base_url: null, custom: false, docs_url: '', key_url: '', note: '', preset: null, safety: '', secret: null,
     })),
     '/volumes/1/bible/usage': () => ({ entries: [], nested: [] }),
-    '/volumes/1/bible/address': () => ({ revision: 'r1', rows: [] }),
+    '/volumes/1/bible/address': () => ({ revision: db.pairs.revision || `r${db.revision}`, rows: db.pairs.rows }),
     '/volumes/1/segments': () => db.segments,
     '/volumes/1/step-costs': () => [{ step: 'translate', ...USAGE, calls: 2, failed: 1, seconds: 3 }],
     '/volumes/1/failed-lines': () => [
@@ -246,6 +250,7 @@ beforeEach(async () => {
     fetched.push(`${path}${url.search}`)
     const body = req.method === 'GET' ? null : ((await req.clone().json().catch(() => null)) as Record<string, unknown> | null)
     if (req.method !== 'GET') writes.push({ method: req.method, path, body })
+    if (db.down) return new Response('{"detail":"down"}', { status: 500, headers: { 'content-type': 'application/json' } })
     const out = await answer(req.method, path, body, url.searchParams)
     return new Response(JSON.stringify(out ?? { detail: 'nf' }), {
       status: out === undefined ? 404 : ['line_changed', 'bible_changed'].includes((out as { code?: string }).code ?? '') ? 409 : 200,
@@ -568,6 +573,90 @@ describe('the notebook', () => {
     fireEvent.click(button(i18n.t('bible.save')))
     await settle()
     expect(db.people[1]).toMatchObject({ name_vi: 'Tôm', gender: 'male' })
+  })
+
+  it('keeps what was typed when the entry was deleted meanwhile, to be added again', async () => {
+    await editTom()
+    db.revision = 5
+    db.people = db.people.filter((c) => c.id !== 'tom')
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(screen.getByText(new RegExp(i18n.t('bible.entryGone')))).toBeVisible()
+    expect(field('name')).toHaveValue('Tom')
+    expect(field('nameVi')).toHaveValue(' Tôm ')
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(writes.at(-1)!.body).toEqual({ revision: 'r5', changes: [{ kind: 'person', op: 'add', name: 'Tom', name_vi: 'Tôm' }] })
+  })
+
+  it('keeps the form and what was typed when the save and the reload after it fail', async () => {
+    await editTom()
+    db.down = true
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(field('nameVi')).toHaveValue(' Tôm ')
+    db.down = false
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(db.people[1]).toMatchObject({ name_vi: 'Tôm' })
+  })
+
+  const pair: Schemas['AddressRow'] = {
+    key: 'rin>tom@0.0.0', src: 'rin', dst: 'tom', src_name: 'Rin', dst_name: 'Tom', self_term: 'tớ', other_term: 'cậu', call_name: '',
+    volume: null, chapter: null, relation: null, relation_label: '', terms_from: 'llm', source: '', status: 'confirmed', lines: 1,
+    needs_review: true, doubt: '', suggestion: null,
+  }
+
+  it('saves no pair that was read from an older notebook than the page shows', async () => {
+    db.pairs = { revision: 'r0', rows: [pair] }
+    await open('/v/1/bible')
+    db.pairs.revision = ''
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('bible.rightPair', { pair: 'Rin → Tom' }) }))
+    await settle()
+    expect(writes).toEqual([])
+    fireEvent.click(button(i18n.t('bible.rightPair', { pair: 'Rin → Tom' })))
+    await settle()
+    expect(writes).toMatchObject([{ method: 'PUT', path: '/volumes/1/bible/address/words', body: { revision: 'r1' } }])
+  })
+
+  it.each([[null, true], [3, false]])('a pair from volume %s: deleting it in volume 3 asks first: %s', async (volume, asked) => {
+    db.pairs.rows = [{ ...pair, volume, chapter: volume && 1 }]
+    await open('/v/1/bible')
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Edit Rin → Tom/ }))[0])
+    fireEvent.click(button(i18n.t('bible.delete')))
+    if (asked) {
+      await asks(i18n.t('bible.deletePairAsk', { name: 'Rin → Tom', volume: 3 }))
+      expect(writes).toEqual([])
+      await say('confirm')
+    }
+    await settle()
+    expect(writes).toMatchObject([{ body: { changes: [{ kind: 'pair', op: 'delete', key: 'rin>tom@0.0.0' }] } }])
+  })
+
+  it('takes no words while an entry is being saved, and opens no other one', async () => {
+    await editTom()
+    fireEvent.click(button(i18n.t('bible.save')))
+    write(field('nameVi'), 'Tôm và nữa')
+    fireEvent.click(edit('Rin'))
+    expect(field('nameVi')).toHaveValue(' Tôm ')
+    await settle()
+    expect(writes).toHaveLength(1)
+    expect(db.people[1]).toMatchObject({ name_vi: 'Tôm' })
+    expect(screen.queryByLabelText(i18n.t('bible.name'))).toBeNull()
+  })
+
+  it('pressing Add twice keeps the form and still asks before it goes', async () => {
+    await open('/v/1/bible')
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('bible.addPerson') }))
+    await settle()
+    write(field('name'), 'Kael')
+    fireEvent.click(button(i18n.t('bible.addPerson')))
+    await settle()
+    expect(field('name')).toHaveValue('Kael')
+    fireEvent.click(screen.getByRole('tab', { name: `${i18n.t('bible.tabs.terms')} (0)` }))
+    await asks(i18n.t('bible.leaveUnsaved'))
+    await say('cancel')
+    expect(field('name')).toHaveValue('Kael')
   })
 
   it('asks before typed text goes: another entry, another tab, another page', async () => {

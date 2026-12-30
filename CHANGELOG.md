@@ -10,7 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The notebook page adds, edits and deletes people, forms of address, terms and the style note, also before a volume is read ahead. A deletion can be undone, unsaved text is asked about before it goes, and an edit made from an outdated page is refused without losing what was typed.
 - Changing the notebook checks the lines already translated again, free of charge.
 - A notebook can be shared: its "Files" tab saves it as a file without quotes from the book (your notes are in it), and opens one from somebody else entry by entry. What yours lacks is ticked, what differs is kept unless you tick it, and all of it can be undone. On the command line: `bible 1 --share -o file.json` and `bible-import 1 file.json --merge`.
-- The notebook page has a tab "Ask the AI": say in your own words what the notebook should say, and a model proposes the entries. Nothing is saved before you choose it, a deletion is never ticked for you, and it can be undone. It is paid and asks first; your request and the notebook are sent, no quotes from the book. On the command line: `bible-suggest 1 "…"` proposes, and `bible-suggest 1 --apply` saves that answer without paying again.
+- The notebook page has a tab "Ask the AI": say in your own words what the notebook should say, and a model proposes the entries. Nothing is saved before you choose it, a deletion is never ticked for you, and it can be undone. It is paid and asks first; your request and the notebook are sent, no quotes from the book. On the command line: `bible-suggest 1 "…"` proposes, and `bible-suggest 1 --apply --proposal ID` saves that answer without paying again.
 
 ### Changed
 - The notebook page has a tab each for people, forms of address, terms, style and files, with a search box and a filter for what waits for a review.
@@ -29,9 +29,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 - Reading a later volume ahead no longer renames people and terms that translated volumes use, reviewed or not, nor turns a brother into his sister of the same surname. Over a series of five volumes 16 of 63 people were renamed and 9 terms reworded.
-- Reading a Japanese volume ahead no longer notes 僕 or 私 ("I") as another name of the narrator, who then counted as present in every scene with that word. One noted earlier goes the next time a volume of the series is read ahead.
+- Reading a Japanese volume ahead no longer notes 僕 or 私 ("I") as another name of the narrator, who then counted as present in every scene with that word. One noted earlier goes the next time a volume of the series is read ahead, unless you edited that person: what you typed stays.
 - A phrase kept as it is in the source stays one when it goes through a term set. It came back as an ordinary term.
-- Two forms of address that come to start at the same place when volumes change their numbers no longer stay both in the notebook, where neither could be edited.
+- Two forms of address that come to start at the same place when volumes change their numbers no longer stay both in the notebook, where neither could be edited. What you settled stays before a guess of the model.
+- A pair of a volume that was given another number, once settled, no longer keeps the run waiting for a review.
+- A key saved after another key store was chosen on the command line no longer goes to the old one: the app asks to open the new one.
 - "Next issue" goes on to the next chapter after the last flagged line of one, instead of going round in the same chapter, and no longer skips a line when one is mended.
 - A run stopped before its checks no longer shows the check as done, nor "No issues left" in the inbox, which offers to run them.
 - On Linux, select boxes have the colours of the app instead of a grey of their own, and hints inside empty fields are easier to read.

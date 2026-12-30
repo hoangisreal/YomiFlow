@@ -1211,6 +1211,8 @@ export const en: Dict = {
     severity: { error: 'error', warning: 'warning', dev: 'note' },
     redo: 'Retranslate {{count}} lines of this kind',
     more: 'Show more ({{count}} more)',
+    moreHidden: '{{count}} more are not shown. Filter by kind, or settle some of those above to see them.',
+    moreHidden_one: '1 more is not shown. Filter by kind, or settle some of those above to see it.',
     redo_one: 'Retranslate {{count}} line of this kind',
     redoAsk:
       'Send {{count}} lines flagged “{{kind}}” to the AI again (paid, within the volume budget cap). Hand-edited lines stay as they are. Continue?',

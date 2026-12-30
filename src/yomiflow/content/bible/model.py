@@ -112,6 +112,13 @@ class Edge(_Model):
     def anchor_key(self) -> tuple[int, int, int]:
         return self.anchor.key() if self.anchor else (0, 0, 0)
 
+    def words(self) -> tuple[str, str, str]:
+        return (self.self_term, self.other_term, self.call_name)
+
+    def settled(self) -> bool:
+        """By a person or their reference translation: more than a guess of the model."""
+        return self.status != "proposed" or self.terms_from in OUTWEIGHS_A_GUESS
+
 
 KEEP_CATEGORY: Final = "keep"  # of a term: a phrase that stays as it is in the source
 
@@ -217,6 +224,8 @@ class Bible(_Model):
         for c in self.characters:  # nearly every note: worth not building the rest
             if c.code == exact:
                 return c
+        if exact in self.retired_codes:  # an old note about somebody deleted since
+            return None
         ways: tuple[Callable[[Character], bool], ...] = (
             lambda c: exact == c.id,
             lambda c: exact in c.names(),
@@ -388,12 +397,15 @@ def remap_volumes(bible: Bible, moves: Mapping[int, int], released: Collection[i
     ``released``: numbers of volumes no longer in the series that now go to another one. What
     Phase 1 said about them must not pass for the newcomer's: narrators are dropped, and terms
     stay as the series' own, from no volume in particular. Their anchor is now a place in the
-    newcomer and follows it; the newcomer's own terms win at the same place, and the others go:
-    they would never be in force, under a key that names two entries.
+    newcomer and follows it. One entry stays of those that come to one place, for two would share
+    a key: what a person settled before a guess, then the newcomer's own. The words of another
+    that was settled too become a suggestion.
     """
     out = bible.model_copy(deep=True)
-    # The later edge wins a tie (``effective_edge``).
-    out.edges.sort(key=lambda e: e.source_volume not in released)
+    if moves or released:
+        moved = {id(e) for e in out.edges if e.anchor is not None and e.anchor.volume in moves}
+        # The later edge wins a tie (``effective_edge``).
+        out.edges.sort(key=lambda e: (e.settled(), e.source_volume not in released, id(e) in moved))
     for edge in [*out.edges, *out.proposals]:
         if edge.anchor is not None and edge.anchor.volume in moves:
             edge.anchor = edge.anchor.model_copy(update={"volume": moves[edge.anchor.volume]})
@@ -402,8 +414,13 @@ def remap_volumes(bible: Bible, moves: Mapping[int, int], released: Collection[i
         elif edge.source_volume is not None:
             edge.source_volume = moves.get(edge.source_volume, edge.source_volume)
     if moves or released:
-        last = {edge_key(e): e for e in out.edges}
-        out.edges = [e for e in out.edges if last[edge_key(e)] is e]
+        last = {(e.pair(), e.anchor_key()): e for e in out.edges}
+        for edge in out.edges:
+            stays = last[edge.pair(), edge.anchor_key()]
+            if edge.settled() and edge.words() != stays.words():
+                # Of no volume: reading one ahead again replaces what that volume suggested.
+                out.proposals.append(edge.model_copy(update={"source_volume": None}))
+        out.edges = [e for e in out.edges if last[e.pair(), e.anchor_key()] is e]
     out.pov = [p for p in out.pov if p.volume not in released]
     for pov in out.pov:
         pov.volume = moves.get(pov.volume, pov.volume)

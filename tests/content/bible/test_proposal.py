@@ -293,3 +293,33 @@ def test_a_narrator_who_goes_says_how_many_chapters_lose_them() -> None:
     bible.pov = [ScenePov(volume=1, chapter=c, scene=s, character="ada") for c, s in scenes]
     (entry,) = _again(bible, PersonChange(op="delete", key="ada"))
     assert ("chapters", "2", "") in _fields(entry)
+
+
+def test_a_name_somebody_had_when_asked_leads_to_nobody_else() -> None:
+    bible = _notebook()
+    bible.characters[1] = Character(id="tom", name="Thomas")
+    bible.characters.append(Character(id="tom-2", name="Tom"))
+    by_name = PersonChange(op="edit", key="Tom", notes="x")
+    pair = PairChange(op="add", src="Tom", dst="Ada", self_term="anh", other_term="em")
+    assert [e.code for e in _again(bible, by_name, pair)] == ["proposal_entry_missing"] * 2
+    # Nor does the name the edit itself gives.
+    bible.characters[2].name = "New"
+    renamed = PersonChange(op="edit", key="tom", name="New", notes="x")
+    assert [e.code for e in _again(bible, renamed)] == ["proposal_entry_missing"]
+
+
+@pytest.mark.parametrize("op", ["edit", "add"])
+def test_a_pair_told_in_two_parts_is_one_change(op: str) -> None:
+    where = {"key": "ada>tom@0.0.0"} if op == "edit" else {"src": "Ada", "dst": "Tom"}
+    both = [
+        PairChange.model_validate({"op": op, **where, **part})
+        for part in ({"self_term": "em"}, {"other_term": "anh", "call_name": "Tommy"})
+    ]
+    (entry,) = _seen(*both, volume=3)
+    assert _fields(entry) == [
+        ("self_term", "tớ", "em"),
+        ("other_term", "cậu", "anh"),
+        ("call_name", "", "Tommy"),
+    ]
+    now = _take([entry], volume=3)
+    assert [e.self_term for e in now.edges if e.src == "ada"] == ["tớ", "em"]

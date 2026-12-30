@@ -65,7 +65,7 @@ All other commands (`yomiflow <command> --help` for arguments):
   stay. The same command goes on after a stop; `--fresh` does every line again.
 - Fix a volume, paid: `fix-pronouns`, `refine`, `retranslate-lines`, `retranslate-scene`, `bible-retranslate`.
 - Change the notebook in words, paid: `bible-suggest <id> "…"` proposes. Show the
-  proposals first; `bible-suggest <id> --apply` then saves that answer, free.
+  proposals first; `bible-suggest <id> --apply --proposal <proposal id>` then saves that answer, free.
 - Notebook and wording, free: `bible-import`, `address-style`, `translator-notes`, `notebook`, `style`, `rules`,
   `replace`.
 - Connections: `probe` (paid, one line), `secrets`, `serve` (local API), `share`.

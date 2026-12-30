@@ -65,7 +65,7 @@ const freshDb = () => ({
   chapters: [{ id: 1, title: 'One' }],
   matches: [] as object[], // of a find and replace
   dismissable: true, // false: the sidecar refuses to drop a finding
-  issues: (): unknown => ({ total: 0, kinds: [], resolvable: 0, segment_ids: [], items: [] }),
+  issues: (_limit: number): unknown => ({ total: 0, kinds: [], resolvable: 0, segment_ids: [], items: [] }),
   notes: false, // translator's notes on for the series
   revision: 1, // of the notebook: every write must name it
   down: false, // the sidecar answers everything with an error
@@ -204,7 +204,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     '/jobs': () => ({ jobs: db.history, has_more: false }),
     '/volumes/1/qa-rules': () => [],
     '/volumes/1/review-report': () => ({ report: null, actions: [] }),
-    '/volumes/1/issues/page': () => db.issues(),
+    '/volumes/1/issues/page': () => db.issues(Number(query.get('limit'))),
     '/volumes/1/rules': () => ({ series_id: 1, rules: db.rules }),
     '/volumes/1/rule-suggestions': () => ({ edited_lines: 0, suggestions: [] }),
     '/volumes/1/export': () => ({
@@ -1047,6 +1047,22 @@ describe('the inbox', () => {
     const actions = [...row('Câu nghiêng.').querySelectorAll('a, button')].map((el) => el.textContent)
     expect(actions).toEqual(['flow.fix', 'flow.ignore', 'flow.keep'].map((k) => i18n.t(k)))
     expect(mine.getByRole('link')).toHaveAttribute('href', expect.stringContaining('segment=1'))
+  })
+
+  it('asks for no more rows than the server gives, and says what is left', async () => {
+    const first = db.issues(100) as Schemas['IssuePage']
+    const asked: number[] = []
+    db.issues = (limit) => {
+      asked.push(limit)
+      return { ...first, total: 3000 }
+    }
+    await open('/v/1/inbox')
+    for (let more = screen.queryByRole('button', { name: /^Show more/ }); more; more = screen.queryByRole('button', { name: /^Show more/ })) {
+      fireEvent.click(more)
+      await settle()
+    }
+    expect(asked).toEqual([100, 600, 1100, 1600, 2000])
+    expect(screen.getByText(i18n.t('inbox.moreHidden', { count: 2998 }))).toBeVisible()
   })
 
   it('says at the row that a finding could not be dropped', async () => {

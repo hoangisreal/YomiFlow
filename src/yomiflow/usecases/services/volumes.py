@@ -9,7 +9,7 @@ from typing import Literal
 from pydantic import BaseModel
 
 from yomiflow.content.epub.cover import has_cover
-from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.qa.checks import CHECKED_EVENT, run_qa
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import AlreadyImportedError, StoreError
@@ -291,8 +291,8 @@ class VolumeSummary(BaseModel):
     left_out: int = 0
     cost: repo.CostSummary
     jobs: list[repo.JobRow]  # the last few
-    # The last job that writes lines did not end well, so the checks at its end may not have run:
-    # an empty list of findings then means "not looked at".
+    # The last job that writes lines did not end well and nothing checked the volume since, so an
+    # empty list of findings means "not looked at".
     checks_cut: bool = False
     running_job: int | None  # the web/sidecar job manager's running job, when known
     # Lines per chapter for the contents, so the page needs no list of every line.
@@ -358,6 +358,7 @@ def volume_summary(
         missing = total - done - dry_run
         tried = len(repo.last_failures(conn, volume_id)) if missing else 0
         wrote = repo.last_job(conn, volume_id=volume_id, but=JOBS_WITHOUT_LINES)
+        checked = repo.latest_event_row(conn, volume_id=volume_id, kind=CHECKED_EVENT)
         return VolumeSummary(
             volume=vol,
             chapters=repo.list_chapters(conn, volume_id),
@@ -369,7 +370,9 @@ def volume_summary(
             left_out=missing if 0 < missing <= min(tried, missing_allowed(total)) else 0,
             cost=repo.volume_cost(conn, volume_id),
             jobs=repo.list_jobs(conn, volume_id=volume_id, limit=5),
-            checks_cut=wrote is not None and wrote.status != "done",
+            checks_cut=wrote is not None
+            and wrote.status != "done"
+            and (checked is None or checked.created_at < (wrote.finished_at or wrote.started_at)),
             running_job=running_job,
             chapter_progress=repo.chapter_progress(conn, volume_id),
             uncovered=[

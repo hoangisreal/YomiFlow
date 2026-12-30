@@ -16,6 +16,7 @@ from yomiflow.engines.qa import checks, volume_checks
 from yomiflow.engines.translate import reviewer
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
+from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
@@ -171,3 +172,26 @@ def test_checks_that_were_cut_are_not_forgotten_behind_other_jobs(tmp_path: Path
     # More of them than the summary lists.
     assert ran(*[("notebook-suggest", "done"), ("compare", "failed"), ("prescan", "done")] * 3)
     assert not ran(("qa", "done"))
+
+
+def test_a_whole_check_after_the_cut_counts_whoever_ran_it(tmp_path: Path) -> None:
+    """The series queue leaves no job row here, and the command line none at all."""
+    settings, vid = _volume(tmp_path)
+
+    def cut() -> bool:
+        return services.volume_summary(settings, vid).checks_cut
+
+    with open_db(settings.db_path) as conn:
+        job = repo.start_job(conn, volume_id=vid, kind="pipeline")
+        repo.update_job(conn, job, status="cancelled")
+        conn.commit()
+        line = repo.list_segments(conn, volume_id=vid)[0].id
+        checks.run_qa(conn, vid, segment_ids=[line])
+    assert cut()
+    assert cli.main(["--data-dir", str(settings.data_dir), "qa", str(vid)]) == 0
+    assert not cut()
+    with open_db(settings.db_path) as conn:
+        job = repo.start_job(conn, volume_id=vid, kind="pipeline")
+        repo.update_job(conn, job, status="failed")
+        conn.commit()
+    assert cut()

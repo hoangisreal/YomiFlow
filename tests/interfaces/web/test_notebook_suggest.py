@@ -71,8 +71,12 @@ def _ask(client: TestClient, vid: int, request: str) -> dict[str, Any]:
     body = {"kind": "notebook-suggest", "request": request}
     started = client.post(f"/api/v1/volumes/{vid}/jobs", json=body)
     assert started.status_code == 200, started.text
+    return _finished(client, started.json()["job_id"])
+
+
+def _finished(client: TestClient, job: int) -> dict[str, Any]:
     for _ in range(400):
-        row: dict[str, Any] = client.get(f"/api/v1/jobs/{started.json()['job_id']}").json()
+        row: dict[str, Any] = client.get(f"/api/v1/jobs/{job}").json()
         if row["status"] not in ("queued", "running"):
             return row
         time.sleep(0.02)
@@ -221,7 +225,17 @@ def test_the_command_line_shows_first_and_saves_only_when_told(
     asked = _model(monkeypatch)
     assert cli.main([*data, "bible-suggest", str(vid)]) == 0
     assert "— → Cổng Trăng" in capsys.readouterr().out and terms() == [LINE]
-    assert cli.main([*data, "bible-suggest", str(vid), "--apply"]) == 0
+    # Saved by its id only: another window may have asked something else since.
+    kept = services.proposal_view(settings, vid).proposal
+    assert kept is not None and f"--proposal {kept.id[:8]}" in out
+    apply = [*data, "bible-suggest", str(vid), "--apply"]
+    assert cli.main(apply) == ExitCode.USAGE
+    for other in ("0" * 8, "", kept.id[:2]):
+        assert cli.main([*apply, "--proposal", other]) != 0
+    assert terms() == [LINE]
+    assert cli.main([*data, "--dry-run", *apply[2:], "--proposal", kept.id[:8]]) == 0
+    assert terms() == [LINE]
+    assert cli.main([*apply, "--proposal", kept.id[:8]]) == 0
     assert terms() == [LINE, "Moon Gate"] and asked.calls == []
     drop = [{"kind": "term", "op": "delete", "key": "Moon Gate"}]
     now = services.proposal_view(settings, vid).revision
@@ -229,8 +243,9 @@ def test_the_command_line_shows_first_and_saves_only_when_told(
     assert client.post(url, json={"changes": drop, "revision": now}).status_code == 200
     # A trial without a model neither saves its sample nor costs the answer paid for.
     monkeypatch.undo()
+    capsys.readouterr()
     assert cli.main([*data, "--dry-run", *ask, "--apply"]) == 0
-    assert terms() == [LINE]
+    assert terms() == [LINE] and "--proposal" not in capsys.readouterr().out
     kept = services.proposal_view(settings, vid).proposal
     assert kept is not None and not kept.dry_run
     # What would go is not saved unseen: it waits in the app.
@@ -371,8 +386,9 @@ def test_the_command_line_never_writes_over_an_edit_made_while_the_model_answere
     assert words() == ("mình", "bạn")
     # The answer was paid for: it waits, and does not go in by itself later either.
     assert "Sổ tay" in capsys.readouterr().err
-    assert services.proposal_view(settings, vid).proposal is not None
-    assert cli.main([*command, "--apply"]) == ExitCode.ERROR
+    kept = services.proposal_view(settings, vid).proposal
+    assert kept is not None
+    assert cli.main([*command, "--apply", "--proposal", kept.id]) == ExitCode.ERROR
     assert words() == ("mình", "bạn")
 
 
@@ -397,3 +413,34 @@ def test_a_model_other_than_the_one_agreed_to_is_not_asked(
     assert (refused.status_code, refused.json()["code"]) == (409, "suggest_model_changed")
     assert mock.calls == []
     assert client.post(f"/api/v1/volumes/{vid}/jobs", json=body | {"model": shown}).is_success
+
+
+def test_an_answer_for_another_volume_number_is_not_saved_unseen(
+    app: tuple[TestClient, Settings, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The words would start at another volume than the one the reader was shown."""
+    _client, settings, vid = app
+    _model(monkeypatch, {"answer": "", "changes": [EM_ANH | {"other_term": "anh"}]})
+    seen = services.suggest_changes(settings, vid, "Rin gọi Tom là anh").proposal
+    assert seen is not None
+    with open_db(settings.db_path) as conn, transaction(conn):
+        conn.execute("UPDATE volume SET ordinal = 3 WHERE id = ?", (vid,))
+    command = ["--data-dir", str(settings.data_dir), "bible-suggest", str(vid)]
+    assert cli.main([*command, "--apply", "--proposal", seen.id]) == ExitCode.ERROR
+    with open_db(settings.db_path) as conn:
+        bible = load_bible(conn, repo.get_volume(conn, vid).series_id)
+    assert [e.self_term for e in bible.edges] == ["tớ"]
+
+
+def test_the_model_agreed_to_is_the_one_asked_whatever_settings_say_by_then(
+    app: tuple[TestClient, Settings, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Settings change between the check and the job: the job looks again."""
+    client, settings, vid = app
+    mock = _model(monkeypatch, {"answer": "", "changes": [TERM]})
+    monkeypatch.setattr(services, "require_model", lambda *_a: None)
+    body = {"kind": "notebook-suggest", "request": "thêm Moon Gate", "model": "ollama:qwen"}
+    started = client.post(f"/api/v1/volumes/{vid}/jobs", json=body).json()
+    row = _finished(client, started["job_id"])
+    assert (row["status"], row["outcome_data"]["error_code"]) == ("failed", "suggest_model_changed")
+    assert mock.calls == [] and services.proposal_view(settings, vid).proposal is None

@@ -341,3 +341,47 @@ def test_bible_anchor_keys_match_review_keys(tmp_path: Path) -> None:
     assert {edge_key(e) for e in bible.edges} == keys
     later = next(r for r in services.address_review(settings, vid).rows if r.chapter == 3)
     assert later.src == "aoi"
+
+
+def test_a_relation_set_in_a_later_volume_leaves_the_earlier_ones_alone(tmp_path: Path) -> None:
+    settings, vid = _volume(tmp_path)
+    conn = connect(settings.db_path)
+    conn.execute("UPDATE volume SET ordinal = 2 WHERE id = ?", (vid,))
+    conn.commit()
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    url = f"/api/v1/volumes/{vid}/bible/address"
+    body = client.get(url).json()
+    put = {
+        "key": "haru>aoi@0.0.0",
+        "relation": {"bond": "childhood_friend", "age": "same", "tone": "teasing"},
+        "revision": body["revision"],
+    }
+    saved = client.put(url, json=put)
+    assert saved.status_code == 200, saved.text
+    assert (saved.json()["row"]["key"], saved.json()["row"]["other_term"]) == (
+        "haru>aoi@2.1.1",
+        "bà",
+    )
+    bible = load_bible(conn, repo.get_volume(conn, vid).series_id)
+    first = bible.effective_edge("haru", "aoi", (1, 1, 1))
+    assert first is not None and (first.self_term, first.other_term) == ("tôi", "cậu")
+
+
+def test_a_settled_pair_of_a_renumbered_volume_stops_nothing(tmp_path: Path) -> None:
+    """The words before this volume stay, and are not this volume's to review."""
+    settings, vid = _volume(tmp_path)
+    conn = connect(settings.db_path)
+    conn.execute("UPDATE volume SET ordinal = 3 WHERE id = ?", (vid,))
+    sid = repo.get_volume(conn, vid).series_id
+    bible = load_bible(conn, sid)
+    bible.edges = [bible.edges[1].model_copy(update={"doubt": "?", "source_volume": 3})]
+    save_bible(conn, sid, bible)
+    conn.commit()
+    assert services.flagged_pairs(settings, vid) == 1
+    review = services.address_review(settings, vid)
+    saved = services.set_edge_words(
+        settings, vid, review.rows[0].key, "tớ", "cậu", revision=review.revision
+    )
+    assert saved.row.volume == 3
+    assert services.flagged_pairs(settings, vid) == 0
+    assert not any(r.needs_review for r in services.address_review(settings, vid).rows)

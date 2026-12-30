@@ -46,7 +46,8 @@ uv run yomiflow bible-import 1 bible.json              # import it; refused if t
 uv run yomiflow bible 1 --share -o shared.json         # the notebook for somebody else: no quotes from the book
 uv run yomiflow bible-import 1 shared.json --merge     # add what a shared one has and yours lacks; yours is kept
 uv run yomiflow bible-suggest 1 "Rin calls Tom anh"      # paid: a model proposes changes
-uv run yomiflow bible-suggest 1 --apply                # free: save that answer, all but deletions
+uv run yomiflow bible-suggest 1                        # free: that answer again, with its id
+uv run yomiflow bible-suggest 1 --apply --proposal ID  # free: save it, all but deletions
 uv run yomiflow backup                                 # back up the database
 ```
 

@@ -1145,6 +1145,7 @@ export const vi = {
     severity: { error: 'lỗi', warning: 'cảnh báo', dev: 'ghi chú' },
     redo: 'Dịch lại {{count}} đoạn loại này',
     more: 'Xem thêm ({{count}} lỗi nữa)',
+    moreHidden: 'Còn {{count}} lỗi chưa hiện. Lọc theo loại, hoặc xử lý bớt các lỗi trên để xem tiếp.',
     redoAsk:
       'Gửi {{count}} đoạn có lỗi “{{kind}}” cho AI dịch lại (có phí, trong trần ngân sách của tập). Đoạn đã sửa tay được giữ nguyên. Tiếp tục?',
     codes: {

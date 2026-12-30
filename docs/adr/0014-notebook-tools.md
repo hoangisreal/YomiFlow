@@ -21,8 +21,8 @@ Fixing recurring wording by hand is slow, and each series has its own terms and 
   fields it sets, so an edit made elsewhere to the others stays. Only the entries named are checked: a fault an old
   notebook has does not block the rest. What the reader writes is `confirmed`. A person goes with their pairs and
   narrated chapters; the app says how many first, and their code is never given to another, since the notes of
-  translated lines name speakers by code. A pair edited in a later volume leaves the earlier ones alone; a deletion
-  cannot, so the app asks first.
+  translated lines name speakers by code. A pair edited in a later volume leaves the earlier ones alone, whichever
+  way it is edited; a deletion cannot, so the app asks first.
 - **A stale edit is refused**, never merged: each save carries the `revision` it was made from. Undo saves the
   notebook from before a deletion, with the revision right after it, so it cannot take back anything later. It is
   accepted with the faults that notebook had: the server kept it.
@@ -45,8 +45,8 @@ Fixing recurring wording by hand is slow, and each series has its own terms and 
   cannot be used, under the volume lock and budget; what is usable of the first answer is kept when the second fails.
   The names of then are kept with it, so that an id given to somebody else does not pass for the person meant. A dry
   run never replaces a proposal that was paid for. The app sends the model its cost question named, and another one in
-  Settings by then refuses the call. The command line saves a proposal unseen only onto the very notebook the model was
-  shown, and can do so later without a new call.
+  Settings by then refuses the call. The command line saves a proposal unseen only onto the very notebook and volume
+  number the model was shown, and later, without a new call, only the one whose id is given.
 - **The free checks run again after an edit**, over the lines already translated, unless only a note, a
   description or the style changed; a failed check never makes a saved edit look refused. The app offers the paid
   retranslation of the scenes concerned and never starts it.

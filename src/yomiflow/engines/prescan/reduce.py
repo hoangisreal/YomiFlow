@@ -34,10 +34,19 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------- helpers
-def drop_self_words(bible: Bible) -> None:
-    """A word for "I" is nobody's nickname: with 僕 as one, they are in every chapter."""
+def drop_self_words(bible: Bible, *, typed: Bible | None = None) -> None:
+    """A word for "I" is nobody's nickname: with 僕 as one, they are in every chapter. Unless the
+    reader's own entry in the notebook ``typed`` has it: somebody is known by that very word."""
+    own = {
+        c.id: set(c.aliases)
+        for c in (typed.characters if typed is not None else [])
+        if c.status != "proposed"
+    }
     for person in bible.characters:
-        person.aliases = [a for a in person.aliases if not JA_SELF.fullmatch(a.strip())]
+        mine = own.get(person.id, set())
+        person.aliases = [
+            a for a in person.aliases if a in mine or not JA_SELF.fullmatch(a.strip())
+        ]
 
 
 def check_reduced(reduced: Reduced, cast: CastList) -> None:

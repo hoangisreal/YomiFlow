@@ -20,6 +20,7 @@ import { stepPrice, usePlan, useStartJob, useVid } from '../lib/jobs/volume'
 
 // Rows per "show more": a book can hold tens of thousands of findings.
 const PAGE = 100
+const MOST = 2000 // the API gives no more at once, and nobody reads on past them
 
 export function Inbox() {
   const { t, i18n } = useTranslation()
@@ -194,8 +195,9 @@ export function Inbox() {
           </ul>
         </section>
       ))}
-      {left > 0 && (
-        <Button variant="ghost" onClick={() => setLimit((n) => n + PAGE * 5)} disabled={issues.isFetching}>
+      {left > 0 && limit === MOST && <p className="text-sm text-ink-muted">{t('inbox.moreHidden', { count: left })}</p>}
+      {left > 0 && limit < MOST && (
+        <Button variant="ghost" onClick={() => setLimit((n) => Math.min(n + PAGE * 5, MOST))} disabled={issues.isFetching}>
           {t('inbox.more', { count: left })}
         </Button>
       )}

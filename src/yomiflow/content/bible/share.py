@@ -178,7 +178,11 @@ def share(bible: Bible, series: str) -> SharedNotebook:
                 note=g.note[:2000],
             )
             for g in bible.glossary
-            if g.category != KEEP_CATEGORY and one_line(g.source) and g.target.strip()
+            # Nor what stays as it is in the source: a term set of 0.6.2 did not mark kept lines.
+            if g.category != KEEP_CATEGORY
+            and g.says_something()
+            and one_line(g.source)
+            and g.target.strip()
         ],
     )
     if _too_much(found) or len(shared_text(found)) > MAX_CHARS:

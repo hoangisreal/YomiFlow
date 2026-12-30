@@ -102,6 +102,7 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
                 review_characters=body.review_characters,
                 start_over=body.start_over,
                 request=body.request,
+                model=body.model,
             )
         )
         return JobStarted(job_id=job_id, already_running=not created)

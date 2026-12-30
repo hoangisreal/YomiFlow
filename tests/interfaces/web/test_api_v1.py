@@ -785,3 +785,19 @@ def test_import_estimate_and_remove_a_volume(client: TestClient, tmp_path: Path)
     assert big.status_code == 413
     assert client.delete(f"/api/v1/volumes/{vid}").status_code == 409  # archived already
     assert client.delete("/api/v1/volumes/999").status_code == 404
+
+
+def test_a_key_goes_to_the_store_chosen_and_to_no_other(client: TestClient) -> None:
+    """The command line chose another one while the app is open."""
+    _session(client)
+    backend.save_state(services.secrets_dir(), backend.BackendState("vault"))
+    seen = client.get("/api/v1/secrets").json()
+    assert (seen["choice"], seen["open"], seen["locked"]) == ("vault", False, True)
+    put = client.put("/api/v1/connections/deepseek/secret", json={"value": KEY})
+    assert put.status_code == 423
+    backend.save_state(services.secrets_dir(), backend.BackendState("keyring"))
+    assert client.get("/api/v1/secrets").json()["open"] is False
+    put = client.put("/api/v1/connections/deepseek/secret", json={"value": KEY})
+    assert (put.status_code, put.json()["code"]) == (409, "secret_store_not_open")
+    # Chosen here, it is the one from then on.
+    assert client.post("/api/v1/secrets/setup", json={"backend": "session"}).json()["open"] is True

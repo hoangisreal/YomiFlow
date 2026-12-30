@@ -555,9 +555,14 @@ def test_a_link_never_takes_the_word_translated_volumes_use() -> None:
 
 def test_reading_ahead_drops_a_word_for_i_an_older_notebook_holds(tmp_path: Path) -> None:
     db, (vol,) = _series(tmp_path, "ja", terms=[])
-    haru = Character(id="haru", name="Haru", aliases=["ハル", "僕"], status="confirmed")
+    people = [
+        Character(id="haru", name="Haru", aliases=["ハル", "僕"]),
+        # Typed by the reader: somebody known by that very word.
+        Character(id="crow", name="Crow", aliases=["わらわ"], status="confirmed"),
+    ]
     with open_db(db) as conn:
         series = repo.get_volume(conn, vol).series_id
-        save_bible(conn, series, Bible(series="S", characters=[haru]))
+        save_bible(conn, series, Bible(series="S", characters=people))
         conn.commit()
-    assert _read_ahead(db, vol)[0].characters[0].aliases == ["ハル"]
+    after = _read_ahead(db, vol)[0]
+    assert [c.aliases for c in after.characters[:2]] == [["ハル"], ["わらわ"]]

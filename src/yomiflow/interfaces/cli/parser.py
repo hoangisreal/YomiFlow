@@ -238,6 +238,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="what the bible should say, in your own words; without it: the last answer, free",
     )
     p.add_argument("--apply", action="store_true", help="save the changes, except deletions")
+    p.add_argument(
+        "--proposal",
+        metavar="ID",
+        help="with --apply and no request: the answer to save, by the id it was shown with",
+    )
 
     p = sub.add_parser(
         "queue", help="translate a whole series in order: Phase 1, bible review, Phase 2"

@@ -133,6 +133,13 @@ def address_rows(
         c = bible.by_id(ref)
         return (c.name_vi or c.name) if c else ref
 
+    here = (repo.get_volume(conn, volume_id).ordinal, 1, 1)
+
+    def past(e: Edge) -> bool:
+        """Other words have replaced it by now; only an earlier volume can still change it."""
+        now = bible.effective_edge(e.src, e.dst, here)
+        return now is not None and e.anchor_key() < now.anchor_key()
+
     rows = [
         AddressRow(
             key=edge_key(e),
@@ -157,7 +164,8 @@ def address_rows(
             and e.terms_from != "user"
             and (
                 not e.terms_from.startswith("rule:") or bool(doubt(e)) or edge_key(e) in suggestions
-            ),
+            )
+            and not past(e),
             doubt=doubt(e),
             suggestion=suggestions.get(edge_key(e)),
         )
@@ -277,14 +285,16 @@ def set_edge_relation(
     """Set what A is to B on one edge; the rule table then picks the words and the edge is
     pinned (the user decided). With no matching rule the words stay, the edge is confirmed
     (Phase 1 may then only propose) and stays in the "to review" group for the user to type the
-    words. ``revision=None`` skips the stale check (the web form, which saves inside one
-    transaction anyway)."""
+    words. An edge that came with an earlier volume keeps its words there, as with
+    ``set_edge_words``. ``revision=None`` skips the stale check (the web form, which saves inside
+    one transaction anyway)."""
     rules = address_rules()
     with open_db(settings.db_path) as conn:
         vol = repo.get_volume(conn, volume_id)
         with transaction(conn):
             old = load_bible(conn, vol.series_id)
             new, edge = _edge_to_edit(old, key, revision)
+            edge = from_volume_on(new, edge, vol.ordinal)
             edge.relation = relation
             edge.doubt = ""  # the user looked and decided
             if (ruled := derive_terms(new, edge, rules)) is not None:
@@ -301,7 +311,8 @@ def set_edge_relation(
             saved = load_bible(conn, vol.series_id)
             changed = _note_changes(conn, volume_id, old, saved)
         _check_again(conn, volume_id)
-        row = next(r for r in address_rows(conn, volume_id, saved, rules) if r.key == key)
+        saved_key = edge_key(edge)
+        row = next(r for r in address_rows(conn, volume_id, saved, rules) if r.key == saved_key)
     return RelationSaved(
         revision=saved.digest(),
         changed_characters=changed,

@@ -193,7 +193,8 @@ def notebook_json(bible: Bible) -> str:
     terms = [
         g.model_dump(include={"source", "target", "aliases", "note"})
         for g in bible.glossary
-        if g.category != KEEP_CATEGORY  # may be a whole line of the book
+        # What is kept as it is may be a whole line of the book, and may not be marked (share.py).
+        if g.category != KEEP_CATEGORY and g.says_something()
     ]
     parts = {
         "people": people,

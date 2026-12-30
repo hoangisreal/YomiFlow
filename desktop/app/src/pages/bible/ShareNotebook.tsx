@@ -81,7 +81,7 @@ export function ShareNotebook({ book }: { book: Notebook }) {
             if (chosen) open.mutate(chosen)
           }}
         />
-        {save.data && <p role="status" className="break-all">{t('export.savedTo', { path: save.data })}</p>}
+        {save.data && <p role="status" className="break-all">{t('volume.savedTo', { path: save.data })}</p>}
         {(save.isError || open.isError) && <ErrorBox error={save.error ?? open.error} />}
         {take.isError && <ErrorBox error={moved ? new Error(t('bible.share.changedMeanwhile')) : take.error} />}
         {file && preview.isPending && <Loading />}

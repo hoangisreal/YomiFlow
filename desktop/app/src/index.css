@@ -207,6 +207,15 @@
   font-family: var(--font-sans);
 }
 
+/* WebKitGTK (Linux) paints its own grey box for a native select and ignores the colours: draw it
+   like the text fields on every system. The mid grey of the caret reads on both themes. */
+@utility select-caret {
+  appearance: none;
+  background-image: url('./assets/select-caret.svg'); /* a file: the app's CSP takes no data: */
+  background-position: right 10px center;
+  background-repeat: no-repeat;
+}
+
 /* <progress> is the only bar that needs no inline width (CSP); its colour is currentColor. */
 @utility progress-bar {
   appearance: none;

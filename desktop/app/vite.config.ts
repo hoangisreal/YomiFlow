@@ -10,6 +10,8 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     target: 'es2022',
+    // The shell's CSP takes no data: URL: a small file built into the CSS would not show.
+    assetsInlineLimit: 0,
     // Libraries change less often than the app: their own chunks keep each file under the
     // 500 kB warning and cache across app updates.
     rolldownOptions: {

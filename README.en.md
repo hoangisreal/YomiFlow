@@ -124,10 +124,10 @@ check the download, update and uninstall: [`docs/INSTALL.md`](docs/INSTALL.md) (
 Want a look first? Click **Look at a sample**: a short English story that comes with the app, not translated, with no key
 or account needed.
 
-1. **Connect an AI.** In **Settings**, choose where keys are kept and click **Use this store**. DeepSeek is set up from the
-   start: [get a key](https://platform.deepseek.com/api_keys), click **Add key** beside DeepSeek API, paste it and click
-   **Save key**. To use another provider's API, add its key, choose its models under **Model for each step**, then click
-   **Save models**.
+1. **Connect an AI.** In **Settings**, click **Add key** beside the provider you use, paste the key and click **Save key**.
+   DeepSeek is set up from the start ([get a key](https://platform.deepseek.com/api_keys)); for another one, also click
+   **Use this provider for every step**, or choose models under **The model of each step, and more**. Keys go to the
+   keyring of your system; click **Change store** to keep them somewhere else.
 2. **Add a book.** Drag the file onto the **Bookshelf**, check the series and volume number in the table that opens, then
    click **Import 1 book**.
 3. **Try it** (optional). Open the volume and click **Try the first chapter**. The app sends the text of the whole volume to

@@ -189,18 +189,18 @@ export function ErrorBox({ error, onRetry }: { error: unknown; onRetry?: () => v
 // Height and width are left out of the frame so each variant sets them once: two utilities for
 // the same property in one class list resolve by stylesheet order, not by the order written.
 const FIELD =
-  'rounded-[10px] border border-line bg-paper-raised px-3 text-sm text-ink placeholder:text-ink-muted/70 focus:border-moss focus:outline-none focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60'
+  'rounded-[10px] border border-line bg-paper-raised px-3 text-sm text-ink placeholder:text-ink-muted/85 focus:border-moss focus:outline-none focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60'
 /** The input frame at full height, width left to the caller (w-40, flex-1…). */
 export const BOX = `${FIELD} h-11`
 export const INPUT = `${FIELD} h-11 w-full`
-export const SELECT = `${FIELD} h-11 pr-8`
+export const SELECT = `${FIELD} select-caret h-11 pr-8`
 /** Multi-line frame: grows with its rows, padded like the single-line inputs. */
 export const AREA = `${FIELD} w-full py-2 leading-relaxed`
 /** Compact select for dense bars (36px). */
-export const SELECT_SM = `${FIELD} h-9 pr-8`
+export const SELECT_SM = `${FIELD} select-caret h-9 pr-8`
 /** Multi-line inputs: same frame, natural height. */
 export const TEXTAREA =
-  'w-full rounded-[10px] border border-line bg-paper-raised p-3 text-sm text-ink placeholder:text-ink-muted/70 focus:border-moss focus:outline-none focus-visible:outline-2 focus-visible:outline-focus'
+  'w-full rounded-[10px] border border-line bg-paper-raised p-3 text-sm text-ink placeholder:text-ink-muted/85 focus:border-moss focus:outline-none focus-visible:outline-2 focus-visible:outline-focus'
 
 /** A row of pill toggles (aria-pressed carries the state), e.g. language and theme. */
 export function Segmented({

@@ -15,6 +15,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Changed
 - The notebook page has a tab each for people, forms of address, terms, style and files, with a search box and a filter for what waits for a review.
 - The issue inbox quotes the line each finding is about, with the same buttons in the same order as the volume's page. Letting the AI handle the findings says how many it takes, all kinds included, and what that costs.
+- The first API key can be saved at once: it goes to the keyring of your system, and only a computer without one asks where to keep it. The models of each step, the review and the test call are under one heading below the providers.
+- Volumes show their number before the title in "Recent" and on the shelf, comparing models starts on models that have a key, and find and replace says how many lines it changes and how many it skips.
+- One name for one thing: "Batch fixes", "Translation" and "AI review" are called that everywhere, and the links at the foot of a volume's page, the same as in the sidebar, are gone.
 - The page of a volume not translated yet is shorter: one sentence on what will happen, the price and the time in one place, and no export before there is something to export.
 - With no AI connected, the app asks for a key in one line and no longer lists the preset models or recommends one.
 - **Breaking:** `yomiflow review` ends with exit code 1 when the model could not score some chapters or, reading the whole volume, some lines; the report is still printed, and the same command asks for those again. It said 0, as if the volume had been reviewed (#205).
@@ -28,6 +31,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Reading a Japanese volume ahead no longer notes 僕 or 私 ("I") as another name of the narrator, who then counted as present in every scene with that word.
 - "Next issue" goes on to the next chapter after the last flagged line of one, instead of going round in the same chapter, and no longer skips a line when one is mended.
 - A run stopped before its checks no longer shows the check as done, nor "No issues left" in the inbox, which offers to run them.
+- On Linux, select boxes have the colours of the app instead of a grey of their own, and hints inside empty fields are easier to read.
 - The first step of a volume no longer shows a moving bar before anything runs.
 - The menu of a book or a series no longer closes by itself when it is opened while the page is still scrolling.
 - The notebook page no longer shows an empty screen when the window scrolls past its end, as after choosing a translation file with the keyboard.

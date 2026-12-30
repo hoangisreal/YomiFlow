@@ -2,12 +2,13 @@
 // Saving an API key tells at once whether the provider takes it.
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConfirmProvider } from '../../components/ConfirmProvider'
 import i18n from '../../i18n'
 import { Connections } from './Connections'
 import { ReviewDefaults } from './ReviewDefaults'
+import { SecretStore } from './SecretStore'
 import { StageModels } from './StageModels'
 
 vi.mock('../../lib/desktop/sidecar', () => ({ sidecar: async () => ({ base: 'http://127.0.0.1:1', token: 't' }) }))
@@ -17,6 +18,10 @@ let keys: Record<string, string> = {}
 let claudeOn = false
 let stages: unknown // the last saved
 let probed: unknown
+let store: { choice: string | null; open: boolean; locked: boolean; probe_ok: boolean | null }
+let noKeyring = false
+let elsewhere = false // the vault was chosen outside this page, which has not heard of it
+let setups: unknown[] = []
 let listed: string[] = [] // providers asked for their models, in order
 
 const conn = (id: string, base_url: string | null) => ({
@@ -48,7 +53,13 @@ function answer(method: string, path: string, body: Record<string, string> | nul
     return claude()
   }
   if (path === '/connections') return [claude(), conn('used', 'https://used.invalid/v1'), conn('spare', 'https://spare.invalid/v1'), conn('native', null)]
-  if (path === '/secrets') return { choice: 'session', locked: false }
+  if (path === '/secrets') return store
+  if (path === '/secrets/setup') {
+    setups.push(body)
+    if (elsewhere) store = { choice: 'vault', open: false, locked: true, probe_ok: null }
+    else store = noKeyring ? { ...store, probe_ok: false } : { ...store, choice: 'keyring', open: true, probe_ok: true }
+    return store.open ? store : undefined
+  }
   if (method === 'PUT' && path === '/stage-models') return (stages = body)
   if (path === '/stage-models') return { translate: 'used:m1', prescan_map: 'used:m1', prescan_reduce: 'used:m1', fallback: null, translate_chain: ['spare:m1'] }
   if (path === '/settings/thinking') return { thinking: 'low' }
@@ -64,6 +75,7 @@ async function open() {
   render(
     <QueryClientProvider client={qc}>
       <ConfirmProvider>
+        <SecretStore />
         <Connections />
         <StageModels />
         <ReviewDefaults />
@@ -89,6 +101,10 @@ beforeEach(async () => {
   await i18n.changeLanguage('en')
   keys = { used: 'old-bad-key' }
   listed = []
+  store = { choice: 'session', open: true, locked: false, probe_ok: null }
+  noKeyring = false
+  elsewhere = false
+  setups = []
   HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.setAttribute('open', '') }
   vi.stubGlobal('fetch', async (req: Request) => {
     const body = req.method === 'GET' ? null : ((await req.clone().json().catch(() => null)) as Record<string, string> | null)
@@ -102,6 +118,60 @@ beforeEach(async () => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+})
+
+describe('the first key', () => {
+  beforeEach(() => {
+    store = { choice: null, open: false, locked: false, probe_ok: null }
+  })
+  const field = () => screen.getByLabelText(`${i18n.t('settings.secret')} spare`)
+
+  it('goes to the keyring of the system without a question about stores', async () => {
+    await open()
+    await saveKey('spare', 'good-key')
+    expect(setups).toEqual([{ backend: null, password: null }]) // the server's default, not a change
+    expect(keys.spare).toBe('good-key')
+    await saveKey('spare', 'other-key')
+    expect(setups).toHaveLength(1) // chosen by now
+  })
+
+  it('is not sent anywhere when there is no keyring: the row says to choose a store', async () => {
+    noKeyring = true
+    await open()
+    await saveKey('spare', 'good-key')
+    expect(keys.spare).toBeUndefined()
+    expect(within(row('spare')).getByRole('alert')).toBeVisible()
+    expect(within(row('spare')).getByText(i18n.t('settings.storeFirst.choose'))).toBeVisible()
+    expect(field()).toBeDisabled()
+  })
+
+  it('is not sent when a store was chosen elsewhere meanwhile', async () => {
+    elsewhere = true
+    await open()
+    await saveKey('spare', 'good-key')
+    expect(keys.spare).toBeUndefined()
+    expect(within(row('spare')).getByText(i18n.t('settings.storeFirst.unlock'))).toBeVisible()
+  })
+
+  it('may try a keyring again that failed before', async () => {
+    store = { choice: 'keyring', open: false, locked: false, probe_ok: false }
+    await open()
+    fireEvent.click(screen.getByRole('radio', { name: new RegExp(i18n.t('settings.use.keyring')) }))
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('settings.chooseStore') }))
+    await settle()
+    expect(setups).toEqual([{ backend: 'keyring', password: null }])
+    expect(screen.getByText(i18n.t('settings.storeChoice', { choice: i18n.t('settings.choices.keyring') }))).toBeVisible()
+    await saveKey('spare', 'good-key')
+    expect(keys.spare).toBe('good-key')
+  })
+
+  it('waits for a locked vault', async () => {
+    store = { choice: 'vault', open: false, locked: true, probe_ok: null }
+    await open()
+    fireEvent.click(screen.getByRole('button', { name: `${i18n.t('settings.addKey')} spare` }))
+    expect(field()).toBeDisabled()
+    expect(within(row('spare')).getByText(i18n.t('settings.storeFirst.unlock'))).toBeVisible()
+  })
 })
 
 it('shows a provider saved while the first list is still loading', async () => {

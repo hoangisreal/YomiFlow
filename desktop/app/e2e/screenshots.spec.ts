@@ -177,6 +177,9 @@ test('capture every page', async ({ page, request }) => {
   await page.goto('/#/settings')
   await settled()
   await shot('8-cai-dat')
+  await page.locator('summary', { hasText: 'Model cho từng bước' }).click()
+  await settled()
+  await shot('8b-cai-dat-them')
 })
 
 // "Mực đêm" (night ink): the main pages again with the dark theme, to eyeball contrast.

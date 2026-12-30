@@ -55,7 +55,8 @@ const book = (page: Page, series: string, volume: number) =>
 const places = (on: Locator) =>
   on.getByRole('link').evaluateAll((links) =>
     links.map((a) => {
-      const [, name, n] = /^(.*?), Vol\. (\d+)/.exec((a.textContent ?? '').replace(/^.*VOL\. \d+/, '')) ?? []
+      // After the number a sighted reader sees before the title; the spoken one follows it.
+      const [, name, n] = /^(?:Vol\. \d+ · )?(.*?), Vol\. (\d+)/.exec((a.textContent ?? '').replace(/^.*VOL\. \d+/, '')) ?? []
       return `${n}: ${name}`
     }),
   )

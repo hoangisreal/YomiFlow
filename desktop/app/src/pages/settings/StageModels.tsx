@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../../api/client'
 import { SearchSelect } from '../../components/SearchSelect'
-import { BOX, Button, Card, ErrorBox, Loading } from '../../components/ui'
+import { Button, Card, ErrorBox, Loading, SELECT } from '../../components/ui'
 import {
   changeSpare,
   EFFORTS,
@@ -26,7 +26,6 @@ type Conn = Schemas['ConnectionView']
 type Stages = Schemas['StageModels']
 
 const STEPS = ['translate', 'prescan_map', 'prescan_reduce'] as const
-const FIELD = BOX
 
 function split(spec: string): [string, string] {
   const at = spec.indexOf(':')
@@ -203,7 +202,7 @@ function EffortSelect({
       aria-label={`${who} ${t('effort.label')}`}
       value={value ?? ''}
       onChange={(e) => onChange((e.target.value || null) as Effort | null)}
-      className={FIELD}
+      className={SELECT}
     >
       {follows && <option value="">{t('effort.follow', { level: t(`effort.levels.${follows}`) })}</option>}
       {EFFORTS.map((l) => (
@@ -277,7 +276,7 @@ export function ModelPicker({
             const next = conns.find((c) => c.id === e.target.value)
             onChange(`${e.target.value}:${next?.suggested_models[0] ?? ''}`)
           }}
-          className={`${FIELD} sm:max-w-60`}
+          className={`${SELECT} sm:max-w-60`}
         >
           {!conn && <option value={provider}>{provider || t('models.chooseProvider')}</option>}
           {GROUPS.map((g) => {

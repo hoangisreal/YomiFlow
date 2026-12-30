@@ -4,12 +4,14 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
+import { ChevronDownIcon } from '../../components/icons'
 import { Button, Card, ErrorBox, Loading, Page, Segmented } from '../../components/ui'
 import { TabPanel, Tabs } from '../../components/Tabs'
 import { LANGS, setLang, type Lang } from '../../i18n'
 import { inDesktop } from '../../lib/desktop/desktop'
 import { badgeVersion, useUpdateState } from '../../lib/desktop/update'
 import { setAutoFold, useAutoFold } from '../../lib/ui/sidebar'
+import { storeNeeds } from '../../lib/ui/secretStore'
 import { setTheme, THEMES, useTheme, type Theme } from '../../lib/ui/theme'
 import { Connections } from './Connections'
 import { Share } from './Share'
@@ -18,6 +20,7 @@ import { BudgetCard } from './BudgetCard'
 import { Probe } from './Probe'
 import { ReviewDefaults } from './ReviewDefaults'
 import { SecretStore } from './SecretStore'
+import { useSecretStore } from './useConnections'
 import { Updates } from './Updates'
 
 const SETTINGS_TABS = ['connections', 'appearance', 'budgetShare', 'data'] as const
@@ -57,11 +60,7 @@ export function Settings() {
 
       {tab === 'connections' && (
         <TabPanel id="settings" tab="connections">
-          <SecretStore />
-          <Connections />
-          <StageModels />
-          <ReviewDefaults />
-          <Probe />
+          <ConnectionsTab />
         </TabPanel>
       )}
       {tab === 'appearance' && (
@@ -107,7 +106,37 @@ export function Settings() {
   )
 }
 
-/** The spending cap per volume: a run stops before a call would pass it. */
+/** A key is all most readers need: where it is kept is one line, and the model of each step, the
+ *  review and the test call wait under one heading. */
+function ConnectionsTab() {
+  const { t } = useTranslation()
+  const store = useSecretStore()
+  const needs = store.data ? storeNeeds(store.data) : null
+  const stages = useQuery({
+    queryKey: ['stage-models'],
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/stage-models')),
+  })
+  return (
+    <>
+      {needs && <SecretStore />}
+      <Connections />
+      {!needs && <SecretStore />}
+      <details className="group">
+        <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-3 px-1 [&::-webkit-details-marker]:hidden">
+          <ChevronDownIcon className="size-4 text-ink-muted transition-transform duration-150 group-open:rotate-180" />
+          <span className="text-subheading">{t('settings.advanced')}</span>
+          {stages.data && <span className="text-sm text-ink-muted">{t('settings.advancedNow', { model: stages.data.translate })}</span>}
+        </summary>
+        <div className="mt-3 space-y-5">
+          <StageModels />
+          <ReviewDefaults />
+          <Probe />
+        </div>
+      </details>
+    </>
+  )
+}
+
 /** Where the library lives: testers could not find their books or the database. */
 function Folders() {
   const { t } = useTranslation()

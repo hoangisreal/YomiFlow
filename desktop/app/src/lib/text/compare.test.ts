@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Effort } from '../jobs/stages'
-import { compareStep, complete, listReady, repeated, suggestSecondModel } from './compare'
+import { compareStep, complete, listReady, repeated, suggestSecondModel, usable } from './compare'
 
 const at = (specs: string[], effort: Effort = 'off') => specs.map((spec) => ({ spec, effort }))
 
@@ -27,6 +27,15 @@ describe('compare helpers', () => {
     expect(repeated(at(['a:x', 'b:y', ' a:x ']))).toBe('a:x')
     // One model at two efforts makes two different versions.
     expect(listReady([...at(['a:x']), ...at(['a:x'], 'high')])).toBe(true)
+  })
+
+  it('starts on no model whose provider has no key', () => {
+    const conn = (id: string, status: string) => ({ id, status, kind: 'api_key', suggested_models: ['m'] })
+    expect(usable('a:x', [conn('a', 'ready')])).toBe('a:x')
+    expect(usable('a:x', [conn('a', 'missing_key'), conn('b', 'ready')])).toBe('')
+    expect(usable('gone:x', [conn('b', 'ready')])).toBe('')
+    expect(usable(undefined, [conn('a', 'ready')])).toBe('')
+    expect(usable('a:x', [conn('a', 'ready')], 'a:x')).toBe('') // already the other side
   })
 
   it('suggests another ready provider or another distinct model on the same provider', () => {

@@ -10,7 +10,8 @@ import { Badge, BOX, Button, Card, ErrorBox, Loading } from '../../components/ui
 import { useConfirm } from '../../lib/ui/confirm'
 import { allStepsOn, allStepsTo } from '../../lib/jobs/stages'
 import { inDesktop } from '../../lib/desktop/desktop'
-import { canList, GROUPS, useConnections, useKeyChanged, useModelList } from './useConnections'
+import { storeNeeds } from '../../lib/ui/secretStore'
+import { canList, GROUPS, useConnections, useKeyChanged, useModelList, useSecretStore } from './useConnections'
 
 type Conn = Schemas['ConnectionView']
 
@@ -132,22 +133,30 @@ function ConnectionRow({ c }: { c: Conn }) {
     keyChanged()
   }
   const path = { params: { path: { conn_id: c.id } } }
+  const qc = useQueryClient()
+  // Same query as the store's own line below the providers.
+  const store = useSecretStore()
+  const needs = store.data ? storeNeeds(store.data) : null
+  const opening = store.data !== undefined && !store.data.open && !needs
   const save = useMutation({
-    mutationFn: async () =>
-      unwrap(await (await api()).PUT('/api/v1/connections/{conn_id}/secret', { ...path, body: { value } })),
+    mutationFn: async () => {
+      if (opening) {
+        try {
+          // No name: the keyring only while nothing is chosen, which may have changed since.
+          unwrap(await (await api()).POST('/api/v1/secrets/setup', { body: { backend: null, password: null } }))
+        } finally {
+          // Also when it failed: the page then asks where to keep keys instead.
+          await qc.invalidateQueries({ queryKey: ['secrets'] })
+        }
+      }
+      return unwrap(await (await api()).PUT('/api/v1/connections/{conn_id}/secret', { ...path, body: { value } }))
+    },
     onSuccess: () => {
       setCheck(true)
       refresh()
     },
   })
   const [open, setOpen] = useState(false)
-  // Same query as the Secret store card above: a key pasted before a store is chosen (or while
-  // the vault is locked) has nowhere to go, so the field says what to do first.
-  const store = useQuery({
-    queryKey: ['secrets'],
-    queryFn: async () => unwrap(await (await api()).GET('/api/v1/secrets')),
-  })
-  const storeFirst = !store.data ? null : !store.data.choice ? 'storeFirst' : store.data.locked ? 'unlockFirst' : null
   const removeKey = useMutation({
     mutationFn: async () => {
       if (!(await confirm(t('settings.removeKeyAsk', { name: c.label })))) return
@@ -241,10 +250,10 @@ function ConnectionRow({ c }: { c: Conn }) {
                 placeholder={t('settings.keyPlaceholder')}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
-                disabled={storeFirst !== null}
+                disabled={needs !== null}
                 className={`min-w-56 flex-1 ${FIELD}`}
               />
-              <Button size="sm" onClick={() => save.mutate()} disabled={!value || save.isPending || storeFirst !== null}>
+              <Button size="sm" onClick={() => save.mutate()} disabled={!value || save.isPending || needs !== null || !store.data}>
                 {t('settings.setKey')}
               </Button>
               {secret.configured && secret.source === 'store' && (
@@ -254,7 +263,11 @@ function ConnectionRow({ c }: { c: Conn }) {
               )}
             </div>
           )}
-          {secret && storeFirst && <p className="text-xs text-ink-muted">{t(`settings.${storeFirst}`)}</p>}
+          {/* No keyring here, or a locked vault: a key has nowhere to go yet. */}
+          {secret && needs && <p className="text-xs text-ink-muted">{t(`settings.storeFirst.${needs}`)}</p>}
+          {secret && opening && !store.data?.choice && (
+            <p className="text-xs text-ink-muted">{t('settings.storeDefault', { choice: t('settings.choices.keyring') })}</p>
+          )}
           {/* A key from outside the app's store can only be removed where it lives. */}
           {secret?.configured && secret.source !== 'store' && (
             <p className="text-xs text-ink-muted">{t(`settings.keyFrom.${secret.source}`, { name: secret.name, defaultValue: '' })}</p>

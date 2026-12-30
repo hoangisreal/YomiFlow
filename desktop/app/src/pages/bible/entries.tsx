@@ -3,7 +3,7 @@ import { useId, type FormEvent, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../api/client'
 import { PlusIcon } from '../../components/icons'
-import { BOX, Button, ErrorBox, StatusChip, TEXTAREA } from '../../components/ui'
+import { BOX, Button, ErrorBox, StatusChip, TEXTAREA, SELECT } from '../../components/ui'
 import { NEW, type Editing, type EntryForm } from './editing'
 
 export function EntryFormBox<K extends string>({
@@ -91,7 +91,7 @@ export function Field<K extends string>({
         {label}
       </label>
       {choices ? (
-        <select {...shared} aria-disabled={form.busy || undefined} className={`${BOX} w-full pr-8`}>
+        <select {...shared} aria-disabled={form.busy || undefined} className={`${SELECT} w-full`}>
           {choices.map((c) => (
             <option key={c.value} value={c.value}>
               {c.label}

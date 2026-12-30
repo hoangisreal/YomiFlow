@@ -2,6 +2,7 @@
 // they are absent: notifications are skipped and updates report "not available".
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core'
 import { listen as tauriListen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 
 export interface UpdateInfo {
   enabled: boolean // false until a release carries the signing key and an endpoint
@@ -25,6 +26,17 @@ function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> | nu
 
 export function inDesktop(): boolean {
   return isTauri()
+}
+
+/** Asks `mayClose` when the user closes the window; returns the stop. While this listens, only the
+ * page can close the window: listen no longer than needed, or a page that hangs keeps it open. */
+export function beforeClose(mayClose: () => Promise<boolean>): () => void {
+  if (!isTauri()) return () => {}
+  const stop = getCurrentWindow().onCloseRequested(async (event) => {
+    if (!(await mayClose())) event.preventDefault()
+  })
+  stop.catch((err: unknown) => console.warn('cannot ask before the window closes', err))
+  return () => void stop.then((off) => off(), () => undefined)
 }
 
 /** System notification; the shell shows it only while the window is in the background. */

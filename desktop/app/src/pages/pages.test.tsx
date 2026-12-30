@@ -4,6 +4,8 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
+import { emit } from '@tauri-apps/api/event'
+import { clearMocks, mockIPC, mockWindows } from '@tauri-apps/api/mocks'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '../api/client'
@@ -963,6 +965,50 @@ describe('what is typed is never dropped without a word', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('editor.leaveUnsaved', { count: 1 }))
     fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
     await settle()
+  })
+
+  it('asks before the window closes over an edit that is not saved', async () => {
+    const shell = vi.fn()
+    mockWindows('main')
+    mockIPC((cmd) => void shell(cmd), { shouldMockEvents: true })
+    vi.stubGlobal('isTauri', true)
+    const closed = () => shell.mock.calls.filter(([cmd]) => cmd === 'plugin:window|destroy').length
+    const pressX = async () => {
+      await act(() => emit('tauri://close-requested'))
+      await settle()
+    }
+    try {
+      await open('/v/1/editor', { chapter: 1 })
+      // Nothing to lose: nobody listens, so the shell closes the window without the page.
+      await pressX()
+      expect(closed()).toBe(0)
+      expect(screen.queryByRole('dialog')).toBeNull()
+      fireEvent.click(para(1))
+      type(box(1), 'Sửa dở.')
+      await settle()
+      await pressX()
+      expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('editor.leaveUnsaved', { count: 1 }))
+      fireEvent.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))
+      await settle()
+      expect(closed()).toBe(0)
+      expect(box(1)).toHaveValue('Sửa dở.')
+      await pressX()
+      await pressX() // pressed again over the open question: still one question
+      expect(closed()).toBe(0)
+      fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+      await settle()
+      expect(closed()).toBe(1)
+      type(box(1), 'Dòng 1.') // taken back
+      await settle()
+      await pressX()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(closed()).toBe(1)
+    } finally {
+      cleanup()
+      await settle()
+      vi.unstubAllGlobals()
+      clearMocks()
+    }
   })
 
   it('does not ask about a note box opened and left as it was', async () => {

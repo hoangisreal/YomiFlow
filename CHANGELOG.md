@@ -31,6 +31,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Every upgrade of the library makes a backup of the data as it is now. It was skipped when an older copy for the same two versions existed (#186).
 - Importing one file from two windows can no longer leave a volume whose book is gone, and the hand edits a series remembers are stored together with the new volume.
 - A window left open no longer writes over what another one saved since: an edit, a find and replace, a review suggestion, a reset with hand edits and "translate the whole series" now go by what was on the screen, and ask again when it has changed.
+- Closing the window asks first when an edited line is not saved. The app closed at once and the words were lost.
 - Words typed into a name or a term of the notebook while it is being saved are kept.
 - The app asks before leaving a quick fix that is not saved, and nothing typed for one volume stays on screen in another.
 - A line you unlocked stays unlocked when its volume is moved to another series and back, then imported again.

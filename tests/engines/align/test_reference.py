@@ -18,6 +18,7 @@ from support.llm_fakes import InterruptedWait
 from support.ref_builder import make_chapters, write_en, write_vi
 
 from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.merge import merge_bibles
 from yomiflow.content.bible.model import (
     REFERENCE,
     Bible,
@@ -25,7 +26,6 @@ from yomiflow.content.bible.model import (
     Edge,
     GlossaryEntry,
     StyleExample,
-    merge_bibles,
 )
 from yomiflow.content.formats.errors import FormatError
 from yomiflow.engines.align import aligner, learn

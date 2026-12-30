@@ -651,6 +651,22 @@ def last_change(conn: sqlite3.Connection, volume_id: int) -> str | None:
     return None if row[0] is None else str(row[0])
 
 
+# With DRY_RUN_MODEL and RESTART_FLAG as its parameters.
+_IS_TRANSLATED = "(t.human_locked = 1 OR (t.model IS NOT ? AND t.flag IS NOT ?))"
+
+
+def translated_sources(conn: sqlite3.Connection, series_id: int, *, but_volume: int) -> list[str]:
+    """Plain text of the lines translated in the other volumes of a series (no removed ones),
+    where translated means what it does for :func:`volume_progress`."""
+    rows = conn.execute(
+        "SELECT s.plain_text FROM segment s JOIN volume v ON v.id = s.volume_id "
+        "JOIN translation t ON t.segment_id = s.id "
+        f"WHERE v.series_id = ? AND v.id != ? AND v.archived_at IS NULL AND {_IS_TRANSLATED}",
+        (series_id, but_volume, DRY_RUN_MODEL, RESTART_FLAG),
+    )
+    return [text for (text,) in rows]
+
+
 def volume_progress(conn: sqlite3.Connection, volume_id: int) -> tuple[int, int, int]:
     """(segments, translated, open non-dev QA issues) by counting in SQL, without loading rows.
 
@@ -661,8 +677,7 @@ def volume_progress(conn: sqlite3.Connection, volume_id: int) -> tuple[int, int,
     ).fetchone()
     done = conn.execute(
         "SELECT COUNT(*) FROM translation t JOIN segment s ON s.id = t.segment_id "
-        "WHERE s.volume_id = ? "
-        "AND (t.human_locked = 1 OR (t.model IS NOT ? AND t.flag IS NOT ?))",
+        f"WHERE s.volume_id = ? AND {_IS_TRANSLATED}",
         (volume_id, DRY_RUN_MODEL, RESTART_FLAG),
     ).fetchone()
     issues = conn.execute(

@@ -14,6 +14,8 @@ from collections.abc import Callable, Sequence
 from pathlib import Path
 
 from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.match import TermMatcher
+from yomiflow.content.bible.merge import NamedLines, merge_bibles
 from yomiflow.content.bible.model import (
     Bible,
     Character,
@@ -22,7 +24,6 @@ from yomiflow.content.bible.model import (
     apply_style,
     established_edges,
     free_id,
-    merge_bibles,
 )
 from yomiflow.content.bible.xungho import AddressStyle, Rule, load_rules
 from yomiflow.engines.pool import run_pool
@@ -525,6 +526,37 @@ class _ReadAhead:
                 ScenePov(volume=self.volume.ordinal, chapter=ch_no, scene=0, character=narrator.id)
             )
 
+    def _lines_naming(self, old: Bible, fresh: Bible) -> dict[str, NamedLines]:
+        """Which lines hold each name of the two notebooks, for ``merge_bibles``."""
+        elsewhere = repo.translated_sources(
+            self.conn, self.volume.series_id, but_volume=self.volume_id
+        )
+        matcher = TermMatcher(
+            name
+            for bible in (old, fresh)
+            for names in (
+                *(c.names() for c in bible.characters),
+                *(g.names() for g in bible.glossary),
+            )
+            for name in names
+        )
+        there: dict[str, set[int]] = {}
+        for n, text in enumerate(elsewhere):
+            for name in matcher.found(text):
+                there.setdefault(name, set()).add(n)
+        if not there:
+            return {}
+        here: dict[str, set[int]] = {}
+        unread = {ch.id for ch in self.chapters if ch.ordinal in self.failed}
+        for n, chapter, text in repo.segment_texts(self.conn, self.volume_id):
+            if chapter not in unread:  # ``fresh`` says nothing about it
+                for name in matcher.found(text):
+                    here.setdefault(name, set()).add(n)
+        return {
+            name: NamedLines(there.get(name, set()), here.get(name, set()))
+            for name in there.keys() | here.keys()
+        }
+
     def _merge(self, fresh: Bible, style: AddressStyle) -> Bible:
         """The series' notebook with this volume in it. A --dry-run reads nothing: merging its
         empty result would drop this volume's pairs waiting for review (release audit)."""
@@ -538,7 +570,13 @@ class _ReadAhead:
                 # The user switched style while the reduce call ran: derive for the one in force.
                 apply_style(fresh, series_bible.address_style, self.rules)
             merged = merge_bibles(
-                series_bible, fresh, volume=self.volume.ordinal, replace=not self.failed
+                series_bible,
+                fresh,
+                volume=self.volume.ordinal,
+                replace=not self.failed,
+                # Counted under the write lock (0.15 s for five volumes): a line translated in
+                # between would keep a word that this merge replaces.
+                lines=self._lines_naming(series_bible, fresh),
             )
             save_bible(self.conn, self.volume.series_id, merged)
         return merged

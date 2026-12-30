@@ -109,7 +109,7 @@ class _Asked:
         for c in changes:
             if isinstance(c, PersonChange) and c.op == "edit" and c.name:
                 for ref, name in (people or {}).items():
-                    if c.key in (ref, name):
+                    if c.key == ref or _alike(c.key, name):
                         self._names[ref].add(term_key(c.name))
         self._all: dict[str, _Ask] = {}
         self.added: dict[str, _Ask] = {}  # new people, by the id they get

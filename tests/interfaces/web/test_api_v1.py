@@ -801,3 +801,19 @@ def test_a_key_goes_to_the_store_chosen_and_to_no_other(client: TestClient) -> N
     assert (put.status_code, put.json()["code"]) == (409, "secret_store_not_open")
     # Chosen here, it is the one from then on.
     assert client.post("/api/v1/secrets/setup", json={"backend": "session"}).json()["open"] is True
+
+
+@pytest.mark.parametrize("choice", ["vault", "keyring"])
+def test_a_provider_moves_only_with_the_chosen_store_open(
+    client: TestClient, choice: backend.Backend
+) -> None:
+    """Its key may be in the store another process chose, and would go to the new host."""
+    _session(client)
+    url = "/api/v1/providers/mybox"
+    old = {"base_url": "https://one.example/v1", "requires_key": True}
+    assert client.put(url, json=old).status_code == 200
+    backend.save_state(services.secrets_dir(), backend.BackendState(choice))
+    moved = client.put(url, json=old | {"base_url": "https://two.example/v1"})
+    assert (moved.status_code, moved.json()["code"]) == (409, "provider_key_needs_store")
+    conns = {c["id"]: c for c in client.get("/api/v1/connections").json()}
+    assert conns["mybox"]["base_url"] == "https://one.example/v1"

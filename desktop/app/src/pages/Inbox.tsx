@@ -68,9 +68,11 @@ export function Inbox() {
       },
       { onSuccess: (res) => void (res && navigate({ to: '/v/$vid', params: { vid: String(vid) } })) },
     )
-  // Only the dismissed row changes: drop it here instead of loading every finding again.
+  // Only the dismissed row changes: drop it here instead of loading every finding again, unless it
+  // makes room for one that no "show more" would bring.
   const dismissed = (iid: number) => {
-    void qc.invalidateQueries({ queryKey: ['volume', vid, 'issues'], refetchType: 'none' })
+    const next = limit === MOST && (issues.data?.total ?? 0) > MOST
+    void qc.invalidateQueries({ queryKey: ['volume', vid, 'issues'], refetchType: next ? 'active' : 'none' })
     qc.setQueryData<IssuePage>(issuePageKey(vid, filterKey), (p) => p && dropIssue(p, iid))
     void qc.invalidateQueries({ queryKey: ['volume', vid, 'summary'] })
   }

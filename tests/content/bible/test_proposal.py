@@ -323,3 +323,10 @@ def test_a_pair_told_in_two_parts_is_one_change(op: str) -> None:
     ]
     now = _take([entry], volume=3)
     assert [e.self_term for e in now.edges if e.src == "ada"] == ["tớ", "em"]
+
+
+def test_a_new_name_once_taken_is_not_offered_again_however_the_old_one_was_written() -> None:
+    bible = _notebook()
+    bible.characters[1].name = "Thomas"
+    for key in ("tom", "Tom", "TOM"):
+        assert _again(bible, PersonChange(op="edit", key=key, name="Thomas")) == []

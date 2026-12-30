@@ -1067,6 +1067,9 @@ describe('the inbox', () => {
     }
     expect(await screen.findByText(i18n.t('inbox.moreHidden', { count: 2998 }))).toBeVisible()
     expect(screen.queryByRole('button', { name: /^Show more/ })).toBeNull()
+    // Settling one makes room for the next, which only the server has.
+    fireEvent.click(within(row('Câu nghiêng.')).getByRole('button', { name: i18n.t('flow.ignore') }))
+    await waitFor(() => expect(asked).toEqual([...limits, 2000]))
   })
 
   it('says at the row that a finding could not be dropped', async () => {

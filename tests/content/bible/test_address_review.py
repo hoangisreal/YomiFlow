@@ -10,7 +10,7 @@ from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import Anchor, Bible, Character, Edge, edge_key
 from yomiflow.content.bible.xungho import Relation
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import connect
+from yomiflow.infra.store.db import connect, open_db
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases import services
@@ -385,3 +385,13 @@ def test_a_settled_pair_of_a_renumbered_volume_stops_nothing(tmp_path: Path) -> 
     assert saved.row.volume == 3
     assert services.flagged_pairs(settings, vid) == 0
     assert not any(r.needs_review for r in services.address_review(settings, vid).rows)
+    # Nor does a doubt about words that others have replaced by this volume.
+    with open_db(settings.db_path) as conn:
+        bible = load_bible(conn, sid)
+        for edge in bible.edges:
+            if edge.anchor is None:
+                edge.doubt, edge.source_volume = "?", 3
+        save_bible(conn, sid, bible)
+        conn.commit()
+    assert not any(r.needs_review for r in services.address_review(settings, vid).rows)
+    assert services.flagged_pairs(settings, vid) == 0

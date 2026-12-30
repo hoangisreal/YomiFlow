@@ -106,6 +106,12 @@ def _terms_source(edge: Edge, labels: dict[str, str]) -> str:
     return "Chưa có quan hệ"  # a bible from before relations existed
 
 
+def _past(bible: Bible, edge: Edge, volume: int) -> bool:
+    """Other words have replaced it by this volume; only an earlier one can still change it."""
+    now = bible.effective_edge(edge.src, edge.dst, (volume, 1, 1))
+    return now is not None and edge.anchor_key() < now.anchor_key()
+
+
 def address_rows(
     conn: sqlite3.Connection, volume_id: int, bible: Bible, rules: list[Rule]
 ) -> list[AddressRow]:
@@ -133,13 +139,7 @@ def address_rows(
         c = bible.by_id(ref)
         return (c.name_vi or c.name) if c else ref
 
-    here = (repo.get_volume(conn, volume_id).ordinal, 1, 1)
-
-    def past(e: Edge) -> bool:
-        """Other words have replaced it by now; only an earlier volume can still change it."""
-        now = bible.effective_edge(e.src, e.dst, here)
-        return now is not None and e.anchor_key() < now.anchor_key()
-
+    ordinal = repo.get_volume(conn, volume_id).ordinal
     rows = [
         AddressRow(
             key=edge_key(e),
@@ -165,7 +165,7 @@ def address_rows(
             and (
                 not e.terms_from.startswith("rule:") or bool(doubt(e)) or edge_key(e) in suggestions
             )
-            and not past(e),
+            and not _past(bible, e, ordinal),
             doubt=doubt(e),
             suggestion=suggestions.get(edge_key(e)),
         )
@@ -198,6 +198,7 @@ def flagged_pairs(settings: Settings, volume_id: int) -> int:
         if e.status != "pinned"
         and e.terms_from != "user"
         and ((e.doubt and e.source_volume == vol.ordinal) or edge_key(e) in pushback)
+        and not _past(bible, e, vol.ordinal)
     )
 
 

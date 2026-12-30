@@ -31,7 +31,7 @@ def _same_person(bible: Bible, nc: Character) -> Character | None:
         return found
     for alias in nc.aliases:
         found = bible.by_name(alias)
-        if found is not None and found.name.strip().lower() == alias.strip().lower():
+        if found is not None and term_key(found.name) == term_key(alias):
             return found
     return None
 
@@ -90,6 +90,7 @@ def merge_bibles(
         ]
     id_map: dict[str, str] = {}
     strangers: set[str] = set()  # ids in ``new``: who they are mapped to may be somebody else too
+    corrected: set[str] = set()
     for nc in new.characters:
         existing = _same_person(merged, nc)
         if existing is None:
@@ -119,6 +120,8 @@ def merge_bibles(
         other_gender = "unknown" not in (nc.gender, existing.gender) and (
             nc.gender != existing.gender
         )
+        if other_gender and existing.id in corrected:
+            continue  # the series' own person again, as a chapter's narrator, from before that
         if other_gender and (
             existing.status != "proposed" or len(used.translated) >= max(len(used.here), 1)
         ):
@@ -128,7 +131,10 @@ def merge_bibles(
             strangers.add(nc.id)
             continue
         if other_gender:
+            corrected.add(existing.id)
+        if other_gender and used.translated:
             # The series misread them: what followed from that goes with it, but not their names.
+            # Without translated lines nothing was weighed: the last reading may be the wrong one.
             existing.narrator_self = existing.ref_in_narration = ""
             merged.edges = [
                 e
@@ -153,6 +159,17 @@ def merge_bibles(
             if nc.gender != "unknown":
                 existing.gender = nc.gender
     assign_codes(merged)
+    # A person left out this time keeps what an earlier run read of them in this volume.
+    left_out = {id_map[s] for s in strangers} - {id_map[c] for c in id_map if c not in strangers}
+    for before, now in ((old.edges, merged.edges), (old.proposals, merged.proposals)):
+        now.extend(
+            e.model_copy(deep=True)
+            for e in before
+            if e.source_volume == volume
+            and left_out & {*e.pair()}
+            and not corrected & {*e.pair()}
+            and e not in now
+        )
 
     # In story order, whatever order the model listed them in: each is compared with the one in
     # force before it, and "back to the old words" would be dropped if the change came later.
@@ -240,7 +257,9 @@ def merge_bibles(
     merged.pov = [
         p
         for p in merged.pov
-        if p.volume != volume or p.status != "proposed" or not (replace or p.chapter in told)
+        if p.volume != volume
+        or p.status != "proposed"
+        or not (p.chapter in told or (replace and p.character not in left_out))
     ]
     reviewed = {(p.chapter, p.scene) for p in merged.pov if p.volume == volume}
     merged.pov.extend(

@@ -357,11 +357,13 @@ def test_a_japanese_volume_takes_over_the_terms_of_the_english_ones(tmp_path: Pa
     known = [
         GlossaryEntry(source="Student Council", target="Hội học sinh", status="confirmed"),
         GlossaryEntry(source="Old Mill", target="Cối Xay Cũ"),
+        GlossaryEntry(source="Miller’s Hall", target="Sảnh Thợ Xay"),
     ]
     db, (_en, ja) = _series(tmp_path, "en", "ja", terms=known)
     reply = [
         {**COUNCIL, "known": "student council"},
         {"source": "古い風車", "target": "Cối xay gió cổ", "known": "Old Mill"},
+        {"source": "粉屋の館", "target": "x", "known": "Miller's Hall"},
         # Not on the list it was shown: a term of its own.
         {"source": "酒場", "target": "quán rượu", "known": "The Tavern"},
     ]
@@ -369,6 +371,7 @@ def test_a_japanese_volume_takes_over_the_terms_of_the_english_ones(tmp_path: Pa
     assert [(g.source, g.aliases, g.target, g.status) for g in bible.glossary] == [
         ("Student Council", ["生徒会"], "Hội học sinh", "confirmed"),
         ("Old Mill", ["古い風車"], "Cối Xay Cũ", "proposed"),
+        ("Miller’s Hall", ["粉屋の館"], "Sảnh Thợ Xay", "proposed"),
         ("酒場", [], "quán rượu", "proposed"),
     ]
     assert "- Student Council → Hội học sinh\n- Old Mill → Cối Xay Cũ" in asked[0]

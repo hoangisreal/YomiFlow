@@ -379,6 +379,39 @@ def test_a_misread_person_loses_the_words_of_that_gender_but_not_their_names() -
     assert [(e.src, e.self_term) for e in merged.edges] == [("tom", "tao"), ("mori", "em")]
 
 
+def test_nothing_is_thrown_away_before_a_line_is_translated() -> None:
+    old = _mori("male", terms=("tớ", "cậu"))
+    old.characters[0].narrator_self = "tớ"
+    new = _cast("Mori")
+    new.characters[0].gender = "female"
+    merged = merge_bibles(old, new, volume=2)
+    assert merged.characters[0].narrator_self == "tớ"
+    assert merged.edges == old.edges
+
+
+def test_the_series_own_narrator_does_not_undo_a_corrected_gender() -> None:
+    old = _mori("male", terms=("tớ", "cậu"))
+    new = _mori("female")
+    # What Phase 1 adds for a chapter told by somebody the reading does not list.
+    new.characters.append(old.characters[0].model_copy(update={"id": "mori_2"}))
+    new.pov = [ScenePov(volume=2, chapter=1, scene=0, character="mori_2")]
+    merged = _read(old, new, mori=(1, 3))
+    assert [c.gender for c in merged.characters] == ["female", "unknown"]
+    assert [e.self_term for e in merged.edges] == ["em"]
+    assert [p.character for p in merged.pov] == ["mori"]
+
+
+def test_a_rerun_that_is_left_out_keeps_the_earlier_reading() -> None:
+    first = _mori("male", terms=("tớ", "cậu"))
+    first.pov = [ScenePov(volume=2, chapter=1, scene=0, character="mori")]
+    good = _read(_cast("Tom"), first, mori=(0, 3))
+    again = _mori("female")
+    again.pov = [ScenePov(volume=2, chapter=1, scene=0, character="mori")]
+    kept = _read(good, again, mori=(9, 3))
+    assert (kept.edges, kept.pov) == (good.edges, good.pov)
+    assert [e.self_term for e in kept.edges] == ["tớ"]
+
+
 def test_a_reviewed_gender_is_not_outvoted() -> None:
     old = _mori("male", terms=("tớ", "cậu"))
     old.characters[0].status = "confirmed"
@@ -432,6 +465,8 @@ def test_a_curled_apostrophe_is_not_another_name(known: str, read: str) -> None:
     new.glossary = [GlossaryEntry(source="Lord’s Gate", target="Cổng Vua")]
     merged = merge_bibles(old, new, volume=2)
     assert [c.names() for c in merged.characters] == [[known]]
+    full = _cast("O'Lin Holt", **{"o'lin holt": [read]})
+    assert len(merge_bibles(old, full, volume=2).characters) == 1
     assert [(g.names(), g.target) for g in merged.glossary] == [(["Lord's Gate"], "Cổng Vua")]
 
 

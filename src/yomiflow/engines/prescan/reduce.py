@@ -6,6 +6,7 @@ import logging
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 
+from yomiflow.content.bible.match import term_key
 from yomiflow.content.bible.model import (
     GROUP,
     Anchor,
@@ -273,12 +274,12 @@ def reduced_to_bible(
                 doubt=re_.doubt,
             )
         )
-    shown = {g.source.casefold(): g.source for g in known_terms}
+    shown = {term_key(g.source): g.source for g in known_terms}
     for g in reduced.glossary:
         source = g.source.strip()
         # Only a name from the list it was shown: an invented one would hide a new term. A reply
         # that files the term under that name itself means the same.
-        known = shown.get(g.known.strip().casefold()) or shown.get(source.casefold())
+        known = shown.get(term_key(g.known)) or shown.get(term_key(source))
         if source and known:
             bible.glossary.append(
                 GlossaryEntry(source=known, aliases=[source], target=g.target, category=g.category)

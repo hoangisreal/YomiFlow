@@ -373,13 +373,15 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         """
         with open_db(self.db_path) as conn:
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
+            told = repo.narrated_before(conn, volume_id)
             affected: dict[int, int] = {}  # scene id → chapter id, in reading order
             for ch in repo.list_chapters(conn, volume_id):
+                lost = any(ch.ordinal in told.get(who, ()) for who in character_ids)
                 for sc in repo.list_scenes(conn, ch.id):
                     segs = repo.list_segments(conn, scene_id=sc.id)
                     trs = repo.get_translations(conn, [s.id for s in segs])
                     at = (ctx.volume.ordinal, ch.ordinal)
-                    if character_ids & who_is_there(ctx.bible, at, segs, trs.values()):
+                    if lost or character_ids & who_is_there(ctx.bible, at, segs, trs.values()):
                         affected[sc.id] = ch.id
             started = repo.latest_event(conn, volume_id=volume_id, kind=BIBLE_REDO_EVENT) or {}
             earlier: set[int] = set()

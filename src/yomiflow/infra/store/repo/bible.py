@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import Any
 
 from yomiflow.infra.store.repo.events import (
@@ -74,7 +74,7 @@ def bible_approved(conn: sqlite3.Connection, volume_id: int) -> bool:
 
 # A notebook change waits, per volume, for its scenes to be redone. Kept as events so the offer
 # outlives the page and the app; a volume's own rows, since each volume is redone by itself.
-BIBLE_CHANGED = "bible.changed"  # {"characters": ids, "running": see note_bible_change}
+BIBLE_CHANGED = "bible.changed"  # {"characters", "running", "narrated": see note_bible_change}
 BIBLE_REDONE = "bible.redone"  # {"characters": ids, "upto": last event id it covers}
 _READ_AHEAD_FIRST = ("pipeline", "sample", "series-queue")  # jobs that start with Phase 1
 
@@ -92,18 +92,25 @@ def job_holds_old_notebook(conn: sqlite3.Connection, volume_id: int) -> bool:
     return row is not None and not reading
 
 
-def note_bible_change(conn: sqlite3.Connection, volume_id: int, characters: Sequence[str]) -> None:
+def note_bible_change(
+    conn: sqlite3.Connection,
+    volume_id: int,
+    characters: Sequence[str],
+    *,
+    narrated: Mapping[str, Collection[int]] | None = None,
+) -> None:
     """Remember characters whose scenes no longer match the notebook, and whether a job that may
-    hold the old notebook is writing (``running``)."""
+    hold the old notebook is writing (``running``). ``narrated``: chapters (by number) they told
+    until this change, which the notebook does not lead to any more."""
     if not characters:
         return
-    running = job_holds_old_notebook(conn, volume_id)
-    add_event(
-        conn,
-        volume_id=volume_id,
-        kind=BIBLE_CHANGED,
-        payload={"characters": list(characters), "running": running},
-    )
+    payload: dict[str, object] = {
+        "characters": list(characters),
+        "running": job_holds_old_notebook(conn, volume_id),
+    }
+    if narrated:
+        payload["narrated"] = {who: sorted(chapters) for who, chapters in narrated.items()}
+    add_event(conn, volume_id=volume_id, kind=BIBLE_CHANGED, payload=payload)
 
 
 def close_bible_changes(
@@ -131,21 +138,42 @@ def pending_bible_changes(conn: sqlite3.Connection, volume_id: int) -> list[str]
         "WHERE s.volume_id = ? AND t.human_locked = 0",
         (volume_id,),
     ).fetchone()[0]
+    rows, redone = _bible_changes(conn, volume_id)
+    changed: dict[str, int] = {}
+    for row in rows:
+        payload = json.loads(row["payload"])
+        if payload["running"] or (oldest is not None and oldest <= row["created_at"]):
+            changed.update(dict.fromkeys(payload["characters"], int(row["id"])))
+    return sorted(cid for cid, at in changed.items() if at > redone.get(cid, 0))
+
+
+def narrated_before(conn: sqlite3.Connection, volume_id: int) -> dict[str, set[int]]:
+    """Chapters (by number) each character told until a change that still waits."""
+    rows, redone = _bible_changes(conn, volume_id)
+    told: dict[str, set[int]] = {}
+    for row in rows:
+        for cid, chapters in json.loads(row["payload"]).get("narrated", {}).items():
+            if int(row["id"]) > redone.get(cid, 0):
+                told.setdefault(cid, set()).update(chapters)
+    return told
+
+
+def _bible_changes(
+    conn: sqlite3.Connection, volume_id: int
+) -> tuple[list[sqlite3.Row], dict[str, int]]:
+    """The volume's changes, and up to which event each character's are dealt with."""
     rows = conn.execute(
         "SELECT id, kind, payload, created_at FROM event "
         "WHERE volume_id = ? AND kind IN (?, ?) ORDER BY id",
         (volume_id, BIBLE_CHANGED, BIBLE_REDONE),
     ).fetchall()
-    changed: dict[str, int] = {}
     redone: dict[str, int] = {}
     for row in rows:
-        payload = json.loads(row["payload"])
         if row["kind"] == BIBLE_REDONE:
+            payload = json.loads(row["payload"])
             for cid in payload["characters"]:
                 redone[cid] = max(redone.get(cid, 0), int(payload["upto"]))
-        elif payload["running"] or (oldest is not None and oldest <= row["created_at"]):
-            changed.update(dict.fromkeys(payload["characters"], int(row["id"])))
-    return sorted(cid for cid, at in changed.items() if at > redone.get(cid, 0))
+    return [row for row in rows if row["kind"] == BIBLE_CHANGED], redone
 
 
 PRESCAN_RESTART = "prescan.restart"  # the reader asked to read the volume ahead again

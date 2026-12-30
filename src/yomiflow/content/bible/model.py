@@ -687,6 +687,17 @@ def changed_characters(old: Bible, new: Bible) -> set[str]:
     return {cid for cid in changed if new.by_id(cid) is not None}
 
 
+def former_narrators(old: Bible, new: Bible, volume: int) -> dict[str, list[int]]:
+    """Who told which chapters of ``volume`` before and no longer does. They are rarely named in
+    their own chapters, so once ``new`` is saved nothing else leads to these."""
+    told: dict[str, list[int]] = {}
+    for chapter in sorted({p.chapter for p in old.pov if p.volume == volume}):
+        who = old.narrator_at(volume, chapter)
+        if who is not None and who != new.narrator_at(volume, chapter):
+            told.setdefault(who, []).append(chapter)
+    return told
+
+
 # ------------------------------------------------------------------ Dynamic Noun Bank (NoBAT)
 DEFAULT_CORE_CHARS = 20
 DEFAULT_CORE_GLOSSARY = 60

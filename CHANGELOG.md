@@ -39,6 +39,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The app asks before leaving a quick fix that is not saved, and nothing typed for one volume stays on screen in another.
 - A line you unlocked stays unlocked when its volume is moved to another series and back, then imported again.
 - Reading a volume ahead again keeps the forms of address a person wrote into the notebook, also when they are not marked as reviewed.
+- Taking the narrator off a chapter offers that chapter again: nobody names the "I" of a story, so no line of it was found.
 - An app that closes just as reading ahead ends no longer leaves the new notebook approved without anyone having seen it.
 - Learning from a reference no longer takes a form of address on the word of the model alone: the quoted words must be in the translation.
 - Reading ahead refuses the free models of OpenRouter, as every other step does.

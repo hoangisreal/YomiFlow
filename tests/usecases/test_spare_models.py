@@ -13,7 +13,7 @@ from support.yf_helpers import translator_responder
 
 from yomiflow.infra.llm.errors import RefusalError
 from yomiflow.infra.llm.mock import MockProvider
-from yomiflow.infra.llm.profiles import ProviderProfile
+from yomiflow.infra.llm.profiles import ModelPrice, ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces import cli
@@ -239,6 +239,21 @@ def test_a_local_model_that_is_only_called_cloud_stays_local(tmp_path: Path) -> 
     settings = _settings(tmp_path).all_on("lmstudio", "fiction-cloud")
     assert planning.plan(settings, _book(settings, tmp_path)).local
     assert not cli.spending._spends(settings, "run")
+
+
+def test_a_priced_model_behind_a_gateway_on_this_machine_is_not_free(tmp_path: Path) -> None:
+    prices = {"m": ModelPrice(input=2, output=8), "own": ModelPrice(input=0, output=0)}
+    gateway = ProviderProfile(
+        name="gw", base_url="http://127.0.0.1:4000/v1", requires_key=False, prices=prices
+    )
+    base = _settings(tmp_path)
+    settings = base.model_copy(update={"providers": base.providers | {"gw": gateway}})
+    paid = settings.all_on("gw", "m")
+    vid = _book(settings, tmp_path)
+    plan = planning.plan(paid, vid)
+    assert not plan.local and plan.low_usd and plan.high_usd
+    assert cli.spending._spends(paid, "translate")
+    assert planning.plan(settings.all_on("gw", "own"), vid).local
 
 
 @pytest.mark.parametrize(("model", "paid"), [("deepseek-flash", True), ("my-own-model", False)])

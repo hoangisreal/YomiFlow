@@ -22,6 +22,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Several calls at once no longer end a run on its budget while there is still room: a call waits for what the others only reserved. The limit itself is as strict as before.
 - Two queues of one series, in the app and on the command line, no longer spend its budget twice: the second is refused while the first runs.
 - A subscription no longer uses up a budget in dollars when its model has the name of a priced one.
+- A model behind a gateway on this computer that has a price in `config.toml` is no longer shown as "$0 · runs on this machine": its calls were counted, but the estimate left them out.
 - What a failed try did cost is counted, also when a gateway reports the failure inside a normal answer.
 - Stop ends the wait before a retry. With a provider that asked for a minute, the job stayed on "stopping" for up to five.
 - Closing the app sends no further call, waits a little longer for the last answers, and puts down an estimated cost for a call that is still unanswered then. Its cost was missing from the budget.

@@ -43,6 +43,8 @@ uv run yomiflow queue "My Series" --series-budget 3    # volume by volume, with 
 uv run yomiflow reimport 1 [fixed.epub]                # read the EPUB again, keep translations and hand edits
 uv run yomiflow bible 1 -o bible.json                  # export the notebook
 uv run yomiflow bible-import 1 bible.json              # import it; refused if the notebook changed since the export
+uv run yomiflow bible 1 --share -o shared.json         # the notebook for somebody else: no quotes from the book
+uv run yomiflow bible-import 1 shared.json --merge     # add what a shared one has and yours lacks; yours is kept
 uv run yomiflow backup                                 # back up the database
 ```
 

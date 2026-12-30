@@ -71,6 +71,7 @@ const freshDb = () => ({
     { id: 'tom', name: 'Tom', name_vi: '', code: 'TO', gender: 'unknown' },
   ] as Record<string, unknown>[],
   edges: [{ src: 'rin', dst: 'tom', self_term: 'tớ', other_term: 'cậu' }],
+  shared: [] as (Omit<Partial<Schemas['SharedEntry']>, 'change'> & { change?: object })[], // what a shared file says that the notebook does not
   route: null as Schemas['RouteView'] | null, // null: no step translates
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
@@ -123,6 +124,11 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   if (method === 'PUT' && path === '/volumes/1/bible/style') {
     db.pending = ['rin'] // the server keeps what an edit left to redo
     return { revision: 'r2', address_style: 'classic', changed_edges: 1, changed_characters: ['rin'] }
+  }
+  if (path === '/volumes/1/bible/share/preview') {
+    if (body?.text === 'hello') return { code: 'share_not_notebook', detail: 'x' }
+    const entries = db.shared.map((e) => ({ kind: 'person', state: 'new', fields: [], needs: [], volume: null, chapter: null, change: null, code: '', params: {}, ...e }))
+    return { revision: `r${db.revision}`, series: 'Theirs', diff: { entries, same: 2 } }
   }
   if (path === '/volumes/1/bible/changes' || (method === 'PUT' && path === '/volumes/1/bible')) {
     if (body?.revision !== `r${db.revision}`) return { code: 'bible_changed', detail: 'x' }
@@ -253,7 +259,7 @@ beforeEach(async () => {
     if (db.down) return new Response('{"detail":"down"}', { status: 500, headers: { 'content-type': 'application/json' } })
     const out = await answer(req.method, path, body, url.searchParams)
     return new Response(JSON.stringify(out ?? { detail: 'nf' }), {
-      status: out === undefined ? 404 : ['line_changed', 'bible_changed'].includes((out as { code?: string }).code ?? '') ? 409 : 200,
+      status: out === undefined ? 404 : ['line_changed', 'bible_changed', 'share_not_notebook'].includes((out as { code?: string }).code ?? '') ? 409 : 200,
       headers: { 'content-type': 'application/json' },
     })
   })
@@ -702,6 +708,85 @@ describe('the notebook', () => {
     expect(writes.at(-1)).toMatchObject({ method: 'PUT', path: '/volumes/1/bible', body: { revision: 'r2' } })
     expect(db.people).toEqual(before)
     expect(screen.queryByRole('button', { name: i18n.t('bible.undo') })).toBeNull()
+  })
+
+  describe('from a shared file', () => {
+    const mira = { kind: 'person', op: 'add', name: 'Mira' } as const
+    const miraToTom = { kind: 'pair', op: 'add', src: 'Mira', dst: 'tom', self_term: 'em', other_term: 'anh' } as const
+    const tomName = { kind: 'person', op: 'edit', key: 'tom', name_vi: 'Tôm' } as const
+    const rinName = { kind: 'person', op: 'edit', key: 'rin', name_vi: 'Lâm' } as const
+    const style = { kind: 'style', text: 'Câu ngắn.' } as const
+    const box = (name: RegExp) => screen.getByRole('checkbox', { name })
+    const take = (count: number) => button(i18n.t('bible.share.take', { count }))
+    const pick = async (text: string) => {
+      fireEvent.click(await screen.findByRole('tab', { name: i18n.t('bible.tabs.files') }))
+      await settle()
+      const input = document.querySelector('input[type="file"][accept*="json"]')!
+      fireEvent.change(input, { target: { files: [new File([text], 'theirs.json')] } })
+      await settle()
+    }
+    beforeEach(() => {
+      db.shared = [
+        { label: 'Mira', change: mira },
+        { label: 'Mira → Tom', kind: 'pair', needs: [0], change: miraToTom },
+        { label: 'Tom', state: 'adds', fields: [{ name: 'name_vi', mine: '', theirs: 'Tôm' }], change: tomName },
+        { label: 'Rin', state: 'differs', fields: [{ name: 'name_vi', mine: 'Rin', theirs: 'Lâm' }], change: rinName },
+        { label: '', kind: 'style', fields: [{ name: 'style_notes', mine: '', theirs: 'Câu ngắn.' }], change: style },
+        { label: 'Ghost → Tom', kind: 'pair', state: 'unusable', code: 'change_pair_self' },
+      ]
+    })
+    const changes = () => writes.filter((w) => w.path.endsWith('/bible/changes')).map((w) => w.body)
+
+    it('ticks what fills gaps, never what differs or the style, and takes it in one save that can be undone', async () => {
+      await open('/v/1/bible')
+      await pick('{}')
+      expect(screen.getAllByRole('checkbox').map((b) => (b as HTMLInputElement).checked)).toEqual([true, true, false, true, false, false])
+      expect(box(/Ghost/)).toBeDisabled()
+      expect(screen.getByText(new RegExp(i18n.t('errors.change_pair_self')))).toBeVisible()
+      expect(changes()).toEqual([])
+      const before = db.people
+      fireEvent.click(box(/^Rin/))
+      fireEvent.click(take(4))
+      await settle()
+      expect(changes()).toEqual([{ revision: 'r1', changes: [mira, miraToTom, tomName, rinName] }])
+      fireEvent.click(button(i18n.t('bible.undo')))
+      await settle()
+      expect(writes.filter((w) => w.method === 'PUT')).toMatchObject([{ path: '/volumes/1/bible', body: { revision: 'r2' } }])
+      expect(db.people).toEqual(before)
+    })
+
+    it('leaves out a pair whose new person is not taken', async () => {
+      await open('/v/1/bible')
+      await pick('{}')
+      fireEvent.click(box(/^Mira(?! →)/))
+      expect(box(/^Mira → Tom/)).toBeDisabled()
+      expect(box(/^Mira → Tom/)).not.toBeChecked()
+      fireEvent.click(take(1))
+      await settle()
+      expect(changes()).toEqual([{ revision: 'r1', changes: [tomName] }])
+    })
+
+    it('compares again when the notebook changed meanwhile, and says so', async () => {
+      await open('/v/1/bible')
+      await pick('{}')
+      db.revision = 5
+      db.shared = db.shared.slice(2, 3)
+      fireEvent.click(take(3))
+      await settle()
+      const moved = new RegExp(i18n.t('bible.share.changedMeanwhile'))
+      expect(screen.getByText(moved)).toBeVisible()
+      fireEvent.click(take(1))
+      await settle()
+      expect(changes().at(-1)).toEqual({ revision: 'r5', changes: [tomName] })
+      expect(screen.queryByText(moved)).toBeNull()
+    })
+
+    it('says why another file cannot be opened', async () => {
+      await open('/v/1/bible')
+      await pick('hello')
+      expect(screen.getByText(new RegExp(i18n.t('errors.share_not_notebook')))).toBeVisible()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+    })
   })
 
   it('offers no undo that would take back a later change', async () => {

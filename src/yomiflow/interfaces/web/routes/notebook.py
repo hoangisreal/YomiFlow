@@ -1,8 +1,9 @@
 """The series notebook: characters, address terms, style, reference translation, term sets."""
 
 from typing import Annotated, Literal
+from urllib.parse import quote
 
-from fastapi import APIRouter, File, Query, UploadFile
+from fastapi import APIRouter, File, Query, Response, UploadFile
 from pydantic import BaseModel, Field
 
 from yomiflow.content.bible.changes import MAX_CHANGES, NotebookChange
@@ -47,6 +48,10 @@ class BibleBody(BaseModel):
 class ChangesBody(BaseModel):
     changes: Annotated[list[NotebookChange], Field(min_length=1, max_length=MAX_CHANGES)]
     revision: str  # from GET .../bible; 409 if the bible changed since
+
+
+class SharedBody(BaseModel):
+    text: str  # the file as it is; one too large is refused with its reason
 
 
 class AddressBody(BaseModel):
@@ -104,6 +109,27 @@ def add_routes(r: APIRouter, settings: Settings) -> None:
         return edit_call(
             lambda: services.change_notebook(settings, vid, body.changes, revision=body.revision)
         )
+
+    @r.get("/volumes/{vid}/bible/share")
+    def bible_share(vid: int) -> Response:
+        """The notebook as a file for somebody else: no quotes of the book, style examples, open
+        suggestions or narrators by chapter."""
+        name, text = edit_call(lambda: services.share_notebook(settings, vid))
+        disposition = f"attachment; filename*=UTF-8''{quote(name)}"
+        return Response(
+            text, media_type="application/json", headers={"Content-Disposition": disposition}
+        )
+
+    @r.post("/volumes/{vid}/bible/share/save")
+    def bible_share_save(vid: int) -> services.SavedExport:
+        """The same file into the user's Downloads folder (desktop shell)."""
+        return edit_call(lambda: services.save_shared_notebook(settings, vid))
+
+    @r.post("/volumes/{vid}/bible/share/preview")
+    def bible_share_preview(vid: int, body: SharedBody) -> services.SharePreview:
+        """What a shared file says that this notebook does not, entry by entry. Nothing is stored:
+        send the ``change`` of the ticked entries to ``bible/changes``. 422 for another file."""
+        return edit_call(lambda: services.preview_shared(settings, vid, body.text))
 
     @r.post("/volumes/{vid}/reference", status_code=201)
     def reference_add(vid: int, file: Annotated[UploadFile, File()]) -> services.ReferenceView:

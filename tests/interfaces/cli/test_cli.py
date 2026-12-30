@@ -325,6 +325,45 @@ def test_bible_import_refuses_a_file_exported_before_the_bible_changed(
     assert json.loads(capsys.readouterr().out)["style_notes"] == "hai"
 
 
+def test_a_shared_notebook_adds_what_the_other_library_lacks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    epub, shared = str(_epub(tmp_path)), tmp_path / "shared.json"
+
+    def library(name: str, **notebook: object) -> list[str]:
+        data = ["--data-dir", str(tmp_path / name)]
+        assert cli.main([*data, "import", epub, "--series", name]) == 0
+        filled = tmp_path / f"{name}.json"
+        filled.write_text(json.dumps({"series": name, **notebook}), encoding="utf-8")
+        assert cli.main([*data, "bible-import", "1", str(filled), "--force"]) == 0
+        return data
+
+    gate = {"source": "Moon Gate", "target": "Cổng Trăng", "evidence": ["QUOTE"]}
+    lamp = {"source": "Lamp", "target": "Đèn"}
+    theirs = library("theirs", glossary=[gate, lamp], style_notes="Câu dài.")
+    mine = library("mine", glossary=[{**gate, "target": "Nguyệt Môn"}])
+    assert cli.main([*theirs, "bible", "1", "--share", "-o", str(shared)]) == 0
+    assert "QUOTE" not in shared.read_text(encoding="utf-8")
+    capsys.readouterr()
+    assert cli.main([*mine, "bible-import", "1", str(shared), "--merge"]) == 0
+    out = capsys.readouterr().out
+    assert "theirs" in out and "Moon Gate (Nguyệt Môn ≠ Cổng Trăng)" in out
+    assert cli.main([*mine, "bible", "1"]) == 0
+    now = json.loads(capsys.readouterr().out)
+    assert [(g["source"], g["target"]) for g in now["glossary"]] == [
+        ("Moon Gate", "Nguyệt Môn"),
+        ("Lamp", "Đèn"),
+    ]
+    assert now["style_notes"] == ""
+    # A second time there is nothing to add, and that is no error.
+    assert cli.main([*mine, "--json", "bible-import", "1", str(shared), "--merge"]) == 0
+    result = json.loads(capsys.readouterr().out.splitlines()[-1])["data"]
+    assert (result["new"], result["adds"], result["differs"], result["same"]) == (0, 0, 1, 1)
+    # A whole export is not a shared file.
+    assert cli.main([*mine, "bible-import", "1", str(tmp_path / "mine.json"), "--merge"]) == 1
+    assert "mine.json" in capsys.readouterr().err
+
+
 def test_a_file_as_data_dir_and_a_folder_as_output_are_handled(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

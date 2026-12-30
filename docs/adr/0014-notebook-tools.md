@@ -25,6 +25,12 @@ Fixing recurring wording by hand is slow, and each series has its own terms and 
 - **A stale edit is refused**, never merged: each save carries the `revision` it was made from. Undo saves the
   notebook from before a deletion, with the revision right after it, so it cannot take back anything later. It is
   accepted with the faults that notebook had: the server kept it.
+- **A shared notebook is a format of its own** (`yomiflow_notebook`, a version), not the stored JSON: names, forms of
+  address, terms and the style note, without quotes, style examples, suggestions or narrators by chapter, so that a
+  file passed around carries no text of the book. One that comes in is a stranger's: sizes are limited, names and
+  notes are put on one line since they enter prompts, and people are matched by name, never by id. It is compared
+  entry by entry; blanks and new entries are ticked, what differs and the style note are not, and the ticked ones are
+  ordinary changes to the notebook. `bible-import` without `--merge` still replaces the whole notebook.
 - **The free checks run again after an edit**, over the lines already translated, unless only a note, a
   description or the style changed; a failed check never makes a saved edit look refused. The app offers the paid
   retranslation of the scenes concerned and never starts it.

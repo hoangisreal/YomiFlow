@@ -39,7 +39,7 @@ Name = Annotated[str, Field(max_length=200)]
 Names = Annotated[list[Name], Field(max_length=30)]
 Words = Annotated[str, Field(max_length=40)]
 Text = Annotated[str, Field(max_length=2000)]
-MAX_CHANGES: Final = 1000
+MAX_CHANGES: Final = 10_000  # all a shared notebook can hold (share.py), in one go
 
 
 class _Change(BaseModel):
@@ -71,6 +71,9 @@ class PairChange(_Change):
     other_term: Words | None = None
     call_name: Name | None = None
     relation: Relation | None = None
+    # Where a new pair starts (left out: with this volume). An edit that names it changes that very
+    # entry, also for the volumes before this one: how a shared notebook is taken over.
+    start: Anchor | None = None
 
 
 class TermChange(_Change):
@@ -108,17 +111,22 @@ def apply_changes(
     """
     out = bible.model_copy(deep=True)
     for change in changes:
-        match change:
-            case PersonChange():
-                _change_person(out, change)
-            case PairChange():
-                _change_pair(out, change, volume, rules)
-            case TermChange():
-                _change_term(out, change)
-            case StyleChange():
-                out.style_notes = change.text.strip()
+        apply_to(out, change, volume=volume, rules=rules)
     assign_codes(out)
     return out
+
+
+def apply_to(bible: Bible, change: NotebookChange, *, volume: int, rules: Sequence[Rule]) -> None:
+    """One change made in ``bible`` itself, which is left half changed when it is refused."""
+    match change:
+        case PersonChange():
+            _change_person(bible, change)
+        case PairChange():
+            _change_pair(bible, change, volume, rules)
+        case TermChange():
+            _change_term(bible, change)
+        case StyleChange():
+            bible.style_notes = change.text.strip()
 
 
 def from_volume_on(bible: Bible, edge: Edge, volume: int) -> Edge:
@@ -229,7 +237,7 @@ def _change_pair(bible: Bible, change: PairChange, volume: int, rules: Sequence[
         )
     cleared = not any(words)  # both: the rule table is to pick them
     given = typed or cleared or change.relation or change.call_name is not None
-    if change.op == "edit" and given:
+    if change.op == "edit" and given and change.start is None:
         edge = from_volume_on(bible, edge, volume)
     if change.call_name is not None:
         edge.call_name = change.call_name.strip()
@@ -259,9 +267,15 @@ def _new_pair(bible: Bible, change: PairChange, volume: int) -> Edge:
     src, dst = _person_id(bible, change.src), _person_id(bible, change.dst, group=True)
     if src == dst:
         raise coded(ChangeError("một cặp xưng hô cần hai người khác nhau"), "change_pair_self")
-    anchor = None if volume <= 1 else Anchor(volume=volume, chapter=1, segment=1)
-    edge = Edge(src=src, dst=dst, self_term="", other_term="", anchor=anchor, source_volume=volume)
-    now = bible.effective_edge(src, dst, (volume, 1, 1))
+    first = Anchor(volume=1, chapter=1, segment=1)
+    start = change.start or Anchor(volume=max(volume, 1), chapter=1, segment=1)
+    anchor = None if start.key() <= first.key() else start
+    edge = Edge(
+        src=src, dst=dst, self_term="", other_term="", anchor=anchor, source_volume=start.volume
+    )
+    now = bible.effective_edge(src, dst, start.key())
+    if change.start and now is not None and max(now.anchor_key(), first.key()) != start.key():
+        now = None  # another stage of the same two people, asked for by name
     if now is not None:
         raise coded(
             ChangeError(f"sổ tay đã có cặp {edge_key(now)}; sửa cặp đó"),

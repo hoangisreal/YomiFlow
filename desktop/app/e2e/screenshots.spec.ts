@@ -118,7 +118,7 @@ test('capture every page', async ({ page, request }) => {
       for (const [tab, part] of [
         ['Thuật ngữ', '5c-so-tay-thuat-ngu'],
         ['Văn phong', '5d-so-tay-van-phong'],
-        ['Nhập từ tệp', '5e-so-tay-tep'],
+        ['Tệp', '5e-so-tay-tep'],
       ]) {
         await page.getByRole('tab', { name: tab }).click()
         await settled()

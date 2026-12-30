@@ -6,6 +6,7 @@ import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
+from urllib.parse import unquote
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +19,7 @@ from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
-from yomiflow.usecases.services import notebook
+from yomiflow.usecases.services import exports, notebook
 
 
 @pytest.fixture
@@ -261,3 +262,91 @@ def test_only_a_change_the_checks_read_runs_them(
     assert change({"kind": "style", "text": "Câu ngắn."}) == 0
     assert change({**person, "notes": "a", "descriptor": "b"}) == 0
     assert change({**person, "narrator_self": "tớ"}) == 1
+
+
+def _store(settings: Settings, vid: int, bible: Bible) -> None:
+    with open_db(settings.db_path) as conn, transaction(conn):
+        save_bible(conn, repo.get_volume(conn, vid).series_id, bible)
+
+
+def test_a_notebook_given_away_is_taken_over_entry_by_entry(
+    app: tuple[TestClient, Settings, int],
+) -> None:
+    client, settings, vid = app
+    url = f"/api/v1/volumes/{vid}/bible"
+    rin = Character(id="rin", name="Rin", name_vi="Lâm", evidence=["QUOTE one"])
+    tom = Character(id="tom", name="Tom")
+    gate = GlossaryEntry(source="Moon Gate", target="Cổng Trăng", evidence=["QUOTE two"])
+    pair = Edge(src="rin", dst="tom", self_term="tớ", other_term="cậu", trigger="QUOTE three")
+    _store(
+        settings,
+        vid,
+        Bible(series="Bộ “A”", characters=[rin, tom], edges=[pair], glossary=[gate]),
+    )
+    given = client.get(f"{url}/share")
+    assert given.status_code == 200 and "QUOTE" not in given.text
+    name = unquote(given.headers["content-disposition"].partition("UTF-8''")[2])
+    assert name.startswith("Bộ") and name.endswith(" - sổ tay.json")
+
+    # The same people under another id, another word for the gate, and nobody called Tom.
+    mine = Character(id="lam", name="Rin", name_vi="Rin")
+    _store(
+        settings,
+        vid,
+        Bible(
+            series="S",
+            characters=[mine],
+            glossary=[GlossaryEntry(source="Moon Gate", target="Nguyệt Môn")],
+        ),
+    )
+    revision = client.get(url).json()["revision"]
+    seen = client.post(f"{url}/share/preview", json={"text": given.text}).json()
+    assert client.get(url).json()["revision"] == revision == seen["revision"]
+    entries = seen["diff"]["entries"]
+    assert [(e["label"], e["state"], e["needs"]) for e in entries] == [
+        ("Rin", "differs", []),
+        ("Tom", "new", []),
+        ("Rin → Tom", "new", [1]),
+        ("Moon Gate", "differs", []),
+    ]
+    ticked = [e["change"] for e in entries if e["label"] != "Rin"]
+    body = {"changes": ticked, "revision": seen["revision"]}
+    assert client.post(f"{url}/changes", json=body).status_code == 200
+    now = client.get(url).json()["bible"]
+    assert [(c["name"], c["name_vi"]) for c in now["characters"]] == [("Rin", "Rin"), ("Tom", "")]
+    (edge,) = now["edges"]
+    assert (edge["src"], edge["self_term"], edge["other_term"]) == ("lam", "tớ", "cậu")
+    assert now["glossary"][0]["target"] == "Cổng Trăng"
+    again = client.post(f"{url}/share/preview", json={"text": given.text}).json()
+    assert [e["label"] for e in again["diff"]["entries"]] == ["Rin"]
+
+
+def test_only_a_shared_notebook_can_be_opened_as_one(
+    app: tuple[TestClient, Settings, int],
+) -> None:
+    client, _settings, vid = app
+    url = f"/api/v1/volumes/{vid}/bible/share/preview"
+    for text, code in (
+        ("hello", "share_not_notebook"),
+        (client.get(f"/api/v1/volumes/{vid}/bible").text, "share_not_notebook"),
+        ('{"yomiflow_notebook": 2, "people": 1}', "share_newer"),
+        ('{"yomiflow_notebook": 1}' + " " * 2_000_000, "share_too_large"),
+    ):
+        refused = client.post(url, json={"text": text})
+        assert (refused.status_code, refused.json()["code"]) == (422, code)
+    gone = "/api/v1/volumes/999/bible/share"
+    assert client.get(gone).status_code == 404
+    assert client.post(f"{gone}/save").status_code == 404
+    empty = {"text": '{"yomiflow_notebook": 1}'}
+    assert client.post(f"{gone}/preview", json=empty).status_code == 404
+
+
+def test_the_desktop_app_saves_the_file_into_downloads(
+    app: tuple[TestClient, Settings, int], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _settings, vid = app
+    monkeypatch.setattr(exports, "downloads_dir", lambda: tmp_path / "Downloads")
+    url = f"/api/v1/volumes/{vid}/bible/share"
+    first, second = (Path(client.post(f"{url}/save").json()["path"]) for _ in range(2))
+    assert first.parent == tmp_path / "Downloads" and first != second
+    assert first.read_text(encoding="utf-8") == client.get(url).text

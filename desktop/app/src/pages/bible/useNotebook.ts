@@ -11,11 +11,11 @@ export type Change =
   | ({ kind: 'term' } & Partial<Schemas['TermChange']> & { op: Schemas['TermChange']['op'] })
   | Schemas['StyleChange']
 
-/** What was deleted last, and the notebook from before it. */
+/** What was deleted or taken over last, and the notebook from before it. */
 export interface Undo {
   text: string
   before: Bible
-  revision: string // right after the deletion: anything saved since makes the undo a 409
+  revision: string // right after it: anything saved since makes the undo a 409
 }
 
 /** `pairs` is the revision the list of pairs was read at: it comes with a request of its own. */
@@ -52,11 +52,19 @@ export function useNotebook(vid: number, view: Schemas['BibleView'], pairs: stri
       }),
     )
   }
-  /** After it the last deletion cannot be undone: that would take this back too. */
+  /** After it the last `undoable` cannot be undone: that would take this back too. */
   const write = (call: () => Promise<unknown>) =>
     saved(async () => {
       await call()
       setUndo(null)
+    })
+
+  /** A change that can be taken back: a deletion, or many entries at once. */
+  const undoable = (changes: Change[], text: string) =>
+    saved(async () => {
+      const before = view.bible
+      const { revision } = await send(changes)
+      setUndo({ text, before, revision })
     })
 
   return {
@@ -65,12 +73,8 @@ export function useNotebook(vid: number, view: Schemas['BibleView'], pairs: stri
     undo,
     dropUndo: () => setUndo(null),
     change: (changes: Change[]) => write(() => send(changes)),
-    remove: (change: Change, text: string) =>
-      saved(async () => {
-        const before = view.bible
-        const { revision } = await send([change])
-        setUndo({ text, before, revision })
-      }),
+    remove: (change: Change, text: string) => undoable([change], text),
+    undoable,
     takeBack: (last: Undo) =>
       saved(async () => {
         unwrap(

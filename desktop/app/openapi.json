@@ -1023,7 +1023,7 @@
       "items": {
        "$ref": "#/components/schemas/NotebookChange"
       },
-      "maxItems": 1000,
+      "maxItems": 10000,
       "minItems": 1,
       "title": "Changes",
       "type": "array"
@@ -3725,6 +3725,15 @@
     "title": "KeptPhrase",
     "type": "object"
    },
+   "Kind": {
+    "enum": [
+     "person",
+     "pair",
+     "term",
+     "style"
+    ],
+    "type": "string"
+   },
    "LinkBody": {
     "properties": {
      "url": {
@@ -3999,6 +4008,16 @@
        }
       ],
       "title": "Src"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Anchor"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "required": [
@@ -6424,6 +6443,168 @@
     "title": "SetupBody",
     "type": "object"
    },
+   "SharePreview": {
+    "properties": {
+     "diff": {
+      "$ref": "#/components/schemas/SharedDiff"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "series": {
+      "title": "Series",
+      "type": "string"
+     }
+    },
+    "required": [
+     "revision",
+     "series",
+     "diff"
+    ],
+    "title": "SharePreview",
+    "type": "object"
+   },
+   "SharedBody": {
+    "properties": {
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "SharedBody",
+    "type": "object"
+   },
+   "SharedDiff": {
+    "properties": {
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/SharedEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+     },
+     "same": {
+      "title": "Same",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "entries",
+     "same"
+    ],
+    "title": "SharedDiff",
+    "type": "object"
+   },
+   "SharedEntry": {
+    "description": "One thing to tick. ``adds`` fills blanks of an entry the notebook has, ``differs`` writes\nover what it says: a person may have one of each.",
+    "properties": {
+     "change": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/NotebookChange"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "chapter": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Chapter"
+     },
+     "code": {
+      "default": "",
+      "title": "Code",
+      "type": "string"
+     },
+     "fields": {
+      "items": {
+       "$ref": "#/components/schemas/SharedField"
+      },
+      "title": "Fields",
+      "type": "array"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/Kind"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "needs": {
+      "default": [],
+      "items": {
+       "type": "integer"
+      },
+      "title": "Needs",
+      "type": "array"
+     },
+     "params": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/Param"
+      },
+      "default": {},
+      "title": "Params",
+      "type": "object"
+     },
+     "state": {
+      "$ref": "#/components/schemas/State"
+     },
+     "volume": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Volume"
+     }
+    },
+    "required": [
+     "kind",
+     "label",
+     "state",
+     "fields"
+    ],
+    "title": "SharedEntry",
+    "type": "object"
+   },
+   "SharedField": {
+    "properties": {
+     "mine": {
+      "title": "Mine",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "theirs": {
+      "title": "Theirs",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "mine",
+     "theirs"
+    ],
+    "title": "SharedField",
+    "type": "object"
+   },
    "SharingView": {
     "description": "What the Settings card shows: where to point the reader app and how to sign in.",
     "properties": {
@@ -6571,6 +6752,15 @@
     ],
     "title": "StageReadiness",
     "type": "object"
+   },
+   "State": {
+    "enum": [
+     "new",
+     "adds",
+     "differs",
+     "unusable"
+    ],
+    "type": "string"
    },
    "StepCost": {
     "properties": {
@@ -11064,6 +11254,143 @@
      }
     },
     "summary": "Bible Pending Dismiss",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/share": {
+   "get": {
+    "description": "The notebook as a file for somebody else: no quotes of the book, style examples, open\nsuggestions or narrators by chapter.",
+    "operationId": "bible_share_api_v1_volumes__vid__bible_share_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Share",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/share/preview": {
+   "post": {
+    "description": "What a shared file says that this notebook does not, entry by entry. Nothing is stored:\nsend the ``change`` of the ticked entries to ``bible/changes``. 422 for another file.",
+    "operationId": "bible_share_preview_api_v1_volumes__vid__bible_share_preview_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SharedBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SharePreview"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Share Preview",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/share/save": {
+   "post": {
+    "description": "The same file into the user's Downloads folder (desktop shell).",
+    "operationId": "bible_share_save_api_v1_volumes__vid__bible_share_save_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SavedExport"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Share Save",
     "tags": [
      "v1"
     ]

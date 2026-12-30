@@ -168,6 +168,7 @@ from yomiflow.usecases.services.notebook_suggest import (
     ProposalView,
     dismiss_proposal,
     proposal_view,
+    require_model,
     suggest_changes,
 )
 from yomiflow.usecases.services.phase1 import approve_bible, prescan, prescan_map_failures
@@ -591,6 +592,7 @@ __all__ = [
     "rename_series",
     "replace_bible",
     "require_compare_ready",
+    "require_model",
     "require_ready",
     "require_review_ready",
     "rerun_qa",

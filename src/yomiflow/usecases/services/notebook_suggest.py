@@ -46,6 +46,9 @@ class Proposal(BaseModel):
     model: str
     malformed: int = 0  # changes the model wrote in a form nobody can read; left out
     dry_run: bool  # no model was asked: the entries are a sample
+    # Of the notebook the model was shown; "" once the volume has another number, which would make
+    # the words start somewhere else than it was told.
+    revision: str = ""
     entries: list[SharedEntry]  # against the notebook as it is now; empty: all of it is there
 
 
@@ -84,6 +87,7 @@ def _view(
             model=kept["model"],
             malformed=kept["malformed"],
             dry_run=kept["dry_run"],
+            revision=kept.get("revision", "") if kept.get("volume") == vol.ordinal else "",
             entries=proposed_entries(
                 bible,
                 changes,
@@ -118,17 +122,29 @@ def _kept(conn: sqlite3.Connection, volume_id: int) -> dict[str, Any] | None:
     return None if row is None else row.payload
 
 
+def require_model(settings: Settings, model: str) -> None:
+    """Refuse when the settings name another one by now: the reader agreed to what this costs."""
+    if model != str(settings.prescan_reduce):
+        raise coded(
+            StoreError(f"model viết sổ tay đã đổi thành {settings.prescan_reduce}; hãy hỏi lại"),
+            "suggest_model_changed",
+            model=str(settings.prescan_reduce),
+        )
+
+
 @_locked
 def suggest_changes(
     settings: Settings,
     volume_id: int,
     request: str,
     *,
+    model: str | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> ProposalView:
     """Paid: one call of the model that writes the notebook. Nothing of the answer is saved in the
-    notebook; it waits as a proposal, in place of the one before it."""
+    notebook; it waits as a proposal, in place of the one before it. ``model``: the one the reader
+    agreed to pay, refused when it is another one by now."""
     request = request.strip()
     if not request or len(request) > suggest.MAX_REQUEST:
         raise coded(
@@ -136,6 +152,8 @@ def suggest_changes(
             "suggest_request",
             max=suggest.MAX_REQUEST,
         )
+    if model is not None:
+        require_model(settings, model)
     choice = settings.prescan_reduce
     if choice.model.endswith(":free"):
         raise _free_refused(ProviderError, choice, "việc sửa sổ tay")
@@ -166,6 +184,8 @@ def suggest_changes(
     payload = {
         "id": uuid.uuid4().hex,
         "series_id": vol.series_id,
+        "volume": vol.ordinal,
+        "revision": bible.digest(),
         "people": {c.id: c.name for c in bible.characters},
         "request": request,
         "answer": reply.answer.strip(),

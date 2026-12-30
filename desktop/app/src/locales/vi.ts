@@ -1145,6 +1145,7 @@ export const vi = {
     severity: { error: 'lỗi', warning: 'cảnh báo', dev: 'ghi chú' },
     redo: 'Dịch lại {{count}} đoạn loại này',
     more: 'Xem thêm ({{count}} lỗi nữa)',
+    moreHidden: 'Còn {{count}} lỗi chưa hiện. Lọc theo loại, hoặc xử lý bớt các lỗi trên để xem tiếp.',
     redoAsk:
       'Gửi {{count}} đoạn có lỗi “{{kind}}” cho AI dịch lại (có phí, trong trần ngân sách của tập). Đoạn đã sửa tay được giữ nguyên. Tiếp tục?',
     codes: {
@@ -1674,6 +1675,7 @@ export const vi = {
     change_pair_self: 'Một cặp xưng hô cần hai người khác nhau',
     share_cannot: 'Không chia sẻ được sổ tay này: mục “{{place}}” có ô quá dài. Hãy rút ngắn rồi thử lại',
     proposal_entry_missing: 'Sổ tay không có mục “{{name}}”',
+    suggest_model_changed: 'Model viết sổ tay vừa đổi thành {{model}} trong Cài đặt nên chưa hỏi gì; bấm lại để xem giá mới',
     suggest_request: 'Lời dặn cần có chữ và dài tối đa {{max}} ký tự',
     share_same_entry: 'Trong tệp có mục khác cũng chỉ mục này; chỉ nhận được mục đứng trước',
     share_person_missing: 'Tệp không có nhân vật “{{name}}”, hoặc không nhận được nhân vật đó',
@@ -1789,8 +1791,8 @@ export const vi = {
       whole: 'đọc hết tập và liệt kê từng đoạn sai',
       unknown: 'đọc lại bản dịch',
     },
-    resolveInboxButton: 'Để AI xử lý cả {{count}} chỗ',
-    resolveInboxAsk: 'AI xem cả {{count}} chỗ đang mở của tập, kể cả loại đang không hiện: sửa chỗ sai, bỏ qua chỗ báo nhầm, để lại chỗ chưa chắc cho bạn. Đoạn đã sửa tay được giữ nguyên.',
+    resolveInboxButton: 'Để AI xử lý {{count}} chỗ',
+    resolveInboxAsk: 'AI xem {{count}} chỗ đang mở của tập, kể cả loại đang không hiện: sửa chỗ sai, bỏ qua chỗ báo nhầm, để lại chỗ chưa chắc cho bạn. Đoạn đã sửa tay, đoạn chưa dịch và lỗi chung của cả tập không nằm trong số này.',
     summaryCounts: 'Đã sửa {{fixed}} · bỏ qua báo nhầm {{dismissed}} · cần xem {{escalated}} · đang mở {{open}}',
     redoCount: 'Vòng tự động đã dịch lại {{count}} đoạn',
     consistencyTitle: 'Nhận xét nhất quán toàn tập',

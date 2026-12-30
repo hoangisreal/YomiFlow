@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { CheckIcon } from '../../components/icons'
 import { Progress } from '../../components/ui'
-import { checksCut, doneKind, written } from '../../lib/jobs/finished'
+import { doneKind, written } from '../../lib/jobs/finished'
 import { percent } from '../../lib/text/format'
 import type { JobEvent } from '../../lib/jobs/jobs'
 import { STEP_MESSAGE } from '../../lib/jobs/progress'
@@ -20,7 +20,7 @@ function stepState(s: Summary, job: Pick<JobEvent, 'job'> | undefined, plan: Pla
   const idx = job ? STEP_KEYS.indexOf(job.job.kind as (typeof STEP_KEYS)[number]) : -1
   if (job && idx >= 0) return { current: idx, pct: Math.round(job.job.progress * 100) }
   // Stopped before its checks: every line is there, but the check step is not done.
-  if (doneKind(s)) return { current: checksCut(s.jobs) ? STEP_KEYS.indexOf('qa') : STEP_KEYS.length, pct: null }
+  if (doneKind(s)) return { current: s.checks_cut ? STEP_KEYS.indexOf('qa') : STEP_KEYS.length, pct: null }
   if (written(s) > 0) return { current: 1, pct: translatePct }
   const read = plan?.needs_prescan === false || s.volume.status === 'prescanned'
   return read ? { current: 1, pct: 0 } : { current: 0, pct: null }

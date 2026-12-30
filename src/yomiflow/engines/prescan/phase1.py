@@ -42,6 +42,7 @@ from yomiflow.engines.prescan.prompts import MAP_MAX_OUTPUT_REASONING, prompts_f
 from yomiflow.engines.prescan.reduce import (
     aggregate,
     check_reduced,
+    drop_self_words,
     no_characters_on_purpose,
     pair_lines,
     reduced_to_bible,
@@ -569,6 +570,9 @@ class _ReadAhead:
             if series_bible.address_style != style:
                 # The user switched style while the reduce call ran: derive for the one in force.
                 apply_style(fresh, series_bible.address_style, self.rules)
+            # Read by a version that kept them, and copied from there with a chapter's narrator.
+            drop_self_words(series_bible, typed=series_bible)
+            drop_self_words(fresh)
             merged = merge_bibles(
                 series_bible,
                 fresh,
@@ -578,6 +582,7 @@ class _ReadAhead:
                 # between would keep a word that this merge replaces.
                 lines=self._lines_naming(series_bible, fresh),
             )
+            drop_self_words(merged, typed=series_bible)  # somebody read under that name this time
             save_bible(self.conn, self.volume.series_id, merged)
         return merged
 

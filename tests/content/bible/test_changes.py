@@ -131,6 +131,10 @@ def test_a_pair_edited_in_a_later_volume_leaves_the_earlier_ones_alone() -> None
     assert (said(2), said(3), said(4)) == (("em", "anh"), ("tớ", "cậu"), ("tớ", "cậu"))
     in_first = _change(old, {**edit, "self_term": "tớ", "other_term": "cậu"}, volume=1)
     assert len(in_first.edges) == 2 and in_first.edges[0].status == "pinned"
+    # Volume 1 became volume 2: the pair read in it still counts from the very beginning.
+    old.edges[0].source_volume = 2
+    new = _change(old, {**edit, "self_term": "tớ", "other_term": "cậu"}, volume=2)
+    assert (said(1), said(2)) == (("em", "anh"), ("tớ", "cậu"))
 
 
 def test_a_pair_replaced_by_a_later_one_is_not_edited_from_after_it() -> None:
@@ -226,6 +230,10 @@ def test_the_code_of_a_deleted_person_goes_to_nobody_else() -> None:
         new, Bible(series="S", characters=[Character(id="rio", name="Rio")]), volume=2
     )
     assert rin not in [c.code for c in _change(merged, {"kind": "style", "text": "y"}).characters]
+    # Nor when the reading brings the code along.
+    rio = Character(id="rio", name="Rio", code=rin)
+    merged = merge_bibles(new, Bible(series="S", characters=[rio]), volume=2)
+    assert rin not in [c.code for c in merged.characters]
 
 
 def test_a_deleted_pair_takes_the_suggestion_against_it_along() -> None:
@@ -312,3 +320,35 @@ def test_one_entry_is_deleted_and_the_others_stay() -> None:
 def test_a_change_the_notebook_cannot_take(change: dict[str, Any], code: str) -> None:
     # After one it can take: nothing of the list may stay.
     assert _refused(_cast(), {"kind": "style", "text": "x"}, change) == code
+
+
+def test_deleting_one_of_two_entries_under_one_key_leaves_the_other() -> None:
+    bible = _cast()
+    bible.edges.append(bible.edges[0].model_copy(update={"self_term": "tớ"}))
+    key = "rin>tom@0.0.0"
+    gone = _change(bible, {"kind": "pair", "op": "delete", "key": key})
+    # The last one was in force, so that is what the reader saw and deleted.
+    assert [e.self_term for e in gone.edges if e.src == "rin"] == ["em"]
+
+
+def test_a_pair_split_in_the_volume_it_was_read_in_leaves_nothing_open() -> None:
+    """Volume 1 became volume 2: its pair counts from the start, and a new volume 1 uses it."""
+    bible = _cast()
+    bible.edges[0] = bible.edges[0].model_copy(update={"source_volume": 2, "doubt": "?"})
+    words = {"self_term": "tớ", "other_term": "cậu"}
+    edit = {"kind": "pair", "op": "edit", "key": "rin>tom@0.0.0"} | words
+    now = _change(bible, edit, volume=2)
+    # Reading volume 2 ahead again replaces what it said before, not the words of volume 1.
+    again = merge_bibles(now, Bible(series="S"), volume=2)
+    first, second = (again.effective_edge("rin", "tom", (n, 1, 1)) for n in (1, 2))
+    assert first is not None and second is not None
+    assert (first.self_term, first.doubt, second.self_term) == ("em", "", "tớ")
+
+
+def test_the_code_of_a_deleted_person_names_nobody() -> None:
+    """Old notes hold it: somebody called that is not who they were about."""
+    bible = _change(_change(_cast()), {"kind": "person", "op": "delete", "key": "rin"})
+    assert bible.retired_codes == ["ri"]
+    bible = _change(bible, {"kind": "person", "op": "add", "name": "Riku", "aliases": ["ri"]})
+    assert bible.character("ri") is None
+    assert (found := bible.character("Riku")) is not None and found.code != "ri"

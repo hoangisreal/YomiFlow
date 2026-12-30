@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
@@ -286,7 +287,7 @@ def test_a_notebook_given_away_is_taken_over_entry_by_entry(
     given = client.get(f"{url}/share")
     assert given.status_code == 200 and "QUOTE" not in given.text
     name = unquote(given.headers["content-disposition"].partition("UTF-8''")[2])
-    assert name == "S - sổ tay.json" and given.json()["series"] == "S"
+    assert name == "S - sổ tay.json" and given.json()["title"] == "S"
 
     # The same people under another id, another word for the gate, and nobody called Tom.
     mine = Character(id="lam", name="Rin", name_vi="Rin")
@@ -350,3 +351,15 @@ def test_the_desktop_app_saves_the_file_into_downloads(
     first, second = (Path(client.post(f"{url}/save").json()["path"]) for _ in range(2))
     assert first.parent == tmp_path / "Downloads" and first != second
     assert first.read_text(encoding="utf-8") == client.get(url).text
+
+
+def test_a_shared_notebook_does_not_replace_the_whole_one(
+    app: tuple[TestClient, Settings, int],
+) -> None:
+    client, _settings, vid = app
+    url = f"/api/v1/volumes/{vid}/bible"
+    before = client.get(url).json()
+    shared = json.loads(client.get(f"{url}/share").text)
+    body = {"bible": {"series": "S", **shared}, "revision": before["revision"]}
+    assert client.put(url, json=body).status_code == 422
+    assert client.get(url).json() == before

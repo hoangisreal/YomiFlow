@@ -34,6 +34,21 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------- helpers
+def drop_self_words(bible: Bible, *, typed: Bible | None = None) -> None:
+    """A word for "I" is nobody's nickname: with 僕 as one, they are in every chapter. Unless the
+    reader's own entry in the notebook ``typed`` has it: somebody is known by that very word."""
+    own = {
+        c.id: set(c.aliases)
+        for c in (typed.characters if typed is not None else [])
+        if c.status != "proposed"
+    }
+    for person in bible.characters:
+        mine = own.get(person.id, set())
+        person.aliases = [
+            a for a in person.aliases if a in mine or not JA_SELF.fullmatch(a.strip())
+        ]
+
+
 def check_reduced(reduced: Reduced, cast: CastList) -> None:
     """Refuse a reduce without characters for a book that has some.
 
@@ -275,8 +290,7 @@ def reduced_to_bible(
             )
         )
     # Only now: an edge may name the narrator by it. Kept, 僕 would find them in every chapter.
-    for person in bible.characters:
-        person.aliases = [a for a in person.aliases if not JA_SELF.fullmatch(a.strip())]
+    drop_self_words(bible)
     shown = {term_key(g.source): g.source for g in known_terms}
     for g in reduced.glossary:
         source = g.source.strip()

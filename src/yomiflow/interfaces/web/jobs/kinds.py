@@ -76,6 +76,7 @@ class _Job:
     compare: CompareSpec | None
     export_only: bool
     request: str
+    model: str | None  # the one the reader agreed to pay
 
 
 def _prescan(job: _Job) -> Outcome:
@@ -374,7 +375,12 @@ def _reference_learn(job: _Job) -> Outcome:
 
 def _notebook_suggest(job: _Job) -> Outcome:
     seen = services.suggest_changes(
-        job.settings, job.vid, job.request, progress=job.progress, cancel=job.cancel
+        job.settings,
+        job.vid,
+        job.request,
+        model=job.model,
+        progress=job.progress,
+        cancel=job.cancel,
     )
     n = len(seen.proposal.entries) if seen.proposal else 0
     return Outcome("notebook_suggest", f"đề xuất {n} mục cho sổ tay, chờ bạn chọn", {"entries": n})
@@ -418,6 +424,7 @@ def job_fn(
     start_over: services.StartOver | None = None,
     export_only: bool = False,
     request: str = "",
+    model: str | None = None,
 ) -> JobFn:
     """The work behind a job kind, for ``/api/v1`` (serve, sidecar)."""
     if (
@@ -447,6 +454,7 @@ def job_fn(
                 compare=compare,
                 export_only=export_only,
                 request=request,
+                model=model,
             )
         )
 
@@ -466,6 +474,7 @@ def start_checked(
     compare: CompareSpec | None = None,
     start_over: services.StartOver | None = None,
     request: str = "",
+    model: str | None = None,
 ) -> tuple[int, bool]:
     """Start a job on an active volume → ``(job id, created)``; NotFoundError for an unknown
     id, StoreError for an archived one (an old tab must not spend money on a replaced
@@ -486,6 +495,7 @@ def start_checked(
         start_over=start_over,
         export_only=export_only,
         request=request,
+        model=model,
     )
     if compare is not None:
         # Identical, free or malformed models are refused even while another job runs.

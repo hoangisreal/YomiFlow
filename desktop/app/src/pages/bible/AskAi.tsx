@@ -75,6 +75,7 @@ export function AskAi({
     start.mutate({
       kind: 'notebook-suggest',
       request,
+      model, // the one the question names, should Settings change it meanwhile
       ask: quota
         ? t('bible.ask.confirmQuota', { model }) + replaces
         : cost == null

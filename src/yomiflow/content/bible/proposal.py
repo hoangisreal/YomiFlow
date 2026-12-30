@@ -109,7 +109,7 @@ class _Asked:
         for c in changes:
             if isinstance(c, PersonChange) and c.op == "edit" and c.name:
                 for ref, name in (people or {}).items():
-                    if c.key in (ref, name):
+                    if c.key == ref or _alike(c.key, name):
                         self._names[ref].add(term_key(c.name))
         self._all: dict[str, _Ask] = {}
         self.added: dict[str, _Ask] = {}  # new people, by the id they get
@@ -151,16 +151,25 @@ class _Asked:
 
     def _known(self, ref: str) -> tuple[str, str] | None:
         """Id and name of a person here, or of one this list adds."""
-        now = [self._bible.by_id(ref), self._bible.by_name(ref)]
-        # By a name it had when the model was asked: the reader took the new one already.
-        now += [self._bible.by_id(i) for i, n in (self._people or {}).items() if n == ref]
+        # Whom the model was told of by that id or name: nobody else, whatever they are called now.
+        meant = self._meant(ref)
+        now = [self._bible.by_id(i) for i in meant or [ref]]
+        if not meant:
+            now.append(self._bible.by_name(ref))
         for found in now:
             if found is not None and self._same(found):
                 return found.id, found.name
+        if ref in (self._people or {}):
+            return None
         for new_id, ask in self.added.items():
             if ref == new_id or term_key(ref) == term_key(ask.label):
                 return new_id, ask.label
         return None
+
+    def _meant(self, ref: str) -> list[str]:
+        """Ids of the people who had this id, or else this name, when the model was asked."""
+        people = self._people or {}
+        return [ref] if ref in people else [i for i, n in people.items() if _alike(n, ref)]
 
     def _same(self, person: Character) -> bool:
         if person.id not in self._names:
@@ -169,8 +178,9 @@ class _Asked:
 
     def _person(self, change: PersonChange) -> None:
         name = (change.name or "").strip()
-        # Renamed already, once the change was taken: by the new name.
-        known = self._known(name if change.op == "add" else change.key) or self._known(name)
+        known = self._known(name if change.op == "add" else change.key)
+        if known is None and not self._meant(change.key):
+            known = self._known(name)  # a key made up, or of somebody this very list renames
         if known is not None:
             if change.op == "add":
                 here = self._bible.by_id(known[0])
@@ -227,7 +237,18 @@ class _Asked:
                 # Other words have replaced these by now, maybe the ones asked for here.
                 change = change.model_copy(update={"key": edge_key(now)})
         ask = self._ask("pair", f"{src[0]}>{dst[0]}", f"{src[1]} → {dst[1]}")
-        ask.changes.append(change)
+        last = ask.changes[-1] if ask.changes else None
+        if (
+            isinstance(last, PairChange)
+            and (last.op, last.key) == (change.op, change.key)
+            and change.op != "delete"
+        ):
+            # One pair in two parts. Made one after the other, the first starts a new stage from
+            # this volume on, and the second would be about the stage before it.
+            said = {k: v for k, v in change if v is not None}
+            ask.changes[-1] = last.model_copy(update=said)
+        else:
+            ask.changes.append(change)
         ask.needs = [self.added[ref] for ref in (src[0], dst[0]) if ref in self.added]
 
     def _term(self, change: TermChange) -> None:
@@ -258,6 +279,10 @@ class _Asked:
             ask.changes.append(change)
         elif change.op != "delete":
             self._refuse("term", name)
+
+
+def _alike(one: str, other: str) -> bool:
+    return term_key(one) == term_key(other)
 
 
 def _plain(change: NotebookChange) -> NotebookChange:

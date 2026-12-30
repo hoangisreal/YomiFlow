@@ -28,6 +28,7 @@ from yomiflow.content.bible.share import (
     shared_text,
 )
 from yomiflow.content.bible.xungho import Relation, load_rules
+from yomiflow.engines.prescan.suggest import suggest_prompt
 from yomiflow.shared.errors import code_of
 
 
@@ -104,7 +105,7 @@ def test_the_file_has_no_text_of_the_book() -> None:
     assert "QUOTE" not in text and "tao" not in text
     assert set(json.loads(text)) == {
         "yomiflow_notebook",
-        "series",
+        "title",
         "style_notes",
         "people",
         "pairs",
@@ -463,3 +464,26 @@ def test_another_file_is_refused_with_its_reason(text: str, code: str) -> None:
     with pytest.raises(ShareError) as err:
         read_shared(text)
     assert (code_of(err.value) or [""])[0] == code
+
+
+def test_the_file_never_passes_for_a_whole_notebook() -> None:
+    """Read as one it is empty of people, pairs and terms, and would replace everything."""
+    raw = json.loads(_file(_theirs()))
+    with pytest.raises(ValueError, match="--merge"):
+        Bible.model_validate(raw)
+    # 0.6.2 knows nothing of the format: what it asks of a notebook must be missing.
+    assert "series" not in raw
+
+
+def test_a_kept_line_from_an_older_term_set_is_not_given_away() -> None:
+    """Those files did not say which entries are kept, so it came in as an ordinary term."""
+    line = "The lantern vanished behind the hill."
+    terms = [(line, line), ("Moon Gate", "Cổng Trăng")]
+    mine = Bible(
+        series="M",
+        glossary=[GlossaryEntry(source=s, target=t, status="confirmed") for s, t in terms],
+    )
+    text = shared_text(share(mine, "Public"))
+    assert "lantern" not in text and "Moon Gate" in text
+    asked = suggest_prompt(mine, "x", volume=1)
+    assert "lantern" not in asked and "Moon Gate" in asked

@@ -20,6 +20,7 @@ import { stepPrice, usePlan, useStartJob, useVid } from '../lib/jobs/volume'
 
 // Rows per "show more": a book can hold tens of thousands of findings.
 const PAGE = 100
+const MOST = 2000 // the API gives no more at once, and nobody reads on past them
 
 export function Inbox() {
   const { t, i18n } = useTranslation()
@@ -56,8 +57,8 @@ export function Inbox() {
   const navigate = useNavigate()
   // A job, not a bare check: its row is what tells every screen that the volume was checked.
   const recheck = () => start.mutate({ kind: 'qa' })
-  // The job takes every open finding, whatever the filter shows.
-  const open = (issues.data?.kinds ?? []).reduce((n, k) => n + k.issues, 0)
+  // Whatever the filter shows, but not what the job leaves out (a line without a translation...).
+  const open = issues.data?.resolvable ?? 0
   const price = stepPrice(plan, 'resolve-issues', i18n.language)
   const resolveAll = () =>
     start.mutate(
@@ -67,9 +68,11 @@ export function Inbox() {
       },
       { onSuccess: (res) => void (res && navigate({ to: '/v/$vid', params: { vid: String(vid) } })) },
     )
-  // Only the dismissed row changes: drop it here instead of loading every finding again.
+  // Only the dismissed row changes: drop it here instead of loading every finding again, unless it
+  // makes room for one that no "show more" would bring.
   const dismissed = (iid: number) => {
-    void qc.invalidateQueries({ queryKey: ['volume', vid, 'issues'], refetchType: 'none' })
+    const next = limit === MOST && (issues.data?.total ?? 0) > MOST
+    void qc.invalidateQueries({ queryKey: ['volume', vid, 'issues'], refetchType: next ? 'active' : 'none' })
     qc.setQueryData<IssuePage>(issuePageKey(vid, filterKey), (p) => p && dropIssue(p, iid))
     void qc.invalidateQueries({ queryKey: ['volume', vid, 'summary'] })
   }
@@ -124,7 +127,7 @@ export function Inbox() {
             <Button variant="ghost" onClick={recheck} disabled={busy} pending={start.isPending && kind === 'qa'}>
               {t('inbox.rerun')}
             </Button>
-            {shown.length > 0 && (
+            {open > 0 && (
               <Button
                 variant="ghost"
                 onClick={resolveAll}
@@ -194,8 +197,9 @@ export function Inbox() {
           </ul>
         </section>
       ))}
-      {left > 0 && (
-        <Button variant="ghost" onClick={() => setLimit((n) => n + PAGE * 5)} disabled={issues.isFetching}>
+      {left > 0 && limit === MOST && <p className="text-sm text-ink-muted">{t('inbox.moreHidden', { count: left })}</p>}
+      {left > 0 && limit < MOST && (
+        <Button variant="ghost" onClick={() => setLimit((n) => Math.min(n + PAGE * 5, MOST))} disabled={issues.isFetching}>
           {t('inbox.more', { count: left })}
         </Button>
       )}

@@ -143,11 +143,39 @@ def _bible_merge(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+ID_SHOWN = 8  # characters of a proposal's id: enough, only one waits at a time
+
+
+def _usage(why: str) -> int:
+    _say_error(why)
+    _OUT.fail("UsageError", why)
+    return ExitCode.USAGE
+
+
 def _bible_suggest(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.usecases import services
 
-    seen = services.suggest_changes(settings, args.volume_id, args.request, progress=_progress)
-    assert seen.proposal is not None  # just made
+    named: str | None = args.proposal
+    if args.request is not None and named is not None:
+        return _usage("--proposal là để lưu đề xuất đã có, không dùng chung với lời dặn mới")
+    if args.request is None and args.apply and named is None:
+        return _usage(
+            "xem đề xuất và mã của nó trước (cùng lệnh này, không có --apply), rồi thêm --proposal"
+        )
+    if args.request is None:
+        seen = services.proposal_view(settings, args.volume_id)
+    else:
+        seen = services.suggest_changes(settings, args.volume_id, args.request, progress=_progress)
+    if seen.proposal is None:
+        why = "chưa có đề xuất nào cho tập này: thêm lời dặn để hỏi AI"
+        _say_error(why)
+        _OUT.fail("NoProposal", why)
+        return ExitCode.ERROR
+    if named is not None and (len(named) < ID_SHOWN or not seen.proposal.id.startswith(named)):
+        why = f"đề xuất {named!r} không còn: đã có câu trả lời khác từ lúc đó"
+        _say_error(why)
+        _OUT.fail("ProposalGone", why)
+        return ExitCode.ERROR
     if seen.proposal.answer:
         print(seen.proposal.answer)
     entries = seen.proposal.entries
@@ -161,11 +189,30 @@ def _bible_suggest(args: argparse.Namespace, settings: Settings) -> int:
     deletions = sum(e.state == "deleted" for e in entries)
     changes = [change for e in entries if e.state != "deleted" for change in e.changes]
     saved = None
-    if args.apply and changes and not seen.proposal.dry_run:
-        saved = services.change_notebook(settings, args.volume_id, changes, revision=seen.revision)
+    sample = seen.proposal.dry_run
+    if args.apply and changes and not sample and not args.dry_run:
+        # Only on the notebook the model was shown: nobody sees here what an edit made since loses.
+        asked_of = seen.proposal.revision
+        try:
+            saved = services.change_notebook(settings, args.volume_id, changes, revision=asked_of)
+        except services.BibleConflictError:
+            why = (
+                "sổ tay hoặc số tập đã đổi từ lúc hỏi AI nên chưa lưu gì; đề xuất vẫn còn: chọn "
+                "từng mục ở "
+                "trang Sổ tay, thẻ “Nhờ AI”"
+            )
+            _say_error(why)
+            _OUT.fail("BibleConflictError", why)
+            return ExitCode.ERROR
         _hint_bible_retranslate(args.volume_id, saved.changed_characters)
+    elif sample:
+        print("đây là câu trả lời mẫu, không lưu vào sổ tay")
     elif changes:
-        print("chưa lưu gì: chọn từng mục ở trang Sổ tay, hoặc chạy lại với --apply")
+        print(
+            "chưa lưu gì: chọn từng mục ở trang Sổ tay, hoặc lưu đúng các mục này, không hỏi AI "
+            f"lại: yomiflow bible-suggest {args.volume_id} --apply "
+            f"--proposal {seen.proposal.id[:ID_SHOWN]}"
+        )
     if args.apply and deletions:
         print(f"không tự xóa {deletions} mục: mở trang Sổ tay, thẻ “Nhờ AI”, để chọn")
     _result(

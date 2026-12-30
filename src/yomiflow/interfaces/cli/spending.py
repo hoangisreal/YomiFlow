@@ -101,6 +101,8 @@ def _spends(
 
 
 def _will_spend(args: argparse.Namespace, settings: Settings, *, ready_only: bool = False) -> bool:
+    if args.command == "bible-suggest" and args.request is None:
+        return False  # the answer already paid for
     if args.command == "probe":  # it tries one model, which may not be the configured one
         spec = args.probe_model or args.model
         choice = ModelChoice.parse(spec) if spec else settings.translate

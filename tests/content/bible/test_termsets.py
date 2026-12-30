@@ -152,3 +152,16 @@ def test_a_term_set_keeps_the_other_names_of_a_term(tmp_path: Path) -> None:
     assert termsets.merge_terms(bible, loaded).skipped == ["Student Council"]
     termsets.write_termset(path, [council.model_copy(update={"aliases": []})])
     assert path.read_text(encoding="utf-8").splitlines()[0] == "source,target,note"
+
+
+def test_a_phrase_kept_as_it_is_stays_one_through_a_term_set(tmp_path: Path) -> None:
+    """As an ordinary term it would be shared, and sent to the model that edits the notebook."""
+    path = termsets.termset_path(tmp_path, "kept")
+    kept = GlossaryEntry(source="Per aspera", target="Per aspera", category="keep")
+    gate = GlossaryEntry(source="Moon Gate", target="Cổng Trăng", category="place")
+    termsets.write_termset(path, [kept, gate])
+    loaded = termsets.read_termset(path)
+    assert [(e.source, e.category) for e in loaded] == [
+        ("Per aspera", "keep"),
+        ("Moon Gate", "term"),
+    ]

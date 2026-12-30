@@ -138,7 +138,8 @@ def from_volume_on(bible: Bible, edge: Edge, volume: int) -> Edge:
     Raises :class:`ChangeError` for a pair whose words another one has replaced by then: the edit
     would change only the earlier volumes."""
     start = Anchor(volume=volume, chapter=1, segment=1)
-    if edge.source_volume == volume or edge.anchor_key() >= start.key():
+    # Whatever volume it was read in: one of volume 1 counts from the start also as volume 2.
+    if volume <= 1 or edge.anchor_key() >= start.key():
         return edge
     if bible.effective_edge(edge.src, edge.dst, start.key()) is not edge:
         raise coded(
@@ -146,9 +147,13 @@ def from_volume_on(bible: Bible, edge: Edge, volume: int) -> Edge:
             "edge_past",
             volume=volume,
         )
-    edge = edge.model_copy(update={"anchor": start, "source_volume": volume}, deep=True)
-    bible.edges.append(edge)
-    return edge
+    split = edge.model_copy(update={"anchor": start, "source_volume": volume}, deep=True)
+    bible.edges.append(split)
+    if edge.source_volume == volume:
+        # Read here under an earlier number. What stays is for the volumes before: reading this one
+        # ahead again must not take it away, nor its doubt stop this one.
+        edge.source_volume, edge.doubt = None, ""
+    return split
 
 
 # ---------------------------------------------------------------------- people
@@ -204,8 +209,9 @@ def _change_pair(bible: Bible, change: PairChange, volume: int, rules: Sequence[
                 "edge_missing",
                 key=change.key,
             )
-        if change.op == "delete":
-            bible.edges = [e for e in bible.edges if e not in found]
+        if change.op == "delete" and len({e.pair() for e in found}) == 1:
+            # Of two under one key the last is in force, so that is the one the reader sees.
+            bible.edges = [e for e in bible.edges if e is not found[-1]]
             # A suggestion was made against the pair that is gone.
             left = {e.pair() for e in bible.edges}
             gone = found[0].pair()

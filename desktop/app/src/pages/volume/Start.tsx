@@ -72,10 +72,10 @@ export function Start({
       <NextStepPanel
         title={label}
         lines={
-          <>
-            {p && <p>{t('flow.estimate', { range, time, model: p.model })} · {t('volume.stopAnytime')}</p>}
-            <p className="max-w-prose">{t(auto ? 'flow.howAuto' : p?.needs_prescan === false ? 'flow.howKnown' : 'flow.how')}</p>
-          </>
+          // The price is on the button, and with the time and the model in the panel below.
+          <p className="max-w-prose">
+            {t(auto ? 'flow.howAuto' : p?.needs_prescan === false ? 'flow.howKnown' : 'flow.how')} {t('volume.stopAnytime')}
+          </p>
         }
         action={
           <>

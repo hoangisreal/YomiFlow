@@ -18,6 +18,8 @@ export function doneKind(s: Counts): 'translated' | 'dry' | 'missing' | null {
   return missing > 0 ? 'missing' : 'translated'
 }
 
+type Jobs = { kind: string; status: string }[]
+
 // Jobs that neither write lines nor check them: how they ended says nothing about the checks.
 const NO_LINES = new Set(['prescan', 'compare', 'reference-learn', 'notebook-suggest'])
 
@@ -25,7 +27,7 @@ const NO_LINES = new Set(['prescan', 'compare', 'reference-learn', 'notebook-sug
  * The last job that writes lines did not end well, so the checks at its end may not have run
  * (newest first): an empty list then means "not looked at", not "nothing found".
  */
-export function checksCut(jobs: { kind: string; status: string }[]): boolean {
+export function checksCut(jobs: Jobs): boolean {
   const last = jobs.find((j) => !NO_LINES.has(j.kind))
   return last !== undefined && last.status !== 'done'
 }
@@ -35,7 +37,8 @@ export function checksCut(jobs: { kind: string; status: string }[]): boolean {
  * list on an untranslated volume means "nothing checked yet", not "no issues" (trial report
  * 2026-12-18: "No issues left. Nice!" at 0/18 lines). Dry-run echoes are not translations.
  */
-export function inboxEmpty(s: Counts): 'nothing' | 'partial' | 'clean' {
+export function inboxEmpty(s: Counts & { jobs: Jobs }): 'nothing' | 'unchecked' | 'partial' | 'clean' {
   if (s.translated === 0) return 'nothing'
+  if (checksCut(s.jobs)) return 'unchecked'
   return s.translated < s.segments ? 'partial' : 'clean'
 }

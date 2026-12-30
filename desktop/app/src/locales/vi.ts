@@ -285,7 +285,7 @@ export const vi = {
       unpriced: 'Chưa có bảng giá trước cho {{models}} — app tự cập nhật nếu API trả chi phí thực theo lượt gọi.',
     },
     paid: 'Việc này gọi AI và có thể tốn phí. Tiếp tục?',
-    paidAbout: 'Việc này gọi AI, ước tính {{cost}} (trong trần ngân sách của tập). Tiếp tục?',
+    paidAbout: 'Việc này gọi AI ({{cost}}, trong trần ngân sách của tập). Tiếp tục?',
     exportUnfinishedAsk: 'Còn {{count}} đoạn chưa dịch: bản EPUB sẽ để nguyên bản gốc ở những đoạn đó. Vẫn xuất?',
     bible: 'Sổ tay bộ truyện',
     editor: 'Biên tập song ngữ',
@@ -333,7 +333,7 @@ export const vi = {
     sourceLang: { en: 'Tiếng Anh', ja: 'Tiếng Nhật (bản gốc)' },
     characters: '{{count}} nhân vật',
     stepsLabel: 'Tiến trình',
-    stopAnytime: 'có thể dừng bất cứ lúc nào',
+    stopAnytime: 'Có thể dừng bất cứ lúc nào.',
     more: 'Thêm thao tác',
     chapterState: { done: 'Đã dịch', partial: 'Đang dịch', none: 'Chưa dịch' },
     allChapters: 'Xem cả {{count}} chương',
@@ -577,8 +577,6 @@ export const vi = {
       'Dịch cả tập: ước tính {{range}}, không đặt trần chi tiêu. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     askUnpriced:
       'Dịch cả tập: chưa có bảng giá trước cho {{models}}, nên chi tiêu theo hạn mức trên tài khoản nhà cung cấp AI của bạn (app tự cập nhật nếu API trả usage.cost). Bắt đầu?',
-    askUnpricedAgain:
-      'Hỏi lại một lần: app không đếm được tiền {{models}} tiêu. Nên đặt giới hạn chi tiêu ngay trên trang của nhà cung cấp AI. Vẫn dịch?',
     askQuota:
       'Dịch cả tập, có dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi tiêu không dừng được phần này. Bắt đầu?',
     modeLabel: 'Chế độ dịch',
@@ -588,8 +586,7 @@ export const vi = {
       auto: 'Bấm một lần, AI làm hết đến tệp EPUB. Chỗ nào AI chưa chắc thì để lại cho bạn xem.',
     },
     startAuto: 'Dịch tự động',
-    howAuto:
-      'YomiFlow tự duyệt sổ tay, dịch cả tập, chạy tổng duyệt AI, dịch lại các dòng còn lỗi QA, rồi xuất EPUB. Nếu còn vài đoạn không model nào dịch được, YomiFlow vẫn chạy đến cùng và liệt kê chúng cho bạn.',
+    howAuto: 'YomiFlow tự duyệt sổ tay, dịch cả tập, nhờ AI duyệt lại, dịch lại dòng còn lỗi, rồi xuất EPUB.',
     askAuto:
       'Dịch tự động cả tập: ước tính {{range}} (~{{time}}), tự dừng nếu vượt {{cap}}. Chế độ tự động tự duyệt sổ tay, chạy tổng duyệt AI kèm lượt dịch lại có giới hạn, và để các chỗ còn lại cho bạn xem. Tiền trừ vào tài khoản nhà cung cấp AI của bạn. Bắt đầu?',
     askAutoNoCap:
@@ -602,7 +599,6 @@ export const vi = {
     quota: 'dùng hạn mức gói',
     local: '0 đ · chạy trên máy này',
     free: '0 đ',
-    estimate: 'Ước tính {{range}} · {{time}} · {{model}}',
     spentSoFar: 'đã tiêu {{usd}}',
     cap: 'Dừng nếu vượt {{cap}}',
     unpricedCap: 'Giới hạn chi tiêu theo tài khoản nhà cung cấp AI',
@@ -677,7 +673,7 @@ export const vi = {
     redoAsk:
       'Gửi {{count}} đoạn này cho AI dịch lại (có phí, trong trần ngân sách của tập). Đoạn đã sửa tay được giữ nguyên. Tiếp tục?',
     openAll: 'Mở toàn bộ bản dịch để đọc và chỉnh',
-    getBook: 'Lấy tệp EPUB',
+    getBook: 'Xuất hoặc tải EPUB',
     allIssues: 'Xem cả {{count}} chỗ',
     steps: {
       title: 'Từng bước',
@@ -1140,10 +1136,8 @@ export const vi = {
     nothingYet: 'Chưa có gì để soát: tập này chưa dịch đoạn nào.',
     nothingYetHint: 'Dịch tập này trước, rồi quay lại đây xem các chỗ cần sửa.',
     toVolume: 'Tới trang tập',
-    dismiss: 'Bỏ qua',
     rerun: 'Soát lại',
     all: 'Tất cả loại',
-    goto: 'Tới đoạn',
     volumeLevel: 'Cả tập',
     severity: { error: 'lỗi', warning: 'cảnh báo', dev: 'ghi chú' },
     redo: 'Dịch lại {{count}} dòng loại này',
@@ -1441,6 +1435,8 @@ export const vi = {
     learn: 'Học tên, thuật ngữ, xưng hô',
     learnHint:
       'Mục học được vào sổ tay ở trạng thái “AI đề xuất”, kèm câu trích làm bằng chứng; mục bạn đã sửa hay chốt không bị ghi đè. Có mục mới thì sổ tay cần duyệt lại trước khi dịch.',
+    learnAgain:
+      'Hỏi lại lần nữa: YomiFlow không đếm được lượt học này tiêu bao nhiêu. Hãy đặt giới hạn chi ở trang của nhà cung cấp. Vẫn học?',
     learnAskQuota:
       'Gửi trích đoạn bản dịch cho nhà cung cấp AI để học tên, thuật ngữ và xưng hô? Khoảng {{calls}} lần gọi, dùng hạn mức gói thuê bao của {{models}}. YomiFlow không biết gói còn bao nhiêu, và trần chi tiêu không dừng được phần này.',
     learnAsk:
@@ -1790,8 +1786,8 @@ export const vi = {
       whole: 'đọc hết tập và liệt kê từng dòng sai',
       unknown: 'đọc lại bản dịch',
     },
-    resolveInboxButton: 'Để AI tự xử lý cảnh báo',
-    resolveInboxAsk: 'Chạy vòng lặp AI tự sửa / xác nhận báo nhầm cho các cảnh báo QA đang mở (tối đa 2 lượt, không ghi đè dòng đã sửa tay)?',
+    resolveInboxButton: 'Để AI xử lý cả {{count}} chỗ',
+    resolveInboxAsk: 'AI xem cả {{count}} chỗ đang mở của tập, kể cả loại đang không hiện: sửa chỗ sai, bỏ qua chỗ báo nhầm, để lại chỗ chưa chắc cho bạn. Dòng đã sửa tay được giữ nguyên.',
     summaryCounts: 'Đã sửa {{fixed}} · bỏ qua báo nhầm {{dismissed}} · cần xem {{escalated}} · đang mở {{open}}',
     redoCount: 'Vòng tự động đã dịch lại {{count}} dòng',
     consistencyTitle: 'Nhận xét nhất quán toàn tập',

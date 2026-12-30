@@ -32,14 +32,21 @@ describe('checksCut', () => {
 
 describe('inboxEmpty', () => {
   it('never calls an untranslated volume free of issues', () => {
-    expect(inboxEmpty({ segments: 18, translated: 0, dry_run: 0 })).toBe('nothing')
+    expect(inboxEmpty({ segments: 18, translated: 0, dry_run: 0, jobs: [] })).toBe('nothing')
     // A dry run only echoed the English: still nothing checked.
-    expect(inboxEmpty({ segments: 18, translated: 0, dry_run: 18 })).toBe('nothing')
-    expect(inboxEmpty({ segments: 0, translated: 0 })).toBe('nothing')
+    expect(inboxEmpty({ segments: 18, translated: 0, dry_run: 18, jobs: [] })).toBe('nothing')
+    expect(inboxEmpty({ segments: 0, translated: 0, jobs: [] })).toBe('nothing')
   })
 
   it('says how much was checked while the volume is half done', () => {
-    expect(inboxEmpty({ segments: 18, translated: 5, dry_run: 0 })).toBe('partial')
-    expect(inboxEmpty({ segments: 18, translated: 18, dry_run: 0 })).toBe('clean')
+    expect(inboxEmpty({ segments: 18, translated: 5, dry_run: 0, jobs: [] })).toBe('partial')
+    expect(inboxEmpty({ segments: 18, translated: 18, dry_run: 0, jobs: [] })).toBe('clean')
+  })
+
+  it('says nothing was looked at when the last run stopped before its checks', () => {
+    const jobs = [{ kind: 'pipeline', status: 'cancelled' }]
+    expect(inboxEmpty({ segments: 18, translated: 5, jobs })).toBe('unchecked')
+    expect(inboxEmpty({ segments: 18, translated: 18, jobs })).toBe('unchecked')
+    expect(inboxEmpty({ segments: 18, translated: 0, jobs })).toBe('nothing')
   })
 })

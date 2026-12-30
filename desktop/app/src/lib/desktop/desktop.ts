@@ -2,7 +2,6 @@
 // they are absent: notifications are skipped and updates report "not available".
 import { invoke as tauriInvoke, isTauri } from '@tauri-apps/api/core'
 import { listen as tauriListen } from '@tauri-apps/api/event'
-import { getCurrentWindow } from '@tauri-apps/api/window'
 
 export interface UpdateInfo {
   enabled: boolean // false until a release carries the signing key and an endpoint
@@ -28,15 +27,23 @@ export function inDesktop(): boolean {
   return isTauri()
 }
 
-/** Asks `mayClose` when the user closes the window; returns the stop. While this listens, only the
- * page can close the window: listen no longer than needed, or a page that hangs keeps it open. */
+/** Asks `mayClose` when the user closes the window; returns the stop. The shell (`closing.rs`) asks
+ * once each time it is told that something is unsaved, so that a page that hangs can be closed. */
 export function beforeClose(mayClose: () => Promise<boolean>): () => void {
   if (!isTauri()) return () => {}
-  const stop = getCurrentWindow().onCloseRequested(async (event) => {
-    if (!(await mayClose())) event.preventDefault()
+  let on = true
+  const failed = (err: unknown) => console.warn('cannot ask before the window closes', err)
+  const tell = (unsaved: boolean) => void tauriInvoke('set_unsaved', { unsaved }).catch(failed)
+  const stop = tauriListen('close-asked', () => {
+    if (on) tell(true)
+    void mayClose().then((yes) => (yes ? tauriInvoke('close_window') : undefined)).catch(failed)
   })
-  stop.catch((err: unknown) => console.warn('cannot ask before the window closes', err))
-  return () => void stop.then((off) => off(), () => undefined)
+  stop.then(() => on && tell(true), failed) // only once the question can be heard
+  return () => {
+    on = false
+    tell(false)
+    void stop.then((off) => off(), () => undefined)
+  }
 }
 
 /** System notification; the shell shows it only while the window is in the background. */

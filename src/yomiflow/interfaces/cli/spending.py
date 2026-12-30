@@ -54,7 +54,7 @@ def _spends(
     ``ready_only`` leaves out a spare model that cannot start here. Off by default: the gate for
     scripts asks before the secret store is open, when nobody knows who has a key.
     ``reread``: translating starts over with reading ahead."""
-    from yomiflow.usecases.estimate import in_ollama_cloud, without_price
+    from yomiflow.usecases.estimate import in_ollama_cloud, is_local, without_price
     from yomiflow.usecases.services import spare_models
 
     whole = [settings.translate, *spare_models(settings, ready_only=ready_only)]
@@ -93,7 +93,7 @@ def _spends(
             return True
         # A server elsewhere that takes no key: one with a price costs money, the reader's own
         # other computer does not.
-        if not profile.is_local and not without_price(settings, [choice]):
+        if not is_local(settings, choice) and not without_price(settings, [choice]):
             return True
     return False
 

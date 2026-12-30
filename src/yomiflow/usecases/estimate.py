@@ -104,9 +104,13 @@ def in_ollama_cloud(model: str) -> bool:
 
 
 def is_local(settings: Settings, choice: ModelChoice) -> bool:
-    """A model served on this machine (Ollama, LM Studio): it costs no money."""
+    """A model served on this machine (Ollama, LM Studio): it costs no money. One with a price in
+    config.toml does: a gateway here (LiteLLM…) that passes the calls on."""
     profile = settings.providers.get(choice.provider)
-    return profile is not None and profile.is_local and not in_ollama_cloud(choice.model)
+    if profile is None or not profile.is_local or in_ollama_cloud(choice.model):
+        return False
+    price = profile.prices.get(choice.model)
+    return price is None or not (price.input or price.output)
 
 
 def serial_seconds_per_ktok(conn: sqlite3.Connection, choice: ModelChoice) -> float | None:

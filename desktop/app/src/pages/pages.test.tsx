@@ -831,6 +831,18 @@ it('a trial stays possible when only the review model is not connected', async (
   expect(screen.queryByRole('button', { name: 'Try the first chapter' })).toBeNull()
 })
 
+it('with no key at all, the page asks for one in a line and names no model', async () => {
+  db.translated = 0
+  const missing = ['translate', 'prescan_map', 'prescan_reduce'].map((stage) => ({
+    stage, model: 'deepseek:deepseek-flash', connection: 'deepseek', label: 'DeepSeek', status: 'missing_key',
+  }))
+  db.plan = { ...db.plan, ready: false, sample_ready: false, not_ready: missing as never[] }
+  await open('/v/1')
+  const note = (await screen.findByText(i18n.t('connect.title'))).closest('[role="status"]')!
+  expect(note).toHaveTextContent('Add an API key in Settings')
+  expect(note).not.toHaveTextContent(/deepseek/i)
+})
+
 it('side by side, a save does not scroll back to the line the link named', async () => {
   const scrolled: string[] = []
   vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function scroll(this: Element) {
@@ -1199,7 +1211,7 @@ describe('an empty shelf', () => {
     expect(screen.getByRole('heading', { name: i18n.t('library.ways.title') })).toBeVisible()
     for (const way of ['api', 'local', 'plan']) expect(screen.getByText(i18n.t(`library.ways.${way}`))).toBeVisible()
     // What it takes is said once, not as a warning above the shelf as well.
-    expect(screen.queryByText(i18n.t('connect.banner'))).toBeNull()
+    expect(screen.queryByText(i18n.t('connect.body'))).toBeNull()
     const sample = screen.getByRole('button', { name: i18n.t('library.sample') })
     expect(sample).toHaveAccessibleDescription(i18n.t('library.sampleHint'))
     fireEvent.click(sample)

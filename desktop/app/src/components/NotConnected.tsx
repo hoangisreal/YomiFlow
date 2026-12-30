@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useTranslation } from 'react-i18next'
-import { stoppedApps, type StageReadiness } from '../lib/jobs/readiness'
+import { stepsToName, stoppedApps, type StageReadiness } from '../lib/jobs/readiness'
 import { Button, Panel } from './ui'
 
 // Same shape as <Button> primary/md: a link styled as the page's one main action.
@@ -12,13 +12,14 @@ const MAIN_LINK =
 
 function Rows({ rows }: { rows: StageReadiness[] }) {
   const { t } = useTranslation()
+  if (rows.length === 0) return null
   return (
     <ul className="mt-1 space-y-0.5 text-sm text-ink-muted">
       {rows.map((r) => (
         <li key={r.stage}>
           {t('connect.row', {
             stage: t(`connect.stage.${r.stage}`),
-            model: r.model,
+            provider: r.label || r.connection,
             status: t(`connect.status.${r.status}`, { defaultValue: r.status }),
           })}
         </li>
@@ -56,9 +57,8 @@ export function NotConnected({ rows, main = false }: { rows: StageReadiness[]; m
     return (
       <div role="status" className="rounded-(--radius-card) border border-amber/40 bg-amber-soft px-4 py-3 text-sm">
         <p className="font-medium">{title}</p>
-        <p className="mt-0.5 text-ink-muted">{stopped.only ? t('connect.notRunningBody', { app }) : t('connect.banner')}</p>
-        {!stopped.only && <p className="mt-1 text-ink-muted">{t('connect.suggest')}</p>}
-        <Rows rows={rows} />
+        <p className="mt-0.5 text-ink-muted">{stopped.only ? t('connect.notRunningBody', { app }) : t('connect.body')}</p>
+        <Rows rows={stepsToName(rows)} />
         <div className="mt-2 flex flex-wrap items-center gap-4">
           {again}
           <Link to="/settings" className="inline-block font-medium text-moss underline underline-offset-4">
@@ -75,8 +75,7 @@ export function NotConnected({ rows, main = false }: { rows: StageReadiness[]; m
           <p className="text-xs text-ink-muted">{t('volume.nextStep')}</p>
           <p className="mt-0.5 text-[17px] leading-6 font-semibold">{title}</p>
           <p className="mt-1 max-w-prose text-sm text-ink-muted">{stopped.only ? t('connect.notRunningBody', { app }) : t('connect.body')}</p>
-          {!stopped.only && <p className="mt-1 max-w-prose text-sm text-ink-muted">{t('connect.suggest')}</p>}
-          <Rows rows={rows} />
+          <Rows rows={stepsToName(rows)} />
         </div>
         <div className="flex flex-wrap items-center gap-3">
           {again}

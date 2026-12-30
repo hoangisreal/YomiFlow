@@ -18,6 +18,15 @@ export function stoppedApps(rows: readonly StageReadiness[]): { apps: string[]; 
   return { apps: [...new Set(stopped.map((r) => r.label || r.connection))], only: stopped.length > 0 && stopped.length === rows.length }
 }
 
+const STEPS = 3 // reading ahead, merging the notebook, translating
+
+/** The steps to list one by one. None when every step only lacks a key: nobody chose those models
+ *  yet, and naming the preset ones reads as if the app needed them. */
+export function stepsToName(rows: readonly StageReadiness[]): StageReadiness[] {
+  const nothingYet = rows.length >= STEPS && rows.every((r) => r.status === 'missing_key')
+  return nothingYet ? [] : [...rows]
+}
+
 /** Every paid step's model; under ['connections'] so saving a key on Settings refreshes it. */
 export function useReadiness() {
   return useQuery({

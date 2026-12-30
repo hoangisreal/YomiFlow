@@ -826,11 +826,8 @@ export const en: Dict = {
   },
   connect: {
     title: 'No AI connected yet',
-    body: 'The steps below need an AI that is ready before translating. In Settings: choose where keys are kept (or open the secret store), paste an API key, then press “Use this provider for every step” (or pick a model per step). A model that runs on this computer (Ollama, LM Studio) needs no key. Nothing has been spent.',
-    banner: 'Add an API key in Settings before translating a book.',
-    suggest:
-      'Not sure which? DeepSeek is cheap and good enough for a reading copy: a light-novel volume usually costs about 5,000–20,000 VND (0.2–0.7 USD); off-peak hours cost half.',
-    row: '{{stage}} · {{model}}: {{status}}',
+    body: 'Add an API key in Settings, or use an AI that runs on this computer.',
+    row: '{{stage}} · {{provider}}: {{status}}',
     open: 'Open Settings',
     notRunningTitle: '{{app}} is not running',
     notRunningBody: 'Start {{app}} on this computer (no API key needed), wait until it is up, then press Check again.',
@@ -1570,7 +1567,7 @@ export const en: Dict = {
     llm_failed: 'Model error: {{reason}}',
     connection_no_key: 'Connection {{conn}} does not use an API key',
     ai_not_connected: 'No AI connection for {{models}}. Open Settings → AI connections to add one',
-    ai_missing_key: 'No API key for {{models}}. Open Settings → AI connections to add one',
+    ai_missing_key: 'No API key yet. Add one in Settings → AI connections',
     ai_not_running: '{{app}} is not running: start {{app}}, then press Check again',
     network_down: 'No network: {{scenes}} scenes in a row could not reach the model; paused, continue once you are back online',
     ai_store_unavailable:

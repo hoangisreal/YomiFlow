@@ -668,9 +668,9 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                     ]
                     need, written = missing or need, not missing
                 asked = need  # the stored turn names these lines even if a retry sends fewer
-                while True:
-                    try:
-                        with call_place(chapter.id, scene.id):
+                with call_place(chapter.id, scene.id):  # one piece of work on every model
+                    while True:
+                        try:
                             req, resp = self._translate_scene(
                                 conn,
                                 ctx,
@@ -684,19 +684,21 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                                 forced,
                                 written=written,
                             )
-                        break
-                    except AccountError as exc:
-                        if not self._switch_after(self._tls.index, self._tls.route, exc):
-                            raise
-                    self._begin_scene()
-                    self._await_offpeak()
-                    if forced:
-                        continue  # a forced redo keeps one model per scene: all lines again
-                    # Resume on the next model: lines already written stay (paid for).
-                    translations = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
-                    need = [s for s in asked if s.id not in translations]
-                    if not need:
-                        need, written = asked, True
+                            break
+                        except AccountError as exc:
+                            if not self._switch_after(self._tls.index, self._tls.route, exc):
+                                raise
+                        self._begin_scene()
+                        self._await_offpeak()
+                        if forced:
+                            continue  # a forced redo keeps one model per scene: all lines again
+                        # Resume on the next model: lines already written stay (paid for).
+                        translations = repo.settled(
+                            repo.get_translations(conn, [s.id for s in segs])
+                        )
+                        need = [s for s in asked if s.id not in translations]
+                        if not need:
+                            need, written = asked, True
                 history += _exchange(req, resp)
                 self._tick(reused=False)
             if only_until is not None and scene.id == only_until:

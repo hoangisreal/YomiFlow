@@ -18,6 +18,7 @@ from yomiflow.infra.llm.base import Provider
 from yomiflow.infra.llm.cli import CLIProvider, Completed
 from yomiflow.infra.llm.openai_compat import CONNECT_TIMEOUT_S, OpenAICompatProvider, make_client
 from yomiflow.infra.llm.profiles import PRESETS, ProviderProfile
+from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest, Message, Usage
 
 
@@ -84,7 +85,11 @@ class _SlowClient:
 
 def _run_together(provider: Provider, workers: int = 4) -> None:
     request = LLMRequest(model="m", messages=(Message(role="user", content="hi"),))
-    threads = [threading.Thread(target=provider.complete, args=(request,)) for _ in range(workers)]
+    runner = LLMRunner(provider)  # it is what waits for a turn
+    threads = [
+        threading.Thread(target=runner.complete, args=(request,), kwargs={"purpose": "t"})
+        for _ in range(workers)
+    ]
     for t in threads:
         t.start()
     for t in threads:

@@ -7,6 +7,7 @@ import os
 import re
 import struct
 import threading
+import uuid
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -322,11 +323,17 @@ def test_a_title_in_an_old_dc_metadata_block_is_the_title(tmp_path: Path, first:
         ),
     )
     settings = Settings(data_dir=tmp_path / "d").all_on("echo")
-    services.export(settings, _translated(settings, epub), bilingual=True)
+    vid = _translated(settings, epub)
+    services.export(settings, vid, bilingual=True)
     [out] = settings.out_dir.glob("*.epub")
     book = EpubBook.open(out)
     assert book.metadata("title") == ["Old (song ngữ)"] and book.metadata("language") == ["vi"]
-    assert len(book.metadata("identifier")) == 1
+    [name] = book.metadata("identifier")
+    if first == b"<dc:identifier":  # named as 0.6.2 did, which did not see an identifier in there
+        with open_db(settings.db_path) as conn:
+            seed = repo.get_volume(conn, vid).source_sha256
+        kept = uuid.uuid5(uuid.NAMESPACE_URL, f"yomiflow-vi-bilingual:{seed}")
+        assert name == f"urn:uuid:{kept}"
 
 
 @pytest.mark.parametrize(

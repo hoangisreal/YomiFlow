@@ -31,6 +31,7 @@ from yomiflow.infra.llm.errors import (
     UnansweredError,
     llm_error_code,
 )
+from yomiflow.infra.llm.gate import shared_gate
 from yomiflow.infra.llm.pricing import Budget, ExtraPrices, cost_usd, estimate_cost, price_for
 from yomiflow.infra.llm.profiles import ProviderProfile, vendor_of
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Thinking, Usage
@@ -84,6 +85,7 @@ class _Place:
     chapter_id: int | None = None
     scene_id: int | None = None
     paid: bool = False  # it has an answer already, which a stop must not throw away
+    failed: bool = False  # its last call failed: the next one, on another model too, is a retry
 
 
 # Passing it through every request would touch each caller for something only the runner needs.
@@ -237,10 +239,14 @@ class LLMRunner:
         # stop_calls() (Ctrl-C) and a closing program (StopSignal) send nothing more at all.
         self._cancel = cancel or threading.Event()
         self._stopped = threading.Event()
-        # Workers beyond what the provider runs at once queue here, where stop_calls() reaches
-        # them, not inside the adapter, which would still send each of them after a Ctrl-C.
-        limit = profile.parallel_limit() if isinstance(profile, ProviderProfile) else None
-        self._slots = threading.BoundedSemaphore(limit) if limit else None
+        self._slots = (
+            shared_gate(profile.name, profile.parallel_limit())
+            if isinstance(profile, ProviderProfile)
+            else None
+        )
+        # Why a call could not be written down (a full disk): no more are sent, for nobody would
+        # know what they cost.
+        self._unrecorded: BaseException | None = None
 
     def stop_calls(self) -> None:
         """Send nothing more from this runner, retries included; calls in flight finish."""
@@ -327,8 +333,9 @@ class LLMRunner:
             raise
         finally:
             self.budget.settle(reserved, spent)
-            if answered and (place := _place.get()) is not None:
-                place.paid = True
+            if (place := _place.get()) is not None:
+                place.paid = place.paid or answered
+                place.failed = not answered
         self._record(purpose, request.model, result, spent, attempts)
         return result
 
@@ -365,7 +372,8 @@ class LLMRunner:
         """One of the calls the provider runs at once; ``Cancelled`` instead when a stop came
         first."""
         stopped = self._cancel.is_set if retry else self._stopped_waiting
-        waited = retry
+        place = _place.get()
+        waited = retry or (place is not None and place.failed)
         held = self._slots is None or self._slots.acquire(blocking=False)
         while self._slots is not None and not held:
             waited = True
@@ -375,6 +383,8 @@ class LLMRunner:
         try:
             if self._halted() or (waited and stopped()):
                 raise Cancelled
+            if self._unrecorded is not None:
+                raise self._unrecorded
             yield
         finally:
             if self._slots is not None:
@@ -528,24 +538,28 @@ class LLMRunner:
             return
         place = _place.get() or _Place()
         found = code_of(error) if error is not None else None
-        self.recorder(
-            CallRecord(
-                purpose=purpose,
-                provider=self.provider.name,
-                model=model,
-                result=result,
-                cost_usd=cost,
-                attempts=attempts,
-                # A failed call has no latency of its own: how long the user waited for nothing.
-                latency_ms=result.latency_ms
-                if result is not None and error is None
-                else int((time.monotonic() - started) * 1000),
-                error=type(error).__name__ if error is not None else None,
-                error_code=(found[0] if found else llm_error_code(error))
-                if error is not None
-                else None,
-                error_detail=mask(str(error))[:DETAIL_MAX] if error is not None else None,
-                chapter_id=place.chapter_id,
-                scene_id=place.scene_id,
+        try:
+            self.recorder(
+                CallRecord(
+                    purpose=purpose,
+                    provider=self.provider.name,
+                    model=model,
+                    result=result,
+                    cost_usd=cost,
+                    attempts=attempts,
+                    # A failed call has no latency of its own: how long the user waited for nothing.
+                    latency_ms=result.latency_ms
+                    if result is not None and error is None
+                    else int((time.monotonic() - started) * 1000),
+                    error=type(error).__name__ if error is not None else None,
+                    error_code=(found[0] if found else llm_error_code(error))
+                    if error is not None
+                    else None,
+                    error_detail=mask(str(error))[:DETAIL_MAX] if error is not None else None,
+                    chapter_id=place.chapter_id,
+                    scene_id=place.scene_id,
+                )
             )
-        )
+        except BaseException as exc:
+            self._unrecorded = exc
+            raise

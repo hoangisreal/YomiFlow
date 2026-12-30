@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import sqlite3
 import threading
+import time
 from typing import Any
 
 import pytest
@@ -131,3 +133,56 @@ def test_a_call_cut_short_by_the_end_of_the_program_is_written_down_once() -> No
     runner.complete(short, purpose="p")
     record_unanswered()
     assert len(rows) == 2  # an answered call leaves nothing behind
+
+
+def test_a_call_that_another_job_keeps_waiting_is_neither_billed_nor_sent_after_a_stop() -> None:
+    """Two jobs on a model that answers one request at a time."""
+    profile = ProviderProfile(
+        name="one-at-a-time", base_url="http://localhost:1/v1", requires_key=False, max_parallel=1
+    )
+    sent, answer = threading.Event(), threading.Event()
+
+    def slow(_request: LLMRequest) -> str:
+        sent.set()
+        assert answer.wait(10)
+        return "ok"
+
+    rows: list[CallRecord] = []
+    ends: list[BaseException] = []
+    models = [MockProvider(responder=slow) for _ in range(2)]
+    cancel = threading.Event()
+    req = LLMRequest(model="m", messages=(Message(role="user", content="x"),))
+
+    def ask(model: MockProvider) -> None:
+        model.profile = profile  # type: ignore[attr-defined]
+        try:
+            LLMRunner(model, recorder=rows.append, cancel=cancel).complete(req, purpose="p")
+        except Cancelled as exc:
+            ends.append(exc)
+
+    jobs = [threading.Thread(target=ask, args=(m,)) for m in models]
+    jobs[0].start()
+    assert sent.wait(10)
+    jobs[1].start()
+    time.sleep(0.3)  # it waits for its turn
+    record_unanswered()
+    assert [r.error_code for r in rows] == ["llm_unanswered"]
+    cancel.set()
+    jobs[1].join(5)  # while the first still has the turn
+    assert not jobs[1].is_alive()
+    answer.set()
+    jobs[0].join(10)
+    assert (len(models[0].calls), len(models[1].calls), len(ends)) == (1, 0, 2)
+
+
+def test_nothing_is_sent_once_a_call_could_not_be_written_down() -> None:
+    def full(_row: CallRecord) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    model = MockProvider(responder=lambda _r: "ok")
+    runner = LLMRunner(model, recorder=full)
+    req = LLMRequest(model="m", messages=(Message(role="user", content="x"),))
+    for _ in range(3):  # other scenes, whose workers do not know yet
+        with pytest.raises(sqlite3.OperationalError, match="full"):
+            runner.complete(req, purpose="p")
+    assert len(model.calls) == 1

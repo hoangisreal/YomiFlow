@@ -60,7 +60,6 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
 )
-from yomiflow.infra.llm.gate import shared_gate
 from yomiflow.infra.llm.live import held
 from yomiflow.infra.llm.profiles import ProviderProfile, nearest_effort
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
@@ -423,7 +422,6 @@ class ACPProvider:
         self._agent = _Agent(profile, child_env(env), limit)
         self._lanes: list[_Lane] = []  # idle ones
         self._lanes_lock = threading.Lock()
-        self._gate = shared_gate(profile.name, profile.parallel_limit() or 1)
         # Whether this agent has reported token usage: only then does a turn without any prove
         # that no model was asked.
         self.metered = False
@@ -460,32 +458,31 @@ class ACPProvider:
         *history, ask = request.messages
         setup = f"{request.model}\n{request.thinking}"
         holds = held(setup, history)
-        with self._gate:
-            started = time.monotonic()  # time in the queue is not the model's latency
-            if self._agent.escaped is not None:  # after its last answer, with nobody waiting
-                raise SandboxViolationError(self._agent.escaped)
-            lane = self._take(holds)
-            session_id = lane.sessions.pop(holds, None)
-            if session_id is not None:  # it has everything but this ask
-                rule = answer_rule(json_mode=request.json_mode)
-                prompt = f"{ask.content}\n\n{rule}\n\n{ANSWER_RULE}"
-            try:
-                answer = lane.ask(_Job(request, prompt, session_id))
-                text, usage = answer.text, answer.usage
-                if not text.strip():
-                    raise coded(
-                        TransientError(f"{self.name}: trả lời rỗng"),
-                        "llm_empty_reply",
-                        name=self.name,
-                    )
-                self._check_asked(text, usage)
-            except BaseException:
-                lane.close()  # what its conversations hold now is unknown
-                raise
-            said = Message(role="assistant", content=text)
-            lane.keep(held(setup, [*request.messages, said]), answer.session_id)
-            with self._lanes_lock:
-                self._lanes.append(lane)
+        started = time.monotonic()
+        if self._agent.escaped is not None:  # after its last answer, with nobody waiting
+            raise SandboxViolationError(self._agent.escaped)
+        lane = self._take(holds)
+        session_id = lane.sessions.pop(holds, None)
+        if session_id is not None:  # it has everything but this ask
+            rule = answer_rule(json_mode=request.json_mode)
+            prompt = f"{ask.content}\n\n{rule}\n\n{ANSWER_RULE}"
+        try:
+            answer = lane.ask(_Job(request, prompt, session_id))
+            text, usage = answer.text, answer.usage
+            if not text.strip():
+                raise coded(
+                    TransientError(f"{self.name}: trả lời rỗng"),
+                    "llm_empty_reply",
+                    name=self.name,
+                )
+            self._check_asked(text, usage)
+        except BaseException:
+            lane.close()  # what its conversations hold now is unknown
+            raise
+        said = Message(role="assistant", content=text)
+        lane.keep(held(setup, [*request.messages, said]), answer.session_id)
+        with self._lanes_lock:
+            self._lanes.append(lane)
         return LLMResult(
             provider=self.name,
             model=request.model,
@@ -497,7 +494,7 @@ class ACPProvider:
 
     def list_models(self) -> list[str]:
         """The models a new session offers; nothing is prompted, so no quota is spent. Not behind
-        the gate: a running job holds it for minutes and the settings page would hang."""
+        the runner's gate: a running job holds it for minutes and the settings page would hang."""
         with tempfile.TemporaryDirectory(prefix="yomiflow-acp-", ignore_cleanup_errors=True) as tmp:
             return asyncio.run(self._agent.models(Path(tmp)))
 

@@ -39,7 +39,6 @@ from yomiflow.infra.llm.errors import (
     quoted,
     retry_after,
 )
-from yomiflow.infra.llm.gate import shared_gate
 from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import (
     DEEPSEEK_EFFORTS,
@@ -289,7 +288,6 @@ class OpenAICompatProvider:
         self.last_model_reasoning: dict[str, ModelReasoning] = {}
         # Reasoning metadata from an earlier GET /models cache (model id -> capabilities).
         self.model_reasoning = dict(model_reasoning or {})
-        self._gate = shared_gate(profile.name, profile.parallel_limit())
         if client is None:
             profile.check_transport()
             if profile.requires_key:
@@ -380,8 +378,7 @@ class OpenAICompatProvider:
                 messages[i]["content"] = [{**part, "cache_control": {"type": "ephemeral"}}]
         who = self.name
         started = time.monotonic()
-        with self._gate, _mapped_errors(who):
-            started = time.monotonic()  # time in the queue is not the model's latency
+        with _mapped_errors(who):
             try:
                 resp = self._client.chat.completions.create(
                     model=request.model, messages=messages, **kwargs

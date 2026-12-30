@@ -434,11 +434,16 @@ def unlock_translation(conn: sqlite3.Connection, *, segment_id: int) -> None:
             (own, seg.source_hash),
         )
         # Also in the series the volume has left, or moving it back would lock the line again;
-        # but only this line's own edits, not what was typed for another volume there since.
+        # but only this line's own edits, not what was typed for another volume there since, and
+        # not while a volume there still has the line locked: its edit is for the next ones too.
         conn.executemany(
             "DELETE FROM human_override WHERE series_id = ? AND source_hash = ? AND text IN "
             "(SELECT text FROM translation WHERE segment_id = ? UNION "
-            "SELECT text FROM translation_attempt WHERE segment_id = ? AND origin = 'human')",
+            "SELECT text FROM translation_attempt WHERE segment_id = ? AND origin = 'human') "
+            "AND NOT EXISTS (SELECT 1 FROM translation t JOIN segment s ON s.id = t.segment_id "
+            "JOIN volume v ON v.id = s.volume_id WHERE t.human_locked = 1 "
+            "AND v.series_id = human_override.series_id "
+            "AND s.source_hash = human_override.source_hash)",
             [
                 (sid, seg.source_hash, segment_id, segment_id)
                 for sid in series_left(conn, seg.volume_id) - {own}

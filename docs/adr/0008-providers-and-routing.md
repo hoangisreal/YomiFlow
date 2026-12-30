@@ -57,5 +57,6 @@
   run (`network_down`). A timeout is not a lost network.
 - Local servers are probed first (`ai_not_running`). They, `cli` and `acp` take one request at a time with
   900 s; network APIs are not capped and wait 600 s (Gemini 300 s). `max_parallel` and `timeout_s` override this,
-  from the next job on.
+  from the next job on. All jobs of the program share the turns of a provider; `LLMRunner` waits for one, not the
+  adapter, so that Stop ends the wait and a call that never left is not counted.
 - `estimate` uses measured token ratios × current prices (±30% for Phase 2 on flash).

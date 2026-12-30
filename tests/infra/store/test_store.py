@@ -195,6 +195,23 @@ def test_override_applies_across_volumes_and_unlock(conn: sqlite3.Connection) ->
     assert repo.get_translations(conn, [c])[c].text == "Máy."
 
 
+def test_the_number_of_a_deleted_event_is_never_handed_out_again(conn: sqlite3.Connection) -> None:
+    # A job hears of a stop by the events after the last one it saw: with the numbers of deleted
+    # ones given out again it went on, and on paying.
+    vol, _ = _volume(conn)
+    for n in range(3):
+        repo.add_event(conn, volume_id=vol, kind="answer", payload={"n": n})
+    seen = repo.last_event_id(conn)
+    repo.delete_events(conn, volume_id=vol, kind="answer")
+    assert repo.list_events(conn, volume_id=vol, kind="answer") == []
+    assert "answer" not in str(conn.execute("SELECT kind, payload FROM event").fetchall())
+    repo.add_event(conn, volume_id=vol, kind="stop", payload={})
+    assert len(repo.events_after(conn, after_id=seen, kind="stop")) == 1
+    for n in range(2):
+        repo.replace_event(conn, volume_id=vol, kind="state", payload={"n": n})
+    assert repo.list_events(conn, volume_id=vol, kind="state") == [{"n": 1}]
+
+
 def test_cost_qa_and_jobs(conn: sqlite3.Connection) -> None:
     vol, (a, _) = _volume(conn)
     repo.record_llm_call(

@@ -545,6 +545,22 @@ def test_a_model_that_cannot_start_drops_out_and_the_paid_ones_are_kept(
     assert [(d.model, d.reason) for d in run.dropouts] == [(THIRD, "Ollama chưa chạy")]
 
 
+def test_no_model_is_paid_once_too_few_are_left_to_compare(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = []
+
+    def start(choice: ModelChoice, *_args: Any, **_kwargs: Any) -> LLMRunner:
+        asked.append(str(choice))
+        raise LocalServerDownError("Ollama chưa chạy")
+
+    monkeypatch.setattr(services.compare, "make_runner", start)
+    settings, vid = _book(tmp_path)
+    with pytest.raises(LocalServerDownError):
+        comparing.compare(settings, vid, [FAST, PRO])
+    assert len(asked) == 1
+
+
 @pytest.mark.usefixtures("mocked")
 def test_a_comparison_stored_before_there_were_six_is_still_read(tmp_path: Path) -> None:
     settings, vid = _book(tmp_path)

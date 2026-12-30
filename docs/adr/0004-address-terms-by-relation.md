@@ -1,6 +1,6 @@
 # ADR-0004: Vietnamese address terms come from relation attributes and a rule table
 
-**Status:** accepted (2026-12-09, last extended 2026-12-25)
+**Status:** accepted (2026-12-09, last extended 2026-12-31)
 
 ## Context
 Prompt tuning fixed classmates but not pairs whose words depend on tone, and models cannot reliably check their own
@@ -17,7 +17,8 @@ honorific choices. Users want to pick a relation with a Vietnamese label, not wr
   peers and polite strangers, never `tớ/cậu` or `anh/em`. Close pairs far apart in age keep the model's words.
   People of the same age as an elder count as elders too, and ông/bà tells a gender the notebook does not know.
 - **Honorific cues beat the model** where the book itself is evidence: "senpai", `onii-`/`onee-`, `sensei` make A the
-  junior; "my lord", `ojou-sama` make `master_servant` when the model saw no closer bond. Bare `-sama` is no cue. An
+  junior; "my lord", `ojou-sama` make `master_servant` when the model saw no closer bond. Bare `-sama` is no cue,
+  and neither is a brother's word said to a girl or a sister's word said to a boy: speakers call themselves that. An
   override leaves a `doubt` on the edge.
 - Picking a relation pins the rule's words; typing words sets `terms_from = user`, and no recompute touches them.
 - A saved change is kept per volume (`bible.changed`), so the offer to retranslate those scenes outlives the page. It

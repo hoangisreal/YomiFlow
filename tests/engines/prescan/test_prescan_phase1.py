@@ -565,12 +565,43 @@ def _cue_bible(
 
 def test_a_family_honorific_makes_the_speaker_younger_but_keeps_the_bond() -> None:
     # "Onii-sama" ends in -sama but is family: never master_servant.
-    for call in ("Onii-sama", "Onii-chan", "Kaede-nee", "Aniki", "Big Brother"):
-        got = _cue_bible({"bond": "sibling", "age": "same", "tone": "warm"}, call)
+    calls = [(c, "male", "anh") for c in ("Onii-sama", "Onii-chan", "Aniki", "Big Brother")]
+    for call, gender, upper in [*calls, ("Kaede-nee", "female", "chị")]:
+        sibling = {"bond": "sibling", "age": "same", "tone": "warm"}
+        got = _cue_bible(sibling, call, ("female", gender))
         ab, ba = got[("aoi", "haru")], got[("haru", "aoi")]
         assert (ab.relation.bond, ab.relation.age) == ("sibling", "younger"), call
-        assert (ab.self_term, ab.other_term) == ("em", "anh"), call
-        assert (ba.self_term, ba.other_term) == ("anh", "em"), call
+        assert (ab.self_term, ab.other_term) == ("em", upper), call
+        assert (ba.self_term, ba.other_term) == (upper, "em"), call
+
+
+@pytest.mark.parametrize(
+    ("call", "genders", "terms"),
+    [
+        ("Onii-san", ("male", "female"), ("anh", "em")),
+        ("Haru-nii", ("male", "female"), ("anh", "em")),
+        ("お兄ちゃん", ("male", "female"), ("anh", "em")),
+        ("Onee-san", ("female", "male"), ("chị", "em")),
+        ("Big Sis", ("female", "male"), ("chị", "em")),
+        ("お姉さん", ("female", "male"), ("chị", "em")),
+    ],
+)
+def test_a_family_word_of_the_other_gender_is_what_the_speaker_calls_themself(
+    call: str, genders: tuple[str, str], terms: tuple[str, str]
+) -> None:
+    # Measured 2026-12-31: a teenager says "Onii-san" of himself to a five-year-old girl. The model
+    # had read the pair right, and the cue turned it round: the child became the older one.
+    older = {"bond": "friend", "age": "older", "tone": "warm"}
+    ab = _cue_bible(older, call, genders)[("aoi", "haru")]
+    assert (ab.relation.age, ab.self_term, ab.other_term) == ("older", *terms)
+    assert ab.doubt == ""
+
+
+def test_a_family_word_counts_while_the_listeners_gender_is_unknown() -> None:
+    older = {"bond": "friend", "age": "older", "tone": "warm"}
+    ab = _cue_bible(older, "Onii-san", ("male", "unknown"))[("aoi", "haru")]
+    assert ab.relation.age == "younger"
+    assert "Onii-san" in ab.doubt
 
 
 def test_a_title_turns_a_stranger_into_master_and_servant() -> None:

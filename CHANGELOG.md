@@ -28,6 +28,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - **Breaking:** a script that runs a model with a price in `config.toml` behind a gateway on this computer needs `--budget` or `--yes`, as for any paid model.
 
 ### Fixed
+- A teenager who calls himself "Onii-san" when talking to a little girl is no longer taken for the younger of the two. The notebook then had him say "em/chị" to her although the model had read the pair right.
 - Reading a later volume ahead no longer renames people and terms that translated volumes use, reviewed or not, nor turns a brother into his sister of the same surname. Over a series of five volumes 16 of 63 people were renamed and 9 terms reworded.
 - Reading a Japanese volume ahead no longer notes 僕 or 私 ("I") as another name of the narrator, who then counted as present in every scene with that word. One noted earlier goes the next time a volume of the series is read ahead, unless you edited that person: what you typed stays.
 - A phrase kept as it is in the source stays one when it goes through a term set. It came back as an ordinary term.

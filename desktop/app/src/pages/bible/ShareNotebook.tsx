@@ -1,7 +1,7 @@
 // The whole notebook as a file, and one from somebody else taken over entry by entry: nothing of
 // it is stored before it is ticked here.
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isTauri } from '@tauri-apps/api/core'
 import { api, ApiError, unwrap, type Schemas } from '../../api/client'
@@ -11,12 +11,15 @@ import { errorText } from '../../lib/text/errors'
 import type { Change, Notebook } from './useNotebook'
 
 type Entry = Schemas['SharedEntry']
+const MAX_BYTES = 8_000_000 // the core refuses more than 2 million characters; this is not even read
 const STATES = ['new', 'adds', 'differs', 'unusable'] as const
 
 export function ShareNotebook({ book }: { book: Notebook }) {
   const { t } = useTranslation()
   const picker = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<{ name: string; text: string; id: number } | null>(null)
+  // Ticked or not by hand, by entry: kept when the file is compared again.
+  const [picked, setPicked] = useState<Record<string, boolean>>({})
   const save = useMutation({
     mutationFn: async () => {
       if (!isTauri()) {
@@ -27,9 +30,13 @@ export function ShareNotebook({ book }: { book: Notebook }) {
     },
   })
   const open = useMutation({
-    mutationFn: async (f: File) => ({ name: f.name, text: await f.text(), id: Date.now() }),
+    mutationFn: async (f: File) => {
+      if (f.size > MAX_BYTES) throw new ApiError(422, 'the file is too large', 'share_too_large')
+      return { name: f.name, text: await f.text(), id: Date.now() }
+    },
     onSuccess: (f) => {
       take.reset() // an error about the file before this one
+      setPicked({})
       setFile(f)
     },
   })
@@ -48,7 +55,7 @@ export function ShareNotebook({ book }: { book: Notebook }) {
   // Here, not in the preview, which starts anew when the notebook turns out to be another by now.
   const take = useMutation({
     mutationFn: (entries: Entry[]) =>
-      book.undoable(entries.map((e) => e.change as Change), t('bible.share.taken', { count: entries.length })),
+      book.undoable(entries.flatMap((e) => e.changes as Change[]), t('bible.share.taken', { count: entries.length })),
   })
   const moved = take.error instanceof ApiError && take.error.code === 'bible_changed'
   return (
@@ -71,9 +78,9 @@ export function ShareNotebook({ book }: { book: Notebook }) {
           aria-hidden
           accept=".json,application/json"
           onChange={(e) => {
-            const picked = e.target.files?.[0]
+            const chosen = e.target.files?.[0]
             e.target.value = '' // picking the same file again must fire onChange again
-            if (picked) open.mutate(picked)
+            if (chosen) open.mutate(chosen)
           }}
         />
         {save.data && <p role="status" className="break-all">{t('export.savedTo', { path: save.data })}</p>}
@@ -82,7 +89,7 @@ export function ShareNotebook({ book }: { book: Notebook }) {
         {file && preview.isPending && <Loading />}
         {file && preview.isError && <ErrorBox error={preview.error} />}
         {file && preview.data && (
-          <Preview key={`${file.id} ${preview.data.revision}`} take={take} name={file.name} preview={preview.data} onClose={() => setFile(null)} />
+          <Preview take={take} name={file.name} preview={preview.data} picked={picked} onPick={(more) => setPicked((now) => ({ ...now, ...more }))} onClose={() => setFile(null)} />
         )}
       </div>
     </Panel>
@@ -93,28 +100,26 @@ function Preview({
   take,
   name,
   preview,
+  picked,
+  onPick,
   onClose,
 }: {
   take: { isPending: boolean; mutate: (entries: Entry[]) => void }
   name: string
   preview: Schemas['SharePreview']
+  picked: Record<string, boolean>
+  onPick: (more: Record<string, boolean>) => void
   onClose: () => void
 }) {
   const { t } = useTranslation()
   const { entries, same } = preview.diff
   // The reader's own words stay unless they say otherwise; a style note speaks for a whole series.
-  const [ticked, setTicked] = useState(
-    () => new Set(entries.flatMap((e, n) => ((e.state === 'new' || e.state === 'adds') && e.kind !== 'style' ? [n] : []))),
-  )
-  const possible = (e: Entry) => e.change != null && e.needs!.every((n) => ticked.has(n))
-  const taken = entries.filter((e, n) => ticked.has(n) && possible(e))
-  const flip = (ns: number[], on: boolean) =>
-    setTicked((now) => {
-      const next = new Set(now)
-      for (const n of ns) if (on) next.add(n)
-      else next.delete(n)
-      return next
-    })
+  const wanted = (e: Entry) => picked[e.key] ?? ((e.state === 'new' || e.state === 'adds') && e.kind !== 'style')
+  const ticked = new Set(entries.filter(wanted).map((e) => e.key))
+  const possible = (e: Entry) => e.changes!.length > 0 && e.needs!.every((key) => ticked.has(key))
+  const on = (e: Entry) => ticked.has(e.key) && possible(e)
+  const taken = entries.filter(on)
+  const flip = (some: Entry[], to: boolean) => onPick(Object.fromEntries(some.map((e) => [e.key, to])))
   return (
     <section aria-label={name} className="space-y-4 border-t border-line pt-4">
       <p>
@@ -124,23 +129,22 @@ function Preview({
       </p>
       {entries.length === 0 && <p>{t('bible.share.nothing')}</p>}
       {STATES.map((state) => {
-        const group = entries.flatMap((e, n) => (e.state === state ? [{ e, n }] : []))
+        const group = entries.filter((e) => e.state === state)
         if (!group.length) return null
-        const all = group.map(({ n }) => n)
-        const on = all.filter((n) => ticked.has(n)).length
+        const all = group.every((e) => ticked.has(e.key))
         return (
           <fieldset key={state} className="min-w-0">
             <legend className="font-semibold">{t(`bible.share.state.${state}`, { count: group.length })}</legend>
             <p className="text-xs text-ink-muted">{t(`bible.share.about.${state}`)}</p>
             {state !== 'unusable' && group.length > 1 && (
-              <Button size="sm" variant="quiet" className="mt-1" onClick={() => flip(all, on < all.length)}>
-                {on < all.length ? t('bible.share.all') : t('bible.share.none')}
+              <Button size="sm" variant="quiet" className="mt-1" onClick={() => flip(group, !all)}>
+                {all ? t('bible.share.none') : t('bible.share.all')}
               </Button>
             )}
             <ul className="mt-1 max-h-96 divide-y divide-line overflow-y-auto rounded-[10px] border border-line">
-              {group.map(({ e, n }) => (
-                <li key={n}>
-                  <Row e={e} on={ticked.has(n) && possible(e)} off={!possible(e)} onFlip={(to) => flip([n], to)} />
+              {group.map((e) => (
+                <li key={e.key}>
+                  <Row e={e} on={on(e)} off={!possible(e)} onFlip={(to) => flip([e], to)} />
                 </li>
               ))}
             </ul>
@@ -161,6 +165,8 @@ function Preview({
   )
 }
 
+const place = (at?: Schemas['Anchor'] | null) => (at ? `${at.volume} ${at.chapter} ${at.segment}` : '')
+
 function Row({ e, on, off, onFlip }: { e: Entry; on: boolean; off: boolean; onFlip: (on: boolean) => void }) {
   const { t } = useTranslation()
   const label = e.kind === 'style' ? t('bible.styleNotes') : e.label.replace('*group', t('bible.everyone'))
@@ -171,22 +177,26 @@ function Row({ e, on, off, onFlip }: { e: Entry; on: boolean; off: boolean; onFl
       <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-moss" checked={on} disabled={off} onChange={(ev) => onFlip(ev.target.checked)} />
       <span className="min-w-0 flex-1">
         <span className="font-medium">{label}</span>
-        {e.volume != null && <span className="text-xs text-ink-muted"> · {t('bible.from', { volume: e.volume, n: e.chapter })}</span>}
         <span className="block text-xs whitespace-pre-line">
-          {e.fields.map((f) => (
-            <span key={f.name} className="mr-3 inline-block">
-              <span className="text-ink-muted">{t(`bible.share.field.${f.name}`, { defaultValue: f.name })}: </span>
+          {e.fields.map((f, n) => (
+            <Fragment key={n}>
+              {f.start && place(f.start) !== place(e.fields[n - 1]?.start) && (
+                <span className="block text-ink-muted">{t('bible.from', { volume: f.start.volume, n: f.start.chapter })}</span>
+              )}
+              <span className="mr-3 inline-block">
+                {e.kind !== 'style' && <span className="text-ink-muted">{t(`bible.share.field.${f.name}`, { defaultValue: f.name })}: </span>}
               {e.state === 'differs' && f.mine && (
                 <>
                   <del className="text-ink-muted">{value(f.name, f.mine)}</del> →{' '}
                 </>
               )}
               {value(f.name, f.theirs)}
-            </span>
+              </span>
+            </Fragment>
           ))}
         </span>
         {e.state === 'unusable' && <span className="block text-xs text-rust">{errorText(e.code, e.params, e.code ?? '')}</span>}
-        {off && e.change != null && <span className="block text-xs">{t('bible.share.needs')}</span>}
+        {off && e.changes!.length > 0 && <span className="block text-xs">{t('bible.share.needs')}</span>}
       </span>
     </label>
   )

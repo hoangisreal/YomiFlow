@@ -113,6 +113,9 @@ class Edge(_Model):
         return self.anchor.key() if self.anchor else (0, 0, 0)
 
 
+KEEP_CATEGORY: Final = "keep"  # of a term: a phrase that stays as it is in the source
+
+
 class GlossaryEntry(_Model):
     source: str
     target: str
@@ -301,9 +304,9 @@ def assign_codes(bible: Bible) -> None:
         if len(words) >= 2:
             candidates.append(words[0][0] + words[1][0])
         candidates += [letters[:2], letters[0] + letters[-1:] if letters else "", letters[:3]]
-        code = next((x for x in candidates if len(x) >= 2 and x not in used | named), "")
+        code = next((x for x in candidates if len(x) >= 2 and x not in used and x not in named), "")
         n = 1
-        while not code or code in used | named:
+        while not code or code in used or code in named:
             code = f"{(letters or 'c')[:1]}{n}"
             n += 1
         c.code = code

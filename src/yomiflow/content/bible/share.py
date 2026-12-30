@@ -1,18 +1,20 @@
 """A notebook as a file to give to somebody else, and what such a file would change here (ADR-0014).
 
-The file carries no text of the book: no quotes, style examples, open suggestions or narrators by
-chapter. One that comes in is a stranger's: its size and shape are checked, and nothing of it is
-stored before the reader ticked it. What is ticked goes through :func:`apply_changes`.
+The file carries no quotes from the book, no phrases kept as they are, style examples, open
+suggestions or narrators by chapter; the reader's own notes and descriptions go along. One that
+comes in is a stranger's: its size and shape are checked, and nothing of it is stored before the
+reader ticked it. What is ticked goes through :func:`apply_changes`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Annotated, Final, Literal
+from typing import Annotated, Any, Final, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError
 
 from yomiflow.content.bible.changes import (
+    MAX_NAMES,
     ChangeError,
     NotebookChange,
     PairChange,
@@ -24,29 +26,44 @@ from yomiflow.content.bible.changes import (
 from yomiflow.content.bible.match import term_key
 from yomiflow.content.bible.model import (
     GROUP,
+    KEEP_CATEGORY,
     Anchor,
     Bible,
     Character,
+    Edge,
     Gender,
     GlossaryEntry,
     edge_key,
+    slugify,
 )
 from yomiflow.content.bible.xungho import Relation, Rule
 from yomiflow.shared.errors import Param, code_of, coded
 
 FORMAT: Final = 1
 MAX_CHARS: Final = 2_000_000
+MAX_PEOPLE: Final = 1000
+MAX_ENTRIES: Final = 2000  # pairs, and terms
+MAX_ALL_NAMES: Final = 10_000  # with the nicknames: each is looked for in every other entry
 
 
 def _one_line(text: str) -> str:
     """Names and notes go into prompts line by line: a stranger's must not add lines there."""
-    return " ".join(text.split())
+    text = " ".join(text.split())
+    if text.isprintable():
+        return text
+    # Nor characters nobody sees, which can also turn the reading direction of a line around.
+    # The two joiners belong to the spelling of some names.
+    return "".join(c for c in text if c.isprintable() or c in "\u200c\u200d")
+
+
+def _lines(text: str) -> str:
+    return "\n".join(map(_one_line, text.splitlines()))
 
 
 type _Name = Annotated[str, Field(max_length=200), AfterValidator(_one_line)]
 type _Words = Annotated[str, Field(max_length=40), AfterValidator(_one_line)]
 type _Text = Annotated[str, Field(max_length=2000), AfterValidator(_one_line)]
-type _Names = Annotated[list[_Name], Field(max_length=30)]
+type _Names = Annotated[list[_Name], Field(max_length=MAX_NAMES)]
 
 
 class _Shared(BaseModel):
@@ -95,74 +112,109 @@ class _Version(_Shared):
 
 class SharedNotebook(_Version):
     series: _Name = ""
-    style_notes: Annotated[str, Field(max_length=8000)] = ""
-    people: Annotated[list[SharedPerson], Field(max_length=1000)] = []
-    pairs: Annotated[list[SharedPair], Field(max_length=2000)] = []
-    terms: Annotated[list[SharedTerm], Field(max_length=2000)] = []
+    style_notes: Annotated[str, Field(max_length=8000), AfterValidator(_lines)] = ""
+    people: list[SharedPerson] = []
+    pairs: list[SharedPair] = []
+    terms: list[SharedTerm] = []
 
 
 class ShareError(ValueError):
     """A file that is no shared notebook, or a notebook too large for one."""
 
 
-def share(bible: Bible) -> SharedNotebook:
-    """What of ``bible`` is given away."""
+def share(bible: Bible, series: str) -> SharedNotebook:
+    """What of ``bible`` is given away, under the name the series has now.
+
+    Phrases kept as they are in the source are left out: one may be a whole line of the book."""
+    people = [c for c in bible.characters if _one_line(c.name)]
+    # Our own ids tell what a person was called before.
+    names = {c.id: c.name for c in people} | {GROUP: GROUP}
+    ids = {c.id: f"p{n}" for n, c in enumerate(people, 1)} | {GROUP: GROUP}
+    found = SharedNotebook(
+        yomiflow_notebook=FORMAT,
+        series=series[:200],
+        style_notes=bible.style_notes[:8000],
+        people=[
+            _made(
+                SharedPerson,
+                c.name,
+                id=ids[c.id],
+                name=c.name,
+                name_vi=c.name_vi,
+                aliases=c.aliases[:MAX_NAMES],
+                gender=c.gender,
+                descriptor=c.descriptor[:2000],
+                narrator_self=c.narrator_self or "",
+                ref_in_narration=c.ref_in_narration or "",
+                notes=c.notes[:2000],
+            )
+            for c in people
+        ],
+        pairs=[
+            _made(
+                SharedPair,
+                f"{names[e.src]} → {names[e.dst]}",
+                src=ids[e.src],
+                dst=ids[e.dst],
+                self_term=e.self_term,
+                other_term=e.other_term,
+                call_name=e.call_name,
+                relation=e.relation,
+                # Zero stands for "from the start" in what a model answered.
+                **({k: max(v, 1) for k, v in e.anchor.model_dump().items()} if e.anchor else {}),
+            )
+            for e in bible.edges
+            if e.src in ids and e.dst in ids and e.self_term.strip() and e.other_term.strip()
+        ],
+        terms=[
+            _made(
+                SharedTerm,
+                g.source,
+                source=g.source,
+                target=g.target,
+                aliases=g.aliases[:MAX_NAMES],
+                category=g.category,
+                note=g.note[:2000],
+            )
+            for g in bible.glossary
+            if g.category != KEEP_CATEGORY and _one_line(g.source) and g.target.strip()
+        ],
+    )
+    if _too_much(found) or len(shared_text(found)) > MAX_CHARS:
+        raise coded(ShareError("sổ tay quá lớn để chia sẻ"), "share_too_large")
+    return found
+
+
+def shared_text(shared: SharedNotebook) -> str:
+    return shared.model_dump_json(indent=1, exclude_defaults=True)
+
+
+def _made[T: BaseModel](kind: type[T], label: str, **fields: object) -> T:
     try:
-        return SharedNotebook(
-            yomiflow_notebook=FORMAT,
-            series=bible.series[:200],
-            style_notes=bible.style_notes[:8000],
-            people=[
-                SharedPerson(
-                    id=c.id,
-                    name=c.name,
-                    name_vi=c.name_vi,
-                    aliases=c.aliases[:30],
-                    gender=c.gender,
-                    descriptor=c.descriptor[:2000],
-                    narrator_self=c.narrator_self or "",
-                    ref_in_narration=c.ref_in_narration or "",
-                    notes=c.notes[:2000],
-                )
-                for c in bible.characters
-            ],
-            pairs=[
-                SharedPair(
-                    src=e.src,
-                    dst=e.dst,
-                    self_term=e.self_term,
-                    other_term=e.other_term,
-                    call_name=e.call_name,
-                    relation=e.relation,
-                    **(e.anchor.model_dump() if e.anchor else {}),
-                )
-                for e in bible.edges
-            ],
-            terms=[
-                SharedTerm(
-                    source=g.source,
-                    target=g.target,
-                    aliases=g.aliases[:30],
-                    category=g.category,
-                    note=g.note[:2000],
-                )
-                for g in bible.glossary
-                if g.target
-            ],
-        )
+        return kind.model_validate(fields)
     except ValidationError as err:
         why = err.errors()[0]
-        where = ".".join(map(str, why["loc"]))
         raise coded(
-            ShareError(f"sổ tay có mục không chia sẻ được: {where}: {why['msg']}"),
+            ShareError(f"mục {label[:60]!r} không chia sẻ được: {why['loc'][0]}: {why['msg']}"),
             "share_cannot",
-            place=where,
+            place=label[:60],
         ) from err
 
 
+def _too_much(shared: SharedNotebook) -> bool:
+    people, terms = shared.people, shared.terms
+    names = [1 + len(p.aliases) for p in people] + [1 + len(t.aliases) for t in terms]
+    return (
+        len(people) > MAX_PEOPLE
+        or max(len(shared.pairs), len(terms)) > MAX_ENTRIES
+        or sum(names) > MAX_ALL_NAMES
+    )
+
+
 def read_shared(text: str) -> SharedNotebook:
+    too_large = coded(ShareError("tệp sổ tay quá lớn"), "share_too_large")
     if len(text) > MAX_CHARS:
-        raise coded(ShareError("tệp sổ tay quá lớn"), "share_too_large")
+        raise too_large
     try:
         # The version alone first: a later format may look different in the rest.
         version = _Version.model_validate_json(text).yomiflow_notebook
@@ -175,6 +227,8 @@ def read_shared(text: str) -> SharedNotebook:
         raise coded(
             ShareError("tệp sổ tay này từ một bản YomiFlow mới hơn; hãy cập nhật"), "share_newer"
         )
+    if _too_much(found):
+        raise too_large
     return found
 
 
@@ -187,21 +241,21 @@ class SharedField(BaseModel):
     name: str  # a field of the change: name_vi, target, self_term...
     mine: str  # "" when the notebook says nothing
     theirs: str
+    start: Anchor | None = None  # of a pair: from there on, None = from the beginning
 
 
 class SharedEntry(BaseModel):
     """One thing to tick. ``adds`` fills blanks of an entry the notebook has, ``differs`` writes
-    over what it says: a person may have one of each."""
+    over what it says: a person may have one of each. A pair is one entry with all its stages."""
 
+    key: str  # the same whenever this file is compared: ticks are kept by it
     kind: Kind
     label: str
     state: State
     fields: list[SharedField]
-    needs: list[int] = []  # places in the list: a pair needs its new people
-    volume: int | None = None  # where a pair starts, None = from the beginning
-    chapter: int | None = None
-    change: NotebookChange | None = None
-    # Why it cannot be taken, said as an error is (``errors.<code>`` in the app).
+    needs: list[str] = []  # keys: a pair needs its new people
+    changes: list[NotebookChange] = []  # in this order; empty: it cannot be taken
+    # Why it cannot, said as an error is (``errors.<code>`` in the app).
     code: str = ""
     params: dict[str, Param] = {}
 
@@ -212,15 +266,13 @@ class SharedDiff(BaseModel):
 
 
 def compare(bible: Bible, shared: SharedNotebook, rules: Sequence[Rule]) -> SharedDiff:
-    """What ``shared`` says that ``bible`` does not. Every ``new`` and ``adds`` entry can be taken
-    at once, and so can any part of them that keeps to ``needs``."""
+    """What ``shared`` says that ``bible`` does not. Any choice of entries that keeps to ``needs``
+    can be taken in one go and does what each of them shows, whatever else is ticked: two entries
+    never write to the same place, and none counts on another it does not name."""
     diff = _Diff(bible, rules)
-    for person in shared.people:
-        diff.person(person)
-    for pair in shared.pairs:
-        diff.pair(pair)
-    for term in shared.terms:
-        diff.term(term)
+    diff.people(shared.people)
+    diff.pairs(shared.pairs)
+    diff.terms(shared.terms)
     diff.style(shared.style_notes.strip())
     return SharedDiff(entries=diff.entries, same=diff.same)
 
@@ -230,127 +282,160 @@ class _Diff:
         self.entries: list[SharedEntry] = []
         self.same = 0
         self._mine, self._rules = bible, rules
-        self._trial = bible.model_copy(deep=True)  # with everything new taken so far
-        self._persons = _by_name(bible.characters)
-        self._terms = _by_name(bible.glossary)
-        self._taken = {"person": set(self._persons), "term": set(self._terms)}
-        # Id in the file → what to call the person in a change, and the entries that adds them.
-        self._people: dict[str, tuple[str, list[int]]] = {GROUP: (GROUP, [])}
+        # Of a person in the file, by their id there: who that is here, and the entry adding them.
+        self._people: dict[str, tuple[Character, list[str]]] = {
+            GROUP: (Character(id=GROUP, name=GROUP), [])
+        }
+        self._called: dict[str, str] = {}  # by the file's id, for one that cannot be taken
+        self._edges: dict[tuple[str, str], list[Edge]] = {}
+        for e in bible.edges:
+            self._edges.setdefault(e.pair(), []).append(e)
 
-    def person(self, p: SharedPerson) -> None:
-        mine = _first(self._persons, [p.name, *p.aliases])
-        if mine is None:
-            found = {k: v for k in _PERSON if (v := getattr(p, k)) not in _SILENT}
-            aliases = self._new_names("person", p.aliases, but=p.name)
-            change = PersonChange(op="add", name=p.name, aliases=aliases, **found)
-            if self._new("person", p.name, {**found, "aliases": ", ".join(aliases)}, change):
-                self._taken["person"] |= {term_key(n) for n in (p.name, *aliases)}
-                self._people.setdefault(p.id, (p.name, [len(self.entries) - 1]))
-            return
-        self._people.setdefault(p.id, (mine.id, []))
-        self._known(
-            "person",
-            mine,
-            {k: (getattr(mine, k) or "", getattr(p, k)) for k in _PERSON},
-            self._new_names("person", [p.name, *p.aliases]),
-        )
+    def people(self, people: Sequence[SharedPerson]) -> None:
+        names = _Owners(self._mine.characters, [p.name for p in people])
+        ids = {c.id for c in self._mine.characters}
+        for n, p in enumerate(people):
+            key = f"person {n}"
+            self._called.setdefault(p.id, p.name)
+            mine = names.match(p.name, p.aliases)
+            if not names.claim(mine, p.name):
+                self._refuse(key, "person", p.name, "share_same_entry", {"name": p.name})
+                continue
+            if mine is not None:
+                self._people.setdefault(p.id, (mine, []))
+                said = {k: (getattr(mine, k) or "", getattr(p, k)) for k in _PERSON}
+                more = names.free([p.name, *p.aliases], room=MAX_NAMES - len(mine.aliases))
+                self._known(key, "person", mine, said, more)
+                continue
+            # An id of its own, so that a pair finds this person whoever else is ticked.
+            wanted = ref = slugify(p.name)
+            count = 2
+            while ref in ids:
+                ref, count = f"{wanted}-{count}", count + 1
+            ids.add(ref)
+            aliases = names.free(p.aliases, room=MAX_NAMES)
+            found: dict[str, Any] = {k: v for k in _PERSON if not _blank(k, v := getattr(p, k))}
+            change = PersonChange(op="add", key=ref, name=p.name, aliases=aliases, **found)
+            if self._new(key, "person", p.name, {**found, "aliases": ", ".join(aliases)}, change):
+                self._people.setdefault(p.id, (Character(id=ref, name=p.name), [key]))
 
-    def term(self, t: SharedTerm) -> None:
-        mine = _first(self._terms, [t.source, *t.aliases])
-        if mine is None:
-            aliases = self._new_names("term", t.aliases, but=t.source)
+    def terms(self, terms: Sequence[SharedTerm]) -> None:
+        names = _Owners(self._mine.glossary, [t.source for t in terms])
+        for n, t in enumerate(terms):
+            key = f"term {n}"
+            mine = names.match(t.source, t.aliases)
+            if not names.claim(mine, t.source):
+                self._refuse(key, "term", t.source, "share_same_entry", {"name": t.source})
+                continue
+            if mine is not None:
+                said = {"target": (mine.target, t.target), "note": (mine.note, t.note)}
+                more = names.free([t.source, *t.aliases], room=MAX_NAMES - len(mine.aliases))
+                self._known(key, "term", mine, said, more)
+                continue
+            aliases = names.free(t.aliases, room=MAX_NAMES)
             change = TermChange(
                 op="add",
                 source=t.source,
                 target=t.target,
                 aliases=aliases,
-                category=t.category,
+                category="term" if t.category == KEEP_CATEGORY else t.category,
                 note=t.note,
             )
             shown = {"target": t.target, "aliases": ", ".join(aliases), "note": t.note}
-            if self._new("term", t.source, shown, change):
-                self._taken["term"] |= {term_key(n) for n in (t.source, *aliases)}
-            return
-        self._known(
-            "term",
-            mine,
-            {"target": (mine.target, t.target), "note": (mine.note, t.note)},
-            self._new_names("term", [t.source, *t.aliases]),
-        )
+            self._new(key, "term", t.source, shown, change)
 
-    def pair(self, p: SharedPair) -> None:
-        start = p.start()
-        entry = SharedEntry(
-            kind="pair",
-            label=" → ".join(self._people.get(ref, (ref, []))[0] for ref in (p.src, p.dst)),
-            state="new",
-            fields=[],
-            volume=None if start.key() <= _FIRST else p.volume,
-            chapter=None if start.key() <= _FIRST else p.chapter,
+    def pairs(self, pairs: Sequence[SharedPair]) -> None:
+        stages: dict[tuple[str, str], list[SharedPair]] = {}
+        for p in pairs:
+            stages.setdefault((p.src, p.dst), []).append(p)
+        for n, ((src, dst), told) in enumerate(stages.items()):
+            self._pair(f"pair {n}", src, dst, sorted(told, key=lambda p: p.start().key()))
+
+    def _pair(self, key: str, src: str, dst: str, told: Sequence[SharedPair]) -> None:
+        """All stages at once: a later one says what it does only after those before it."""
+        # Nobody speaks as "everyone".
+        ends = [None if src == GROUP else self._people.get(src), self._people.get(dst)]
+        label = " → ".join(
+            end[0].name if end else self._called.get(ref, ref)
+            for ref, end in zip((src, dst), ends, strict=True)
         )
-        for ref in (p.src, p.dst):
-            if ref not in self._people:
-                self._refuse(entry, "notebook_entry_missing", {"kind": "character", "key": ref})
+        for ref, end in zip((src, dst), ends, strict=True):
+            if end is None:
+                name = self._called.get(ref, ref)
+                self._refuse(key, "pair", label, "share_person_missing", {"name": name})
                 return
-        (src, need_src), (dst, need_dst) = self._people[p.src], self._people[p.dst]
-        entry.needs = [*need_src, *need_dst]
-        entry.label = f"{self._name(src)} → {self._name(dst)}"
-        add = PairChange(
-            op="add",
-            src=src,
-            dst=dst,
-            self_term=p.self_term,
-            other_term=p.other_term,
-            call_name=p.call_name,
-            relation=p.relation,
-            start=start,
-        )
-        shown = {"self_term": p.self_term, "other_term": p.other_term, "call_name": p.call_name}
-        now = None if entry.needs else self._mine.effective_edge(src, dst, start.key())
-        if now is None:
-            entry.fields = _fields({k: ("", v) for k, v in shown.items()})
-            self._take(entry, add)
+        people = [end[0] for end in ends if end]
+        mine = self._edges.get((people[0].id, people[1].id), [])
+        trial = Bible(series="", characters=people, edges=[e.model_copy(deep=True) for e in mine])
+        fields: list[SharedField] = []
+        changes: list[NotebookChange] = []
+        for p in told:
+            if not (p.self_term and p.other_term):
+                self._refuse(key, "pair", label, "change_words_missing", {})
+                return
+            now = trial.effective_edge(people[0].id, people[1].id, p.start().key())
+            said = _differing(now, p)
+            if not said:
+                continue
+            change = _stage(now, p, said, people[0].id, people[1].id)
+            try:
+                apply_to(trial, change, volume=p.volume, rules=self._rules)
+            except ChangeError as err:
+                code, params = code_of(err) or ("", {})
+                self._refuse(key, "pair", label, code, params)
+                return
+            changes.append(change)
+            fields += _fields(said, None if p.start().key() <= _FIRST else p.start())
+        if not changes:
+            self.same += 1
             return
-        words = (now.self_term.lower(), now.other_term.lower())
-        if words == (p.self_term.lower(), p.other_term.lower()):
-            if p.call_name and not now.call_name:
-                entry.state = "adds"
-                entry.fields = _fields({"call_name": ("", p.call_name)})
-                key = edge_key(now)
-                self._take(
-                    entry,
-                    PairChange(
-                        op="edit", key=key, call_name=p.call_name, start=now.anchor or start
-                    ),
-                )
-            else:
-                self.same += 1
-            return
-        entry.state = "differs"
-        entry.fields = _fields({k: (getattr(now, k), v) for k, v in shown.items()})
-        if max(now.anchor_key(), _FIRST) == start.key():
-            add = add.model_copy(
-                update={"op": "edit", "key": edge_key(now), "src": None, "dst": None}
+        self.entries.append(
+            SharedEntry(
+                key=key,
+                kind="pair",
+                label=label,
+                state="differs" if mine else "new",
+                fields=fields,
+                needs=[k for end in ends if end for k in end[1]],
+                changes=changes,
             )
-        self._take(entry, add)
+        )
 
     def style(self, theirs: str) -> None:
         mine = self._mine.style_notes.strip()
         if theirs and theirs != mine:
-            fields = _fields({"style_notes": (mine, theirs)})
-            state: State = "differs" if mine else "new"
-            self._take(
-                SharedEntry(kind="style", label="", state=state, fields=fields),
-                StyleChange(text=theirs),
+            entry = SharedEntry(
+                key="style",
+                kind="style",
+                label="",
+                state="differs" if mine else "new",
+                fields=_fields({"style_notes": (mine, theirs)}),
+                changes=[StyleChange(text=theirs)],
             )
+            self.entries.append(entry)
 
     # ------------------------------------------------------------- helpers
-    def _new(self, kind: Kind, label: str, said: dict[str, str], change: NotebookChange) -> bool:
+    def _new(
+        self, key: str, kind: Kind, label: str, said: dict[str, str], change: NotebookChange
+    ) -> bool:
+        try:
+            # Alone in a notebook: its names were made sure to be nobody else's.
+            apply_to(Bible(series=""), change, volume=1, rules=self._rules)
+        except ChangeError as err:
+            code, params = code_of(err) or ("", {})
+            self._refuse(key, kind, label, code, params)
+            return False
         fields = _fields({k: ("", v) for k, v in said.items()})
-        return self._take(SharedEntry(kind=kind, label=label, state="new", fields=fields), change)
+        self.entries.append(
+            SharedEntry(
+                key=key, kind=kind, label=label, state="new", fields=fields, changes=[change]
+            )
+        )
+        return True
 
     def _known(
         self,
+        key: str,
         kind: Literal["person", "term"],
         mine: Character | GlossaryEntry,
         said: dict[str, tuple[str, str]],
@@ -360,77 +445,102 @@ class _Diff:
         said = {
             k: (had, new)
             for k, (had, new) in said.items()
-            if new not in _SILENT and term_key(new) != term_key(had)
+            if not _blank(k, new) and term_key(new) != term_key(had)
         }
-        blanks = {k: v for k, v in said.items() if v[0] in _SILENT}
+        blanks = {k: v for k, v in said.items() if _blank(k, v[0])}
         # Two notebooks never describe somebody in the same words: no reason to ask.
         others = {k: v for k, v in said.items() if k not in blanks and k not in _FREE_TEXT}
         if not (blanks or others or more):
             self.same += 1
             return
-        name, key = (mine.name, mine.id) if isinstance(mine, Character) else (mine.source,) * 2
+        name, ref = (mine.name, mine.id) if isinstance(mine, Character) else (mine.source,) * 2
         make = PersonChange if isinstance(mine, Character) else TermChange
+
+        def entry(state: State, new: dict[str, tuple[str, str]], extra: dict[str, object]) -> None:
+            try:
+                change = make.model_validate(
+                    {"op": "edit", "key": ref, **{k: v[1] for k, v in new.items()}, **extra}
+                )
+            except ValidationError:  # a name it has already is longer than an edit may write
+                self._refuse(f"{key} {state}", kind, name, "share_entry_long", {"name": name})
+                return
+            shown = {**new, "aliases": (", ".join(mine.aliases), ", ".join(more))} if extra else new
+            self.entries.append(
+                SharedEntry(
+                    key=f"{key} {state}",
+                    kind=kind,
+                    label=name,
+                    state=state,
+                    fields=_fields(shown),
+                    changes=[change],
+                )
+            )
+
         if blanks or more:
-            new = {k: v[1] for k, v in blanks.items()}
-            extra = {"aliases": [*mine.aliases, *more][:30]} if more else {}
-            fields = _fields({**blanks, "aliases": (", ".join(mine.aliases), ", ".join(more))})
-            self._taken[kind] |= {term_key(n) for n in more}
-            self._take(
-                SharedEntry(kind=kind, label=name, state="adds", fields=fields),
-                make.model_validate({"op": "edit", "key": key, **new, **extra}),
-            )
+            entry("adds", blanks, {"aliases": [*mine.aliases, *more]} if more else {})
         if others:
-            self._take(
-                SharedEntry(kind=kind, label=name, state="differs", fields=_fields(others)),
-                make.model_validate(
-                    {"op": "edit", "key": key, **{k: v[1] for k, v in others.items()}}
-                ),
+            entry("differs", others, {})
+
+    def _refuse(
+        self, key: str, kind: Kind, label: str, code: str, params: dict[str, Param]
+    ) -> None:
+        self.entries.append(
+            SharedEntry(
+                key=key,
+                kind=kind,
+                label=label,
+                state="unusable",
+                fields=[],
+                code=code,
+                params=params,
             )
+        )
 
-    def _new_names(
-        self, kind: Literal["person", "term"], names: Sequence[str], *, but: str = ""
-    ) -> list[str]:
-        """Those nobody has yet, each once."""
-        seen, out = {*self._taken[kind], term_key(but), ""}, []
-        for name in names:
-            if (key := term_key(name)) not in seen:
-                seen.add(key)
-                out.append(name)
-        return out
 
-    def _name(self, ref: str) -> str:
-        person = self._mine.by_id(ref)
-        return person.name if person else ref
+class _Owners[T: (Character, GlossaryEntry)]:
+    """Who has which name here, and which are still free for what the file brings."""
 
-    def _take(self, entry: SharedEntry, change: NotebookChange) -> bool:
-        """Lists the entry, tried first: one the notebook refuses must not fail all of them."""
-        into = self._trial
-        if entry.state == "differs":  # taken only when asked for, so tried apart
-            into = Bible(series="")
-            if isinstance(change, PairChange):
-                into.characters = self._mine.characters
-                into.edges = [e.model_copy() for e in self._mine.edges]
-            else:
-                entry.change = change
-                self.entries.append(entry)
-                return True
-        people, edges, terms = len(into.characters), len(into.edges), len(into.glossary)
-        try:
-            apply_to(into, change, volume=1, rules=self._rules)
-        except ChangeError as err:
-            # An entry is added before it is refused.
-            del into.characters[people:], into.edges[edges:], into.glossary[terms:]
-            code, params = code_of(err) or ("", {})
-            self._refuse(entry, code, params)
+    def __init__(self, mine: Sequence[T], theirs: Sequence[str]) -> None:
+        self._main: dict[str, T] = {}
+        self._any: dict[str, T] = {}
+        for e in mine:
+            self._main.setdefault(term_key(e.names()[0] if e.names() else ""), e)
+        for e in mine:
+            for name in e.names():
+                self._any.setdefault(term_key(name), e)
+        # A main name in the file is never given away as somebody's nickname before its turn.
+        self._taken = {"", *self._any, *map(term_key, theirs)}
+        self._theirs = set(map(term_key, theirs)) - set(self._any)
+        self._claimed: set[int | str] = set()
+        self._own = ""
+
+    def match(self, name: str, aliases: Sequence[str]) -> T | None:
+        """As a volume read ahead is matched (ADR-0003): the name is one of theirs here, or a
+        nickname is somebody's main name. Sharing only a nickname makes nobody the same."""
+        key = term_key(name)
+        found = self._main.get(key) or self._any.get(key)
+        return found or next((m for a in aliases if (m := self._main.get(term_key(a)))), None)
+
+    def claim(self, mine: T | None, name: str) -> bool:
+        """False when an earlier entry of the file is about the same one."""
+        ref = term_key(name) if mine is None else id(mine)
+        if ref in self._claimed:
             return False
-        entry.change = change
-        self.entries.append(entry)
+        self._claimed.add(ref)
+        self._own = term_key(name) if mine is not None else ""
         return True
 
-    def _refuse(self, entry: SharedEntry, code: str, params: dict[str, Param]) -> None:
-        self.entries.append(
-            entry.model_copy(update={"state": "unusable", "code": code, "params": params})
-        )
+    def free(self, names: Sequence[str], *, room: int) -> list[str]:
+        """Those nobody has yet, each once, for the entry claimed last."""
+        out: list[str] = []
+        for name in names:
+            key = term_key(name)
+            mine = key == self._own and key in self._theirs
+            if len(out) < room and (mine or key not in self._taken):
+                self._taken.add(key)
+                self._theirs.discard(key)
+                out.append(name)
+        return out
 
 
 _FIRST: Final = (1, 1, 1)
@@ -443,22 +553,48 @@ _PERSON: Final = (
     "notes",
 )
 _FREE_TEXT: Final = ("descriptor", "notes", "note")
-_SILENT: Final = ("", "unknown")
 
 
-def _by_name[T: (Character, GlossaryEntry)](entries: Sequence[T]) -> dict[str, T]:
-    """The main name first: it wins over the same word as somebody's nickname."""
-    out: dict[str, T] = {}
-    for pick in (slice(0, 1), slice(1, None)):
-        for e in entries:
-            for name in e.names()[pick]:
-                out.setdefault(term_key(name), e)
-    return out
+def _blank(field: str, value: str) -> bool:
+    return not value or (field == "gender" and value == "unknown")
 
 
-def _first[T](known: dict[str, T], names: Sequence[str]) -> T | None:
-    return next((known[k] for n in names if (k := term_key(n)) in known), None)
+def _differing(now: Edge | None, p: SharedPair) -> dict[str, tuple[str, str]]:
+    """What ``p`` says otherwise than the words in force where it starts. A file that names no
+    ``call_name`` says nothing about it."""
+    had = (now.self_term, now.other_term, now.call_name) if now else ("", "", "")
+    said: dict[str, tuple[str, str]] = {}
+    if (had[0].lower(), had[1].lower()) != (p.self_term.lower(), p.other_term.lower()):
+        said = {"self_term": (had[0], p.self_term), "other_term": (had[1], p.other_term)}
+    if p.call_name and term_key(p.call_name) != term_key(had[2]):
+        said["call_name"] = (had[2], p.call_name)
+    return said
 
 
-def _fields(said: dict[str, tuple[str, str]]) -> list[SharedField]:
-    return [SharedField(name=k, mine=mine, theirs=new) for k, (mine, new) in said.items() if new]
+def _stage(
+    now: Edge | None, p: SharedPair, said: dict[str, tuple[str, str]], src: str, dst: str
+) -> PairChange:
+    new = {k: v[1] for k, v in said.items()}
+    relation = p.relation if "self_term" in new else None
+    if now is not None and max(now.anchor_key(), _FIRST) == p.start().key():
+        return PairChange.model_validate(
+            {"op": "edit", "key": edge_key(now), "relation": relation, "start": p.start(), **new}
+        )
+    return PairChange(
+        op="add",
+        src=src,
+        dst=dst,
+        self_term=p.self_term,
+        other_term=p.other_term,
+        call_name=p.call_name or (now.call_name if now else ""),
+        relation=p.relation,
+        start=p.start(),
+    )
+
+
+def _fields(said: dict[str, tuple[str, str]], start: Anchor | None = None) -> list[SharedField]:
+    return [
+        SharedField(name=k, mine=mine, theirs=new, start=start)
+        for k, (mine, new) in said.items()
+        if new
+    ]

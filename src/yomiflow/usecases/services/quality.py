@@ -12,7 +12,7 @@ from pydantic import BaseModel
 
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.engines.qa.checks import SWITCHABLE_CODES, run_qa
-from yomiflow.engines.qa.leftovers import EN_STOPWORDS, KEEP_CATEGORY
+from yomiflow.engines.qa.leftovers import EN_STOPWORDS
 from yomiflow.engines.qa.line_checks import Issue
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
@@ -201,7 +201,7 @@ def keep_phrase(settings: Settings, volume_id: int, phrase: str) -> KeptPhrase:
     English checks skip it as a whole phrase (``leftovers.keep_phrases``). The checks run again, so
     every other line flagged only for it clears at once.
     """
-    from yomiflow.content.bible.model import GlossaryEntry
+    from yomiflow.content.bible.model import KEEP_CATEGORY, GlossaryEntry
 
     phrase = phrase.strip()
     if not phrase or phrase.casefold() in EN_STOPWORDS:

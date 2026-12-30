@@ -4858,12 +4858,14 @@ export interface components {
         /**
          * SharedEntry
          * @description One thing to tick. ``adds`` fills blanks of an entry the notebook has, ``differs`` writes
-         *     over what it says: a person may have one of each.
+         *     over what it says: a person may have one of each. A pair is one entry with all its stages.
          */
         SharedEntry: {
-            change?: components["schemas"]["NotebookChange"] | null;
-            /** Chapter */
-            chapter?: number | null;
+            /**
+             * Changes
+             * @default []
+             */
+            changes: components["schemas"]["NotebookChange"][];
             /**
              * Code
              * @default
@@ -4871,6 +4873,8 @@ export interface components {
             code: string;
             /** Fields */
             fields: components["schemas"]["SharedField"][];
+            /** Key */
+            key: string;
             kind: components["schemas"]["Kind"];
             /** Label */
             label: string;
@@ -4878,7 +4882,7 @@ export interface components {
              * Needs
              * @default []
              */
-            needs: number[];
+            needs: string[];
             /**
              * Params
              * @default {}
@@ -4887,8 +4891,6 @@ export interface components {
                 [key: string]: components["schemas"]["Param"];
             };
             state: components["schemas"]["State"];
-            /** Volume */
-            volume?: number | null;
         };
         /** SharedField */
         SharedField: {
@@ -4896,6 +4898,7 @@ export interface components {
             mine: string;
             /** Name */
             name: string;
+            start?: components["schemas"]["Anchor"] | null;
             /** Theirs */
             theirs: string;
         };

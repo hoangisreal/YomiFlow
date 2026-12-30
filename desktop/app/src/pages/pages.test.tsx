@@ -71,7 +71,7 @@ const freshDb = () => ({
     { id: 'tom', name: 'Tom', name_vi: '', code: 'TO', gender: 'unknown' },
   ] as Record<string, unknown>[],
   edges: [{ src: 'rin', dst: 'tom', self_term: 'tớ', other_term: 'cậu' }],
-  shared: [] as (Omit<Partial<Schemas['SharedEntry']>, 'change'> & { change?: object })[], // what a shared file says that the notebook does not
+  shared: [] as (Omit<Partial<Schemas['SharedEntry']>, 'changes'> & { key: string; changes?: object[] })[], // what a shared file says that the notebook does not
   route: null as Schemas['RouteView'] | null, // null: no step translates
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
@@ -127,7 +127,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   }
   if (path === '/volumes/1/bible/share/preview') {
     if (body?.text === 'hello') return { code: 'share_not_notebook', detail: 'x' }
-    const entries = db.shared.map((e) => ({ kind: 'person', state: 'new', fields: [], needs: [], volume: null, chapter: null, change: null, code: '', params: {}, ...e }))
+    const entries = db.shared.map((e) => ({ kind: 'person', state: 'new', fields: [], needs: [], changes: [], code: '', params: {}, ...e }))
     return { revision: `r${db.revision}`, series: 'Theirs', diff: { entries, same: 2 } }
   }
   if (path === '/volumes/1/bible/changes' || (method === 'PUT' && path === '/volumes/1/bible')) {
@@ -713,6 +713,11 @@ describe('the notebook', () => {
   describe('from a shared file', () => {
     const mira = { kind: 'person', op: 'add', name: 'Mira' } as const
     const miraToTom = { kind: 'pair', op: 'add', src: 'Mira', dst: 'tom', self_term: 'em', other_term: 'anh' } as const
+    const later = { ...miraToTom, self_term: 'tớ', start: { volume: 3, chapter: 2, segment: 1 } } as const
+    const stages = [
+      { name: 'self_term', mine: '', theirs: 'em', start: null },
+      { name: 'self_term', mine: 'em', theirs: 'tớ', start: later.start },
+    ]
     const tomName = { kind: 'person', op: 'edit', key: 'tom', name_vi: 'Tôm' } as const
     const rinName = { kind: 'person', op: 'edit', key: 'rin', name_vi: 'Lâm' } as const
     const style = { kind: 'style', text: 'Câu ngắn.' } as const
@@ -727,12 +732,12 @@ describe('the notebook', () => {
     }
     beforeEach(() => {
       db.shared = [
-        { label: 'Mira', change: mira },
-        { label: 'Mira → Tom', kind: 'pair', needs: [0], change: miraToTom },
-        { label: 'Tom', state: 'adds', fields: [{ name: 'name_vi', mine: '', theirs: 'Tôm' }], change: tomName },
-        { label: 'Rin', state: 'differs', fields: [{ name: 'name_vi', mine: 'Rin', theirs: 'Lâm' }], change: rinName },
-        { label: '', kind: 'style', fields: [{ name: 'style_notes', mine: '', theirs: 'Câu ngắn.' }], change: style },
-        { label: 'Ghost → Tom', kind: 'pair', state: 'unusable', code: 'change_pair_self' },
+        { key: 'mira', label: 'Mira', changes: [mira] },
+        { key: 'pair', label: 'Mira → Tom', kind: 'pair', needs: ['mira'], changes: [miraToTom, later], fields: stages },
+        { key: 'tom', label: 'Tom', state: 'adds', fields: [{ name: 'name_vi', mine: '', theirs: 'Tôm' }], changes: [tomName] },
+        { key: 'rin', label: 'Rin', state: 'differs', fields: [{ name: 'name_vi', mine: 'Rin', theirs: 'Lâm' }], changes: [rinName] },
+        { key: 'style', label: '', kind: 'style', fields: [{ name: 'style_notes', mine: '', theirs: 'Câu ngắn.' }], changes: [style] },
+        { key: 'ghost', label: 'Ghost → Tom', kind: 'pair', state: 'unusable', code: 'change_pair_self' },
       ]
     })
     const changes = () => writes.filter((w) => w.path.endsWith('/bible/changes')).map((w) => w.body)
@@ -744,11 +749,12 @@ describe('the notebook', () => {
       expect(box(/Ghost/)).toBeDisabled()
       expect(screen.getByText(new RegExp(i18n.t('errors.change_pair_self')))).toBeVisible()
       expect(changes()).toEqual([])
+      expect(box(/^Mira → Tom/)).toHaveAccessibleName(new RegExp(`em.*${i18n.t('bible.from', { volume: 3, n: 2 }).replace(/[()]/g, '.')}.*tớ`))
       const before = db.people
       fireEvent.click(box(/^Rin/))
       fireEvent.click(take(4))
       await settle()
-      expect(changes()).toEqual([{ revision: 'r1', changes: [mira, miraToTom, tomName, rinName] }])
+      expect(changes()).toEqual([{ revision: 'r1', changes: [mira, miraToTom, later, tomName, rinName] }])
       fireEvent.click(button(i18n.t('bible.undo')))
       await settle()
       expect(writes.filter((w) => w.method === 'PUT')).toMatchObject([{ path: '/volumes/1/bible', body: { revision: 'r2' } }])
@@ -769,9 +775,9 @@ describe('the notebook', () => {
     it('compares again when the notebook changed meanwhile, and says so', async () => {
       await open('/v/1/bible')
       await pick('{}')
+      fireEvent.click(box(/^Mira(?! →)/)) // not wanted, and still not after the list is compared again
       db.revision = 5
-      db.shared = db.shared.slice(2, 3)
-      fireEvent.click(take(3))
+      fireEvent.click(take(1))
       await settle()
       const moved = new RegExp(i18n.t('bible.share.changedMeanwhile'))
       expect(screen.getByText(moved)).toBeVisible()

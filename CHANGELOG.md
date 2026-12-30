@@ -9,7 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - A series with English and Japanese volumes shares its terms: reading a volume ahead links 生徒会 to the "Student Council" the notebook already has and keeps its Vietnamese. Translation and checks know both names (#249).
 - The notebook page adds, edits and deletes people, forms of address, terms and the style note, also before a volume is read ahead. A deletion can be undone, unsaved text is asked about before it goes, and an edit made from an outdated page is refused without losing what was typed.
 - Changing the notebook checks the lines already translated again, free of charge.
-- A notebook can be shared: its "Files" tab saves it as a file without quotes from the book, and opens one from somebody else entry by entry. What yours lacks is ticked, what differs is kept unless you tick it, and all of it can be undone. On the command line: `bible 1 --share -o file.json` and `bible-import 1 file.json --merge`.
+- A notebook can be shared: its "Files" tab saves it as a file without quotes from the book (your notes are in it), and opens one from somebody else entry by entry. What yours lacks is ticked, what differs is kept unless you tick it, and all of it can be undone. On the command line: `bible 1 --share -o file.json` and `bible-import 1 file.json --merge`.
 
 ### Changed
 - The notebook page has a tab each for people, forms of address, terms, style and files, with a search box and a filter for what waits for a review.

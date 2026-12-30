@@ -6500,28 +6500,15 @@
     "type": "object"
    },
    "SharedEntry": {
-    "description": "One thing to tick. ``adds`` fills blanks of an entry the notebook has, ``differs`` writes\nover what it says: a person may have one of each.",
+    "description": "One thing to tick. ``adds`` fills blanks of an entry the notebook has, ``differs`` writes\nover what it says: a person may have one of each. A pair is one entry with all its stages.",
     "properties": {
-     "change": {
-      "anyOf": [
-       {
-        "$ref": "#/components/schemas/NotebookChange"
-       },
-       {
-        "type": "null"
-       }
-      ]
-     },
-     "chapter": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Chapter"
+     "changes": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/NotebookChange"
+      },
+      "title": "Changes",
+      "type": "array"
      },
      "code": {
       "default": "",
@@ -6535,6 +6522,10 @@
       "title": "Fields",
       "type": "array"
      },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
      "kind": {
       "$ref": "#/components/schemas/Kind"
      },
@@ -6545,7 +6536,7 @@
      "needs": {
       "default": [],
       "items": {
-       "type": "integer"
+       "type": "string"
       },
       "title": "Needs",
       "type": "array"
@@ -6560,20 +6551,10 @@
      },
      "state": {
       "$ref": "#/components/schemas/State"
-     },
-     "volume": {
-      "anyOf": [
-       {
-        "type": "integer"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Volume"
      }
     },
     "required": [
+     "key",
      "kind",
      "label",
      "state",
@@ -6591,6 +6572,16 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Anchor"
+       },
+       {
+        "type": "null"
+       }
+      ]
      },
      "theirs": {
       "title": "Theirs",

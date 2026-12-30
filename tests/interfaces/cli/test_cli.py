@@ -359,6 +359,11 @@ def test_a_shared_notebook_adds_what_the_other_library_lacks(
     assert cli.main([*mine, "--json", "bible-import", "1", str(shared), "--merge"]) == 0
     result = json.loads(capsys.readouterr().out.splitlines()[-1])["data"]
     assert (result["new"], result["adds"], result["differs"], result["same"]) == (0, 0, 1, 1)
+    # Taken for a whole notebook it would be an empty one, and wipe mine.
+    assert cli.main([*mine, "bible-import", "1", str(shared)]) == 1
+    assert "--merge" in capsys.readouterr().err
+    assert cli.main([*mine, "bible", "1"]) == 0
+    assert len(json.loads(capsys.readouterr().out)["glossary"]) == 2
     # A whole export is not a shared file.
     assert cli.main([*mine, "bible-import", "1", str(tmp_path / "mine.json"), "--merge"]) == 1
     assert "mine.json" in capsys.readouterr().err

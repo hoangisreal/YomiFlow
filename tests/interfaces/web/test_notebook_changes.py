@@ -281,12 +281,12 @@ def test_a_notebook_given_away_is_taken_over_entry_by_entry(
     _store(
         settings,
         vid,
-        Bible(series="Bộ “A”", characters=[rin, tom], edges=[pair], glossary=[gate]),
+        Bible(series="An older name", characters=[rin, tom], edges=[pair], glossary=[gate]),
     )
     given = client.get(f"{url}/share")
     assert given.status_code == 200 and "QUOTE" not in given.text
     name = unquote(given.headers["content-disposition"].partition("UTF-8''")[2])
-    assert name.startswith("Bộ") and name.endswith(" - sổ tay.json")
+    assert name == "S - sổ tay.json" and given.json()["series"] == "S"
 
     # The same people under another id, another word for the gate, and nobody called Tom.
     mine = Character(id="lam", name="Rin", name_vi="Rin")
@@ -306,10 +306,10 @@ def test_a_notebook_given_away_is_taken_over_entry_by_entry(
     assert [(e["label"], e["state"], e["needs"]) for e in entries] == [
         ("Rin", "differs", []),
         ("Tom", "new", []),
-        ("Rin → Tom", "new", [1]),
+        ("Rin → Tom", "new", [entries[1]["key"]]),
         ("Moon Gate", "differs", []),
     ]
-    ticked = [e["change"] for e in entries if e["label"] != "Rin"]
+    ticked = [change for e in entries if e["label"] != "Rin" for change in e["changes"]]
     body = {"changes": ticked, "revision": seen["revision"]}
     assert client.post(f"{url}/changes", json=body).status_code == 200
     now = client.get(url).json()["bible"]

@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
+from functools import lru_cache
 
 from yomiflow.shared.source_lang import JA_SCRIPT, strip_ruby
 
@@ -47,6 +48,7 @@ def one_apostrophe(text: str) -> str:
     return text.replace("’", "'")
 
 
+@lru_cache(maxsize=1 << 16)  # a notebook taken over looks for each name in every entry
 def term_key(name: str) -> str:
     """Two spellings of one term have the same key."""
     # Composed, as TermMatcher compares: "é" may be typed or stored as e + accent.

@@ -487,7 +487,11 @@ test('a notebook given away as a file and taken over entry by entry', async ({ p
   await button('Take over 2 entries').click()
   await expect(page.getByText('2 entries were taken over.')).toBeVisible()
   await expect(button('Undo')).toBeInViewport()
-  // Only what differs is left of the file, and the notebook has the rest on disk.
+  // Only what differs is left of the file. Undone and taken again, the rest is on disk.
+  await expect(page.getByRole('checkbox')).toHaveCount(1)
+  await button('Undo').click()
+  await expect(page.getByRole('checkbox')).toHaveCount(3)
+  await button('Take over 2 entries').click()
   await expect(page.getByRole('checkbox')).toHaveCount(1)
   await page.reload()
   await tab('Forms of address (1)').click()

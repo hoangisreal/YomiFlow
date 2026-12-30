@@ -36,7 +36,8 @@ from yomiflow.shared.errors import coded
 # Plain aliases: a ``type`` statement would put each under its own name into the OpenAPI schema.
 Op = Literal["add", "edit", "delete"]
 Name = Annotated[str, Field(max_length=200)]
-Names = Annotated[list[Name], Field(max_length=30)]
+MAX_NAMES: Final = 30  # of one entry, besides its main one
+Names = Annotated[list[Name], Field(max_length=MAX_NAMES)]
 Words = Annotated[str, Field(max_length=40)]
 Text = Annotated[str, Field(max_length=2000)]
 MAX_CHANGES: Final = 10_000  # all a shared notebook can hold (share.py), in one go
@@ -49,7 +50,8 @@ class _Change(BaseModel):
 class PersonChange(_Change):
     kind: Literal["person"] = "person"
     op: Op
-    key: str = ""  # Character.id; for a person of the same list, their name
+    # Character.id; for a person of the same list, their name. Of a new one: the id to get.
+    key: str = ""
     name: Name | None = None
     name_vi: Name | None = None
     aliases: Names | None = None
@@ -153,7 +155,7 @@ def from_volume_on(bible: Bible, edge: Edge, volume: int) -> Edge:
 def _change_person(bible: Bible, change: PersonChange) -> None:
     if change.op == "add":
         name = _named(change.name)
-        person = Character(id=free_id(bible, slugify(name)), name=name)
+        person = Character(id=free_id(bible, slugify(change.key or name)), name=name)
         bible.characters.append(person)
     else:
         found = bible.by_id(change.key) or bible.by_name(change.key)
@@ -173,10 +175,7 @@ def _change_person(bible: Bible, change: PersonChange) -> None:
         # Again without the main name, which may have been one of them until now.
         aliases = person.aliases if change.aliases is None else change.aliases
         person.aliases = _names(aliases, but=person.name)
-        for name in person.names():
-            for other in bible.characters:
-                if other is not person and _holds(other.names(), name):
-                    raise _taken(name, other.name)
+        _only_owner(person, bible.characters)
     if change.name_vi is not None:
         person.name_vi = change.name_vi.strip()
     if change.gender is not None:
@@ -316,10 +315,7 @@ def _change_term(bible: Bible, change: TermChange) -> None:
     if change.source is not None or change.aliases is not None:
         aliases = entry.aliases if change.aliases is None else change.aliases
         entry.aliases = _names(aliases, but=entry.source)
-        for name in entry.names():
-            for other in bible.glossary:
-                if other is not entry and _holds(other.names(), name):
-                    raise _taken(name, other.source)
+        _only_owner(entry, bible.glossary)
     if change.target is not None or change.op == "add":
         entry.target = (change.target or "").strip()
         if not entry.target:
@@ -350,6 +346,15 @@ def _names(names: Sequence[str], *, but: str) -> list[str]:
 
 def _holds(names: Sequence[str], name: str) -> bool:
     return term_key(name) in map(term_key, names)
+
+
+def _only_owner[T: (Character, GlossaryEntry)](entry: T, entries: Sequence[T]) -> None:
+    mine = {term_key(name): name for name in entry.names()}
+    for other in entries:
+        if other is not entry:
+            for name in other.names():
+                if (key := term_key(name)) in mine:
+                    raise _taken(mine[key], other.names()[0])
 
 
 def _taken(name: str, owner: str) -> ChangeError:

@@ -188,6 +188,16 @@ def _cost(
     return cost_usd(model, usage, now, extra, vendor, fetched=fetched)
 
 
+def call_price(
+    settings: Settings, choice: ModelChoice, tokens_in: float, tokens_out: float
+) -> float | None:
+    """One call of about that size, or None when nobody knows the model's price."""
+    profile = settings.providers.get(choice.provider)
+    extra, vendor = (profile.prices if profile else None), vendor_of(profile)
+    fetched = cached_prices_for(settings.price_cache_file, choice.provider) or None
+    return _cost(choice.model, tokens_in, 0, tokens_out, None, extra, vendor, fetched=fetched)
+
+
 def reasoning_tokens(
     settings: Settings,
     choice: ModelChoice,

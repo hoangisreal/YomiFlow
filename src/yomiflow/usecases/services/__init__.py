@@ -163,6 +163,13 @@ from yomiflow.usecases.services.notebook_share import (
     save_shared_notebook,
     share_notebook,
 )
+from yomiflow.usecases.services.notebook_suggest import (
+    MAX_REQUEST,
+    ProposalView,
+    dismiss_proposal,
+    proposal_view,
+    suggest_changes,
+)
 from yomiflow.usecases.services.phase1 import approve_bible, prescan, prescan_map_failures
 from yomiflow.usecases.services.quality import (
     NOTEBOOK_CODES,
@@ -362,6 +369,7 @@ __all__ = [
     "MAX_CANDIDATES",
     "MAX_PASSWORD_LEN",
     "MAX_REDO_LINES",
+    "MAX_REQUEST",
     "MAX_SECRET_LEN",
     "MIN_NEW_PASSWORD_LEN",
     "NOTEBOOK_CODES",
@@ -425,6 +433,7 @@ __all__ = [
     "Place",
     "ProbeView",
     "Progress",
+    "ProposalView",
     "ProviderBody",
     "QaRule",
     "QueueMode",
@@ -509,6 +518,7 @@ __all__ = [
     "delete_style_preset",
     "dismiss_bible_changes",
     "dismiss_finding",
+    "dismiss_proposal",
     "dismiss_suggestion",
     "downloads_dir",
     "drop_incoming",
@@ -567,6 +577,7 @@ __all__ = [
     "prescan_map_failures",
     "preview_shared",
     "probe_model",
+    "proposal_view",
     "qa",
     "qa_rules",
     "queue_finished",
@@ -632,6 +643,7 @@ __all__ = [
     "start_over",
     "step_of",
     "style_examples",
+    "suggest_changes",
     "suggestion_to_glossary",
     "suggestion_to_rule",
     "sweep_incoming",

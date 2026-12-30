@@ -1327,6 +1327,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/bible/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bible Proposal
+         * @description What a model proposed last (job ``notebook-suggest``) against the notebook as it is
+         *     now, and what asking costs. Send the ``changes`` of the ticked entries to
+         *     ``bible/changes``: nothing is saved before.
+         */
+        get: operations["bible_proposal_api_v1_volumes__vid__bible_proposal_get"];
+        put?: never;
+        post?: never;
+        /** Bible Proposal Dismiss */
+        delete: operations["bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/bible/share": {
         parameters: {
             query?: never;
@@ -3615,12 +3638,17 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "auto-review" | "resolve-issues" | "segments" | "pipeline" | "auto" | "sample" | "reference-learn" | "compare";
+            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "auto-review" | "resolve-issues" | "segments" | "pipeline" | "auto" | "sample" | "reference-learn" | "notebook-suggest" | "compare";
             /**
              * Note
              * @default
              */
             note: string;
+            /**
+             * Request
+             * @default
+             */
+            request: string;
             /**
              * Review Characters
              * @default false
@@ -4059,6 +4087,33 @@ export interface components {
             problem: string;
             /** Text */
             text: string;
+        };
+        /** Proposal */
+        Proposal: {
+            /** Answer */
+            answer: string;
+            /** At */
+            at: string;
+            /** Dry Run */
+            dry_run: boolean;
+            /** Entries */
+            entries: components["schemas"]["SharedEntry"][];
+            /** Model */
+            model: string;
+            /** Request */
+            request: string;
+        };
+        /** ProposalView */
+        ProposalView: {
+            /** Model */
+            model: string;
+            proposal: components["schemas"]["Proposal"] | null;
+            /** Quota */
+            quota: boolean;
+            /** Revision */
+            revision: string;
+            /** Usd */
+            usd: number | null;
         };
         /**
          * ProposedRule
@@ -4857,8 +4912,9 @@ export interface components {
         };
         /**
          * SharedEntry
-         * @description One thing to tick. ``adds`` fills blanks of an entry the notebook has, ``differs`` writes
-         *     over what it says: a person may have one of each. A pair is one entry with all its stages.
+         * @description One thing to tick, of a shared file or a proposal (`proposal.py`). ``adds`` fills blanks
+         *     of an entry the notebook has, ``differs`` writes over what it says: a person may have one of
+         *     each. A pair is one entry with all its stages.
          */
         SharedEntry: {
             /**
@@ -4960,7 +5016,7 @@ export interface components {
             status: string;
         };
         /** @enum {string} */
-        State: "new" | "adds" | "differs" | "unusable";
+        State: "new" | "adds" | "differs" | "deleted" | "unusable";
         /** StepCost */
         StepCost: {
             /**
@@ -7837,6 +7893,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BibleView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_proposal_api_v1_volumes__vid__bible_proposal_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalView"];
                 };
             };
             /** @description Validation Error */

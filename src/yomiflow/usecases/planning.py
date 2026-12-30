@@ -447,5 +447,5 @@ def step_costs(settings: Settings, volume_id: int) -> list[StepCost]:
         row.cache_hit_tokens += t.cache_hit_tokens
         row.output_tokens += t.output_tokens
         row.seconds = round(row.seconds + t.latency_ms / 1000, 1)
-    order = [*STEPS, "review", "learn", "redo", "compare"]
+    order = [*STEPS, "review", "learn", "suggest", "redo", "compare"]
     return [out[s] for s in order if s in out]

@@ -67,6 +67,8 @@ def step_of(purpose: str) -> str:
         return "review"
     if purpose.startswith("reference."):
         return "learn"
+    if purpose.startswith("notebook."):
+        return "suggest"
     return "translate"
 
 

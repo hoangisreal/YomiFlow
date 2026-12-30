@@ -14,7 +14,7 @@ export type JobRowKind = JobKind | 'series-queue' | 'series-auto'
 export type RunMode = 'pipeline' | 'auto'
 
 // Kinds that call an AI model: always confirmed first ("say what it costs", ADR-0013).
-const PAID = new Set<JobKind>(['prescan', 'translate', 'refine', 'pronoun-fix', 'auto-review', 'resolve-issues', 'scene', 'bible-retranslate', 'segments', 'pipeline', 'auto', 'sample', 'reference-learn'])
+const PAID = new Set<JobKind>(['prescan', 'translate', 'refine', 'pronoun-fix', 'auto-review', 'resolve-issues', 'scene', 'bible-retranslate', 'segments', 'pipeline', 'auto', 'sample', 'reference-learn', 'notebook-suggest'])
 
 // Kinds that translate lines without a plan on screen: a spare model may get some of them. A whole
 // run, a trial and the series queue name the spares in their own questions.
@@ -59,6 +59,7 @@ export function useStartJob(vid: number) {
         characters: [],
         segment_ids: [],
         note: '',
+        request: '',
         review_characters: false,
         ...job,
       }

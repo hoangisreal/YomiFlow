@@ -234,7 +234,7 @@ def read_shared(text: str) -> SharedNotebook:
 
 # ------------------------------------------------------------------ what it would change
 type Kind = Literal["person", "pair", "term", "style"]
-type State = Literal["new", "adds", "differs", "unusable"]
+type State = Literal["new", "adds", "differs", "deleted", "unusable"]  # deleted: a proposal
 
 
 class SharedField(BaseModel):
@@ -245,8 +245,9 @@ class SharedField(BaseModel):
 
 
 class SharedEntry(BaseModel):
-    """One thing to tick. ``adds`` fills blanks of an entry the notebook has, ``differs`` writes
-    over what it says: a person may have one of each. A pair is one entry with all its stages."""
+    """One thing to tick, of a shared file or a proposal (`proposal.py`). ``adds`` fills blanks
+    of an entry the notebook has, ``differs`` writes over what it says: a person may have one of
+    each. A pair is one entry with all its stages."""
 
     key: str  # the same whenever this file is compared: ticks are kept by it
     kind: Kind

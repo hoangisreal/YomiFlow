@@ -143,6 +143,39 @@ def _bible_merge(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _bible_suggest(args: argparse.Namespace, settings: Settings) -> int:
+    from yomiflow.usecases import services
+
+    seen = services.suggest_changes(settings, args.volume_id, args.request, progress=_progress)
+    assert seen.proposal is not None  # just made
+    if seen.proposal.answer:
+        print(seen.proposal.answer)
+    entries = seen.proposal.entries
+    signs = {"new": "+", "differs": "~", "deleted": "-", "unusable": "!"}
+    for e in entries:
+        said = ", ".join(f"{f.name}: {f.mine or '—'} → {f.theirs or '—'}" for f in e.fields)
+        print(f"  {signs[e.state]} {e.kind} {e.label}: {said or e.code}")
+    # Nobody has read the list yet: what would go is left for the reader to tick in the app.
+    deletions = sum(e.state == "deleted" for e in entries)
+    changes = [change for e in entries if e.state != "deleted" for change in e.changes]
+    saved = None
+    if args.apply and changes and not seen.proposal.dry_run:
+        saved = services.change_notebook(settings, args.volume_id, changes, revision=seen.revision)
+        _hint_bible_retranslate(args.volume_id, saved.changed_characters)
+    elif changes:
+        print("chưa lưu gì: chọn từng mục ở trang Sổ tay, hoặc chạy lại với --apply")
+    if args.apply and deletions:
+        print(f"không tự xóa {deletions} mục: mở trang Sổ tay, thẻ “Nhờ AI”, để chọn")
+    _result(
+        {
+            **seen.proposal.model_dump(mode="json"),
+            "saved": saved is not None,
+            "changed_characters": saved.changed_characters if saved else [],
+        }
+    )
+    return 0
+
+
 def _bible_import(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.content.bible.model import Bible
     from yomiflow.usecases import services

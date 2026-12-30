@@ -19,6 +19,7 @@ PAID_COMMANDS = frozenset(
         "retranslate-scene",
         "retranslate-lines",
         "bible-retranslate",
+        "bible-suggest",
         "probe",
         "fix-pronouns",
         "refine",
@@ -67,6 +68,7 @@ def _spends(
     eff_mode = refine_mode or settings.refine_mode
     choices = {
         "prescan": prescan,
+        "bible-suggest": [settings.prescan_reduce],
         "reference": [settings.prescan_map],  # `reference learn` reads with the map model
         # editor and both use review/prescan_reduce, or the translate model when --model is given
         "refine": [settings.translate]
@@ -139,6 +141,9 @@ def _spend_estimate(args: argparse.Namespace, settings: Settings) -> _Price | No
             any(v.reasoning for v in volumes),
             sorted({m for v in volumes for m in v.quota}),
         )
+    if args.command == "bible-suggest":
+        seen = services.proposal_view(settings, args.volume_id)
+        return _Price(seen.usd, False, [seen.model] if seen.quota else [])
     if args.command not in {"run", "prescan", "translate"}:
         return None
     again = getattr(args, "start_over", None)

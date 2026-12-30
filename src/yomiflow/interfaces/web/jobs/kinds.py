@@ -29,6 +29,7 @@ JobKind = Literal[
     "auto",  # the pipeline with the notebook approved and the AI review/redo cycle (ADR-0025)
     "sample",  # a trial: read ahead, translate the first real chapter, check it
     "reference-learn",  # names, terms and address words from the user's translation (ADR-0017)
+    "notebook-suggest",  # changes to the notebook the reader asked a model for (ADR-0014)
     "compare",  # the sample chapter by two to six models, judged blind (ADR-0020)
 ]
 JOB_KINDS: frozenset[str] = frozenset(get_args(JobKind))
@@ -74,6 +75,7 @@ class _Job:
     review_characters: bool
     compare: CompareSpec | None
     export_only: bool
+    request: str
 
 
 def _prescan(job: _Job) -> Outcome:
@@ -370,6 +372,14 @@ def _reference_learn(job: _Job) -> Outcome:
     )
 
 
+def _notebook_suggest(job: _Job) -> Outcome:
+    seen = services.suggest_changes(
+        job.settings, job.vid, job.request, progress=job.progress, cancel=job.cancel
+    )
+    n = len(seen.proposal.entries) if seen.proposal else 0
+    return Outcome("notebook_suggest", f"đề xuất {n} mục cho sổ tay, chờ bạn chọn", {"entries": n})
+
+
 def _qa(job: _Job) -> Outcome:
     issues = len(services.qa(job.settings, job.vid))
     return Outcome("qa", f"{issues} vấn đề", {"issues": issues})
@@ -390,6 +400,7 @@ _WORK: dict[str, Callable[[_Job], Outcome]] = {
     "auto": _auto,
     "sample": _pipeline,
     "reference-learn": _reference_learn,
+    "notebook-suggest": _notebook_suggest,
     "compare": _compare,
 }
 
@@ -406,6 +417,7 @@ def job_fn(
     compare: CompareSpec | None = None,
     start_over: services.StartOver | None = None,
     export_only: bool = False,
+    request: str = "",
 ) -> JobFn:
     """The work behind a job kind, for ``/api/v1`` (serve, sidecar)."""
     if (
@@ -413,6 +425,7 @@ def job_fn(
         or (kind == "scene" and scene_id is None)
         or (kind == "segments" and (lines is None or lines.empty()))
         or (kind == "compare" and compare is None)
+        or (kind == "notebook-suggest" and not request.strip())
         or (start_over is not None and kind not in ("pipeline", "auto"))
     ):
         raise UnknownJobError(f"loại việc không hợp lệ: {kind}")
@@ -433,6 +446,7 @@ def job_fn(
                 review_characters=review_characters,
                 compare=compare,
                 export_only=export_only,
+                request=request,
             )
         )
 
@@ -451,6 +465,7 @@ def start_checked(
     review_characters: bool = False,
     compare: CompareSpec | None = None,
     start_over: services.StartOver | None = None,
+    request: str = "",
 ) -> tuple[int, bool]:
     """Start a job on an active volume → ``(job id, created)``; NotFoundError for an unknown
     id, StoreError for an archived one (an old tab must not spend money on a replaced
@@ -470,6 +485,7 @@ def start_checked(
         compare=compare,
         start_over=start_over,
         export_only=export_only,
+        request=request,
     )
     if compare is not None:
         # Identical, free or malformed models are refused even while another job runs.
@@ -503,6 +519,8 @@ def _stages_for(settings: Settings, vid: int, kind: str) -> tuple[services.PaidS
         return planning.paid_stages(settings, vid)
     if kind == "reference-learn":
         return ("prescan_map",)
+    if kind == "notebook-suggest":
+        return ("prescan_reduce",)
     if kind == "compare":
         return comparing.compare_stages(settings, vid)  # plus its own models
     if kind in ("auto-review", "resolve-issues"):

@@ -500,6 +500,37 @@ test('a notebook given away as a file and taken over entry by entry', async ({ p
   await expect(page.getByText('Thiên đăng', { exact: true })).toBeVisible()
 })
 
+test('the AI is asked to change the notebook, and only a tick saves it', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:8765/api/v1'
+  const headers = { Authorization: `Bearer e2e-${'t'.repeat(28)}` }
+  const volumes = (await (await request.get(`${api}/volumes`, { headers })).json()) as { id: number }[]
+  const terms = async () => {
+    const view = await (await request.get(`${api}/volumes/${volumes[0].id}/bible`, { headers })).json()
+    return (view as { bible: { glossary: { source: string }[] } }).bible.glossary.map((g) => g.source)
+  }
+  expect(await terms()).not.toContain('Dry Run')
+  await page.goto(`/#/v/${volumes[0].id}/bible`)
+  await page.getByRole('tab', { name: 'Ask the AI' }).click()
+  await page.getByLabel('Your request').fill('Add the dry run as a term.')
+  await page.getByRole('button', { name: /^Get proposals/ }).click()
+  // The stand-in's price is unknown, so it is asked twice.
+  const ask = page.getByRole('dialog', { name: 'Confirm' })
+  await expect(ask).toContainText('(price unknown)')
+  await ask.getByRole('button', { name: 'Confirm' }).click()
+  await expect(ask).toContainText('Send anyway?')
+  await ask.getByRole('button', { name: 'Confirm' }).click()
+  // The echo model's sample; asked for, it is shown and not saved.
+  await expect(page.getByRole('checkbox', { name: /^Dry Run/ })).toBeChecked()
+  expect(await terms()).not.toContain('Dry Run')
+  await page.getByRole('button', { name: 'Save 1 entry' }).click()
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeInViewport()
+  expect(await terms()).toContain('Dry Run')
+  await page.getByRole('button', { name: 'Discard the proposals' }).click()
+  await expect(page.getByRole('button', { name: 'Discard the proposals' })).toBeHidden()
+  await page.getByRole('button', { name: 'Undo', exact: true }).click()
+  await expect.poll(terms).not.toContain('Dry Run')
+})
+
 test('automatic mode translates a volume in one click and leaves a review report', async ({ page }, testInfo) => {
   await page.goto('/')
   await expect(page.getByRole('main').getByRole('link', { name: /Little Fixture Novel/ })).toBeVisible()

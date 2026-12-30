@@ -31,6 +31,8 @@ class JobBody(BaseModel):
     # kind == "pipeline" or "auto": translate the whole volume again, hand edits aside, with the
     # notebook as it is ("keep") or read ahead again ("reread").
     start_over: services.StartOver | None = None
+    # kind == "notebook-suggest": what the notebook should say, in the reader's own words.
+    request: Annotated[str, Field(max_length=services.MAX_REQUEST)] = ""
 
 
 class QueueBody(BaseModel):
@@ -95,6 +97,7 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
                 lines=LineSelection(tuple(body.segment_ids), body.issue, body.note),
                 review_characters=body.review_characters,
                 start_over=body.start_over,
+                request=body.request,
             )
         )
         return JobStarted(job_id=job_id, already_running=not created)

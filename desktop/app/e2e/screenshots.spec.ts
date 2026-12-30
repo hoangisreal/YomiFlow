@@ -136,11 +136,19 @@ test('capture every page', async ({ page, request }) => {
         ['Thuật ngữ', '5c-so-tay-thuat-ngu'],
         ['Văn phong', '5d-so-tay-van-phong'],
         ['Tệp', '5e-so-tay-tep'],
+        ['Nhờ AI', '5g-so-tay-nho-ai'],
       ]) {
         await page.getByRole('tab', { name: tab }).click()
         await settled()
         await shot(part)
       }
+      await page.getByLabel('Lời dặn cho AI').fill('Thêm “Dry Run” vào thuật ngữ.')
+      await page.getByRole('button', { name: /^Xin đề xuất/ }).click()
+      await page.getByRole('dialog').getByRole('button', { name: 'Xác nhận' }).click()
+      await page.getByRole('dialog').filter({ hasText: 'Vẫn gửi?' }).getByRole('button', { name: 'Xác nhận' }).click()
+      await expect(page.getByRole('button', { name: /^Lưu \d+ mục$/ })).toBeVisible()
+      await shot('5h-so-tay-ai-de-xuat')
+      await page.getByRole('tab', { name: 'Tệp' }).click()
       await page.locator('input[type="file"][accept*="json"]').setInputFiles({
         name: 'so-tay.json',
         mimeType: 'application/json',

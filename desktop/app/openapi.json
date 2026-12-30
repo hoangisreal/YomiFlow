@@ -3325,6 +3325,7 @@
        "auto",
        "sample",
        "reference-learn",
+       "notebook-suggest",
        "compare"
       ],
       "title": "Kind",
@@ -3334,6 +3335,12 @@
       "default": "",
       "maxLength": 500,
       "title": "Note",
+      "type": "string"
+     },
+     "request": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Request",
       "type": "string"
      },
      "review_characters": {
@@ -4606,6 +4613,103 @@
      "cost_usd"
     ],
     "title": "ProbeView",
+    "type": "object"
+   },
+   "Proposal": {
+    "properties": {
+     "answer": {
+      "title": "Answer",
+      "type": "string"
+     },
+     "at": {
+      "title": "At",
+      "type": "string"
+     },
+     "dry_run": {
+      "title": "Dry Run",
+      "type": "boolean"
+     },
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/SharedEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "malformed": {
+      "default": 0,
+      "title": "Malformed",
+      "type": "integer"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "request": {
+      "title": "Request",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "request",
+     "answer",
+     "at",
+     "model",
+     "dry_run",
+     "entries"
+    ],
+    "title": "Proposal",
+    "type": "object"
+   },
+   "ProposalView": {
+    "properties": {
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "proposal": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Proposal"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "quota": {
+      "title": "Quota",
+      "type": "boolean"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Usd"
+     }
+    },
+    "required": [
+     "revision",
+     "proposal",
+     "model",
+     "quota",
+     "usd"
+    ],
+    "title": "ProposalView",
     "type": "object"
    },
    "ProposedRule": {
@@ -6500,7 +6604,7 @@
     "type": "object"
    },
    "SharedEntry": {
-    "description": "One thing to tick. ``adds`` fills blanks of an entry the notebook has, ``differs`` writes\nover what it says: a person may have one of each. A pair is one entry with all its stages.",
+    "description": "One thing to tick, of a shared file or a proposal (`proposal.py`). ``adds`` fills blanks\nof an entry the notebook has, ``differs`` writes over what it says: a person may have one of\neach. A pair is one entry with all its stages.",
     "properties": {
      "changes": {
       "default": [],
@@ -6749,6 +6853,7 @@
      "new",
      "adds",
      "differs",
+     "deleted",
      "unusable"
     ],
     "type": "string"
@@ -11245,6 +11350,101 @@
      }
     },
     "summary": "Bible Pending Dismiss",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/proposal": {
+   "get": {
+    "description": "What a model proposed last (job ``notebook-suggest``) against the notebook as it is\nnow, and what asking costs. Send the ``changes`` of the ticked entries to\n``bible/changes``: nothing is saved before.",
+    "operationId": "bible_proposal_api_v1_volumes__vid__bible_proposal_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProposalView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Proposal",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/proposal/{proposal_id}": {
+   "delete": {
+    "description": "Drops this one; a newer one stays and is in the answer.",
+    "operationId": "bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal__proposal_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "proposal_id",
+      "required": true,
+      "schema": {
+       "title": "Proposal Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProposalView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Proposal Dismiss",
     "tags": [
      "v1"
     ]

@@ -19,7 +19,7 @@ export function doneKind(s: Counts): 'translated' | 'dry' | 'missing' | null {
 }
 
 // Jobs that neither write lines nor check them: how they ended says nothing about the checks.
-const NO_LINES = new Set(['prescan', 'compare', 'reference-learn'])
+const NO_LINES = new Set(['prescan', 'compare', 'reference-learn', 'notebook-suggest'])
 
 /**
  * The last job that writes lines did not end well, so the checks at its end may not have run

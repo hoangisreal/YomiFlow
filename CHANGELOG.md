@@ -10,6 +10,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The notebook page adds, edits and deletes people, forms of address, terms and the style note, also before a volume is read ahead. A deletion can be undone, unsaved text is asked about before it goes, and an edit made from an outdated page is refused without losing what was typed.
 - Changing the notebook checks the lines already translated again, free of charge.
 - A notebook can be shared: its "Files" tab saves it as a file without quotes from the book (your notes are in it), and opens one from somebody else entry by entry. What yours lacks is ticked, what differs is kept unless you tick it, and all of it can be undone. On the command line: `bible 1 --share -o file.json` and `bible-import 1 file.json --merge`.
+- The notebook page has a tab "Ask the AI": say in your own words what the notebook should say, and a model proposes the entries. Nothing is saved before you choose it, a deletion is never ticked for you, and it can be undone. It is paid and asks first; your request and the notebook are sent, no quotes from the book. On the command line: `bible-suggest 1 "…"`, with `--apply` to save.
 
 ### Changed
 - The notebook page has a tab each for people, forms of address, terms, style and files, with a search box and a filter for what waits for a review.

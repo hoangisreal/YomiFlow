@@ -46,7 +46,7 @@ MAX_ENTRIES: Final = 2000  # pairs, and terms
 MAX_ALL_NAMES: Final = 10_000  # with the nicknames: each is looked for in every other entry
 
 
-def _one_line(text: str) -> str:
+def one_line(text: str) -> str:
     """Names and notes go into prompts line by line: a stranger's must not add lines there."""
     text = " ".join(text.split())
     if text.isprintable():
@@ -56,13 +56,13 @@ def _one_line(text: str) -> str:
     return "".join(c for c in text if c.isprintable() or c in "\u200c\u200d")
 
 
-def _lines(text: str) -> str:
-    return "\n".join(map(_one_line, text.splitlines()))
+def each_line(text: str) -> str:
+    return "\n".join(map(one_line, text.splitlines()))
 
 
-type _Name = Annotated[str, Field(max_length=200), AfterValidator(_one_line)]
-type _Words = Annotated[str, Field(max_length=40), AfterValidator(_one_line)]
-type _Text = Annotated[str, Field(max_length=2000), AfterValidator(_one_line)]
+type _Name = Annotated[str, Field(max_length=200), AfterValidator(one_line)]
+type _Words = Annotated[str, Field(max_length=40), AfterValidator(one_line)]
+type _Text = Annotated[str, Field(max_length=2000), AfterValidator(one_line)]
 type _Names = Annotated[list[_Name], Field(max_length=MAX_NAMES)]
 
 
@@ -112,7 +112,7 @@ class _Version(_Shared):
 
 class SharedNotebook(_Version):
     series: _Name = ""
-    style_notes: Annotated[str, Field(max_length=8000), AfterValidator(_lines)] = ""
+    style_notes: Annotated[str, Field(max_length=8000), AfterValidator(each_line)] = ""
     people: list[SharedPerson] = []
     pairs: list[SharedPair] = []
     terms: list[SharedTerm] = []
@@ -126,7 +126,7 @@ def share(bible: Bible, series: str) -> SharedNotebook:
     """What of ``bible`` is given away, under the name the series has now.
 
     Phrases kept as they are in the source are left out: one may be a whole line of the book."""
-    people = [c for c in bible.characters if _one_line(c.name)]
+    people = [c for c in bible.characters if one_line(c.name)]
     # Our own ids tell what a person was called before.
     names = {c.id: c.name for c in people} | {GROUP: GROUP}
     ids = {c.id: f"p{n}" for n, c in enumerate(people, 1)} | {GROUP: GROUP}
@@ -177,7 +177,7 @@ def share(bible: Bible, series: str) -> SharedNotebook:
                 note=g.note[:2000],
             )
             for g in bible.glossary
-            if g.category != KEEP_CATEGORY and _one_line(g.source) and g.target.strip()
+            if g.category != KEEP_CATEGORY and one_line(g.source) and g.target.strip()
         ],
     )
     if _too_much(found) or len(shared_text(found)) > MAX_CHARS:
@@ -234,7 +234,7 @@ def read_shared(text: str) -> SharedNotebook:
 
 # ------------------------------------------------------------------ what it would change
 type Kind = Literal["person", "pair", "term", "style"]
-type State = Literal["new", "adds", "differs", "unusable"]
+type State = Literal["new", "adds", "differs", "deleted", "unusable"]  # deleted: a proposal
 
 
 class SharedField(BaseModel):
@@ -245,8 +245,9 @@ class SharedField(BaseModel):
 
 
 class SharedEntry(BaseModel):
-    """One thing to tick. ``adds`` fills blanks of an entry the notebook has, ``differs`` writes
-    over what it says: a person may have one of each. A pair is one entry with all its stages."""
+    """One thing to tick, of a shared file or a proposal (`proposal.py`). ``adds`` fills blanks
+    of an entry the notebook has, ``differs`` writes over what it says: a person may have one of
+    each. A pair is one entry with all its stages."""
 
     key: str  # the same whenever this file is compared: ticks are kept by it
     kind: Kind

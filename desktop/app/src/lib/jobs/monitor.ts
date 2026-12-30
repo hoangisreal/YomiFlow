@@ -47,6 +47,7 @@ const KIND_STAGE: Record<string, Stage> = {
   'series-queue': 'prescan',
   'series-auto': 'prescan',
   'reference-learn': 'other',
+  'notebook-suggest': 'other',
 }
 
 // The same line as progress.ts's STEP_MESSAGE, but keeping its Vietnamese step label.

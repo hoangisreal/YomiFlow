@@ -8,7 +8,7 @@
 - The model states facts (`bond`, `age`, `tone`); the rule table picks the Vietnamese pair (ADR-0004).
 - Prompt versions: `PROMPT_VERSION` (`p1-v*`, cast + map) and `PROMPT_VERSION_JA` key the checkpoints, so a bump makes
   users pay for a new map; `REDUCE_VERSION`, `REDUCE_VERSION_COMPACT` and `REDUCE_VERSION_JA` cover reduce and edge
-  fixes; `LEARN_VERSION` (`lrn-v*`) and `LEARN_VERSION_JA` cover learning.
+  fixes; `LEARN_VERSION` (`lrn-v*`) and `LEARN_VERSION_JA` cover learning; `SUGGEST_VERSION` (`sug-v*`) covers changes on request.
 - The product always reduces with `checkpoint_reduce`; `compact_reduce` is the CLI's opt-in `--compact-reduce`.
 - A reference translation is only a file the user picks from disk: no URL, no download, the file is not kept.
 - Many calls at once go through `run_pool`, never a pool of your own: it is what makes Ctrl-C end the waits, send
@@ -28,6 +28,7 @@ Phase 1
 - `prescan/edges.py`: `fix_edges`, `inherit_pair_facts`
 - `prescan/cues.py`: honorific cues `_CUES`, `honorific_facts`; mid-story changes `address_shifts`; Japanese cues
   `japanese_address_cues`
+- `prescan/suggest.py`: `ask_changes`, `suggest_prompt` (changes to the notebook on request)
 
 Reference translation
 - `align/reader.py`: `read_reference`, `vietnamese_share` (EPUB or TXT → chapters of paragraphs)

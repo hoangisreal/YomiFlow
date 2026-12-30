@@ -30,6 +30,7 @@ Editor
 Series notebook and address review
 - `bible/Bible.tsx`: `Bible` (tabs) · `bible/People.tsx`: `People` · `bible/Pairs.tsx`: `Pairs`, `PairRow`
 - `bible/Terms.tsx`: `Terms` · `bible/Style.tsx`: `Style` · `bible/Termsets.tsx`: `Termsets` · `bible/ShareNotebook.tsx`: `ShareNotebook`
+- `bible/AskAi.tsx`: `AskAi` (a model proposes) · `bible/EntryPicker.tsx`: `EntryPicker` (entries to tick, for both)
 - `bible/useNotebook.ts`: `useNotebook` (every save, with its revision; undo)
 - `bible/editing.ts`: `useEditing`, `useEntryForm` · `bible/entries.tsx`: `EntryFormBox`, `Field`, `ListBar`
 

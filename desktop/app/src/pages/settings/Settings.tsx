@@ -1,10 +1,11 @@
 // Settings: appearance, where keys are kept, the AI connections, then what each step
 // translates with (a saved key can be applied to every step from its connection row).
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState, type KeyboardEvent } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { Button, Card, ErrorBox, Loading, Page, Segmented } from '../../components/ui'
+import { TabPanel, Tabs } from '../../components/Tabs'
 import { LANGS, setLang, type Lang } from '../../i18n'
 import { inDesktop } from '../../lib/desktop/desktop'
 import { badgeVersion, useUpdateState } from '../../lib/desktop/update'
@@ -30,67 +31,41 @@ export function Settings() {
   const updateVer = inDesktop() ? badgeVersion(updateState) : null
   const [tab, setTab] = useState<SettingsTab>('connections')
 
-  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, idx: number) => {
-    let next: number | null = null
-    if (e.key === 'ArrowRight') next = (idx + 1) % SETTINGS_TABS.length
-    else if (e.key === 'ArrowLeft') next = (idx - 1 + SETTINGS_TABS.length) % SETTINGS_TABS.length
-    else if (e.key === 'Home') next = 0
-    else if (e.key === 'End') next = SETTINGS_TABS.length - 1
-    if (next === null) return
-    e.preventDefault()
-    const target = SETTINGS_TABS[next]
-    setTab(target)
-    document.getElementById(`settings-tab-${target}`)?.focus()
-  }
-
   return (
     <Page className="max-w-[760px] space-y-5">
       <h1 className="mb-2 text-display">{t('settings.title')}</h1>
-      <div
-        role="tablist"
-        aria-label={t('settings.tabsLabel')}
-        className="flex flex-wrap gap-1.5 border-b border-line pb-3"
-      >
-        {SETTINGS_TABS.map((id, idx) => {
-          const active = tab === id
-          return (
-            <button
-              key={id}
-              id={`settings-tab-${id}`}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              aria-controls={`settings-panel-${id}`}
-              tabIndex={active ? 0 : -1}
-              onClick={() => setTab(id)}
-              onKeyDown={(e) => onTabKey(e, idx)}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-medium whitespace-nowrap transition-colors duration-150 ${
-                active ? 'bg-moss text-on-moss' : 'bg-paper-sunk/60 text-ink-muted hover:bg-paper-sunk hover:text-ink'
-              }`}
-            >
+      <Tabs
+        id="settings"
+        label={t('settings.tabsLabel')}
+        value={tab}
+        onChange={setTab}
+        tabs={SETTINGS_TABS.map((id) => ({
+          id,
+          label: (
+            <>
               {t(`settings.tabs.${id}`)}
               {id === 'data' && updateVer && (
                 <>
-                  <span aria-hidden className={`size-2 rounded-full ${active ? 'bg-on-moss' : 'bg-amber'}`} />
+                  <span aria-hidden className="size-2 rounded-full bg-amber group-aria-selected:bg-on-moss" />
                   <span className="sr-only">{t('update.badgeSr', { version: updateVer })}</span>
                 </>
               )}
-            </button>
-          )
-        })}
-      </div>
+            </>
+          ),
+        }))}
+      />
 
       {tab === 'connections' && (
-        <div role="tabpanel" id="settings-panel-connections" aria-labelledby="settings-tab-connections" className="space-y-5">
+        <TabPanel id="settings" tab="connections">
           <SecretStore />
           <Connections />
           <StageModels />
           <ReviewDefaults />
           <Probe />
-        </div>
+        </TabPanel>
       )}
       {tab === 'appearance' && (
-        <div role="tabpanel" id="settings-panel-appearance" aria-labelledby="settings-tab-appearance" className="space-y-5">
+        <TabPanel id="settings" tab="appearance">
           <Card title={t('settings.appearance')}>
             <div className="space-y-3 text-sm">
               <Segmented
@@ -114,19 +89,19 @@ export function Settings() {
               </label>
             </div>
           </Card>
-        </div>
+        </TabPanel>
       )}
       {tab === 'budgetShare' && (
-        <div role="tabpanel" id="settings-panel-budgetShare" aria-labelledby="settings-tab-budgetShare" className="space-y-5">
+        <TabPanel id="settings" tab="budgetShare">
           <BudgetCard />
           <Share />
-        </div>
+        </TabPanel>
       )}
       {tab === 'data' && (
-        <div role="tabpanel" id="settings-panel-data" aria-labelledby="settings-tab-data" className="space-y-5">
+        <TabPanel id="settings" tab="data">
           <Folders />
           {inDesktop() && <Updates />}
-        </div>
+        </TabPanel>
       )}
     </Page>
   )

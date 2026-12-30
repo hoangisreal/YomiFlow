@@ -18,6 +18,7 @@ from yomiflow.content.bible.model import (
     changed_characters,
     former_narrators,
 )
+from yomiflow.engines.qa.checks import run_qa
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError, StoreError
@@ -81,6 +82,23 @@ def _note_changes(conn: sqlite3.Connection, volume_id: int, old: Bible, saved: B
     return changed
 
 
+def _check_again(conn: sqlite3.Connection, volume_id: int) -> None:
+    """The free checks after an edit: a term just added is missing in lines already translated.
+
+    Never the lines still to be translated, or translated again. A notebook is often written
+    before the volume is, and each of its lines would be listed as missing."""
+    segs = [
+        s
+        for s in repo.list_segments(conn, volume_id=volume_id)
+        if any(map(str.isalpha, s.plain_text))
+    ]
+    trs = repo.get_translations(conn, [s.id for s in segs])
+    ready = [sid for sid, tr in trs.items() if tr.flag not in repo.OLD_TEXT_FLAGS]
+    if ready:
+        # Findings about the volume, not a line, only when all of it is there.
+        run_qa(conn, volume_id, segment_ids=None if len(ready) == len(segs) else ready)
+
+
 def replace_bible(
     settings: Settings, volume_id: int, bible: Bible, *, revision: str | None
 ) -> BibleSaved:
@@ -110,6 +128,7 @@ def replace_bible(
             # read here, and its revision handed out would let the next PUT overwrite it.
             saved = load_bible(conn, vol.series_id)  # codes are assigned on save
             changed = _note_changes(conn, volume_id, old, saved)
+        _check_again(conn, volume_id)
     return BibleSaved(revision=saved.digest(), changed_characters=changed)
 
 

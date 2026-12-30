@@ -11,7 +11,12 @@ from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.services.address import address_rules
-from yomiflow.usecases.services.notebook import BibleConflictError, BibleSaved, _note_changes
+from yomiflow.usecases.services.notebook import (
+    BibleConflictError,
+    BibleSaved,
+    _check_again,
+    _note_changes,
+)
 
 
 def change_notebook(
@@ -36,4 +41,5 @@ def change_notebook(
             )
             saved = load_bible(conn, vol.series_id)  # codes are assigned on save
             changed = _note_changes(conn, volume_id, old, saved)
+        _check_again(conn, volume_id)
     return BibleSaved(revision=saved.digest(), changed_characters=changed)

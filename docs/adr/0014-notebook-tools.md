@@ -1,6 +1,6 @@
 # ADR-0014: Notebook tools: replacement rules, term sets, style presets, model probe
 
-**Status:** accepted (2026-12-11)
+**Status:** accepted (amended 2026-12-30)
 
 ## Context
 Fixing recurring wording by hand is slow, and each series has its own terms and style. The tools live in the core,
@@ -15,6 +15,15 @@ Fixing recurring wording by hand is slow, and each series has its own terms and 
   Turning a rule off and applying again restores the text.
 - **Notebook checks:** counts per term with the lines behind them, warnings for nested names. Term sets are CSV
   (`source,target,note`), to avoid a dependency, and an import only adds.
+- **One way to change the notebook:** a list of changes (add, edit or delete a person, a pair, a term; set the style
+  note) applied to the notebook by one pure function, `apply_changes`, all of them or none. A change names only the
+  fields it sets, so an edit made elsewhere to the others stays. Only the entries named are checked: a fault an old
+  notebook has does not block the rest. What the reader writes is `confirmed`. A person goes with their pairs and
+  narrated chapters; the app says how many first. A pair edited in a later volume leaves the earlier ones alone.
+- **A stale edit is refused**, never merged: each save carries the `revision` it was made from. Undo saves the
+  notebook from before a deletion, with the revision right after it, so it cannot take back anything later.
+- **The free checks run again after an edit**, over the lines already translated; it offers the paid
+  retranslation of the scenes concerned and never starts it.
 - **Find, replace and redo** pick lines by QA code or status. Job `segments` runs under the volume lock and budget.
 - **Model probe:** one fixed sentence, with latency, tokens and cost. It is paid, so it asks first.
 - **Suggestions from hand edits:** the edit is compared word by word with the machine text it replaced. A change seen

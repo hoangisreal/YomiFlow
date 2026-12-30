@@ -7,8 +7,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Added
 - The run monitor has "Switch model…" while a step translates: from the next scene on another model goes on, without stopping the run or changing the models in Settings.
 - A series with English and Japanese volumes shares its terms: reading a volume ahead links 生徒会 to the "Student Council" the notebook already has and keeps its Vietnamese. Translation and checks know both names (#249).
+- The notebook page adds, edits and deletes people, forms of address, terms and the style note, also before a volume is read ahead. A deletion can be undone, unsaved text is asked about before it goes, and an edit made from an outdated page is refused without losing what was typed.
+- Changing the notebook checks the lines already translated again, free of charge.
 
 ### Changed
+- The notebook page has a tab each for people, forms of address, terms, style and files, with a search box and a filter for what waits for a review.
 - With no AI connected, the app asks for a key in one line and no longer lists the preset models or recommends one.
 - **Breaking:** `yomiflow review` ends with exit code 1 when the model could not score some chapters or, reading the whole volume, some lines; the report is still printed, and the same command asks for those again. It said 0, as if the volume had been reviewed (#205).
 - **Breaking:** `--chapters` with a chapter the volume does not have is refused; leave that number out. The others were translated and the wrong number was dropped without a word. The option given twice (`--chapters 1 --chapters 2`) takes both; the last one won.

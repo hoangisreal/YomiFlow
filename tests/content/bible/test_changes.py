@@ -266,3 +266,68 @@ def test_an_old_fault_does_not_keep_the_rest_from_being_edited(
     assert client.post(f"{url}/changes", json=body).status_code == 200
     with open_db(settings.db_path) as conn:
         assert load_bible(conn, series).glossary == []
+
+
+def _translate(settings: Settings, texts: dict[int, str]) -> None:
+    with open_db(settings.db_path) as conn, transaction(conn):
+        for sid, text in texts.items():
+            repo.write_machine_translation(
+                conn, segment_id=sid, text=text, origin="llm", model="m", cache_key=None, notes=""
+            )
+
+
+def test_a_changed_term_is_checked_in_the_lines_already_translated(
+    app: tuple[TestClient, Settings, int],
+) -> None:
+    client, settings, vid = app
+    url = f"/api/v1/volumes/{vid}/bible"
+    term = {"kind": "term", "op": "add", "source": "guild hall", "target": "hội quán"}
+
+    def change(*changes: dict[str, Any]) -> None:
+        body = {"changes": changes, "revision": client.get(url).json()["revision"]}
+        assert client.post(f"{url}/changes", json=body).status_code == 200
+
+    def found() -> list[tuple[int | None, str]]:
+        issues = client.get(f"/api/v1/volumes/{vid}/issues").json()
+        return [(i["segment_id"], i["code"]) for i in issues]
+
+    # Nothing is translated: an entry written first must not list the whole book as missing.
+    change(term)
+    assert found() == []
+    with open_db(settings.db_path) as conn:
+        lines = repo.list_segments(conn, volume_id=vid)
+    hall = next(s.id for s in lines if "guild hall" in s.plain_text)
+    _translate(settings, {hall: "Phòng hội thơm mùi bánh mì."})
+    change({**term, "op": "edit", "key": "guild hall", "note": "ở quảng trường"})
+    assert found() == [(hall, "glossary")]
+    before = client.get(url).json()["bible"]
+    change({"kind": "term", "op": "delete", "key": "guild hall"})
+    assert found() == []
+    # Undo in the app: the notebook from before, saved whole.
+    undo = {"bible": before, "revision": client.get(url).json()["revision"]}
+    assert client.put(url, json=undo).status_code == 200
+    assert found() == [(hall, "glossary")]
+    change({"kind": "term", "op": "edit", "key": "guild hall", "target": "phòng hội"})
+    assert found() == []
+
+
+def test_a_change_after_the_whole_volume_is_checked_as_a_whole(
+    app: tuple[TestClient, Settings, int],
+) -> None:
+    """Findings about the volume, not a line, are looked for only when every line is there."""
+    client, settings, vid = app
+    with open_db(settings.db_path) as conn:
+        lines = [s for s in repo.list_segments(conn, volume_id=vid) if "*" not in s.source_text]
+    _translate(settings, {s.id: s.source_text for s in lines})
+    with open_db(settings.db_path) as conn, transaction(conn):
+        repo.replace_qa_issues(
+            conn, volume_id=vid, issues=[(None, "warning", "bible_suspect", "old finding")]
+        )
+    url = f"/api/v1/volumes/{vid}/bible"
+    body = {
+        "changes": [{"kind": "person", "op": "add", "name": "Rin"}],
+        "revision": client.get(url).json()["revision"],
+    }
+    assert client.post(f"{url}/changes", json=body).status_code == 200
+    issues = client.get(f"/api/v1/volumes/{vid}/issues").json()
+    assert "old finding" not in [i["message"] for i in issues]

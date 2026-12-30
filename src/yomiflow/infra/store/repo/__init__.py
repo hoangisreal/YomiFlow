@@ -169,6 +169,7 @@ from yomiflow.infra.store.repo.segments import (
     list_segments,
     list_utterances,
     segment_texts,
+    translated_sources,
 )
 from yomiflow.infra.store.repo.translations import (
     DRY_RUN_MODEL,
@@ -438,6 +439,7 @@ __all__ = [
     "stop_requested",
     "take_back_hand_edit",
     "totals_by_purpose",
+    "translated_sources",
     "unarchive_volume",
     "unlock_translation",
     "update_job",

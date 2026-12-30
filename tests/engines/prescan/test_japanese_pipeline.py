@@ -42,7 +42,7 @@ from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import connect
+from yomiflow.infra.store.db import connect, open_db
 from yomiflow.usecases.library.importing import import_epub
 
 _LINE = re.compile(r"^\[(\d+)\] (.*)$", re.MULTILINE)
@@ -386,6 +386,24 @@ def test_a_term_filed_under_its_known_name_keeps_the_known_word(tmp_path: Path) 
     bible, _asked = _read_ahead(db, ja, reply)
     assert bible.glossary == known
     assert _read_ahead(db, ja, reply)[1] == []
+
+
+def test_a_term_a_translated_volume_uses_keeps_its_word(tmp_path: Path) -> None:
+    hall = GlossaryEntry(source="guild hall", target="sảnh hội")
+    db, (first, second) = _series(tmp_path, "en", "en", terms=[hall])
+    guess = {"source": "guild hall", "target": "đại sảnh phường hội"}
+    bible, _asked = _read_ahead(db, second, guess)
+    assert bible.glossary[0].target == guess["target"]  # no translated line holds the old word
+    with open_db(db) as conn:
+        save_bible(conn, repo.get_volume(conn, first).series_id, Bible(series="S", glossary=[hall]))
+        for seg in repo.list_segments(conn, volume_id=first):
+            repo.write_machine_translation(
+                conn, segment_id=seg.id, text="x", origin="llm", model="m", cache_key=None
+            )
+        conn.commit()
+    assert _read_ahead(db, second, guess)[0].glossary[0].target == "sảnh hội"
+    # The volume that is read again does not hold itself to its own old guess.
+    assert _read_ahead(db, first, guess)[0].glossary[0].target == guess["target"]
 
 
 def test_a_latin_name_out_of_a_japanese_volume_is_not_asked_about_again(tmp_path: Path) -> None:

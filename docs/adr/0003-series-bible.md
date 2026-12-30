@@ -21,6 +21,10 @@ scene-level translator cannot see enough of the book to decide either.
 - A term matches by any of its names. Its Vietnamese changes only while proposed and only under the same name: another
   language's name for it is added and changes nothing, and takes in the unreviewed entry that had this name. No name
   belongs to two terms (added 2026-12-30, ADR-0018).
+- What a translated volume calls a person or a term stays when a later volume is read, reviewed or not: automatic
+  mode reviews nothing, and over five volumes 16 of 63 people were renamed and 9 terms reworded. When two readings
+  disagree on a gender, the one from more lines wins whole; the other may be about a brother or sister with the same
+  surname, so its names and pairs are left out (added 2026-12-30).
 - Two characters merge only when one's primary name is the other's name or alias. A shared alias alone means two
   people: a real run once merged a heroine into the narrator (2026-12-09). For the same reason a known character takes
   over no name that somebody else answers to, and a new code is never another's name (added 2026-12-29).

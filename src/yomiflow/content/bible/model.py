@@ -13,8 +13,8 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Callable, Collection, Mapping, Sequence
-from typing import Final, Literal
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from typing import Final, Literal, NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -453,12 +453,38 @@ def _same_person(bible: Bible, nc: Character) -> Character | None:
     return None
 
 
-def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -> Bible:
+class NamedLines(NamedTuple):
+    """How many lines hold a name."""
+
+    translated: int = 0  # in the other volumes of the series, translated already
+    here: int = 0  # in the volume just read
+
+
+def _lines_with(names: Iterable[str], lines: Mapping[str, NamedLines]) -> NamedLines:
+    counts = [lines.get(n.strip().lower(), NamedLines()) for n in names]
+    return NamedLines(
+        max((c.translated for c in counts), default=0), max((c.here for c in counts), default=0)
+    )
+
+
+def merge_bibles(
+    old: Bible,
+    new: Bible,
+    *,
+    volume: int,
+    replace: bool = True,
+    lines: Mapping[str, NamedLines] | None = None,
+) -> Bible:
     """Merge a freshly reduced bible into the series bible.
 
     Pinned/confirmed characters and pinned edges are never overwritten: a conflicting new edge
     becomes a proposal. Both directions of an edge are kept independently.
+
+    ``lines`` (by lower-cased name) keeps the words translated volumes use, reviewed or not: in
+    automatic mode nobody reviews, and every volume used to rename the people and terms of those
+    before it.
     """
+    lines = lines or {}
     merged = old.model_copy(deep=True)
     # A rerun of Phase 1 for this volume replaces its earlier unreviewed output instead of
     # stacking edges with different anchors next to it; reviewed edges stay. A partial
@@ -480,6 +506,7 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
             if not (p.source_volume == volume and p.terms_from != REFERENCE)
         ]
     id_map: dict[str, str] = {}
+    strangers: set[str] = set()
     for nc in new.characters:
         existing = _same_person(merged, nc)
         if existing is None:
@@ -502,6 +529,16 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
             id_map[original_id] = nc.id
             continue
         id_map[nc.id] = existing.id
+        used = _lines_with([*existing.names(), *nc.names()], lines)
+        other_gender = "unknown" not in (nc.gender, existing.gender) and (
+            nc.gender != existing.gender
+        )
+        if other_gender and used.translated >= max(used.here, 1):
+            # A brother and a sister share a surname, or this volume misread the person. Either
+            # way the one the series knows better stays, and so do their forms of address.
+            logger.info("%s: read as %s in volume %d; left out", existing.name, nc.gender, volume)
+            strangers.add(existing.id)
+            continue
         # A name someone else already answers to stays with them: with both, their lines and pairs
         # would go to whoever comes first.
         ours = {a for a in nc.names() if merged.by_name(a) in (None, existing)}
@@ -511,6 +548,13 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
         if existing.status == "proposed":
             for field in ("name_vi", "descriptor", "narrator_self", "ref_in_narration"):
                 value = getattr(nc, field)
+                if (
+                    field != "descriptor"
+                    and used.translated
+                    and not other_gender
+                    and getattr(existing, field)
+                ):
+                    continue
                 # A name taken from the user's reference translation beats the model's guess.
                 if value and not (field == "name_vi" and existing.origin == REFERENCE):
                     setattr(existing, field, value)
@@ -528,6 +572,8 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
                 "source_volume": volume,
             }
         )
+        if edge.src in strangers or edge.dst in strangers:
+            continue
         if edge.src == edge.dst:  # two names of one person
             continue
         current = merged.effective_edge(edge.src, edge.dst, edge.anchor_key())
@@ -576,7 +622,9 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
         # The volumes before this one were translated with the words it has: another name for it
         # does not change them.
         same_name = not ng.aliases and cur_g.source.casefold() == ng.source.casefold()
-        if same_name and cur_g.status == "proposed" and cur_g.origin != REFERENCE:
+        used = _lines_with(cur_g.names(), lines)
+        guess = cur_g.status == "proposed" and cur_g.origin != REFERENCE
+        if same_name and guess and not (used.translated and cur_g.target):
             cur_g.target = ng.target
         for name in ng.names():
             other = merged.term(name)

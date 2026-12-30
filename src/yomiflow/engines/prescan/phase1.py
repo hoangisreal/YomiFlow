@@ -10,14 +10,17 @@ import json
 import logging
 import sqlite3
 import threading
-from collections.abc import Callable, Sequence
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.match import TermMatcher
 from yomiflow.content.bible.model import (
     Bible,
     Character,
     GlossaryEntry,
+    NamedLines,
     ScenePov,
     apply_style,
     established_edges,
@@ -198,10 +201,11 @@ class _ReadAhead:
             known_terms=self.known_terms,
         )
         self._name_narrators(fresh)
+        lines = self._lines_naming(fresh)
         # Together: a program that ends in between would leave a new notebook under the approval
         # of the old one.
         with transaction(self.conn):
-            merged = self._merge(fresh, style)
+            merged = self._merge(fresh, style, lines)
             self._finish(merged)
         self.progress(1.0, "done")
         return merged
@@ -525,7 +529,32 @@ class _ReadAhead:
                 ScenePov(volume=self.volume.ordinal, chapter=ch_no, scene=0, character=narrator.id)
             )
 
-    def _merge(self, fresh: Bible, style: AddressStyle) -> Bible:
+    def _lines_naming(self, fresh: Bible) -> dict[str, NamedLines]:
+        """How many lines hold each name of the two notebooks, for ``merge_bibles``."""
+        old = self._series_bible()
+        elsewhere = repo.translated_sources(
+            self.conn, self.volume.series_id, but_volume=self.volume_id
+        )
+        matcher = TermMatcher(
+            name
+            for bible in (old, fresh)
+            for names in (
+                *(c.names() for c in bible.characters),
+                *(g.names() for g in bible.glossary),
+            )
+            for name in names
+        )
+        there = Counter(name for text in elsewhere for name in matcher.found(text))
+        if not there:
+            return {}
+        here = Counter(
+            name
+            for _id, _chapter, text in repo.segment_texts(self.conn, self.volume_id)
+            for name in matcher.found(text)
+        )
+        return {name: NamedLines(there[name], here[name]) for name in there}
+
+    def _merge(self, fresh: Bible, style: AddressStyle, lines: Mapping[str, NamedLines]) -> Bible:
         """The series' notebook with this volume in it. A --dry-run reads nothing: merging its
         empty result would drop this volume's pairs waiting for review (release audit)."""
         if self.dry:
@@ -538,7 +567,11 @@ class _ReadAhead:
                 # The user switched style while the reduce call ran: derive for the one in force.
                 apply_style(fresh, series_bible.address_style, self.rules)
             merged = merge_bibles(
-                series_bible, fresh, volume=self.volume.ordinal, replace=not self.failed
+                series_bible,
+                fresh,
+                volume=self.volume.ordinal,
+                replace=not self.failed,
+                lines=lines,
             )
             save_bible(self.conn, self.volume.series_id, merged)
         return merged

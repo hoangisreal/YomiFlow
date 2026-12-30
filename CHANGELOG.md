@@ -17,6 +17,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - **Breaking:** a script that runs a model with a price in `config.toml` behind a gateway on this computer needs `--budget` or `--yes`, as for any paid model.
 
 ### Fixed
+- Reading a later volume ahead no longer renames people and terms that translated volumes use, reviewed or not, nor turns a brother into his sister of the same surname. Over a series of five volumes 16 of 63 people were renamed and 9 terms reworded.
 - Antigravity (agy): a request that Google's content filter stops is said to be refused, and a scene goes to a spare model. It was reported as invalid JSON and asked again, and what agy said about it could end up in the last line of a scene.
 - A step that ends early (Stop, Ctrl-C, an empty budget, a closed app) no longer pays again for what was already answered. The AI review goes on where it was, each chapter keeps its score, a long chapter keeps the parts read ahead, and learning from a reference and the model comparison keep their answers.
 - Importing a book again keeps the proofreading, scores and dismissed findings of the text that did not change.

@@ -1,9 +1,12 @@
+import pytest
+
 from yomiflow.content.bible.model import (
     Anchor,
     Bible,
     Character,
     Edge,
     GlossaryEntry,
+    NamedLines,
     ScenePov,
     assign_codes,
     bible_problems,
@@ -304,6 +307,47 @@ def test_merge_changes_a_proposed_word_only_for_the_same_name() -> None:
     alone = GlossaryEntry(source="生徒会", target="Ban cán sự")
     [again] = _merged(_glossary(merged), _glossary(alone))
     assert (again.names(), again.target) == (["Student Council", "生徒会"], "Hội học sinh")
+
+
+def _read(old: Bible, new: Bible, **lines: tuple[int, int]) -> Bible:
+    named = {name.replace("_", " "): NamedLines(*n) for name, n in lines.items()}
+    return merge_bibles(old, new, volume=2, lines=named)
+
+
+def test_the_words_of_translated_volumes_outlive_the_next_guess() -> None:
+    old = _cast("Rin")
+    old.characters[0].name_vi, old.characters[0].ref_in_narration = "Lâm", "chị ấy"
+    old.glossary = [GlossaryEntry(source="Moon Gate", target="Cổng Trăng")]
+    new = _cast("Rin")
+    new.characters[0].name_vi, new.characters[0].ref_in_narration = "Rin-san", "chị"
+    new.characters[0].narrator_self = "tớ"
+    new.glossary = [GlossaryEntry(source="moon gate", target="Nguyệt Môn")]
+    kept = _read(old, new, rin=(3, 90), moon_gate=(1, 5))
+    rin = kept.characters[0]
+    assert (rin.name_vi, rin.ref_in_narration, rin.narrator_self) == ("Lâm", "chị ấy", "tớ")
+    assert kept.glossary[0].target == "Cổng Trăng"
+    # In no translated line yet: the newest reading is as good as the last.
+    free = _read(old, new, rin=(0, 90))
+    assert (free.characters[0].name_vi, free.glossary[0].target) == ("Rin-san", "Nguyệt Môn")
+
+
+@pytest.mark.parametrize(
+    ("before", "here", "gender"),
+    [(9, 3, "male"), (9, 9, "male"), (1, 12, "female"), (0, 1, "female")],
+)
+def test_who_is_named_in_more_lines_settles_a_gender(before: int, here: int, gender: str) -> None:
+    old, new = _cast("Mori", "Tom"), _cast("Mori", "Tom")
+    old.characters[0].gender, old.characters[0].ref_in_narration = "male", "cậu ta"
+    new.characters[0].gender, new.characters[0].ref_in_narration = "female", "cô ấy"
+    new.characters[0].aliases = ["Junior"]
+    new.edges = [Edge(src="mori", dst="tom", self_term="em", other_term="anh")]
+    mori = (merged := _read(old, new, mori=(before, here))).characters[0]
+    assert mori.gender == gender
+    took = gender == "female"  # all of the new reading, or nothing: it may be about a sister
+    assert (mori.ref_in_narration, mori.aliases) == (
+        ("cô ấy", ["Junior"]) if took else ("cậu ta", [])
+    )
+    assert len(merged.edges) == took
 
 
 def test_a_link_folds_in_the_guess_made_before_it() -> None:

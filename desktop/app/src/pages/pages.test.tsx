@@ -1057,12 +1057,16 @@ describe('the inbox', () => {
       return { ...first, total: 3000 }
     }
     await open('/v/1/inbox')
-    for (let more = screen.queryByRole('button', { name: /^Show more/ }); more; more = screen.queryByRole('button', { name: /^Show more/ })) {
+    const limits = [100, 600, 1100, 1600, 2000]
+    for (const n of limits.keys()) {
+      await waitFor(() => expect(asked).toEqual(limits.slice(0, n + 1)))
+      if (n === limits.length - 1) break
+      const more = await screen.findByRole('button', { name: /^Show more/ })
+      await waitFor(() => expect(more).toBeEnabled())
       fireEvent.click(more)
-      await settle()
     }
-    expect(asked).toEqual([100, 600, 1100, 1600, 2000])
-    expect(screen.getByText(i18n.t('inbox.moreHidden', { count: 2998 }))).toBeVisible()
+    expect(await screen.findByText(i18n.t('inbox.moreHidden', { count: 2998 }))).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Show more/ })).toBeNull()
   })
 
   it('says at the row that a finding could not be dropped', async () => {

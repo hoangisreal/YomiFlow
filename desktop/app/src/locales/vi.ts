@@ -777,12 +777,8 @@ export const vi = {
   },
   connect: {
     title: 'Chưa kết nối AI',
-    body: 'Các bước dưới đây cần một AI sẵn sàng trước khi dịch. Trong Cài đặt: chọn nơi lưu khóa (hoặc mở kho bí mật), dán khóa API, rồi bấm “Dùng nhà cung cấp này cho mọi bước” (hoặc chọn model cho từng bước). Model chạy trên máy này (Ollama, LM Studio) thì không cần khóa. Chưa tốn đồng nào.',
-    banner: 'Thêm khóa API trong Cài đặt trước khi dịch sách.',
-    // Figures: estimate.py for a 50k–100k-token volume on deepseek-flash, ~26,000 đ/USD (2026-12).
-    suggest:
-      'Chưa biết chọn gì? Dùng DeepSeek: rẻ và đủ tốt cho bản đọc. Một tập light novel thường tốn khoảng 5.000–20.000 đ (0,2–0,7 USD); giờ thấp điểm rẻ một nửa.',
-    row: '{{stage}} · {{model}}: {{status}}',
+    body: 'Thêm khóa API trong Cài đặt, hoặc dùng AI chạy trên máy này.',
+    row: '{{stage}} · {{provider}}: {{status}}',
     open: 'Mở Cài đặt',
     notRunningTitle: '{{app}} chưa chạy',
     notRunningBody: 'Mở {{app}} trên máy này (không cần khóa API), chờ nó khởi động xong rồi bấm Kiểm tra lại.',
@@ -1500,7 +1496,7 @@ export const vi = {
     llm_failed: 'Lỗi model: {{reason}}',
     connection_no_key: 'Kết nối {{conn}} không dùng API key',
     ai_not_connected: 'Chưa kết nối AI cho {{models}}. Mở Cài đặt → Kết nối AI để thêm',
-    ai_missing_key: 'Chưa có khóa API cho {{models}}. Mở Cài đặt → Kết nối AI để thêm',
+    ai_missing_key: 'Chưa có khóa API. Thêm trong Cài đặt → Kết nối AI',
     ai_not_running: '{{app}} chưa chạy: mở {{app}} rồi bấm Kiểm tra lại',
     network_down: 'Mất mạng: {{scenes}} cảnh liền nhau không gửi được tới model; đã tạm dừng, có mạng lại thì dịch tiếp',
     ai_store_unavailable:

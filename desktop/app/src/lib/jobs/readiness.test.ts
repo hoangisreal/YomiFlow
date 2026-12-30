@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { notReady, stoppedApps } from './readiness'
+import { notReady, stepsToName, stoppedApps } from './readiness'
 
 const row = (stage: 'translate' | 'prescan_map' | 'prescan_reduce', status: string, label = 'DeepSeek API') => ({
   stage,
@@ -25,5 +25,13 @@ describe('readiness', () => {
     expect(stoppedApps(rows)).toEqual({ apps: ['Ollama'], only: false })
     expect(stoppedApps(rows.slice(0, 2))).toEqual({ apps: ['Ollama'], only: true })
     expect(stoppedApps([row('translate', 'missing_key')])).toEqual({ apps: [], only: false })
+  })
+
+  it('names no preset model before anything is connected, and the step that is left out after', () => {
+    const all = [row('translate', 'missing_key'), row('prescan_map', 'missing_key'), row('prescan_reduce', 'missing_key')]
+    expect(stepsToName(all)).toEqual([])
+    expect(stepsToName(all.slice(0, 1))).toEqual(all.slice(0, 1))
+    const locked = all.map((r) => ({ ...r, status: 'store_unavailable' }))
+    expect(stepsToName(locked)).toEqual(locked)
   })
 })

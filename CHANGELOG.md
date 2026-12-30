@@ -8,6 +8,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - The run monitor has "Switch model…" while a step translates: from the next scene on another model goes on, without stopping the run or changing the models in Settings.
 
 ### Changed
+- With no AI connected, the app asks for a key in one line and no longer lists the preset models or recommends one.
 - **Breaking:** `yomiflow review` ends with exit code 1 when the model could not score some chapters or, reading the whole volume, some lines; the report is still printed, and the same command asks for those again. It said 0, as if the volume had been reviewed (#205).
 - **Breaking:** `--chapters` with a chapter the volume does not have is refused; leave that number out. The others were translated and the wrong number was dropped without a word. The option given twice (`--chapters 1 --chapters 2`) takes both; the last one won.
 - **Performance:** the AI review asks about several scenes at once, as translating does: with four calls at once a whole review takes less than half of the time.

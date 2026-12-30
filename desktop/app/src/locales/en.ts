@@ -522,7 +522,7 @@ export const en: Dict = {
       open: 'Switch model…',
       title: 'Switch the translating model',
       submit: 'Switch from the next scene',
-      hint: 'From the next scene on, the text of the book goes to this model, until the current step ends. The money still counts towards the budget of this run. The models in Settings stay as they are.',
+      hint: 'From the next scene on, the text of the book goes to this model, until the current step ends. The money still counts towards the budget of the volume; the app cannot count a model without a known price. The models in Settings stay as they are.',
       spares: 'Spare models, in the same order: {{models}}',
       pending: 'Switches to {{model}} at the next scene',
     },

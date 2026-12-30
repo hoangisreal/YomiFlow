@@ -1,10 +1,11 @@
 // Changing the model of a translation that runs, without stopping it (ADR-0008). The run monitor
 // shows it only while that works: during a step that translates, run by this app.
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../api/client'
 import { ModelPicker } from '../pages/settings/StageModels'
+import { askRoute } from '../lib/jobs/volume'
 import { useConnections } from '../pages/settings/useConnections'
 import { FormDialog } from './FormDialog'
 import { Button, ErrorBox, Loading } from './ui'
@@ -13,20 +14,14 @@ type Route = Schemas['RouteView']
 
 /** The spare models still ahead of the run: those before the active one failed for good. Not read from
  * a switch that waits: picking another model again gives back the spare it took. */
-const sparesOf = (r: Route) => r.models.slice(r.models.indexOf(r.active ?? '') + 1)
+const sparesOf = (r: Route, picked: string) =>
+  r.models.slice(r.models.indexOf(r.active ?? '') + 1).filter((m) => m !== picked)
 
-export function SwitchModel({ vid }: { vid: number }) {
+export function SwitchModel({ vid, now }: { vid: number; now: Route | null }) {
   const { t } = useTranslation()
   const [open, setOpen] = useState(false)
-  const route = useQuery({
-    queryKey: ['route', vid],
-    // No event tells that a step which translates began or ended, nor that a switch waits.
-    refetchInterval: 3000,
-    queryFn: async () =>
-      unwrap(await (await api()).GET('/api/v1/volumes/{vid}/route', { params: { path: { vid } } })),
-  })
-  const now = route.data
-  if (!now?.running && !open) return null
+  // A trial run sends nothing anywhere: a real model in it would cost money nobody expects.
+  if (!open && (!now || now.active?.startsWith('echo:'))) return null
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <Button variant="ghost" size="sm" onClick={() => setOpen(true)}>
@@ -37,29 +32,31 @@ export function SwitchModel({ vid }: { vid: number }) {
           {t('monitor.switch.pending', { model: now.pending[0] })}
         </p>
       )}
-      {open && now && <SwitchDialog vid={vid} route={now} onClose={() => setOpen(false)} />}
+      {open && <SwitchDialog vid={vid} now={now} onClose={() => setOpen(false)} />}
     </div>
   )
 }
 
-function SwitchDialog({ vid, route, onClose }: { vid: number; route: Route; onClose: () => void }) {
+function SwitchDialog({ vid, now, onClose }: { vid: number; now: Route | null; onClose: () => void }) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const conns = useConnections()
-  const current = route.pending?.[0] ?? route.active ?? ''
+  const current = now?.pending?.[0] ?? now?.active ?? ''
   const [picked, setPicked] = useState(current)
-  const spares = sparesOf(route).filter((m) => m !== picked)
+  const spares = now ? sparesOf(now, picked) : []
   return (
     <FormDialog
       title={t('monitor.switch.title')}
       submitLabel={t('monitor.switch.submit')}
-      canSubmit={route.running && /^[^:]+:./.test(picked) && picked !== current}
+      canSubmit={now !== null && /^[^:]+:./.test(picked) && picked !== current}
       onClose={onClose}
       onSubmit={async () => {
+        // Asked again: another window may have switched, or the run used up a spare, since then.
+        const models = [picked, ...sparesOf(await askRoute(vid), picked)]
         const next = unwrap(
           await (await api()).PUT('/api/v1/volumes/{vid}/route', {
             params: { path: { vid } },
-            body: { models: [picked, ...spares] },
+            body: { models },
           }),
         )
         qc.setQueryData(['route', vid], next)
@@ -73,8 +70,8 @@ function SwitchDialog({ vid, route, onClose }: { vid: number; route: Route; onCl
       ) : (
         <ModelPicker name={t('monitor.switch.title')} value={picked} conns={conns.data} onChange={setPicked} />
       )}
-      <p role="status" className={`text-sm ${route.running ? 'text-ink-muted' : 'text-amber'}`}>
-        {t(route.running ? 'monitor.switch.hint' : 'errors.route_job_ended')}
+      <p role="status" className={`text-sm ${now ? 'text-ink-muted' : 'text-amber'}`}>
+        {t(now ? 'monitor.switch.hint' : 'errors.route_job_ended')}
       </p>
       {spares.length > 0 && (
         <p className="text-xs text-ink-muted">{t('monitor.switch.spares', { models: spares.join(', ') })}</p>

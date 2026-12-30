@@ -420,6 +420,18 @@ describe('the run monitor', () => {
     expect(sent()).toEqual([{ models: ['a:a-model', 'c:three'] }])
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.getByText(i18n.t('monitor.switch.pending', { model: 'a:a-model' }))).toBeVisible()
+    // Another window switched meanwhile and used up the spare: it does not come back from here.
+    // (Before this page asks again, which it does every 3 seconds.)
+    fireEvent.click(button()!)
+    await settle()
+    const before = db.route
+    db.route = { running: true, models: ['c:three'], active: 'c:three', pending: null }
+    fireEvent.change(provider(), { target: { value: 'b' } })
+    fireEvent.click(submit())
+    await settle()
+    expect(sent().at(-1)).toEqual({ models: ['b:b-model'] })
+    db.route = before
+    await waitFor(() => expect(screen.getByText(i18n.t('monitor.switch.pending', { model: 'a:a-model' }))).toBeVisible(), { timeout: 4000 })
     // Changed again before the next scene: what waits is replaced, and a spare picked is not listed twice.
     fireEvent.click(button()!)
     await settle()
@@ -437,7 +449,27 @@ describe('the run monitor', () => {
     fireEvent.click(submit())
     await settle()
     expect(sent().at(-1)).toEqual({ models: ['a:a-model', 'c:three'] })
-  }, 12_000)
+  }, 20_000)
+
+  it('names the model that translates now, also when a later step starts over', async () => {
+    db.route = { running: true, models: ['a:one'], active: 'a:one', pending: null }
+    await open('/monitor')
+    const job = { ...running(), message: '3/5 Soát xưng hô: cảnh 1/2' }
+    await jobEvent(job)
+    // The translate step was switched to b:two; fixing pronouns goes by the settings again.
+    await act(async () =>
+      sse.onEvent!({ event: 'route', data: JSON.stringify({ volume_id: 1, reason: 'user', model: 'b:two', route: ['b:two'], at: '2026-12-22T04:05:30.000Z' }) }),
+    )
+    await settle()
+    expect(screen.getByText(i18n.t('monitor.modelNow', { model: 'a:one' }))).toBeVisible()
+  })
+
+  it('does not offer to switch a trial run to a real model', async () => {
+    db.route = { running: true, models: ['echo:echo'], active: 'echo:echo', pending: null }
+    await open('/monitor')
+    await jobEvent(running())
+    expect(screen.queryByRole('button', { name: i18n.t('monitor.switch.open') })).toBeNull()
+  })
 
   it('lists the running job on Monitor and opens a finished job log', async () => {
     await open('/monitor')

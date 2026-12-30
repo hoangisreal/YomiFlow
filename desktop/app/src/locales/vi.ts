@@ -479,7 +479,7 @@ export const vi = {
       open: 'Đổi model…',
       title: 'Đổi model đang dịch',
       submit: 'Đổi từ cảnh kế tiếp',
-      hint: 'Từ cảnh kế tiếp, chữ của sách được gửi tới model này, đến hết bước đang chạy. Tiền vẫn trừ vào ngân sách của lần chạy này. Model trong Cài đặt giữ nguyên.',
+      hint: 'Từ cảnh kế tiếp, chữ của sách được gửi tới model này, đến hết bước đang chạy. Tiền vẫn tính vào ngân sách của tập; model không rõ giá thì app không đếm được. Model trong Cài đặt giữ nguyên.',
       spares: 'Dự phòng vẫn theo thứ tự: {{models}}',
       pending: 'Sẽ đổi sang {{model}} ở cảnh kế tiếp',
     },

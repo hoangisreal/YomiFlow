@@ -36,17 +36,27 @@ export function Menu({ at, onClose }: { at: MenuAt; onClose: () => void }) {
     const outside = (e: Event) => {
       if (!(e.target instanceof Node && box.current?.contains(e.target))) onClose()
     }
+    // A click on a page still gliding opens the menu first; the scroll event of that frame comes
+    // after it. Only a scroll that moved the button away leaves the menu hanging.
+    const place = () => {
+      const rect = at.from?.getBoundingClientRect()
+      return `${rect?.x} ${rect?.y}`
+    }
+    const opened = place()
+    const scrolled = (e: Event) => {
+      if (!at.from || place() !== opened) outside(e)
+    }
     window.addEventListener('pointerdown', outside, true)
-    window.addEventListener('scroll', outside, true)
+    window.addEventListener('scroll', scrolled, true)
     window.addEventListener('resize', onClose)
     window.addEventListener('blur', onClose)
     return () => {
       window.removeEventListener('pointerdown', outside, true)
-      window.removeEventListener('scroll', outside, true)
+      window.removeEventListener('scroll', scrolled, true)
       window.removeEventListener('resize', onClose)
       window.removeEventListener('blur', onClose)
     }
-  }, [onClose])
+  }, [at, onClose])
 
   const leave = () => {
     onClose()

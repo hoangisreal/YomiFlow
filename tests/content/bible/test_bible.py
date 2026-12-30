@@ -282,3 +282,35 @@ def test_a_partial_run_tried_again_suggests_a_pair_once() -> None:
     for _ in range(2):
         old = merge_bibles(old, new, volume=1, replace=False)
     assert [(p.self_term, p.other_term) for p in old.proposals] == [("tôi", "cậu")]
+
+
+def _glossary(*terms: GlossaryEntry) -> Bible:
+    return Bible(series="S", glossary=list(terms))
+
+
+def _merged(old: Bible, new: Bible) -> list[GlossaryEntry]:
+    return merge_bibles(old, new, volume=2).glossary
+
+
+def test_merge_changes_a_proposed_word_only_for_the_same_name() -> None:
+    council = GlossaryEntry(source="Student Council", target="Hội học sinh")
+    renamed = GlossaryEntry(source="student council", target="Ban cán sự")
+    assert _merged(_glossary(council), _glossary(renamed))[0].target == "Ban cán sự"
+    linked = GlossaryEntry(source="Student Council", aliases=["生徒会"], target="Ban cán sự")
+    [merged] = _merged(_glossary(council), _glossary(linked))
+    assert (merged.names(), merged.target) == (["Student Council", "生徒会"], "Hội học sinh")
+    # Found again by the other name alone, as a rerun without the link would.
+    alone = GlossaryEntry(source="生徒会", target="Ban cán sự")
+    [again] = _merged(_glossary(merged), _glossary(alone))
+    assert (again.names(), again.target) == (["Student Council", "生徒会"], "Hội học sinh")
+
+
+def test_merge_gives_no_name_to_two_terms() -> None:
+    old = _glossary(
+        GlossaryEntry(source="Student Council", target="Hội học sinh"),
+        GlossaryEntry(source="委員会", target="Ủy ban"),
+    )
+    new = _glossary(
+        GlossaryEntry(source="Student Council", aliases=["委員会"], target="Hội học sinh")
+    )
+    assert [g.names() for g in _merged(old, new)] == [["Student Council"], ["委員会"]]

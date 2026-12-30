@@ -6,6 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Added
 - The run monitor has "Switch model…" while a step translates: from the next scene on another model goes on, without stopping the run or changing the models in Settings.
+- A series with English and Japanese volumes shares its terms: reading a volume ahead links 生徒会 to the "Student Council" the notebook already has and keeps its Vietnamese. Translation and checks know both names (#249).
 
 ### Changed
 - With no AI connected, the app asks for a key in one line and no longer lists the preset models or recommends one.
@@ -58,6 +59,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - A full disk and a locked file are said for what they are.
 - "Thuỷ" and "Thủy" count as the same word when a confirmed term is looked for.
 - Answers of Mistral's reasoning models, and of servers that leave out token counts, are read.
+- "Translate again" for a term or person in Japanese script finds its lines; it found none.
 
 ### Security
 - Linux app: another program on the same computer can no longer cut the app off from the desktop's message bus, which it sends notifications over, or use up its memory (RUSTSEC-2026-0724, RUSTSEC-2026-0740, RUSTSEC-2026-0741).

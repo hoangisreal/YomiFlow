@@ -147,7 +147,7 @@ KEEP_CATEGORY = "keep"
 
 
 def keep_phrases(bible: Bible) -> list[str]:
-    phrases = {g.source.strip() for g in bible.glossary if g.category == KEEP_CATEGORY}
+    phrases = {n.strip() for g in bible.glossary if g.category == KEEP_CATEGORY for n in g.names()}
     return sorted((p for p in phrases if p), key=len, reverse=True)  # longest first
 
 

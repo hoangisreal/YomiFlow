@@ -138,6 +138,8 @@ class ReducedGlossary(BaseModel):
     source: Str
     target: Str
     category: Str = "term"
+    # The name, in another language, that an earlier volume gave the same thing.
+    known: Str = ""
 
 
 class EdgeFixes(BaseModel):

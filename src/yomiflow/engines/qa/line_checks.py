@@ -329,11 +329,11 @@ class ActiveGlossary:
 
     pairs: tuple[tuple[str, str], ...]  # (source, target)
     matcher: TermMatcher
-    by_source: dict[str, tuple[int, ...]]  # lower-cased source -> indexes into pairs
+    by_source: dict[str, tuple[int, ...]]  # lower-cased name -> indexes into pairs
 
     def indexes(self, en: str) -> list[int]:
         """Indexes of the entries whose source occurs in ``en``, in notebook order."""
-        return sorted(i for s in self.matcher.found(en) for i in self.by_source.get(s, ()))
+        return sorted({i for s in self.matcher.found(en) for i in self.by_source.get(s, ())})
 
     def hits(self, en: str) -> list[tuple[str, str]]:
         return [self.pairs[i] for i in self.indexes(en)]
@@ -341,18 +341,23 @@ class ActiveGlossary:
 
 def active_glossary(bible: Bible) -> ActiveGlossary:
     return _active_glossary(
-        tuple((g.source, g.target) for g in bible.glossary if g.status != "proposed" and g.target)
+        tuple(
+            (g.target, tuple(g.names()))
+            for g in bible.glossary
+            if g.status != "proposed" and g.target and g.source
+        )
     )
 
 
 @functools.lru_cache(maxsize=16)
-def _active_glossary(pairs: tuple[tuple[str, str], ...]) -> ActiveGlossary:
+def _active_glossary(terms: tuple[tuple[str, tuple[str, ...]], ...]) -> ActiveGlossary:
     by_source: dict[str, list[int]] = {}
-    for i, (source, _target) in enumerate(pairs):
-        by_source.setdefault(source.lower(), []).append(i)
+    for i, (_target, names) in enumerate(terms):
+        for name in names:
+            by_source.setdefault(name.lower(), []).append(i)
     return ActiveGlossary(
-        pairs,
-        TermMatcher(source for source, _ in pairs),
+        tuple((names[0], target) for target, names in terms),
+        TermMatcher(name for _, names in terms for name in names),
         {k: tuple(v) for k, v in by_source.items()},
     )
 

@@ -2913,6 +2913,13 @@
    },
    "GlossaryEntry": {
     "properties": {
+     "aliases": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Aliases",
+      "type": "array"
+     },
      "category": {
       "default": "term",
       "title": "Category",

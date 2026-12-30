@@ -378,7 +378,7 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
             continue  # a name is a character, not a glossary term
         vi = votes.most_common(1)[0][0]
         evidence = tally.evidence.get(f"term:{key}", [])
-        g = next((g for g in bible.glossary if g.source.casefold() == key), None)
+        g = bible.term(key)
         if g is None:
             bible.glossary.append(
                 GlossaryEntry(

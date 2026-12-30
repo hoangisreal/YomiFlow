@@ -1,6 +1,6 @@
 # ADR-0003: Phase 1 builds a reviewed series bible (map → reduce)
 
-**Status:** accepted (amended 2026-12-29)
+**Status:** accepted (amended 2026-12-30)
 
 ## Context
 Vietnamese needs a pronoun pair for every speaker and listener, and names must stay the same across a series. A
@@ -18,6 +18,8 @@ scene-level translator cannot see enough of the book to decide either.
 - Later volumes get the series' edges as established and can only propose changes. Approving confirms the proposed
   edges; `queue --auto-approve` does not, because nobody looked. Pinned edges can only be proposed against.
 - The glossary holds proper names and setting terms. Approved entries are mandatory for Phase 2, proposed ones hints.
+- A term matches by any of its names. Its Vietnamese changes only while proposed and only under the same name: another
+  language's name for it is added and changes nothing. No name belongs to two terms (added 2026-12-30, ADR-0018).
 - Two characters merge only when one's primary name is the other's name or alias. A shared alias alone means two
   people: a real run once merged a heroine into the narrator (2026-12-09). For the same reason a known character takes
   over no name that somebody else answers to, and a new code is never another's name (added 2026-12-29).

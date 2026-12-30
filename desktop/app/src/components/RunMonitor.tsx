@@ -16,6 +16,7 @@ import { planMode, usePlan } from '../lib/jobs/volume'
 import { duration, percent, remaining, usd } from '../lib/text/format'
 import { Stepper } from '../pages/volume/Stepper'
 import { FailedLines, JobCalls, ReportTools, StepUsage } from './RunDetails'
+import { SwitchModel } from './SwitchModel'
 import { Button, ErrorBox, Loading, Panel, Progress, StatusChip } from './ui'
 
 function compact(n: number, locale: string): string {
@@ -211,6 +212,7 @@ export function RunMonitor({
               {t('monitor.modelNow', { model })}
             </p>
           )}
+          {active && <SwitchModel vid={vid} />}
           {switched && route && (
             <p className="text-xs text-amber">
               {t('monitor.routeChanged', { model: route.model })}

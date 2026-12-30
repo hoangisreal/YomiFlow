@@ -1,9 +1,11 @@
 // Edits typed but not saved yet.
 import { useBlocker } from '@tanstack/react-router'
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Schemas } from '../../api/client'
+import { beforeClose } from '../../lib/desktop/desktop'
 import { useConfirm } from '../../lib/ui/confirm'
+import { useStable } from '../../lib/ui/stable'
 
 export type SegmentView = Schemas['SegmentView']
 
@@ -38,12 +40,14 @@ export const isUnsaved = (d: Draft) => d.text !== d.base
 export function useLeaveGuard(unsaved: number) {
   const { t } = useTranslation()
   const confirm = useConfirm()
+  const discard = useStable(() => confirm(t('editor.leaveUnsaved', { count: unsaved }), { leaving: true }))
+  const some = unsaved > 0
+  // The shell closes the window without the page's `beforeunload`.
+  useEffect(() => (some ? beforeClose(discard) : undefined), [some, discard])
   useBlocker({
     shouldBlockFn: async ({ current, next }) =>
-      unsaved > 0 &&
-      next.pathname !== current.pathname &&
-      !(await confirm(t('editor.leaveUnsaved', { count: unsaved }), { leaving: true })),
-    enableBeforeUnload: () => unsaved > 0,
+      some && next.pathname !== current.pathname && !(await discard()),
+    enableBeforeUnload: () => some,
   })
 }
 

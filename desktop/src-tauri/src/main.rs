@@ -8,15 +8,18 @@
 //! the WebView. Shutdown closes the child's stdin, which makes the sidecar exit; if the shell
 //! crashes, the OS closes the pipe for us, so the sidecar never outlives the shell.
 
+mod closing;
 mod dropped;
 mod sidecar;
 mod updater;
 
 use std::time::Duration;
 
-use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, WindowEvent};
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
+use closing::Unsaved;
 use dropped::Dropped;
 use sidecar::{start_sidecar, stop_sidecar, Sidecar};
 use updater::CachedUpdate;
@@ -82,13 +85,28 @@ fn main() {
             updater::update_check,
             updater::update_install,
             notify,
+            closing::set_unsaved,
+            closing::close_window,
             dropped::dropped_files,
             dropped::dropped_file
         ])
-        .on_window_event(|window, event| {
-            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+        // Before the window exists: its page loads while `setup` has not run yet.
+        .manage(Unsaved::default())
+        .on_page_load(|webview, load| {
+            if load.event() == PageLoadEvent::Started {
+                webview.state::<Unsaved>().set(false); // what the last page held is gone
+            }
+        })
+        .on_window_event(|window, event| match event {
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
                 window.state::<Dropped>().take(paths);
             }
+            WindowEvent::CloseRequested { api, .. }
+                if window.state::<Unsaved>().ask() && window.emit("close-asked", ()).is_ok() =>
+            {
+                api.prevent_close();
+            }
+            _ => {}
         })
         .setup(|app| {
             // Never fails and never waits: a setup error makes Tauri panic, which closed the

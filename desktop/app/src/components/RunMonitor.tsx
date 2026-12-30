@@ -12,10 +12,11 @@ import { useJobLog } from '../lib/jobs/jobLog'
 import { activity, modelInUse, spending } from '../lib/jobs/monitor'
 import { jobMessage } from '../lib/jobs/outcome'
 import { progressText } from '../lib/jobs/progress'
-import { planMode, usePlan } from '../lib/jobs/volume'
+import { planMode, useLiveRoute, usePlan } from '../lib/jobs/volume'
 import { duration, percent, remaining, usd } from '../lib/text/format'
 import { Stepper } from '../pages/volume/Stepper'
 import { FailedLines, JobCalls, ReportTools, StepUsage } from './RunDetails'
+import { SwitchModel } from './SwitchModel'
 import { Button, ErrorBox, Loading, Panel, Progress, StatusChip } from './ui'
 
 function compact(n: number, locale: string): string {
@@ -67,6 +68,7 @@ export function RunMonitor({
   const status = t(`jobs.status.${state}`, { defaultValue: state })
   const tone = state === 'failed' ? 'error' : ACTIVE.has(state) ? 'running' : state === 'done' ? 'done' : 'idle'
   const current = activity(job.job)
+  const live = useLiveRoute(vid, active)
   const route = routes[vid]
   const routeAt = route ? Date.parse(route.at) : Number.NaN
   const routeInJob =
@@ -79,7 +81,7 @@ export function RunMonitor({
   const switched = routeInJob
   // A finished run's "now" would be its outcome line read as a stage (and a plan's models can
   // have changed since); only a live run has a current model.
-  const model = active ? modelInUse(job.job, p, routeInJob ? route : undefined) : null
+  const model = live ? live.active : active ? modelInUse(job.job, p, routeInJob ? route : undefined) : null
   const started = Date.parse(job.job.started_at)
   const ended = job.job.finished_at ? Date.parse(job.job.finished_at) : now
   const elapsed = Number.isFinite(started) ? Math.max(0, (ended - started) / 1000) : 0
@@ -211,6 +213,7 @@ export function RunMonitor({
               {t('monitor.modelNow', { model })}
             </p>
           )}
+          {active && <SwitchModel vid={vid} now={live} />}
           {switched && route && (
             <p className="text-xs text-amber">
               {t('monitor.routeChanged', { model: route.model })}

@@ -44,7 +44,8 @@
      Three scenes in a row answered without one requested line count as one when the model cannot translate a
      neutral test line either: a subscription agent can send a notice as its answer instead of an error. A model
      that still translates the test line only declined those scenes; the run goes on.
-  3. `switch_route` by hand applies at the next scene.
+  3. `switch_route` by hand ("Switch model…" in the run monitor) applies at the next scene, until that step ends. The
+     app keeps the spare models that are still ahead of the run.
 
   Fixing pronouns and translating lines again follow the translate route too. An editing pass has its one model: the
   session pass is only worth asking of the model whose cache holds the session (ADR-0006).

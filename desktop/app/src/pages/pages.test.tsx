@@ -63,6 +63,7 @@ const freshDb = () => ({
   rules: [] as Schemas['RuleView'][],
   issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
   notes: false, // translator's notes on for the series
+  route: null as Schemas['RouteView'] | null, // null: no step translates
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
     volume_id: 1, model: 'deepseek:x', low_usd: 0.1, high_usd: 0.2, low_minutes: 1, high_minutes: 2, cap_usd: 5,
@@ -102,6 +103,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   if (path === '/volumes') return [{ ...volume, segments: LINES, translated: db.translated, open_issues: 0, exported: false, has_cover: false }]
   if (path === '/settings/budget') return body
   if (method === 'PUT' && path === '/stage-models') return body
+  if (method === 'PUT' && path === '/volumes/1/route') return (db.route = { ...db.route!, pending: body?.models as string[] })
   if (method === 'POST' && path === '/volumes/1/compare/pick') {
     const run = db.compare!
     const sides = run.labels.map((label, i) => ({ label, model: run.models[i]!, effort: run.efforts[i], cost_usd: 0.1, failed: 0, seconds: 65, picks: 0 }))
@@ -142,6 +144,11 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
         ? { ...db.plan, mode: 'auto', low_usd: 0.31, high_usd: 0.42, low_minutes: 3, high_minutes: 4, cap_usd: 7 }
         : { ...db.plan, mode: 'pipeline' },
     '/volumes/1/bible': bibleView,
+    '/volumes/1/route': () => db.route ?? { running: false, models: ['a:one'], active: null, pending: null },
+    '/connections': () => ['a', 'b', 'c'].map((id) => ({
+      id, label: id.toUpperCase(), kind: 'plan', group: 'plan', status: 'ready', suggested_models: [`${id}-model`],
+      badge: '', base_url: null, custom: false, docs_url: '', key_url: '', note: '', preset: null, safety: '', secret: null,
+    })),
     '/volumes/1/bible/usage': () => ({ entries: [], nested: [] }),
     '/volumes/1/bible/address': () => ({ revision: 'r1', rows: [] }),
     '/volumes/1/segments': () => db.segments,
@@ -383,6 +390,87 @@ describe('the run monitor', () => {
     ).toBeVisible()
     expect(await screen.findByText('Reading chapter 2 of 4')).toBeVisible()
     expect(fetched.some((url) => url.startsWith(`/jobs/${job.id}/log`))).toBe(true)
+  })
+
+  it('switches the model of a running translation and keeps the spares still ahead', async () => {
+    const button = () => screen.queryByRole('button', { name: i18n.t('monitor.switch.open') })
+    await open('/monitor')
+    await jobEvent(running())
+    expect(button()).toBeNull() // reading ahead: no translation to switch
+    cleanup()
+    // `a:one` ran out of money, `b:two` translates, `c:three` is the only spare left.
+    db.route = { running: true, models: ['a:one', 'b:two', 'c:three'], active: 'b:two', pending: null }
+    await open('/monitor')
+    await jobEvent(running())
+    fireEvent.click(button()!)
+    await settle()
+    const submit = () => screen.getByRole('button', { name: i18n.t('monitor.switch.submit') })
+    const provider = () => screen.getByRole('combobox', { name: new RegExp(i18n.t('models.provider')) })
+    expect(provider()).toHaveValue('b')
+    expect(submit()).toBeDisabled() // the model that translates already
+    // The step ends while the question is open: nothing is left to switch.
+    const translating = db.route
+    db.route = null
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('errors.route_job_ended')), { timeout: 4000 })
+    expect(submit()).toBeDisabled()
+    db.route = translating
+    await waitFor(() => expect(screen.getByRole('dialog')).not.toHaveTextContent(i18n.t('errors.route_job_ended')), { timeout: 4000 })
+    fireEvent.change(provider(), { target: { value: 'a' } })
+    fireEvent.click(submit())
+    await settle()
+    const sent = () => writes.filter((w) => w.path === '/volumes/1/route').map((w) => w.body)
+    expect(sent()).toEqual([{ models: ['a:a-model', 'c:three'] }])
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText(i18n.t('monitor.switch.pending', { model: 'a:a-model' }))).toBeVisible()
+    // Another window switched meanwhile and used up the spare: it does not come back from here.
+    // (Before this page asks again, which it does every 3 seconds.)
+    fireEvent.click(button()!)
+    await settle()
+    const before = db.route
+    db.route = { running: true, models: ['c:three'], active: 'c:three', pending: null }
+    fireEvent.change(provider(), { target: { value: 'b' } })
+    fireEvent.click(submit())
+    await settle()
+    expect(sent().at(-1)).toEqual({ models: ['b:b-model'] })
+    db.route = before
+    await waitFor(() => expect(screen.getByText(i18n.t('monitor.switch.pending', { model: 'a:a-model' }))).toBeVisible(), { timeout: 4000 })
+    // Changed again before the next scene: what waits is replaced, and a spare picked is not listed twice.
+    fireEvent.click(button()!)
+    await settle()
+    expect(provider()).toHaveValue('a')
+    fireEvent.change(provider(), { target: { value: 'c' } })
+    fireEvent.change(screen.getByRole('combobox', { name: new RegExp(i18n.t('models.model') + '$') }), { target: { value: 'three' } })
+    fireEvent.keyDown(screen.getByRole('combobox', { name: new RegExp(i18n.t('models.model') + '$') }), { key: 'Enter' })
+    await settle()
+    fireEvent.click(submit())
+    await settle()
+    expect(sent().at(-1)).toEqual({ models: ['c:three'] })
+    fireEvent.click(button()!)
+    await settle()
+    fireEvent.change(provider(), { target: { value: 'a' } })
+    fireEvent.click(submit())
+    await settle()
+    expect(sent().at(-1)).toEqual({ models: ['a:a-model', 'c:three'] })
+  }, 20_000)
+
+  it('names the model that translates now, also when a later step starts over', async () => {
+    db.route = { running: true, models: ['a:one'], active: 'a:one', pending: null }
+    await open('/monitor')
+    const job = { ...running(), message: '3/5 Soát xưng hô: cảnh 1/2' }
+    await jobEvent(job)
+    // The translate step was switched to b:two; fixing pronouns goes by the settings again.
+    await act(async () =>
+      sse.onEvent!({ event: 'route', data: JSON.stringify({ volume_id: 1, reason: 'user', model: 'b:two', route: ['b:two'], at: '2026-12-22T04:05:30.000Z' }) }),
+    )
+    await settle()
+    expect(screen.getByText(i18n.t('monitor.modelNow', { model: 'a:one' }))).toBeVisible()
+  })
+
+  it('does not offer to switch a trial run to a real model', async () => {
+    db.route = { running: true, models: ['echo:echo'], active: 'echo:echo', pending: null }
+    await open('/monitor')
+    await jobEvent(running())
+    expect(screen.queryByRole('button', { name: i18n.t('monitor.switch.open') })).toBeNull()
   })
 
   it('lists the running job on Monitor and opens a finished job log', async () => {

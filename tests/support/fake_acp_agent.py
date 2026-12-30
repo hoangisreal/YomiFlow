@@ -47,6 +47,13 @@ def _select(opt_id: str, values: list[str], current: str) -> SessionConfigOption
     )
 
 
+# What agy sends as an ordinary answer when Google's filter stops a request (2026-12-30).
+BLOCKED = (
+    "\n⚠ agent executor error: generating and executing: A response attempt was blocked by content "
+    "safety filters: The prompt could not be submitted. Try rephrasing the prompt."
+)
+
+
 class FakeAgent:
     def __init__(self, behaviour: str, marks: Path | None) -> None:
         self.behaviour = behaviour
@@ -220,6 +227,14 @@ class FakeAgent:
             return PromptResponse(stop_reason="end_turn")
         elif b == "refusal":
             return PromptResponse(stop_reason="refusal")
+        elif b in {"blocked", "blocked-midway", "quotes-filter"}:
+            if self.marks:
+                with (self.marks / "asked").open("a", encoding="utf-8") as out:
+                    out.write("x")
+            if b == "quotes-filter":  # a character reads such a message aloud
+                await self._say(f"[1] Màn hình hiện:\n“{BLOCKED.strip()}”\n[2] Tôi tắt máy.")
+            else:
+                await self._say(("[1] Xin chào" if b == "blocked-midway" else "") + BLOCKED)
         elif b == "hang":
             await asyncio.sleep(60)
         return PromptResponse(stop_reason="end_turn", usage=usage)

@@ -24,7 +24,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - A subscription no longer uses up a budget in dollars when its model has the name of a priced one.
 - What a failed try did cost is counted, also when a gateway reports the failure inside a normal answer.
 - Stop ends the wait before a retry. With a provider that asked for a minute, the job stayed on "stopping" for up to five.
-- Closing the app sends no further call.
+- Closing the app sends no further call, waits a little longer for the last answers, and puts down an estimated cost for a call that is still unanswered then. Its cost was missing from the budget.
 - A line that comes back in a later scene no longer takes the translation, speaker and note of the first one when a run answers it from what was stored.
 - A book that shares only a repeated sentence with a volume is no longer taken for a new edition of it when you import it again.
 - A refused scene goes to a spare model once, also when it is listed twice.

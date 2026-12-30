@@ -1550,6 +1550,7 @@ export const en: Dict = {
       "Can't connect to the model's server: check your network (or firewall, proxy), then run it again. Lines already translated are kept",
     llm_refused: 'The model refused this content ({{reason}})',
     llm_truncated: 'The model’s answer was cut off ({{reason}})',
+    llm_unanswered: 'The app closed while the model was still answering ({{reason}})',
     llm_account: 'The provider account cannot be used: {{reason}}',
     llm_provider: 'The provider reported an error: {{reason}}',
     llm_bad_json:

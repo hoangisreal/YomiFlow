@@ -54,7 +54,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Answers of Mistral's reasoning models, and of servers that leave out token counts, are read.
 
 ### Security
-- Linux app: another program on the same computer can no longer cut the app off from the desktop's message bus, which it sends notifications over (RUSTSEC-2026-0724).
+- Linux app: another program on the same computer can no longer cut the app off from the desktop's message bus, which it sends notifications over, or use up its memory (RUSTSEC-2026-0724, RUSTSEC-2026-0740, RUSTSEC-2026-0741).
 
 ## [0.6.2] — 2026-12-27
 

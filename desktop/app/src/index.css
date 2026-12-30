@@ -211,7 +211,7 @@
    like the text fields on every system. The mid grey of the caret reads on both themes. */
 @utility select-caret {
   appearance: none;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23857c6c' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-image: url('./assets/select-caret.svg'); /* a file: the app's CSP takes no data: */
   background-position: right 10px center;
   background-repeat: no-repeat;
 }

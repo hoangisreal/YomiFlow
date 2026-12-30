@@ -50,7 +50,7 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
   const before = Number((await look.textContent())?.split(' ')[0])
   await page.getByRole('button', { name: 'Review' }).first().click()
   await expect(page.getByText('Original', { exact: true }).first()).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Open in editor' }).first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Open on the Translation page' }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Ignore' }).first().click()
   const after = before - 1
   await expect(after ? page.getByRole('heading', { name: new RegExp(`^${after} places? worth a look$`) }) : page.getByText('Nothing left to look at')).toBeVisible()
@@ -169,7 +169,7 @@ test('a provider too new for the catalog can be added by hand', async ({ page })
   const row = page.getByRole('listitem').filter({ hasText: 'e2e-gw' })
   await expect(row).toBeVisible()
   // It is offered to every step at once, under the user's own group.
-  await page.getByText('The model of each step, and more').click()
+  await page.getByText('The model of each step, and more', { exact: true }).click()
   const picker = page.getByLabel('Translate provider')
   await expect(picker.locator('optgroup[label="Added by you"] option[value="e2e-gw"]')).toHaveCount(1)
   // One compact line per provider; its details (URL, edit, delete) open on demand.
@@ -208,7 +208,7 @@ test('a provider’s models come as a list to pick from, and one can be tested',
     }),
   )
   await page.goto('/#/settings')
-  await page.getByText('The model of each step, and more').click()
+  await page.getByText('The model of each step, and more', { exact: true }).click()
   await page.getByLabel('Translate provider').selectOption('deepseek')
   const model = page.getByRole('combobox', { name: 'Translate model id' })
   // Typing filters the fetched names (a <datalist> never showed them in WebKitGTK); a slip and
@@ -321,7 +321,7 @@ test('below 900px the open volume keeps its pages in the top bar', async ({ page
 
 test('quick search stays shut while a cost question is open', async ({ page }) => {
   await page.goto('/#/settings')
-  await page.getByText('The model of each step, and more').click()
+  await page.getByText('The model of each step, and more', { exact: true }).click()
   await page.getByRole('button', { name: 'Test the translate model' }).click()
   const ask = page.getByRole('dialog', { name: 'Confirm' })
   await expect(ask).toBeVisible()

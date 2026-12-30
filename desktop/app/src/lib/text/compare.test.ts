@@ -35,6 +35,7 @@ describe('compare helpers', () => {
     expect(usable('a:x', [conn('a', 'missing_key'), conn('b', 'ready')])).toBe('')
     expect(usable('gone:x', [conn('b', 'ready')])).toBe('')
     expect(usable(undefined, [conn('a', 'ready')])).toBe('')
+    expect(usable('a:x', [conn('a', 'ready')], 'a:x')).toBe('') // already the other side
   })
 
   it('suggests another ready provider or another distinct model on the same provider', () => {

@@ -137,12 +137,13 @@ function ConnectionRow({ c }: { c: Conn }) {
   // Same query as the store's own line below the providers.
   const store = useSecretStore()
   const needs = store.data ? storeNeeds(store.data) : null
-  const firstKey = store.data !== undefined && !store.data.choice && !needs
+  const opening = store.data !== undefined && !store.data.open && !needs
   const save = useMutation({
     mutationFn: async () => {
-      if (firstKey) {
+      if (opening) {
         try {
-          unwrap(await (await api()).POST('/api/v1/secrets/setup', { body: { backend: 'keyring', password: null } }))
+          // No name: the keyring only while nothing is chosen, which may have changed since.
+          unwrap(await (await api()).POST('/api/v1/secrets/setup', { body: { backend: null, password: null } }))
         } finally {
           // Also when it failed: the page then asks where to keep keys instead.
           await qc.invalidateQueries({ queryKey: ['secrets'] })
@@ -264,7 +265,7 @@ function ConnectionRow({ c }: { c: Conn }) {
           )}
           {/* No keyring here, or a locked vault: a key has nowhere to go yet. */}
           {secret && needs && <p className="text-xs text-ink-muted">{t(`settings.storeFirst.${needs}`)}</p>}
-          {secret && firstKey && (
+          {secret && opening && !store.data?.choice && (
             <p className="text-xs text-ink-muted">{t('settings.storeDefault', { choice: t('settings.choices.keyring') })}</p>
           )}
           {/* A key from outside the app's store can only be removed where it lives. */}

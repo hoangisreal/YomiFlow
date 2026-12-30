@@ -127,7 +127,7 @@ function Picker({ vid, busy, onStarted }: { vid: number; busy: boolean; onStarte
   const own = draft?.[0].spec ?? (usable(saved.data?.translate, list) || suggestSecondModel('', [], list))
   const at = own.indexOf(':')
   const listed = useModelList(list.find((c) => c.id === (at > 0 ? own.slice(0, at) : '')))
-  const second = usable(saved.data?.translate_chain?.[0], list) || suggestSecondModel(own, listed.data?.models ?? [], list)
+  const second = usable(saved.data?.translate_chain?.[0], list, own) || suggestSecondModel(own, listed.data?.models ?? [], list)
   // What each would translate at: the level of the Translate step, unless a backup has its own.
   const usual = saved.data && run.data ? effortOf(saved.data, 'translate', run.data.thinking) : 'off'
   const backup = saved.data ? spareEffort(saved.data, second) : null

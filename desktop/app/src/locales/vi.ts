@@ -660,11 +660,11 @@ export const vi = {
         utterances: 'Số câu thoại',
       },
     },
-    openEditor: 'Mở trong trình biên tập',
+    openEditor: 'Mở ở trang Bản dịch',
     openNotebook: 'Mở sổ tay',
     source: 'Bản gốc',
     saveEdit: 'Lưu bản sửa',
-    tagged: 'Đoạn này có định dạng (in nghiêng, chú thích…): sửa trong trình biên tập để giữ định dạng.',
+    tagged: 'Đoạn này có định dạng (in nghiêng, chú thích…): sửa ở trang Bản dịch để giữ định dạng.',
     redo: 'Dịch lại {{count}} đoạn này',
     redoAsk:
       'Gửi {{count}} đoạn này cho AI dịch lại (có phí, trong trần ngân sách của tập). Đoạn đã sửa tay được giữ nguyên. Tiếp tục?',
@@ -890,7 +890,7 @@ export const vi = {
   },
   providers: {
     add: 'Thêm nhà cung cấp',
-    hint: 'Chọn nhà cung cấp và dán khóa, rồi bấm “Dùng cho mọi bước” hoặc chọn model ở mục “Model cho từng bước” bên dưới. Hãng quá mới chưa có trong danh sách thì tự thêm.',
+    hint: 'Chọn nhà cung cấp và dán khóa, rồi bấm “Dùng cho mọi bước” hoặc mở “Model cho từng bước và tùy chỉnh khác” bên dưới để chọn. Hãng quá mới chưa có trong danh sách thì tự thêm.',
     useEverywhere: 'Dùng nhà cung cấp này cho mọi bước ({{model}})',
     group: {
       official: 'API chính chủ',
@@ -934,7 +934,7 @@ export const vi = {
     keyPlaceholder: 'Dán khóa API (không bao giờ hiển thị lại)',
     keySaved: 'Đã lưu khóa',
     keyChecking: 'Đang hỏi nhà cung cấp bằng khóa vừa lưu…',
-    keyUnchecked: 'Đã lưu khóa, chưa kiểm tra. Để kiểm tra, chọn model của nhà cung cấp này ở “Model cho từng bước” rồi bấm “Thử”.',
+    keyUnchecked: 'Đã lưu khóa, chưa kiểm tra. Để kiểm tra, mở “Model cho từng bước và tùy chỉnh khác” bên dưới, chọn model của nhà cung cấp này rồi bấm “Thử”.',
     removeKey: 'Xóa khóa',
     removeKeyAsk: 'Xóa khóa của {{name}} khỏi máy? Các bước dùng nhà cung cấp này sẽ dừng cho tới khi bạn thêm khóa mới.',
     configured: 'Đã có khóa (…{{last4}}, nguồn: {{source}})',
@@ -981,7 +981,7 @@ export const vi = {
       session: 'Chỉ nhớ khi app đang mở; tắt app là mất, lần sau phải dán lại.',
     },
     recommended: 'Nên dùng',
-    keyringBroken: 'Máy này không dùng được kho khóa của hệ điều hành: chọn một trong hai cách còn lại.',
+    keyringBroken: 'Lần gần nhất không mở được kho khóa của hệ điều hành. Chọn mục này để thử lại, hoặc dùng một trong hai cách còn lại.',
     chooseStore: 'Dùng kho này',
     changeStore: 'Đổi kho',
     changeStoreNote:

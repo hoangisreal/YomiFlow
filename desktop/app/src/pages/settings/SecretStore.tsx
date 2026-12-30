@@ -114,7 +114,6 @@ export function SecretStore() {
                   name="secret-store"
                   className="mt-1 accent-moss"
                   checked={selected === c}
-                  disabled={c === 'keyring' && s.probe_ok === false}
                   onChange={() => setPicked(c)}
                 />
                 <span>

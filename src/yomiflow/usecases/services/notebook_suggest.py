@@ -46,6 +46,7 @@ class Proposal(BaseModel):
     model: str
     malformed: int = 0  # changes the model wrote in a form nobody can read; left out
     dry_run: bool  # no model was asked: the entries are a sample
+    revision: str = ""  # of the notebook the model was shown
     entries: list[SharedEntry]  # against the notebook as it is now; empty: all of it is there
 
 
@@ -84,6 +85,7 @@ def _view(
             model=kept["model"],
             malformed=kept["malformed"],
             dry_run=kept["dry_run"],
+            revision=kept.get("revision", ""),
             entries=proposed_entries(
                 bible,
                 changes,
@@ -116,6 +118,16 @@ def _kept(conn: sqlite3.Connection, volume_id: int) -> dict[str, Any] | None:
         conn, volume_id=volume_id, kind=SUGGESTED_EVENT, resets=(repo.NOTEBOOK_RESET,)
     )
     return None if row is None else row.payload
+
+
+def require_model(settings: Settings, model: str) -> None:
+    """Refuse when the settings name another one by now: the reader agreed to what this costs."""
+    if model != str(settings.prescan_reduce):
+        raise coded(
+            StoreError(f"model viết sổ tay đã đổi thành {settings.prescan_reduce}; hãy hỏi lại"),
+            "suggest_model_changed",
+            model=str(settings.prescan_reduce),
+        )
 
 
 @_locked
@@ -166,6 +178,7 @@ def suggest_changes(
     payload = {
         "id": uuid.uuid4().hex,
         "series_id": vol.series_id,
+        "revision": bible.digest(),
         "people": {c.id: c.name for c in bible.characters},
         "request": request,
         "answer": reply.answer.strip(),

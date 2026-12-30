@@ -107,6 +107,7 @@ def merge_bibles(
                 o for c in merged.characters for o in c.old_codes
             }
             taken |= {n.lower() for c in merged.characters for n in c.names()}  # see assign_codes
+            taken |= set(merged.retired_codes)
             nc.code = "" if nc.code in taken else nc.code
             merged.characters.append(nc)
             # Edges of `new` still use the original id: map it to the (possibly renamed) one.
@@ -243,9 +244,9 @@ def merge_bibles(
                 if other.status != "proposed" or other.origin == REFERENCE or other.aliases:
                     continue
                 in_use = _lines_with(other.names(), lines).translated
-                if guess and in_use and other.target != cur_g.target:
-                    if used.translated:
-                        continue  # translated volumes use both words
+                if in_use and other.target != cur_g.target:
+                    if used.translated or not guess:
+                        continue  # translated volumes use both words, or this one is settled
                     cur_g.target = other.target
                 merged.glossary.remove(other)
             if other is not cur_g:

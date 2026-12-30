@@ -24,7 +24,7 @@ Phase 1
 - `prescan/prompts.py`: `CAST_SYSTEM`, `MAP_SYSTEM`, `REDUCE_SYSTEM`, `EDGE_FIX_SYSTEM`, Japanese variants, versions, `prompts_for`
 - `prescan/schema.py`: what the model answers (`CastList`, `ChapterFacts`, `Reduced`)
 - `prescan/chapter_map.py`: `map_text`, `OutputRoom`, `split_for_map`, `merge_facts`, `verify_chapter_facts`
-- `prescan/reduce.py`: `aggregate`, `check_reduced`, `reduced_to_bible`
+- `prescan/reduce.py`: `aggregate`, `check_reduced`, `reduced_to_bible`, `drop_self_words`
 - `prescan/edges.py`: `fix_edges`, `inherit_pair_facts`
 - `prescan/cues.py`: honorific cues `_CUES`, `honorific_facts`; mid-story changes `address_shifts`; Japanese cues
   `japanese_address_cues`

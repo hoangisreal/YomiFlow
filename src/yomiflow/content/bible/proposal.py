@@ -151,7 +151,10 @@ class _Asked:
 
     def _known(self, ref: str) -> tuple[str, str] | None:
         """Id and name of a person here, or of one this list adds."""
-        now = [self._bible.by_id(ref), self._bible.by_name(ref)]
+        now = [self._bible.by_id(ref)]
+        if ref in (self._people or {}):  # an id: nobody else, whatever they are called
+            return next(((c.id, c.name) for c in now if c is not None and self._same(c)), None)
+        now.append(self._bible.by_name(ref))
         # By a name it had when the model was asked: the reader took the new one already.
         now += [self._bible.by_id(i) for i, n in (self._people or {}).items() if n == ref]
         for found in now:

@@ -51,6 +51,7 @@ const line = (id: number, chapter = 1) => ({
 const USAGE = { input_tokens: 100, cache_hit_tokens: 80, output_tokens: 10, reasoning_tokens: 0, latency_ms: 1500, cost_usd: 0.01 }
 const freshDb = () => ({
   jobs: [] as JobRow[],
+  checksCut: false,
   logs: {} as Record<number, Schemas['JobLogRow'][]>,
   translated: LINES,
   empty: false, // nothing on the shelf yet
@@ -64,7 +65,7 @@ const freshDb = () => ({
   chapters: [{ id: 1, title: 'One' }],
   matches: [] as object[], // of a find and replace
   dismissable: true, // false: the sidecar refuses to drop a finding
-  issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
+  issues: (): unknown => ({ total: 0, kinds: [], resolvable: 0, segment_ids: [], items: [] }),
   notes: false, // translator's notes on for the series
   revision: 1, // of the notebook: every write must name it
   down: false, // the sidecar answers everything with an error
@@ -174,7 +175,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
       volume, chapters: db.chapters.map((c) => ({ ...c, volume_id: 1, ordinal: c.id, doc_path: 'a.xhtml', token_estimate: 9 })),
       segments: LINES, translated: db.translated, open_issues: 0, stale: 0, dry_run: 0, left_out: db.leftOut, uncovered: [],
       cost: { calls: 0, input_tokens: 0, output_tokens: 0, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0 },
-      jobs: db.jobs, running_job: null,
+      jobs: db.jobs, checks_cut: db.checksCut, running_job: null,
       chapter_progress: db.chapters.map((c) => ({
         chapter_id: c.id, segments: LINES, translated: db.translated,
         open_issues: db.segments.filter((l) => l.segment.chapter_id === c.id).flatMap((l) => l.issues).length,
@@ -337,7 +338,7 @@ describe('"nothing left to look at" is said only when it is known', () => {
 
   it('not while the list of findings loads', async () => {
     const waiting: (() => void)[] = [] // one request per group
-    db.issues = () => new Promise((r) => waiting.push(() => r({ total: 0, kinds: [], segment_ids: [], items: [] })))
+    db.issues = () => new Promise((r) => waiting.push(() => r({ total: 0, kinds: [], resolvable: 0, segment_ids: [], items: [] })))
     await open('/v/1')
     await screen.findByText(i18n.t('flow.done'))
     expect(heading('flow.nothingToLook')).toBeNull()
@@ -347,6 +348,7 @@ describe('"nothing left to look at" is said only when it is known', () => {
 
   it('not when the last run stopped before its checks, which can be run from here', async () => {
     db.jobs = [jobRow({ kind: 'pipeline', status: 'cancelled', outcome: 'cancelled' })]
+    db.checksCut = true
     await open('/v/1')
     await waitFor(() => expect(heading('flow.unchecked')).toBeVisible())
     expect(heading('flow.nothingToLook')).toBeNull()
@@ -850,7 +852,7 @@ describe('the notebook', () => {
       expect(jobs()).toEqual([])
       fireEvent.click(send())
       await say('confirm')
-      expect(jobs()).toMatchObject([{ body: { kind: 'notebook-suggest', request: 'Kael is new' } }])
+      expect(jobs()).toMatchObject([{ body: { kind: 'notebook-suggest', request: 'Kael is new', model: db.askPrice.model } }])
     })
 
     it('asks about the plan, not about money, when a plan pays', async () => {
@@ -1004,10 +1006,12 @@ describe('the steps above a volume', () => {
 
   it('leave the check open when the last run stopped before it', async () => {
     db.jobs = [jobRow({ kind: 'pipeline', status: 'cancelled', outcome: 'cancelled' })]
+    db.checksCut = true
     await open('/v/1')
     await screen.findByText(i18n.t('flow.done'))
     expect(steps().getByText(i18n.t('flow.steps.qa')).closest('li')).toHaveAttribute('aria-current', 'step')
     db.jobs = [jobRow({ kind: 'qa', outcome: 'qa', outcome_data: { issues: 0 } }), ...db.jobs]
+    db.checksCut = false
     await jobEvent(db.jobs[0]!)
     expect(steps().getByText(i18n.t('flow.steps.qa')).closest('li')).not.toHaveAttribute('aria-current')
   })
@@ -1030,7 +1034,7 @@ describe('the inbox', () => {
   beforeEach(() => {
     db.segments[0]!.translation.text = 'Câu <t1>nghiêng</t1>.'
     db.issues = () => ({
-      total: 2, segment_ids: [1, 2],
+      total: 2, segment_ids: [1, 2], resolvable: 6,
       kinds: [{ code: 'length', severity: 'warning', issues: 5, lines: 5 }, { code: 'english', severity: 'warning', issues: 2, lines: 2 }],
       items: [issue(1, 'english'), issue(2, 'length')].map((i) => ({ issue: i, line: db.segments[i.id - 1], before: null, after: null })),
     })
@@ -1058,10 +1062,10 @@ describe('the inbox', () => {
     await open('/v/1/inbox')
     fireEvent.change(screen.getByRole('combobox', { name: i18n.t('inbox.all') }), { target: { value: 'english' } })
     await settle()
-    // 5 + 2: the job takes them all, not only the kind the filter shows.
-    fireEvent.click(screen.getByRole('button', { name: /^Let the AI handle all 7/ }))
+    // Of 5 + 2 the job leaves one out, whatever the filter shows.
+    fireEvent.click(screen.getByRole('button', { name: /^Let the AI handle 6/ }))
     const ask = await screen.findByRole('dialog')
-    expect(ask).toHaveTextContent('all 7 open places')
+    expect(ask).toHaveTextContent('looks at 6 open places')
     expect(ask).toHaveTextContent('≈ $0.040')
     expect(writes).toEqual([])
     fireEvent.click(within(ask).getByRole('button', { name: i18n.t('common.confirm') }))
@@ -1072,6 +1076,7 @@ describe('the inbox', () => {
   it('does not praise a volume whose checks never ran, and runs them as a job', async () => {
     db.issues = freshDb().issues
     db.jobs = [jobRow({ kind: 'pipeline', status: 'cancelled', outcome: 'cancelled' })]
+    db.checksCut = true
     await open('/v/1/inbox')
     expect(await screen.findByText(i18n.t('flow.unchecked'))).toBeVisible()
     expect(screen.queryByText(i18n.t('inbox.empty'))).toBeNull()
@@ -1450,7 +1455,7 @@ describe('what is typed is never dropped without a word', () => {
   const openQuickFix = async () => {
     const issue = { id: 9, segment_id: 2, code: 'length', severity: 'error', message: 'ngắn', resolved: false }
     db.issues = () => ({
-      total: 1, kinds: [{ code: 'length', severity: 'error', issues: 1, lines: 1 }], segment_ids: [2],
+      total: 1, kinds: [{ code: 'length', severity: 'error', issues: 1, lines: 1 }], resolvable: 1, segment_ids: [2],
       items: [{ issue, line: db.segments[1], before: null, after: null }],
     })
     await open('/v/1')
@@ -1559,7 +1564,7 @@ describe('what is typed is never dropped without a word', () => {
     const quick = await openQuickFix()
     type(quick(), 'Của tôi.')
     db.segments[1] = { ...db.segments[1], translation: { ...db.segments[1].translation, text: 'Ở cửa sổ kia.' } }
-    db.issues = () => ({ total: 0, kinds: [], segment_ids: [], items: [] }) // the other window's text has nothing wrong
+    db.issues = () => ({ total: 0, kinds: [], resolvable: 0, segment_ids: [], items: [] }) // the other window's text has nothing wrong
     const press = async () => {
       fireEvent.click(screen.getAllByRole('button', { name: i18n.t('flow.saveEdit') })[0]!)
       await settle()

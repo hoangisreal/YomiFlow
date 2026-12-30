@@ -1,6 +1,6 @@
 # ADR-0028: The reader arranges the library; the notebooks follow
 
-**Status:** accepted (2026-12-25)
+**Status:** accepted (2026-12-25, amended 2026-12-31)
 
 ## Context
 A volume got its series and number at import and kept them. A wrong guess ("Lantern Days" beside "Lantern Days!") split a
@@ -15,7 +15,8 @@ series in two, each with its own notebook. The number is not a label: narrators 
 - **A new number is followed in the notebook** (`remap_volumes`).
 - **The notebook a volume leaves is not touched**, so moving it back restores Phase 1 and the approval for free. Once
   its old number goes to another volume, narrators anchored to it are dropped and its terms belong to no volume; an
-  import or a restored volume takes a number in the same way. `series.place` events record who left and which numbers
+  import or a restored volume takes a number in the same way. Of two pairs that then start at one place only the one
+  in force stays. `series.place` events record who left and which numbers
   were taken.
 - **Undo restores the notebook itself.** What was released has no volume to follow back, so `series.renumbered` events
   point to a snapshot from before. It is used only when the numbers return exactly and nobody changed the notebook

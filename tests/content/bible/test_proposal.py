@@ -226,6 +226,10 @@ def test_an_id_given_again_does_not_pass_for_the_person_asked_about() -> None:
     note = PersonChange(op="edit", key="tom", name_vi="Tôm")
     pair = PairChange(op="edit", key="ada>tom@0.0.0", self_term="em")
     assert [e.code for e in _again(bible, note, pair)] == ["proposal_entry_missing"] * 2
+    # Nor does somebody whose name is that id.
+    bible.characters.append(Character(id="tom-2", name="tom"))
+    assert [e.code for e in _again(bible, note, pair)] == ["proposal_entry_missing"] * 2
+    del bible.characters[2]
     # The same person under a new name, their own or the one asked for, is still the one.
     bible.characters[1] = Character(id="tom", name="Thomas", aliases=["Tom"])
     assert [e.state for e in _again(bible, note, pair)] == ["differs"] * 2

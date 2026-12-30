@@ -3216,13 +3216,18 @@
         "type": "null"
        }
       ]
+     },
+     "resolvable": {
+      "title": "Resolvable",
+      "type": "boolean"
      }
     },
     "required": [
      "issue",
      "line",
      "before",
-     "after"
+     "after",
+     "resolvable"
     ],
     "title": "IssueItem",
     "type": "object"
@@ -3267,6 +3272,10 @@
       "title": "Kinds",
       "type": "array"
      },
+     "resolvable": {
+      "title": "Resolvable",
+      "type": "integer"
+     },
      "segment_ids": {
       "items": {
        "type": "integer"
@@ -3282,6 +3291,7 @@
     "required": [
      "total",
      "kinds",
+     "resolvable",
      "segment_ids",
      "items"
     ],
@@ -3330,6 +3340,18 @@
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "model": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
      },
      "note": {
       "default": "",
@@ -4651,6 +4673,11 @@
      },
      "request": {
       "title": "Request",
+      "type": "string"
+     },
+     "revision": {
+      "default": "",
+      "title": "Revision",
       "type": "string"
      }
     },
@@ -8009,6 +8036,11 @@
       },
       "title": "Chapters",
       "type": "array"
+     },
+     "checks_cut": {
+      "default": false,
+      "title": "Checks Cut",
+      "type": "boolean"
      },
      "cost": {
       "$ref": "#/components/schemas/CostSummary"

@@ -138,7 +138,8 @@ def from_volume_on(bible: Bible, edge: Edge, volume: int) -> Edge:
     Raises :class:`ChangeError` for a pair whose words another one has replaced by then: the edit
     would change only the earlier volumes."""
     start = Anchor(volume=volume, chapter=1, segment=1)
-    if edge.source_volume == volume or edge.anchor_key() >= start.key():
+    # Whatever volume it was read in: one of volume 1 counts from the start also as volume 2.
+    if volume <= 1 or edge.anchor_key() >= start.key():
         return edge
     if bible.effective_edge(edge.src, edge.dst, start.key()) is not edge:
         raise coded(

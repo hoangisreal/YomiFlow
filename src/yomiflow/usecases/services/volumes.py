@@ -272,6 +272,10 @@ class UncoveredDocument(BaseModel):
     total: int  # letters in the file; 0 = the file is missing or cannot be read
 
 
+# Jobs that neither write lines nor check them: how they ended says nothing about the checks.
+JOBS_WITHOUT_LINES = ("prescan", "compare", "reference-learn", "notebook-suggest")
+
+
 class VolumeSummary(BaseModel):
     """What `yomiflow status` and GET /api/v1/volumes/{id} show; counted in SQL."""
 
@@ -286,7 +290,10 @@ class VolumeSummary(BaseModel):
     # go on (too_many_failed): the book is done but for them. 0 while anything is left to try.
     left_out: int = 0
     cost: repo.CostSummary
-    jobs: list[repo.JobRow]
+    jobs: list[repo.JobRow]  # the last few
+    # The last job that writes lines did not end well, so the checks at its end may not have run:
+    # an empty list of findings then means "not looked at".
+    checks_cut: bool = False
     running_job: int | None  # the web/sidecar job manager's running job, when known
     # Lines per chapter for the contents, so the page needs no list of every line.
     chapter_progress: list[repo.ChapterProgress] = []
@@ -350,6 +357,7 @@ def volume_summary(
         dry_run = repo.count_dry_run(conn, volume_id)
         missing = total - done - dry_run
         tried = len(repo.last_failures(conn, volume_id)) if missing else 0
+        wrote = repo.last_job(conn, volume_id=volume_id, but=JOBS_WITHOUT_LINES)
         return VolumeSummary(
             volume=vol,
             chapters=repo.list_chapters(conn, volume_id),
@@ -361,6 +369,7 @@ def volume_summary(
             left_out=missing if 0 < missing <= min(tried, missing_allowed(total)) else 0,
             cost=repo.volume_cost(conn, volume_id),
             jobs=repo.list_jobs(conn, volume_id=volume_id, limit=5),
+            checks_cut=wrote is not None and wrote.status != "done",
             running_job=running_job,
             chapter_progress=repo.chapter_progress(conn, volume_id),
             uncovered=[

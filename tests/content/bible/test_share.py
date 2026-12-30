@@ -104,7 +104,7 @@ def test_the_file_has_no_text_of_the_book() -> None:
     assert "QUOTE" not in text and "tao" not in text
     assert set(json.loads(text)) == {
         "yomiflow_notebook",
-        "series",
+        "title",
         "style_notes",
         "people",
         "pairs",
@@ -463,3 +463,12 @@ def test_another_file_is_refused_with_its_reason(text: str, code: str) -> None:
     with pytest.raises(ShareError) as err:
         read_shared(text)
     assert (code_of(err.value) or [""])[0] == code
+
+
+def test_the_file_never_passes_for_a_whole_notebook() -> None:
+    """Read as one it is empty of people, pairs and terms, and would replace everything."""
+    raw = json.loads(_file(_theirs()))
+    with pytest.raises(ValueError, match="--merge"):
+        Bible.model_validate(raw)
+    # 0.6.2 knows nothing of the format: what it asks of a notebook must be missing.
+    assert "series" not in raw

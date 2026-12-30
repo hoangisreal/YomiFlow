@@ -16,7 +16,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -138,27 +138,31 @@ class _Round:
         return sorted({i.code for i in self.issues.get(seg.id, [])})
 
 
+def resolvable(
+    issues: Iterable[repo.QaIssueRow], translations: Mapping[int, repo.TranslationRow]
+) -> list[repo.QaIssueRow]:
+    """The open findings the reviewer takes on: of one line, translated and not the reader's own,
+    and of a kind it can settle."""
+    may_edit = repo.editable(translations)
+    return [i for i in issues if i.segment_id in may_edit and i.code not in SKIP_RESOLVE_CODES]
+
+
 def _open_round(conn: sqlite3.Connection, volume_id: int, skip: set[int]) -> _Round:
     vol = repo.get_volume(conn, volume_id)
     bible = load_bible(conn, vol.series_id)
     chapters = {c.id: c for c in repo.list_chapters(conn, volume_id)}
-    issues: dict[int, list[repo.QaIssueRow]] = {}
-    for iss in repo.list_qa_issues(conn, volume_id=volume_id):
-        if (
-            iss.segment_id is not None
-            and iss.segment_id not in skip
-            and iss.code not in SKIP_RESOLVE_CODES
-        ):
-            issues.setdefault(iss.segment_id, []).append(iss)
     all_segs = repo.list_segments(conn, volume_id=volume_id)
     trs = repo.get_translations(conn, [s.id for s in all_segs])
-    may_edit = repo.editable(trs)
+    issues: dict[int, list[repo.QaIssueRow]] = {}
+    for iss in resolvable(repo.list_qa_issues(conn, volume_id=volume_id), trs):
+        if iss.segment_id is not None and iss.segment_id not in skip:
+            issues.setdefault(iss.segment_id, []).append(iss)
     # Group target segments by scene so each batch shares coherent dialogue context.
     by_scene: dict[int, list[repo.SegmentRow]] = {}
     scene_segs: dict[int, list[repo.SegmentRow]] = {}
     for s in all_segs:
         scene_segs.setdefault(s.scene_id, []).append(s)
-        if s.id in issues and s.id in may_edit:
+        if s.id in issues:
             by_scene.setdefault(s.scene_id, []).append(s)
     return _Round(
         vol=vol,

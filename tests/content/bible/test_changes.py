@@ -131,6 +131,10 @@ def test_a_pair_edited_in_a_later_volume_leaves_the_earlier_ones_alone() -> None
     assert (said(2), said(3), said(4)) == (("em", "anh"), ("tớ", "cậu"), ("tớ", "cậu"))
     in_first = _change(old, {**edit, "self_term": "tớ", "other_term": "cậu"}, volume=1)
     assert len(in_first.edges) == 2 and in_first.edges[0].status == "pinned"
+    # Volume 1 became volume 2: the pair read in it still counts from the very beginning.
+    old.edges[0].source_volume = 2
+    new = _change(old, {**edit, "self_term": "tớ", "other_term": "cậu"}, volume=2)
+    assert (said(1), said(2)) == (("em", "anh"), ("tớ", "cậu"))
 
 
 def test_a_pair_replaced_by_a_later_one_is_not_edited_from_after_it() -> None:
@@ -226,6 +230,10 @@ def test_the_code_of_a_deleted_person_goes_to_nobody_else() -> None:
         new, Bible(series="S", characters=[Character(id="rio", name="Rio")]), volume=2
     )
     assert rin not in [c.code for c in _change(merged, {"kind": "style", "text": "y"}).characters]
+    # Nor when the reading brings the code along.
+    rio = Character(id="rio", name="Rio", code=rin)
+    merged = merge_bibles(new, Bible(series="S", characters=[rio]), volume=2)
+    assert rin not in [c.code for c in merged.characters]
 
 
 def test_a_deleted_pair_takes_the_suggestion_against_it_along() -> None:

@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
 from yomiflow.engines.qa import checks, volume_checks
+from yomiflow.engines.translate import reviewer
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
@@ -82,6 +83,19 @@ def test_issue_page_pages_filters_and_counts(tmp_path: Path) -> None:
     assert kinds["untranslated"]["lines"] == len(
         {i["segment_id"] for i in every if i["code"] == "untranslated"}
     )
+    # The AI review leaves out lines with no translation, and those the reader wrote.
+    echoed = [i for i in every if i["code"] == "echo"]
+    others = {i["code"] for i in every} - {"echo", "untranslated"}
+    takes = [i for i in every if i["segment_id"] is not None and i["code"] != "untranslated"]
+    assert not others & reviewer.VOLUME_DRIFT_CODES and page["resolvable"] == len(takes) > 0
+    rows = client.get(f"{base}?limit=2000").json()["items"]
+    assert [i["issue"]["id"] for i in rows if i["resolvable"]] == [i["id"] for i in takes]
+    mine = echoed[0]["segment_id"]
+    with open_db(settings.db_path) as conn:
+        conn.execute("UPDATE translation SET human_locked = 1 WHERE segment_id = ?", (mine,))
+        conn.commit()
+    left = client.get(f"{base}?limit=2").json()["resolvable"]
+    assert left == len([i for i in takes if i["segment_id"] != mine]) < len(takes)
     item = page["items"][0]
     assert item["line"]["segment"]["id"] == item["issue"]["segment_id"]
     assert "before" in item and "after" in item
@@ -136,3 +150,24 @@ def test_a_line_edited_during_a_recheck_stays_settled(
         assert edits[0].result() == 200
     left = client.get(issues).json()
     assert left and line not in [i["segment_id"] for i in left]
+
+
+def test_checks_that_were_cut_are_not_forgotten_behind_other_jobs(tmp_path: Path) -> None:
+    settings, vid = _volume(tmp_path)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+
+    def ran(*jobs: tuple[str, str]) -> bool:
+        with open_db(settings.db_path) as conn:
+            for kind, status in jobs:
+                job = repo.start_job(conn, volume_id=vid, kind=kind)
+                conn.execute("UPDATE job SET status = ? WHERE id = ?", (status, job))
+            conn.commit()
+        cut = client.get(f"/api/v1/volumes/{vid}").json()["checks_cut"]
+        assert isinstance(cut, bool)
+        return cut
+
+    assert not ran()  # the command line writes no jobs
+    assert ran(("pipeline", "cancelled"))
+    # More of them than the summary lists.
+    assert ran(*[("notebook-suggest", "done"), ("compare", "failed"), ("prescan", "done")] * 3)
+    assert not ran(("qa", "done"))

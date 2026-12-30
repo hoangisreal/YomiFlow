@@ -16,7 +16,7 @@ import unicodedata
 from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from yomiflow.content.bible.match import one_apostrophe, term_key
 from yomiflow.content.bible.xungho import (
@@ -174,6 +174,14 @@ class Bible(_Model):
     retired_codes: list[str] = Field(default_factory=list, exclude_if=lambda v: not v)
     # Passages from the user's reference translation shown to the translator (ADR-0017).
     style_examples: list[StyleExample] = Field(default_factory=list, exclude_if=lambda v: not v)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _not_a_shared_one(cls, data: object) -> object:
+        # Fields it does not know are left out, so a shared file (share.py) would come out empty.
+        if isinstance(data, dict) and "yomiflow_notebook" in data:
+            raise ValueError("đây là sổ tay được chia sẻ, hãy thêm --merge")
+        return data
 
     # ---------------------------------------------------------------- lookups
     def volumes_named(self) -> set[int]:
@@ -380,7 +388,8 @@ def remap_volumes(bible: Bible, moves: Mapping[int, int], released: Collection[i
     ``released``: numbers of volumes no longer in the series that now go to another one. What
     Phase 1 said about them must not pass for the newcomer's: narrators are dropped, and terms
     stay as the series' own, from no volume in particular. Their anchor is now a place in the
-    newcomer and follows it; the newcomer's own terms win at the same place.
+    newcomer and follows it; the newcomer's own terms win at the same place, and the others go:
+    they would never be in force, under a key that names two entries.
     """
     out = bible.model_copy(deep=True)
     # The later edge wins a tie (``effective_edge``).
@@ -392,6 +401,9 @@ def remap_volumes(bible: Bible, moves: Mapping[int, int], released: Collection[i
             edge.source_volume = None
         elif edge.source_volume is not None:
             edge.source_volume = moves.get(edge.source_volume, edge.source_volume)
+    if moves or released:
+        last = {edge_key(e): e for e in out.edges}
+        out.edges = [e for e in out.edges if last[edge_key(e)] is e]
     out.pov = [p for p in out.pov if p.volume not in released]
     for pov in out.pov:
         pov.volume = moves.get(pov.volume, pov.volume)

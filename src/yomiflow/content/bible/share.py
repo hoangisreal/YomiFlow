@@ -111,7 +111,8 @@ class _Version(_Shared):
 
 
 class SharedNotebook(_Version):
-    series: _Name = ""
+    # Not "series", all that 0.6.2 asks of a whole notebook: it would take this for an empty one.
+    title: _Name = ""
     style_notes: Annotated[str, Field(max_length=8000), AfterValidator(each_line)] = ""
     people: list[SharedPerson] = []
     pairs: list[SharedPair] = []
@@ -132,7 +133,7 @@ def share(bible: Bible, series: str) -> SharedNotebook:
     ids = {c.id: f"p{n}" for n, c in enumerate(people, 1)} | {GROUP: GROUP}
     found = SharedNotebook(
         yomiflow_notebook=FORMAT,
-        series=series[:200],
+        title=series[:200],
         style_notes=bible.style_notes[:8000],
         people=[
             _made(

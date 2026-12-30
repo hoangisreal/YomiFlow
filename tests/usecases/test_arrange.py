@@ -189,7 +189,7 @@ def test_a_number_taken_meanwhile_ends_the_old_entries(settings: Settings, tmp_p
     _move(settings, (a, t, 2))
     _move(settings, (b, s, 1))  # volume 2 becomes volume 1
     kept = _load(settings, s)
-    assert [e.source_volume for e in kept.edges] == [None, 1]
+    assert [e.source_volume for e in kept.edges] == [1]  # both start here: the old one goes
     assert [p.volume for p in kept.pov] == [1]
     _move(settings, (a, s, 2))  # back, but its entries are gone: it must be read again
     assert _state(settings, a)[0] is False
@@ -676,3 +676,21 @@ def test_a_moved_volume_is_planned_with_phase_1(settings: Settings, tmp_path: Pa
     assert "prescan_map" not in planning.paid_stages(settings, a)
     _move(settings, (a, t, 1))
     assert "prescan_map" in planning.paid_stages(settings, a)
+
+
+def test_two_words_that_come_to_start_at_one_place_become_one_entry() -> None:
+    """Both had one key: neither could be edited, and deleting one took the other along."""
+    gone, stays = (
+        Edge(
+            src="rin",
+            dst="tom",
+            self_term=word,
+            other_term="cậu",
+            anchor=Anchor(volume=n, chapter=1, segment=1),
+            source_volume=n,
+            status="pinned",
+        )
+        for n, word in ((2, "tớ"), (3, "tôi"))
+    )
+    out = remap_volumes(Bible(series="S", edges=[stays, gone]), {3: 2}, {2})
+    assert [(e.self_term, e.source_volume) for e in out.edges] == [("tôi", 2)]

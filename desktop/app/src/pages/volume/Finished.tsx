@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { LINK, QaRules } from '../../components/IssueTools'
 import { Button, ErrorBox, Loading } from '../../components/ui'
-import { checksCut, doneKind } from '../../lib/jobs/finished'
+import { doneKind } from '../../lib/jobs/finished'
 import { issuePageKey, useIssuePage, type IssueFilter } from '../../lib/text/issuePage'
 import { useStartJob } from '../../lib/jobs/volume'
 import type { Drafts, SetDraft } from '../editor/drafts'
@@ -50,7 +50,7 @@ export function Finished({ s, drafts, setDraft }: { s: Summary; drafts: Drafts; 
   // "Nothing left" is a claim: not while the list loads (a job just ended, thousands of lines may
   // come), nor when the last run stopped before its checks.
   const counting = !open && issues.isFetching
-  const unchecked = !open && checksCut(s.jobs)
+  const unchecked = !open && s.checks_cut
   const done = doneKind(s)
 
   return (

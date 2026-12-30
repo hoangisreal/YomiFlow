@@ -21,7 +21,7 @@ from support.epub_builder import (
 from support.yf_helpers import translator_responder
 
 from yomiflow.content.bible.io import save_bible
-from yomiflow.content.bible.merge import merge_bibles
+from yomiflow.content.bible.merge import NamedLines, merge_bibles
 from yomiflow.content.bible.model import (
     Bible,
     Character,
@@ -533,3 +533,31 @@ def test_the_translator_sees_both_names_of_a_term() -> None:
     # Kept as is in English, which the Japanese name does not show.
     title = GlossaryEntry(source="Twin Star", aliases=["双星"], target="Twin Star")
     assert "双星 → Twin Star" in render_glossary(Bible(series="S", glossary=[title]))
+
+
+def test_a_link_never_takes_the_word_translated_volumes_use() -> None:
+    settled = GlossaryEntry(source="Student Council", target="Hội học sinh", status="confirmed")
+    guess = GlossaryEntry(source="生徒会", target="Ban tự trị")
+    link = GlossaryEntry(source="Student Council", aliases=["生徒会"], target="Hội học sinh")
+
+    def after(lines: dict[str, NamedLines]) -> list[tuple[str, list[str], str]]:
+        old, new = (Bible(series="S", glossary=g) for g in ([settled, guess], [link]))
+        merged = merge_bibles(old, new, volume=3, lines=lines)
+        return [(g.source, g.aliases, g.target) for g in merged.glossary]
+
+    assert after({"生徒会": NamedLines(translated=frozenset({7}))}) == [
+        ("Student Council", [], "Hội học sinh"),
+        ("生徒会", [], "Ban tự trị"),
+    ]
+    # Only read so far: the guess gives way.
+    assert after({}) == [("Student Council", ["生徒会"], "Hội học sinh")]
+
+
+def test_reading_ahead_drops_a_word_for_i_an_older_notebook_holds(tmp_path: Path) -> None:
+    db, (vol,) = _series(tmp_path, "ja", terms=[])
+    haru = Character(id="haru", name="Haru", aliases=["ハル", "僕"], status="confirmed")
+    with open_db(db) as conn:
+        series = repo.get_volume(conn, vol).series_id
+        save_bible(conn, series, Bible(series="S", characters=[haru]))
+        conn.commit()
+    assert _read_ahead(db, vol)[0].characters[0].aliases == ["ハル"]

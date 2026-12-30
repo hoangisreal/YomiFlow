@@ -3620,6 +3620,8 @@ export interface components {
             before: string | null;
             issue: components["schemas"]["QaIssueRow"];
             line: components["schemas"]["SegmentView"] | null;
+            /** Resolvable */
+            resolvable: boolean;
         };
         /** IssueKind */
         IssueKind: {
@@ -3639,6 +3641,8 @@ export interface components {
             items: components["schemas"]["IssueItem"][];
             /** Kinds */
             kinds: components["schemas"]["IssueKind"][];
+            /** Resolvable */
+            resolvable: number;
             /** Segment Ids */
             segment_ids: number[];
             /** Total */
@@ -3658,6 +3662,8 @@ export interface components {
              * @enum {string}
              */
             kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "auto-review" | "resolve-issues" | "segments" | "pipeline" | "auto" | "sample" | "reference-learn" | "notebook-suggest" | "compare";
+            /** Model */
+            model?: string | null;
             /**
              * Note
              * @default
@@ -4128,6 +4134,11 @@ export interface components {
             model: string;
             /** Request */
             request: string;
+            /**
+             * Revision
+             * @default
+             */
+            revision: string;
         };
         /** ProposalView */
         ProposalView: {
@@ -5485,6 +5496,11 @@ export interface components {
             chapter_progress: components["schemas"]["ChapterProgress"][];
             /** Chapters */
             chapters: components["schemas"]["ChapterRow"][];
+            /**
+             * Checks Cut
+             * @default false
+             */
+            checks_cut: boolean;
             cost: components["schemas"]["CostSummary"];
             /**
              * Dry Run

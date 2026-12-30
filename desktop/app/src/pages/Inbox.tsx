@@ -56,8 +56,8 @@ export function Inbox() {
   const navigate = useNavigate()
   // A job, not a bare check: its row is what tells every screen that the volume was checked.
   const recheck = () => start.mutate({ kind: 'qa' })
-  // The job takes every open finding, whatever the filter shows.
-  const open = (issues.data?.kinds ?? []).reduce((n, k) => n + k.issues, 0)
+  // Whatever the filter shows, but not what the job leaves out (a line without a translation...).
+  const open = issues.data?.resolvable ?? 0
   const price = stepPrice(plan, 'resolve-issues', i18n.language)
   const resolveAll = () =>
     start.mutate(
@@ -124,7 +124,7 @@ export function Inbox() {
             <Button variant="ghost" onClick={recheck} disabled={busy} pending={start.isPending && kind === 'qa'}>
               {t('inbox.rerun')}
             </Button>
-            {shown.length > 0 && (
+            {open > 0 && (
               <Button
                 variant="ghost"
                 onClick={resolveAll}

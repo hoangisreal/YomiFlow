@@ -43,7 +43,7 @@ def preview_shared(settings: Settings, volume_id: int, text: str) -> SharePrevie
     with open_db(settings.db_path) as conn:
         bible = load_bible(conn, repo.get_volume(conn, volume_id).series_id)
     return SharePreview(
-        revision=bible.digest(), series=shared.series, diff=compare(bible, shared, rules)
+        revision=bible.digest(), series=shared.title, diff=compare(bible, shared, rules)
     )
 
 

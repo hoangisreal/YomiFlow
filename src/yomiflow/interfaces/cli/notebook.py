@@ -146,8 +146,15 @@ def _bible_merge(args: argparse.Namespace, settings: Settings) -> int:
 def _bible_suggest(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.usecases import services
 
-    seen = services.suggest_changes(settings, args.volume_id, args.request, progress=_progress)
-    assert seen.proposal is not None  # just made
+    if args.request is None:
+        seen = services.proposal_view(settings, args.volume_id)
+    else:
+        seen = services.suggest_changes(settings, args.volume_id, args.request, progress=_progress)
+    if seen.proposal is None:
+        why = "chưa có đề xuất nào cho tập này: thêm lời dặn để hỏi AI"
+        _say_error(why)
+        _OUT.fail("NoProposal", why)
+        return ExitCode.ERROR
     if seen.proposal.answer:
         print(seen.proposal.answer)
     entries = seen.proposal.entries
@@ -162,10 +169,24 @@ def _bible_suggest(args: argparse.Namespace, settings: Settings) -> int:
     changes = [change for e in entries if e.state != "deleted" for change in e.changes]
     saved = None
     if args.apply and changes and not seen.proposal.dry_run:
-        saved = services.change_notebook(settings, args.volume_id, changes, revision=seen.revision)
+        # Only on the notebook the model was shown: nobody sees here what an edit made since loses.
+        asked_of = seen.proposal.revision
+        try:
+            saved = services.change_notebook(settings, args.volume_id, changes, revision=asked_of)
+        except services.BibleConflictError:
+            why = (
+                "sổ tay đã đổi từ lúc hỏi AI nên chưa lưu gì; đề xuất vẫn còn: chọn từng mục ở "
+                "trang Sổ tay, thẻ “Nhờ AI”"
+            )
+            _say_error(why)
+            _OUT.fail("BibleConflictError", why)
+            return ExitCode.ERROR
         _hint_bible_retranslate(args.volume_id, saved.changed_characters)
     elif changes:
-        print("chưa lưu gì: chọn từng mục ở trang Sổ tay, hoặc chạy lại với --apply")
+        print(
+            "chưa lưu gì: chọn từng mục ở trang Sổ tay, hoặc lưu đúng các mục này, không hỏi AI "
+            f"lại: yomiflow bible-suggest {args.volume_id} --apply"
+        )
     if args.apply and deletions:
         print(f"không tự xóa {deletions} mục: mở trang Sổ tay, thẻ “Nhờ AI”, để chọn")
     _result(

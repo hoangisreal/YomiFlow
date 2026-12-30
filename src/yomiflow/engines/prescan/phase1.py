@@ -16,16 +16,15 @@ from pathlib import Path
 
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.match import TermMatcher
+from yomiflow.content.bible.merge import NamedLines, merge_bibles
 from yomiflow.content.bible.model import (
     Bible,
     Character,
     GlossaryEntry,
-    NamedLines,
     ScenePov,
     apply_style,
     established_edges,
     free_id,
-    merge_bibles,
 )
 from yomiflow.content.bible.xungho import AddressStyle, Rule, load_rules
 from yomiflow.engines.pool import run_pool

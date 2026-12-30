@@ -14,12 +14,12 @@ from support.pipeline import run_mock_prescan as _prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.merge import merge_bibles
 from yomiflow.content.bible.model import (
     Bible,
     Character,
     assign_codes,
     free_id,
-    merge_bibles,
     slugify,
 )
 from yomiflow.engines.prescan import prompts
@@ -861,7 +861,8 @@ def test_rerun_keeps_one_proposal_against_a_reviewed_edge(tmp_path: Path) -> Non
 
 
 def test_merge_bibles_never_reissues_a_merged_code() -> None:
-    from yomiflow.content.bible.model import Character, merge_bibles
+    from yomiflow.content.bible.merge import merge_bibles
+    from yomiflow.content.bible.model import Character
 
     series = Bible(
         series="S", characters=[Character(id="haruto", code="ha", name="Haruto", old_codes=["yu"])]
@@ -897,7 +898,8 @@ def test_address_shifts_compare_the_name_called_not_the_commentary() -> None:
 def test_call_name_change_with_same_pronouns_keeps_its_anchor() -> None:
     # Measured on the benchmark book: Hina says "Nishimura" then "Nishin" with the same tôi/cậu. The
     # merge treated the later edge as a duplicate and every anchor was lost (0 of 16).
-    from yomiflow.content.bible.model import Anchor, Character, Edge, merge_bibles
+    from yomiflow.content.bible.merge import merge_bibles
+    from yomiflow.content.bible.model import Anchor, Character, Edge
 
     def bible(*edges: Edge) -> Bible:
         chars = [Character(id="le", name="Hina"), Character(id="nu", name="Nishi")]

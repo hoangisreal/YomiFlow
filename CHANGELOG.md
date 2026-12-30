@@ -60,6 +60,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - A full disk and a locked file are said for what they are.
 - "Thuỷ" and "Thủy" count as the same word when a confirmed term is looked for.
 - Answers of Mistral's reasoning models, and of servers that leave out token counts, are read.
+- Names and terms with an apostrophe ("Demon Lord's Castle") are found in books that print it curled: they were left out of the checks, the line counts and the notes given to the translator.
 - "Translate again" for a term or person in Japanese script finds its lines; it found none.
 
 ### Security

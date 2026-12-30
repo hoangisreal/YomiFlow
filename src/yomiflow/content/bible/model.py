@@ -13,11 +13,12 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from typing import Final, Literal, NamedTuple
+from collections.abc import Callable, Collection, Mapping, Sequence
+from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from yomiflow.content.bible.match import one_apostrophe
 from yomiflow.content.bible.xungho import (
     AddressStyle,
     Relation,
@@ -43,7 +44,7 @@ REFERENCE: Final = (
 
 USER: Final = "user"  # ``Edge.terms_from`` of words a person wrote
 # Words no guess of a model replaces, reviewed or not: it may only suggest others.
-_OUTWEIGHS_A_GUESS = (REFERENCE, USER)
+OUTWEIGHS_A_GUESS = (REFERENCE, USER)
 
 
 class _Model(BaseModel):
@@ -249,20 +250,13 @@ class Bible(_Model):
         return (found[0].character or None) if found else None
 
     def present_characters(self, text: str) -> set[str]:
-        low = text.lower()
+        low = one_apostrophe(text.lower())
         # Furigana marks split a name ("｜水《みず》｜城《き》"): match Japanese names bare.
         bare = strip_ruby(low)
         found: set[str] = set()
         for c in self.characters:
-            for name in c.names():
-                # Japanese runs words together: "水城" in "水城リンが" (ADR-0018).
-                if (
-                    name.lower() in bare
-                    if JA_SCRIPT.search(name)
-                    else re.search(rf"(?<!\w){re.escape(name.lower())}(?!\w)", low)
-                ):
-                    found.add(c.id)
-                    break
+            if any(_term_in_text(name, low, bare) for name in c.names()):
+                found.add(c.id)
         return found
 
     # ---------------------------------------------------------------- snapshots
@@ -437,220 +431,6 @@ def confirm_volume_edges(bible: Bible, volume: int) -> int:
         e.doubt = ""
         n += 1
     return n
-
-
-def _same_person(bible: Bible, nc: Character) -> Character | None:
-    """The character ``nc`` is, when a canonical name ties them: ``nc``'s name is one of theirs,
-    or one of ``nc``'s aliases is their name. Two people sharing only a nickname (what a third
-    person calls one of them) are not merged (ADR-0003)."""
-    found = bible.by_name(nc.name)
-    if found is not None:
-        return found
-    for alias in nc.aliases:
-        found = bible.by_name(alias)
-        if found is not None and found.name.strip().lower() == alias.strip().lower():
-            return found
-    return None
-
-
-class NamedLines(NamedTuple):
-    """How many lines hold a name."""
-
-    translated: int = 0  # in the other volumes of the series, translated already
-    here: int = 0  # in the volume just read
-
-
-def _lines_with(names: Iterable[str], lines: Mapping[str, NamedLines]) -> NamedLines:
-    counts = [lines.get(n.strip().lower(), NamedLines()) for n in names]
-    return NamedLines(
-        max((c.translated for c in counts), default=0), max((c.here for c in counts), default=0)
-    )
-
-
-def merge_bibles(
-    old: Bible,
-    new: Bible,
-    *,
-    volume: int,
-    replace: bool = True,
-    lines: Mapping[str, NamedLines] | None = None,
-) -> Bible:
-    """Merge a freshly reduced bible into the series bible.
-
-    Pinned/confirmed characters and pinned edges are never overwritten: a conflicting new edge
-    becomes a proposal. Both directions of an edge are kept independently.
-
-    ``lines`` (by lower-cased name) keeps the words translated volumes use, reviewed or not: in
-    automatic mode nobody reviews, and every volume used to rename the people and terms of those
-    before it.
-    """
-    lines = lines or {}
-    merged = old.model_copy(deep=True)
-    # A rerun of Phase 1 for this volume replaces its earlier unreviewed output instead of
-    # stacking edges with different anchors next to it; reviewed edges stay. A partial
-    # run (a chapter map failed) does not replace: it would drop that chapter's edges.
-    if replace:
-        # Edges a person wrote, or learnt from their reference, are not this run's output.
-        merged.edges = [
-            e
-            for e in merged.edges
-            if not (
-                e.source_volume == volume
-                and e.status == "proposed"
-                and e.terms_from not in _OUTWEIGHS_A_GUESS
-            )
-        ]
-        merged.proposals = [
-            p
-            for p in merged.proposals
-            if not (p.source_volume == volume and p.terms_from != REFERENCE)
-        ]
-    id_map: dict[str, str] = {}
-    strangers: set[str] = set()
-    for nc in new.characters:
-        existing = _same_person(merged, nc)
-        if existing is None:
-            original_id = nc.id
-            nc = nc.model_copy(deep=True)
-            # A nickname someone else already answers to is ambiguous: keep it with them.
-            shared = {a for a in nc.aliases if merged.by_name(a) is not None}
-            if shared:
-                logger.info("%s: aliases %s already name someone else; dropped", nc.name, shared)
-                nc.aliases = [a for a in nc.aliases if a not in shared]
-            nc.id = free_id(merged, nc.id, first=volume)
-            # Codes of merged-away characters stay taken: old notes still use them.
-            taken = {c.code for c in merged.characters} | {
-                o for c in merged.characters for o in c.old_codes
-            }
-            taken |= {n.lower() for c in merged.characters for n in c.names()}  # see assign_codes
-            nc.code = "" if nc.code in taken else nc.code
-            merged.characters.append(nc)
-            # Edges of `new` still use the original id: map it to the (possibly renamed) one.
-            id_map[original_id] = nc.id
-            continue
-        id_map[nc.id] = existing.id
-        used = _lines_with([*existing.names(), *nc.names()], lines)
-        other_gender = "unknown" not in (nc.gender, existing.gender) and (
-            nc.gender != existing.gender
-        )
-        if other_gender and used.translated >= max(used.here, 1):
-            # A brother and a sister share a surname, or this volume misread the person. Either
-            # way the one the series knows better stays, and so do their forms of address.
-            logger.info("%s: read as %s in volume %d; left out", existing.name, nc.gender, volume)
-            strangers.add(existing.id)
-            continue
-        # A name someone else already answers to stays with them: with both, their lines and pairs
-        # would go to whoever comes first.
-        ours = {a for a in nc.names() if merged.by_name(a) in (None, existing)}
-        if dropped := set(nc.names()) - ours:
-            logger.info("%s: %s already name someone else; dropped", existing.name, dropped)
-        existing.aliases = sorted((set(existing.aliases) | ours) - {existing.name})
-        if existing.status == "proposed":
-            for field in ("name_vi", "descriptor", "narrator_self", "ref_in_narration"):
-                value = getattr(nc, field)
-                if (
-                    field != "descriptor"
-                    and used.translated
-                    and not other_gender
-                    and getattr(existing, field)
-                ):
-                    continue
-                # A name taken from the user's reference translation beats the model's guess.
-                if value and not (field == "name_vi" and existing.origin == REFERENCE):
-                    setattr(existing, field, value)
-            if nc.gender != "unknown":
-                existing.gender = nc.gender
-    assign_codes(merged)
-
-    # In story order, whatever order the model listed them in: each is compared with the one in
-    # force before it, and "back to the old words" would be dropped if the change came later.
-    for ne in sorted(new.edges, key=Edge.anchor_key):
-        edge = ne.model_copy(
-            update={
-                "src": id_map.get(ne.src, ne.src),
-                "dst": id_map.get(ne.dst, ne.dst),
-                "source_volume": volume,
-            }
-        )
-        if edge.src in strangers or edge.dst in strangers:
-            continue
-        if edge.src == edge.dst:  # two names of one person
-            continue
-        current = merged.effective_edge(edge.src, edge.dst, edge.anchor_key())
-        if current is None:
-            merged.edges.append(edge)
-        elif (current.self_term, current.other_term, current.call_name) == (
-            edge.self_term,
-            edge.other_term,
-            edge.call_name,
-        ):
-            # Same terms AND same call name: nothing changed. Comparing pronouns alone dropped
-            # every anchored change of name/honorific (measured: 0 of 16 anchors survived).
-            current.evidence = list(dict.fromkeys(current.evidence + edge.evidence))[:6]
-            # Same words, fresh facts: an unreviewed edge takes them (a bible from before
-            # red-v3 would otherwise never get relations); a reviewed one keeps its own.
-            if current.terms_from in _OUTWEIGHS_A_GUESS:
-                # The words stay as theirs; the relation is still useful to the reviewer.
-                current.relation = current.relation or edge.relation
-            elif current.status == "proposed" and edge.relation is not None:
-                current.relation, current.terms_from = edge.relation, edge.terms_from
-                current.suggested = edge.suggested  # the model's pair travels with its facts
-        elif current.status != "proposed" or current.terms_from in _OUTWEIGHS_A_GUESS:
-            # A reviewed edge is the user's decision, as are words they wrote; those seen in their
-            # reference translation are evidence a model's guess does not outweigh: only suggest.
-            same = (volume, edge_key(edge))  # each try after a failed chapter suggests it again
-            if any(
-                p.terms_from == REFERENCE and (p.source_volume, edge_key(p)) == same
-                for p in merged.proposals
-            ):
-                continue  # one suggestion is shown, and the reference's outweighs a guess
-            merged.proposals = [
-                p for p in merged.proposals if (p.source_volume, edge_key(p)) != same
-            ]
-            merged.proposals.append(edge)
-        elif current.anchor_key() == edge.anchor_key():
-            merged.edges[merged.edges.index(current)] = edge
-        else:
-            merged.edges.append(edge)
-
-    for ng in new.glossary:
-        cur_g = next((g for n in ng.names() if (g := merged.term(n)) is not None), None)
-        if cur_g is None:
-            if ng.target:
-                merged.glossary.append(ng.model_copy(deep=True))
-            continue
-        # The volumes before this one were translated with the words it has: another name for it
-        # does not change them.
-        same_name = not ng.aliases and cur_g.source.casefold() == ng.source.casefold()
-        used = _lines_with(cur_g.names(), lines)
-        guess = cur_g.status == "proposed" and cur_g.origin != REFERENCE
-        if same_name and guess and not (used.translated and cur_g.target):
-            cur_g.target = ng.target
-        for name in ng.names():
-            other = merged.term(name)
-            if other is not None and other is not cur_g:
-                # Read before anything linked the two. A guess gives way to the entry it belongs
-                # to; what a person or their translation settled stays an entry of its own.
-                if other.status != "proposed" or other.origin == REFERENCE or other.aliases:
-                    continue
-                merged.glossary.remove(other)
-            if other is not cur_g:
-                cur_g.aliases.append(name)
-    # A rerun replaces this volume's proposed narrators instead of stacking them; reviewed stay,
-    # and so does the narrator of a chapter that a partial run could not read.
-    told = {p.chapter for p in new.pov if p.volume == volume}
-    merged.pov = [
-        p
-        for p in merged.pov
-        if p.volume != volume or p.status != "proposed" or not (replace or p.chapter in told)
-    ]
-    reviewed = {(p.chapter, p.scene) for p in merged.pov if p.volume == volume}
-    merged.pov.extend(
-        p.model_copy(update={"character": id_map.get(p.character, p.character)})
-        for p in new.pov
-        if p.volume == volume and (p.chapter, p.scene) not in reviewed
-    )
-    return merged
 
 
 def render_characters(bible: Bible) -> str:
@@ -868,7 +648,7 @@ def render_glossary_list(entries: list[GlossaryEntry]) -> str:
 
 
 def _term_in_text(term: str, low: str, bare: str) -> bool:
-    needle = term.lower()
+    needle = one_apostrophe(term.lower())
     if JA_SCRIPT.search(term):
         return needle in bare
     return re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", low) is not None
@@ -877,7 +657,7 @@ def _term_in_text(term: str, low: str, bare: str) -> bool:
 def match_dynamic_characters(bank: NounBank, text: str) -> list[Character]:
     if not bank.dynamic_characters or not text:
         return []
-    low = text.lower()
+    low = one_apostrophe(text.lower())
     bare = strip_ruby(low)
     hits: list[Character] = []
     for c in bank.dynamic_characters:
@@ -889,7 +669,7 @@ def match_dynamic_characters(bank: NounBank, text: str) -> list[Character]:
 def match_dynamic_glossary(bank: NounBank, text: str) -> list[GlossaryEntry]:
     if not bank.dynamic_glossary or not text:
         return []
-    low = text.lower()
+    low = one_apostrophe(text.lower())
     bare = strip_ruby(low)
     return [g for g in bank.dynamic_glossary if any(_term_in_text(n, low, bare) for n in g.names())]
 

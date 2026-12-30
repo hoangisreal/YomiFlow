@@ -247,7 +247,8 @@ def test_a_missing_user_file_is_fine(tmp_path: Path) -> None:
 def test_a_rerun_with_the_same_words_brings_facts_to_unreviewed_edges_only(
     status: str, takes_new: bool
 ) -> None:
-    from yomiflow.content.bible.model import Character, merge_bibles
+    from yomiflow.content.bible.merge import merge_bibles
+    from yomiflow.content.bible.model import Character
 
     cast = [Character(id="a", name="A"), Character(id="b", name="B")]
     mine = Relation(bond="friend", age="same", tone="rough")
@@ -451,7 +452,7 @@ def test_setting_a_relation_keeps_the_models_pair() -> None:
 
 
 def test_merge_carries_the_models_pair_with_fresh_facts() -> None:
-    from yomiflow.content.bible.model import merge_bibles
+    from yomiflow.content.bible.merge import merge_bibles
 
     old = Bible(series="S", edges=[Edge(src="a", dst="b", self_term="tớ", other_term="cậu")])
     new = Bible(

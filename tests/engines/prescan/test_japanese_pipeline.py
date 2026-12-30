@@ -21,11 +21,11 @@ from support.epub_builder import (
 from support.yf_helpers import translator_responder
 
 from yomiflow.content.bible.io import save_bible
+from yomiflow.content.bible.merge import merge_bibles
 from yomiflow.content.bible.model import (
     Bible,
     GlossaryEntry,
     NounBank,
-    merge_bibles,
     render_dynamic_context,
     render_glossary,
 )

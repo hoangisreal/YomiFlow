@@ -1,17 +1,16 @@
 import pytest
 
+from yomiflow.content.bible.merge import NamedLines, merge_bibles
 from yomiflow.content.bible.model import (
     Anchor,
     Bible,
     Character,
     Edge,
     GlossaryEntry,
-    NamedLines,
     ScenePov,
     assign_codes,
     bible_problems,
     changed_characters,
-    merge_bibles,
     render_edges,
 )
 

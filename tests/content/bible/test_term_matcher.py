@@ -6,6 +6,13 @@ import time
 import pytest
 
 from yomiflow.content.bible.match import TermMatcher
+from yomiflow.content.bible.model import (
+    Bible,
+    Character,
+    GlossaryEntry,
+    NounBank,
+    match_dynamic_glossary,
+)
 from yomiflow.engines.qa.line_checks import term_pattern
 
 
@@ -59,3 +66,17 @@ def test_a_capital_dotted_i_is_found_like_the_per_term_search() -> None:
         want = {t.lower() for t in terms if term_pattern(t).search(text)}
         assert matcher.found(text) == want, text
     assert "İzmir".lower() in matcher.found("İzmir")
+
+
+def test_a_name_is_found_whichever_apostrophe_the_book_prints() -> None:
+    assert TermMatcher(["Demon Lord's Castle"]).found("The Demon Lord’s castle!") == {
+        "demon lord's castle"  # as the notebook spells it: lookups key on that
+    }
+    assert TermMatcher(["Demon Lord’s Castle"]).found("the demon lord's castle") == {
+        "demon lord’s castle"
+    }
+    smith = Character(id="smith", name="Smith", aliases=["Rin's father"])
+    castle = GlossaryEntry(source="Demon Lord's Castle", target="lâu đài Ma Vương")
+    text = "Rin’s father saw the Demon Lord’s Castle."
+    assert Bible(series="S", characters=[smith]).present_characters(text) == {"smith"}
+    assert match_dynamic_glossary(NounBank(dynamic_glossary=[castle]), text) == [castle]

@@ -12,8 +12,9 @@
 
 ## Files
 - `model.py`: `Bible` (`effective_edge`, `present_characters`, `digest`), `Character`, `Edge`, `GlossaryEntry`,
-  `merge_bibles`, `remap_volumes` (volumes that change number), `_same_person`, `established_edges`, `bible_problems`, `changed_characters`, `former_narrators`; prompt rendering
+  `remap_volumes` (volumes that change number), `established_edges`, `bible_problems`, `changed_characters`, `former_narrators`; prompt rendering
   `render_characters`, `render_glossary`, `render_edges`, `split_noun_bank`
+- `merge.py`: `merge_bibles` (one volume's reading into the series), `NamedLines`, `_same_person`
 - `xungho.py`: `Relation`, `load_rules` (shipped table + the user's own file), `is_elder`, `known_gender`,
   `resolve`
 - `terms.py`: `ADDRESS_WORDS`, `is_address_term`, `spelling_key` (compare Vietnamese terms by it, not by lower case alone)

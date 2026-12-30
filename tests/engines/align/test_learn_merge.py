@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from yomiflow.content.bible.merge import merge_bibles
 from yomiflow.content.bible.model import (
     REFERENCE,
     Bible,
@@ -14,7 +15,6 @@ from yomiflow.content.bible.model import (
     Edge,
     GlossaryEntry,
     Status,
-    merge_bibles,
 )
 from yomiflow.engines.align import learn
 

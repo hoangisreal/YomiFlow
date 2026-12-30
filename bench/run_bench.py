@@ -43,15 +43,12 @@ def run_config(
     name = f"{choice.provider}-{choice.model}".replace("/", "_")
     data = OUT / "state" / name
     shutil.rmtree(data, ignore_errors=True)
-    # Base on config.toml so custom [providers] and their prices apply to the benchmark too.
-    settings = Settings.load().model_copy(
-        update={
-            "data_dir": data,
-            "translate": choice,
-            "fallback": None,
-            "budget_usd": 1.0,
-            "concurrency": 1,
-        }
+    # Base on config.toml so custom [providers] and their prices apply to the benchmark too, but
+    # not its other models: a run that switched to one would be measured under the wrong name.
+    settings = (
+        Settings.load()
+        .all_on(choice.provider, choice.model)
+        .model_copy(update={"data_dir": data, "budget_usd": 1.0, "concurrency": 1})
     )
     settings.check_models()
     settings.ensure_dirs()

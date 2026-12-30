@@ -11,6 +11,7 @@ from pydantic import BaseModel
 
 from yomiflow.engines.lines import translator_note_of
 from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.translate.audit import load_review_report
 from yomiflow.engines.translate.choices import (
     APPLIED_EVENT,
     DISMISSED_EVENT,
@@ -20,7 +21,6 @@ from yomiflow.engines.translate.choices import (
     undoable_batch,
 )
 from yomiflow.engines.translate.reading import Kind, ReadFinding
-from yomiflow.engines.translate.reviewer import load_review_report
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError, StoreError
@@ -100,7 +100,9 @@ def _one_view(conn: sqlite3.Connection, seg: repo.SegmentRow) -> SegmentView:
     return _segment_views(conn, seg.volume_id, [seg])[0]
 
 
-def _write_by_hand(conn: sqlite3.Connection, seg: repo.SegmentRow, text: str) -> None:
+def _write_by_hand(
+    conn: sqlite3.Connection, seg: repo.SegmentRow, text: str, *, seen: str | None = None
+) -> None:
     try:
         check_hand_edit(seg.source_text, text)
     except HandEditError as exc:
@@ -109,30 +111,58 @@ def _write_by_hand(conn: sqlite3.Connection, seg: repo.SegmentRow, text: str) ->
     # let an old window seed a series override from a replaced volume.
     with transaction(conn):
         repo.require_active(conn, seg.volume_id)
+        now = repo.get_translations(conn, [seg.id]).get(seg.id)
+        if seen is not None and repo.nfc(seen) != (now.text if now is not None else ""):
+            raise coded(
+                StoreError("dòng này vừa được ghi lại ở nơi khác; bản sửa của bạn chưa được lưu"),
+                "line_changed",
+            )
         repo.set_human_translation(conn, segment_id=seg.id, text=text)
         run_qa(conn, seg.volume_id, segment_ids=[seg.id])
 
 
-def edit_segment(settings: Settings, segment_id: int, text: str) -> SegmentView:
-    """A hand edit: validated against the placeholders, then locked against machine writes."""
-    with open_db(settings.db_path) as conn:
+def edit_segment(
+    settings: Settings, segment_id: int, text: str, *, seen: str | None = None
+) -> SegmentView:
+    """A hand edit: validated against the placeholders, then locked against machine writes.
+
+    ``seen``: the stored text the reader had before them ("" for none). Refused when the line
+    reads differently by now, or an old window would undo a newer edit unseen."""
+    # Read back before anyone else can write: the window goes on from the text it saved.
+    with open_db(settings.db_path) as conn, transaction(conn):
         seg = repo.get_segment(conn, segment_id)
-        _write_by_hand(conn, seg, text.strip())
+        _write_by_hand(conn, seg, text.strip(), seen=seen)
         return _one_view(conn, seg)
 
 
+def _review_changed() -> StoreError:
+    return coded(
+        StoreError("danh sách lỗi đã đổi sau một lượt tổng duyệt mới; xem lại rồi áp dụng"),
+        "review_changed",
+    )
+
+
 def apply_suggestion(
-    settings: Settings, volume_id: int, segment_id: int, kind: Kind, line_hash: str
+    settings: Settings,
+    volume_id: int,
+    segment_id: int,
+    kind: Kind,
+    line_hash: str,
+    *,
+    suggestion: str | None = None,
 ) -> SegmentView:
     """Take the line the AI review suggests: a hand edit, as the reader chose it.
 
     The text comes from the stored report, and only while the line is as the review read it: an
-    old window must not put a suggestion over a newer translation or the reader's own words."""
+    old window must not put a suggestion over a newer translation or the reader's own words.
+    ``suggestion``: the text the reader saw; a newer review may suggest another one."""
     with open_db(settings.db_path) as conn, transaction(conn):
         report = load_review_report(conn, volume_id).report
         read = report.read if report is not None else None
         for f in read.findings if read is not None else []:
             if (f.segment_id, f.kind, f.line_hash) == (segment_id, kind, line_hash):
+                if suggestion is not None and suggestion != f.suggestion:
+                    raise _review_changed()
                 seg = repo.get_segment(conn, segment_id)
                 _write_by_hand(conn, seg, f.suggestion)
                 return _one_view(conn, seg)
@@ -167,10 +197,7 @@ def apply_suggestions(
         repo.require_active(conn, volume_id)
         report = load_review_report(conn, volume_id).report
         if report is None or report.read is None or report.ran_at != ran_at:
-            raise coded(
-                StoreError("danh sách lỗi đã đổi sau một lượt tổng duyệt mới; xem lại rồi áp dụng"),
-                "review_changed",
-            )
+            raise _review_changed()
         by_line: dict[int, list[ReadFinding]] = {}
         for f in report.read.findings:
             by_line.setdefault(f.segment_id, []).append(f)
@@ -254,11 +281,14 @@ def dismiss_finding(
         )
 
 
-def restore_attempt(settings: Settings, segment_id: int, attempt_id: int) -> SegmentView:
-    """A restore is a hand edit: it locks the segment like any other choice of yours."""
-    with open_db(settings.db_path) as conn:
+def restore_attempt(
+    settings: Settings, segment_id: int, attempt_id: int, *, seen: str | None = None
+) -> SegmentView:
+    """A restore is a hand edit: it locks the segment like any other choice of yours, and
+    ``seen`` guards it as in :func:`edit_segment`."""
+    with open_db(settings.db_path) as conn, transaction(conn):
         seg = repo.get_segment(conn, segment_id)
-        _write_by_hand(conn, seg, repo.get_attempt(conn, segment_id, attempt_id).text)
+        _write_by_hand(conn, seg, repo.get_attempt(conn, segment_id, attempt_id).text, seen=seen)
         return _one_view(conn, seg)
 
 

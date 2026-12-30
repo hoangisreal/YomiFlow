@@ -76,37 +76,39 @@ def source_file(source_path: str, books_dir: Path | None) -> Path:
 
 @dataclass
 class PreparedImport:
-    stored: Path
+    part: Path  # a copy of the book beside ``stored``, of this import alone; gone when it ends
+    stored: Path  # where the library keeps the book: named by its bytes, shared by equal books
+    sha: str
     digest: str
     title: str
     chapters: list[Chapter]
     gaps: list[CoverageGap]
-    fresh: bool = False  # this import copied ``stored`` into the library (not there before)
     lang: SourceLang = "en"
 
 
 @contextlib.contextmanager
-def drop_copy_on_error(conn: sqlite3.Connection, prep: PreparedImport) -> Iterator[None]:
-    """A failed import must not leave its copy in books/ (release audit): remove the file it
-    copied there, unless a volume uses it after all."""
-    try:
-        yield
-    except BaseException:
-        if prep.fresh and not repo.source_in_use(conn, str(prep.stored.resolve())):
-            prep.stored.unlink(missing_ok=True)
-        raise
+def write_volume(conn: sqlite3.Connection, prep: PreparedImport) -> Iterator[None]:
+    """The transaction that writes a prepared import, with the book's file in the library.
 
-
-def _copy_atomic(src: Path, dest: Path) -> None:
-    """Copy under a temporary name, then rename: a crash never leaves a partial ``dest``."""
-    fd, tmp_name = tempfile.mkstemp(dir=dest.parent, prefix=f".{dest.stem}-", suffix=".part")
-    os.close(fd)
-    tmp = Path(tmp_name)
+    Two imports can bring the same file: it is put there and taken away only under the write
+    lock, and never taken from a volume. A failed import leaves none (release audit)."""
+    placed = False
+    # Not cut short by a crash of an old version. Read before the lock: a large book takes time.
+    whole = prep.stored.is_file() and file_sha256(prep.stored) == prep.sha
     try:
-        shutil.copyfile(src, tmp)
-        os.replace(tmp, dest)
+        with transaction(conn):
+            placed = not whole or not prep.stored.is_file()
+            if placed:
+                os.replace(prep.part, prep.stored)
+            yield
     except BaseException:
-        tmp.unlink(missing_ok=True)
+        if placed:
+            try:
+                with transaction(conn):
+                    if not repo.source_in_use(conn, str(prep.stored.resolve())):
+                        prep.stored.unlink(missing_ok=True)
+            except (sqlite3.Error, OSError) as exc:  # the import's own error says more
+                logger.warning("chưa xóa được %s: %s", prep.stored, exc)
         raise
 
 
@@ -130,6 +132,7 @@ def book_language(book: EpubBook) -> SourceLang:
     return detect(labels[0] if labels else None, "".join(parts)[:SAMPLE_CHARS])
 
 
+@contextlib.contextmanager
 def prepare_import(
     src: Path,
     books_dir: Path,
@@ -138,8 +141,8 @@ def prepare_import(
     source_digest: str | None = None,
     lang: SourceLang | None = None,
     name: str | None = None,
-) -> PreparedImport:
-    """Copy the EPUB into the library and segment it (no database writes).
+) -> Iterator[PreparedImport]:
+    """Copy the EPUB beside the library's books and segment it (no database writes).
 
     ``lang`` None: detected from the book (ADR-0018). ``name``: the user's file, for errors.
 
@@ -147,41 +150,52 @@ def prepare_import(
     check); the stored EPUB is still named by its own bytes, so a different encoding or title
     never reuses a stale conversion.
     """
-    own = file_sha256(src)
-    digest = source_digest or own
     books_dir.mkdir(parents=True, exist_ok=True)
-    stored = books_dir / f"{own[:16]}.epub"
-    fresh = not stored.exists()
-    if fresh or file_sha256(stored) != own:  # missing, or cut short by a crash
-        _copy_atomic(src, stored)
+    fd, part_name = tempfile.mkstemp(dir=books_dir, prefix=".import-", suffix=".part")
+    os.close(fd)
+    part = Path(part_name)
     try:
-        book = EpubBook.open(stored, name=name)
+        shutil.copyfile(src, part)
+        sha = file_sha256(part)
+        book = EpubBook.open(part, name=name or src.name)
         clean_book(book)
         if lang is None:
             lang = book_language(book)
         chapters = segment_book(book, cap=session_cap, lang=lang)
+        if not any(ch.segments for ch in chapters):
+            # An image-only book (art book, scanned manga) has nothing for the pipeline to do,
+            # and in place of a volume it would drop every line of it.
+            shown = name or src.name
+            raise coded(
+                FormatError(f"{shown}: không có chữ để dịch (sách chỉ có ảnh?)"),
+                "no_text",
+                name=shown,
+            )
         gaps = coverage_gaps(book, chapters)
-    except BaseException:
-        if fresh:  # an unreadable book is not kept
-            stored.unlink(missing_ok=True)
-        raise
-    for gap in gaps:
-        if not gap.total:
-            logger.warning("%s: chương này thiếu hoặc không đọc được trong tệp sách", gap.doc_path)
-            continue
-        logger.warning(
-            "%s: %d trên %d chữ nằm ngoài mọi đoạn và sẽ không được dịch",
-            gap.doc_path,
-            gap.missing,
-            gap.total,
+        for gap in gaps:
+            if not gap.total:
+                logger.warning(
+                    "%s: chương này thiếu hoặc không đọc được trong tệp sách", gap.doc_path
+                )
+                continue
+            logger.warning(
+                "%s: %d trên %d chữ nằm ngoài mọi đoạn và sẽ không được dịch",
+                gap.doc_path,
+                gap.missing,
+                gap.total,
+            )
+        stored = books_dir / f"{sha[:16]}.epub"
+        yield PreparedImport(
+            part, stored, sha, source_digest or sha, book.title, chapters, gaps, lang
         )
-    return PreparedImport(stored, digest, book.title, chapters, gaps, fresh, lang)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def store_volume(
     conn: sqlite3.Connection, prep: PreparedImport, *, series_id: int, ordinal: int, title: str
 ) -> tuple[int, list[tuple[Segment, int]]]:
-    """Write volume, chapters, scenes, segments; caller holds the transaction.
+    """Write volume, chapters, scenes, segments; the caller is inside ``write_volume``.
 
     Returns the volume id and each segment with its new row id, in book order.
     """
@@ -328,24 +342,23 @@ def import_epub(
                 converted.chapters,
             )
         warn_if_guessed(source_name or src.name, converted.encoding, converted.guessed_encoding)
-        prep = prepare_import(
+        with prepare_import(
             converted.path,
             books_dir,
             session_cap,
             source_digest=converted.source_sha256,
             lang=source_lang,
             name=source_name or src.name,
-        )
-    with drop_copy_on_error(conn, prep):
-        return _import_prepared(
-            conn,
-            prep,
-            name=source_name or src.name,
-            series=series,
-            volume=volume,
-            title=title,
-            force=force,
-        )
+        ) as prep:
+            return _import_prepared(
+                conn,
+                prep,
+                name=source_name or src.name,
+                series=series,
+                volume=volume,
+                title=title,
+                force=force,
+            )
 
 
 def _import_prepared(
@@ -358,14 +371,9 @@ def _import_prepared(
     title: str | None,
     force: bool,
 ) -> int:
-    if not any(ch.segments for ch in prep.chapters):
-        # An image-only book (art book, scanned manga) has nothing for the pipeline to do.
-        raise coded(
-            FormatError(f"{name}: không có chữ để dịch (sách chỉ có ảnh?)"), "no_text", name=name
-        )
     series_name = series.strip() or infer_series_name(title or prep.title)
-    series_id = repo.get_or_create_series(conn, name=series_name)
-    with transaction(conn):
+    with write_volume(conn, prep):
+        series_id = repo.get_or_create_series(conn, name=series_name)
         same = [
             v
             for v in repo.list_volumes(conn, series_id=series_id)
@@ -403,7 +411,8 @@ def _import_prepared(
         vol_id, _rows = store_volume(
             conn, prep, series_id=series_id, ordinal=volume, title=title or prep.title
         )
-    locked = repo.apply_overrides(conn, volume_id=vol_id)
+        # With the volume or not at all: nothing would put the hand edits back later.
+        locked = repo.apply_overrides(conn, volume_id=vol_id)
     if locked:
         logger.info("reused %d hand-edited segments from earlier volumes", locked)
     return vol_id

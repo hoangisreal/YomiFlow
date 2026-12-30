@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
@@ -95,17 +95,30 @@ function RowCells({
   const setEdit = (d: Draft | null) => setDraft(view.segment.id, d)
   const server = tr?.text ?? ''
   const text = edit?.text ?? server
-  const setText = (value: string) => setEdit({ text: value, base: edit?.base ?? server })
+  const setText = (value: string) => {
+    const base = edit?.base ?? server
+    // An edit taken back is none, or it would hide what a job writes next. While it is being saved
+    // the old words are an edit again.
+    setEdit(value === base && !saving ? null : { text: value, base })
+  }
   const [tags, setTags] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
     if (focused) ref.current?.focus()
   }, [focused])
   const refresh = () => void qc.invalidateQueries({ queryKey: ['volume', vid] })
+  // One save of a line at a time, also when the row was closed and opened again meanwhile: a second
+  // one would not know yet what the first stored.
+  const saveKey = ['save-segment', view.segment.id]
+  const saving = useIsMutating({ mutationKey: saveKey }) > 0
   const save = useMutation({
+    mutationKey: saveKey,
     mutationFn: async ({ sent }: { sent: string; moveOn?: boolean }) =>
       unwrap(
-        await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: view.segment.id } }, body: { text: sent } }),
+        await (await api()).PUT('/api/v1/segments/{sid}', {
+          params: { path: { sid: view.segment.id } },
+          body: { text: sent, seen: server },
+        }),
       ),
     onSuccess: (saved, { sent, moveOn }) => {
       const typed = ref.current?.value // undefined: the row was closed meanwhile
@@ -117,6 +130,7 @@ function RowCells({
       refresh()
       if (moveOn && typed === sent) onNext?.()
     },
+    onError: refresh, // refused as another window wrote the line: the row then says so
   })
   const unlock = useMutation({
     mutationFn: async () =>
@@ -124,12 +138,13 @@ function RowCells({
     onSuccess: refresh,
   })
   const dirty = edit !== null && edit.text !== server
-  const changedMeanwhile = dirty && edit.base !== server // a job rewrote it while you typed
+  const changedMeanwhile = dirty && edit.base !== server // rewritten while you typed
   const hasTags = view.segment.source_text.includes('<t')
 
   function onKey(e: KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault()
+      if (qc.isMutating({ mutationKey: saveKey }) > 0) return // asked now: a held key is faster than a render
       if (onNext) {
         // Reading view: moving on closes this row, and with it the error box. Move only once
         // the save went through, so a refused edit (a tag out of place) stays open and says why.
@@ -193,7 +208,7 @@ function RowCells({
             </Button>
           )}
           {dirty && (
-            <Button size="sm" onClick={() => save.mutate({ sent: text })} disabled={save.isPending} pending={save.isPending}>
+            <Button size="sm" onClick={() => save.mutate({ sent: text })} disabled={saving} pending={saving}>
               {t('editor.save')}
             </Button>
           )}

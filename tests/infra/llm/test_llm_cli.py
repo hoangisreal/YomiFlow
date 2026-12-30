@@ -110,12 +110,12 @@ def _alive(pid: int) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    # A killed child of a dead parent can linger as a zombie until init reaps it.
-    stat = Path(f"/proc/{pid}/stat")
-    if not stat.exists():
+    if not Path("/proc/self/stat").exists():  # macOS
         return True
+    # A killed child of a dead parent can linger as a zombie until init reaps it, maybe just now.
     try:
-        return not stat.read_text().split(") ", 1)[1].startswith("Z")
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        return stat.split(") ", 1)[1][0] not in "ZX"  # X: being reaped
     except FileNotFoundError, ProcessLookupError:
         return False
 

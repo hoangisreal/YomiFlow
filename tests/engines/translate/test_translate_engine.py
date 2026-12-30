@@ -22,7 +22,7 @@ from yomiflow.content.epub.markup import text_of
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.engines.translate.dryrun import echo_reply
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.engines.translate.state import Cancelled
+from yomiflow.engines.translate.state import RouteEntry
 from yomiflow.infra.llm.errors import (
     FatalProviderError,
     LLMError,
@@ -38,6 +38,7 @@ from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases.library.export import export_volume
 from yomiflow.usecases.library.importing import import_epub
 
@@ -191,6 +192,62 @@ def test_cache_reused_after_clearing_translations(tmp_path: Path) -> None:
     before = len(mock.calls)
     stats = _translator(db, mock).translate_volume(vol)
     assert len(mock.calls) == before and stats.segments_cached == len(ids)
+
+
+def test_a_line_said_twice_is_asked_twice(tmp_path: Path) -> None:
+    # Two short scenes of one part. The second time someone else says it, to someone else.
+    body = "<p>Rin waited.</p><p>“Come on.”</p><hr/><p>“Come on.”</p><hr/><p>Tomo left.</p>"
+    db = tmp_path / "s.db"
+    conn = connect(db)
+    epub = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", body)])
+    vol = import_epub(conn, epub, books_dir=tmp_path / "books")
+    said = {2: "“Đi thôi cậu.”", 3: "“Đi nào anh.”"}
+
+    def by_place(request: LLMRequest) -> str:
+        out = translator_responder(request)
+        return "\n".join(
+            f"[{n}] {said[n]}" if (n := int(line[1 : line.index("]")])) in said else line
+            for line in out.splitlines()
+        )
+
+    def stored() -> list[str]:
+        segs = repo.list_segments(conn, volume_id=vol)
+        trs = repo.get_translations(conn, [s.id for s in segs])
+        return [trs[s.id].text for s in segs if s.plain_text == "“Come on.”"]
+
+    mock = MockProvider(responder=by_place)
+    _translator(db, mock).translate_volume(vol)
+    assert stored() == list(said.values())
+    # Lost and answered from the cache, each gets its own answer back.
+    ids = [s.id for s in repo.list_segments(conn, volume_id=vol)]
+    repo.clear_machine_translations(conn, segment_ids=ids)
+    before = len(mock.calls)
+    _translator(db, mock).translate_volume(vol)
+    assert stored() == list(said.values()) and len(mock.calls) == before
+
+
+@pytest.mark.parametrize("fallback", ["spare", "m"])  # listed twice, or the one that refused
+def test_a_refused_scene_asks_each_model_once(tmp_path: Path, fallback: str) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    ch2 = repo.list_chapters(conn, vol)[1]
+
+    def refuse(_request: LLMRequest) -> str:
+        raise RefusalError("no")
+
+    mock = MockProvider(responder=refuse)
+    t = Translator(
+        db,
+        runner=_runner(mock),
+        model="m",
+        chain=[RouteEntry(_runner(mock), "spare", "x")] * 2,
+        fallback=(_runner(mock), fallback),
+        concurrency=1,
+    )
+    t.translate_volume(vol, chapter_ids=[ch2.id])
+    whole = [
+        c.model for c in mock.calls if c.messages[-1].content == mock.calls[0].messages[-1].content
+    ]
+    assert whole == ["m", "spare"]
 
 
 def test_echo_provider_dry_run(tmp_path: Path) -> None:

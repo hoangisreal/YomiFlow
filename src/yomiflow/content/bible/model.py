@@ -13,7 +13,7 @@ import json
 import logging
 import re
 import unicodedata
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -40,6 +40,10 @@ GROUP = "*group"
 REFERENCE: Final = (
     "reference"  # ``Edge.terms_from`` / ``origin`` of values learnt from a translation
 )
+
+USER: Final = "user"  # ``Edge.terms_from`` of words a person wrote
+# Words no guess of a model replaces, reviewed or not: it may only suggest others.
+_OUTWEIGHS_A_GUESS = (REFERENCE, USER)
 
 
 class _Model(BaseModel):
@@ -174,23 +178,32 @@ class Bible(_Model):
         return next((c for c in self.characters if low in (n.lower() for n in c.names())), None)
 
     def character(self, ref: str) -> Character | None:
-        """Find by id, code, name or alias (case-insensitive); for codes written by the model."""
-        low = ref.strip().lower()
-        for c in self.characters:
-            if low in {c.id.lower(), c.code.lower()} or low in (n.lower() for n in c.names()):
+        """Find who a model means in a note: by code, id, name or alias. One person's code can be
+        another's name (Yuki is ``yu`` beside a Yu), so what is written exactly like a code comes
+        first, then an exact name; upper and lower case are ignored only when nothing fits."""
+        exact, low = ref.strip(), ref.strip().lower()
+        if not exact:
+            return None
+        for c in self.characters:  # nearly every note: worth not building the rest
+            if c.code == exact:
                 return c
-        for c in self.characters:
-            if low in (o.lower() for o in c.old_codes):
-                return c
-        return None
+        ways: tuple[Callable[[Character], bool], ...] = (
+            lambda c: exact == c.id,
+            lambda c: exact in c.names(),
+            lambda c: low == c.code.lower(),
+            lambda c: low == c.id.lower(),
+            lambda c: low in (n.lower() for n in c.names()),
+            lambda c: low in (o.lower() for o in c.old_codes),
+        )
+        return next((c for fits in ways for c in self.characters if fits(c)), None)
 
     def effective_edge(self, src: str, dst: str, at: tuple[int, int, int]) -> Edge | None:
         best: Edge | None = None
+        start: tuple[int, ...] = ()  # sorts before every anchor
         for e in self.edges:
-            if e.pair() != (src, dst) or e.anchor_key() > at:
-                continue
-            if best is None or e.anchor_key() >= best.anchor_key():
-                best = e
+            # QA asks for each note of a book: no call for the many edges of other pairs.
+            if e.src == src and e.dst == dst and start <= (key := e.anchor_key()) <= at:
+                best, start = e, key
         return best
 
     def edges_for(
@@ -251,6 +264,15 @@ def slugify(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", norm.lower()).strip("-") or "x"
 
 
+def free_id(bible: Bible, wanted: str, *, first: int = 2) -> str:
+    """``wanted``, or with a number from ``first`` on when somebody has it: every name in kanji
+    comes to the same id."""
+    ref, n = wanted, first
+    while bible.by_id(ref) is not None:
+        ref, n = f"{wanted}-{n}", n + 1
+    return ref
+
+
 def assign_codes(bible: Bible) -> None:
     """Give every character a unique short code (2-3 letters) used in utterance notes."""
     used = {c.code for c in bible.characters if c.code}
@@ -260,13 +282,15 @@ def assign_codes(bible: Bible) -> None:
             continue
         letters = re.sub(r"[^a-z]", "", slugify(c.name).replace("-", ""))
         words = [w for w in slugify(c.name).split("-") if w]
+        # Yuki is not "yu" beside a Yu: a model writes one where it means the other.
+        named = {n.lower() for o in bible.characters if o is not c for n in o.names()}
         candidates = []
         if len(words) >= 2:
             candidates.append(words[0][0] + words[1][0])
         candidates += [letters[:2], letters[0] + letters[-1:] if letters else "", letters[:3]]
-        code = next((x for x in candidates if len(x) >= 2 and x not in used), "")
+        code = next((x for x in candidates if len(x) >= 2 and x not in used | named), "")
         n = 1
-        while not code or code in used:
+        while not code or code in used | named:
             code = f"{(letters or 'c')[:1]}{n}"
             n += 1
         c.code = code
@@ -424,12 +448,14 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
     # stacking edges with different anchors next to it; reviewed edges stay. A partial
     # run (a chapter map failed) does not replace: it would drop that chapter's edges.
     if replace:
-        # Edges learnt from the user's reference translation are not this run's output.
+        # Edges a person wrote, or learnt from their reference, are not this run's output.
         merged.edges = [
             e
             for e in merged.edges
             if not (
-                e.source_volume == volume and e.status == "proposed" and e.terms_from != REFERENCE
+                e.source_volume == volume
+                and e.status == "proposed"
+                and e.terms_from not in _OUTWEIGHS_A_GUESS
             )
         ]
         merged.proposals = [
@@ -448,21 +474,24 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
             if shared:
                 logger.info("%s: aliases %s already name someone else; dropped", nc.name, shared)
                 nc.aliases = [a for a in nc.aliases if a not in shared]
-            if merged.by_id(nc.id) is not None:
-                nc.id = f"{nc.id}-{volume}"
+            nc.id = free_id(merged, nc.id, first=volume)
             # Codes of merged-away characters stay taken: old notes still use them.
             taken = {c.code for c in merged.characters} | {
                 o for c in merged.characters for o in c.old_codes
             }
+            taken |= {n.lower() for c in merged.characters for n in c.names()}  # see assign_codes
             nc.code = "" if nc.code in taken else nc.code
             merged.characters.append(nc)
             # Edges of `new` still use the original id: map it to the (possibly renamed) one.
             id_map[original_id] = nc.id
             continue
         id_map[nc.id] = existing.id
-        existing.aliases = sorted(
-            set(existing.aliases) | {a for a in nc.names() if a != existing.name}
-        )
+        # A name someone else already answers to stays with them: with both, their lines and pairs
+        # would go to whoever comes first.
+        ours = {a for a in nc.names() if merged.by_name(a) in (None, existing)}
+        if dropped := set(nc.names()) - ours:
+            logger.info("%s: %s already name someone else; dropped", existing.name, dropped)
+        existing.aliases = sorted((set(existing.aliases) | ours) - {existing.name})
         if existing.status == "proposed":
             for field in ("name_vi", "descriptor", "narrator_self", "ref_in_narration"):
                 value = getattr(nc, field)
@@ -473,7 +502,9 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
                 existing.gender = nc.gender
     assign_codes(merged)
 
-    for ne in new.edges:
+    # In story order, whatever order the model listed them in: each is compared with the one in
+    # force before it, and "back to the old words" would be dropped if the change came later.
+    for ne in sorted(new.edges, key=Edge.anchor_key):
         edge = ne.model_copy(
             update={
                 "src": id_map.get(ne.src, ne.src),
@@ -481,6 +512,8 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
                 "source_volume": volume,
             }
         )
+        if edge.src == edge.dst:  # two names of one person
+            continue
         current = merged.effective_edge(edge.src, edge.dst, edge.anchor_key())
         if current is None:
             merged.edges.append(edge)
@@ -494,15 +527,24 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
             current.evidence = list(dict.fromkeys(current.evidence + edge.evidence))[:6]
             # Same words, fresh facts: an unreviewed edge takes them (a bible from before
             # red-v3 would otherwise never get relations); a reviewed one keeps its own.
-            if current.terms_from == REFERENCE:
-                # The reference's words stay; the relation is still useful to the reviewer.
+            if current.terms_from in _OUTWEIGHS_A_GUESS:
+                # The words stay as theirs; the relation is still useful to the reviewer.
                 current.relation = current.relation or edge.relation
             elif current.status == "proposed" and edge.relation is not None:
                 current.relation, current.terms_from = edge.relation, edge.terms_from
                 current.suggested = edge.suggested  # the model's pair travels with its facts
-        elif current.status != "proposed" or current.terms_from == REFERENCE:
-            # A reviewed edge is the user's decision, and words seen in the user's reference
-            # translation are evidence a model's guess does not outweigh: only suggest.
+        elif current.status != "proposed" or current.terms_from in _OUTWEIGHS_A_GUESS:
+            # A reviewed edge is the user's decision, as are words they wrote; those seen in their
+            # reference translation are evidence a model's guess does not outweigh: only suggest.
+            same = (volume, edge_key(edge))  # each try after a failed chapter suggests it again
+            if any(
+                p.terms_from == REFERENCE and (p.source_volume, edge_key(p)) == same
+                for p in merged.proposals
+            ):
+                continue  # one suggestion is shown, and the reference's outweighs a guess
+            merged.proposals = [
+                p for p in merged.proposals if (p.source_volume, edge_key(p)) != same
+            ]
             merged.proposals.append(edge)
         elif current.anchor_key() == edge.anchor_key():
             merged.edges[merged.edges.index(current)] = edge
@@ -515,8 +557,14 @@ def merge_bibles(old: Bible, new: Bible, *, volume: int, replace: bool = True) -
             merged.glossary.append(ng)
         elif cur_g.status == "proposed" and cur_g.origin != REFERENCE:
             cur_g.target = ng.target
-    # A rerun replaces this volume's proposed narrators instead of stacking them; reviewed stay.
-    merged.pov = [p for p in merged.pov if p.volume != volume or p.status != "proposed"]
+    # A rerun replaces this volume's proposed narrators instead of stacking them; reviewed stay,
+    # and so does the narrator of a chapter that a partial run could not read.
+    told = {p.chapter for p in new.pov if p.volume == volume}
+    merged.pov = [
+        p
+        for p in merged.pov
+        if p.volume != volume or p.status != "proposed" or not (replace or p.chapter in told)
+    ]
     reviewed = {(p.chapter, p.scene) for p in merged.pov if p.volume == volume}
     merged.pov.extend(
         p.model_copy(update={"character": id_map.get(p.character, p.character)})
@@ -554,7 +602,7 @@ def render_edges(bible: Bible, edges: list[Edge]) -> str:
     def who(ref: str) -> str:
         if ref == GROUP:
             return "*group"
-        c = bible.character(ref)
+        c = bible.by_id(ref)
         return c.code if c else ref
 
     lines = []
@@ -637,6 +685,17 @@ def changed_characters(old: Bible, new: Bible) -> set[str]:
     changed |= {who for *_, who in povs(old) ^ povs(new) if who}
     # Merged or deleted ids match no scene any more: only survivors can be re-translated.
     return {cid for cid in changed if new.by_id(cid) is not None}
+
+
+def former_narrators(old: Bible, new: Bible, volume: int) -> dict[str, list[int]]:
+    """Who told which chapters of ``volume`` before and no longer does. They are rarely named in
+    their own chapters, so once ``new`` is saved nothing else leads to these."""
+    told: dict[str, list[int]] = {}
+    for chapter in sorted({p.chapter for p in old.pov if p.volume == volume}):
+        who = old.narrator_at(volume, chapter)
+        if who is not None and who != new.narrator_at(volume, chapter):
+            told.setdefault(who, []).append(chapter)
+    return told
 
 
 # ------------------------------------------------------------------ Dynamic Noun Bank (NoBAT)

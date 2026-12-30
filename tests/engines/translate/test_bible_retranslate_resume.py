@@ -13,12 +13,12 @@ from support.yf_helpers import fixture_volume, translator_responder
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.engines.translate.dryrun import echo_reply
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import RefusalError
 from yomiflow.infra.llm.mock import EchoProvider, MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
+from yomiflow.shared.errors import Cancelled
 
 EVERYONE = {"rin", "tomo"}
 

@@ -4,6 +4,7 @@ from yomiflow.content.bible.model import (
     Character,
     Edge,
     GlossaryEntry,
+    ScenePov,
     assign_codes,
     changed_characters,
     merge_bibles,
@@ -193,3 +194,91 @@ def test_render_glossary_includes_note_and_keeps_insertion_order() -> None:
     assert lines[1] == "- Academy → Học viện"
     assert "- Prez → Hội trưởng (xưng hô)" in lines
     assert "Alpha" not in rendered
+
+
+def _cast(*names: str, **aliases: list[str]) -> Bible:
+    ids = {name: name.lower() for name in names}
+    bible = Bible(
+        series="S",
+        characters=[Character(id=ids[n], name=n, aliases=aliases.get(ids[n], [])) for n in names],
+    )
+    assign_codes(bible)
+    return bible
+
+
+def test_nobody_gets_a_code_that_is_the_name_of_another() -> None:
+    codes = {c.id: c.code for c in _cast("Yuki", "Yu", "Aika", "Ai").characters}
+    assert codes["yu"] == "yu" and codes["ai"] == "ai"  # their own names are fine
+    assert codes["yuki"] not in {"yu", "ai"} and codes["aika"] not in {"yu", "ai"}
+
+
+def test_in_an_older_notebook_a_name_is_told_from_the_same_code() -> None:
+    # Codes are never changed once given: the notes stored with each line use them.
+    bible = _cast("Yuki", "Yu", "Haru")
+    bible.characters[0].code, bible.characters[1].code = "yu", "y1"
+    found = {ref: c.id for ref in ("yu", "Yu", "y1", "HARU") if (c := bible.character(ref))}
+    assert found == {"yu": "yuki", "Yu": "yu", "y1": "yu", "HARU": "haru"}
+    assert bible.character("") is None
+    edges = [
+        Edge(src="yu", dst="haru", self_term="tao", other_term="mày"),
+        Edge(src="yuki", dst="haru", self_term="em", other_term="anh"),
+    ]
+    haru = bible.characters[2].code
+    assert render_edges(bible, edges).splitlines() == [
+        f"- y1→{haru}: tao / mày",
+        f"- yu→{haru}: em / anh",
+    ]
+
+
+def test_a_known_character_does_not_take_over_the_name_of_another() -> None:
+    old = _cast("Rin", "Aoi", aoi=["Onee-san"])
+    new = _cast("Rin", rin=["Onee-san", "Aoi", "Rin-chan"])
+    merged = merge_bibles(old, new, volume=2)
+    assert {c.id: c.aliases for c in merged.characters} == {
+        "rin": ["Rin-chan"],
+        "aoi": ["Onee-san"],
+    }
+
+
+def test_pairs_are_merged_in_story_order_whatever_order_the_model_used() -> None:
+    def edge(terms: str, chapter: int | None) -> Edge:
+        me, you = terms.split("/")
+        at = None if chapter is None else Anchor(volume=1, chapter=chapter, segment=1)
+        return Edge(src="rin", dst="tom", self_term=me, other_term=you, anchor=at)
+
+    new = _cast("Rin", "Tom")
+    # They fall out in chapter 10 and had grown close in chapter 5.
+    new.edges = [edge("tớ/cậu", None), edge("tớ/cậu", 10), edge("em/anh", 5)]
+    merged = merge_bibles(_cast("Rin", "Tom"), new, volume=1)
+    said = {ch: merged.effective_edge("rin", "tom", (1, ch, 9)) for ch in (1, 7, 12)}
+    assert {ch: e.self_term for ch, e in said.items() if e} == {1: "tớ", 7: "em", 12: "tớ"}
+
+
+def test_two_names_of_one_person_make_no_pair() -> None:
+    old = _cast("Haruto", haruto=["Mask"])
+    new = _cast("Haruto", "Mask")
+    new.edges = [Edge(src="haruto", dst="mask", self_term="tôi", other_term="ngươi")]
+    assert merge_bibles(old, new, volume=1).edges == []
+
+
+def test_a_partial_run_keeps_the_narrators_of_the_chapters_it_could_not_read() -> None:
+    old, new = _cast("Rin", "Tom"), _cast("Rin", "Tom")
+    old.pov = [ScenePov(volume=1, chapter=n, scene=0, character="rin") for n in (1, 2)]
+    new.pov = [ScenePov(volume=1, chapter=1, scene=0, character="tom")]
+    for replace, told in ((False, {1: "tom", 2: "rin"}), (True, {1: "tom"})):
+        merged = merge_bibles(old, new, volume=1, replace=replace)
+        assert {p.chapter: p.character for p in merged.pov} == told
+
+
+def test_a_newcomer_brings_no_code_that_is_a_nickname_here() -> None:
+    merged = merge_bibles(_cast("Aoi", aoi=["Yu"]), _cast("Yuki"), volume=2)
+    assert {c.id: c.code for c in merged.characters}["yuki"] != "yu"
+
+
+def test_a_partial_run_tried_again_suggests_a_pair_once() -> None:
+    old, new = _cast("Rin", "Tom"), _cast("Rin", "Tom")
+    old.edges = [Edge(src="rin", dst="tom", self_term="em", other_term="anh", status="pinned")]
+    new.edges = [Edge(src="rin", dst="tom", self_term="tôi", other_term="cậu")]
+    for _ in range(2):
+        old = merge_bibles(old, new, volume=1, replace=False)
+    assert [(p.self_term, p.other_term) for p in old.proposals] == [("tôi", "cậu")]

@@ -85,15 +85,6 @@ def get_translations(
     return {int(r["segment_id"]): TranslationRow(**dict(r)) for r in rows}
 
 
-def locked_segment_ids(conn: sqlite3.Connection, *, volume_id: int) -> set[int]:
-    rows = conn.execute(
-        "SELECT t.segment_id FROM translation t JOIN segment s ON s.id = t.segment_id "
-        "WHERE s.volume_id = ? AND t.human_locked = 1",
-        (volume_id,),
-    ).fetchall()
-    return {int(r["segment_id"]) for r in rows}
-
-
 def record_attempt(
     conn: sqlite3.Connection,
     *,
@@ -245,12 +236,17 @@ def settled(translations: Mapping[int, TranslationRow]) -> dict[int, Translation
     return {sid: t for sid, t in translations.items() if t.human_locked or t.flag != RESTART_FLAG}
 
 
-def editable(translations: Mapping[int, TranslationRow]) -> dict[int, TranslationRow]:
-    """The lines an editing step may work on: not the reader's own, nor old text about to go
-    (paying to polish it is waste, and the edit would hide why the line could not be redone)."""
+def current(translations: Mapping[int, TranslationRow]) -> dict[int, TranslationRow]:
+    """The lines a review may read: without old text about to go. Paying to judge or polish it is
+    waste, and an edit would take off the mark that says it is old."""
     return {
-        sid: t for sid, t in translations.items() if not t.human_locked and t.flag != RESTART_FLAG
+        sid: t for sid, t in translations.items() if t.human_locked or t.flag not in OLD_TEXT_FLAGS
     }
+
+
+def editable(translations: Mapping[int, TranslationRow]) -> dict[int, TranslationRow]:
+    """The lines an editing step may work on: current, and not the reader's own."""
+    return {sid: t for sid, t in current(translations).items() if not t.human_locked}
 
 
 def count_stale(conn: sqlite3.Connection, volume_id: int) -> int:
@@ -432,10 +428,26 @@ def unlock_translation(conn: sqlite3.Connection, *, segment_id: int) -> None:
             "UPDATE translation SET human_locked = 0, locked_at = NULL WHERE segment_id = ?",
             (segment_id,),
         )
+        own = get_volume(conn, seg.volume_id).series_id
         conn.execute(
-            "DELETE FROM human_override WHERE source_hash = ? AND series_id = "
-            "(SELECT series_id FROM volume WHERE id = ?)",
-            (seg.source_hash, seg.volume_id),
+            "DELETE FROM human_override WHERE series_id = ? AND source_hash = ?",
+            (own, seg.source_hash),
+        )
+        # Also in the series the volume has left, or moving it back would lock the line again;
+        # but only this line's own edits, not what was typed for another volume there since, and
+        # not while a volume there still has the line locked: its edit is for the next ones too.
+        conn.executemany(
+            "DELETE FROM human_override WHERE series_id = ? AND source_hash = ? AND text IN "
+            "(SELECT text FROM translation WHERE segment_id = ? UNION "
+            "SELECT text FROM translation_attempt WHERE segment_id = ? AND origin = 'human') "
+            "AND NOT EXISTS (SELECT 1 FROM translation t JOIN segment s ON s.id = t.segment_id "
+            "JOIN volume v ON v.id = s.volume_id WHERE t.human_locked = 1 "
+            "AND v.series_id = human_override.series_id "
+            "AND s.source_hash = human_override.source_hash)",
+            [
+                (sid, seg.source_hash, segment_id, segment_id)
+                for sid in series_left(conn, seg.volume_id) - {own}
+            ],
         )
 
 
@@ -668,6 +680,17 @@ def list_attempts(conn: sqlite3.Connection, segment_id: int) -> list[AttemptRow]
         (segment_id,),
     ).fetchall()
     return [AttemptRow(**dict(r)) for r in rows]
+
+
+def newest_attempts(conn: sqlite3.Connection, volume_id: int) -> dict[int, tuple[int, bool]]:
+    """A model's newest answer for each line: its id, and whether it was good enough."""
+    rows = conn.execute(
+        "SELECT a.segment_id, a.valid, MAX(a.id) AS newest FROM translation_attempt a "
+        "JOIN segment s ON s.id = a.segment_id "
+        "WHERE s.volume_id = ? AND a.origin IN ('llm', 'fallback') GROUP BY a.segment_id",
+        (volume_id,),
+    )
+    return {int(r["segment_id"]): (int(r["newest"]), bool(r["valid"])) for r in rows}
 
 
 def last_failures(conn: sqlite3.Connection, volume_id: int) -> dict[int, str]:

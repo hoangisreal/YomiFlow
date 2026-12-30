@@ -1,6 +1,6 @@
 # ADR-0005: Phase 2 translates scene by scene in cached multi-turn sessions
 
-**Status:** accepted
+**Status:** accepted (amended 2026-12-30)
 
 ## Context
 Input tokens dominate the cost, and cheap providers cache only an exact byte prefix they have already seen. Without
@@ -28,7 +28,8 @@ the address table and recent context in view the translator drifts.
   cache hit of `pronoun_fix` from 81.9% to 99.0%.
 - **Stop** in the app finishes the scene at work; Ctrl-C sends nothing more, but saves replies on their way.
 - **Retranslating after a bible change** never deletes: lines turn `stale` and keep their text until replaced. The
-  scenes are recorded (`bible.redo`), so a rerun does only the rest.
+  scenes are recorded (`bible.redo`), so a rerun does only the rest. Only a new translation (a redo of the line too)
+  takes the mark off: a review, a refine or a pronoun fix passes such a line by (`repo.current`, `repo.editable`).
 - **Starting over** (`start_over`) marks every machine line `restart` and calls no model. Such a line counts as not
   translated, so the ordinary run asks for it, past the text cache, and goes on after a stop; its old text stays
   readable. No later step pays to edit it (`repo.editable`). `reread` also drops the Phase 1 checkpoints. The same CLI

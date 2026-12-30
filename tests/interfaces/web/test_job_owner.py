@@ -4,6 +4,7 @@ window, and a job row that always closes, even when its last write fails."""
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import subprocess
 import sys
@@ -17,13 +18,13 @@ import pytest
 from fastapi.testclient import TestClient
 from support.yf_helpers import fixture_volume
 
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect as db_connect
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs import manager as jobs
 from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome, Progress
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases.config import Settings
 
 
@@ -81,7 +82,7 @@ def _until_stopped(_progress: Progress, cancel: threading.Event) -> Outcome:
 CHILD = """
 import sys, threading
 from pathlib import Path
-from yomiflow.engines.translate.engine import Cancelled
+from yomiflow.shared.errors import Cancelled
 from yomiflow.interfaces.web.jobs.manager import JobManager
 
 def work(progress, cancel):
@@ -287,3 +288,95 @@ def test_the_app_opens_on_a_full_disk_and_closes_the_dead_job_later(
     assert _shown(window, job_id) == "running"
     full.clear()
     _until(lambda: _shown(window, job_id) == "failed")
+
+
+CLOSING = """
+import sys, threading, time
+from yomiflow.interfaces import sidecar
+from yomiflow.shared.errors import Cancelled
+
+at_work = threading.Event()
+
+def work(progress, cancel):
+    at_work.set()
+    if not cancel.wait(20):
+        return None
+    time.sleep(0.5)  # an answer still on its way, then stored
+    progress(0.5, "stored")
+    raise Cancelled
+
+real = sidecar.create_app
+
+def create_app(*args, **kwargs):
+    app = real(*args, **kwargs)
+    app.state.jobs.start(int(sys.argv[1]), "translate", work)
+    at_work.wait(10)
+    return app
+
+sidecar.create_app = create_app
+sys.exit(sidecar.main())
+"""
+
+
+def test_closing_the_app_stops_its_jobs_and_waits_for_what_they_store(library: Library) -> None:
+    env = {**os.environ, "YOMIFLOW_DATA_DIR": str(library.settings.data_dir)}
+    app = subprocess.Popen(
+        [sys.executable, "-c", CLOSING, str(library.vol)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    assert app.stdin is not None and app.stdout is not None
+    try:
+        app.stdin.write("t" * 64 + "\n")
+        app.stdin.flush()
+        assert app.stdout.readline().startswith("READY")
+        with open_db(library.db) as conn:
+            [job_id] = repo.running_jobs(conn)
+        app.stdin.close()
+        assert app.wait(timeout=10) == 0
+    finally:
+        if app.poll() is None:
+            app.kill()
+            app.wait()
+        app.stdout.close()
+    row = library.row(job_id)
+    assert (row.status, row.progress) == ("cancelled", 0.5)  # not "interrupted" at the next start
+
+
+def test_a_job_started_while_the_app_closes_is_stopped_at_once(library: Library) -> None:
+    manager = JobManager(library.db)
+    first = manager.start(library.vol, "translate", _until_stopped)
+    manager.close(wait=10)
+    assert library.row(first).status == "cancelled"
+    ran: list[int] = []
+
+    def pays_first(_progress: Progress, _cancel: threading.Event) -> Outcome:
+        ran.append(1)
+        return Outcome("qa", "done")
+
+    late = manager.start(library.vol, "translate", pays_first)
+    _until(lambda: library.row(late).status != "running", timeout=5)
+    assert library.row(late).status == "cancelled" and not ran
+
+
+def test_closing_stops_the_jobs_while_another_one_waits_for_the_database(library: Library) -> None:
+    manager = JobManager(library.db)
+    running = manager.start(library.vol, "translate", _until_stopped)
+    with manager._lock:  # start() holds it until its row is written: up to 30 s on a busy file
+        closing = threading.Thread(target=manager.stop_all, daemon=True)
+        closing.start()
+        closing.join(timeout=5)
+        assert not closing.is_alive()
+        started = time.monotonic()
+        manager.close(wait=0.1)
+        assert time.monotonic() - started < 5
+    _until(lambda: library.row(running).status == "cancelled")
+    manager.close(wait=10)
+
+
+def test_ending_yomiflow_serve_stops_its_jobs_too(library: Library) -> None:
+    with library.window() as window:
+        job_id = _manager(window).start(library.vol, "translate", _until_stopped)
+    assert library.row(job_id).status == "cancelled"

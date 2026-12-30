@@ -114,7 +114,7 @@ Tauri, also make a test build: the unit tests do not see the frozen app.
 | Message | What to do |
 |---|---|
 | `db_too_new` | a newer version wrote it: install that version again. This is also what happens after a downgrade |
-| a migration failed | that one was rolled back, earlier ones of the same upgrade stay. The copy from before is `yomiflow.db.pre-migration-vX-to-vY.bak`; X and Y are schema numbers, not versions of the app. A copy left by an earlier attempt is used again, so look at its date |
+| a migration failed | that one was rolled back, earlier ones of the same upgrade stay. The copy from before is `yomiflow.db.pre-migration-vX-to-vY.bak`; X and Y are schema numbers, not versions of the app. When the data changed between two attempts there are more, `….2.bak`, `….3.bak`: the highest number is the newest |
 | disk full | free space, start again; finished scenes are in the database |
 
 Restoring a copy, with the app and every command closed:
@@ -122,8 +122,7 @@ Restoring a copy, with the app and every command closed:
    you expect.
 2. Move `yomiflow.db`, `yomiflow.db-wal` and `yomiflow.db-shm` together into another folder. Do not delete them: work
    done after the copy exists only there.
-3. Copy the `.bak` to `yomiflow.db`, then move the `.bak` itself to the folder of step 2. If it stays, the next upgrade
-   between the same schemas uses it again and makes no copy of the work done since.
+3. Copy the `.bak` to `yomiflow.db` and leave the `.bak` where it is: the next upgrade makes its own copy beside it.
 4. Open it with the **older** version of the app, the one that used schema X, or with a fixed newer one. The version that
    made the copy would start the same upgrade again.
 5. Before the next paid run, compare with the provider's bill. The copy does not know what was spent since: the cap

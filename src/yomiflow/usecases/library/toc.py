@@ -3,20 +3,25 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 from dataclasses import dataclass
 
 from lxml import etree
 
+from yomiflow.content.epub.bilingual import semantic_kinds
 from yomiflow.content.epub.book import EpubBook, resolve_href
-from yomiflow.content.epub.markup import NS, XHTML, text_of
+from yomiflow.content.epub.markup import NS, XHTML, local_name, text_of
 from yomiflow.content.segment.placeholder import (
     Skeleton,
-    local_name,
     unescape,
 )
+from yomiflow.content.segment.structure import Segment
 
 # A TOC label may match a short translated paragraph (a styled title) by exact text.
 TOC_TITLE_MAX = 80
+# Lists whose entries name something else than the chapter they point into: a page number, a
+# picture, "Start reading".
+_OTHER_LISTS = {"page-list", "doc-pagelist", "landmarks", "loi", "lot", "loa", "lov"}
 
 
 _TAGS = re.compile(r"<\s*/?\s*t(\d+)\s*/?\s*>")
@@ -97,35 +102,102 @@ def ids_around(el: etree._Element) -> list[str]:
     return [f for f in found if f]
 
 
-def translate_toc(
-    book: EpubBook,
-    anchors: dict[tuple[str, str], str | None],
-    labels: dict[str, str],
-    runs: dict[str, list[Title]],
-    starts: dict[tuple[str, str], int],
-) -> None:
+@dataclass(slots=True)
+class _Met:
+    """A line of the book that :meth:`TocTitles.meet` has seen."""
+
+    seg: Segment
+    label: str  # the line as one line of plain text
+    title: Title
+    is_title: bool
+    claimed: list[tuple[str, str]]
+
+
+class TocTitles:
+    """What a contents entry may be called in Vietnamese, gathered line by line in book order."""
+
+    def __init__(self) -> None:
+        self._headings: dict[str, str] = {}  # heading text → Vietnamese
+        self._short: dict[str, str] = {}  # short other text → Vietnamese (last resort)
+        # (document, fragment) → Vietnamese heading; None = claimed by one left in English
+        self.anchors: dict[tuple[str, str], str | None] = {}
+        # Per document: its headings and short paragraphs in order, and where each anchor's
+        # heading stands among them, for labels made of several titles.
+        self.runs: dict[str, list[Title]] = defaultdict(list)
+        self.starts: dict[tuple[str, str], int] = {}
+
+    @property
+    def labels(self) -> dict[str, str]:
+        return {**self._short, **self._headings}
+
+    def meet(self, seg: Segment) -> _Met:
+        """Every line comes by, translated or not, before the book's text is replaced."""
+        claimed: list[tuple[str, str]] = []
+        run = self.runs[seg.doc_path]
+        if seg.kind == "heading":
+            # Every heading claims its keys in document order, applied or not: a skipped
+            # first heading must not hand its TOC entry to the next heading.
+            keys = [(seg.doc_path, ""), *((seg.doc_path, f) for f in ids_around(seg.element))]
+            claimed = [k for k in keys if k not in self.anchors]
+            self.anchors.update(dict.fromkeys(claimed))
+            self.starts.update(dict.fromkeys(claimed, len(run)))
+        label = plain(seg.text, seg.skeleton)
+        # Prose stands in the list as an empty title, so no label is joined across it.
+        is_title = seg.kind == "heading" or len(label) <= TOC_TITLE_MAX
+        title = Title(fold(label) if is_title else "")
+        run.append(title)
+        return _Met(seg, label, title, is_title, claimed)
+
+    def translated(self, met: _Met, vi_text: str) -> None:
+        if not met.is_title:
+            return
+        vi = met.title.vi = plain(vi_text, met.seg.skeleton)
+        for text in (met.seg.flat_text, met.label):
+            if met.seg.kind == "heading":
+                self._headings[text] = vi
+            else:
+                # Chapter titles styled as <p class="…"> instead of h1-h6: match by exact text.
+                self._short.setdefault(text, vi)
+        self.anchors.update(dict.fromkeys(met.claimed, vi))
+
+
+def translate_toc(book: EpubBook, titles: TocTitles) -> None:
     """Rename nav/NCX entries by the heading(s) they point to; matching text is the fallback."""
+    anchors, labels, runs, starts = titles.anchors, titles.labels, titles.runs, titles.starts
     if not anchors and not labels:
         return
 
-    def vi_for(base: str, href: str, label: str) -> str | None:
+    renamed: dict[tuple[tuple[str, str], str], str] = {}  # contents entries: target and label
+
+    def vi_for(base: str, href: str, label: str, *, other: bool = False) -> str | None:
         target = (book.entry_name(resolve_href(base, href)), href.partition("#")[2])
         label = " ".join(label.split())
-        joined = _joined_title(label, runs.get(target[0], []), starts.get(target, 0))
-        return joined or anchors.get(target) or labels.get(label)  # None: text match
+        vi = _joined_title(label, runs.get(target[0], []), starts.get(target, 0))
+        # Another list follows the contents where both say the same.
+        vi = vi or (renamed.get((target, label)) if other else anchors.get(target))
+        vi = vi or labels.get(label)  # None: text match
+        if vi and not other:
+            renamed[target, label] = vi
+        return vi
 
     for item in book.manifest.values():
         if "nav" in item.properties and book.has(item.path):
-            root = book.document(item.path).getroot()
-            for a in root.iter(f"{XHTML}a"):
-                vi = vi_for(item.path, a.get("href") or "", text_of(a))
+            if (tree := book.side_document(item.path)) is None:
+                continue
+            links = [
+                (any(semantic_kinds(n) & _OTHER_LISTS for n in a.iterancestors()), a)
+                for a in tree.iter(f"{XHTML}a")
+            ]
+            for other, a in sorted(links, key=lambda link: link[0]):  # the contents first
+                vi = vi_for(item.path, a.get("href") or "", text_of(a), other=other)
                 if vi:
                     for child in list(a):
                         a.remove(child)
                     a.text = vi
         elif item.media_type == "application/x-dtbncx+xml" and book.has(item.path):
-            root = book.document(item.path).getroot()
-            for point in root.iter(f"{{{NS['ncx']}}}navPoint"):
+            if (tree := book.side_document(item.path)) is None:
+                continue
+            for point in tree.iter(f"{{{NS['ncx']}}}navPoint"):
                 text_el = point.find("ncx:navLabel/ncx:text", NS)
                 content = point.find("ncx:content", NS)
                 if text_el is None or content is None:

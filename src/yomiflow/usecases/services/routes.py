@@ -118,6 +118,7 @@ def switch_route(settings: Settings, volume_id: int, specs: list[str]) -> RouteV
                 volume_id,
                 budget,
                 eng.retry_notice,
+                cancel=eng.cancel,
                 thinking=spare_effort(settings, choice) if n else effort_for(settings, "translate"),
             )
         except (MissingAPIKeyError, LocalServerDownError) as err:

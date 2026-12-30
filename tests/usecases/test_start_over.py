@@ -11,9 +11,10 @@ from support.pipeline import make_runner, make_translator, run_mock_prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible
+from yomiflow.engines.translate.audit import audit_volume_quality
 from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.reading import read_volume
 from yomiflow.engines.translate.reviewer import resolve_open_issues
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
@@ -22,6 +23,7 @@ from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.cli.output import ExitCode
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import planning, services
 from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.services import translation
@@ -203,7 +205,7 @@ def test_an_automatic_run_that_only_lacked_its_book_is_not_free_to_start_over(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     settings, vol, _hand = _library(tmp_path)
-    monkeypatch.setattr(services, "only_export_left", lambda *_a: True)
+    monkeypatch.setattr(services, "models_done", lambda *_a: True)
     monkeypatch.setattr(planning, "RANGE", (1e4, 2e4))  # the tiny book costs less than a cent
     assert planning.plan(settings, vol, mode="auto").high_usd == 0
     again = planning.plan(settings, vol, mode="auto", start_over="keep")
@@ -326,3 +328,62 @@ def test_no_step_pays_to_edit_text_that_is_about_to_go(
     assert mock.calls == [] and redone.skipped_untranslated == 1
     _actions, rejected, _rounds = resolve_open_issues(settings.db_path, make_runner(mock), "m", vol)
     assert mock.calls == [] and rejected == 0
+
+
+def test_only_a_new_translation_replaces_a_line_left_behind(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A re-translation stopped or was refused: polishing the old text cost money, and took off
+    the mark that asks before exporting it."""
+    settings, vol, _hand = _library(tmp_path)
+    with open_db(settings.db_path) as conn:
+        line = repo.list_segments(conn, volume_id=vol)[3]
+        repo.flag_stale(conn, segment_ids=[line.id])
+        issues = [(line.id, "warning", code, "sai") for code in ("pronoun", "stale")]
+        repo.replace_qa_issues(conn, volume_id=vol, segment_ids=[line.id], issues=issues)
+    mock = MockProvider(responder=_new)
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: mock)
+    for alone in (True, False):
+        services.fix_pronouns(settings, vol, standalone=alone)
+    resolve_open_issues(settings.db_path, make_runner(mock), "m", vol)
+    assert mock.calls == []
+    services.refine(settings, vol, mode="editor", policy="all")
+    asked = "".join(c.messages[-1].content for c in mock.calls)
+    assert asked and line.source_text not in asked  # the lines beside it are still edited
+    services.refine(settings, vol, mode="session", policy="all", force=True)
+    assert _rows(settings, vol)[line.id].flag == "stale"
+    services.retranslate_segments(settings, vol, [line.id])
+    row = _rows(settings, vol)[line.id]
+    assert "MỚI·" in row.text and row.flag is None
+
+
+@pytest.mark.parametrize("step", [read_volume, audit_volume_quality])
+def test_a_review_does_not_judge_text_that_is_about_to_go(
+    tmp_path: Path, step: Callable[..., object]
+) -> None:
+    settings, vol, _hand = _library(tmp_path)
+    with open_db(settings.db_path) as conn:
+        old, *_others, kept = repo.list_segments(conn, volume_id=vol)[3:6]
+        repo.flag_stale(conn, segment_ids=[old.id])
+    mock = MockProvider(responder=lambda _request: "{}")
+    step(settings.db_path, make_runner(mock), "m", vol)
+    asked = "".join(c.messages[-1].content for c in mock.calls)
+    assert kept.source_text in asked and old.source_text not in asked
+
+
+def test_a_line_translated_again_with_the_same_words_is_still_proofread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vol, _hand = _library(tmp_path)
+    with open_db(settings.db_path) as conn:
+        line = repo.list_segments(conn, volume_id=vol)[3]
+        repo.flag_stale(conn, segment_ids=[line.id])
+    mock = MockProvider(responder=lambda _request: "OK")
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: mock)
+    services.refine(settings, vol, mode="editor", policy="all")
+    with open_db(settings.db_path) as conn:
+        conn.execute("UPDATE translation SET flag = NULL WHERE segment_id = ?", (line.id,))
+    before = len(mock.calls)
+    services.refine(settings, vol, mode="editor", policy="all")
+    [call] = mock.calls[before:]  # its scene, and no other
+    assert line.source_text in call.messages[-1].content

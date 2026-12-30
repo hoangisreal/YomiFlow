@@ -18,13 +18,11 @@ import threading
 
 import uvicorn
 from fastapi import FastAPI
-from fastapi.middleware.cors import CORSMiddleware
 
 from yomiflow import __version__
 from yomiflow.infra.llm.keys import install_log_redaction
-from yomiflow.interfaces.web import api_v1
-from yomiflow.interfaces.web.auth import TokenAuth, api_lifespan
-from yomiflow.interfaces.web.guards import install_loopback_guard
+from yomiflow.infra.llm.runtime import record_unanswered
+from yomiflow.interfaces.web import app as web_app
 from yomiflow.interfaces.web.jobs.manager import JobManager
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ConfigError, Settings
@@ -40,8 +38,10 @@ TAURI_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.l
 # is), but a stray env var must not open the API to a remote page either.
 DEV_ORIGIN_ENV = "YOMIFLOW_DEV_ORIGIN"
 LOOPBACK_ORIGIN = re.compile(r"http://(localhost|127\.0\.0\.1):\d{1,5}")
-# Grace period for a clean uvicorn shutdown before we force the exit.
-EXIT_GRACE_S = 5.0
+# Grace period for a clean uvicorn shutdown and the last answers before we force the exit. The
+# shell kills the process 5 seconds after closing stdin (SHUTDOWN_GRACE in sidecar.rs).
+EXIT_GRACE_S = 4.0
+RECORD_WAIT_S = 0.7  # for writing down what is still unanswered then; the database may be busy
 
 
 def allowed_origins(dev_origin: str | None) -> list[str]:
@@ -56,36 +56,27 @@ def allowed_origins(dev_origin: str | None) -> list[str]:
 def create_app(
     token: str, origins: list[str] | None = None, settings: Settings | None = None
 ) -> FastAPI:
-    app = FastAPI(title="YomiFlow", version=__version__, lifespan=api_lifespan)
-    settings = settings or Settings.load()
-    settings.ensure_dirs()
-    jobs = JobManager(settings.db_path)
-    app.state.jobs = jobs
-    api_v1.install(app, settings, jobs)
-    app.add_middleware(TokenAuth, token=token)
-    # Added last = outermost: CORS preflight (no Authorization header) is answered before auth,
-    # and 401 responses still carry CORS headers so the WebView can read the status.
-    allowed = origins or TAURI_ORIGINS
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=allowed,
-        allow_methods=["*"],
-        allow_headers=["Authorization", "Content-Type"],
-    )
-    # Outermost: the token does not replace the Host and Origin checks (README promises both).
-    install_loopback_guard(app, allowed)
-    return app
+    """The app of ``serve`` for the shell: always behind a token, open to the WebView's origins."""
+    return web_app.create_app(settings, access_token=token, origins=origins or TAURI_ORIGINS)
 
 
-def _watch_stdin(server: uvicorn.Server) -> None:
+def _watch_stdin(server: uvicorn.Server, jobs: JobManager) -> None:
     # Blocks until the shell closes its end of the pipe (normal quit or crash).
     for _ in sys.stdin:
         pass
     logger.info("stdin closed; shutting down")
+    jobs.stop_all()  # at once: a job would go on paying while the server says goodbye
     server.should_exit = True
-    timer = threading.Timer(EXIT_GRACE_S, os._exit, args=(0,))
+    timer = threading.Timer(EXIT_GRACE_S, _force_exit)
     timer.daemon = True
     timer.start()
+
+
+def _force_exit() -> None:
+    writer = threading.Thread(target=record_unanswered, daemon=True)
+    writer.start()
+    writer.join(RECORD_WAIT_S)
+    os._exit(0)
 
 
 def main() -> int:
@@ -139,14 +130,15 @@ def _serve(token: str, settings: Settings) -> None:
         timeout_graceful_shutdown=1,
     )
     server = uvicorn.Server(config)
-    threading.Thread(target=_watch_stdin, args=(server,), daemon=True).start()
+    threading.Thread(target=_watch_stdin, args=(server, app.state.jobs), daemon=True).start()
     logger.info("sidecar ready: version %s, port %d", __version__, port)
     print(f"READY {port}", flush=True)
     try:
         server.run(sockets=[sock])
     finally:
         app.state.opds_share.stop()
-        app.state.jobs.close()
+        # An answer may still come before the timer ends the process.
+        app.state.jobs.close(wait=EXIT_GRACE_S)
 
 
 if __name__ == "__main__":

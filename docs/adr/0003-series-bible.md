@@ -1,6 +1,6 @@
 # ADR-0003: Phase 1 builds a reviewed series bible (map → reduce)
 
-**Status:** accepted
+**Status:** accepted (amended 2026-12-29)
 
 ## Context
 Vietnamese needs a pronoun pair for every speaker and listener, and names must stay the same across a series. A
@@ -19,9 +19,12 @@ scene-level translator cannot see enough of the book to decide either.
   edges; `queue --auto-approve` does not, because nobody looked. Pinned edges can only be proposed against.
 - The glossary holds proper names and setting terms. Approved entries are mandatory for Phase 2, proposed ones hints.
 - Two characters merge only when one's primary name is the other's name or alias. A shared alias alone means two
-  people: a real run once merged a heroine into the narrator (2026-12-09).
+  people: a real run once merged a heroine into the narrator (2026-12-09). For the same reason a known character takes
+  over no name that somebody else answers to, and a new code is never another's name (added 2026-12-29).
+- Pairs without usable words are asked about once more. A model that does not manage loses them; when it could not be
+  asked (budget, connection, key) Phase 1 ends with that error, and the next run asks only this (added 2026-12-29).
 - The bible is one JSON per series plus hashed snapshots. A rerun replaces only that volume's `proposed` entries, in
-  one transaction.
+  one transaction; a partial one keeps the narrators of the chapters it could not read.
 
 ## Consequences
 Address quality depends on the review; ADR-0004 makes it a matter of picking relations, not words.

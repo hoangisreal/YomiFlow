@@ -60,6 +60,12 @@ def test_a_free_model_is_coded(tmp_path: Path) -> None:
     with pytest.raises(ProviderError) as err:
         services.translator(settings, 1)
     assert _code(err.value) == "free_model_refused"
+    # Reading ahead sends the book as well, with both of its models.
+    free = ModelChoice.parse("openrouter:example/model:free")
+    for stage in ("prescan_map", "prescan_reduce"):
+        with pytest.raises(ProviderError) as err:
+            services.prescan(settings.model_copy(update={stage: free}), 1)
+        assert _code(err.value) == "free_model_refused"
 
 
 def test_import_refusals_are_coded(tmp_path: Path) -> None:

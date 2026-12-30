@@ -7,7 +7,6 @@ import re
 import sqlite3
 import threading
 from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -24,6 +23,7 @@ from yomiflow.engines.lines import (
     translator_note_of,
     with_translator_note,
 )
+from yomiflow.engines.pool import run_pool
 from yomiflow.engines.translate import prompt, rules
 from yomiflow.engines.translate.parse import (
     SHORT,
@@ -32,7 +32,6 @@ from yomiflow.engines.translate.parse import (
     polish,
 )
 from yomiflow.engines.translate.state import (
-    Cancelled,
     Ctx,
     Progress,
     RouteEntry,
@@ -51,6 +50,7 @@ from yomiflow.infra.llm.types import LLMRequest, Message, Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, open_db, transaction
 from yomiflow.infra.store.errors import HumanLockedError
+from yomiflow.shared.errors import Cancelled
 
 logger = logging.getLogger(__name__)
 
@@ -114,8 +114,9 @@ class RunBase:
         self.max_output_tokens = max_output_tokens
         # Per-part scene metadata stored on thread-local storage (never mutated across threads).
         self._tls.scene_pairs = {}
-        self._tls.scene_meta = {}
+        self._tls.scene_chapter = {}
         self._tls.scene_dynamic = {}
+        self._tls.repeats = {}  # segment id → how many lines before it in the part say the same
         self.temperature = temperature
         self.repair_rounds = repair_rounds
         self.progress = progress or (lambda _p, _m: None)
@@ -142,6 +143,7 @@ class RunBase:
         # Chapters that lost a scene to an outage (not to a refusal): worth one more pass.
         self._outage_chapters: set[int] = set()
         self._stats = RunStats()
+        self.answered: set[int] = set()  # lines asked again whose reply came, used or not
         self._done_scenes = 0
         self._total_scenes = 1
         # translate_volume counts replayed scenes as done (a resume); re-translation modes only
@@ -302,38 +304,7 @@ class RunBase:
         )
 
     def _run_pool[T](self, work: Callable[[T], None], items: Sequence[T]) -> None:
-        """Run ``work`` over ``items`` in parallel; Ctrl-C stops the paid calls at once."""
-        idle = threading.Condition()
-        busy = 0
-
-        def tracked(item: T) -> None:
-            nonlocal busy
-            with idle:
-                busy += 1
-            try:
-                work(item)
-            finally:
-                with idle:
-                    busy -= 1
-                    idle.notify_all()
-
-        with ThreadPoolExecutor(max_workers=self.concurrency) as pool:
-            try:
-                futures = [pool.submit(tracked, item) for item in items]
-                # Short waits: Windows delivers Ctrl-C to the main thread only between them.
-                while wait(futures, timeout=0.5).not_done:
-                    pass
-            except KeyboardInterrupt:
-                self._halt_calls()
-                pool.shutdown(wait=False, cancel_futures=True)
-                # Wait for the calls in flight, whose text is saved. Leaving the pool is not
-                # enough: it forgets a thread that Ctrl-C caught while it was being started.
-                with idle:
-                    while busy:
-                        idle.wait(0.5)
-                raise
-        for future in futures:
-            future.result()
+        run_pool(work, items, workers=self.concurrency, halt=self._halt_calls)
 
     def _halt_calls(self) -> None:
         self._halt.set()
@@ -344,9 +315,6 @@ class RunBase:
             runners.append(self.fallback[0])
         for runner in runners:
             runner.stop_calls()
-        logger.warning(
-            "đang dừng ngay: không gọi model thêm lần nào, chỉ chờ lưu các câu trả lời đang về"
-        )
 
     def _finish_volume(self, conn: sqlite3.Connection, volume_id: int) -> None:
         segs = repo.list_segments(conn, volume_id=volume_id)
@@ -446,8 +414,9 @@ class RunBase:
         model: str | None = None,
         *,
         fixing: bool = False,
-    ) -> None:
-        """``fixing``: the line's text changes, its translator's note does not (ADR-0019), so the
+    ) -> bool:
+        """Whether the text was stored: a line the user locked meanwhile keeps theirs.
+        ``fixing``: the line's text changes, its translator's note does not (ADR-0019), so the
         note stored now is kept: the user may have written it while the model answered."""
         # NFC before the rules: rule patterns are stored precomposed, and a model may answer with
         # combining marks that would otherwise never match.
@@ -474,14 +443,15 @@ class RunBase:
             # The user locked it while we were translating: their text wins, ours is dropped.
             logger.info("segment %d was locked during translation; skipped", seg.id)
             self._not_failed(seg.id)
-            return
+            return False
         if not wrote:
             logger.info("segment %d keeps its real translation over the dry run's echo", seg.id)
-            return
+            return False
         self._not_failed(seg.id)
         if origin != "cache":
             with self._lock:
                 self._stats.segments_written += 1
+        return True
 
     def _not_failed(self, seg_id: int) -> None:
         """A line counted as failed has a text after all: a later try's, or the user's own."""

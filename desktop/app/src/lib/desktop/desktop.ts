@@ -27,6 +27,25 @@ export function inDesktop(): boolean {
   return isTauri()
 }
 
+/** Asks `mayClose` when the user closes the window; returns the stop. The shell (`closing.rs`) asks
+ * once each time it is told that something is unsaved, so that a page that hangs can be closed. */
+export function beforeClose(mayClose: () => Promise<boolean>): () => void {
+  if (!isTauri()) return () => {}
+  let on = true
+  const failed = (err: unknown) => console.warn('cannot ask before the window closes', err)
+  const tell = (unsaved: boolean) => void tauriInvoke('set_unsaved', { unsaved }).catch(failed)
+  const stop = tauriListen('close-asked', () => {
+    if (on) tell(true)
+    void mayClose().then((yes) => (yes ? tauriInvoke('close_window') : undefined)).catch(failed)
+  })
+  stop.then(() => on && tell(true), failed) // only once the question can be heard
+  return () => {
+    on = false
+    tell(false)
+    void stop.then((off) => off(), () => undefined)
+  }
+}
+
 /** System notification; the shell shows it only while the window is in the background. */
 export async function notify(title: string, body: string): Promise<void> {
   try {

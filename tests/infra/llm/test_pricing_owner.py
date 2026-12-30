@@ -7,10 +7,10 @@ from pathlib import Path
 
 import pytest
 
-from yomiflow.engines.prescan.phase1 import Cancelled
 from yomiflow.infra.llm.pricing import cost_usd, price_for
 from yomiflow.infra.llm.profiles import PRESETS, ModelPrice, ProviderProfile, vendor_of
 from yomiflow.infra.llm.types import Usage
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings
 

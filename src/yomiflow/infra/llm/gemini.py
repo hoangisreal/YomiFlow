@@ -37,7 +37,8 @@ _THINKING_LEVEL = {
     "high": types.ThinkingLevel.HIGH,
 }
 _REFUSALS = {"SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "RECITATION", "SPII"}
-# A long scene can take minutes; without a timeout a dead connection hangs the job forever.
+# A long scene can take minutes; without a timeout a dead connection hangs the job forever. The
+# profile's ``timeout_s`` replaces it.
 TIMEOUT_MS = 300_000
 # Opening a connection takes a second at most when the network is there. The SDK sends one
 # timeout for the whole request, which httpx also uses for the connect phase, so a network that
@@ -96,7 +97,7 @@ class GeminiProvider:
             client = genai.Client(
                 api_key=key,
                 http_options=types.HttpOptions(
-                    timeout=TIMEOUT_MS,
+                    timeout=(self.profile.timeout_s or 0) * 1000 or TIMEOUT_MS,
                     client_args={"event_hooks": {"request": [_short_connect]}},
                 ),
             )

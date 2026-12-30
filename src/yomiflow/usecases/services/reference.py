@@ -170,11 +170,14 @@ def reference_view(settings: Settings, volume_id: int) -> ReferenceView | None:
         return _reference_view(conn, settings, volume_id, alignment)
 
 
+@_locked
 def remove_reference(settings: Settings, volume_id: int) -> bool:
     """Delete the stored alignment (the user's copy of the text). The notebook keeps what was
     learnt, and the style examples stay until the user clears them."""
     with open_db(settings.db_path) as conn:
         repo.get_volume(conn, volume_id)
+        with transaction(conn):  # the answers of a stopped run quote that text
+            repo.delete_events(conn, volume_id=volume_id, kind=ref_learn.REPLY_EVENT)
     return delete_alignment(settings.data_dir, volume_id)
 
 
@@ -202,6 +205,8 @@ def learn_from_reference(
     proposals (ADR-0017). Uses the Phase 1 map model, the volume budget and the volume lock."""
     if settings.prescan_map.model.endswith(":free"):
         raise _free_refused(ProviderError, settings.prescan_map, "bước học từ bản dịch tham khảo")
+    # One event for the runner and the off-peak wait: Ctrl-C sets it.
+    cancel = cancel or threading.Event()
     alignment = _alignment(settings, volume_id)
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, volume_id)
@@ -210,8 +215,19 @@ def learn_from_reference(
         budget = volume_budget(conn, settings, volume_id)
         groups = ref_learn.batches(ref_learn.learn_pairs(conn, alignment))
         known = [c.name for c in load_bible(conn, vol.series_id).characters]
+        stored = {
+            str(e["key"]): ref_learn.LearnReply.model_validate(e["reply"])
+            for e in repo.list_events(conn, volume_id=volume_id, kind=ref_learn.REPLY_EVENT)
+        }
+
+    def keep(key: str, reply: ref_learn.LearnReply) -> None:
+        payload = {"key": key, "reply": reply.model_dump(by_alias=True)}
+        with open_db(settings.db_path) as conn, transaction(conn):
+            repo.add_event(conn, volume_id=volume_id, kind=ref_learn.REPLY_EVENT, payload=payload)
+
     notice = RetryNotice(progress)
-    runner = make_runner(settings.prescan_map, settings, volume_id, budget, notice)
+    runner = make_runner(settings.prescan_map, settings, volume_id, budget, notice, cancel=cancel)
+    dry = runner.provider.name == repo.DRY_RUN_MODEL
     report = notice.report if progress is not None else (lambda _f, _m: None)
     report(0.02, "bắt đầu")
     tally, failed = ref_learn.ask_batches(
@@ -221,11 +237,12 @@ def learn_from_reference(
         known,
         concurrency=settings.concurrency,
         progress=report,
-        cancel=cancel or threading.Event(),
+        cancel=cancel,
         before_call=offpeak_gate(settings, cancel) or (lambda _m: None),
         lang=vol.source_lang,
+        stored=stored,
+        keep=None if dry else keep,
     )
-    dry = runner.provider.name == repo.DRY_RUN_MODEL
     merged = ref_learn.MergeReport()
     if not dry:  # a --dry-run reads nothing: it must not touch the notebook
         with open_db(settings.db_path) as conn, transaction(conn):
@@ -244,6 +261,8 @@ def learn_from_reference(
                     **merged.model_dump(exclude={"kept"}),
                 },
             )
+            if not failed:
+                repo.delete_events(conn, volume_id=volume_id, kind=ref_learn.REPLY_EVENT)
             if merged.added or merged.updated or merged.proposals:
                 # New or changed suggestions need the same review as Phase 1's: an approved
                 # volume goes back to waiting for approval before it is translated.

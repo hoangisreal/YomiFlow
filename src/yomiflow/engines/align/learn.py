@@ -9,6 +9,7 @@ reviews them like Phase 1 results, and nothing they already set is overwritten.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import math
 import re
@@ -16,8 +17,7 @@ import sqlite3
 import threading
 import unicodedata
 from collections import Counter
-from collections.abc import Callable, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Annotated
 
@@ -34,13 +34,12 @@ from yomiflow.content.bible.model import (
     Edge,
     GlossaryEntry,
     StyleExample,
+    free_id,
     slugify,
 )
 from yomiflow.content.bible.terms import is_address_term
 from yomiflow.engines.align.store import HIGH_CONFIDENCE, ReferenceAlignment
-
-# The off-peak gate and the job runner already know this one: a stop before merging.
-from yomiflow.engines.prescan.phase1 import Cancelled
+from yomiflow.engines.pool import run_pool
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -51,11 +50,15 @@ from yomiflow.infra.llm.jsonout import ask_json
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.store import repo
 
+# The off-peak gate and the job runner already know this one: a stop before merging.
+from yomiflow.shared.errors import Cancelled
+
 logger = logging.getLogger(__name__)
 
 LEARN_VERSION = "lrn-v1"
 LEARN_VERSION_JA = f"{LEARN_VERSION}-ja-v1"
 LEARN_HEADER = "TASK: learn reference"
+REPLY_EVENT = "reference.reply"  # one batch's answer, until a run has heard them all
 # Input per call (English + Vietnamese characters) and for the whole volume: a volume is
 # ~1M characters of both, but names and address pairs repeat; dialogue carries them.
 BATCH_CHARS = 30_000
@@ -235,17 +238,17 @@ def _has_word(haystack: str, word: str) -> bool:
     return re.search(rf"(?<!\w){re.escape(_norm(word))}(?!\w)", haystack) is not None
 
 
-def _grounded(evidence: str, batch: Sequence[PairText], pair: int | None) -> bool:
-    """The excerpt really is in the Vietnamese text (of its pair, when the number is valid)."""
-    q = _norm(evidence).strip("\"' .")
-    if len(q) < MIN_EVIDENCE_CHARS:
-        return False
+def _grounded(evidence: str, batch: Sequence[PairText], pair: int | None) -> str:
+    """The parts of the excerpt that really are in the Vietnamese text (of its pair, when the
+    number is valid); "" when one is not. Bits too short to prove anything may add a word."""
     where = [batch[pair - 1]] if pair is not None and 0 < pair <= len(batch) else batch
     hay = " ".join(_norm(p.vi) for p in where)
-    pieces = [x.strip("\"' .") for x in q.split("...")]
-    return all(x in hay for x in pieces if len(x) >= MIN_EVIDENCE_CHARS) and any(
-        len(x) >= MIN_EVIDENCE_CHARS for x in pieces
-    )
+    # Whole words only: "anh về" is not in "nhanh về".
+    pieces = [re.sub(r"^\W+|\W+$", "", x) for x in _norm(evidence).split("...")]
+    long = [x for x in pieces if len(x) >= MIN_EVIDENCE_CHARS]
+    if not long or not all(_has_word(hay, x) for x in long):
+        return ""
+    return " ... ".join(x for x in pieces if x in long or (x and _has_word(hay, x)))
 
 
 @dataclass
@@ -297,13 +300,12 @@ class Tally:
             )
         for a in reply.address:
             words = (a.self_term.strip().lower(), a.other_term.strip().lower())
-            ev = _norm(a.evidence)
+            shown = _grounded(a.evidence, batch, a.pair)
             if (
                 not (a.speaker.strip() and a.listener.strip())
                 or not all(is_address_term(w) for w in words)
-                or not _grounded(a.evidence, batch, a.pair)
                 # The quote must show the words, or it proves nothing about them.
-                or not any(_has_word(ev, w) for w in words)
+                or not any(_has_word(shown, w) for w in words)
             ):
                 self.dropped += 1
                 continue
@@ -328,14 +330,6 @@ class MergeReport(BaseModel):
     kept: list[str] = Field(default_factory=list)  # what differs from your choices, readable
 
 
-def _new_id(bible: Bible, name: str) -> str:
-    base = slugify(name)
-    cid, n = base, 2
-    while bible.by_id(cid) is not None:
-        cid, n = f"{base}-{n}", n + 1
-    return cid
-
-
 def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
     """Put what was learnt into ``bible`` as proposed entries; reviewed ones are never changed.
 
@@ -352,7 +346,7 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
         en = name_of(key)
         found = bible.by_name(en)
         if found is None:
-            found = Character(id=_new_id(bible, en), name=en, origin=REFERENCE)
+            found = Character(id=free_id(bible, slugify(en)), name=en, origin=REFERENCE)
             bible.characters.append(found)
             report.added += 1
         return found
@@ -367,6 +361,8 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
             continue
         if existing.name_vi == vi:
             existing.evidence = list(dict.fromkeys(existing.evidence + evidence))[:MAX_EVIDENCE]
+            if existing.status == "proposed":  # a later guess must not replace it
+                existing.origin = REFERENCE
             report.confirmed += 1
         elif existing.status != "proposed":
             report.kept.append(
@@ -396,6 +392,8 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
             report.added += 1
         elif g.target == vi:
             g.evidence = list(dict.fromkeys(g.evidence + evidence))[:MAX_EVIDENCE]
+            if g.status == "proposed":
+                g.origin = REFERENCE
             report.confirmed += 1
         elif g.status != "proposed":
             report.kept.append(f"{g.source}: bạn chọn “{g.target}”, bản dịch viết “{vi}”")
@@ -466,11 +464,6 @@ def merge_learned(bible: Bible, tally: Tally, *, volume: int) -> MergeReport:
 
 
 # ------------------------------------------------------------------ the paid run
-class LearnOutcome(BaseModel):
-    batches: int
-    failed_batches: int
-    dropped: int  # answers that did not match the text they quoted
-    report: MergeReport
 
 
 def ask_batches(
@@ -484,21 +477,29 @@ def ask_batches(
     cancel: threading.Event,
     before_call: Callable[[str], None],
     lang: str = "en",
+    stored: Mapping[str, LearnReply] | None = None,
+    keep: Callable[[str, LearnReply], None] | None = None,
 ) -> tuple[Tally, int]:
-    """Ask every batch; returns the checked answers and how many batches failed."""
+    """Ask every batch; returns the checked answers and how many batches failed.
+
+    ``keep`` gets each answer as it comes, under its batch's key. Handed back as ``stored``, it is
+    not asked, and paid, for again after a run that stopped."""
     system, _version = learn_prompt(lang)
-    replies: dict[int, LearnReply] = {}
+    # Without the names known so far: they only help the spelling, and a run adds to them.
+    asked = ("\x1f".join((model, system, batch_message(g, [], lang))) for g in groups)
+    keys = [hashlib.sha256(text.encode()).hexdigest() for text in asked]
+    replies = {k: stored[key] for k, key in enumerate(keys) if stored and key in stored}
     failed: list[LLMError] = []
     lock = threading.Lock()
     stop = threading.Event()
-    done = 0
+    done = len(replies)
 
     def one(k: int) -> None:
         nonlocal done
-        if cancel.is_set() or stop.is_set():
+        if cancel.is_set():
             return
         before_call(model)
-        if cancel.is_set() or stop.is_set():
+        if cancel.is_set() or stop.is_set():  # another batch failed for all during the wait
             return
         try:
             reply = ask_json(
@@ -518,14 +519,20 @@ def ask_batches(
             with lock:
                 failed.append(exc)
             return
+        if keep is not None:
+            keep(keys[k], reply)
         with lock:
             replies[k] = reply
             done += 1
             # A fixed form the app translates (desktop/app/src/lib/jobs/progress.ts).
             progress(0.05 + 0.9 * done / len(groups), f"học {done}/{len(groups)}")
 
-    with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
-        list(pool.map(one, range(len(groups))))
+    def halt() -> None:
+        cancel.set()  # also ends the wait for off-peak hours
+        runner.stop_calls()
+
+    todo = [k for k in range(len(groups)) if k not in replies]
+    run_pool(one, todo, workers=concurrency, halt=halt)
     if cancel.is_set():
         raise Cancelled
     if failed and not replies:

@@ -1,5 +1,6 @@
 """Open the SQLite DB and apply numbered SQL migrations."""
 
+import filecmp
 import logging
 import os
 import re
@@ -161,7 +162,8 @@ def _sync_folder(folder: Path) -> None:
 
 def _usable_backup(path: Path, version: int) -> bool:
     """A whole, readable database of the schema ``version``. Copies written before backups were
-    renamed into place can be cut off midway."""
+    renamed into place can be cut off midway. One that cannot be opened now (locked, no access)
+    may still be good: it counts as usable, so that it is never written over."""
     try:
         with closing(sqlite3.connect(path)) as conn:
             if int(conn.execute("PRAGMA user_version").fetchone()[0]) != version:
@@ -169,23 +171,54 @@ def _usable_backup(path: Path, version: int) -> bool:
             return str(conn.execute("PRAGMA quick_check").fetchone()[0]) == "ok"
     except sqlite3.DatabaseError as exc:
         logger.warning("bản sao lưu %s không đọc được: %s", path, exc)
+        return isinstance(exc, sqlite3.OperationalError)
+
+
+def _backup_name(base: str, number: int) -> Path:
+    return Path(f"{base}.bak" if number <= 1 else f"{base}.{number}.bak")
+
+
+def _backup_numbers(base: str) -> Iterator[int]:
+    name = re.compile(re.escape(Path(base).name) + r"(?:\.(\d+))?\.bak")
+    for file in Path(base).parent.iterdir():
+        if match := name.fullmatch(file.name):
+            yield int(match[1] or 1)
+
+
+def _same_bytes(one: Path, other: Path) -> bool:
+    try:
+        return filecmp.cmp(one, other, shallow=False)
+    except OSError:  # cannot be read now: keep both
         return False
 
 
 def _backup_before_migration(
     conn: sqlite3.Connection, file: str, current: int, latest: int
 ) -> None:
-    """Hand edits live in this file: keep a copy before a schema change touches it."""
-    target = Path(f"{file}.pre-migration-v{current}-to-v{latest}.bak")
+    """Hand edits live in this file: keep a copy before a schema change touches it.
+
+    An earlier copy never stands in for this one: a reader who restored it and went on working
+    has newer lines (#186). The new copy is dropped only when it is the same, byte for byte, so
+    a migration that fails at every start does not add one each time.
+    """
+    base = f"{file}.pre-migration-v{current}-to-v{latest}"
     # Copies killed midway; no one else writes here while we hold the migration lock.
-    for left in target.parent.iterdir():
-        if left.name.startswith(f"{target.name}.") and left.name.endswith(".tmp"):
+    for left in Path(file).parent.iterdir():
+        if left.name.startswith(f"{Path(base).name}.") and left.name.endswith(".tmp"):
             _remove_partial(left)
-    if target.exists():
-        if _usable_backup(target, current):
-            return
-        logger.warning("bản sao lưu %s không dùng được, sao lưu lại", target)
+    # The highest number is the newest copy, also when the reader moved an earlier one away.
+    newest = max(_backup_numbers(base), default=0)
+    earlier = _backup_name(base, newest)
+    if newest and not _usable_backup(earlier, current):
+        logger.warning("bản sao lưu %s không dùng được, sao lưu lại", earlier)
+        _write_backup(conn, earlier)
+        return
+    target = _backup_name(base, newest + 1)
     _write_backup(conn, target)
+    if newest and _same_bytes(earlier, target):
+        with suppress(OSError):  # held by a scanner (Windows): one copy too many does no harm
+            target.unlink()
+        return
     logger.warning(
         "đã sao lưu cơ sở dữ liệu vào %s trước khi nâng cấp v%d -> v%d", target, current, latest
     )

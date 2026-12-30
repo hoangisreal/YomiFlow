@@ -6,12 +6,15 @@ Every book and "translation" here is generated (tests/support/ref_builder.py); m
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections import Counter
+from functools import partial
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from support.llm_fakes import InterruptedWait
 from support.ref_builder import make_chapters, write_en, write_vi
 
 from yomiflow.content.bible.io import load_bible, save_bible
@@ -30,10 +33,10 @@ from yomiflow.engines.align.aligner import align_chapters, align_paragraphs
 from yomiflow.engines.align.reader import read_reference
 from yomiflow.engines.align.store import load_alignment, reference_path
 from yomiflow.engines.translate.prompt import STYLE_EXAMPLES_HEADING, system_prompt
-from yomiflow.infra.llm.errors import BudgetExceededError
+from yomiflow.infra.llm.errors import BudgetExceededError, FatalProviderError, ProviderError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
-from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
@@ -41,10 +44,11 @@ from yomiflow.infra.store.errors import StoreError
 from yomiflow.infra.system import filelock
 from yomiflow.interfaces import cli
 from yomiflow.interfaces.web.app import create_app
-from yomiflow.shared.errors import code_of
+from yomiflow.shared.errors import Cancelled, code_of
 from yomiflow.usecases import services
 from yomiflow.usecases.config import ModelChoice, Settings
 from yomiflow.usecases.library.importing import import_epub
+from yomiflow.usecases.library.reimport import reimport_volume
 
 
 # ------------------------------------------------------------------ aligner
@@ -235,7 +239,12 @@ def _mock_runner(
     monkeypatch: pytest.MonkeyPatch, provider: MockProvider, model: str = "mock"
 ) -> None:
     def runner(
-        choice: ModelChoice, settings: Settings, vid: int | None, budget: Budget, *_a: object
+        choice: ModelChoice,
+        settings: Settings,
+        vid: int | None,
+        budget: Budget,
+        *_a: object,
+        **_k: object,
     ) -> LLMRunner:
         return LLMRunner(provider, budget=budget)
 
@@ -362,6 +371,103 @@ def test_learned_words_fill_a_new_pair_and_survive_a_phase1_rerun() -> None:
     assert merged.glossary[0].target == "Cổng Trăng"
     merged_tomo = merged.by_name("Tomo")
     assert merged_tomo is not None and merged_tomo.name_vi == "Tomo"
+
+
+def test_a_stopped_learn_goes_on_with_the_batches_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(learn, "batches", partial(learn.batches, limit=1_500))
+    settings, vid = _volume(tmp_path)
+    settings = settings.model_copy(update={"concurrency": 1})
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    whole = MockProvider(responder=_reply)
+    _mock_runner(monkeypatch, whole)
+    other, theirs = _volume(tmp_path / "other")
+    services.add_reference(other, theirs, _vi_file(tmp_path / "other"))
+    at_once = services.learn_from_reference(other, theirs)
+    total = len(whole.calls)
+    assert total >= 4
+
+    cancel = threading.Event()
+
+    def stopping(request: LLMRequest) -> str:
+        if len(mock.calls) == 3:
+            cancel.set()
+        if len(mock.calls) == 5:
+            raise ProviderError("trả lời hỏng")
+        return _reply(request)
+
+    mock = MockProvider(responder=stopping)
+    _mock_runner(monkeypatch, mock)
+    with pytest.raises(Cancelled):
+        services.learn_from_reference(settings, vid, cancel=cancel)
+    assert len(mock.calls) == 3
+    # One batch fails for good: what the others said is merged, and only it is asked again.
+    first = services.learn_from_reference(settings, vid)
+    assert (first.batches, first.failed_batches, len(mock.calls)) == (total, 1, total)
+    second = services.learn_from_reference(settings, vid)
+    assert (second.failed_batches, len(mock.calls)) == (0, total + 1)
+    assert second.dropped == at_once.dropped
+    with open_db(settings.db_path) as conn, open_db(other.db_path) as conn2:
+        got, want = load_bible(conn, 1), load_bible(conn2, 1)
+    assert {(e.src, e.dst, e.self_term) for e in got.edges} == {
+        (e.src, e.dst, e.self_term) for e in want.edges
+    }
+    # A run that heard every batch is over: learning again asks again.
+    services.learn_from_reference(settings, vid)
+    assert len(mock.calls) == total + 1 + total
+
+
+def test_removing_the_translation_removes_the_answers_about_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(learn, "batches", partial(learn.batches, limit=1_500))
+    settings, vid = _volume(tmp_path)
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    cancel = threading.Event()
+
+    def stopping(request: LLMRequest) -> str:
+        cancel.set()
+        return _reply(request)
+
+    _mock_runner(monkeypatch, MockProvider(responder=stopping))
+    with pytest.raises(Cancelled):
+        services.learn_from_reference(settings, vid, cancel=cancel)
+
+    def kept() -> int:
+        with open_db(settings.db_path) as conn:
+            return len(repo.list_events(conn, volume_id=vid, kind=learn.REPLY_EVENT))
+
+    assert kept() >= 1
+    # Not under a run that is still learning: its next answer would be stored after this.
+    with services.volume_lock(settings, vid), pytest.raises(StoreError, match="lượt chạy khác"):
+        services.remove_reference(settings, vid)
+    services.remove_reference(settings, vid)
+    assert kept() == 0
+
+
+def test_a_reimport_keeps_the_answers_of_a_stopped_learn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(learn, "batches", partial(learn.batches, limit=1_500))
+    settings, vid = _volume(tmp_path)
+    settings = settings.model_copy(update={"concurrency": 1})
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    cancel = threading.Event()
+
+    def stopping(request: LLMRequest) -> str:
+        if len(mock.calls) == 2:
+            cancel.set()
+        return _reply(request)
+
+    mock = MockProvider(responder=stopping)
+    _mock_runner(monkeypatch, mock)
+    with pytest.raises(Cancelled):
+        services.learn_from_reference(settings, vid, cancel=cancel)
+    with open_db(settings.db_path) as conn:
+        new = reimport_volume(conn, vid, None, books_dir=settings.books_dir).volume_id
+    services.add_reference(settings, new, _vi_file(tmp_path))
+    assert services.learn_from_reference(settings, new).batches == len(mock.calls)
 
 
 def test_learning_needs_a_reference_and_runs_under_budget_and_lock(
@@ -681,13 +787,21 @@ def test_call_name_change_on_matching_edge_counts_as_updated() -> None:
     assert bible.edges[0].call_name == "Tomo-kun"
 
 
+def test_ctrl_c_ends_the_wait_before_a_retry_while_learning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings, vid = _volume(tmp_path)
+    services.add_reference(settings, vid, _vi_file(tmp_path))
+    busy = InterruptedWait(_reply, good=0)
+    monkeypatch.setattr(services.runners, "make_provider", lambda *_a, **_k: busy)
+    started = time.monotonic()
+    with pytest.raises(KeyboardInterrupt):
+        services.learn_from_reference(settings, vid)
+    assert time.monotonic() - started < 10
+    assert busy.calls <= settings.concurrency
+
+
 def test_ask_batches_stops_queued_batches_on_fatal_error() -> None:
-    import threading
-
-    from yomiflow.infra.llm.errors import FatalProviderError
-    from yomiflow.infra.llm.mock import MockProvider
-    from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
-
     seen: list[int] = []
 
     def boom(_req: object) -> str:
@@ -708,6 +822,36 @@ def test_ask_batches_stops_queued_batches_on_fatal_error() -> None:
             before_call=lambda _m: None,
         )
     assert len(seen) == 1
+
+
+def test_a_batch_waiting_for_off_peak_hours_is_not_sent_after_a_fatal_error() -> None:
+    waiting, failed, sent = threading.Event(), threading.Event(), []
+
+    def boom(_req: object) -> str:
+        sent.append(1)
+        assert waiting.wait(5)
+        threading.Timer(0.2, failed.set).start()
+        raise FatalProviderError("bad key")
+
+    entered = iter([False, True])  # the second batch has to wait
+
+    def gate(_model: str) -> None:
+        if next(entered):
+            waiting.set()
+            assert failed.wait(5)
+
+    with pytest.raises(FatalProviderError):
+        learn.ask_batches(
+            LLMRunner(MockProvider(responder=boom)),
+            "m",
+            [[learn.PairText(chapter=1, en="a", vi="b")] for _ in range(2)],
+            ["Rin"],
+            concurrency=2,
+            progress=lambda _f, _m: None,
+            cancel=threading.Event(),
+            before_call=gate,
+        )
+    assert len(sent) == 1
 
 
 def test_reference_upload_rejects_over_256mb_with_413(tmp_path: Path) -> None:

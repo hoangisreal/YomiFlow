@@ -12,16 +12,14 @@ switch and price table. Vendor differences handled here (checked 2026-12-06):
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import json
 import logging
 import math
-import threading
 import time
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 import openai
 from openai import OpenAI
@@ -39,6 +37,7 @@ from yomiflow.infra.llm.errors import (
     TruncatedError,
     http_error,
     quoted,
+    retry_after,
 )
 from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import (
@@ -66,16 +65,18 @@ LIST_MODELS_TIMEOUT_S = 15.0
 CONNECT_TIMEOUT_S = 10.0
 
 
-def _retry_after(exc: openai.APIStatusError) -> float | None:
-    value = exc.response.headers.get("retry-after") if exc.response is not None else None
-    try:
-        return float(value) if value is not None else None
-    except ValueError:
-        return None
-
-
 def _int(obj: Any, name: str) -> int:
-    return int(getattr(obj, name, 0) or 0)
+    """A token count; 0 when the vendor left it out or sent something that is not a number."""
+    return int(_non_negative_float(getattr(obj, name, None)) or 0)
+
+
+def _text(content: Any) -> str:
+    """The answer without its reasoning: Mistral's reasoning models send a list of typed chunks
+    where the others send a string."""
+    if isinstance(content, list):
+        parts = [_extra_field(c, "text") for c in content if _extra_field(c, "type") == "text"]
+        return "".join(p for p in parts if isinstance(p, str))
+    return content if isinstance(content, str) else ""
 
 
 def _non_negative_float(value: Any) -> float | None:
@@ -84,7 +85,7 @@ def _non_negative_float(value: Any) -> float | None:
         return None
     try:
         parsed = float(value)
-    except TypeError, ValueError:
+    except TypeError, ValueError, OverflowError:
         return None
     if not math.isfinite(parsed) or parsed < 0:
         return None
@@ -158,6 +159,19 @@ def _cache_tokens(u: Any) -> tuple[int, int, int]:
     return hit, max(prompt - hit - write, 0), write
 
 
+def _usage(u: Any) -> Usage:
+    hit, miss, write = _cache_tokens(u)
+    return Usage(
+        input_tokens=_int(u, "prompt_tokens"),
+        cache_hit_tokens=hit,
+        cache_miss_tokens=miss,
+        cache_write_tokens=write,
+        output_tokens=_int(u, "completion_tokens"),
+        reasoning_tokens=_int(getattr(u, "completion_tokens_details", None), "reasoning_tokens"),
+        cost_usd=_usage_cost(u),
+    )
+
+
 def user_agent() -> str:
     # Gateways (OpenCode Go) ask clients to name themselves instead of "OpenAI/Python".
     return f"YomiFlow/{__version__}"
@@ -193,6 +207,8 @@ def session_id(messages: Sequence[Message]) -> str:
 # OpenAI (and gateways copying it) report an empty balance as HTTP 429 with one of these in the
 # error's ``code``/``type`` instead of 402; backing off cannot refill the account.
 _NO_CREDIT_CODES = frozenset({"insufficient_quota", "billing_hard_limit_reached"})
+# Request timeout and conflict: the SDK's own retries, which are off here, repeat them too.
+_PASSING_4XX = frozenset({408, 409})
 
 
 def _unreachable(who: str) -> str:
@@ -229,7 +245,8 @@ def _mapped_errors(who: str) -> Iterator[None]:
             raise http_error(who, 402, vendor_message(exc.body)) from None
         said = quoted(vendor_message(exc.body))
         raise RateLimitError(
-            f"{who}: đang bị giới hạn tốc độ (HTTP 429){said}", _retry_after(exc)
+            f"{who}: đang bị giới hạn tốc độ (HTTP 429){said}",
+            retry_after(exc.response.headers.get("retry-after")),
         ) from exc
     except openai.InternalServerError as exc:
         said = quoted(vendor_message(exc.body))
@@ -247,19 +264,17 @@ def _mapped_errors(who: str) -> Iterator[None]:
             raise ConnectionLostError(_unreachable(who)) from exc
         raise TransientError(f"{who}: kết nối bị ngắt giữa chừng") from exc
     except openai.APIStatusError as exc:
-        if exc.status_code in {502, 503, 504, 529}:
-            raise TransientError(f"{who}: máy chủ bận (HTTP {exc.status_code})") from exc
         # The vendor's message only through vendor_message, and no chained cause: error bodies
         # can echo part of the key ("****abcd") and a traceback of the cause would log it.
-        raise http_error(who, exc.status_code, vendor_message(exc.body)) from None
+        said = vendor_message(exc.body)
+        if exc.status_code in _PASSING_4XX:
+            raise TransientError(
+                f"{who}: máy chủ bận hoặc lỗi tạm thời (HTTP {exc.status_code}){quoted(said)}"
+            ) from None
+        raise http_error(who, exc.status_code, said) from None
 
 
 class OpenAICompatProvider:
-    # One gate per provider name for the whole process: every job and runner shares it, so a
-    # local server gets one request at a time however many chapters run (max_parallel).
-    _gates: ClassVar[dict[str, threading.BoundedSemaphore]] = {}
-    _gates_lock: ClassVar[threading.Lock] = threading.Lock()
-
     def __init__(
         self,
         profile: ProviderProfile,
@@ -273,13 +288,6 @@ class OpenAICompatProvider:
         self.last_model_reasoning: dict[str, ModelReasoning] = {}
         # Reasoning metadata from an earlier GET /models cache (model id -> capabilities).
         self.model_reasoning = dict(model_reasoning or {})
-        limit = profile.parallel_limit()
-        self._gate: threading.BoundedSemaphore | None = None
-        if limit is not None:
-            with OpenAICompatProvider._gates_lock:
-                self._gate = OpenAICompatProvider._gates.setdefault(
-                    f"{profile.name}:{limit}", threading.BoundedSemaphore(limit)
-                )
         if client is None:
             profile.check_transport()
             if profile.requires_key:
@@ -370,8 +378,7 @@ class OpenAICompatProvider:
                 messages[i]["content"] = [{**part, "cache_control": {"type": "ephemeral"}}]
         who = self.name
         started = time.monotonic()
-        with self._gate or contextlib.nullcontext(), _mapped_errors(who):
-            started = time.monotonic()  # time in the queue is not the model's latency
+        with _mapped_errors(who):
             try:
                 resp = self._client.chat.completions.create(
                     model=request.model, messages=messages, **kwargs
@@ -384,41 +391,31 @@ class OpenAICompatProvider:
             raise TransientError(f"{who}: câu trả lời trống")
         if not hasattr(resp, "choices"):  # the SDK hands a web page over as a plain str
             raise _not_openai(who)
+        usage = _usage(getattr(resp, "usage", None))
         if not resp.choices:
-            raise ProviderError(f"{who} không trả về câu trả lời nào (choices rỗng)")
-        choice = resp.choices[0]
-        refused = getattr(choice, "finish_reason", None) == "content_filter"
-        if not refused and getattr(choice, "message", None) is None:
-            if getattr(choice, "finish_reason", None) == "error" or hasattr(choice, "error"):
-                # A gateway passing on its upstream's failure: this call only, not the address.
-                raise ProviderError(f"{who} không trả về câu trả lời nào (choices báo lỗi)")
+            raise _failed_upstream(who, _extra_field(resp, "error"), "choices rỗng", usage)
+        if not isinstance(resp.choices, list):
             raise _not_openai(who)
-        u = resp.usage
-        hit, miss, write = _cache_tokens(u)
-        details = getattr(u, "completion_tokens_details", None)
-        usage = Usage(
-            input_tokens=u.prompt_tokens if u else 0,
-            cache_hit_tokens=hit,
-            cache_miss_tokens=miss,
-            cache_write_tokens=write,
-            output_tokens=u.completion_tokens if u else 0,
-            reasoning_tokens=_int(details, "reasoning_tokens"),
-            cost_usd=_usage_cost(u),
-        )
+        choice = resp.choices[0]
+        finish = getattr(choice, "finish_reason", None)
+        refused = finish == "content_filter"
+        error = _extra_field(choice, "error") or _extra_field(resp, "error")
+        if not refused and (error or finish == "error"):
+            raise _failed_upstream(who, error, "choices báo lỗi", usage)
+        message = getattr(choice, "message", None)
+        if not refused and not hasattr(message, "content"):
+            raise _not_openai(who)
+        text = _text(getattr(message, "content", None))  # never reasoning_content
         if refused:
             raise RefusalError(f"{who}: bộ lọc nội dung đã chặn câu trả lời", usage)
-        if choice.finish_reason == "length":
-            raise TruncatedError(
-                f"câu trả lời của {who} chạm giới hạn max_tokens",
-                usage,
-                choice.message.content or "",
-            )
+        if finish == "length":
+            raise TruncatedError(f"câu trả lời của {who} chạm giới hạn max_tokens", usage, text)
         return LLMResult(
             provider=self.name,
-            model=resp.model or request.model,
-            text=choice.message.content or "",  # never reasoning_content
+            model=resp.model if resp.model and isinstance(resp.model, str) else request.model,
+            text=text,
             usage=usage,
-            finish_reason=choice.finish_reason,
+            finish_reason=finish if isinstance(finish, str) else None,
             latency_ms=latency,
         )
 
@@ -434,6 +431,30 @@ def _not_openai(who: str) -> ProviderError:
         "llm_not_openai",
         conn=who,
     )
+
+
+def _failed_upstream(who: str, error: Any, what: str, usage: Usage) -> LLMError:
+    """A gateway answered 200 and then its upstream failed (OpenRouter): the status is in the
+    body, and any text beside it stops halfway. The same kinds as ``_mapped_errors``, but a
+    refused key or model is not fatal here: it is the upstream's, and the gateway may pick
+    another one for the next call."""
+    code = _extra_field(error, "code")
+    status = int(_non_negative_float(code) or 0)
+    said = vendor_message({"error": error}) if error else ""
+    err: LLMError
+    kinds = {c for c in (code, _extra_field(error, "type")) if isinstance(c, str)}
+    if kinds & _NO_CREDIT_CODES:
+        err = http_error(who, 402, said)
+    elif status == 429:
+        err = RateLimitError(f"{who}: đang bị giới hạn tốc độ (HTTP 429){quoted(said)}")
+    elif status in _PASSING_4XX or 500 <= status < 600:
+        err = TransientError(f"{who}: máy chủ bận hoặc lỗi tạm thời (HTTP {status}){quoted(said)}")
+    elif status in {400, 422}:
+        err = http_error(who, status, said)
+    else:
+        err = ProviderError(f"{who} không trả về câu trả lời nào ({what}){quoted(said)}")
+    err.usage = usage if usage != Usage() else None
+    return err
 
 
 def _unreadable_json(who: str, exc: json.JSONDecodeError | UnicodeDecodeError) -> LLMError:

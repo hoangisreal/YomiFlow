@@ -4,6 +4,8 @@
 import '@testing-library/jest-dom/vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from '@tanstack/react-router'
+import { emit } from '@tauri-apps/api/event'
+import { clearMocks, mockIPC } from '@tauri-apps/api/mocks'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Schemas } from '../api/client'
@@ -61,6 +63,7 @@ const freshDb = () => ({
   rules: [] as Schemas['RuleView'][],
   issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
   notes: false, // translator's notes on for the series
+  route: null as Schemas['RouteView'] | null, // null: no step translates
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
     volume_id: 1, model: 'deepseek:x', low_usd: 0.1, high_usd: 0.2, low_minutes: 1, high_minutes: 2, cap_usd: 5,
@@ -88,7 +91,8 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   const saved = /^\/segments\/(\d+)$/.exec(path)
   if (method === 'PUT' && saved) {
     const row = db.segments[Number(saved[1]) - 1]
-    row.translation = { ...row.translation, text: String(body?.text), origin: 'human', human_locked: true }
+    if (body?.seen !== null && body?.seen !== row.translation.text) return { code: 'line_changed', detail: 'x' }
+    row.translation = { ...row.translation, text: String(body?.text).trim(), origin: 'human', human_locked: true }
     return row
   }
   if (path === '/volumes' && db.empty) return []
@@ -99,6 +103,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   if (path === '/volumes') return [{ ...volume, segments: LINES, translated: db.translated, open_issues: 0, exported: false, has_cover: false }]
   if (path === '/settings/budget') return body
   if (method === 'PUT' && path === '/stage-models') return body
+  if (method === 'PUT' && path === '/volumes/1/route') return (db.route = { ...db.route!, pending: body?.models as string[] })
   if (method === 'POST' && path === '/volumes/1/compare/pick') {
     const run = db.compare!
     const sides = run.labels.map((label, i) => ({ label, model: run.models[i]!, effort: run.efforts[i], cost_usd: 0.1, failed: 0, seconds: 65, picks: 0 }))
@@ -139,6 +144,11 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
         ? { ...db.plan, mode: 'auto', low_usd: 0.31, high_usd: 0.42, low_minutes: 3, high_minutes: 4, cap_usd: 7 }
         : { ...db.plan, mode: 'pipeline' },
     '/volumes/1/bible': bibleView,
+    '/volumes/1/route': () => db.route ?? { running: false, models: ['a:one'], active: null, pending: null },
+    '/connections': () => ['a', 'b', 'c'].map((id) => ({
+      id, label: id.toUpperCase(), kind: 'plan', group: 'plan', status: 'ready', suggested_models: [`${id}-model`],
+      badge: '', base_url: null, custom: false, docs_url: '', key_url: '', note: '', preset: null, safety: '', secret: null,
+    })),
     '/volumes/1/bible/usage': () => ({ entries: [], nested: [] }),
     '/volumes/1/bible/address': () => ({ revision: 'r1', rows: [] }),
     '/volumes/1/segments': () => db.segments,
@@ -221,7 +231,7 @@ beforeEach(async () => {
     if (req.method !== 'GET') writes.push({ method: req.method, path, body })
     const out = await answer(req.method, path, body, url.searchParams)
     return new Response(JSON.stringify(out ?? { detail: 'nf' }), {
-      status: out === undefined ? 404 : 200,
+      status: out === undefined ? 404 : (out as { code?: string }).code === 'line_changed' ? 409 : 200,
       headers: { 'content-type': 'application/json' },
     })
   })
@@ -380,6 +390,87 @@ describe('the run monitor', () => {
     ).toBeVisible()
     expect(await screen.findByText('Reading chapter 2 of 4')).toBeVisible()
     expect(fetched.some((url) => url.startsWith(`/jobs/${job.id}/log`))).toBe(true)
+  })
+
+  it('switches the model of a running translation and keeps the spares still ahead', async () => {
+    const button = () => screen.queryByRole('button', { name: i18n.t('monitor.switch.open') })
+    await open('/monitor')
+    await jobEvent(running())
+    expect(button()).toBeNull() // reading ahead: no translation to switch
+    cleanup()
+    // `a:one` ran out of money, `b:two` translates, `c:three` is the only spare left.
+    db.route = { running: true, models: ['a:one', 'b:two', 'c:three'], active: 'b:two', pending: null }
+    await open('/monitor')
+    await jobEvent(running())
+    fireEvent.click(button()!)
+    await settle()
+    const submit = () => screen.getByRole('button', { name: i18n.t('monitor.switch.submit') })
+    const provider = () => screen.getByRole('combobox', { name: new RegExp(i18n.t('models.provider')) })
+    expect(provider()).toHaveValue('b')
+    expect(submit()).toBeDisabled() // the model that translates already
+    // The step ends while the question is open: nothing is left to switch.
+    const translating = db.route
+    db.route = null
+    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('errors.route_job_ended')), { timeout: 4000 })
+    expect(submit()).toBeDisabled()
+    db.route = translating
+    await waitFor(() => expect(screen.getByRole('dialog')).not.toHaveTextContent(i18n.t('errors.route_job_ended')), { timeout: 4000 })
+    fireEvent.change(provider(), { target: { value: 'a' } })
+    fireEvent.click(submit())
+    await settle()
+    const sent = () => writes.filter((w) => w.path === '/volumes/1/route').map((w) => w.body)
+    expect(sent()).toEqual([{ models: ['a:a-model', 'c:three'] }])
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText(i18n.t('monitor.switch.pending', { model: 'a:a-model' }))).toBeVisible()
+    // Another window switched meanwhile and used up the spare: it does not come back from here.
+    // (Before this page asks again, which it does every 3 seconds.)
+    fireEvent.click(button()!)
+    await settle()
+    const before = db.route
+    db.route = { running: true, models: ['c:three'], active: 'c:three', pending: null }
+    fireEvent.change(provider(), { target: { value: 'b' } })
+    fireEvent.click(submit())
+    await settle()
+    expect(sent().at(-1)).toEqual({ models: ['b:b-model'] })
+    db.route = before
+    await waitFor(() => expect(screen.getByText(i18n.t('monitor.switch.pending', { model: 'a:a-model' }))).toBeVisible(), { timeout: 4000 })
+    // Changed again before the next scene: what waits is replaced, and a spare picked is not listed twice.
+    fireEvent.click(button()!)
+    await settle()
+    expect(provider()).toHaveValue('a')
+    fireEvent.change(provider(), { target: { value: 'c' } })
+    fireEvent.change(screen.getByRole('combobox', { name: new RegExp(i18n.t('models.model') + '$') }), { target: { value: 'three' } })
+    fireEvent.keyDown(screen.getByRole('combobox', { name: new RegExp(i18n.t('models.model') + '$') }), { key: 'Enter' })
+    await settle()
+    fireEvent.click(submit())
+    await settle()
+    expect(sent().at(-1)).toEqual({ models: ['c:three'] })
+    fireEvent.click(button()!)
+    await settle()
+    fireEvent.change(provider(), { target: { value: 'a' } })
+    fireEvent.click(submit())
+    await settle()
+    expect(sent().at(-1)).toEqual({ models: ['a:a-model', 'c:three'] })
+  }, 20_000)
+
+  it('names the model that translates now, also when a later step starts over', async () => {
+    db.route = { running: true, models: ['a:one'], active: 'a:one', pending: null }
+    await open('/monitor')
+    const job = { ...running(), message: '3/5 Soát xưng hô: cảnh 1/2' }
+    await jobEvent(job)
+    // The translate step was switched to b:two; fixing pronouns goes by the settings again.
+    await act(async () =>
+      sse.onEvent!({ event: 'route', data: JSON.stringify({ volume_id: 1, reason: 'user', model: 'b:two', route: ['b:two'], at: '2026-12-22T04:05:30.000Z' }) }),
+    )
+    await settle()
+    expect(screen.getByText(i18n.t('monitor.modelNow', { model: 'a:one' }))).toBeVisible()
+  })
+
+  it('does not offer to switch a trial run to a real model', async () => {
+    db.route = { running: true, models: ['echo:echo'], active: 'echo:echo', pending: null }
+    await open('/monitor')
+    await jobEvent(running())
+    expect(screen.queryByRole('button', { name: i18n.t('monitor.switch.open') })).toBeNull()
   })
 
   it('lists the running job on Monitor and opens a finished job log', async () => {
@@ -764,10 +855,21 @@ it('side by side, a save does not scroll back to the line the link named', async
   expect(scrolled).toEqual(['seg-4'])
 })
 
-describe('what is typed in the editor is never dropped without a word', () => {
+describe('what is typed is never dropped without a word', () => {
   const box = (id: number) => document.querySelector<HTMLTextAreaElement>(`#seg-${id} textarea`)!
   const type = (el: Element, value: string) => fireEvent.change(el, { target: { value } })
   const para = (id: number) => document.querySelector(`#para-${id} > p`)!
+  /** A finished volume with one finding, its quick fix open. */
+  const openQuickFix = async () => {
+    const issue = { id: 9, segment_id: 2, code: 'length', severity: 'error', message: 'ngắn', resolved: false }
+    db.issues = () => ({
+      total: 1, kinds: [{ code: 'length', severity: 'error', issues: 1, lines: 1 }], segment_ids: [2],
+      items: [{ issue, line: db.segments[1], before: null, after: null }],
+    })
+    await open('/v/1')
+    fireEvent.click((await screen.findAllByRole('button', { name: i18n.t('flow.fix') }))[0]!)
+    return () => screen.getAllByRole('textbox', { name: i18n.t('flow.saveEdit') })[0]!
+  }
   /** The sidecar answers PUTs to `path` only once the returned function is called. */
   const hold = (path: string) => {
     const answerNow = globalThis.fetch
@@ -800,6 +902,55 @@ describe('what is typed in the editor is never dropped without a word', () => {
     expect(screen.queryByText(i18n.t('editor.changedMeanwhile'))).toBeNull()
   })
 
+  it('sends one save for a key pressed twice at once', async () => {
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(para(1))
+    const release = hold('/segments/1')
+    type(box(1), 'Một.')
+    act(() => {
+      for (let i = 0; i < 2; i++) {
+        box(1).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }))
+      }
+    })
+    await release()
+    expect(writes.filter((w) => w.path === '/segments/1')).toHaveLength(1)
+  })
+
+  it('sends no second save of a line while the first is on its way', async () => {
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(para(1))
+    const release = hold('/segments/1')
+    type(box(1), 'Lần một. ')
+    fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
+    await settle()
+    fireEvent.click(para(2)) // closed and opened again meanwhile
+    fireEvent.click(para(1))
+    type(box(1), 'Lần hai.')
+    fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
+    await release()
+    expect(db.segments[0].translation.text).toBe('Lần một.')
+    expect(box(1)).toHaveValue('Lần hai.') // kept, and not saved
+    fireEvent.keyDown(box(1), { key: 'Enter', ctrlKey: true })
+    await settle()
+    expect(db.segments[0].translation.text).toBe('Lần hai.')
+  })
+
+  it('refuses to write over what another window saved, until the reader has seen it', async () => {
+    vi.stubGlobal('IntersectionObserver', undefined)
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(await screen.findByText(i18n.t('reader.side')))
+    type(box(2), 'Của tôi.')
+    db.segments[1] = { ...db.segments[1], translation: { ...db.segments[1].translation, text: 'Ở cửa sổ kia.' } }
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.save') }))
+    await settle()
+    expect(db.segments[1].translation.text).toBe('Ở cửa sổ kia.')
+    expect(box(2)).toHaveValue('Của tôi.')
+    expect(await screen.findByText(i18n.t('editor.changedMeanwhile'))).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.save') }))
+    await settle()
+    expect(db.segments[1].translation.text).toBe('Của tôi.')
+  })
+
   it('in the reading view, moves on after a save only if nothing more was typed', async () => {
     await open('/v/1/editor', { chapter: 1 })
     fireEvent.click(para(1))
@@ -815,6 +966,75 @@ describe('what is typed in the editor is never dropped without a word', () => {
     expect(db.segments[0].translation.text).toBe('Sửa. Thêm.')
     expect(box(1)).toBeNull()
     expect(box(2)).toBeVisible()
+  })
+
+  it('keeps a refused quick fix in reach, and replaces the other text once told', async () => {
+    const quick = await openQuickFix()
+    type(quick(), 'Của tôi.')
+    db.segments[1] = { ...db.segments[1], translation: { ...db.segments[1].translation, text: 'Ở cửa sổ kia.' } }
+    db.issues = () => ({ total: 0, kinds: [], segment_ids: [], items: [] }) // the other window's text has nothing wrong
+    const press = async () => {
+      fireEvent.click(screen.getAllByRole('button', { name: i18n.t('flow.saveEdit') })[0]!)
+      await settle()
+    }
+    await press()
+    expect(db.segments[1].translation.text).toBe('Ở cửa sổ kia.')
+    expect(quick()).toHaveValue('Của tôi.')
+    expect(screen.getByRole('alert')).toHaveTextContent(i18n.t('errors.line_changed'))
+    await press()
+    expect(db.segments[1].translation.text).toBe('Của tôi.')
+  })
+
+  it('takes no words while a quick fix is being saved: its row may go away then', async () => {
+    const quick = await openQuickFix()
+    const release = hold('/segments/2')
+    type(quick(), 'Sửa lần một.')
+    fireEvent.click(screen.getAllByRole('button', { name: i18n.t('flow.saveEdit') })[0]!)
+    await settle()
+    expect(quick()).toHaveAttribute('readonly')
+    await release()
+    expect(db.segments[1].translation.text).toBe('Sửa lần một.')
+    expect(quick()).not.toHaveAttribute('readonly')
+    expect(quick()).toHaveValue('Sửa lần một.')
+  })
+
+  it('keeps what another finding of the same line has been given meanwhile', async () => {
+    const quick = await openQuickFix()
+    const release = hold('/segments/2')
+    type(quick(), 'Sửa lần một.')
+    fireEvent.click(screen.getAllByRole('button', { name: i18n.t('flow.saveEdit') })[0]!)
+    await settle()
+    fireEvent.click(screen.getAllByRole('button', { name: i18n.t('flow.fix') })[1]!)
+    type(screen.getAllByRole('textbox', { name: i18n.t('flow.saveEdit') })[1]!, 'Sửa lần hai.')
+    await release()
+    expect(quick()).toHaveValue('Sửa lần hai.')
+  })
+
+  it('keeps a quick fix while a job takes the findings off the page', async () => {
+    const quick = await openQuickFix()
+    type(quick(), 'Sửa dở.')
+    const job = jobRow({ kind: 'qa', status: 'running', outcome: null })
+    await jobEvent(job)
+    expect(screen.queryByRole('textbox', { name: i18n.t('flow.saveEdit') })).toBeNull()
+    await jobEvent({ ...job, status: 'done' })
+    await screen.findByText(i18n.t('flow.done'))
+    await settle()
+    expect(quick()).toHaveValue('Sửa dở.')
+    fireEvent.change(quick(), { target: { value: 'Dòng 2.' } }) // taken back: leaving asks nothing
+    await go('/settings')
+    expect(router.state.location.pathname).toBe('/settings')
+  })
+
+  it('asks before leaving a quick fix that is not saved', async () => {
+    const quick = await openQuickFix()
+    type(quick(), 'Sửa dở.')
+    void router.navigate({ to: '/settings' })
+    await settle()
+    expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('editor.leaveUnsaved', { count: 1 }))
+    expect(router.state.location.pathname).toBe('/v/1')
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+    await settle()
+    expect(router.state.location.pathname).toBe('/settings')
   })
 
   it("keeps a half-typed translator's note when another paragraph opens", async () => {
@@ -835,6 +1055,51 @@ describe('what is typed in the editor is never dropped without a word', () => {
     await settle()
   })
 
+  it('asks before the window closes over an edit that is not saved', async () => {
+    // The shell's half (closing.rs): it asks only while told so, once each time.
+    let unsaved = false
+    let closed = 0
+    mockIPC((cmd, args) => {
+      if (cmd === 'set_unsaved') unsaved = (args as { unsaved: boolean }).unsaved
+      if (cmd === 'close_window') closed += 1
+    }, { shouldMockEvents: true })
+    vi.stubGlobal('isTauri', true)
+    const pressX = async () => {
+      const ask = unsaved
+      unsaved = false
+      if (ask) await act(() => emit('close-asked'))
+      await settle()
+      return ask
+    }
+    try {
+      await open('/v/1/editor', { chapter: 1 })
+      expect(await pressX()).toBe(false) // nothing to lose
+      fireEvent.click(para(1))
+      type(box(1), 'Sửa dở.')
+      await settle()
+      await pressX()
+      expect(screen.getByRole('dialog')).toHaveTextContent(i18n.t('editor.leaveUnsaved', { count: 1 }))
+      fireEvent.click(screen.getByRole('button', { name: i18n.t('common.cancel') }))
+      await settle()
+      expect(closed).toBe(0)
+      expect(box(1)).toHaveValue('Sửa dở.')
+      await pressX()
+      expect(await pressX()).toBe(true) // pressed again over the open question
+      expect(closed).toBe(0)
+      fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+      await settle()
+      expect(closed).toBe(1)
+      type(box(1), 'Dòng 1.') // taken back
+      await settle()
+      expect(await pressX()).toBe(false)
+    } finally {
+      cleanup()
+      await settle()
+      vi.unstubAllGlobals()
+      clearMocks()
+    }
+  })
+
   it('does not ask about a note box opened and left as it was', async () => {
     db.notes = true
     await open('/v/1/editor', { chapter: 1 })
@@ -844,6 +1109,74 @@ describe('what is typed in the editor is never dropped without a word', () => {
     await settle()
     expect(router.state.location.pathname).toBe('/v/1')
   })
+})
+
+it('a save in the editor does not load every line of the book again', async () => {
+  await open('/v/1/editor', { segment: 2 }) // a link that names no chapter: the book is searched once
+  const whole = () => fetched.filter((path) => path === '/volumes/1/segments').length
+  expect(whole()).toBe(1)
+  const box = () => document.querySelector<HTMLTextAreaElement>('#seg-2 textarea')!
+  fireEvent.change(box(), { target: { value: 'Sửa.' } })
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('editor.save') }))
+  await settle()
+  expect(db.segments[1].translation.text).toBe('Sửa.')
+  expect(whole()).toBe(1)
+})
+
+it('a preview that comes after the search was changed is not offered for writing', async () => {
+  let release = () => {}
+  const gate = new Promise<void>((r) => (release = r))
+  const other = globalThis.fetch
+  vi.stubGlobal('fetch', async (req: Request) => {
+    if (!req.url.endsWith('/replace/preview')) return other(req)
+    await gate
+    const match = { segment_id: 1, chapter: 'One', ordinal: 1, before: 'Rin', after: 'Lin', error: null, human_locked: false }
+    return new Response(JSON.stringify({ matches: [match], truncated: false }), { headers: { 'content-type': 'application/json' } })
+  })
+  await open('/v/1/tools')
+  const find = await screen.findByRole('textbox', { name: i18n.t('tools.find') })
+  fireEvent.change(find, { target: { value: 'Rin' } })
+  fireEvent.submit(find.closest('form')!)
+  await settle()
+  fireEvent.change(find, { target: { value: 'Rina' } })
+  release()
+  await settle()
+  expect(screen.queryByText('Lin')).toBeNull()
+  expect(screen.queryByRole('button', { name: i18n.t('tools.apply', { count: 1 }) })).toBeNull()
+})
+
+it('writes a replacement only over the text its preview showed', async () => {
+  const sent: unknown[] = []
+  const other = globalThis.fetch
+  vi.stubGlobal('fetch', async (req: Request) => {
+    const match = { segment_id: 1, volume_id: 1, ordinal: 1, before: 'Rin đây.', after: 'Lin đây.', error: null }
+    let out: unknown = { matches: [match], truncated: false }
+    if (req.url.endsWith('/replace/apply')) {
+      sent.push(await req.json())
+      out = { applied: 1, skipped: 0, preview: { matches: [], truncated: false } }
+    } else if (!req.url.endsWith('/replace/preview')) return other(req)
+    return new Response(JSON.stringify(out), { headers: { 'content-type': 'application/json' } })
+  })
+  await open('/v/1/tools')
+  const find = await screen.findByRole('textbox', { name: i18n.t('tools.find') })
+  fireEvent.change(find, { target: { value: 'Rin' } })
+  fireEvent.submit(find.closest('form')!)
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('tools.apply', { count: 1 }) }))
+  await settle()
+  fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
+  await settle()
+  expect(sent).toMatchObject([{ segment_ids: [1], before: { 1: 'Rin đây.' } }])
+})
+
+it('what was typed for one volume is not there in the next one', async () => {
+  const same = globalThis.fetch
+  vi.stubGlobal('fetch', (req: Request) => same(new Request(req.url.replace('/volumes/2', '/volumes/1'), req)))
+  await open('/v/1/tools')
+  const find = () => screen.findByRole('textbox', { name: i18n.t('tools.find') })
+  fireEvent.change(await find(), { target: { value: 'Rin' } })
+  await go('/v/2/tools')
+  expect(await find()).toHaveValue('')
 })
 
 it('the reader shows an ampersand as one, not as its code', async () => {

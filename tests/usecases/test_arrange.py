@@ -500,6 +500,70 @@ def test_a_translated_volume_stays_done_and_keeps_hand_edits(
     assert [r["text"] for r in kept] == ["Câu của bộ kia."]
 
 
+def test_a_line_unlocked_away_stays_unlocked_back_home(settings: Settings, tmp_path: Path) -> None:
+    """The series the volume had left still knew the edit, and the next reimport put it back."""
+    vid = _book(settings, tmp_path, "A", 1)
+    with open_db(settings.db_path) as conn:
+        segs = repo.list_segments(conn, volume_id=vid)
+    line = next(s for s in segs if s.plain_text == LONG)  # only long ones are remembered
+    services.edit_segment(settings, line.id, "Bản cũ của người đọc.")
+    moved = services.arrange_volumes(
+        settings, Arrangement(volumes=[Place(volume_id=vid, ordinal=1)], new_series="B")
+    )
+    services.unlock_segment(settings, line.id)
+    services.arrange_volumes(settings, Arrangement(volumes=moved.before))
+    new = services.reimport(settings, vid, force=True).volume_id
+    with open_db(settings.db_path) as conn:
+        ids = [s.id for s in repo.list_segments(conn, volume_id=new)]
+        rows = repo.get_translations(conn, ids)
+    assert rows and not any(t.human_locked for t in rows.values())
+
+
+def test_unlocking_a_line_away_leaves_an_edit_the_old_series_still_uses(
+    settings: Settings, tmp_path: Path
+) -> None:
+    """The volume that left had the line from another one, which stayed and keeps it."""
+
+    def line(vid: int) -> int:
+        with open_db(settings.db_path) as conn:
+            segs = repo.list_segments(conn, volume_id=vid)
+        return next(s.id for s in segs if s.plain_text == LONG)
+
+    first = _book(settings, tmp_path, "A", 1)
+    services.edit_segment(settings, line(first), "Câu của người đọc.")
+    moved = _book(settings, tmp_path, "A", 2)
+    away = Arrangement(volumes=[Place(volume_id=moved, ordinal=1)], new_series="B")
+    services.arrange_volumes(settings, away)
+    services.unlock_segment(settings, line(moved))
+    later = _book(settings, tmp_path, "A", 3)
+    with open_db(settings.db_path) as conn:
+        now = repo.get_translations(conn, [line(first), line(later)])
+        away_now = repo.get_translations(conn, [line(moved)])[line(moved)]
+    assert [(t.text, t.human_locked) for t in now.values()] == [("Câu của người đọc.", True)] * 2
+    assert not away_now.human_locked
+
+
+def test_unlocking_a_line_away_leaves_the_edits_of_the_old_series(
+    settings: Settings, tmp_path: Path
+) -> None:
+    moved, stays = (_book(settings, tmp_path, "A", n) for n in (1, 2))
+    lines = []
+    for vid in (moved, stays):
+        with open_db(settings.db_path) as conn:
+            segs = repo.list_segments(conn, volume_id=vid)
+        lines.append(next(s.id for s in segs if s.plain_text == LONG))
+    services.edit_segment(settings, lines[0], "Câu của tập một.")
+    away = Arrangement(volumes=[Place(volume_id=moved, ordinal=1)], new_series="B")
+    services.arrange_volumes(settings, away)
+    services.edit_segment(settings, lines[1], "Câu của tập hai.")
+    services.unlock_segment(settings, lines[0])
+    later = _book(settings, tmp_path, "A", 3)
+    with open_db(settings.db_path) as conn:
+        ids = [s.id for s in repo.list_segments(conn, volume_id=later)]
+        rows = repo.get_translations(conn, ids)
+    assert [t.text for t in rows.values()] == ["Câu của tập hai."]
+
+
 def test_two_lone_books_become_a_series(settings: Settings, tmp_path: Path) -> None:
     a, b = _book(settings, tmp_path, "A", 1), _book(settings, tmp_path, "B", 1)
     _move(settings, (a, None, 1), (b, None, 2), new="Bộ mới")

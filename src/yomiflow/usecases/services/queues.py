@@ -9,15 +9,14 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import BudgetExceededError, LLMError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import NotFoundError, StoreError
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.services.exports import export_current
+from yomiflow.usecases.services.locks import series_locked
 from yomiflow.usecases.services.phase1 import approve_bible, prescan, prescan_map_failures
 from yomiflow.usecases.services.review import auto_cycle_current
 from yomiflow.usecases.services.runners import Progress
@@ -119,7 +118,7 @@ def _queue_finished(
     if mode != "auto":
         return True
     # The run ends with the book: one that stopped before writing it still has that to do.
-    return auto_cycle_current(settings, vol.id) and export_current(conn, settings, vol.id)
+    return models_done(settings, vol.id) and export_current(conn, settings, vol.id)
 
 
 def _translated(conn: sqlite3.Connection, settings: Settings, vol: repo.VolumeRow) -> bool:
@@ -128,18 +127,15 @@ def _translated(conn: sqlite3.Connection, settings: Settings, vol: repo.VolumeRo
     return vol.status == "translated" and (dry or not repo.has_dry_run(conn, vol.id))
 
 
-def only_export_left(settings: Settings, volume_id: int) -> bool:
-    """An automatic run got through its review and stopped before the book was written: going
-    through the paid steps again would edit, and charge for, what is finished."""
-    with open_db(settings.db_path) as conn:
-        exported = export_current(conn, settings, volume_id)
-    return not exported and models_done(settings, volume_id)
-
-
 def models_done(settings: Settings, volume_id: int) -> bool:
-    """Nothing in the volume waits for a model: translated, and reviewed by the automatic mode."""
+    """Nothing in the volume waits for a model: read ahead, translated, and reviewed by the
+    automatic mode (with every line the reader's own, starting over leaves just the first).
+    Another automatic run only writes the book: going through the paid steps again would edit,
+    and charge for, what is finished."""
     with open_db(settings.db_path) as conn:
-        done = _translated(conn, settings, repo.get_volume(conn, volume_id))
+        done = repo.phase1_done(conn, volume_id) and _translated(
+            conn, settings, repo.get_volume(conn, volume_id)
+        )
     return done and auto_cycle_current(settings, volume_id)
 
 
@@ -154,6 +150,7 @@ def export_only_changed() -> StoreError:
     )
 
 
+@series_locked
 def run_series_queue(
     settings: Settings,
     series_id: int,
@@ -211,7 +208,7 @@ def run_series_queue(
             if on_step is not None:
                 on_step(vol.id, "translate")
             stats = translate(run, vol.id, progress=progress, cancel=cancel)
-        except (LLMError, StoreError, PrescanCancelled, Cancelled) as exc:
+        except (LLMError, StoreError, Cancelled) as exc:
             error = str(exc)
             if isinstance(exc, NotFoundError):
                 error = f"không tìm thấy {error}"  # the error names only what was missing

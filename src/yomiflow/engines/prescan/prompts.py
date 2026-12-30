@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass, replace
 
 # Cast/map prompts and schemas: part of the checkpoint key, so a bump re-maps the whole volume.
 PROMPT_VERSION = "p1-v7"
@@ -270,3 +271,44 @@ REDUCE_SYSTEM_JA = _variant(
         ),
     ],
 )
+
+
+@dataclass(frozen=True)
+class Phase1Prompts:
+    """The prompts, their versions and how much text they take, for one source language."""
+
+    version: str
+    reduce_version: str
+    cast_system: str
+    map_system: str
+    reduce_system: str
+    cast_max_chars: int
+    map_max_chars: int
+
+
+def prompts_for(*, ja: bool, compact_reduce: bool = False) -> Phase1Prompts:
+    if ja:
+        prompts = Phase1Prompts(
+            PROMPT_VERSION_JA,
+            REDUCE_VERSION_JA,
+            CAST_SYSTEM_JA,
+            MAP_SYSTEM_JA,
+            REDUCE_SYSTEM_JA,
+            CAST_MAX_CHARS_JA,
+            MAP_MAX_CHARS_JA,
+        )
+        compact = (f"{REDUCE_VERSION_COMPACT}-ja", REDUCE_SYSTEM_COMPACT_JA)
+    else:
+        prompts = Phase1Prompts(
+            PROMPT_VERSION,
+            REDUCE_VERSION,
+            CAST_SYSTEM,
+            MAP_SYSTEM,
+            REDUCE_SYSTEM,
+            CAST_MAX_CHARS,
+            MAP_MAX_CHARS,
+        )
+        compact = (REDUCE_VERSION_COMPACT, REDUCE_SYSTEM_COMPACT)
+    if not compact_reduce:
+        return prompts
+    return replace(prompts, reduce_version=compact[0], reduce_system=compact[1])

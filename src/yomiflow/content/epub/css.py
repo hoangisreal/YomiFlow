@@ -11,19 +11,18 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from functools import lru_cache
 
 import cssselect2
 import tinycss2
 from lxml import etree
 
 from yomiflow.content.epub.book import EpubBook, resolve_href
-from yomiflow.content.epub.markup import XHTML
+from yomiflow.content.epub.markup import XHTML, local_name
 
 logger = logging.getLogger(__name__)
 
-INHERITED = ("font-style", "font-weight", "font-variant")
-TRACKED = (*INHERITED, "text-decoration", "vertical-align")
 
 # Declarations that do not change how a span renders relative to its parent.
 _NEUTRAL_VALUES: dict[str, frozenset[str]] = {
@@ -178,27 +177,33 @@ def _style_rules(
             yield from _style_rules(inner, certain and applies is True)
 
 
+@lru_cache(maxsize=4)  # the documents of a book share their stylesheets
+def _matcher(stylesheets: tuple[str, ...]) -> cssselect2.Matcher:
+    matcher = cssselect2.Matcher()
+    order = 0
+    for css in stylesheets:
+        top = tinycss2.parse_stylesheet(css, skip_whitespace=True, skip_comments=True)
+        for rule, certain in _style_rules(top):
+            try:
+                selectors = cssselect2.compile_selector_list(rule.prelude)
+            except cssselect2.SelectorError:
+                continue
+            decls = list(_declarations(rule.content))
+            if not decls:
+                continue
+            if not certain:
+                decls.append((UNCERTAIN, "1", False))
+            order += 1
+            for sel in selectors:
+                matcher.add_selector(sel, (order, decls))
+    return matcher
+
+
 class StyleResolver:
     """Cascade of a fixed list of stylesheets over one document."""
 
     def __init__(self, stylesheets: Iterable[str]) -> None:
-        self._matcher = cssselect2.Matcher()
-        order = 0
-        for css in stylesheets:
-            top = tinycss2.parse_stylesheet(css, skip_whitespace=True, skip_comments=True)
-            for rule, certain in _style_rules(top):
-                try:
-                    selectors = cssselect2.compile_selector_list(rule.prelude)
-                except cssselect2.SelectorError:
-                    continue
-                decls = list(_declarations(rule.content))
-                if not decls:
-                    continue
-                if not certain:
-                    decls.append((UNCERTAIN, "1", False))
-                order += 1
-                for sel in selectors:
-                    self._matcher.add_selector(sel, (order, decls))
+        self._matcher = _matcher(tuple(stylesheets))
 
     def declared(self, wrapper: cssselect2.ElementWrapper) -> dict[str, str]:
         """Winning declared value per property for one element (UA < author < inline)."""
@@ -217,8 +222,7 @@ class StyleResolver:
             ):
                 winners[name] = cand
 
-        local = etree.QName(el).localname if isinstance(el.tag, str) else ""
-        for name, value in _UA.get(local, {}).items():
+        for name, value in _UA.get(local_name(el), {}).items():
             offer(name, value, False, (-1, 0, 0), 0)
         for spec, _, pseudo, (order, decls) in self._matcher.match(wrapper):
             if pseudo is not None:
@@ -277,11 +281,10 @@ def _cascade(parent: Style, declared: dict[str, str]) -> Style:
 _MAX_IMPORT_DEPTH = 5
 
 
-def _with_imports(
-    book: EpubBook, css: str, base: str, seen: frozenset[str], depth: int = 0
-) -> list[str]:
-    """``css`` preceded by the sheets it @imports (cascade order), cycles and depth bounded."""
-    sheets: list[str] = []
+@lru_cache(maxsize=16)
+def _imported(css: str) -> tuple[str, ...]:
+    """What the @import rules of ``css`` that may apply on screen point to."""
+    hrefs: list[str] = []
     for rule in tinycss2.parse_stylesheet(css, skip_whitespace=True, skip_comments=True):
         if rule.type != "at-rule" or rule.lower_at_keyword != "import":
             continue
@@ -293,7 +296,17 @@ def _with_imports(
         rest = rule.prelude[rule.prelude.index(target) + 1 :] if target in rule.prelude else []
         if rest and _media_applies(rest) is False:
             continue
-        path = resolve_href(base, str(target.value))
+        hrefs.append(str(target.value))
+    return tuple(hrefs)
+
+
+def _with_imports(
+    book: EpubBook, css: str, base: str, seen: frozenset[str], depth: int = 0
+) -> list[str]:
+    """``css`` preceded by the sheets it @imports (cascade order), cycles and depth bounded."""
+    sheets: list[str] = []
+    for href in _imported(css):
+        path = resolve_href(base, href)
         if path in seen or depth >= _MAX_IMPORT_DEPTH or not book.has(path):
             continue
         text = book.read_bytes(path).decode("utf-8", errors="replace")
@@ -362,8 +375,8 @@ def make_horizontal(book: EpubBook) -> int:
                 changed += n
     docs = [i.path for i in book.manifest.values() if i.is_xhtml and book.has(i.path)]
     for path in docs:
-        root = book.document(path).getroot()
-        for el in root.iter():
+        tree = book.side_document(path)
+        for el in tree.iter() if tree is not None else ():
             if not isinstance(el.tag, str):
                 continue
             if el.tag == f"{XHTML}style" and el.text:
@@ -388,25 +401,21 @@ class CleanupReport:
     merged: int = 0
     toggled_upright: int = 0
     kept_uncertain: int = 0
-    per_document: dict[str, tuple[int, int]] = field(default_factory=dict)
 
-    def add(self, other: CleanupReport, path: str) -> None:
+    def add(self, other: CleanupReport) -> None:
         self.inline_before += other.inline_before
         self.inline_after += other.inline_after
         self.unwrapped += other.unwrapped
         self.merged += other.merged
         self.toggled_upright += other.toggled_upright
         self.kept_uncertain += other.kept_uncertain
-        self.per_document[path] = (other.inline_before, other.inline_after)
-
-
-def _local(el: etree._Element) -> str:
-    return etree.QName(el).localname if isinstance(el.tag, str) else ""
 
 
 def _count_inline(body: etree._Element) -> int:
     return sum(
-        1 for el in body.iter() if isinstance(el.tag, str) and _local(el) in _UNWRAPPABLE | set(_UA)
+        1
+        for el in body.iter()
+        if isinstance(el.tag, str) and local_name(el) in _UNWRAPPABLE | set(_UA)
     )
 
 
@@ -467,7 +476,7 @@ def clean_document(book: EpubBook, doc_path: str) -> CleanupReport:
             )
 
     for el in list(body.iter()):
-        if _local(el) not in _UNWRAPPABLE or el not in computed:
+        if local_name(el) not in _UNWRAPPABLE or el not in computed:
             continue
         parent = el.getparent()
         if parent is None or parent not in computed:
@@ -509,7 +518,7 @@ def _merge_adjacent(body: etree._Element) -> int:
             same = (
                 isinstance(a.tag, str)
                 and a.tag == b.tag
-                and _local(a) in _UNWRAPPABLE | {"i", "em", "b", "strong"}
+                and local_name(a) in _UNWRAPPABLE | {"i", "em", "b", "strong"}
                 and dict(a.attrib.items()) == dict(b.attrib.items())
                 and "id" not in a.attrib
                 and not (a.tail or "")
@@ -533,7 +542,7 @@ def _merge_adjacent(body: etree._Element) -> int:
 def clean_book(book: EpubBook) -> CleanupReport:
     total = CleanupReport()
     for item in book.spine_documents():
-        total.add(clean_document(book, item.path), item.path)
+        total.add(clean_document(book, item.path))
     logger.info(
         "span cleanup: inline %d -> %d (unwrapped %d, merged %d, upright %d, kept %d)",
         total.inline_before,

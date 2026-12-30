@@ -4,8 +4,60 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- The run monitor has "Switch model…" while a step translates: from the next scene on another model goes on, without stopping the run or changing the models in Settings.
+
+### Changed
+- Breaking, command line: `yomiflow review` ends with exit code 1 when the model could not score some chapters or, reading the whole volume, some lines; the report is still printed, and the same command asks for those again. It said 0, as if the volume had been reviewed (#205).
+- Command line: `--chapters` with a chapter the volume does not have is refused. The others were translated and the wrong number was dropped without a word. The option given twice (`--chapters 1 --chapters 2`) takes both; the last one won.
+- The AI review asks about several scenes at once, as translating does: its repairs, scores and pronoun fixes take about a third of the time with four calls at once.
+- A book with one large stylesheet for many chapters is imported and exported about three times faster, and the price of a series and the start of the app take less work.
+
+### Fixed
+- A step that ends early (Stop, Ctrl-C, an empty budget, a closed app) no longer pays again for what was already answered. The AI review goes on where it was, each chapter keeps its score, a long chapter keeps the parts read ahead, and learning from a reference and the model comparison keep their answers.
+- Importing a book again keeps the proofreading, scores and dismissed findings of the text that did not change.
+- Editing or dismissing one pronoun warning no longer makes the next run ask about all the others again.
+- Lines that wait for a new translation are left out of reviews and fixes, which mended a text about to be replaced.
+- The AI review no longer refuses the correction of a terse line because it is a letter or two shorter, and bug reports name its reason when it refuses one.
+- Several calls at once no longer end a run on its budget while there is still room: a call waits for what the others only reserved. The limit itself is as strict as before.
+- Two queues of one series, in the app and on the command line, no longer spend its budget twice: the second is refused while the first runs.
+- A subscription no longer uses up a budget in dollars when its model has the name of a priced one.
+- A model behind a gateway on this computer that has a price in `config.toml` is no longer shown as "$0 · runs on this machine": its calls were counted, but the estimate left them out. A script that uses one needs `--budget` or `--yes`, as for any paid model.
+- What a failed try did cost is counted, also when a gateway reports the failure inside a normal answer.
+- Stop ends the wait before a retry. With a provider that asked for a minute, the job stayed on "stopping" for up to five. A model that fails after Stop no longer hands its lines to the next one.
+- Closing the app sends no further call, waits a little longer for the last answers, and puts down an estimated cost for a call that is still unanswered then. Its cost was missing from the budget.
+- A line that comes back in a later scene no longer takes the translation, speaker and note of the first one when a run answers it from what was stored.
+- A book that shares only a repeated sentence with a volume is no longer taken for a new edition of it when you import it again.
+- A refused scene goes to a spare model once, also when it is listed twice.
+- Text files in UTF-32 (big-endian) open.
+- Waits asked for by Anthropic are kept, being offline is said in seconds, and Gemini follows the timeout of its profile.
+- Fixing lines and "translate again" move on to the next model you listed when an account runs dry, as translating did.
+- Every upgrade of the library makes a backup of the data as it is now. It was skipped when an older copy for the same two versions existed (#186).
+- Importing one file from two windows can no longer leave a volume whose book is gone, and the hand edits a series remembers are stored together with the new volume.
+- A window left open no longer writes over what another one saved since: an edit, a find and replace, a review suggestion, a reset with hand edits and "translate the whole series" now go by what was on the screen, and ask again when it has changed.
+- Closing the window, or Cmd+Q on macOS, asks first when an edited line is not saved. The app closed at once and the words were lost.
+- Words typed into a name or a term of the notebook while it is being saved are kept.
+- The app asks before leaving a quick fix that is not saved, and nothing typed for one volume stays on screen in another.
+- A line you unlocked stays unlocked when its volume is moved to another series and back, then imported again.
+- Reading a volume ahead again keeps the forms of address a person wrote into the notebook, also when they are not marked as reviewed.
+- Taking the narrator off a chapter offers that chapter again: nobody names the "I" of a story, so no line of it was found.
+- An app that closes just as reading ahead ends no longer leaves the new notebook approved without anyone having seen it.
+- Learning from a reference no longer takes a form of address on the word of the model alone: the quoted words must be in the translation.
+- Reading ahead refuses the free models of OpenRouter, as every other step does.
+- A check that runs while you edit a line no longer puts a warning about the old text on it.
+- A dismissed finding about the whole volume stays dismissed after an edit.
+- People and address pairs of the notebook are no longer mixed up when one's short code is another's name, and all names in kanji no longer share one.
+- Books with an empty table of contents, no title or metadata, an unreadable side page or a damaged font were imported and translated, then failed at every export. They are exported now.
+- Importing a volume again from a book that holds only pictures is refused. It replaced the volume, and none of its translation came along.
+- Removing a font without Vietnamese letters no longer removes a picture that the book's style sheet names as that font by mistake.
+- Page numbers in a page list are no longer replaced by chapter titles.
+- Two uploaded font families whose names have no Latin letters are kept apart.
+- A full disk and a locked file are said for what they are.
+- "Thuỷ" and "Thủy" count as the same word when a confirmed term is looked for.
+- Answers of Mistral's reasoning models, and of servers that leave out token counts, are read.
+
 ### Security
-- Linux app: another program on the same computer can no longer cut the app off from the desktop's message bus, which it sends notifications over (RUSTSEC-2026-0724).
+- Linux app: another program on the same computer can no longer cut the app off from the desktop's message bus, which it sends notifications over, or use up its memory (RUSTSEC-2026-0724, RUSTSEC-2026-0740, RUSTSEC-2026-0741).
 
 ## [0.6.2] — 2026-12-27
 

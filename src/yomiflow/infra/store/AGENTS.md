@@ -14,8 +14,8 @@
 1. New `migrations/NNNN_<slug>.sql`, next number, no `BEGIN`/`COMMIT`/`PRAGMA user_version`; never edit a committed
    one. `migrate` backs the database up first.
 2. `repo/rows.py`: the `…Row` model; in the module of its area: the `_…_SELECT` constant, the insert or update.
-3. Survive a reimport? `carry_translation`, `carry_dismissals`, `carry_prescan`, `move_costs`; events are copied
-   only by `_carry_phase1` (`usecases/library/reimport.py`).
+3. Survive a reimport? `carry_translation`, `carry_dismissals`, `carry_prescan`, `move_costs`; events by
+   `_carry_phase1` (`usecases/library/reimport.py`), `carry_reviews` (`engines/translate/carry.py`).
 4. Update `tests/infra/store/` (schema version, start versions, downgrade) and, for an API row model, the OpenAPI snapshot.
 
 ## Tables
@@ -42,7 +42,7 @@
 - `repo/runs.py`: `cache_key`, `put_scene_turn`, `put_prescan`, `carry_prescan`
 - `repo/calls.py`: `record_llm_call`, `add_bad_reply`, `list_bad_replies`, `calls_of_job`,
   `volume_cost`, `totals_by_purpose`, `move_costs`
-- `repo/events.py`: `add_event`, `latest_event`, `export_to`, `last_departure` (a volume that left a series),
+- `repo/events.py`: `add_event`, `replace_event`, `latest_event`, `export_to`, `last_departure` (a volume that left a series),
   `number_taken_since`, `renumberings_to` (what an undo looks up), `event_since` (not from before a reset)
 - `repo/rules.py`: `insert_rule`
 - `repo/bible.py`: `load_bible_json`, `bible_approved`, `note_bible_change`, `pending_bible_changes`,

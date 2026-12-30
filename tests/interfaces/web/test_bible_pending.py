@@ -7,11 +7,15 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
+from support.pipeline import make_translator
+from support.yf_helpers import translator_responder
 
-from yomiflow.engines.translate.state import Cancelled, RunStats
+from yomiflow.engines.translate.state import RunStats
+from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
@@ -188,3 +192,62 @@ def test_a_deleted_character_is_not_offered(ctx: Ctx) -> None:
     assert client.put(f"/api/v1/volumes/{vid}/bible", json=body).status_code == 200
     # Its id matches no scene any more: a job for it would redo nothing.
     assert _view(client, vid)["pending_characters"] == ["mia"]
+
+
+FIRST_PERSON = [
+    Chapter("c1.xhtml", "One", "<p>I closed the door.</p><p>The street was empty.</p>"),
+    Chapter("c2.xhtml", "Two", "<p>I went home.</p>"),
+    Chapter("c3.xhtml", "Three", "<p>The rain fell.</p>"),
+]
+
+
+@pytest.mark.parametrize("reimported", [False, True])
+def test_chapters_that_lost_their_narrator_are_redone(
+    ctx: Ctx, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reimported: bool
+) -> None:
+    """The narrator says "I" and is named nowhere: only the old notebook knows these scenes."""
+    client, settings, _vid = ctx
+    epub = build_epub(tmp_path / "i.epub", FIRST_PERSON)
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, epub, books_dir=settings.books_dir, series="First Person")
+    _rename(client, vid, rin="Lâm")
+
+    def put(pov: list[dict[str, Any]]) -> None:
+        view = _view(client, vid)
+        body = {"bible": view["bible"] | {"pov": pov}, "revision": view["revision"]}
+        assert client.put(f"/api/v1/volumes/{vid}/bible", json=body).status_code == 200
+
+    told = [
+        {"volume": v, "chapter": c, "scene": 0, "character": "rin"}
+        for v, c in ((1, 1), (1, 2), (2, 3))
+    ]
+    put(told)
+    _translate(settings, vid)
+    put(told[1:])  # chapter 1 has no narrator any more; volume 2 is another book
+    put(told[1:2])
+    assert _view(client, vid)["pending_characters"] == ["rin"]
+    if reimported:
+        more = [*FIRST_PERSON, Chapter("c4.xhtml", "Four", "<p>The end.</p>")]
+        again = build_epub(tmp_path / "i2.epub", more)
+        with open_db(settings.db_path) as conn:
+            vid = reimport_volume(conn, vid, again, books_dir=settings.books_dir).volume_id
+
+    mock = MockProvider(responder=translator_responder)
+    monkeypatch.setattr(
+        services.translation,
+        "translator",
+        lambda *_a, **_k: make_translator(settings.db_path, mock),
+    )
+    services.retranslate_for_bible(settings, vid, {"rin"})
+    with open_db(settings.db_path) as conn:
+        new = {
+            ch.ordinal
+            for ch in repo.list_chapters(conn, vid)
+            for s in repo.list_segments(conn, chapter_id=ch.id)
+            if (tr := repo.get_translations(conn, [s.id]).get(s.id)) and tr.text.startswith("VI·")
+        }
+    assert new == {1, 2}  # 2: rin still tells it
+    assert _view(client, vid)["pending_characters"] == []
+    # Redone: another change of rin does not bring chapter 1 back.
+    _rename(client, vid, rin="Linh")
+    assert services.retranslate_for_bible(settings, vid, {"rin"}).scenes == 1

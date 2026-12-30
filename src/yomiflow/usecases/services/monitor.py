@@ -52,7 +52,7 @@ class FailedLine(BaseModel):
 
 
 def step_of(purpose: str) -> str:
-    """The step a model call belongs to (``volume.steps.<step>`` in the app), from its purpose."""
+    """The step a model call belongs to (``RunDetails.tsx`` names it), from its purpose."""
     if purpose.startswith(COMPARE_PURPOSE):
         return "compare"  # before the others: a comparison's calls are named compare.translate.*
     if purpose.startswith("prescan."):

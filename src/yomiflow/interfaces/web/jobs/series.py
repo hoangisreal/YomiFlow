@@ -5,8 +5,6 @@ from __future__ import annotations
 import threading
 from collections.abc import Collection
 
-from yomiflow.engines.prescan.phase1 import Cancelled as PrescanCancelled
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     LLMError,
@@ -26,7 +24,7 @@ from yomiflow.interfaces.web.jobs.manager import (
     Progress,
     error_data,
 )
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 from yomiflow.usecases import pipeline, planning, services
 from yomiflow.usecases.config import Settings
 
@@ -154,7 +152,7 @@ def series_queue_fn(
                 where,
             )
         cause = res.cause
-        if isinstance(cause, Cancelled | PrescanCancelled | NetworkDownError):
+        if isinstance(cause, Cancelled | NetworkDownError):
             raise cause  # stopped or paused like any job: the manager says so
         if cause is None:  # lines failed: a rerun retries only those
             data = {**where, "failed": res.segments_failed, "detail": res.error}
@@ -182,6 +180,7 @@ def start_series_queue(
     mode: planning.RunMode = "pipeline",
     *,
     told_free: bool = False,
+    asked: Collection[int] | None = None,
 ) -> tuple[int, bool]:
     """Start (or return the running) queue of a series → ``(job id, created)``.
 
@@ -189,7 +188,8 @@ def start_series_queue(
     or one of its volumes already runs a job; ModelNotReadyError when a model it needs has no
     key yet. Automatic mode also needs the review model and the volume's notebook approval is
     given by the run itself (ADR-0025). ``told_free``: the reader was asked about writing EPUBs
-    only, so a volume that needs a model by now is refused (``export_only_changed``)."""
+    only, so a volume that needs a model by now is refused (``export_only_changed``).
+    ``asked``: the volumes the cost was given for; one more is refused (``queue_changed``)."""
     with open_db(settings.db_path) as conn:
         repo.get_series(conn, series_id)
         volumes = sorted(repo.list_volumes(conn, series_id=series_id), key=lambda v: v.ordinal)
@@ -201,6 +201,11 @@ def start_series_queue(
     todo = services.queue_volumes(settings, series_id, mode=mode)
     book_only = planning.without_models(settings, [v.id for v in todo], mode=mode)
     paid = [v.id for v in todo if v.id not in book_only]
+    if asked is not None and any(v.id not in asked for v in todo):
+        raise coded(
+            StoreError("bộ truyện vừa có thêm tập cần làm: hãy bấm lại để xem chi phí"),
+            "queue_changed",
+        )
     if told_free and paid:
         raise services.export_only_changed()
     services.require_ready(settings, planning.queue_stages(settings, paid))

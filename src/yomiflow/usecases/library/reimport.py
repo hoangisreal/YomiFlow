@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import sqlite3
 import tempfile
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -15,19 +15,20 @@ from pydantic import BaseModel, Field
 from yomiflow.content.segment.structure import (
     SESSION_TOKEN_CAP,
 )
+from yomiflow.engines.align.learn import REPLY_EVENT
 from yomiflow.engines.lines import check_line
 from yomiflow.engines.translate import prompt
+from yomiflow.engines.translate.carry import carry_reviews
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import transaction
 from yomiflow.shared.errors import coded
 from yomiflow.shared.source_lang import SourceLang
 from yomiflow.usecases.library.importing import (
     PreparedImport,
-    drop_copy_on_error,
     prepare_import,
     source_file,
     store_volume,
     warn_if_guessed,
+    write_volume,
 )
 
 
@@ -88,29 +89,28 @@ def reimport_volume(
     if src is None:
         # The stored source is always the EPUB the library keeps; the volume keeps the digest
         # of what the user imported (a TXT's), or that TXT could be imported again unnoticed.
-        prep = prepare_import(
+        with prepare_import(
             source_file(old_vol.source_path, books_dir),
             books_dir,
             session_cap,
             source_digest=old_vol.source_sha256,
             lang=lang,
-        )
-    else:
-        from yomiflow.content.formats import ensure_epub
+        ) as prep:
+            return _reimport_prepared(conn, volume_id, prep, src=None, force=force)
+    from yomiflow.content.formats import ensure_epub
 
-        with tempfile.TemporaryDirectory(prefix="yomiflow-import-") as work:
-            converted = ensure_epub(src, Path(work), encoding=encoding, name=source_name)
-            warn_if_guessed(source_name or src.name, converted.encoding, converted.guessed_encoding)
-            prep = prepare_import(
-                converted.path,
-                books_dir,
-                session_cap,
-                source_digest=converted.source_sha256,
-                lang=lang,
-                name=source_name or src.name,
-            )
-    with drop_copy_on_error(conn, prep):
-        return _reimport_prepared(conn, volume_id, prep, src=src, force=force)
+    with tempfile.TemporaryDirectory(prefix="yomiflow-import-") as work:
+        converted = ensure_epub(src, Path(work), encoding=encoding, name=source_name)
+        warn_if_guessed(source_name or src.name, converted.encoding, converted.guessed_encoding)
+        with prepare_import(
+            converted.path,
+            books_dir,
+            session_cap,
+            source_digest=converted.source_sha256,
+            lang=lang,
+            name=source_name or src.name,
+        ) as prep:
+            return _reimport_prepared(conn, volume_id, prep, src=src, force=force)
 
 
 def _in_same_order(old: list[str], new: list[str]) -> list[tuple[int, int]]:
@@ -135,7 +135,7 @@ def _reimport_prepared(
 ) -> ReimportReport:
     # Everything below is one write transaction, reads included: a double submit or a job
     # writing to the old volume meanwhile cannot slip between the check and the copy.
-    with transaction(conn):
+    with write_volume(conn, prep):
         repo.require_active(conn, volume_id)
         old = repo.get_volume(conn, volume_id)
         old_segs = repo.list_segments(conn, volume_id=volume_id)
@@ -147,11 +147,12 @@ def _reimport_prepared(
             by_text[s.plain_text].append(s)
         used: set[int] = set()
         new_segs = [seg for ch in prep.chapters for seg in ch.segments]
-        matched = sum(
-            1
-            for seg in new_segs
-            if by_hash[(seg.doc_path, seg.hash)] or by_text[seg.skeleton.plain]
-        )
+        # One to one, as they are carried over below: a "* * *" the old book has once says nothing
+        # about sixty of them. Equal hashes have equal text.
+        matched = (
+            Counter(s.plain_text for s in old_segs)
+            & Counter(seg.skeleton.plain for seg in new_segs)
+        ).total()
         # The volume's own file is the same book whatever share matches: newer rules can cut one
         # giant segment into more pieces than the volume has other lines.
         same_file = prep.digest == old.source_sha256
@@ -218,6 +219,7 @@ def _reimport_prepared(
         same_text = {rest[k][0]: left[i] for i, k in pairs}
         used.update(s.id for s in same_text.values())
 
+        carried: dict[int, int] = {}  # old segment → the new one that has its translation
         for pos, (seg, seg_id) in enumerate(rows):
             queue = by_hash[(seg.doc_path, seg.hash)]
             match, choice = same_doc.get(pos), len(queue) > 1
@@ -245,6 +247,7 @@ def _reimport_prepared(
                 tr = tr.model_copy(update={"raw_text": None})
             repo.carry_translation(conn, segment_id=seg_id, tr=tr, notes=notes)
             repo.carry_dismissals(conn, from_segment=match.id, to_segment=seg_id, text=tr.text)
+            carried[match.id] = seg_id
             report.kept += 1
             if tr.human_locked:
                 report.locked_kept += 1
@@ -262,11 +265,15 @@ def _reimport_prepared(
             if old_trs[s.id].human_locked
         ]
         repo.move_costs(conn, from_volume=volume_id, to_volume=new_id)
+        # Paid for, and found again by the text it is about.
+        repo.move_events(conn, from_volume=volume_id, to_volume=new_id, kind=REPLY_EVENT)
         if old.source_lang == prep.lang:
             # Switching source language requires a fresh Phase 1 run (ADR-0018).
             _carry_phase1(conn, volume_id, new_id)
         repo.apply_overrides(conn, volume_id=new_id)  # before the turns: they replay this text
         _rebuild_turns(conn, new_id)
+        carry_reviews(conn, old_volume=volume_id, new_volume=new_id, lines=carried)
+        repo.carry_volume_dismissals(conn, from_volume=volume_id, to_volume=new_id)
         segs = repo.list_segments(conn, volume_id=new_id)
         current = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
         report.untranslated = len(segs) - len(current)
@@ -308,7 +315,12 @@ def _carry_phase1(conn: sqlite3.Connection, old_id: int, new_id: int) -> None:
     same = {old: new[key] for key, old in chapters(old_id).items() if key in new}
     repo.carry_prescan(conn, from_volume=old_id, to_volume=new_id, chapters=same)
     # The carried text is as old as before: scenes waiting for a notebook change still wait.
-    repo.note_bible_change(conn, new_id, repo.pending_bible_changes(conn, old_id))
+    repo.note_bible_change(
+        conn,
+        new_id,
+        repo.pending_bible_changes(conn, old_id),
+        narrated=repo.narrated_before(conn, old_id),
+    )
     done = repo.latest_event(conn, volume_id=old_id, kind="prescan.done")
     if done is None or not repo.phase1_done(conn, old_id):  # never read, or to be read again
         return

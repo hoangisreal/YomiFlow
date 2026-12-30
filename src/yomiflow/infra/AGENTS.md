@@ -9,7 +9,7 @@ The database has its own guide, `store/`.
   read their credentials; a tool call outside the job folder raises `SandboxViolationError` and stops the run.
 - Callers branch on the error type (`llm/errors.py`), never on text: `AccountError` switches the route,
   `RequestRejectedError`/`RefusalError` go to a fallback of another family, `TransientError` is retried,
-  `FatalProviderError` stops the run, `CallsStoppedError` means nothing was sent.
+  `FatalProviderError` stops the run. A stop is `Cancelled`, no `LLMError`.
 - A vendor's error body can echo the key or the book: quote it only through `vendor_message`. A reply the app cannot
   use goes to `keep_bad_reply` (database), never to the log (ADR-0027).
 - New preset (OpenAI-compatible; discuss it in an issue first): `PRESETS` (`llm/profiles.py`, `family` must differ from
@@ -22,16 +22,16 @@ The database has its own guide, `store/`.
 - `llm/profiles.py`: `ProviderProfile`, `ModelCaps`, `ModelReasoning`, `PRESETS`, `build_profiles`, `is_loopback`
 - `llm/effort.py`: `level_sent`, `openai_effort`, `openrouter_effort` (what a vendor gets for each effort level)
 - `llm/runtime.py`: `LLMRunner` (budget, `_fit_caps`, retries, usage; `stop_calls`, `keep_bad_reply`), `RetryPolicy`,
-  `CallRecord`, `call_place` (the chapter and scene the calls inside are for)
+  `CallRecord`, `call_place` (the chapter and scene the calls inside are for), `record_unanswered` (at exit)
 - `llm/vendor_text.py`: `vendor_message`, `mask` (the only way to quote an error body)
-- `llm/openai_compat.py`: `OpenAICompatProvider`, `_mapped_errors`, `_cache_tokens`
-- `llm/deepseek.py`: `DeepSeekProvider` · `llm/gemini.py`: `GeminiProvider`
+- `llm/openai_compat.py`: `OpenAICompatProvider`, `_mapped_errors`, `_failed_upstream`
+- `llm/gemini.py`: `GeminiProvider`
 - `llm/anthropic.py`: `AnthropicNativeProvider`, `thinking_fields` (what each Claude model accepts)
 - `llm/claude_code.py`: `claude_argv`, `read_claude`, `find_tool` (a program that is not on PATH)
 - `llm/cli.py`: `CLIProvider`, `CODEX_LEAN` (Codex; `codex exec` when there is no app-server)
 - `llm/codex_server.py`: `CodexSessions`, `CodexServer` (one live `codex app-server`)
 - `llm/acp.py`: `ACPProvider`, `_Agent`, `_Lane` (a live agent), `outside_paths` (agy and other agents)
-- `llm/live.py`: `held` (which open conversation already has a request's history)
+- `llm/live.py`: `held` (open conversations) · `llm/gate.py`: `shared_gate` (requests at once)
 - `llm/pricing.py`: `price_for`, `cost_usd`, `Budget`, `is_deepseek_offpeak`
 - `llm/price_cache.py`: `PRICE_CACHE_NAME`, `load_price_cache`, `cached_prices_for`, `load_reasoning_cache`, `cached_reasoning_for`, `save_provider_prices`
 - `llm/keys.py`: `resolve_key`, `redact`, `install_log_redaction`, `scrubbed_env`
@@ -39,7 +39,6 @@ The database has its own guide, `store/`.
 - `llm/connections.py`: `list_connections`, `local_server_down` (status without network)
 - `llm/jsonout.py`: `ask_json` (pydantic check, one retry) · `llm/errors.py`: `LLMError`, `http_error`, `call_of`
 - `llm/mock.py`: `MockProvider` (tests), `EchoProvider` (`--dry-run`)
-- `llm/batch.py`: `BatchRunner` (finished Batch API client that nothing calls yet)
 - `secrets/backend.py`: `setup`, `open_saved`, `DeferredStore`, `load_state` (the active store, chosen once)
 - `secrets/keyring_store.py`: `KeyringStore`, `probe` · `secrets/vault.py`: `Vault` (password-protected file)
 - `secrets/store.py`: `SecretStore`, `SessionStore`, `SecretStoreError` (the interface)

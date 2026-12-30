@@ -12,11 +12,11 @@
 
 ## Files
 - `model.py`: `Bible` (`effective_edge`, `present_characters`, `digest`), `Character`, `Edge`, `GlossaryEntry`,
-  `merge_bibles`, `remap_volumes` (volumes that change number), `_same_person`, `established_edges`, `bible_problems`, `changed_characters`; prompt rendering
+  `merge_bibles`, `remap_volumes` (volumes that change number), `_same_person`, `established_edges`, `bible_problems`, `changed_characters`, `former_narrators`; prompt rendering
   `render_characters`, `render_glossary`, `render_edges`, `split_noun_bank`
 - `xungho.py`: `Relation`, `load_rules` (shipped table + the user's own file), `is_elder`, `known_gender`,
   `resolve`
-- `terms.py`: `ADDRESS_WORDS`, `is_address_term`
+- `terms.py`: `ADDRESS_WORDS`, `is_address_term`, `spelling_key` (compare Vietnamese terms by it, not by lower case alone)
 - `match.py`: `TermMatcher` (many names in one pass)
 - `usage.py`: `usage`, `lines_with`, `nested_names`
 - `termsets.py`: `read_termset`, `merge_terms` (shared CSV term sets)

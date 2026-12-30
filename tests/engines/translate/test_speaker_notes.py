@@ -4,23 +4,28 @@ no address check can look at it."""
 from __future__ import annotations
 
 import re
+import threading
 from pathlib import Path
 
 import pytest
-from support.pipeline import make_runner
+from support.pipeline import NO_SLEEP, make_runner
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.engines.lines import parse_notes
+from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.engine import Translator
 from yomiflow.infra.llm.errors import (
     AccountError,
+    BudgetExceededError,
     LLMError,
     SandboxViolationError,
     TransientError,
 )
 from yomiflow.infra.llm.mock import MockProvider
+from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
+from yomiflow.shared.errors import Cancelled
 
 ASK = "Bản dịch trên thiếu ghi chú người nói"
 
@@ -125,3 +130,76 @@ def test_a_model_that_failed_its_repair_is_not_asked_for_notes(tmp_path: Path) -
     mock = MockProvider(responder=answer)
     Translator(db, runner=make_runner(mock), model="m", concurrency=1).translate_volume(vol)
     assert _asks(mock) == []
+
+
+def test_a_stop_during_the_notes_does_not_hide_a_line_that_failed(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    cancel = threading.Event()
+
+    def answer(request: LLMRequest) -> str:
+        last = request.messages[-1].content
+        if last.startswith(ASK):
+            cancel.set()
+            raise TransientError("busy")
+        if last.startswith(prompt.REPAIR_PREFIX):
+            return "OK"  # every repair round fails: the line had all its turns
+        lines = translator_responder(request).splitlines()
+        return "\n".join(lines[:-1] if len(lines) > 1 else lines)
+
+    mock = MockProvider(responder=answer)
+    runner = LLMRunner(mock, retry=NO_SLEEP, cancel=cancel)
+    with pytest.raises(Cancelled):
+        Translator(db, runner=runner, model="m", concurrency=1, cancel=cancel).translate_volume(vol)
+    assert len(_asks(mock)) == 1
+    ids = [s.id for s in repo.list_segments(conn, volume_id=vol)]
+    assert repo.get_translations(conn, ids)
+    assert repo.last_failures(conn, vol)
+
+
+@pytest.mark.parametrize("ends", ["budget", "stop"])
+def test_a_scene_with_all_its_lines_is_not_translated_again(tmp_path: Path, ends: str) -> None:
+    """The run ended between the last line and the scene's stored turn, then an editor changed
+    a line. The next run must neither pay for the scene nor bring the first text back, but a
+    line waiting for a new translation (the notebook changed) still gets it."""
+    db, conn, vol = fixture_volume(tmp_path)
+    cancel = threading.Event()
+
+    def answer(request: LLMRequest) -> str:
+        if not request.messages[-1].content.startswith(ASK):
+            return translator_responder(request)
+        if ends == "budget":
+            raise BudgetExceededError("hết ngân sách")
+        cancel.set()
+        raise TransientError("busy")
+
+    runner = LLMRunner(MockProvider(responder=answer), retry=NO_SLEEP, cancel=cancel)
+    first = Translator(db, runner=runner, model="m", concurrency=1, cancel=cancel)
+    with pytest.raises((BudgetExceededError, Cancelled)):
+        first.translate_volume(vol)
+    turns = repo.get_scene_turns(conn, range(1, 100))
+    segs = [s for s in repo.list_segments(conn, volume_id=vol) if s.scene_id not in turns]
+    done = repo.get_translations(conn, [s.id for s in segs])
+    edited, old = [s for s in segs if s.id in done and s.scene_id == segs[0].scene_id][:2]
+    repo.flag_stale(conn, segment_ids=[old.id])
+    repo.write_machine_translation(
+        conn,
+        segment_id=edited.id,
+        text="“Bản đã biên tập.”",
+        origin="llm",
+        model="e",
+        cache_key=None,
+    )
+    tries = (
+        "SELECT COUNT(*) FROM translation_attempt a JOIN segment s ON s.id = a.segment_id "
+        "WHERE s.scene_id = ?"
+    )
+    before = conn.execute(tries, (edited.scene_id,)).fetchone()[0]
+    # A soft-accepted line has no cache entry: without one, the scene would be paid for again.
+    conn.execute("DELETE FROM translation_cache")
+
+    mock = MockProvider(responder=translator_responder)
+    Translator(db, runner=make_runner(mock), model="m", concurrency=1).translate_volume(vol)
+    assert repo.get_translations(conn, [edited.id])[edited.id].text == "“Bản đã biên tập.”"
+    assert edited.scene_id in repo.get_scene_turns(conn, [edited.scene_id])
+    assert repo.get_translations(conn, [old.id])[old.id].flag is None
+    assert conn.execute(tries, (edited.scene_id,)).fetchone()[0] == before + 1  # that line only

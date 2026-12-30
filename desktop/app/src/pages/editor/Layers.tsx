@@ -22,12 +22,14 @@ export function Layers({ sid, vid, current }: { sid: number; vid: number; curren
       unwrap(
         await (await api()).POST('/api/v1/segments/{sid}/attempts/{aid}/restore', {
           params: { path: { sid, aid } },
+          body: { seen: current },
         }),
       ),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ['volume', vid] })
       void qc.invalidateQueries({ queryKey: ['segment', sid, 'attempts'] })
     },
+    onError: () => void qc.invalidateQueries({ queryKey: ['volume', vid] }), // written elsewhere meanwhile
   })
   const list = attempts.data ?? []
   const draft = list.length ? list[list.length - 1] : undefined // newest first: the last is the draft

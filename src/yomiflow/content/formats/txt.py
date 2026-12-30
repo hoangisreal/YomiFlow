@@ -100,19 +100,18 @@ class Decoded:
 
 def decode(data: bytes, encoding: str | None = None) -> Decoded:
     """Bytes → text without ``errors="replace"``: a wrong explicit encoding raises too."""
-    if encoding:
+    marked = next((name for bom, name in _BOMS if data.startswith(bom)), None)
+    if known := encoding or marked:
         try:
-            return Decoded(_text(data, encoding), encoding, guessed=False)
+            text = _text(data, encoding) if encoding else _newlines(data.decode(known))
+            return Decoded(text, known, guessed=False)
         except (UnicodeDecodeError, LookupError) as exc:
             raise coded(
-                EncodingError(f"không đọc được tệp bằng mã {encoding!r}: {exc}"),
+                EncodingError(f"không đọc được tệp bằng mã {known!r}: {exc}"),
                 "text_decode_failed",
-                encoding=encoding,
+                encoding=known,
                 reason=str(exc),
             ) from exc
-    for bom, name in _BOMS:
-        if data.startswith(bom):
-            return Decoded(_newlines(data.decode(name)), name, guessed=False)
     try:
         return Decoded(_newlines(data.decode("utf-8")), "utf-8", guessed=False)
     except UnicodeDecodeError:

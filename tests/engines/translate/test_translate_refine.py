@@ -19,9 +19,9 @@ from yomiflow.content.bible.model import GlossaryEntry
 from yomiflow.engines.lines import translator_note_of, with_translator_note
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.volume_checks import unresolved_issues
-from yomiflow.engines.translate.budget import estimate_source_tokens, pack_short_scenes_for_cache
+from yomiflow.engines.translate.budget import estimate_source_tokens
 from yomiflow.engines.translate.parse import ParsedLine
-from yomiflow.engines.translate.state import Cancelled, Ctx, RefineMode, RunStats
+from yomiflow.engines.translate.state import Ctx, RefineMode, RunStats
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -31,6 +31,7 @@ from yomiflow.infra.llm.errors import (
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.types import LLMRequest, Message
 from yomiflow.infra.store import repo
+from yomiflow.shared.errors import Cancelled
 
 
 def test_pronoun_fix_sends_one_targeted_request_per_scene(tmp_path: Path) -> None:
@@ -214,6 +215,20 @@ def test_a_note_written_while_the_model_answers_is_kept(
     assert "Cậu ngủ" in tr.text
     assert translator_note_of(tr.notes) == "Bánh mì kiểu Nhật."
     assert tr.notes.startswith(notes)  # who speaks to whom is still there
+
+
+def test_an_edit_the_user_was_faster_than_is_not_counted(tmp_path: Path) -> None:
+    db, conn, vol, rin, _notes = _flagged(tmp_path)
+
+    def answer(req: LLMRequest) -> str:
+        if "Mày ngủ ngon" not in "".join(m.content for m in req.messages):
+            return "OK"
+        repo.set_human_translation(conn, segment_id=rin.id, text="“Chào.” Rin nói.")
+        return f"[{rin.ordinal}] “Chào,” Rin nói. “Cậu ngủ ngon không?”"
+
+    stats = _translator(db, MockProvider(responder=answer)).refine_volume(vol)
+    assert repo.get_translations(conn, [rin.id])[rin.id].text == "“Chào.” Rin nói."
+    assert (stats.edits_accepted, stats.segments_written) == (0, 0)
 
 
 @pytest.mark.parametrize("mode", ["editor", "session"])
@@ -746,7 +761,7 @@ def test_sequential_sub_batches_narrow_pronoun_pairs(
     segs = repo.list_segments(conn, scene_id=sc.id)
     assert len(segs) >= 2
     ctx = tr._context(conn, vol, force=frozenset(), use_cache=False)
-    tr._tls.scene_meta = {sc.id: (ch, "rin")}
+    tr._tls.scene_chapter = {sc.id: ch}
     # First group has only segs[0] (without "Mika"); sub-batch pairs omit Mika.
     seen_reqs: list[str] = []
 
@@ -771,7 +786,7 @@ def test_sequential_sub_batches_narrow_pronoun_pairs(
     assert "mk→rn" not in seen_reqs[1]
 
 
-def test_compact_tags_prompt_and_gemini4_scene_packing(tmp_path: Path) -> None:
+def test_compact_tags_prompt(tmp_path: Path) -> None:
     from yomiflow.engines.translate import prompt
 
     _db, conn, _vol = fixture_volume(tmp_path)
@@ -790,14 +805,3 @@ def test_compact_tags_prompt_and_gemini4_scene_packing(tmp_path: Path) -> None:
     assert prompt.FORMAT_RULES in plain_sys
     assert prompt.COMPACT_FORMAT_RULES in compact_sys
     assert len(compact_sys) < len(plain_sys)
-
-    scenes = [repo.SceneRow(id=i, chapter_id=1, ordinal=i, token_estimate=900) for i in range(1, 5)]
-    assert len(pack_short_scenes_for_cache(scenes, model="deepseek-flash")) == 4
-    packed = pack_short_scenes_for_cache(scenes, model="gemini-4-pro")
-    # 900*3 = 2700 >= 2050, trailing 900 merges back into the last group.
-    assert len(packed) == 1 and len(packed[0]) == 4
-    packed_exact = pack_short_scenes_for_cache(
-        [repo.SceneRow(id=i, chapter_id=1, ordinal=i, token_estimate=1100) for i in range(1, 5)],
-        model="gemini-4-flash",
-    )
-    assert [len(g) for g in packed_exact] == [2, 2]

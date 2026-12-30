@@ -1,6 +1,6 @@
 # ADR-0017: Learn from a reference translation the user already has
 
-**Status:** accepted (2026-12-18)
+**Status:** accepted (2026-12-18, amended 2026-12-29)
 
 ## Context
 Many readers own a Vietnamese translation of earlier volumes. It settles what the notebook asks for: names, terms, how
@@ -16,6 +16,8 @@ picks from disk: no URL, no download, no site-specific code, and tests use an in
   is stale until the file is added again.
 - **Learning is a paid job** (`reference-learn`) on the `prescan_map` route. Confident pairs go in batches of 30k
   characters, up to 240k. Only names, terms and address words really found in that batch's Vietnamese are kept.
+  A batch's answer is stored until every batch has been heard, so a run that stopped or failed asks only for the rest
+  (added 2026-12-29); removing the translation removes those answers too.
 - **Results are proposals.** Confirmed, pinned and user-set entries stay, and disagreements are listed. Reruns of
   Phase 1 keep reference words like a user's choice. Any change asks for a fresh approval of the bible.
 - **Style examples:** up to 5 pairs of 30–120 words, picked automatically or by the user, stored in the bible. They add

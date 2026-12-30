@@ -20,7 +20,6 @@ from typing import Any, Literal, NamedTuple
 from pydantic import BaseModel
 
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.base import model_family
 from yomiflow.infra.llm.errors import LLMError, ProviderError
 from yomiflow.infra.llm.keys import redact
@@ -29,7 +28,7 @@ from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import backup_db, open_db, transaction
 from yomiflow.infra.store.errors import NotFoundError
-from yomiflow.shared.errors import coded
+from yomiflow.shared.errors import Cancelled, coded
 from yomiflow.usecases.config import ModelChoice, Settings, spare_effort
 from yomiflow.usecases.services.locks import _locked
 from yomiflow.usecases.services.runners import (
@@ -73,8 +72,8 @@ def sample_chapter(settings: Settings, volume_id: int) -> SampleChoice:
     with open_db(settings.db_path) as conn:
         chapters = repo.list_chapters(conn, volume_id)
         texts: dict[int, list[str]] = {c.id: [] for c in chapters}
-        for s in repo.list_segments(conn, volume_id=volume_id):
-            texts.setdefault(s.chapter_id, []).append(s.plain_text)
+        for _id, chapter, text in repo.segment_texts(conn, volume_id):
+            texts.setdefault(chapter, []).append(text)
     sizes = {cid: sum(map(len, lines)) for cid, lines in texts.items() if lines}
     total = sum(sizes.values())
     if not total:
@@ -260,7 +259,7 @@ def _compare_translator(
     into a side the reader judges as this one."""
     notice = RetryNotice(progress)
     runner = make_runner(
-        choice, settings, volume_id, budget, notice, purpose_prefix=COMPARE_PURPOSE
+        choice, settings, volume_id, budget, notice, cancel=cancel, purpose_prefix=COMPARE_PURPOSE
     )
     eng = Translator(
         db_path,
@@ -326,22 +325,24 @@ def compare_models(
             choice, effort = route
             if cancel is not None and cancel.is_set():
                 raise Cancelled
+            if len(routes) - len(dropouts) < COMPARE_MIN:
+                break  # nothing to compare any more: do not pay for the rest
             with open_db(scratch) as conn:
                 repo.reset_chapter_in_copy(conn, sample.chapter_id)
-            eng = _compare_translator(
-                settings,
-                volume_id,
-                scratch,
-                choice,
-                effort,
-                budget,
-                progress(n) if progress is not None else None,
-                cancel,
-            )
             with open_db(settings.db_path) as conn:
                 before = repo.volume_cost(conn, volume_id).cost_usd
             began = time.monotonic()
             try:
+                eng = _compare_translator(
+                    settings,
+                    volume_id,
+                    scratch,
+                    choice,
+                    effort,
+                    budget,
+                    progress(n) if progress is not None else None,
+                    cancel,
+                )
                 stats = eng.translate_volume(volume_id, chapter_ids=[sample.chapter_id])
             except LLMError as exc:
                 logger.warning("so sánh: %s bỏ cuộc: %s", choice, exc)

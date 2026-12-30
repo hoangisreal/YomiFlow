@@ -204,15 +204,15 @@ MERGED = "dài bất thường và đoạn kế bị thiếu, có thể đã g�
 JA_LENGTH_SCALE = 3.2
 
 
-def _plain_len(text: str) -> int:
+def plain_len(text: str) -> int:
     return len(" ".join(unescape(TAG_RE.sub("", text)).split()))
 
 
 def _source_len(text: str, lang: str) -> float:
     if lang == "ja":
         # Furigana readings (｜base《reading》) are shown to the model, not translated.
-        return _plain_len(strip_ruby(text)) * JA_LENGTH_SCALE
-    return _plain_len(text)
+        return plain_len(strip_ruby(text)) * JA_LENGTH_SCALE
+    return plain_len(text)
 
 
 def length_problem(
@@ -222,7 +222,7 @@ def length_problem(
 
     ``missing_next`` is the source of the directly following segment when the reply lacks it.
     """
-    src, out = _source_len(source_text, lang), _plain_len(translated)
+    src, out = _source_len(source_text, lang), plain_len(translated)
     if not src:
         return None
     if missing_next is not None:

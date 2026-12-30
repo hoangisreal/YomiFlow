@@ -9,9 +9,9 @@ from pathlib import Path
 import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import pipeline, planning, services
 from yomiflow.usecases.config import ModelChoice, Settings, StepEffort
 from yomiflow.usecases.estimate import Estimate, ReasoningStep, read_cost, reasoning_cost
@@ -96,7 +96,7 @@ def test_plan_prices_fix_and_refine_on_a_translated_volume(
     )
     plan = planning.plan(settings, vid)
     assert not plan.needs_prescan
-    whole = est.source_tokens / 1000 * planning.FIX_REFINE_RATIO
+    whole = est.source_tokens / 1000 * (planning.FIX_RATIO + planning.REFINE_RATIO)
     assert plan.low_usd == pytest.approx(whole * planning.RANGE[0]) and plan.high_usd
 
 
@@ -663,6 +663,7 @@ def test_auto_run_approves_the_notebook_and_never_stops(
     ("error", "says"),
     [
         (PermissionError(13, "Permission denied", "S 1.epub"), "auto_export_locked"),
+        (PermissionError(13, "Denied", "a.tmp", None, "S 1.epub"), "auto_export_locked"),
         (OSError(28, "No space left on device", "S 1.epub"), "auto_export_failed"),
     ],
 )
@@ -685,7 +686,7 @@ def test_auto_run_names_the_file_it_could_not_write(
 def test_auto_run_reviews_even_when_the_setting_is_off(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from yomiflow.engines.translate.reviewer import AuditReport
+    from yomiflow.engines.translate.audit import AuditReport
 
     settings, vid = _volume(tmp_path)
     settings = settings.model_copy(update={"auto_review": False})
@@ -748,7 +749,7 @@ def test_auto_run_skips_a_current_audit_and_keeps_its_counts(
     assert calls == 1
     second = pipeline.run_auto(settings, vid)
     assert calls == 1
-    assert second.steps_done == list(pipeline.AUTO_STEPS)
+    assert second.steps_done == ["qa", "export"]  # no model has anything left to do
     assert (second.open_issues, second.score) == (first.open_issues, first.score)
     assert (second.redo_written, second.redo_rounds) == (
         first.redo_written,

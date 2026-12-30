@@ -15,13 +15,11 @@ from __future__ import annotations
 import hashlib
 import logging
 import sqlite3
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Callable, Sequence
 
 from yomiflow.content.bible.model import (
     render_dynamic_context,
-)
-from yomiflow.engines.lines import (
-    parse_notes,
 )
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.answers import (
@@ -40,13 +38,13 @@ from yomiflow.engines.translate.state import (
     ABORT_ERRORS,
     BIBLE_REDO_EVENT,
     SAVE_ERRORS,
-    Cancelled,
     Ctx,
     FixMode,
     RefineMode,
     RefinePolicy,
     RunStats,
 )
+from yomiflow.engines.translate.window import who_is_there
 from yomiflow.infra.llm.errors import (
     AccountError,
 )
@@ -55,6 +53,7 @@ from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import is_disk_full
+from yomiflow.shared.errors import Cancelled
 
 logger = logging.getLogger(__name__)
 
@@ -169,41 +168,51 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         self._run_chapters(ctx, sorted(chapters, key=lambda c: order.get(c, 0)))
         return self._stats
 
+    def _on_route[**P](self, step: Callable[P, None], *args: P.args, **kwargs: P.kwargs) -> None:
+        """Run ``step``, again on the route's next model when one's account is used up. For a
+        step whose only request comes before everything it writes."""
+        while True:
+            try:
+                return step(*args, **kwargs)
+            except AccountError as exc:
+                if not self._switch_after(self._tls.index, self._tls.route, exc):
+                    raise
+            self._begin_scene()
+            self._await_offpeak()
+
     def _fix_pronouns_standalone(self, ctx: Ctx, fix: dict[int, dict[int, list[str]]]) -> None:
         """Compact ±2-line window pronoun fix per scene (falls back to session replay when a
         scene has more than ``STANDALONE_PRONOUN_FIX_LIMIT`` flagged lines)."""
-        replay_chapters: list[int] = []
-        replay_fix: dict[int, dict[int, list[str]]] = {}
-        with open_db(self.db_path) as conn:
-            sys_msg = Message(
-                role="system", content=prompt.pronoun_fix_system_prompt(ctx.bible, ctx.lang)
-            )
-            for scene_id, findings in fix.items():
-                if len(findings) > STANDALONE_PRONOUN_FIX_LIMIT:
-                    sc = repo.get_scene(conn, scene_id)
-                    replay_fix[scene_id] = findings
-                    if sc.chapter_id not in replay_chapters:
-                        replay_chapters.append(sc.chapter_id)
-                    continue
-                if self.cancel.is_set() or self._abort.is_set():
-                    return
+        replay_fix = {k: v for k, v in fix.items() if len(v) > STANDALONE_PRONOUN_FIX_LIMIT}
+        sys_msg = Message(
+            role="system", content=prompt.pronoun_fix_system_prompt(ctx.bible, ctx.lang)
+        )
+
+        def fix_one(scene_id: int) -> None:
+            if self.cancel.is_set() or self._abort.is_set():
+                return
+            try:
                 self._await_offpeak()
                 self._begin_scene()
-                try:
-                    while True:
-                        try:
-                            with call_place(None, scene_id):
-                                self._fix_scene_standalone(conn, ctx, scene_id, findings, sys_msg)
-                            break
-                        except AccountError as exc:
-                            if not self._switch_after(self._tls.index, self._tls.route, exc):
-                                raise
-                            self._begin_scene()
-                            self._await_offpeak()
-                finally:
-                    self._end_scenes()
+                with open_db(self.db_path) as conn, call_place(None, scene_id):
+                    self._on_route(
+                        self._fix_scene_standalone, conn, ctx, scene_id, fix[scene_id], sys_msg
+                    )
+            except Cancelled:
+                return
+            except SAVE_ERRORS:
+                self._abort.set()
+                raise
+            finally:
+                self._end_scenes()
+
+        self._run_pool(fix_one, [scene_id for scene_id in fix if scene_id not in replay_fix])
+        if self.cancel.is_set():
+            raise Cancelled  # like the other modes: stopped halfway is not "done"
         if replay_fix:
             ctx.fix = replay_fix
+            with open_db(self.db_path) as conn:
+                replay_chapters = {repo.get_scene(conn, sc).chapter_id for sc in replay_fix}
             order = {c.id: c.ordinal for c in self._chapters_of(ctx.volume.id)}
             self._run_chapters(ctx, sorted(replay_chapters, key=lambda c: order.get(c, 0)))
 
@@ -364,24 +373,15 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         """
         with open_db(self.db_path) as conn:
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
+            told = repo.narrated_before(conn, volume_id)
             affected: dict[int, int] = {}  # scene id → chapter id, in reading order
             for ch in repo.list_chapters(conn, volume_id):
-                # The narrator is in every scene of their chapter, named or not.
-                narrator = ctx.bible.narrator_at(ctx.volume.ordinal, ch.ordinal)
+                lost = any(ch.ordinal in told.get(who, ()) for who in character_ids)
                 for sc in repo.list_scenes(conn, ch.id):
                     segs = repo.list_segments(conn, scene_id=sc.id)
-                    text = " ".join(s.plain_text for s in segs)
-                    present = ctx.bible.present_characters(text) | (
-                        {narrator} if narrator else set()
-                    )
-                    # Utterance notes ⟦n#k|sp>to⟧ record who spoke to whom even when unnamed.
-                    for tr in repo.get_translations(conn, [s.id for s in segs]).values():
-                        for note in parse_notes(tr.notes or ""):
-                            for code in (note.speaker, note.addressee):
-                                who = ctx.bible.character(code)
-                                if who is not None:
-                                    present.add(who.id)
-                    if present & character_ids:
+                    trs = repo.get_translations(conn, [s.id for s in segs])
+                    at = (ctx.volume.ordinal, ch.ordinal)
+                    if lost or character_ids & who_is_there(ctx.bible, at, segs, trs.values()):
                         affected[sc.id] = ch.id
             started = repo.latest_event(conn, volume_id=volume_id, kind=BIBLE_REDO_EVENT) or {}
             earlier: set[int] = set()
@@ -496,15 +496,10 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         if not all_segs:
             return
         first, last = all_segs[0].ordinal, all_segs[-1].ordinal
-        text = " ".join(s.plain_text for s in all_segs)
-        present = ctx.bible.present_characters(text)
         vol = ctx.volume.ordinal
-        # A first-person narrator rarely names themself: name matching alone drops them and
-        # every narrator↔X edge, the pairs that matter most.
+        present = who_is_there(ctx.bible, (vol, chapter.ordinal), all_segs)
         narrator_id = ctx.bible.narrator_at(vol, chapter.ordinal)
         narrator = ctx.bible.by_id(narrator_id) if narrator_id else None
-        if narrator is not None:
-            present.add(narrator.id)
         edges = ctx.bible.edges_for(
             present, (vol, chapter.ordinal, first), (vol, chapter.ordinal, last)
         )
@@ -529,18 +524,22 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
             lang=ctx.lang,
         )
         pairs_map: dict[int, str] = {}
-        meta_map: dict[int, tuple[repo.ChapterRow, str | None]] = {}
         dyn_map: dict[int, str] = {}
         for sc in part:
-            narr_id = narrator.id if narrator else None
-            meta_map[sc.id] = (chapter, narr_id)
-            pairs_map[sc.id] = self._pairs_for(ctx, chapter, seg_by_scene[sc.id], narr_id)
+            pairs_map[sc.id] = self._pairs_for(ctx, chapter, seg_by_scene[sc.id])
             if ctx.noun_bank is not None:
                 sc_text = " ".join(s.plain_text for s in seg_by_scene[sc.id])
                 dyn_map[sc.id] = render_dynamic_context(ctx.noun_bank, sc_text)
         self._tls.scene_pairs = pairs_map
-        self._tls.scene_meta = meta_map
+        self._tls.scene_chapter = {sc.id: chapter for sc in part}
         self._tls.scene_dynamic = dyn_map
+        seen: Counter[str] = Counter()
+        repeats: dict[int, int] = {}
+        for s in all_segs:
+            if seen[s.source_text]:
+                repeats[s.id] = seen[s.source_text]
+            seen[s.source_text] += 1
+        self._tls.repeats = repeats
         context_hash = hashlib.sha256((ctx.system + "\x1e" + chapter_msg).encode()).hexdigest()[:24]
         history: list[Message] = [
             Message(role="system", content=ctx.system),
@@ -568,7 +567,8 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
             )
         finally:
             self._tls.scene_pairs = {}
-            self._tls.scene_meta = {}
+            self._tls.scene_chapter = {}
+            self._tls.repeats = {}
             self._tls.scene_dynamic = {}
             self._end_scenes()
 
@@ -601,10 +601,13 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
             replay = ctx.fix if ctx.fix is not None else ctx.review
             if replay is not None:
                 # Never translate in fix/review mode: a line without a translation stays as it is,
-                # and does not keep the lines beside it from being fixed.
-                ready = [s for s in need if s.id in translations]
+                # and does not keep the lines beside it from being fixed. Only a redo, which
+                # is a new translation, takes on a line left behind by an earlier one.
+                redo = ctx.fix is not None and ctx.fix_mode == "redo"
+                usable = translations if redo else repo.editable(translations)
+                ready = [s for s in need if s.id in usable]
                 skip = turn is None or (bool(need) and not ready)
-                if ctx.fix is not None and ctx.fix_mode == "redo" and scene.id in replay:
+                if redo and scene.id in replay:
                     # Asked lines that are not redone: the job must not read "0 lỗi".
                     asked_ids = replay[scene.id]
                     lost = [i for i in asked_ids if skip or i not in translations]
@@ -625,7 +628,10 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                     findings = ctx.fix.get(scene.id)
                     if findings:
                         with call_place(chapter.id, scene.id):
-                            self._fix_scene(conn, ctx, scene, ready, findings, before, current)
+                            self._on_route(
+                                self._fix_scene,
+                                *(conn, ctx, scene, ready, findings, before, current),
+                            )
                         self._tick(reused=False)
                 elif scene.id in replay:
                     with call_place(chapter.id, scene.id):
@@ -647,16 +653,24 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                     # progress would pass the total of the scenes asked for.
                     with self._lock:
                         self._total_scenes += 1
+                written = False
                 if not forced:
                     # Resume: ask only for lines still missing. Re-asking the whole scene paid
-                    # for it twice and overwrote lines already refined or pronoun-fixed.
-                    missing = [s for s in need if s.id not in translations]
-                    need = missing or need
+                    # for it twice and overwrote lines already refined or pronoun-fixed. None
+                    # missing: the run ended before the turn was stored, and only that is left.
+                    # Storing it says "translated with this notebook", so without a turn a
+                    # line that waits for a new translation is missing too.
+                    missing = [
+                        s
+                        for s in need
+                        if s.id not in translations
+                        or (turn is None and translations[s.id].flag == "stale")
+                    ]
+                    need, written = missing or need, not missing
                 asked = need  # the stored turn names these lines even if a retry sends fewer
-                written = False
-                while True:
-                    try:
-                        with call_place(chapter.id, scene.id):
+                with call_place(chapter.id, scene.id):  # one piece of work on every model
+                    while True:
+                        try:
                             req, resp = self._translate_scene(
                                 conn,
                                 ctx,
@@ -670,19 +684,21 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                                 forced,
                                 written=written,
                             )
-                        break
-                    except AccountError as exc:
-                        if not self._switch_after(self._tls.index, self._tls.route, exc):
-                            raise
-                    self._begin_scene()
-                    self._await_offpeak()
-                    if forced:
-                        continue  # a forced redo keeps one model per scene: all lines again
-                    # Resume on the next model: lines already written stay (paid for).
-                    translations = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
-                    need = [s for s in asked if s.id not in translations]
-                    if not need:
-                        need, written = asked, True
+                            break
+                        except AccountError as exc:
+                            if not self._switch_after(self._tls.index, self._tls.route, exc):
+                                raise
+                        self._begin_scene()
+                        self._await_offpeak()
+                        if forced:
+                            continue  # a forced redo keeps one model per scene: all lines again
+                        # Resume on the next model: lines already written stay (paid for).
+                        translations = repo.settled(
+                            repo.get_translations(conn, [s.id for s in segs])
+                        )
+                        need = [s for s in asked if s.id not in translations]
+                        if not need:
+                            need, written = asked, True
                 history += _exchange(req, resp)
                 self._tick(reused=False)
             if only_until is not None and scene.id == only_until:

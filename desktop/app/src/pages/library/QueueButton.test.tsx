@@ -113,7 +113,7 @@ describe('QueueButton', () => {
       expect(calls.at(-1)).toMatchObject({
         method: 'POST',
         url: '/series/1/queue',
-        body: { mode: 'auto', budget_usd: 4, export_only: false },
+        body: { mode: 'auto', budget_usd: 4, export_only: false, volume_ids: [1, 2] },
       }),
     )
   })

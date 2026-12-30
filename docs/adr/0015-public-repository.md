@@ -1,21 +1,20 @@
-# ADR-0015: The public tree is built from an allow-list and scanned before release
+# ADR-0015: What becomes public is scanned before every push
 
-**Status:** accepted (2026-12-13)
+**Status:** accepted (2026-12-13, amended 2026-12-29: the builder of the public tree is gone)
 
 ## Context
-The project is developed with private notes (task lists, hand-offs, research, benchmark books). None of the books,
-translations or copyrighted names may ever reach the public repository.
+The project is developed in the public repository beside private notes (hand-offs, research, benchmark books), which
+are gitignored. None of the books, translations or copyrighted names may ever reach it.
 
 ## Decision
-- `scripts/public_snapshot.py <dir>` builds the public tree from `git archive HEAD` through an allow-list; a
-  more specific ALLOW entry wins over a general DENY. It refuses to finish when it finds secrets, forbidden file types
-  (books, databases), any shipped file that links to a private `docs/*.md` or cites an ADR that does not exist,
-  or a word from the private word list (matched as a whole word or phrase). The list is `data/deny-words.txt` (or
-  `--deny-words FILE`) and is required: without it the script stops before writing, unless `--no-deny-words`.
-- Once development moves to the public repo, no allow-list stands between a commit and the world (2026-12-17):
-  `public_snapshot.py --scan-only --rev SHA…` runs the same checks on every committed file of each commit, and the
-  maintainer's `scripts/pre-push` hook (copied to `.git/hooks/`) runs it on every commit a push would
-  publish, since history is public too, not only the tip. GitHub secret scanning with push protection backs it up.
+- `scripts/public_snapshot.py [--rev SHA…]` checks every committed file of each commit. It fails on secrets, forbidden
+  file types (books, databases), any file that links to a `docs/*.md` or cites an ADR that does not exist, and a word
+  from the private word list (matched as a whole word or phrase). The list is `data/deny-words.txt` (or
+  `--deny-words FILE`) and is required, unless `--no-deny-words`.
+- The maintainer's `scripts/pre-push` hook (copied to `.git/hooks/`) runs it on every commit a push would publish,
+  since history is public too, not only the tip. GitHub secret scanning with push protection backs it up.
+- Until 2026-12 the repository was private, and the same script built a public tree from it through an allow-list.
+  Nothing is copied any more, so that half was removed.
 - Contributor and agent context is public and in English: `AGENTS.md` (canonical for every coding agent) at the root
   and in each source folder, a one-line `CLAUDE.md` beside each that imports it, and these ADRs. Nothing under
   `.claude/` ships (2026-12-23: the path-scoped `.claude/rules/` moved into those folders, so every agent finds

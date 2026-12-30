@@ -117,3 +117,18 @@ export function estimateRows(text: string, charsPerLine = 38): number {
   const lines = text.split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / charsPerLine)), 0)
   return Math.min(18, Math.max(2, lines))
 }
+
+export const askRoute = async (vid: number) =>
+  unwrap(await (await api()).GET('/api/v1/volumes/{vid}/route', { params: { path: { vid } } }))
+
+/** The models of the step that translates now; null while none does, or none in this app. */
+export function useLiveRoute(vid: number, active: boolean): Schemas['RouteView'] | null {
+  const { data } = useQuery({
+    queryKey: ['route', vid],
+    enabled: active,
+    // No event tells that such a step began or ended, nor that a switch waits.
+    refetchInterval: 3000,
+    queryFn: () => askRoute(vid),
+  })
+  return active && data?.running ? data : null
+}

@@ -1,6 +1,7 @@
 """Model route: primary + ordered chain, switch at scene boundaries (ADR-0008)."""
 
 import sqlite3
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import pytest
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.engines.translate.state import RouteEntry
+from yomiflow.engines.translate.state import FixMode, RouteEntry
 from yomiflow.infra.llm.cli import QuotaExhaustedError
 from yomiflow.infra.llm.errors import (
     AccountError,
@@ -23,6 +24,7 @@ from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases.config import ConfigError, ModelChoice, Settings
 
 NO_SLEEP = RetryPolicy(sleep=lambda _: None)
@@ -404,3 +406,77 @@ def test_services_build_the_chain_and_skip_models_without_a_key(
     )
     with pytest.raises(Exception, match="miễn phí"):
         services.translator(free, 1)
+
+
+@pytest.mark.parametrize("step", ["translate", "redo"])
+def test_a_stop_while_a_model_fails_keeps_the_next_one_from_being_asked(
+    tmp_path: Path, step: str
+) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    cancel = threading.Event()
+
+    def broke(_request: LLMRequest) -> str:
+        cancel.set()  # the reader presses Stop while the call is out
+        raise AccountError("402", 402)
+
+    first, backup = MockProvider(responder=broke), MockProvider(responder=translator_responder)
+    if step == "redo":
+        Translator(
+            db, runner=LLMRunner(backup, retry=NO_SLEEP), model="m", concurrency=1
+        ).translate_volume(vol)
+        backup.calls.clear()
+    runners = [LLMRunner(m, retry=NO_SLEEP, cancel=cancel) for m in (first, backup)]
+    eng = Translator(
+        db,
+        runner=runners[0],
+        model="a",
+        chain=[RouteEntry(runners[1], "b")],
+        concurrency=1,
+        cancel=cancel,
+    )
+    line = repo.list_segments(conn, volume_id=vol)[0].id
+    with pytest.raises(Cancelled):
+        if step == "redo":
+            eng.fix_lines(vol, {line: ["sai"]}, mode="redo")
+        else:
+            eng.translate_volume(vol)
+    assert (len(first.calls), len(backup.calls)) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    ("mode", "standalone"), [("pronoun", True), ("pronoun", False), ("redo", False)]
+)
+def test_fixing_lines_goes_on_with_the_next_model(
+    tmp_path: Path, mode: FixMode, standalone: bool
+) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    ok = LLMRunner(MockProvider(responder=translator_responder), retry=NO_SLEEP)
+    Translator(db, runner=ok, model="m").translate_volume(vol)
+    scenes = repo.list_scenes(conn, repo.list_chapters(conn, vol)[0].id)[:2]
+    lines = [repo.list_segments(conn, scene_id=sc.id)[0] for sc in scenes]
+
+    def broke(_request: LLMRequest) -> str:
+        raise AccountError("402", 402)
+
+    empty = MockProvider(responder=broke)
+
+    def fixed(request: LLMRequest) -> str:
+        ask = request.messages[-1].content
+        line = next(s for s in lines if f"[{s.ordinal}]" in ask)
+        old = repo.get_translations(conn, [line.id])[line.id].base_text
+        return f"[{line.ordinal}] {old} lần hai"
+
+    backup = MockProvider(responder=fixed)
+    eng = Translator(
+        db,
+        runner=LLMRunner(empty, retry=NO_SLEEP),
+        model="a",
+        chain=[_entry(backup, "b")],
+        concurrency=1,
+    )
+    wanted = {s.id: ["sai"] for s in lines}
+    stats = eng.fix_lines(vol, wanted, mode=mode, standalone=standalone)
+    assert (len(empty.calls), len(backup.calls)) == (1, 2)  # the job stays on the next model
+    assert (stats.model_switches, stats.segments_written) == (1, 2)
+    now = repo.get_translations(conn, list(wanted))
+    assert all(t.text.endswith("lần hai") for t in now.values())

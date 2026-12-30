@@ -27,7 +27,7 @@ This file is canonical for every coding agent; each `CLAUDE.md` only imports the
 | `infra/`: `store/` | queries, migrations | 0001 0007 |
 | `desktop/` | Tauri shell, frozen sidecar, installers | 0011 0013 |
 | `desktop/app/` `desktop/app/src/` `pages/` `lib/library/` | React UI: rules · shared code · screens · bookshelf | 0013 0028 |
-| `scripts/` | version, CI, public tree, benchmarks | 0013 0015 |
+| `scripts/` | version, CI, scan before a push, benchmarks | 0013 0015 |
 | `tests/` | mirrors `src/yomiflow/` by area | |
 
 Layer folders are in `src/yomiflow/`; imports go down them only (ADR-0024). On demand only: terms and data flow
@@ -39,7 +39,7 @@ Layer folders are in `src/yomiflow/`; imports go down them only (ADR-0024). On d
 uv sync
 uv run pytest -q tests/engines/qa                          # one area; no path = everything. Never touches the network
 uv run ruff format . && uv run ruff check --fix .  # lines ≤ 100
-uv run mypy                                        # strict, src + tests
+uv run mypy                                        # strict, every .py file of the repo
 uv run yomiflow --help                             # --dry-run = offline echo model, --json for agents
 pnpm --dir desktop/app install
 pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir desktop/app test

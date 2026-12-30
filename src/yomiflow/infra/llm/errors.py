@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -25,6 +26,7 @@ class LLMError(Exception):
     """Base class for every provider failure."""
 
     call: FailedCall | None = None  # set by LLMRunner when it gives the call up
+    usage: Usage | None = None  # what the vendor reported for the failed reply: it may be billed
 
 
 class MissingAPIKeyError(LLMError):
@@ -40,6 +42,16 @@ class RateLimitError(LLMError):
     def __init__(self, message: str, retry_after: float | None = None) -> None:
         super().__init__(message)
         self.retry_after = retry_after
+
+
+def retry_after(header: str | None) -> float | None:
+    """Seconds a ``Retry-After`` header asks for; None when it has none that can be waited (the
+    form with a date is not one LLM vendors send)."""
+    try:
+        seconds = float(header or "")
+    except ValueError:
+        return None
+    return seconds if 0 <= seconds < math.inf else None
 
 
 class TransientError(LLMError):
@@ -63,10 +75,6 @@ class NoModelCallError(TransientError):
 class LocalServerDownError(LLMError):
     """A local model server (Ollama, LM Studio) is not listening: say so before any call
     instead of retrying against a closed port."""
-
-
-class CallsStoppedError(LLMError):
-    """The run was stopped (Ctrl-C) while this call still waited for its turn: nothing sent."""
 
 
 class RefusalError(LLMError):
@@ -170,6 +178,11 @@ def call_of(err: BaseException) -> FailedCall | None:
     return None
 
 
+class UnansweredError(LLMError):
+    """The program ended while the model was still answering: the vendor bills an answer nobody
+    received."""
+
+
 class TruncatedError(LLMError):
     """Output hit the token limit; the reply is incomplete.
 
@@ -198,6 +211,7 @@ def llm_error_code(err: LLMError) -> str:
         (TransientError, "llm_unavailable"),
         (RefusalError, "llm_refused"),
         (TruncatedError, "llm_truncated"),
+        (UnansweredError, "llm_unanswered"),
         (AccountError, "llm_account"),
         (ProviderError, "llm_provider"),
     )

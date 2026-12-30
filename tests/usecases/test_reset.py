@@ -11,7 +11,8 @@ from support.pipeline import make_runner, make_translator, run_mock_prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible, save_bible
-from yomiflow.engines.translate.reviewer import AUDIT_EVENT, AUTO_FIX_EVENT
+from yomiflow.engines.translate.audit import AUDIT_EVENT
+from yomiflow.engines.translate.reviewer import AUTO_FIX_EVENT
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.store import repo

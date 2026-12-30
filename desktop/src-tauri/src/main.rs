@@ -8,15 +8,18 @@
 //! the WebView. Shutdown closes the child's stdin, which makes the sidecar exit; if the shell
 //! crashes, the OS closes the pipe for us, so the sidecar never outlives the shell.
 
+mod closing;
 mod dropped;
 mod sidecar;
 mod updater;
 
 use std::time::Duration;
 
-use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, WindowEvent};
+use tauri::webview::PageLoadEvent;
+use tauri::{AppHandle, DragDropEvent, Emitter, Manager, RunEvent, WindowEvent};
 use tauri_plugin_notification::NotificationExt;
 
+use closing::Unsaved;
 use dropped::Dropped;
 use sidecar::{start_sidecar, stop_sidecar, Sidecar};
 use updater::CachedUpdate;
@@ -28,9 +31,13 @@ fn smoke_done(app: AppHandle, ok: bool, detail: String) {
     let Ok(mode) = std::env::var("YOMIFLOW_SMOKE") else {
         return;
     };
+    if mode == "unsaved" {
+        app.state::<Unsaved>().set(true);
+    }
     println!("SMOKE {} {}", if ok { "OK" } else { "FAIL" }, detail);
-    // "hold" keeps the app open so the CI harness can kill the shell and check for orphans.
-    if mode != "hold" {
+    // "hold" keeps the app open so the CI harness can kill the shell and check for orphans;
+    // "unsaved" so that it can press Cmd+Q as if the page held words that are not saved.
+    if mode != "hold" && mode != "unsaved" {
         app.exit(if ok { 0 } else { 1 });
     }
 }
@@ -82,13 +89,30 @@ fn main() {
             updater::update_check,
             updater::update_install,
             notify,
+            closing::set_unsaved,
+            closing::close_window,
             dropped::dropped_files,
             dropped::dropped_file
         ])
-        .on_window_event(|window, event| {
-            if let WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) = event {
+        // Before the window exists: its page loads while `setup` has not run yet.
+        .manage(Unsaved::default())
+        .on_page_load(|webview, load| {
+            if load.event() == PageLoadEvent::Started {
+                webview.state::<Unsaved>().set(false); // what the last page held is gone
+            }
+        })
+        .on_window_event(|window, event| match event {
+            WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
                 window.state::<Dropped>().take(paths);
             }
+            WindowEvent::CloseRequested { api, .. }
+                if window.state::<Unsaved>().ask() && window.emit("close-asked", ()).is_ok() =>
+            {
+                api.prevent_close();
+                let _ = window.unminimize(); // or nobody sees the question
+                let _ = window.set_focus();
+            }
+            _ => {}
         })
         .setup(|app| {
             // Never fails and never waits: a setup error makes Tauri panic, which closed the
@@ -97,6 +121,11 @@ fn main() {
             app.manage(CachedUpdate::default());
             app.manage(Dropped::default());
             start_sidecar(app.handle().clone());
+            if cfg!(target_os = "macos") {
+                if let Err(e) = closing::quit_closes_window(app) {
+                    eprintln!("the menu keeps its own Quit: {e}");
+                }
+            }
             Ok(())
         })
         .build(context)

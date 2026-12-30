@@ -6,7 +6,6 @@ from collections.abc import Callable, Mapping
 from typing import Protocol
 
 from yomiflow.infra.llm.errors import NotEnabledError
-from yomiflow.infra.llm.keys import resolve_key
 from yomiflow.infra.llm.profiles import ModelReasoning, ProviderProfile, get_profile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult
 from yomiflow.shared.errors import coded
@@ -16,11 +15,6 @@ class Provider(Protocol):
     name: str
 
     def complete(self, request: LLMRequest) -> LLMResult: ...
-
-
-def read_api_key(env_var: str) -> str:
-    """Key from the environment or ``.env``; errors name the variable, never the value."""
-    return resolve_key(env_var, who=env_var)
 
 
 # Router vendor prefixes (OpenRouter, Together) mapped to the family names of our presets.

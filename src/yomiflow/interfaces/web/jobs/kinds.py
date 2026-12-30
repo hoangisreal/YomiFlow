@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal, get_args
 
@@ -58,6 +59,341 @@ class CompareSpec:
     efforts: tuple[Thinking | None, ...] = ()  # of each route; None: as it would translate
 
 
+@dataclass(frozen=True)
+class _Job:
+    """What one job is asked to do, and how it reports and hears of a stop."""
+
+    settings: Settings
+    vid: int
+    kind: str
+    progress: Progress
+    cancel: threading.Event
+    scene_id: int | None
+    chars: str
+    lines: LineSelection | None
+    review_characters: bool
+    compare: CompareSpec | None
+    export_only: bool
+
+
+def _prescan(job: _Job) -> Outcome:
+    b = services.prescan(job.settings, job.vid, progress=job.progress, cancel=job.cancel)
+    failed = services.prescan_map_failures(job.settings, job.vid)
+    warn = f"; map lỗi ở chương {failed}, chạy lại Pha 1 để thử lại" if failed else ""
+    counts: dict[str, int | str] = {"characters": len(b.characters), "edges": len(b.edges)}
+    if failed:
+        counts["chapters"] = ", ".join(map(str, failed))
+    return Outcome(
+        "prescan_partial" if failed else "prescan",
+        f"bible: {len(b.characters)} nhân vật, {len(b.edges)} cạnh{warn}",
+        counts,
+    )
+
+
+def _translate(job: _Job) -> Outcome:
+    st = services.translate(job.settings, job.vid, progress=job.progress, cancel=job.cancel)
+    return Outcome(
+        "translate",
+        f"dịch {st.segments_written}, cache {st.segments_cached}, lỗi {st.segments_failed}",
+        {
+            "written": st.segments_written,
+            "cached": st.segments_cached,
+            "failed": st.segments_failed,
+        },
+    )
+
+
+def _scene(job: _Job) -> Outcome:
+    assert job.scene_id is not None  # job_fn refuses such a job
+    st = services.retranslate_scene(
+        job.settings, job.scene_id, progress=job.progress, cancel=job.cancel
+    )
+    return Outcome(
+        "scene",
+        f"dịch lại cảnh: {st.segments_written} đoạn, lỗi {st.segments_failed}",
+        {"written": st.segments_written, "failed": st.segments_failed},
+    )
+
+
+def _bible_retranslate(job: _Job) -> Outcome:
+    ids = {c for c in job.chars.split(",") if c}
+    rb = services.retranslate_for_bible(
+        job.settings, job.vid, ids, progress=job.progress, cancel=job.cancel
+    )
+    return Outcome(
+        "bible_retranslate",
+        f"dịch lại {rb.scenes} cảnh bị ảnh hưởng, lỗi {rb.segments_failed} đoạn",
+        {"scenes": rb.scenes, "failed": rb.segments_failed},
+    )
+
+
+def _pronoun_fix(job: _Job) -> Outcome:
+    st = services.fix_pronouns(job.settings, job.vid, progress=job.progress, cancel=job.cancel)
+    return Outcome(
+        "pronoun_fix",
+        f"sửa xưng hô: {st.segments_written} đoạn, lỗi {st.segments_failed}",
+        {"written": st.segments_written, "failed": st.segments_failed},
+    )
+
+
+def _refine(job: _Job) -> Outcome:
+    st = services.refine(job.settings, job.vid, progress=job.progress, cancel=job.cancel)
+    return Outcome(
+        "refine",
+        f"biên tập lại: sửa {st.segments_written} đoạn, lỗi {st.segments_failed}",
+        {"written": st.segments_written, "failed": st.segments_failed},
+    )
+
+
+def _auto_review(job: _Job) -> Outcome:
+    rep = services.auto_review(job.settings, job.vid, progress=job.progress, cancel=job.cancel)
+    numbers: dict[str, int | str] = {
+        "fixed": rep.auto_fixed + rep.editor_edits,
+        "dismissed": rep.auto_dismissed,
+        "escalated": rep.escalated,
+        "open": rep.open_issues,
+    }
+    did = (
+        f"sửa {rep.auto_fixed + rep.editor_edits}, "
+        f"bỏ qua {rep.auto_dismissed}, còn {rep.open_issues}"
+    )
+    if rep.read is not None:
+        majors, minors = rep.read.count("major"), rep.read.count("minor")
+        numbers |= {
+            "major": majors,
+            "minor": minors,
+            "read": rep.read.lines_read,
+            "lines": rep.read.lines_total,
+        }
+        return Outcome(
+            "auto_review_read",
+            f"tổng duyệt AI: đọc {rep.read.lines_read}/{rep.read.lines_total} dòng, "
+            f"{majors} lỗi nặng, {minors} lỗi nhẹ · {did}",
+            numbers,
+        )
+    missed = rep.chapters_unscored
+    if missed:
+        numbers["unscored"] = missed
+    if rep.overall_score is None:
+        return Outcome(
+            "auto_review_unscored",
+            f"tổng duyệt AI: model không chấm được điểm ({missed} chương) · {did}",
+            numbers,
+        )
+    numbers["score"] = rep.overall_score
+    return Outcome(
+        "auto_review_partial" if missed else "auto_review",
+        f"tổng duyệt AI: {rep.overall_score}/100 · {did}"
+        + (f"; {missed} chương chưa chấm được" if missed else ""),
+        numbers,
+    )
+
+
+def _resolve_issues(job: _Job) -> Outcome:
+    acts, rejected, rounds_run = services.resolve_issues(
+        job.settings, job.vid, progress=job.progress, cancel=job.cancel
+    )
+    fixed = sum(1 for a in acts if a.action == "fix")
+    dismissed = sum(1 for a in acts if a.action == "dismiss")
+    escalated = sum(1 for a in acts if a.action == "escalate")
+    return Outcome(
+        "resolve_issues",
+        f"tự xử lý QA ({rounds_run} lượt): sửa {fixed}, bỏ qua {dismissed}, "
+        f"chờ xem {escalated}, từ chối {rejected}",
+        {
+            "rounds": rounds_run,
+            "fixed": fixed,
+            "dismissed": dismissed,
+            "escalated": escalated,
+            "rejected": rejected,
+        },
+    )
+
+
+def _segments(job: _Job) -> Outcome:
+    lines = job.lines
+    assert lines is not None
+    st = services.retranslate_segments(
+        job.settings,
+        job.vid,
+        list(lines.segment_ids),
+        issue_code=lines.issue_code,
+        note=lines.note,
+        progress=job.progress,
+        cancel=job.cancel,
+    )
+    skipped = st.skipped_locked + st.skipped_untranslated + st.skipped_missing
+    if not st.segments_sent and skipped:
+        # Nothing was sent: say why rather than "dịch lại 0 dòng".
+        return Outcome(
+            "segments_skipped",
+            f"không dịch lại dòng nào: {st.skipped_locked} đã sửa tay, "
+            f"{st.skipped_untranslated} chưa dịch, {st.skipped_missing} không thuộc tập",
+            {
+                "locked": st.skipped_locked,
+                "untranslated": st.skipped_untranslated,
+                "missing": st.skipped_missing,
+            },
+        )
+    return Outcome(
+        "segments",
+        f"dịch lại {st.segments_written} dòng, lỗi {st.segments_failed}",
+        {"written": st.segments_written, "failed": st.segments_failed},
+    )
+
+
+def _compare(job: _Job) -> Outcome:
+    compare = job.compare
+    assert compare is not None
+    run = comparing.compare(
+        job.settings,
+        job.vid,
+        compare.routes,
+        efforts=compare.efforts,
+        budget_usd=compare.budget_usd,
+        progress=job.progress,
+        cancel=job.cancel,
+    )
+    # No model names here: the job row is on screen before the reader picks.
+    return Outcome(
+        "compare",
+        f"so sánh {len(run.labels)} model trên “{run.chapter}”: chọn bản hay nhất để biết "
+        "model nào",
+        {"chapter": run.chapter, "run": run.run_id, "models": len(run.labels)},
+    )
+
+
+def _auto(job: _Job) -> Outcome:
+    auto = pipeline.run_auto(
+        job.settings, job.vid, export_only=job.export_only, progress=job.progress, cancel=job.cancel
+    )
+    if auto.stopped_on_errors:
+        return Outcome(
+            "pipeline_failed",
+            f"dừng sau bước dịch: {auto.failed} đoạn lỗi; bấm dịch tiếp để thử lại",
+            {"failed": auto.failed},
+        )
+    auto_counts: dict[str, int | str] = {
+        "written": auto.written,
+        "fixed": auto.fixed,
+        "dismissed": auto.dismissed,
+        "escalated": auto.escalated,
+        "open": auto.open_issues,
+        "redo_written": auto.redo_written,
+        "file": auto.file,
+    }
+    if auto.score is not None:
+        auto_counts["score"] = auto.score
+    did = (
+        f"dịch {auto.written} đoạn, AI sửa {auto.fixed}, "
+        f"dịch lại {auto.redo_written}, còn {auto.open_issues} chỗ cần xem"
+    )
+    # auto_done and auto_done_open are jobs from before the run exported the book itself.
+    if auto.to_check:
+        auto_counts |= {"left": auto.left, "warnings": auto.warnings}
+        return Outcome(
+            "auto_exported_check",
+            f"đã xuất {auto.file}, cần xem lại: {auto.left} đoạn giữ nguyên bản gốc, "
+            f"{auto.warnings} cảnh báo về tệp: {did}",
+            auto_counts,
+        )
+    if auto.failed:
+        auto_counts["failed"] = auto.failed
+        return Outcome(
+            "auto_exported_missing",
+            f"đã xuất {auto.file}, còn {auto.failed} đoạn chưa dịch được: {did}",
+            auto_counts,
+        )
+    return Outcome(
+        "auto_exported_open" if auto.open_issues else "auto_exported",
+        f"đã xuất {auto.file}: {did}",
+        auto_counts,
+    )
+
+
+def _pipeline(job: _Job) -> Outcome:
+    """``pipeline``, and ``sample``: its first steps on one chapter."""
+    sample = services.sample_chapter(job.settings, job.vid) if job.kind == "sample" else None
+    res = pipeline.run(
+        job.settings,
+        job.vid,
+        review_characters=job.review_characters,
+        chapter_ids=[sample.chapter_id] if sample is not None else None,
+        progress=job.progress,
+        cancel=job.cancel,
+    )
+    if res.stopped_for_review:
+        if n := services.flagged_pairs(job.settings, job.vid):
+            return Outcome(
+                "pipeline_review_pairs",
+                f"chờ xem {n} cặp xưng hô bị đánh dấu ở trang Sổ tay, "
+                "duyệt sổ tay rồi bấm dịch tiếp",
+                {"pairs": n},
+            )
+        return Outcome("pipeline_review", "chờ xem nhân vật: duyệt sổ tay rồi bấm dịch tiếp")
+    if sample is not None:
+        return Outcome(
+            "sample",
+            f"dịch thử “{sample.title}”: {res.written} đoạn, lỗi {res.failed}",
+            {"chapter": sample.title, "written": res.written, "failed": res.failed},
+        )
+    if res.stopped_on_errors:
+        return Outcome(
+            "pipeline_failed",
+            f"dừng sau bước dịch: {res.failed} đoạn lỗi; bấm dịch tiếp để thử lại",
+            {"failed": res.failed},
+        )
+    if res.failed:
+        return Outcome(
+            "pipeline_done_missing",
+            f"xong: dịch {res.written} đoạn, còn {res.failed} đoạn chưa dịch được",
+            {"written": res.written, "failed": res.failed},
+        )
+    return Outcome("pipeline_done", f"xong: dịch {res.written} đoạn", {"written": res.written})
+
+
+def _reference_learn(job: _Job) -> Outcome:
+    lr = services.learn_from_reference(
+        job.settings, job.vid, progress=job.progress, cancel=job.cancel
+    )
+    return Outcome(
+        "reference_learn",
+        f"học từ bản dịch: thêm {lr.added}, cập nhật {lr.updated}, "
+        f"khớp {lr.confirmed}, gợi ý {lr.proposals}",
+        {
+            "added": lr.added,
+            "updated": lr.updated,
+            "confirmed": lr.confirmed,
+            "proposals": lr.proposals,
+            "failed": lr.failed_batches,
+        },
+    )
+
+
+def _qa(job: _Job) -> Outcome:
+    issues = len(services.qa(job.settings, job.vid))
+    return Outcome("qa", f"{issues} vấn đề", {"issues": issues})
+
+
+_WORK: dict[str, Callable[[_Job], Outcome]] = {
+    "prescan": _prescan,
+    "translate": _translate,
+    "scene": _scene,
+    "bible-retranslate": _bible_retranslate,
+    "qa": _qa,
+    "pronoun-fix": _pronoun_fix,
+    "refine": _refine,
+    "auto-review": _auto_review,
+    "resolve-issues": _resolve_issues,
+    "segments": _segments,
+    "pipeline": _pipeline,
+    "auto": _auto,
+    "sample": _pipeline,
+    "reference-learn": _reference_learn,
+    "compare": _compare,
+}
+
+
 def job_fn(
     settings: Settings,
     vid: int,
@@ -84,270 +420,21 @@ def job_fn(
     def run(progress: Progress, cancel: threading.Event) -> Outcome:
         if start_over is not None:
             services.start_over(settings, vid, start_over)
-        if kind == "prescan":
-            b = services.prescan(settings, vid, progress=progress, cancel=cancel)
-            failed = services.prescan_map_failures(settings, vid)
-            warn = f"; map lỗi ở chương {failed}, chạy lại Pha 1 để thử lại" if failed else ""
-            counts: dict[str, int | str] = {"characters": len(b.characters), "edges": len(b.edges)}
-            if failed:
-                counts["chapters"] = ", ".join(map(str, failed))
-            return Outcome(
-                "prescan_partial" if failed else "prescan",
-                f"bible: {len(b.characters)} nhân vật, {len(b.edges)} cạnh{warn}",
-                counts,
-            )
-        if kind == "translate":
-            st = services.translate(settings, vid, progress=progress, cancel=cancel)
-            return Outcome(
-                "translate",
-                f"dịch {st.segments_written}, cache {st.segments_cached}, lỗi {st.segments_failed}",
-                {
-                    "written": st.segments_written,
-                    "cached": st.segments_cached,
-                    "failed": st.segments_failed,
-                },
-            )
-        if kind == "scene" and scene_id is not None:
-            st = services.retranslate_scene(settings, scene_id, progress=progress, cancel=cancel)
-            return Outcome(
-                "scene",
-                f"dịch lại cảnh: {st.segments_written} đoạn, lỗi {st.segments_failed}",
-                {"written": st.segments_written, "failed": st.segments_failed},
-            )
-        if kind == "bible-retranslate":
-            ids = {c for c in chars.split(",") if c}
-            rb = services.retranslate_for_bible(
-                settings, vid, ids, progress=progress, cancel=cancel
-            )
-            return Outcome(
-                "bible_retranslate",
-                f"dịch lại {rb.scenes} cảnh bị ảnh hưởng, lỗi {rb.segments_failed} đoạn",
-                {"scenes": rb.scenes, "failed": rb.segments_failed},
-            )
-        if kind == "pronoun-fix":
-            st = services.fix_pronouns(settings, vid, progress=progress, cancel=cancel)
-            return Outcome(
-                "pronoun_fix",
-                f"sửa xưng hô: {st.segments_written} đoạn, lỗi {st.segments_failed}",
-                {"written": st.segments_written, "failed": st.segments_failed},
-            )
-        if kind == "refine":
-            st = services.refine(settings, vid, progress=progress, cancel=cancel)
-            return Outcome(
-                "refine",
-                f"biên tập lại: sửa {st.segments_written} đoạn, lỗi {st.segments_failed}",
-                {"written": st.segments_written, "failed": st.segments_failed},
-            )
-        if kind == "auto-review":
-            rep = services.auto_review(settings, vid, progress=progress, cancel=cancel)
-            numbers: dict[str, int | str] = {
-                "fixed": rep.auto_fixed + rep.editor_edits,
-                "dismissed": rep.auto_dismissed,
-                "escalated": rep.escalated,
-                "open": rep.open_issues,
-            }
-            did = (
-                f"sửa {rep.auto_fixed + rep.editor_edits}, "
-                f"bỏ qua {rep.auto_dismissed}, còn {rep.open_issues}"
-            )
-            if rep.read is not None:
-                majors, minors = rep.read.count("major"), rep.read.count("minor")
-                numbers |= {
-                    "major": majors,
-                    "minor": minors,
-                    "read": rep.read.lines_read,
-                    "lines": rep.read.lines_total,
-                }
-                return Outcome(
-                    "auto_review_read",
-                    f"tổng duyệt AI: đọc {rep.read.lines_read}/{rep.read.lines_total} dòng, "
-                    f"{majors} lỗi nặng, {minors} lỗi nhẹ · {did}",
-                    numbers,
-                )
-            missed = rep.chapters_unscored
-            if missed:
-                numbers["unscored"] = missed
-            if rep.overall_score is None:
-                return Outcome(
-                    "auto_review_unscored",
-                    f"tổng duyệt AI: model không chấm được điểm ({missed} chương) · {did}",
-                    numbers,
-                )
-            numbers["score"] = rep.overall_score
-            return Outcome(
-                "auto_review_partial" if missed else "auto_review",
-                f"tổng duyệt AI: {rep.overall_score}/100 · {did}"
-                + (f"; {missed} chương chưa chấm được" if missed else ""),
-                numbers,
-            )
-        if kind == "resolve-issues":
-            acts, rejected, rounds_run = services.resolve_issues(
-                settings, vid, progress=progress, cancel=cancel
-            )
-            fixed = sum(1 for a in acts if a.action == "fix")
-            dismissed = sum(1 for a in acts if a.action == "dismiss")
-            escalated = sum(1 for a in acts if a.action == "escalate")
-            return Outcome(
-                "resolve_issues",
-                f"tự xử lý QA ({rounds_run} lượt): sửa {fixed}, bỏ qua {dismissed}, "
-                f"chờ xem {escalated}, từ chối {rejected}",
-                {
-                    "rounds": rounds_run,
-                    "fixed": fixed,
-                    "dismissed": dismissed,
-                    "escalated": escalated,
-                    "rejected": rejected,
-                },
-            )
-        if kind == "segments" and lines is not None:
-            st = services.retranslate_segments(
-                settings,
-                vid,
-                list(lines.segment_ids),
-                issue_code=lines.issue_code,
-                note=lines.note,
+        return _WORK[kind](
+            _Job(
+                settings=settings,
+                vid=vid,
+                kind=kind,
                 progress=progress,
                 cancel=cancel,
-            )
-            skipped = st.skipped_locked + st.skipped_untranslated + st.skipped_missing
-            if not st.segments_sent and skipped:
-                # Nothing was sent: say why rather than "dịch lại 0 dòng".
-                return Outcome(
-                    "segments_skipped",
-                    f"không dịch lại dòng nào: {st.skipped_locked} đã sửa tay, "
-                    f"{st.skipped_untranslated} chưa dịch, {st.skipped_missing} không thuộc tập",
-                    {
-                        "locked": st.skipped_locked,
-                        "untranslated": st.skipped_untranslated,
-                        "missing": st.skipped_missing,
-                    },
-                )
-            return Outcome(
-                "segments",
-                f"dịch lại {st.segments_written} dòng, lỗi {st.segments_failed}",
-                {"written": st.segments_written, "failed": st.segments_failed},
-            )
-        if kind == "compare" and compare is not None:
-            run = comparing.compare(
-                settings,
-                vid,
-                compare.routes,
-                efforts=compare.efforts,
-                budget_usd=compare.budget_usd,
-                progress=progress,
-                cancel=cancel,
-            )
-            # No model names here: the job row is on screen before the reader picks.
-            return Outcome(
-                "compare",
-                f"so sánh {len(run.labels)} model trên “{run.chapter}”: chọn bản hay nhất để biết "
-                "model nào",
-                {"chapter": run.chapter, "run": run.run_id, "models": len(run.labels)},
-            )
-        if kind == "auto":
-            auto = pipeline.run_auto(
-                settings, vid, export_only=export_only, progress=progress, cancel=cancel
-            )
-            if auto.stopped_on_errors:
-                return Outcome(
-                    "pipeline_failed",
-                    f"dừng sau bước dịch: {auto.failed} đoạn lỗi; bấm dịch tiếp để thử lại",
-                    {"failed": auto.failed},
-                )
-            auto_counts: dict[str, int | str] = {
-                "written": auto.written,
-                "fixed": auto.fixed,
-                "dismissed": auto.dismissed,
-                "escalated": auto.escalated,
-                "open": auto.open_issues,
-                "redo_written": auto.redo_written,
-                "file": auto.file,
-            }
-            if auto.score is not None:
-                auto_counts["score"] = auto.score
-            did = (
-                f"dịch {auto.written} đoạn, AI sửa {auto.fixed}, "
-                f"dịch lại {auto.redo_written}, còn {auto.open_issues} chỗ cần xem"
-            )
-            # auto_done and auto_done_open are jobs from before the run exported the book itself.
-            if auto.to_check:
-                auto_counts |= {"left": auto.left, "warnings": auto.warnings}
-                return Outcome(
-                    "auto_exported_check",
-                    f"đã xuất {auto.file}, cần xem lại: {auto.left} đoạn giữ nguyên bản gốc, "
-                    f"{auto.warnings} cảnh báo về tệp: {did}",
-                    auto_counts,
-                )
-            if auto.failed:
-                auto_counts["failed"] = auto.failed
-                return Outcome(
-                    "auto_exported_missing",
-                    f"đã xuất {auto.file}, còn {auto.failed} đoạn chưa dịch được: {did}",
-                    auto_counts,
-                )
-            return Outcome(
-                "auto_exported_open" if auto.open_issues else "auto_exported",
-                f"đã xuất {auto.file}: {did}",
-                auto_counts,
-            )
-        if kind in ("pipeline", "sample"):
-            sample = services.sample_chapter(settings, vid) if kind == "sample" else None
-            res = pipeline.run(
-                settings,
-                vid,
+                scene_id=scene_id,
+                chars=chars,
+                lines=lines,
                 review_characters=review_characters,
-                chapter_ids=[sample.chapter_id] if sample is not None else None,
-                progress=progress,
-                cancel=cancel,
+                compare=compare,
+                export_only=export_only,
             )
-            if res.stopped_for_review:
-                if n := services.flagged_pairs(settings, vid):
-                    return Outcome(
-                        "pipeline_review_pairs",
-                        f"chờ xem {n} cặp xưng hô bị đánh dấu ở trang Sổ tay, "
-                        "duyệt sổ tay rồi bấm dịch tiếp",
-                        {"pairs": n},
-                    )
-                return Outcome(
-                    "pipeline_review", "chờ xem nhân vật: duyệt sổ tay rồi bấm dịch tiếp"
-                )
-            if sample is not None:
-                return Outcome(
-                    "sample",
-                    f"dịch thử “{sample.title}”: {res.written} đoạn, lỗi {res.failed}",
-                    {"chapter": sample.title, "written": res.written, "failed": res.failed},
-                )
-            if res.stopped_on_errors:
-                return Outcome(
-                    "pipeline_failed",
-                    f"dừng sau bước dịch: {res.failed} đoạn lỗi; bấm dịch tiếp để thử lại",
-                    {"failed": res.failed},
-                )
-            if res.failed:
-                return Outcome(
-                    "pipeline_done_missing",
-                    f"xong: dịch {res.written} đoạn, còn {res.failed} đoạn chưa dịch được",
-                    {"written": res.written, "failed": res.failed},
-                )
-            return Outcome(
-                "pipeline_done", f"xong: dịch {res.written} đoạn", {"written": res.written}
-            )
-        if kind == "reference-learn":
-            lr = services.learn_from_reference(settings, vid, progress=progress, cancel=cancel)
-            return Outcome(
-                "reference_learn",
-                f"học từ bản dịch: thêm {lr.added}, cập nhật {lr.updated}, "
-                f"khớp {lr.confirmed}, gợi ý {lr.proposals}",
-                {
-                    "added": lr.added,
-                    "updated": lr.updated,
-                    "confirmed": lr.confirmed,
-                    "proposals": lr.proposals,
-                    "failed": lr.failed_batches,
-                },
-            )
-        issues = len(services.qa(settings, vid))  # kind == "qa"
-        return Outcome("qa", f"{issues} vấn đề", {"issues": issues})
+        )
 
     return run
 
@@ -371,7 +458,7 @@ def start_checked(
     UnknownJobError."""
     with open_db(settings.db_path) as conn:
         repo.require_active(conn, vid)
-    export_only = kind == "auto" and start_over is None and services.only_export_left(settings, vid)
+    export_only = kind == "auto" and start_over is None and services.models_done(settings, vid)
     fn = job_fn(
         settings,
         vid,

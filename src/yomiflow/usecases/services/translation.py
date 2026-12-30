@@ -6,6 +6,7 @@ import functools
 import logging
 import sqlite3
 import threading
+from collections.abc import Collection
 from typing import Literal
 
 from yomiflow.engines.qa.checks import run_qa
@@ -20,8 +21,8 @@ from yomiflow.infra.store.errors import StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import ModelChoice, Settings, effort_for, spare_effort
 from yomiflow.usecases.services.app_settings import review_model
-from yomiflow.usecases.services.locks import _locked, volume_lock
-from yomiflow.usecases.services.quality import qa_chapters
+from yomiflow.usecases.services.locks import _locked
+from yomiflow.usecases.services.quality import _checked_if_cut_short, qa_chapters
 from yomiflow.usecases.services.readiness import can_start
 from yomiflow.usecases.services.routes import _live_route, _record_switch
 from yomiflow.usecases.services.runners import (
@@ -36,25 +37,35 @@ logger = logging.getLogger(__name__)
 
 
 @_locked
+@_checked_if_cut_short
 def fix_pronouns(
     settings: Settings,
     volume_id: int,
     *,
     standalone: bool = False,
+    only: Collection[int] | None = None,
+    answered: set[int] | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> RunStats:
-    """Redo the lines with open pronoun warnings, one targeted request per scene."""
+    """Redo the lines with open pronoun warnings (``only`` these), one targeted request per
+    scene. ``answered`` gets the lines the model replied about, also when this ends early."""
     with open_db(settings.db_path) as conn:
         problems: dict[int, list[str]] = {}
         for issue in repo.list_qa_issues(conn, volume_id=volume_id):
-            if issue.code == "pronoun" and issue.segment_id is not None:
+            if issue.code != "pronoun" or issue.segment_id is None:
+                continue
+            if only is None or issue.segment_id in only:
                 problems.setdefault(issue.segment_id, []).append(issue.message)
     if not problems:
         return RunStats()
     eng = translator(settings, volume_id, progress=progress, cancel=cancel)
-    with _live_route(volume_id, eng):
-        stats = eng.fix_pronouns(volume_id, problems, standalone=standalone)
+    try:
+        with _live_route(volume_id, eng):
+            stats = eng.fix_pronouns(volume_id, problems, standalone=standalone)
+    finally:
+        if answered is not None:
+            answered |= eng.answered
     with open_db(settings.db_path) as conn:
         run_qa(conn, volume_id, segment_ids=list(problems))
     return stats
@@ -132,6 +143,7 @@ def redo_segments(
 
 
 @_locked
+@_checked_if_cut_short
 def retranslate_segments(
     settings: Settings,
     volume_id: int,
@@ -230,7 +242,9 @@ def translator(
     if (fb := _refusal_fallback(settings)) is not None:
         try:
             level = effort_for(settings, "fallback")
-            runner = make_runner(fb, settings, volume_id, budget, notice, thinking=level)
+            runner = make_runner(
+                fb, settings, volume_id, budget, notice, cancel=cancel, thinking=level
+            )
             fallback = (runner, fb.model)
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # The refusal fallback is optional; a missing key must not block the main model.
@@ -246,7 +260,9 @@ def translator(
             raise _free_refused(ProviderError, choice, "bước dịch")
         try:
             level = spare_effort(settings, choice)
-            runner = make_runner(choice, settings, volume_id, budget, notice, thinking=level)
+            runner = make_runner(
+                choice, settings, volume_id, budget, notice, cancel=cancel, thinking=level
+            )
         except (MissingAPIKeyError, LocalServerDownError) as exc:
             # Like the refusal fallback: a chain model without a key is left out, not fatal.
             _say_skipped("bỏ qua model %s trong tuyến: %s", choice, exc, chosen=True)
@@ -259,13 +275,15 @@ def translator(
         # may be gone or broken, which only a step that needs it has to report.
         try:
             level = effort_for(settings, "review")
-            runner = make_runner(reviewer, settings, volume_id, budget, notice, thinking=level)
+            runner = make_runner(
+                reviewer, settings, volume_id, budget, notice, cancel=cancel, thinking=level
+            )
             rescuers.append(RouteEntry(runner, reviewer.model))
         except (MissingAPIKeyError, LocalServerDownError, ProviderError) as exc:
             logger.info("model duyệt %s không giúp dịch câu lỗi được: %s", reviewer, exc)
     eng = Translator(
         settings.db_path,
-        runner=make_runner(settings.translate, settings, volume_id, budget, notice),
+        runner=make_runner(settings.translate, settings, volume_id, budget, notice, cancel=cancel),
         model=settings.translate.model,
         family=model_family(tr.provider, tr.model, settings.providers),
         chain=chain,
@@ -307,6 +325,7 @@ def missing_allowed(total: int) -> int:
 
 
 @_locked
+@_checked_if_cut_short
 def translate(
     settings: Settings,
     volume_id: int,
@@ -431,17 +450,29 @@ def retranslate_scene(
 ) -> RunStats:
     with open_db(settings.db_path) as conn:
         chapter = repo.get_chapter(conn, repo.get_scene(conn, scene_id).chapter_id)
+    return _retranslate_scene(settings, chapter.volume_id, scene_id, progress, cancel)
+
+
+@_locked
+@_checked_if_cut_short
+def _retranslate_scene(
+    settings: Settings,
+    volume_id: int,
+    scene_id: int,
+    progress: Progress | None,
+    cancel: threading.Event | None,
+) -> RunStats:
+    eng = translator(settings, volume_id, progress=progress, cancel=cancel)
+    with _live_route(volume_id, eng):
+        stats = eng.retranslate_scene(scene_id)
+    with open_db(settings.db_path) as conn:
         seg_ids = [s.id for s in repo.list_segments(conn, scene_id=scene_id)]
-    with volume_lock(settings, chapter.volume_id):
-        eng = translator(settings, chapter.volume_id, progress=progress, cancel=cancel)
-        with _live_route(chapter.volume_id, eng):
-            stats = eng.retranslate_scene(scene_id)
-        with open_db(settings.db_path) as conn:
-            run_qa(conn, chapter.volume_id, segment_ids=seg_ids)
+        run_qa(conn, volume_id, segment_ids=seg_ids)
     return stats
 
 
 @_locked
+@_checked_if_cut_short
 def retranslate_for_bible(
     settings: Settings,
     volume_id: int,

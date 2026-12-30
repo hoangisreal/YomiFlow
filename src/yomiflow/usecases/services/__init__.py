@@ -119,7 +119,7 @@ from yomiflow.usecases.services.incoming import (
     stage_book,
     sweep_incoming,
 )
-from yomiflow.usecases.services.locks import volume_lock
+from yomiflow.usecases.services.locks import series_locked, volume_lock
 from yomiflow.usecases.services.monitor import (
     CallPage,
     FailedLine,
@@ -180,7 +180,6 @@ from yomiflow.usecases.services.queues import (
     QueueStep,
     export_only_changed,
     models_done,
-    only_export_left,
     queue_finished,
     queue_volumes,
     run_queue,
@@ -551,7 +550,6 @@ __all__ = [
     "notebook_lines",
     "notebook_usage",
     "offpeak_gate",
-    "only_export_left",
     "order_series",
     "pick_compare",
     "prescan",
@@ -597,6 +595,7 @@ __all__ = [
     "secret_backend_view",
     "secrets_dir",
     "segment_attempts",
+    "series_locked",
     "set_address_style",
     "set_budget",
     "set_claude_plan",

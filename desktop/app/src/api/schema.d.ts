@@ -603,7 +603,7 @@ export interface paths {
          * Reset
          * @description Take volumes, chapters or the notebooks of their series back to how they were after
          *     the import; calls no model. Hand edits go only with ``hand_edits``. 409 while a volume
-         *     it touches is at work.
+         *     it touches is at work, or with more hand edits than ``hand_edits_seen``.
          */
         post: operations["reset_api_v1_reset_post"];
         delete?: never;
@@ -1888,8 +1888,8 @@ export interface paths {
         put?: never;
         /**
          * Review Suggestion Apply
-         * @description Write the suggested line of one finding as a hand edit (locked). 409 when the line
-         *     changed since it was read, 422 when the suggestion breaks the line's tags.
+         * @description Write the suggested line of one finding as a hand edit (locked). 409 when the line or
+         *     the suggestion changed since it was read, 422 when the suggestion breaks the line's tags.
          */
         post: operations["review_suggestion_apply_api_v1_volumes__vid__review_report_apply_post"];
         delete?: never;
@@ -2323,6 +2323,20 @@ export interface components {
             kinds: ("meaning" | "address" | "term" | "style")[];
             /** Ran At */
             ran_at: string;
+        };
+        /** ApplyBody */
+        ApplyBody: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "meaning" | "address" | "term" | "style";
+            /** Line Hash */
+            line_hash: string;
+            /** Segment Id */
+            segment_id: number;
+            /** Suggestion */
+            suggestion?: string | null;
         };
         /** Arranged */
         Arranged: {
@@ -3959,6 +3973,8 @@ export interface components {
              * @enum {string}
              */
             mode: "pipeline" | "auto";
+            /** Volume Ids */
+            volume_ids?: number[] | null;
         };
         /**
          * QueuePlan
@@ -4196,6 +4212,10 @@ export interface components {
         };
         /** ReplaceBody */
         ReplaceBody: {
+            /** Before */
+            before?: {
+                [key: string]: string;
+            } | null;
             /**
              * Lock
              * @default false
@@ -4265,6 +4285,8 @@ export interface components {
              * @default false
              */
             hand_edits: boolean;
+            /** Hand Edits Seen */
+            hand_edits_seen?: number | null;
             /**
              * Notebook
              * @default false
@@ -4297,6 +4319,11 @@ export interface components {
             notebooks: components["schemas"]["NotebookLoss"][];
             /** Spent Usd */
             spent_usd: number;
+        };
+        /** RestoreBody */
+        RestoreBody: {
+            /** Seen */
+            seen?: string | null;
         };
         /** ReviewActionLog */
         ReviewActionLog: {
@@ -4581,6 +4608,8 @@ export interface components {
         };
         /** SegmentBody */
         SegmentBody: {
+            /** Seen */
+            seen?: string | null;
             /** Text */
             text: string;
         };
@@ -4859,21 +4888,6 @@ export interface components {
             rule: components["schemas"]["ProposedRule"];
             /** Source Term */
             source_term?: string | null;
-        };
-        /**
-         * SuggestionBody
-         * @description Which finding of the shown report; its text is read from the stored one.
-         */
-        SuggestionBody: {
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "meaning" | "address" | "term" | "style";
-            /** Line Hash */
-            line_hash: string;
-            /** Segment Id */
-            segment_id: number;
         };
         /** SuggestionExample */
         SuggestionExample: {
@@ -6408,7 +6422,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RestoreBody"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -8598,7 +8616,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SuggestionBody"];
+                "application/json": components["schemas"]["ApplyBody"];
             };
         };
         responses: {

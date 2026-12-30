@@ -104,9 +104,13 @@ def in_ollama_cloud(model: str) -> bool:
 
 
 def is_local(settings: Settings, choice: ModelChoice) -> bool:
-    """A model served on this machine (Ollama, LM Studio): it costs no money."""
+    """A model served on this machine (Ollama, LM Studio): it costs no money. One with a price in
+    config.toml does: a gateway here (LiteLLM…) that passes the calls on."""
     profile = settings.providers.get(choice.provider)
-    return profile is not None and profile.is_local and not in_ollama_cloud(choice.model)
+    if profile is None or not profile.is_local or in_ollama_cloud(choice.model):
+        return False
+    price = profile.prices.get(choice.model)
+    return price is None or not (price.input or price.output)
 
 
 def serial_seconds_per_ktok(conn: sqlite3.Connection, choice: ModelChoice) -> float | None:
@@ -391,17 +395,18 @@ def estimate_volume(
     """What Phase 1 and the rest of Phase 2 would cost for this volume, and how long they take.
 
     ``start_over`` prices translating it all again (``reread``: with Phase 1), as if asked now."""
-    segs = repo.list_segments(conn, volume_id=volume_id)
-    done = repo.settled(repo.get_translations(conn, [s.id for s in segs]))
+    segs = repo.segment_texts(conn, volume_id)
+    done = repo.settled(repo.get_translations(conn, [sid for sid, _, _ in segs]))
     if start_over is not None:
         done = {sid: tr for sid, tr in done.items() if tr.human_locked}
     if settings.translate.provider != repo.DRY_RUN_MODEL:
         # A paid run translates over what a --dry-run echoed (Translator.translate_volume).
         done = {sid: tr for sid, tr in done.items() if not repo.is_dry_run(tr)}
     lang = repo.get_volume(conn, volume_id).source_lang
-    source = sum(estimate_tokens(s.plain_text, lang) for s in segs)
-    todo = sum(estimate_tokens(s.plain_text, lang) for s in segs if s.id not in done)
-    chapters_left = len({s.chapter_id for s in segs if s.id not in done})
+    tokens = {sid: estimate_tokens(text, lang) for sid, _, text in segs}
+    source = sum(tokens.values())
+    todo = sum(n for sid, n in tokens.items() if sid not in done)
+    chapters_left = len({chapter for sid, chapter, _ in segs if sid not in done})
     k_todo = todo / 1000
 
     m, r, t = settings.prescan_map, settings.prescan_reduce, settings.translate

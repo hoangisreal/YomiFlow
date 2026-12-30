@@ -13,18 +13,19 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
+from support.llm_fakes import InterruptedWait
 
-from yomiflow.engines.translate import reading, reviewer
-from yomiflow.engines.translate.state import Cancelled
+from yomiflow.engines.translate import audit, reading, reviewer
 from yomiflow.infra.llm.errors import FatalProviderError, RefusalError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
 from yomiflow.infra.llm.runtime import LLMRunner
-from yomiflow.infra.llm.types import LLMRequest
+from yomiflow.infra.llm.types import LLMRequest, Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.kinds import job_fn
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
@@ -256,29 +257,26 @@ def test_reading_gives_up_when_the_model_answers_nothing(tmp_path: Path) -> None
 def test_ctrl_c_and_a_full_disk_send_no_further_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    settings, vol = _volume(tmp_path, 4)
-    stopped: list[bool] = []
-    monkeypatch.setattr(LLMRunner, "stop_calls", lambda _self: stopped.append(True))
+    settings, vol = _volume(tmp_path, 4)  # eight parts
+    busy = InterruptedWait(lambda _r: _answer(), good=2)
+    with pytest.raises(KeyboardInterrupt):
+        reading.read_volume(settings.db_path, LLMRunner(busy), "m", vol, concurrency=1)
+    assert busy.calls == 3
+    with open_db(settings.db_path) as conn:
+        assert len(repo.list_events(conn, volume_id=vol, kind=reading.READ_EVENT)) == 2
 
-    def interrupted(*_a: object, **_k: object) -> None:
-        raise KeyboardInterrupt
-
-    model = Model(lambda _r: _answer())
-    with monkeypatch.context() as patch:
-        patch.setattr(reading, "wait", interrupted)
-        with pytest.raises(KeyboardInterrupt):
-            _read(settings, vol, model, concurrency=1)
-    assert stopped == [True]
-    assert len(model.asked) < 8
-
-    def full(*_a: object, **_k: object) -> None:
-        raise sqlite3.OperationalError("disk is full")
-
+    real = repo.add_event
     asked = Model(lambda _r: _answer())
+
+    def full(*args: Any, **kwargs: Any) -> int:
+        if len(asked.asked) > 1:
+            raise sqlite3.OperationalError("disk is full")
+        return real(*args, **kwargs)
+
     monkeypatch.setattr(repo, "add_event", full)
     with pytest.raises(sqlite3.OperationalError):
         _read(settings, vol, asked, thinking="low", concurrency=1)
-    assert len(asked.asked) == 1
+    assert len(asked.asked) == 2
 
 
 # ---------------------------------------------------------------- the review around it
@@ -342,7 +340,7 @@ def test_the_shown_report_leaves_out_lines_changed_since(tmp_path: Path) -> None
     settings, vol = _volume(tmp_path)
     result = _read(settings, vol, _first_line_wrong)
     runner = LLMRunner(MockProvider(responder=_first_line_wrong), budget=Budget(None))
-    reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
+    audit.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
     changed, locked, *_ = (f.segment_id for f in result.findings)
     with open_db(settings.db_path) as conn:
         _write(conn, changed, "Mưa rơi dưới phố.")
@@ -355,7 +353,7 @@ def test_the_shown_report_leaves_out_lines_changed_since(tmp_path: Path) -> None
 
 
 def _reported(
-    settings: Settings, vol: int, **changes: str
+    settings: Settings, vol: int, *, thinking: Thinking = "off", **changes: str
 ) -> tuple[TestClient, list[dict[str, Any]]]:
     """A stored whole read with one finding for each part, as the app gets it."""
     settings.ensure_dirs()
@@ -364,8 +362,8 @@ def _reported(
         return _answer(_error(_asked(request)[0], **changes))
 
     runner = LLMRunner(MockProvider(responder=answer), budget=Budget(None))
-    result = _read(settings, vol, answer)
-    reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
+    result = _read(settings, vol, answer, thinking=thinking)
+    audit.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
     client = TestClient(base_url="http://localhost", app=create_app(settings))
     report = client.get(f"/api/v1/volumes/{vol}/review-report").json()["report"]
     return client, report["read"]["findings"]
@@ -402,6 +400,21 @@ def test_a_suggestion_never_replaces_a_line_changed_since(tmp_path: Path) -> Non
         said = client.post(f"/api/v1/volumes/{vol}/review-report/apply", json=_body(finding))
         assert said.status_code == 409 and "review_line_changed" in said.text
     assert _texts(settings, vol) == before
+
+
+def test_only_the_suggestion_the_reader_saw_is_taken(tmp_path: Path) -> None:
+    settings, vol = _volume(tmp_path, 1)
+    _client, (old, _) = _reported(settings, vol, fix="Mưa rơi khắp phố.")
+    # Another review of the same unchanged line, while the first list is still on the screen.
+    client, (new, _) = _reported(settings, vol, thinking="high", fix="Mưa đổ khắp phố.")
+    assert _body(old) == _body(new)
+    before = _texts(settings, vol)
+    url = f"/api/v1/volumes/{vol}/review-report/apply"
+    said = client.post(url, json=_body(old) | {"suggestion": old["suggestion"]})
+    assert said.status_code == 409 and "review_changed" in said.text
+    assert _texts(settings, vol) == before
+    saved = client.post(url, json=_body(new) | {"suggestion": new["suggestion"]})
+    assert saved.json()["translation"]["text"] == "Mưa đổ khắp phố."
 
 
 @pytest.mark.parametrize("fix", ["Mưa <t1>rơi</t1>.", ""])
@@ -487,7 +500,7 @@ def _stored(settings: Settings, vol: int, *errors: dict[str, str]) -> TestClient
 
     runner = LLMRunner(MockProvider(responder=answer), budget=Budget(None))
     result = _read(settings, vol, answer)
-    reviewer.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
+    audit.audit_volume_quality(settings.db_path, runner, "mock-model", vol, read=result)
     return TestClient(base_url="http://localhost", app=create_app(settings))
 
 

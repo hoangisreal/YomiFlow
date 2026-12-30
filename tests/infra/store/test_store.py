@@ -137,8 +137,8 @@ def test_translations_are_stored_precomposed(conn: sqlite3.Connection) -> None:
     assert trs[a].text == trs[b].text == "Tiếng Việt" != decomposed
 
 
-def test_human_lock_survives_rerun_retranslate_and_cache_clear(conn: sqlite3.Connection) -> None:
-    vol, (a, b) = _volume(conn)
+def test_human_lock_survives_rerun_and_retranslate(conn: sqlite3.Connection) -> None:
+    _, (a, b) = _volume(conn)
     _machine(conn, a, "Chào.", key="k-a")
     repo.set_human_translation(conn, segment_id=a, text="Chào cậu.")
     # 1) a pipeline re-run tries to write machine text: refused, text unchanged
@@ -146,12 +146,10 @@ def test_human_lock_survives_rerun_retranslate_and_cache_clear(conn: sqlite3.Con
         _machine(conn, a, "Xin chào.", key="k-a2")
     # 2) cascade re-translation clears machine output first: the locked row is kept
     assert repo.clear_machine_translations(conn, segment_ids=[a, b]) == 0
-    # 3) clearing the cache never touches translations, and locked text never entered it
-    repo.cache_clear(conn)
+    # 3) the refused text never entered the cache
     assert repo.cache_get(conn, "k-a2") is None
     tr = repo.get_translations(conn, [a])[a]
     assert (tr.text, tr.origin, tr.human_locked) == ("Chào cậu.", "human", True)
-    assert repo.locked_segment_ids(conn, volume_id=vol) == {a}
 
 
 def test_sql_trigger_blocks_direct_machine_update(conn: sqlite3.Connection) -> None:
@@ -195,6 +193,23 @@ def test_override_applies_across_volumes_and_unlock(conn: sqlite3.Connection) ->
     repo.unlock_translation(conn, segment_id=c)
     _machine(conn, c, "Máy.")
     assert repo.get_translations(conn, [c])[c].text == "Máy."
+
+
+def test_the_number_of_a_deleted_event_is_never_handed_out_again(conn: sqlite3.Connection) -> None:
+    # A job hears of a stop by the events after the last one it saw: with the numbers of deleted
+    # ones given out again it went on, and on paying.
+    vol, _ = _volume(conn)
+    for n in range(3):
+        repo.add_event(conn, volume_id=vol, kind="answer", payload={"n": n})
+    seen = repo.last_event_id(conn)
+    repo.delete_events(conn, volume_id=vol, kind="answer")
+    assert repo.list_events(conn, volume_id=vol, kind="answer") == []
+    assert "answer" not in str(conn.execute("SELECT kind, payload FROM event").fetchall())
+    repo.add_event(conn, volume_id=vol, kind="stop", payload={})
+    assert len(repo.events_after(conn, after_id=seen, kind="stop")) == 1
+    for n in range(2):
+        repo.replace_event(conn, volume_id=vol, kind="state", payload={"n": n})
+    assert repo.list_events(conn, volume_id=vol, kind="state") == [{"n": 1}]
 
 
 def test_cost_qa_and_jobs(conn: sqlite3.Connection) -> None:

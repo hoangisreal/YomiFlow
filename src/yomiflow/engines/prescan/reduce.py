@@ -15,6 +15,7 @@ from yomiflow.content.bible.model import (
     Gender,
     GlossaryEntry,
     assign_codes,
+    free_id,
     slugify,
 )
 from yomiflow.content.bible.terms import is_address_term
@@ -124,11 +125,11 @@ def pair_lines(bible: Bible, maps: dict[int, ChapterFacts]) -> dict[str, int]:
     counts: Counter[str] = Counter()
     for facts_ in maps.values():
         for it in facts_.interactions:
-            a = bible.character(it.speaker)
+            a = bible.by_name(it.speaker) or bible.character(it.speaker)
             if it.addressee.strip().lower() in _GROUP_NAMES:
                 dst: str | None = GROUP
             else:
-                b = bible.character(it.addressee)
+                b = bible.by_name(it.addressee) or bible.character(it.addressee)
                 dst = b.id if b else None
             if a is not None and dst is not None and a.id != dst:
                 counts[f"{a.id}>{dst}"] += 1
@@ -140,7 +141,6 @@ def reduced_to_bible(
     *,
     series: str,
     volume: int,
-    first_chapter: int = 1,
     rules: Sequence[Rule] | None = None,
     style: AddressStyle = "modern",
 ) -> Bible:
@@ -155,7 +155,7 @@ def reduced_to_bible(
     for rc in reduced.characters:
         bible.characters.append(
             Character(
-                id=slugify(rc.name),
+                id=free_id(bible, slugify(rc.name)),
                 name=rc.name,
                 name_vi=rc.name_vi or rc.name,
                 aliases=[a for a in rc.aliases if a and a != rc.name],
@@ -215,7 +215,7 @@ def reduced_to_bible(
             continue
         seen_edges.add(key)
         anchor = None
-        if re_.chapter is not None and (re_.chapter > first_chapter or (re_.segment or 1) > 1):
+        if re_.chapter is not None and (re_.chapter > 1 or (re_.segment or 1) > 1):
             anchor = Anchor(volume=volume, chapter=re_.chapter, segment=re_.segment or 1)
         elif volume > 1:
             anchor = Anchor(volume=volume, chapter=1, segment=1)

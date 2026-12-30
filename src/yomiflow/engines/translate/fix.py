@@ -9,6 +9,7 @@ from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.answers import (
     merge_notes,
 )
+from yomiflow.engines.translate.edits import as_long_as_before
 from yomiflow.engines.translate.parse import (
     ParsedLine,
     parse_output,
@@ -87,36 +88,9 @@ class LineFixer(RunBase):
             logger.warning("soát xưng hô (standalone) cho cảnh %d thất bại: %s", scene.id, exc)
             self._tick(reused=False)
             return
-        accepted: dict[int, ParsedLine] = {}
-        short: dict[int, ParsedLine] = {}
-        problems = self._accept(
-            parse_output(reply), targets, accepted, short, targets, lang=ctx.lang
-        )
-        for ordinal, line in short.items():
-            old = trs[targets[ordinal].id].base_text
-            if len(line.text) >= 0.9 * len(old):
-                accepted[ordinal] = line
-                problems.pop(ordinal, None)
-        for ordinal, line in accepted.items():
-            seg = targets[ordinal]
-            notes = merge_notes(trs[seg.id].notes, line)
-            self._write(conn, seg, line.text, "llm", notes, "", None, fixing=True)
-        if problems:
-            logger.warning("soát xưng hô cho cảnh %d bị loại các dòng %s", scene.id, problems)
-            with transaction(conn):
-                for ordinal, why in problems.items():
-                    repo.record_attempt(
-                        conn,
-                        segment_id=targets[ordinal].id,
-                        text=reply[:2000],
-                        origin="llm",
-                        model=self.model,
-                        cache_key=None,
-                        valid=False,
-                        error=redact(f"soát xưng hô: {why}")[:500],
-                    )
-            with self._lock:
-                self._stats.segments_failed += len(problems)
+        with self._lock:
+            self.answered |= {s.id for s in targets.values()}
+        self._store_fixes(conn, ctx, "soát xưng hô", targets, trs, reply)
         self._tick(reused=False)
 
     def _fix_scene(
@@ -152,18 +126,34 @@ class LineFixer(RunBase):
         except LLMError as exc:
             logger.warning("%s cho cảnh %d thất bại: %s", label, scene.id, exc)
             return  # the old text stays; QA keeps flagging it
+        with self._lock:
+            self.answered |= {s.id for s in targets.values()}
+        self._store_fixes(
+            conn, ctx, label, targets, current, reply, any_length=ctx.fix_mode == "redo"
+        )
+
+    def _store_fixes(
+        self,
+        conn: sqlite3.Connection,
+        ctx: Ctx,
+        label: str,
+        targets: dict[int, repo.SegmentRow],
+        current: dict[int, repo.TranslationRow],
+        reply: str,
+        *,
+        any_length: bool = False,
+    ) -> None:
+        """Store the good lines of ``reply``; the others keep their text and are counted.
+
+        ``any_length``: a redo replaces text the user rejected (often English left as is), so its
+        length says nothing: a short line is accepted like the first pass accepts one."""
         accepted: dict[int, ParsedLine] = {}
         short: dict[int, ParsedLine] = {}
         problems = self._accept(
             parse_output(reply), targets, accepted, short, targets, lang=ctx.lang
         )
         for ordinal, line in short.items():
-            # Terse dialogue was often accepted short in the first place: a fix that is not
-            # shorter than the text it replaces is fine. A redo replaces text the user rejected
-            # (often English left as is), so its length says nothing: accept it like the first
-            # pass accepts a short line.
-            old = current[targets[ordinal].id].base_text
-            if ctx.fix_mode == "redo" or len(line.text) >= 0.9 * len(old):
+            if any_length or as_long_as_before(current[targets[ordinal].id].base_text, line.text):
                 accepted[ordinal] = line
                 problems.pop(ordinal, None)
         for ordinal, line in accepted.items():
@@ -171,19 +161,21 @@ class LineFixer(RunBase):
             notes = merge_notes(current[seg.id].notes, line)
             # No cache key: a fix answers a different request than the scene translation.
             self._write(conn, seg, line.text, "llm", notes, "", None, fixing=True)
-        if problems:
-            logger.warning("%s cho cảnh %d bị loại các dòng %s", label, scene.id, problems)
-            with transaction(conn):
-                for ordinal, why in problems.items():
-                    repo.record_attempt(
-                        conn,
-                        segment_id=targets[ordinal].id,
-                        text=reply[:2000],
-                        origin="llm",
-                        model=self.model,
-                        cache_key=None,
-                        valid=False,
-                        error=redact(f"{label}: {why}")[:500],
-                    )
-            with self._lock:
-                self._stats.segments_failed += len(problems)
+        if not problems:
+            return
+        scene_id = next(iter(targets.values())).scene_id
+        logger.warning("%s cho cảnh %d bị loại các dòng %s", label, scene_id, problems)
+        with transaction(conn):
+            for ordinal, why in problems.items():
+                repo.record_attempt(
+                    conn,
+                    segment_id=targets[ordinal].id,
+                    text=reply[:2000],
+                    origin="llm",
+                    model=self.model,
+                    cache_key=None,
+                    valid=False,
+                    error=redact(f"{label}: {why}")[:500],
+                )
+        with self._lock:
+            self._stats.segments_failed += len(problems)

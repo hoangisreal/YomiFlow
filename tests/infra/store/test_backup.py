@@ -12,8 +12,10 @@ import pytest
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.yf_helpers import fixture_volume
 
+from yomiflow.infra.store import db as store_db
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import backup_db, connect
+from yomiflow.infra.store.db import _migrations, backup_db, connect
+from yomiflow.infra.store.errors import MigrationError
 from yomiflow.interfaces import cli
 
 
@@ -135,19 +137,76 @@ def test_an_unusable_backup_from_an_earlier_start_is_replaced(tmp_path: Path, ba
     assert not leftover.exists()
 
 
-def test_a_good_earlier_backup_is_kept(tmp_path: Path) -> None:
-    db = _v3_database(tmp_path)
-    connect(db).close()
-    (bak,) = tmp_path.glob("state.db.pre-migration-*.bak")
-    db.write_bytes(bak.read_bytes())
-    raw = sqlite3.connect(bak)
-    raw.execute("UPDATE volume SET title = 'first copy'")
+def _title(path: Path) -> str:
+    copy = sqlite3.connect(path)
+    try:
+        return str(copy.execute("SELECT title FROM volume").fetchone()[0])
+    finally:
+        copy.close()
+
+
+def _retitle(path: Path, title: str) -> None:
+    raw = sqlite3.connect(path)
+    raw.execute("UPDATE volume SET title = ?", (title,))
     raw.commit()
     raw.close()
+
+
+def test_work_done_after_a_restored_backup_is_backed_up_too(tmp_path: Path) -> None:
+    """Upgrade, go back to the copy, keep working in the older app, upgrade again (#186)."""
+    db = _v3_database(tmp_path)
+    _retitle(db, "first")
     connect(db).close()
-    kept = sqlite3.connect(bak)
-    assert kept.execute("SELECT title FROM volume").fetchone()[0] == "first copy"
-    kept.close()
+    (first,) = tmp_path.glob("state.db.pre-migration-*.bak")
+    for title in ("second", "third"):
+        db.write_bytes(first.read_bytes())
+        _retitle(db, title)
+        connect(db).close()
+    copies = list(tmp_path.glob("state.db.pre-migration-*.bak"))
+    assert sorted(_title(c) for c in copies) == ["first", "second", "third"]
+    assert _title(first) == "first"  # an earlier copy is never written over
+    assert all(_good_v3_copy(c) for c in copies)
+
+    third, fourth = (first.with_name(first.name.replace(".bak", f".{n}.bak")) for n in (3, 4))
+    db.write_bytes(first.read_bytes())
+    _retitle(db, "fourth")
+    first.unlink()  # moved away by the reader: the newest copy still gets the highest number
+    connect(db).close()
+    assert not first.exists() and _title(third) == "third" and _title(fourth) == "fourth"
+
+
+def test_a_copy_in_use_is_not_taken_for_a_broken_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = _v3_database(tmp_path)
+    _retitle(db, "first")
+    connect(db).close()
+    (first,) = tmp_path.glob("state.db.pre-migration-*.bak")
+    db.write_bytes(first.read_bytes())
+    _retitle(db, "second")
+    real = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect", partial(real, timeout=0.05))
+    holder = real(first)
+    holder.execute("BEGIN EXCLUSIVE")
+    connect(db).close()
+    holder.close()
+    copies = tmp_path.glob("state.db.pre-migration-*.bak")
+    assert sorted(_title(c) for c in copies) == ["first", "second"]
+
+
+def test_a_migration_that_fails_at_every_start_adds_no_copies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db = _v3_database(tmp_path)
+    broken = [(n, name, "SELECT nope;" if n == 4 else sql) for n, name, sql in _migrations()]
+    monkeypatch.setattr(store_db, "_migrations", lambda: broken)
+    for title in ("first", "second"):
+        _retitle(db, title)
+        for _start in range(3):
+            with pytest.raises(MigrationError):
+                connect(db)
+    copies = tmp_path.glob("state.db.pre-migration-*")
+    assert sorted(_title(c) for c in copies) == ["first", "second"]
 
 
 def test_a_failed_backup_leaves_no_file_behind(

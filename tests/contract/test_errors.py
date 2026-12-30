@@ -2,6 +2,7 @@
 
 import ast
 import re
+import sqlite3
 import threading
 import time
 from pathlib import Path
@@ -12,6 +13,7 @@ from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 from support.paths import REPO_ROOT
 
 from yomiflow.content.formats.errors import FormatError
+from yomiflow.infra.store import db
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome, Progress
@@ -67,6 +69,51 @@ def test_api_errors_carry_code_and_params(vol: tuple[TestClient, Settings, int])
     assert pdf.status_code == 422
     assert pdf.json()["code"] == "format_pdf"
     assert "PDF" in pdf.json()["detail"]  # the Vietnamese text stays for older clients
+
+
+@pytest.mark.parametrize(
+    ("error", "status", "code"),
+    [
+        (PermissionError(13, "Permission denied"), 409, "file_locked"),  # open in a reader
+        (OSError(28, "No space left on device"), 507, "disk_full_now"),
+    ],
+)
+def test_an_export_that_cannot_be_written_says_what_to_do(
+    vol: tuple[TestClient, Settings, int],
+    monkeypatch: pytest.MonkeyPatch,
+    error: OSError,
+    status: int,
+    code: str,
+) -> None:
+    client, _settings, vid = vol
+
+    def refuse(src: Path, dst: Path) -> None:
+        raise type(error)(error.errno, error.strerror, str(src), None, str(dst))
+
+    monkeypatch.setattr("yomiflow.content.epub.book.os.replace", refuse)
+    reply = client.post(f"/api/v1/volumes/{vid}/export")
+    assert (reply.status_code, reply.json()["code"]) == (status, code)
+    if code == "file_locked":  # the book, not the temporary file beside it
+        assert reply.json()["params"]["path"].endswith(".epub")
+
+
+def test_a_hand_edit_on_a_full_disk_says_so(
+    vol: tuple[TestClient, Settings, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, _settings, vid = vol
+    line = client.get(f"/api/v1/volumes/{vid}/segments").json()[0]["segment"]
+    open_one = db.connect
+
+    def tight(path: Path | str) -> sqlite3.Connection:
+        conn = open_one(path)
+        pages = conn.execute("PRAGMA page_count").fetchone()[0]
+        conn.execute(f"PRAGMA max_page_count = {pages}")
+        return conn
+
+    monkeypatch.setattr(db, "connect", tight)
+    text = line["source_text"] + " x" * 200_000
+    reply = client.put(f"/api/v1/segments/{line['id']}", json={"text": text})
+    assert (reply.status_code, reply.json()["code"]) == (507, "disk_full_now")
 
 
 def test_uncoded_http_errors_keep_fastapis_body(vol: tuple[TestClient, Settings, int]) -> None:

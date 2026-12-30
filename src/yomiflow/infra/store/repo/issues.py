@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
 from collections.abc import Iterable, Mapping, Sequence
 
 from yomiflow.infra.store.db import transaction
-from yomiflow.infra.store.repo.rows import QaIssueRow, SegmentRow, id_marks, one_row
+from yomiflow.infra.store.repo.rows import QaIssueRow, id_marks, one_row
 from yomiflow.infra.store.repo.segments import get_segment
 
 
@@ -35,6 +36,16 @@ def carry_dismissals(
                 _qa_fingerprint(to_segment, r["code"], r["message"], text),
             ),
         )
+
+
+def carry_volume_dismissals(conn: sqlite3.Connection, *, from_volume: int, to_volume: int) -> None:
+    """Dismissed findings about a whole volume stay dismissed on the one that replaces it."""
+    conn.execute(
+        "INSERT INTO qa_issue (volume_id, severity, code, message, resolved, fingerprint) "
+        "SELECT ?, severity, code, message, 1, fingerprint FROM qa_issue "
+        "WHERE volume_id = ? AND segment_id IS NULL AND resolved = 1",
+        (to_volume, from_volume),
+    )
 
 
 # ------------------------------------------------------------------ QA inbox
@@ -85,6 +96,14 @@ def replace_qa_issues(
     """
     count = 0
     with transaction(conn):
+        whole = {
+            (r["code"], _uncounted(r["message"]))
+            for r in conn.execute(
+                "SELECT code, message FROM qa_issue "
+                "WHERE volume_id = ? AND segment_id IS NULL AND resolved = 1",
+                (volume_id,),
+            )
+        }
         if segment_ids is None:
             conn.execute("DELETE FROM qa_issue WHERE volume_id = ? AND resolved = 0", (volume_id,))
         else:
@@ -94,6 +113,8 @@ def replace_qa_issues(
                 (id_marks(segment_ids),),
             )
         for segment_id, severity, code, message in issues:
+            if segment_id is None and (code, _uncounted(message)) in whole:
+                continue
             if checked is not None and segment_id is not None and segment_id in checked:
                 text: str | None = checked[segment_id]
             else:
@@ -117,6 +138,16 @@ def replace_qa_issues(
     return count
 
 
+# Not the place "chương 12 đoạn 3".
+_LINE_COUNT = re.compile(r"(?<!chương )(?<!\d)\d+(?:/\d+)? đoạn(?: \(\d+%\))?")
+
+
+def _uncounted(message: str) -> str:
+    """A finding about the whole volume without how many lines it counted: one more line, or a
+    line edited since, does not make it another finding."""
+    return _LINE_COUNT.sub("", message)
+
+
 def _translation_text(conn: sqlite3.Connection, segment_id: int | None) -> str | None:
     if segment_id is None:
         return None
@@ -135,7 +166,7 @@ def _qa_fingerprint(
     segment again after a later re-translation fails and leaves it in English.
     """
     if segment_id is None:
-        # Volume-level audits (glossary_drift, bible_suspect): stay dismissed until message changes.
+        # Volume-level audits (glossary_drift, bible_suspect): see also ``_uncounted``.
         return hashlib.sha256("\x1f".join(("vol", code, message)).encode()).hexdigest()[:32]
     if text is None:
         return None
@@ -174,28 +205,6 @@ def get_qa_issue(conn: sqlite3.Connection, issue_id: int) -> QaIssueRow:
         (issue_id,),
     ).fetchone()
     return QaIssueRow(**dict(one_row(row, f"lỗi QA {issue_id}")))
-
-
-def filter_qa_issues(
-    issues: Sequence[QaIssueRow],
-    segments: Mapping[int, SegmentRow],
-    *,
-    severity: str = "",
-    code: str = "",
-    chapter_id: int | None = None,
-) -> list[QaIssueRow]:
-    """Open issues narrowed by severity, code and chapter (an empty value means any)."""
-    out = []
-    for i in issues:
-        seg = segments.get(i.segment_id) if i.segment_id is not None else None
-        if severity and i.severity != severity:
-            continue
-        if code and i.code != code:
-            continue
-        if chapter_id is not None and (seg is None or seg.chapter_id != chapter_id):
-            continue
-        out.append(i)
-    return out
 
 
 def resolve_qa_issue(conn: sqlite3.Connection, issue_id: int) -> None:

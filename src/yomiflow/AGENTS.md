@@ -22,12 +22,12 @@ Docs leave the layer out: `store/` is `infra/store/`.
   `apply_export_style` → identifier, title, series → `save` (`check_epub` before the old file is replaced) → optional epubcheck.
 
 ## Files
-- `usecases/library/importing.py`: `import_epub` → `prepare_import` → `store_volume`; `source_file`, `book_language`
+- `usecases/library/importing.py`: `import_epub` → `prepare_import` → `write_volume`: `store_volume`; `source_file`, `book_language`
 - `usecases/library/reimport.py`: `reimport_volume`, `_carry_phase1`, `_rebuild_turns`
 - `usecases/library/naming.py`: `guess_place` (series and volume a book seems to belong to)
 - `usecases/library/sample.py`: `CHAPTERS`, `write_sample` (the project's own English story; never add a translation)
 - `usecases/library/numbers.py`: `take_number`, `forget_phase1` (a volume number that changes hands, ADR-0028)
-- `usecases/library/export.py`: `export_volume`, `_source_segments` · `usecases/library/toc.py`: `translate_toc`
+- `usecases/library/export.py`: `export_volume`, `_source_segments`, `_apply_lines` · `usecases/library/toc.py`: `TocTitles`, `translate_toc`
 - `usecases/library/replace.py`: `find_replacements`, `apply_replacements`
 - `usecases/library/hand_edit.py`: `check_hand_edit`, `preview_apply` · `usecases/library/epubcheck.py`:
   `epubcheck_report`
@@ -46,6 +46,6 @@ Docs leave the layer out: `store/` is `infra/store/`.
   tests allow ±30%)
 - `interfaces/sidecar.py`: `main` (token on stdin, `READY <port>`, log in `logs/desktop.log`), `create_app`:
   the desktop app's process
-- `shared/errors.py`: `coded`, `code_of` (stable codes the app translates)
+- `shared/errors.py`: `coded`, `code_of` (stable codes the app translates), `Cancelled` (a stop, everywhere)
 
 Tests: `tests/usecases/`, `tests/contract/`. ADRs: 0001, 0011, 0012, 0018, 0024.

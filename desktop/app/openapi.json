@@ -287,6 +287,46 @@
     "title": "ApplyAllBody",
     "type": "object"
    },
+   "ApplyBody": {
+    "properties": {
+     "kind": {
+      "enum": [
+       "meaning",
+       "address",
+       "term",
+       "style"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "line_hash": {
+      "title": "Line Hash",
+      "type": "string"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     },
+     "suggestion": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Suggestion"
+     }
+    },
+    "required": [
+     "segment_id",
+     "kind",
+     "line_hash"
+    ],
+    "title": "ApplyBody",
+    "type": "object"
+   },
    "Arranged": {
     "properties": {
      "before": {
@@ -4419,6 +4459,20 @@
       ],
       "title": "Mode",
       "type": "string"
+     },
+     "volume_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Volume Ids"
      }
     },
     "title": "QueueBody",
@@ -4918,6 +4972,20 @@
    },
    "ReplaceBody": {
     "properties": {
+     "before": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Before"
+     },
      "lock": {
       "default": false,
       "title": "Lock",
@@ -5069,6 +5137,18 @@
       "title": "Hand Edits",
       "type": "boolean"
      },
+     "hand_edits_seen": {
+      "anyOf": [
+       {
+        "minimum": 0.0,
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Hand Edits Seen"
+     },
      "notebook": {
       "default": false,
       "title": "Notebook",
@@ -5154,6 +5234,23 @@
      "spent_usd"
     ],
     "title": "ResetPreview",
+    "type": "object"
+   },
+   "RestoreBody": {
+    "properties": {
+     "seen": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seen"
+     }
+    },
+    "title": "RestoreBody",
     "type": "object"
    },
    "ReviewActionLog": {
@@ -5816,6 +5913,17 @@
    },
    "SegmentBody": {
     "properties": {
+     "seen": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seen"
+     },
      "text": {
       "title": "Text",
       "type": "string"
@@ -6567,36 +6675,6 @@
      "rule"
     ],
     "title": "Suggestion",
-    "type": "object"
-   },
-   "SuggestionBody": {
-    "description": "Which finding of the shown report; its text is read from the stored one.",
-    "properties": {
-     "kind": {
-      "enum": [
-       "meaning",
-       "address",
-       "term",
-       "style"
-      ],
-      "title": "Kind",
-      "type": "string"
-     },
-     "line_hash": {
-      "title": "Line Hash",
-      "type": "string"
-     },
-     "segment_id": {
-      "title": "Segment Id",
-      "type": "integer"
-     }
-    },
-    "required": [
-     "segment_id",
-     "kind",
-     "line_hash"
-    ],
-    "title": "SuggestionBody",
     "type": "object"
    },
    "SuggestionExample": {
@@ -8599,7 +8677,7 @@
   },
   "/api/v1/reset": {
    "post": {
-    "description": "Take volumes, chapters or the notebooks of their series back to how they were after\nthe import; calls no model. Hand edits go only with ``hand_edits``. 409 while a volume\nit touches is at work.",
+    "description": "Take volumes, chapters or the notebooks of their series back to how they were after\nthe import; calls no model. Hand edits go only with ``hand_edits``. 409 while a volume\nit touches is at work, or with more hand edits than ``hand_edits_seen``.",
     "operationId": "reset_api_v1_reset_post",
     "requestBody": {
      "content": {
@@ -9028,6 +9106,23 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/RestoreBody"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "content": {
@@ -12222,7 +12317,7 @@
   },
   "/api/v1/volumes/{vid}/review-report/apply": {
    "post": {
-    "description": "Write the suggested line of one finding as a hand edit (locked). 409 when the line\nchanged since it was read, 422 when the suggestion breaks the line's tags.",
+    "description": "Write the suggested line of one finding as a hand edit (locked). 409 when the line or\nthe suggestion changed since it was read, 422 when the suggestion breaks the line's tags.",
     "operationId": "review_suggestion_apply_api_v1_volumes__vid__review_report_apply_post",
     "parameters": [
      {
@@ -12239,7 +12334,7 @@
      "content": {
       "application/json": {
        "schema": {
-        "$ref": "#/components/schemas/SuggestionBody"
+        "$ref": "#/components/schemas/ApplyBody"
        }
       }
      },

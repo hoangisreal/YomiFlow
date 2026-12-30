@@ -24,17 +24,17 @@ Input formats
 
 EPUB
 - `epub/book.py`: `EpubBook` (open, `document`, `toc`, `add_item`, `set_language`, `set_identifier`, `save`)
-- `epub/markup.py`: `parse_xml`, `balance_tags`, `text_of` · `epub/archive.py`: `check_zip`, `ZIP_ERRORS`
+- `epub/markup.py`: `parse_xml`, `balance_tags`, `text_of`, `local_name` · `epub/archive.py`: `check_zip`, `ZIP_ERRORS`
 - `epub/validate.py`: `check_epub` (every write), `validate_epub` · `epub/errors.py`: `EpubError`
 - `epub/css.py`: `StyleResolver`, `clean_book` (span soup), `make_horizontal` (Japanese vertical books)
 - `epub/fonts.py`: `fix_fonts`, `missing_vietnamese`
 - `epub/style.py`: `ExportStyle`, `apply_export_style`, `_mark_page`, `save_custom_font`, `_subset_font`
-- `epub/bilingual.py`: `pair_block`, `add_source_copies`, `drop_untranslated_runs`
+- `epub/bilingual.py`: `SourceCopies`, `pair_block`, `add_source_copies`, `drop_untranslated_runs`
 - `epub/footnotes.py`: `FootnoteWriter` (translator's notes) · `epub/cover.py`: `find_cover`, `read_cover`
 
 Segments
 - `segment/structure.py`: `segment_book` → `segment_document` (blocks, `_is_break` scene breaks, `_split_long`,
-  `_cut_at_line_breaks`, `_giant_holders`), `split_utterances`, `_chapter_title`, `split_parts`, `coverage_gaps`
+  `_cut_at_line_breaks`, `_giant_holders`), `split_utterances`, `_chapter_title`, `coverage_gaps`
   (text no segment covers; total 0 = file missing), `vietnamese_marks`, `source_hash`, `estimate_tokens`
 - `segment/placeholder.py`: `build_skeleton` (DOM → `<tN>` text), `validate`, `mend`,
   `apply_translation`, `ruby_text`

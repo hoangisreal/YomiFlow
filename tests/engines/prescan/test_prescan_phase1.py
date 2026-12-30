@@ -14,9 +14,17 @@ from support.pipeline import run_mock_prescan as _prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible, save_bible
-from yomiflow.content.bible.model import Bible
+from yomiflow.content.bible.model import (
+    Bible,
+    Character,
+    assign_codes,
+    free_id,
+    merge_bibles,
+    slugify,
+)
 from yomiflow.engines.prescan import prompts
 from yomiflow.engines.prescan.phase1 import run_prescan
+from yomiflow.infra.llm.errors import AccountError, BudgetExceededError, FatalProviderError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
@@ -788,6 +796,46 @@ def test_account_errors_during_map_stop_phase1(tmp_path: Path) -> None:
     assert raised.value.status == 418
 
 
+def test_a_rerun_keeps_the_words_a_person_wrote(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    mock = MockProvider(responder=translator_responder)
+    _prescan(db, vol, mock)
+    bible = load_bible(conn, 1)
+    mine = bible.edges[0]  # from an imported notebook: theirs, not marked as reviewed
+    mine.self_term, mine.other_term, mine.terms_from = "em", "anh", "user"
+    save_bible(conn, 1, bible)
+    again = _prescan(db, vol, mock)
+    [kept] = [e for e in again.edges if (e.src, e.dst) == (mine.src, mine.dst)]
+    assert (kept.self_term, kept.other_term, kept.terms_from) == ("em", "anh", "user")
+    assert [(p.src, p.dst) for p in again.proposals] == [(mine.src, mine.dst)]
+
+
+def test_a_rerun_that_ends_early_never_leaves_a_new_notebook_approved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    mock = MockProvider(responder=translator_responder)
+    _prescan(db, vol, mock)
+    repo.approve_bible(conn, vol)
+    bible = load_bible(conn, 1)
+    bible.edges.clear()  # so that the rerun has something to write
+    save_bible(conn, 1, bible)
+    before = load_bible(conn, 1)
+    add_event = repo.add_event
+
+    def dies(conn: Any, *, kind: str, **kw: Any) -> None:
+        if kind == "prescan.done":
+            raise KeyboardInterrupt
+        add_event(conn, kind=kind, **kw)
+
+    monkeypatch.setattr(repo, "add_event", dies)
+    with pytest.raises(KeyboardInterrupt):
+        _prescan(db, vol, mock)
+    assert repo.bible_approved(conn, vol) and load_bible(conn, 1) == before
+    monkeypatch.setattr(repo, "add_event", add_event)
+    assert _prescan(db, vol, mock).edges and not repo.bible_approved(conn, vol)
+
+
 def test_rerun_keeps_one_proposal_against_a_reviewed_edge(tmp_path: Path) -> None:
     db, conn, vol = fixture_volume(tmp_path)
     terms = {"self": "tớ"}
@@ -1154,3 +1202,129 @@ def test_a_tiny_cast_may_reduce_to_no_characters_when_the_model_insists(
             _checkpointed(db, vol, mock)
     assert len(reduces) == 2  # asked once more either way
     assert repo.phase1_done(conn, vol) is accepted
+
+
+NO_RULE = {
+    "characters": [{"name": "Rin", "gender": "female"}, {"name": "Tomo", "gender": "male"}],
+    # No rule says how colleagues of one age talk, and the model left the words out.
+    "edges": [
+        {"src": "Rin", "dst": "Tomo", "relation": {"bond": "work", "age": "same", "tone": "polite"}}
+    ],
+}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [BudgetExceededError("hết ngân sách"), FatalProviderError("401"), AccountError("quota")],
+)
+def test_a_pair_is_not_lost_when_nobody_could_be_asked_about_it(
+    tmp_path: Path, error: Exception
+) -> None:
+    """The step said it was done, and the pair was missing from the notebook for good."""
+    db, _conn, vol = fixture_volume(tmp_path)
+    asked: list[str] = []
+    failing = [error]
+
+    def answer(request: LLMRequest) -> str:
+        task = request.messages[0].content.splitlines()[0]
+        asked.append(task)
+        if task == "TASK: reduce":
+            return json.dumps(NO_RULE)
+        if task == "TASK: fix edges":
+            if failing:
+                raise failing.pop()
+            return json.dumps(
+                {"edges": [{"src": "Rin", "dst": "Tomo", "self_term": "tôi", "other_term": "anh"}]}
+            )
+        return translator_responder(request)
+
+    waits: list[str] = []
+    mock = MockProvider(responder=answer)
+    kw: dict[str, Any] = dict(
+        map_runner=_runner(mock),
+        map_model="m",
+        reduce_runner=_runner(mock),
+        reduce_model="r",
+        checkpoint_reduce=True,
+        before_call=waits.append,
+    )
+    with pytest.raises(type(error)):
+        run_prescan(db, vol, **kw)
+    assert len(waits) == len(asked)  # off-peak hours and Stop count for this call too
+
+    asked.clear()
+    bible = run_prescan(db, vol, **kw)
+    assert [(e.src, e.self_term, e.other_term) for e in bible.edges] == [("rin", "tôi", "anh")]
+    assert asked == ["TASK: fix edges"]  # everything before it was kept
+    asked.clear()
+    run_prescan(db, vol, **kw)
+    assert asked == []
+
+
+def test_names_in_kanji_stay_different_people(tmp_path: Path) -> None:
+    from yomiflow.engines.prescan.reduce import reduced_to_bible
+    from yomiflow.engines.prescan.schema import Reduced
+
+    friends = {"bond": "friend", "age": "same", "tone": "rough"}
+    reduced = Reduced.model_validate(
+        {
+            "characters": [{"name": n, "gender": "male"} for n in ("佐藤", "水城", "高橋")],
+            "edges": [{"src": "佐藤", "dst": "高橋", "relation": friends}],
+        }
+    )
+    fresh = reduced_to_bible(reduced, series="S", volume=1)
+    for bible in (fresh, merge_bibles(Bible(series="S"), fresh, volume=1)):
+        names = {c.id: c.name for c in bible.characters}
+        assert len(names) == 3
+        assert [(names[e.src], names[e.dst]) for e in bible.edges] == [("佐藤", "高橋")]
+
+
+def test_the_narrator_is_who_has_the_name_not_who_has_it_as_a_code(tmp_path: Path) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    series = repo.get_volume(conn, vol).series_id
+    people = [("Yuki", "yu"), ("Yu", "y1")]
+    known = [Character(id=n.lower(), name=n, code=code) for n, code in people]
+    save_bible(conn, series, Bible(series="S", characters=known))
+    conn.commit()
+
+    def answer(request: LLMRequest) -> str:
+        task = request.messages[0].content.splitlines()[0]
+        if task == "TASK: map":
+            return json.dumps({"present": ["Yu"], "narrator": "yu"})
+        return json.dumps({"characters": [{"name": n, "gender": "female"} for n, _ in people]})
+
+    bible = _prescan(db, vol, MockProvider(responder=answer))
+    assert {p.character for p in bible.pov} == {"yu"}
+
+
+@pytest.mark.parametrize(
+    ("known", "reduced", "narrator"),
+    [
+        # Volume 2 has somebody new whose name in kanji comes to the same id.
+        (["佐藤"], [{"name": "水城"}], "佐藤"),
+        # The model takes Aoi for a nickname of Rin; the series knows both.
+        (["Rin", "Aoi"], [{"name": "Rin", "aliases": ["Aoi"]}], "Aoi"),
+    ],
+)
+def test_a_narrator_only_the_series_knows_is_not_taken_for_somebody_else(
+    tmp_path: Path, known: list[str], reduced: list[dict[str, Any]], narrator: str
+) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    series = repo.get_volume(conn, vol).series_id
+    before = Bible(series="S")
+    for name in known:
+        before.characters.append(Character(id=free_id(before, slugify(name)), name=name))
+    assign_codes(before)
+    save_bible(conn, series, before)
+    conn.commit()
+
+    def answer(request: LLMRequest) -> str:
+        task = request.messages[0].content.splitlines()[0]
+        if task == "TASK: map":
+            return json.dumps({"present": [narrator], "narrator": narrator})
+        return json.dumps({"characters": reduced})
+
+    bible = _prescan(db, vol, MockProvider(responder=answer))
+    names = {c.id: c.name for c in bible.characters}
+    assert {names[p.character] for p in bible.pov} == {narrator}
+    assert sorted(names.values()) == sorted({*known, *(r["name"] for r in reduced)})

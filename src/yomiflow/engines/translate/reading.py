@@ -14,7 +14,6 @@ import sqlite3
 import threading
 import unicodedata
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,12 +24,13 @@ from pydantic import BaseModel, Field
 from yomiflow.content.bible.io import load_bible
 from yomiflow.content.bible.model import Bible
 from yomiflow.content.segment.placeholder import unescape
-from yomiflow.engines.lines import TAG_RE, parse_notes, without_translator_note
+from yomiflow.engines.lines import TAG_RE, without_translator_note
+from yomiflow.engines.pool import run_pool
 from yomiflow.engines.translate import prompt
-from yomiflow.engines.translate.state import SAVE_ERRORS, Cancelled
+from yomiflow.engines.translate.answers import chapter_keys
+from yomiflow.engines.translate.window import who_is_there
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
-    CallsStoppedError,
     FatalProviderError,
     LLMError,
     MissingAPIKeyError,
@@ -40,6 +40,7 @@ from yomiflow.infra.llm.runtime import LLMRunner, call_place
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
+from yomiflow.shared.errors import Cancelled
 
 logger = logging.getLogger(__name__)
 
@@ -85,7 +86,7 @@ class ReadFinding(BaseModel):
 
 
 class ReadResult(BaseModel):
-    lines_total: int = 0  # translated lines of the volume
+    lines_total: int = 0  # translated lines of the volume, old text left out
     lines_read: int = 0
     dropped: int = 0  # findings that quoted words the line does not have
     findings: list[ReadFinding] = Field(default_factory=list)
@@ -147,24 +148,18 @@ def _parts(
     lang: str,
 ) -> list[_Part]:
     parts: list[_Part] = []
+    known_as = chapter_keys(conn, volume.id)
     for chapter in repo.list_chapters(conn, volume.id):
         segs = repo.list_segments(conn, chapter_id=chapter.id)
-        trs = repo.get_translations(conn, [s.id for s in segs])
+        trs = repo.current(repo.get_translations(conn, [s.id for s in segs]))
         done = [s for s in segs if s.id in trs and trs[s.id].text.strip()]
         narrator_id = bible.narrator_at(volume.ordinal, chapter.ordinal)
         start = 0
         for lines in _split(done):
             lead = done[max(0, start - LEAD_LINES) : start]
             start += len(lines)
-            present = bible.present_characters(" ".join(s.plain_text for s in [*lead, *lines]))
-            if narrator_id:
-                present.add(narrator_id)
-            for seg in lines:
-                for note in parse_notes(trs[seg.id].notes or ""):
-                    for code in (note.speaker, note.addressee):
-                        if (who := bible.character(code)) is not None:
-                            present.add(who.id)
             at = (volume.ordinal, chapter.ordinal)
+            present = who_is_there(bible, at, [*lead, *lines], [trs[s.id] for s in lines])
             user = prompt.read_request(
                 title=chapter.title,
                 bible=bible,
@@ -187,7 +182,7 @@ def _parts(
                 (
                     prompt.version_for(prompt.READ_VERSION, lang),
                     asker,
-                    str(chapter.id),
+                    str(known_as.get(chapter.id, chapter.id)),
                     system,
                     user,
                 )
@@ -331,9 +326,8 @@ def read_volume(
                     thinking=thinking,
                     max_output_tokens=max_output_tokens,
                 )
-        except FatalProviderError, BudgetExceededError, MissingAPIKeyError, CallsStoppedError:
-            stop.set()
-            raise
+        except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
+            raise  # every other part would fail the same way
         except LLMError as exc:
             logger.warning("đọc soát chương %d thất bại: %s", part.chapter.id, exc)
             with lock:
@@ -342,21 +336,18 @@ def read_volume(
                     stop.set()
         else:
             findings, dropped = _checked(part, reply)
-            try:
-                with open_db(db_path) as conn, transaction(conn):
-                    repo.add_event(
-                        conn,
-                        volume_id=volume_id,
-                        kind=READ_EVENT,
-                        payload={
-                            "key": part.key,
-                            "dropped": dropped,
-                            "findings": [f.model_dump() for f in findings],
-                        },
-                    )
-            except SAVE_ERRORS:  # answers that cannot be kept are not worth asking for
-                stop.set()
-                raise
+            # An error here ends the run: answers that cannot be kept are not worth asking for.
+            with open_db(db_path) as conn, transaction(conn):
+                repo.add_event(
+                    conn,
+                    volume_id=volume_id,
+                    kind=READ_EVENT,
+                    payload={
+                        "key": part.key,
+                        "dropped": dropped,
+                        "findings": [f.model_dump() for f in findings],
+                    },
+                )
             with lock:
                 failed_in_a_row = 0
                 answers[part.key] = (findings, dropped)
@@ -365,21 +356,7 @@ def read_volume(
             if progress is not None:
                 progress(settled / len(parts), f"đọc soát phần {settled}/{len(parts)}")
 
-    # The first call alone: the others then find the notebook in the provider's cache.
-    if todo:
-        read(todo[0])
-        with ThreadPoolExecutor(max_workers=max(1, concurrency)) as pool:
-            futures = [pool.submit(read, part) for part in todo[1:]]
-            try:
-                # Short waits: Windows delivers Ctrl-C to the main thread only between them.
-                while wait(futures, timeout=0.5).not_done:
-                    pass
-            except KeyboardInterrupt:
-                stop.set()
-                runner.stop_calls()
-                raise  # once the calls in flight are saved
-        for future in futures:
-            future.result()
+    run_pool(read, todo, workers=concurrency, halt=runner.stop_calls, first_alone=True)
     if cancel is not None and cancel.is_set():
         raise Cancelled
 

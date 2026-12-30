@@ -124,6 +124,21 @@ def test_a_codex_that_dies_is_started_again_by_the_next_call(tmp_path: Path) -> 
     assert len([m for m in _log(tmp_path) if "start" in m]) == 2
 
 
+def test_a_codex_that_died_leaves_nothing_behind(tmp_path: Path) -> None:
+    provider = _provider(tmp_path, "dies")
+    left = []
+    for _ in range(3):
+        with pytest.raises(TransientError):
+            provider.complete(_req("x"))
+        assert provider._sessions is not None and provider._sessions._server is not None
+        left.append(provider._sessions._server)
+    *replaced, _last = left
+    assert not any(Path(server.cwd).exists() for server in replaced)
+    for server in replaced:
+        server._writer.join(timeout=5)
+        assert not server._writer.is_alive()
+
+
 def test_a_codex_that_stops_reading_does_not_hang_the_run(tmp_path: Path) -> None:
     base = [sys.executable, str(FAKE), "deaf", str(tmp_path / "log.jsonl")]
     live = CodexSessions(base, [], child_env())

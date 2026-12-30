@@ -42,6 +42,8 @@ class QueueBody(BaseModel):
     # The reader was told that only EPUBs are left to write and nothing is charged; 409 when a
     # volume needs a model by now.
     export_only: bool = False
+    # The volumes the cost question was about; 409 when another one would run by now.
+    volume_ids: list[int] | None = None
 
 
 class JobStarted(BaseModel):
@@ -153,6 +155,7 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
                 body.budget_usd,
                 body.mode,
                 told_free=body.export_only,
+                asked=body.volume_ids,
             )
         )
         return JobStarted(job_id=job_id, already_running=not created)

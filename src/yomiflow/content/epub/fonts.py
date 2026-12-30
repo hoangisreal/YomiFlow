@@ -9,16 +9,16 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 import tinycss2
-from fontTools.ttLib import TTFont, TTLibError
 from lxml import etree
 
-from yomiflow.content.epub.book import EpubBook, resolve_href
+from yomiflow.content.epub.book import EpubBook, ManifestItem, resolve_href
 from yomiflow.content.epub.markup import XHTML, text_of
 
 logger = logging.getLogger(__name__)
@@ -87,6 +87,12 @@ def _font_faces(css: str, css_path: str) -> Iterator[FontFace]:
             yield FontFace(family, css_path, tuple(srcs))
 
 
+def _is_font(item: ManifestItem) -> bool:
+    if item.path.lower().endswith((".ttf", ".otf", ".woff", ".woff2")):
+        return True
+    return re.search(r"font|opentype", item.media_type) is not None
+
+
 def _stylesheets(book: EpubBook) -> Iterator[tuple[str, str, etree._Element | None]]:
     """(path, css text, <style> element or None) for every stylesheet of the book."""
     for item in book.manifest.values():
@@ -99,10 +105,12 @@ def _stylesheets(book: EpubBook) -> Iterator[tuple[str, str, etree._Element | No
 
 def missing_vietnamese(data: bytes) -> set[str]:
     """Vietnamese letters absent from a TTF/OTF/WOFF/WOFF2 font's cmap."""
+    from fontTools.ttLib import TTFont  # not at start: it takes long, and few runs need it
+
     try:
         font = TTFont(io.BytesIO(data), lazy=True)
         cmap = font.getBestCmap() or {}
-    except (TTLibError, OSError, ValueError, AssertionError) as exc:
+    except Exception as exc:  # fontTools fails in many ways on a damaged table (zlib, struct…)
         logger.warning("không đọc được phông chữ (%s); coi như nó thiếu mọi ký tự tiếng Việt", exc)
         return set(VI_CHARS)
     return {c for c in VI_CHARS if ord(c) not in cmap}
@@ -226,7 +234,10 @@ def fix_fonts(book: EpubBook) -> FontReport:
             continue
         for font_path in face.font_paths:
             font_item = book.item_by_path(font_path)
-            if font_item is not None and font_path not in still_used:
+            # A careless style sheet may name a picture or itself as the font: pages need those.
+            if font_item is None or not _is_font(font_item):
+                continue
+            if font_path not in still_used:
                 book.remove_item(font_item.id)
                 report.removed_files.append(font_path)
     logger.info("fonts removed for missing Vietnamese glyphs: %s", report.removed_families)

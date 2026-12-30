@@ -4,18 +4,17 @@
 // it. Ctrl+Enter saves and moves on. Reading comes first: Vietnamese in the serif at reading
 // size, English muted beside it, quiet chrome.
 import { useQuery } from '@tanstack/react-query'
-import { useBlocker, useNavigate, useSearch } from '@tanstack/react-router'
+import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { Button, ErrorBox, Loading, SELECT_SM } from '../../components/ui'
-import { useConfirm } from '../../lib/ui/confirm'
 import { plainChapterTitle, useVid } from '../../lib/jobs/volume'
 import { ChapterPager } from './ChapterPager'
 import { EditorBar, type Mode, ModeSwitch } from './EditorBar'
 import { Reader } from './Reader'
 import { SegmentRow } from './SegmentRow'
-import { isUnsaved, useDrafts } from './drafts'
+import { isUnsaved, useDrafts, useLeaveGuard } from './drafts'
 import { findNextIssueChapter } from './nextIssue'
 
 export function Editor() {
@@ -40,22 +39,16 @@ export function Editor() {
   const unsavedLines = new Set(
     [...drafts, ...noteDrafts].filter(([, d]) => isUnsaved(d)).map(([sid]) => sid),
   ).size
-  // Leaving the editor (back arrow, notebook link, Alt+Left, closing the window) would drop
-  // the drafts without a word; switching chapter or view keeps them, so only leaving asks.
-  const confirm = useConfirm()
-  useBlocker({
-    shouldBlockFn: async ({ current, next }) =>
-      unsavedLines > 0 &&
-      next.pathname !== current.pathname &&
-      !(await confirm(t('editor.leaveUnsaved', { count: unsavedLines }), { leaving: true })),
-    enableBeforeUnload: () => unsavedLines > 0,
-  })
+  useLeaveGuard(unsavedLines)
   // A link to a line without its chapter (e.g. from an issue list): find the chapter owning it
   // instead of opening chapter 1, where the line is not.
   const needOwner = search.chapter === undefined && search.segment !== undefined
   const owner = useQuery({
     enabled: needOwner,
-    queryKey: ['volume', vid, 'segment-chapter', search.segment],
+    // Not under 'volume': every save refreshes that, and this loads every line of the book for an
+    // answer that never changes.
+    queryKey: ['segment-chapter', search.segment],
+    staleTime: Infinity,
     queryFn: async () => {
       const all = unwrap(await (await api()).GET('/api/v1/volumes/{vid}/segments', { params: { path: { vid } } }))
       return all.find((r) => r.segment.id === search.segment)?.segment.chapter_id ?? null

@@ -152,7 +152,10 @@ def keep_phrases(bible: Bible) -> list[str]:
 
 
 def without_kept(text: str, phrases: list[str]) -> str:
+    low = text.lower()
     for p in phrases:
+        if p.lower() not in low:
+            continue
         # Whole words only: keeping "Rei" must not eat the start of "Reiko".
         text = re.sub(rf"(?<!\w){re.escape(p)}(?!\w)", " ", text, flags=re.IGNORECASE)
     return " ".join(text.split())

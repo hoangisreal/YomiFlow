@@ -2,17 +2,30 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { api, unwrap } from '../../api/client'
+import { api, ApiError, unwrap } from '../../api/client'
 import { KeepForm, LINK } from '../../components/IssueTools'
 import { AREA, Button, ErrorBox } from '../../components/ui'
 import { dropIssue, issuePageKey, type IssueItem, type IssuePage } from '../../lib/text/issuePage'
 import { readableIssueMessage, suggestKeep, TEACHABLE } from '../../lib/text/issues'
 import { issueText } from '../../lib/text/issueText'
 import { stripTags } from '../../lib/text/text'
+import { afterSave, type Draft, type SetDraft } from '../editor/drafts'
 
 /** One finding: the line, why it was flagged, and — opened — its context with a quick hand edit.
  *  "Ignore" dismisses a false alarm until the line's translation changes (server fingerprint). */
-export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem; pageKey: ReturnType<typeof issuePageKey> }) {
+export function IssueRow({
+  vid,
+  item,
+  pageKey,
+  edit,
+  setDraft,
+}: {
+  vid: number
+  item: IssueItem
+  pageKey: ReturnType<typeof issuePageKey>
+  edit: Draft | null // the page's: it asks before leaving with one
+  setDraft: SetDraft
+}) {
   const { t } = useTranslation()
   const qc = useQueryClient()
   const bible = useQuery({
@@ -20,12 +33,10 @@ export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem;
     queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes/{vid}/bible', { params: { path: { vid } } })),
   })
   const characters = bible.data?.bible.characters ?? []
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(edit !== null) // a job ran meanwhile, and the page is back
   const issue = item.issue
   const row = item.line ?? undefined
   const server = row?.translation?.text ?? ''
-  const [text, setText] = useState<string | null>(null)
-  const refresh = () => void qc.invalidateQueries({ queryKey: ['volume', vid] })
   const ignore = useMutation({
     mutationFn: async () =>
       unwrap(await (await api()).POST('/api/v1/issues/{iid}/resolve', { params: { path: { iid: issue.id } } })),
@@ -38,13 +49,23 @@ export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem;
     },
   })
   const save = useMutation({
-    mutationFn: async (body: string) =>
-      unwrap(await (await api()).PUT('/api/v1/segments/{sid}', { params: { path: { sid: row?.segment.id ?? 0 } }, body: { text: body } })),
-    onSuccess: () => {
-      setText(null)
-      refresh()
+    mutationFn: async ({ sent, seen }: { sent: string; seen: string | null }) =>
+      unwrap(
+        await (await api()).PUT('/api/v1/segments/{sid}', {
+          params: { path: { sid: row?.segment.id ?? 0 } },
+          body: { text: sent, seen },
+        }),
+      ),
+    // Pending until the list is back, and the box read-only: the row of a mended line goes away
+    // then, with anything typed meanwhile.
+    onSuccess: async (saved, { sent }) => {
+      await qc.invalidateQueries({ queryKey: ['volume', vid] })
+      // Another finding of the same line shares the draft, and may have more in it by now.
+      setDraft(saved.segment.id, afterSave(sent, saved.translation?.text ?? ''))
     },
   })
+  // Refused as the line was written elsewhere: told so, the reader may still replace it.
+  const told = save.error instanceof ApiError && save.error.code === 'line_changed'
   // "Always keep as is": the suggested phrase while its form is open, null when closed.
   const [keep, setKeep] = useState<string | null>(null)
   const near = (d: number) => (d < 0 ? item.before : item.after) ?? undefined
@@ -52,7 +73,8 @@ export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem;
     !r ? '' : stripTags(typeof r === 'string' ? r : (r.translation?.text ?? r.segment.plain_text))
   // Placeholder tags carry italics/notes: a plain textarea would drop them, the editor keeps them.
   const tagged = row?.segment.source_text.includes('<t') ?? false
-  const draft = text ?? server
+  const draft = edit?.text ?? server
+  const dirty = edit !== null && edit.text !== server
   return (
     <li className="border-b border-line py-3 text-sm">
       <div className="flex items-baseline justify-between gap-4">
@@ -66,11 +88,11 @@ export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem;
               {t('flow.openNotebook')}
             </Link>
           )}
-          <button type="button" title={t('flow.ignoreHint')} className={LINK} disabled={ignore.isPending} onClick={() => ignore.mutate()}>
+          <button type="button" title={t('flow.ignoreHint')} className={LINK} disabled={ignore.isPending || dirty} onClick={() => ignore.mutate()}>
             {t('flow.ignore')}
           </button>
           {TEACHABLE.has(issue.code) && row && (
-            <button type="button" title={t('flow.keepHint')} className={LINK} onClick={() => setKeep(keep === null ? suggestKeep(issue, shown(row)) : null)}>
+            <button type="button" title={t('flow.keepHint')} className={LINK} disabled={dirty} onClick={() => setKeep(keep === null ? suggestKeep(issue, shown(row)) : null)}>
               {t('flow.keep')}
             </button>
           )}
@@ -97,13 +119,17 @@ export function IssueRow({ vid, item, pageKey }: { vid: number; item: IssueItem;
               className={`text-reading-vi ${AREA}`}
               rows={Math.min(8, Math.max(2, Math.ceil(draft.length / 80)))}
               value={draft}
-              onChange={(e) => setText(e.target.value)}
+              readOnly={save.isPending}
+              onChange={(e) => {
+                const base = edit?.base ?? server
+                setDraft(row.segment.id, e.target.value === base ? null : { text: e.target.value, base })
+              }}
             />
           )}
           {near(1) && <p className="text-ink-muted">{shown(near(1))}</p>}
           <div className="flex flex-wrap items-center gap-4">
             {!tagged && (
-              <Button size="sm" disabled={text === null || text === server || !text.trim() || save.isPending} onClick={() => save.mutate(draft)}>
+              <Button size="sm" disabled={!dirty || !draft.trim() || save.isPending} onClick={() => save.mutate({ sent: draft, seen: told ? null : server })}>
                 {t('flow.saveEdit')}
               </Button>
             )}

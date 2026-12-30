@@ -11,14 +11,17 @@
   fixes; `LEARN_VERSION` (`lrn-v*`) and `LEARN_VERSION_JA` cover learning.
 - The product always reduces with `checkpoint_reduce`; `compact_reduce` is the CLI's opt-in `--compact-reduce`.
 - A reference translation is only a file the user picks from disk: no URL, no download, the file is not kept.
+- Many calls at once go through `run_pool`, never a pool of your own: it is what makes Ctrl-C end the waits, send
+  nothing more and still wait for the replies on their way, for the work to save. Its `halt` must end every wait inside the work.
 
 ## Files
+- `pool.py`: `run_pool` (shared by `translate/`, `prescan/` and `align/`)
 - `lines.py`: `check_line`, `mend_line`, `lost_text`, `leaked_codes`, `strip_note_codes`, `parse_notes`, `parse_translator_notes`,
   `translator_note_of` (one stored line, shared by `translate/` and `qa/`)
 
 Phase 1
-- `prescan/phase1.py`: `run_prescan` → `_run`: cast → `map_one` per chapter → gather → reduce → fix pairs → merge
-- `prescan/prompts.py`: `CAST_SYSTEM`, `MAP_SYSTEM`, `REDUCE_SYSTEM`, `EDGE_FIX_SYSTEM`, Japanese variants, versions
+- `prescan/phase1.py`: `run_prescan` → `_ReadAhead`: its `run` names the steps: `_cast` → `_map_chapters` → `_reduce` → `_fix_pairs` → `_merge`
+- `prescan/prompts.py`: `CAST_SYSTEM`, `MAP_SYSTEM`, `REDUCE_SYSTEM`, `EDGE_FIX_SYSTEM`, Japanese variants, versions, `prompts_for`
 - `prescan/schema.py`: what the model answers (`CastList`, `ChapterFacts`, `Reduced`)
 - `prescan/chapter_map.py`: `map_text`, `OutputRoom`, `split_for_map`, `merge_facts`, `verify_chapter_facts`
 - `prescan/reduce.py`: `aggregate`, `check_reduced`, `reduced_to_bible`

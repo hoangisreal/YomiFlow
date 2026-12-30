@@ -13,6 +13,7 @@ import os
 import tempfile
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -35,8 +36,19 @@ def _read_cache(path: Path) -> dict[str, object]:
     return raw if isinstance(raw, dict) else {}
 
 
-def load_price_cache(path: Path) -> dict[str, dict[str, ModelPrice]]:
+def load_price_cache(path: Path) -> Mapping[str, Mapping[str, ModelPrice]]:
     """Return ``{provider: {model_id: ModelPrice}}`` from disk (empty on missing/bad JSON)."""
+    try:
+        now = path.stat()
+    except OSError:
+        return {}
+    return _parsed_prices(path, now.st_ino, now.st_mtime_ns, now.st_size)
+
+
+@lru_cache(maxsize=1)  # one plan asks a dozen times
+def _parsed_prices(
+    path: Path, _file: int, _changed: int, _size: int
+) -> Mapping[str, Mapping[str, ModelPrice]]:
     out: dict[str, dict[str, ModelPrice]] = {}
     for provider, entry in _read_cache(path).items():
         if not isinstance(provider, str) or not isinstance(entry, dict):
@@ -79,7 +91,7 @@ def load_reasoning_cache(path: Path) -> dict[str, dict[str, ModelReasoning]]:
     return out
 
 
-def cached_prices_for(path: Path, provider: str) -> dict[str, ModelPrice]:
+def cached_prices_for(path: Path, provider: str) -> Mapping[str, ModelPrice]:
     """Cached prices for one provider (empty dict when none are cached)."""
     return load_price_cache(path).get(provider, {})
 

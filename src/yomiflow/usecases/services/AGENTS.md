@@ -5,17 +5,19 @@
 - A use case that calls a model runs under `@_locked` (or `volume_lock`), takes its budget from `volume_budget`
   (counts what was spent, refuses archived volumes) and its runners from `make_runner` (writes `llm_call`).
   `probe_model` is the exception: no volume, its own small cap.
-- After writing translations run `run_qa`, with `segment_ids` when few lines changed.
+- After writing translations run `run_qa`, with `segment_ids` when few lines changed. A step that mends listed lines is
+  also `@_checked_if_cut_short`, or the lines it mended before a Stop are paid for again.
 - Refuse `:free` models (`_free_refused`). A fallback of the same family as the main model is dropped.
 - A plan names every model a run may turn to: a new one the engine can fall back on joins `spare_models`.
-- Stop is a `threading.Event` named `cancel`. Off-peak waiting: `offpeak_gate`, or the engine's `offpeak_only`.
+- Stop is a `threading.Event` named `cancel`; `make_runner` takes it too, so that Stop ends a wait to retry.
+  Off-peak waiting: `offpeak_gate`, or the engine's `offpeak_only`.
 - Call through the package (`services.translate(…)`): no module has a use case's name. A test that fakes a function
   another use case calls patches the module that calls it.
 - Neither the app's button nor the queue translates with a notebook that misses chapters.
 
 ## Files
 - `__init__.py`: re-exports every use case
-- `locks.py`: `volume_lock` · `runners.py`: `volume_budget`, `make_runner`, `offpeak_gate`, `RetryNotice`
+- `locks.py`: `volume_lock`, `series_locked` · `runners.py`: `volume_budget`, `make_runner`, `offpeak_gate`, `RetryNotice`
 - `volumes.py`: `import_book`, `import_sample`, `reimport`, `library`, `volume_summary`, `estimate`, `remove_volume`
 - `incoming.py`: `stage_book`, `import_incoming`, `sweep_incoming` (books waiting to be imported)
 - `arrange.py`: `arrange_volumes` (move, renumber, retitle; its answer undoes it), `merge_plan`, `rename_series`,
@@ -28,6 +30,7 @@
   `retranslate_segments`, `redo_segments` (lock-free), `retranslate_for_bible`
 - `routes.py`: `route_view`, `switch_route` (model of a running job)
 - `review.py`: `refine`, `auto_review` (with bounded `redo_rounds`), `resolve_issues`, `auto_cycle_current` ·
+  `cycle.py`: `CycleState` (where a review stopped) ·
   `compare.py`: `compare_models`
 - `exports.py`: `export`, `export_current`, `save_export_copy`, `font_upload` (file name, style defaults, stale check)
 - `monitor.py`: `job_history`, `job_calls`, `failed_lines`, `step_of`, `save_report` (a run as text for a public

@@ -8,13 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
-from yomiflow.engines.translate.state import Cancelled, RunStats
+from yomiflow.engines.translate.state import RunStats
 from yomiflow.infra.llm.errors import BudgetExceededError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, open_db
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.interfaces.web.jobs.manager import SERIES_AUTO, SERIES_QUEUE, JobManager, Outcome
 from yomiflow.interfaces.web.jobs.series import series_queue_fn
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import pipeline, planning, services
 from yomiflow.usecases.config import Settings
 from yomiflow.usecases.library.importing import import_epub
@@ -256,6 +257,16 @@ def test_queue_translates_only_the_volumes_it_holds(saga: Setup) -> None:
     assert moved == [v1]
     with open_db(settings.db_path) as conn:
         assert repo.get_volume(conn, v2).status != "translated"
+
+
+def test_a_queue_runs_no_volume_the_cost_was_not_given_for(saga: Setup) -> None:
+    client, _settings, sid, (v1, v2) = saga
+    url = f"/api/v1/series/{sid}/queue"
+    late = client.post(url, json={"volume_ids": [v1]})  # v2 came while the question was open
+    assert (late.status_code, late.json()["code"]) == (409, "queue_changed")
+    started = client.post(url, json={"volume_ids": [v1, v2]})
+    assert started.status_code == 200
+    _wait(client, started.json()["job_id"])
 
 
 def test_a_failed_read_ahead_stops_the_series_job_with_its_code(

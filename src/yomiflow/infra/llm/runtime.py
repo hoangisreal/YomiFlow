@@ -5,18 +5,19 @@ This is the only place that retries: SDK clients are built with their own retrie
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import logging
 import random
 import threading
 import time
 from collections.abc import Callable, Iterator
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field
+from functools import partial
 
 from yomiflow.infra.llm.base import Provider
 from yomiflow.infra.llm.errors import (
-    CallsStoppedError,
     ConnectionLostError,
     FailedCall,
     LLMError,
@@ -27,17 +28,20 @@ from yomiflow.infra.llm.errors import (
     RefusalError,
     TransientError,
     TruncatedError,
+    UnansweredError,
     llm_error_code,
 )
+from yomiflow.infra.llm.gate import shared_gate
 from yomiflow.infra.llm.pricing import Budget, ExtraPrices, cost_usd, estimate_cost, price_for
 from yomiflow.infra.llm.profiles import ProviderProfile, vendor_of
-from yomiflow.infra.llm.types import LLMRequest, LLMResult, Thinking
+from yomiflow.infra.llm.types import LLMRequest, LLMResult, Thinking, Usage
 from yomiflow.infra.llm.vendor_text import mask
-from yomiflow.shared.errors import code_of
+from yomiflow.shared.errors import Cancelled, code_of
 
 logger = logging.getLogger(__name__)
 
 DETAIL_MAX = 500  # of an error's text, per recorded call
+QUEUE_POLL_S = 0.2  # how often a call queued for its turn looks whether the job was stopped
 
 
 @dataclass(frozen=True)
@@ -74,19 +78,65 @@ class BadReply:
     scene_id: int | None
 
 
-# (chapter, scene) this thread's calls are for: passing them through every request would touch
-# each caller for something only the log needs.
-_place: ContextVar[tuple[int | None, int | None]] = ContextVar("llm_place", default=(None, None))
+@dataclass
+class _Place:
+    """The piece of work this thread's calls are for."""
+
+    chapter_id: int | None = None
+    scene_id: int | None = None
+    paid: bool = False  # it has an answer already, which a stop must not throw away
+    failed: bool = False  # its last call failed: the next one, on another model too, is a retry
+
+
+# Passing it through every request would touch each caller for something only the runner needs.
+_place: ContextVar[_Place | None] = ContextVar("llm_place", default=None)
 
 
 @contextlib.contextmanager
 def call_place(chapter_id: int | None, scene_id: int | None = None) -> Iterator[None]:
-    """Record the calls made inside as belonging to this chapter and scene."""
-    token = _place.set((chapter_id, scene_id))
+    """The calls made inside are one piece of work, for this chapter and scene: a stop lets it
+    finish once its first answer is paid for. Look at Stop yourself before you open one."""
+    token = _place.set(_Place(chapter_id, scene_id))
     try:
         yield
     finally:
         _place.reset(token)
+
+
+# Calls sent and not answered yet, each with what writes it down should the program end first.
+_unanswered: dict[object, Callable[[], None]] = {}
+_unanswered_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def _awaited(write_down: Callable[[], None]) -> Iterator[None]:
+    key = object()
+    with _unanswered_lock:
+        _unanswered[key] = write_down
+    try:
+        yield
+    finally:
+        with _unanswered_lock:
+            counted = _unanswered.pop(key, None) is None
+        if counted:  # the program is ending: its cost must not be counted a second time
+            raise Cancelled
+
+
+def record_unanswered() -> None:
+    """The program ends now: give every call still waiting for its answer a row with an estimated
+    cost. The vendor bills it, and the budget of the next run must know."""
+    with _unanswered_lock:
+        left = list(_unanswered.values())
+        _unanswered.clear()
+    for write_down in left:
+        try:
+            write_down()
+        except Exception:  # the others still have theirs to write
+            logger.exception("không ghi được chi phí của một lượt gọi đang chờ")
+
+
+# Runs once the worker threads are done: only calls made on a daemon thread are still left then.
+atexit.register(record_unanswered)
 
 
 @dataclass(frozen=True)
@@ -114,7 +164,7 @@ class RetryPolicy:
     # gets the full backoff; a slow or busy server always does.
     unreached_attempts: int = 3
     unreached_delay: float = 1.0
-    sleep: Callable[[float], None] | None = None  # None: a wait that stop_calls() ends
+    sleep: Callable[[float], None] | None = None  # None: a wait that a stop ends
     rng: random.Random = field(default_factory=random.Random)
 
     def delay(self, attempt: int, retry_after: float | None) -> float:
@@ -126,6 +176,17 @@ class RetryPolicy:
     def unreached_wait(self, attempt: int) -> float:
         # Short and growing (≈1 s, 2 s); half jitter so parallel workers still spread out.
         return self.unreached_delay * (attempt + 1) * self.rng.uniform(0.5, 1.0)
+
+
+class StopSignal(threading.Event):
+    """A job's Stop that can also be a strong one: the program is ending, and an answer that is
+    not stored within seconds is lost, so nothing more is asked for, as after a Ctrl-C."""
+
+    at_once = False
+
+    def set_at_once(self) -> None:
+        self.at_once = True
+        self.set()
 
 
 class LLMRunner:
@@ -143,6 +204,7 @@ class LLMRunner:
         on_bad_reply: Callable[[BadReply], None] | None = None,
         purpose_prefix: str = "",
         thinking: Thinking | None = None,
+        cancel: threading.Event | None = None,
     ) -> None:
         # The effort of this model, whatever the request says: the models of one route each
         # have their own. None: as the request says.
@@ -169,28 +231,51 @@ class LLMRunner:
         profile = getattr(provider, "profile", None)
         self.vendor = vendor_of(profile) if isinstance(profile, ProviderProfile) else None
         self._warned_unpriced: set[str] = set()
+        # Plan quota, not money: the budget has nothing to count, whatever the API's price for a
+        # model of the same name.
+        self._plan = bool(getattr(provider, "subscription", False))
+        # Two strengths of a stop. The job's Stop (``cancel``) ends the waits, sends no retry and
+        # begins no scene that queued for its turn, but the scene at work is finished (call_place).
+        # stop_calls() (Ctrl-C) and a closing program (StopSignal) send nothing more at all.
+        self._cancel = cancel or threading.Event()
         self._stopped = threading.Event()
-        # Workers beyond what the provider runs at once queue here, where stop_calls() reaches
-        # them, not inside the adapter, which would still send each of them after a Ctrl-C.
-        limit = profile.parallel_limit() if isinstance(profile, ProviderProfile) else None
-        self._slots = threading.BoundedSemaphore(limit) if limit else None
+        self._slots = (
+            shared_gate(profile.name, profile.parallel_limit())
+            if isinstance(profile, ProviderProfile)
+            else None
+        )
+        # Why a call could not be written down (a full disk): no more are sent, for nobody would
+        # know what they cost.
+        self._unrecorded: BaseException | None = None
 
     def stop_calls(self) -> None:
         """Send nothing more from this runner, retries included; calls in flight finish."""
         self._stopped.set()
+        self._cancel.set()  # ends the waits before a retry
+
+    def _halted(self) -> bool:
+        """The strong stop."""
+        cancel = self._cancel
+        return self._stopped.is_set() or (isinstance(cancel, StopSignal) and cancel.at_once)
 
     def keep_bad_reply(self, purpose: str, model: str, problem: str, reply: str) -> None:
         """Keep a reply the caller could not use, for the call it was just answered by."""
         if self.on_bad_reply is None or not reply.strip():
             return
-        chapter_id, scene_id = _place.get()
+        place = _place.get() or _Place()
         # A lone surrogate (a JSON "\ud83d" cut in half) is not storable text.
         text = reply.encode("utf-8", "replace").decode("utf-8")
         purpose = self.purpose_prefix + purpose
         try:
             self.on_bad_reply(
                 BadReply(
-                    purpose, self.provider.name, model, mask(problem), text, chapter_id, scene_id
+                    purpose,
+                    self.provider.name,
+                    model,
+                    mask(problem),
+                    text,
+                    place.chapter_id,
+                    place.scene_id,
                 )
             )
         except Exception as exc:  # a note for later must never cost lines already paid for
@@ -201,8 +286,7 @@ class LLMRunner:
             model in self._warned_unpriced
             or self.budget.limit_usd is None
             or self.provider.name in {"echo", "mock"}
-            # Plan quota, not money: the budget has nothing to count.
-            or getattr(self.provider, "subscription", False)
+            or self._plan
             or price_for(
                 model,
                 extra=self.prices,
@@ -227,42 +311,40 @@ class LLMRunner:
         if self.thinking is not None:
             request = request.model_copy(update={"thinking": self.thinking})
         chars = sum(len(m.content) for m in request.messages)
-        reserved = self.budget.reserve(
-            estimate_cost(
-                request.model,
-                chars // 3,
-                request.max_output_tokens or chars // 3,
-                self.prices,
-                self.vendor,
-                fetched=self.fetched_prices,
-            )
+        worst = estimate_cost(
+            request.model,
+            chars // 3,
+            request.max_output_tokens or chars // 3,
+            self.prices,
+            self.vendor,
+            fetched=self.fetched_prices,
         )
+        reserved = self.budget.reserve(0.0 if self._plan else worst, self._stopped_waiting)
         request = self._fit_caps(request)
-        spent = 0.0
+        spent, answered = 0.0, False
         try:
-            result, attempts = self._attempts(request, purpose)
-            spent = cost_usd(
-                request.model,
-                result.usage,
-                extra=self.prices,
-                vendor=self.vendor,
-                fetched=self.fetched_prices,
-            )
-        except (TruncatedError, RefusalError) as exc:
+            result, attempts = self._attempts(request, purpose, reserved)
+            spent = self._cost(request.model, result.usage)
+            answered = True
+        except LLMError as exc:
             # Billed although unusable: count it so the budget sees the real spend.
-            if exc.usage is not None:
-                spent = cost_usd(
-                    request.model,
-                    exc.usage,
-                    extra=self.prices,
-                    vendor=self.vendor,
-                    fetched=self.fetched_prices,
-                )
+            spent = self._cost(request.model, exc.usage)
+            answered = exc.usage is not None
             raise
         finally:
             self.budget.settle(reserved, spent)
+            if (place := _place.get()) is not None:
+                place.paid = place.paid or answered
+                place.failed = not answered
         self._record(purpose, request.model, result, spent, attempts)
         return result
+
+    def _cost(self, model: str, usage: Usage | None) -> float:
+        if usage is None or self._plan:
+            return 0.0
+        return cost_usd(
+            model, usage, extra=self.prices, vendor=self.vendor, fetched=self.fetched_prices
+        )
 
     def _fit_caps(self, request: LLMRequest) -> LLMRequest:
         """Drop parameters the model rejects (some refuse temperature/max_output_tokens)."""
@@ -277,20 +359,61 @@ class LLMRunner:
             drop["max_output_tokens"] = None
         return request.model_copy(update=drop) if drop else request
 
-    def _attempts(self, request: LLMRequest, purpose: str) -> tuple[LLMResult, int]:
-        """The answer and how many tries it took."""
+    def _stopped_waiting(self) -> bool:
+        """Whether a stop ends the wait of a call not sent yet. One for the next answer of work
+        already paid for only heeds the strong stop: without it the lines are stored for good
+        without their notes."""
+        place = _place.get()
+        at_work = place is not None and place.paid
+        return self._halted() if at_work else self._cancel.is_set()
+
+    @contextlib.contextmanager
+    def _turn(self, *, retry: bool) -> Iterator[None]:
+        """One of the calls the provider runs at once; ``Cancelled`` instead when a stop came
+        first."""
+        stopped = self._cancel.is_set if retry else self._stopped_waiting
+        place = _place.get()
+        waited = retry or (place is not None and place.failed)
+        held = self._slots is None or self._slots.acquire(blocking=False)
+        while self._slots is not None and not held:
+            waited = True
+            if stopped():
+                raise Cancelled
+            held = self._slots.acquire(timeout=QUEUE_POLL_S)
+        try:
+            if self._halted() or (waited and stopped()):
+                raise Cancelled
+            if self._unrecorded is not None:
+                raise self._unrecorded
+            yield
+        finally:
+            if self._slots is not None:
+                self._slots.release()
+
+    def _attempts(
+        self, request: LLMRequest, purpose: str, reserved: float
+    ) -> tuple[LLMResult, int]:
+        """The answer and how many tries it took. ``reserved`` is held for the one at work."""
         last: LLMError | None = None
         started = time.monotonic()
         attempt = 0
         retried = False
         while True:
             try:
-                with self._slots or contextlib.nullcontext():
-                    if self._stopped.is_set():
-                        raise CallsStoppedError("đã dừng, không gọi model nữa")
+                write_down = partial(
+                    copy_context().run,  # the chapter and scene of this thread
+                    self._record_unanswered,
+                    purpose,
+                    request,
+                    attempt + 1,
+                    time.monotonic(),
+                )
+                with self._turn(retry=attempt > 0), _awaited(write_down):
                     result = self.provider.complete(request)
-            except CallsStoppedError:
-                raise  # nothing was sent: no call to record
+            except Cancelled:
+                if retried:
+                    self._notify(None)
+                raise
             except (RateLimitError, TransientError) as exc:
                 last = exc
                 lost = isinstance(exc, ConnectionLostError)
@@ -332,45 +455,29 @@ class LLMRunner:
                     wait,
                     mask(str(exc)),
                 )
+                if exc.usage is not None:  # the last try's cost is settled by complete()
+                    self.budget.charge(self._cost(request.model, exc.usage))
+                    self._record_failed(purpose, request.model, exc, attempt + 1, started)
+                    if retried:
+                        self._notify(None)
+                    # No room left for another try: stop here.
+                    self.budget.renew(reserved, self._cancel.is_set)
                 self._notify(Retrying(attempt + 1, limit, wait, lost))
                 retried = True
                 if self.retry.sleep is None:
-                    self._stopped.wait(wait)
+                    self._cancel.wait(wait)
                 else:
                     self.retry.sleep(wait)
                 attempt += 1
                 continue
-            except (TruncatedError, RefusalError) as exc:
-                self.reached = True
-                if retried:
-                    self._notify(None)
-                usage = exc.usage
-                partial = (
-                    LLMResult(
-                        provider=self.provider.name, model=request.model, text="", usage=usage
-                    )
-                    if usage is not None
-                    else None
-                )
-                cost = (
-                    cost_usd(
-                        request.model,
-                        usage,
-                        extra=self.prices,
-                        vendor=self.vendor,
-                        fetched=self.fetched_prices,
-                    )
-                    if usage
-                    else 0.0
-                )
-                self._record(purpose, request.model, partial, cost, attempt + 1, started, exc)
-                raise
             except LLMError as exc:
-                if isinstance(exc, ProviderError) and not isinstance(exc, NetworkDownError):
+                if isinstance(
+                    exc, (ProviderError, TruncatedError, RefusalError)
+                ) and not isinstance(exc, NetworkDownError):
                     self.reached = True  # the server answered, if only with an error status
                 if retried:
                     self._notify(None)
-                self._record(purpose, request.model, None, 0.0, attempt + 1, started, exc)
+                self._record_failed(purpose, request.model, exc, attempt + 1, started)
                 raise
             self.reached = True
             self.offline = False
@@ -378,8 +485,31 @@ class LLMRunner:
                 self._notify(None)
             return result, attempt + 1
         assert last is not None
-        self._record(purpose, request.model, None, 0.0, attempt + 1, started, last)
+        self._record_failed(purpose, request.model, last, attempt + 1, started)
         raise last
+
+    def _record_unanswered(
+        self, purpose: str, request: LLMRequest, attempts: int, started: float
+    ) -> None:
+        # About as long as what was sent, up to its limit, and none of it cached.
+        tokens = sum(len(m.content) for m in request.messages) // 3
+        reply = min(tokens, request.max_output_tokens or tokens)
+        cost = estimate_cost(
+            request.model, tokens, reply, self.prices, self.vendor, fetched=self.fetched_prices
+        )
+        error = UnansweredError("app đóng khi model chưa trả lời xong; chi phí là ước tính")
+        spent = 0.0 if self._plan else cost
+        self._record(purpose, request.model, None, spent, attempts, started, error)
+
+    def _record_failed(
+        self, purpose: str, model: str, exc: LLMError, attempts: int, started: float
+    ) -> None:
+        reply = (
+            LLMResult(provider=self.provider.name, model=model, text="", usage=exc.usage)
+            if exc.usage is not None
+            else None
+        )
+        self._record(purpose, model, reply, self._cost(model, exc.usage), attempts, started, exc)
 
     def _notify(self, retrying: Retrying | None) -> None:
         if self.on_retry is None:
@@ -406,26 +536,30 @@ class LLMRunner:
             error.call = FailedCall(self.provider.name, model, purpose, attempts)
         if self.recorder is None:
             return
-        chapter_id, scene_id = _place.get()
+        place = _place.get() or _Place()
         found = code_of(error) if error is not None else None
-        self.recorder(
-            CallRecord(
-                purpose=purpose,
-                provider=self.provider.name,
-                model=model,
-                result=result,
-                cost_usd=cost,
-                attempts=attempts,
-                # A failed call has no latency of its own: how long the user waited for nothing.
-                latency_ms=result.latency_ms
-                if result is not None and error is None
-                else int((time.monotonic() - started) * 1000),
-                error=type(error).__name__ if error is not None else None,
-                error_code=(found[0] if found else llm_error_code(error))
-                if error is not None
-                else None,
-                error_detail=mask(str(error))[:DETAIL_MAX] if error is not None else None,
-                chapter_id=chapter_id,
-                scene_id=scene_id,
+        try:
+            self.recorder(
+                CallRecord(
+                    purpose=purpose,
+                    provider=self.provider.name,
+                    model=model,
+                    result=result,
+                    cost_usd=cost,
+                    attempts=attempts,
+                    # A failed call has no latency of its own: how long the user waited for nothing.
+                    latency_ms=result.latency_ms
+                    if result is not None and error is None
+                    else int((time.monotonic() - started) * 1000),
+                    error=type(error).__name__ if error is not None else None,
+                    error_code=(found[0] if found else llm_error_code(error))
+                    if error is not None
+                    else None,
+                    error_detail=mask(str(error))[:DETAIL_MAX] if error is not None else None,
+                    chapter_id=place.chapter_id,
+                    scene_id=place.scene_id,
+                )
             )
-        )
+        except BaseException as exc:
+            self._unrecorded = exc
+            raise

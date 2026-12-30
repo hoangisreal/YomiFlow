@@ -10,7 +10,6 @@ import pytest
 from support.pipeline import flagged_volume
 
 from yomiflow.engines.translate import refine
-from yomiflow.engines.translate.state import Cancelled
 from yomiflow.infra.llm.errors import ProviderError, RefusalError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.pricing import Budget
@@ -20,6 +19,7 @@ from yomiflow.infra.store.db import connect
 from yomiflow.interfaces.cli import spending
 from yomiflow.interfaces.web.jobs.kinds import start_checked
 from yomiflow.interfaces.web.jobs.manager import JobManager
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases import planning, services
 from yomiflow.usecases.config import ModelChoice, Settings, StepEffort
 from yomiflow.usecases.services.review import SESSION_SHARE

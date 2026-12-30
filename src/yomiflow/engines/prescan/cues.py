@@ -169,7 +169,7 @@ def address_shifts(maps: dict[int, ChapterFacts]) -> list[str]:
 # Counted from the original text for Japanese sources (ADR-0018): first-person pronouns and
 # name suffixes in each mapped interaction's paragraph. 余, 我 and うち are left out: as parts of
 # everyday words (余計, 我慢, うちの) they would be counted as pronouns.
-_JA_SELF = re.compile(
+JA_SELF = re.compile(
     r"俺|オレ|おれ|僕|ボク|ぼく|わたくし|私|わたし|あたし|アタシ|あたい|拙者|わし|儂|わらわ|妾|吾輩|わがはい|オイラ|おいら"
 )
 _JA_NAME_CHARS = "\u30a1-\u30fa\u30fc\u4e00-\u9fff\u3005"
@@ -207,7 +207,7 @@ def japanese_address_cues(
             text = strip_ruby(text)
             speech = " ".join(_JA_DIALOGUE.findall(text)) or text
             pair = (it.speaker, it.addressee)
-            selfs[pair].update(_JA_SELF.findall(speech))
+            selfs[pair].update(JA_SELF.findall(speech))
             taken: list[tuple[int, int]] = []
             for m in _JA_BARE_CALL.finditer(speech):
                 calls[pair][m.group(0)] += 1

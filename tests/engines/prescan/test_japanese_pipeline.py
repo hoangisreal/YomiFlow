@@ -34,7 +34,8 @@ from yomiflow.content.bible.usage import lines_with
 from yomiflow.engines.prescan import chapter_map, cues, prompts
 from yomiflow.engines.prescan.cues import _cue_for, japanese_address_cues
 from yomiflow.engines.prescan.phase1 import run_prescan
-from yomiflow.engines.prescan.schema import ChapterFacts, Interaction
+from yomiflow.engines.prescan.reduce import reduced_to_bible
+from yomiflow.engines.prescan.schema import ChapterFacts, Interaction, Reduced
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.leftovers import is_japanese_echo, japanese_leftovers
 from yomiflow.engines.translate import prompt
@@ -192,6 +193,22 @@ def test_prescan_of_a_japanese_volume_uses_the_japanese_prompts(tmp_path: Path) 
     assert done is not None
     assert done["prompt_version"] == prompts.PROMPT_VERSION_JA
     assert done["reduce_version"] == prompts.REDUCE_VERSION_JA
+
+
+def test_a_word_for_i_is_nobodys_nickname() -> None:
+    # Seen with a real model: the narrator then counts as present in every chapter with 僕.
+    reply = {
+        "characters": [
+            {"name": "Haru", "aliases": ["ハル", "僕", "ボク"], "gender": "male"},
+            {"name": "Mio", "aliases": ["ミオ", "あたし", "私市"], "gender": "female"},
+        ],
+        "edges": [{"src": "僕", "dst": "Mio", "self_term": "tớ", "other_term": "cậu"}],
+    }
+    bible = reduced_to_bible(Reduced.model_validate(reply), series="S", volume=1)
+    assert [c.aliases for c in bible.characters] == [["ハル"], ["ミオ", "私市"]]
+    assert bible.present_characters("「僕は知らない」とミオが言った。") == {"mio"}
+    # What the model said about him under that word still counts.
+    assert [(e.src, e.dst) for e in bible.edges] == [("haru", "mio")]
 
 
 # ------------------------------------------------------------------------------ QA

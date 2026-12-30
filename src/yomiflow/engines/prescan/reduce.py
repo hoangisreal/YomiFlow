@@ -25,7 +25,7 @@ from yomiflow.content.bible.xungho import (
     Rule,
     load_rules,
 )
-from yomiflow.engines.prescan.cues import address_shifts
+from yomiflow.engines.prescan.cues import JA_SELF, address_shifts
 from yomiflow.engines.prescan.edges import by_rule, edge_facts, edge_ok, elder_names, gender_by_name
 from yomiflow.engines.prescan.schema import CastList, ChapterFacts, Reduced
 from yomiflow.shared.source_lang import JA_SCRIPT
@@ -274,6 +274,9 @@ def reduced_to_bible(
                 doubt=re_.doubt,
             )
         )
+    # Only now: an edge may name the narrator by it. Kept, 僕 would find them in every chapter.
+    for person in bible.characters:
+        person.aliases = [a for a in person.aliases if not JA_SELF.fullmatch(a.strip())]
     shown = {term_key(g.source): g.source for g in known_terms}
     for g in reduced.glossary:
         source = g.source.strip()

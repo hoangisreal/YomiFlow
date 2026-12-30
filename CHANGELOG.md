@@ -23,6 +23,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Fixed
 - Reading a later volume ahead no longer renames people and terms that translated volumes use, reviewed or not, nor turns a brother into his sister of the same surname. Over a series of five volumes 16 of 63 people were renamed and 9 terms reworded.
+- Reading a Japanese volume ahead no longer notes 僕 or 私 ("I") as another name of the narrator, who then counted as present in every scene with that word.
 - The menu of a book or a series no longer closes by itself when it is opened while the page is still scrolling.
 - The notebook page no longer shows an empty screen when the window scrolls past its end, as after choosing a translation file with the keyboard.
 - Antigravity (agy): a request that Google's content filter stops is said to be refused, and a scene goes to a spare model. It was reported as invalid JSON and asked again, and what agy said about it could end up in the last line of a scene.

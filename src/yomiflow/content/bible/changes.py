@@ -36,10 +36,11 @@ from yomiflow.shared.errors import coded
 # Plain aliases: a ``type`` statement would put each under its own name into the OpenAPI schema.
 Op = Literal["add", "edit", "delete"]
 Name = Annotated[str, Field(max_length=200)]
-Names = Annotated[list[Name], Field(max_length=30)]
+MAX_NAMES: Final = 30  # of one entry, besides its main one
+Names = Annotated[list[Name], Field(max_length=MAX_NAMES)]
 Words = Annotated[str, Field(max_length=40)]
 Text = Annotated[str, Field(max_length=2000)]
-MAX_CHANGES: Final = 1000
+MAX_CHANGES: Final = 10_000  # all a shared notebook can hold (share.py), in one go
 
 
 class _Change(BaseModel):
@@ -49,7 +50,8 @@ class _Change(BaseModel):
 class PersonChange(_Change):
     kind: Literal["person"] = "person"
     op: Op
-    key: str = ""  # Character.id; for a person of the same list, their name
+    # Character.id; for a person of the same list, their name. Of a new one: the id to get.
+    key: str = ""
     name: Name | None = None
     name_vi: Name | None = None
     aliases: Names | None = None
@@ -71,6 +73,9 @@ class PairChange(_Change):
     other_term: Words | None = None
     call_name: Name | None = None
     relation: Relation | None = None
+    # Where a new pair starts (left out: with this volume). An edit that names it changes that very
+    # entry, also for the volumes before this one: how a shared notebook is taken over.
+    start: Anchor | None = None
 
 
 class TermChange(_Change):
@@ -108,17 +113,22 @@ def apply_changes(
     """
     out = bible.model_copy(deep=True)
     for change in changes:
-        match change:
-            case PersonChange():
-                _change_person(out, change)
-            case PairChange():
-                _change_pair(out, change, volume, rules)
-            case TermChange():
-                _change_term(out, change)
-            case StyleChange():
-                out.style_notes = change.text.strip()
+        apply_to(out, change, volume=volume, rules=rules)
     assign_codes(out)
     return out
+
+
+def apply_to(bible: Bible, change: NotebookChange, *, volume: int, rules: Sequence[Rule]) -> None:
+    """One change made in ``bible`` itself, which is left half changed when it is refused."""
+    match change:
+        case PersonChange():
+            _change_person(bible, change)
+        case PairChange():
+            _change_pair(bible, change, volume, rules)
+        case TermChange():
+            _change_term(bible, change)
+        case StyleChange():
+            bible.style_notes = change.text.strip()
 
 
 def from_volume_on(bible: Bible, edge: Edge, volume: int) -> Edge:
@@ -145,7 +155,7 @@ def from_volume_on(bible: Bible, edge: Edge, volume: int) -> Edge:
 def _change_person(bible: Bible, change: PersonChange) -> None:
     if change.op == "add":
         name = _named(change.name)
-        person = Character(id=free_id(bible, slugify(name)), name=name)
+        person = Character(id=free_id(bible, slugify(change.key or name)), name=name)
         bible.characters.append(person)
     else:
         found = bible.by_id(change.key) or bible.by_name(change.key)
@@ -165,10 +175,7 @@ def _change_person(bible: Bible, change: PersonChange) -> None:
         # Again without the main name, which may have been one of them until now.
         aliases = person.aliases if change.aliases is None else change.aliases
         person.aliases = _names(aliases, but=person.name)
-        for name in person.names():
-            for other in bible.characters:
-                if other is not person and _holds(other.names(), name):
-                    raise _taken(name, other.name)
+        _only_owner(person, bible.characters)
     if change.name_vi is not None:
         person.name_vi = change.name_vi.strip()
     if change.gender is not None:
@@ -229,7 +236,7 @@ def _change_pair(bible: Bible, change: PairChange, volume: int, rules: Sequence[
         )
     cleared = not any(words)  # both: the rule table is to pick them
     given = typed or cleared or change.relation or change.call_name is not None
-    if change.op == "edit" and given:
+    if change.op == "edit" and given and change.start is None:
         edge = from_volume_on(bible, edge, volume)
     if change.call_name is not None:
         edge.call_name = change.call_name.strip()
@@ -259,9 +266,15 @@ def _new_pair(bible: Bible, change: PairChange, volume: int) -> Edge:
     src, dst = _person_id(bible, change.src), _person_id(bible, change.dst, group=True)
     if src == dst:
         raise coded(ChangeError("một cặp xưng hô cần hai người khác nhau"), "change_pair_self")
-    anchor = None if volume <= 1 else Anchor(volume=volume, chapter=1, segment=1)
-    edge = Edge(src=src, dst=dst, self_term="", other_term="", anchor=anchor, source_volume=volume)
-    now = bible.effective_edge(src, dst, (volume, 1, 1))
+    first = Anchor(volume=1, chapter=1, segment=1)
+    start = change.start or Anchor(volume=max(volume, 1), chapter=1, segment=1)
+    anchor = None if start.key() <= first.key() else start
+    edge = Edge(
+        src=src, dst=dst, self_term="", other_term="", anchor=anchor, source_volume=start.volume
+    )
+    now = bible.effective_edge(src, dst, start.key())
+    if change.start and now is not None and max(now.anchor_key(), first.key()) != start.key():
+        now = None  # another stage of the same two people, asked for by name
     if now is not None:
         raise coded(
             ChangeError(f"sổ tay đã có cặp {edge_key(now)}; sửa cặp đó"),
@@ -302,10 +315,7 @@ def _change_term(bible: Bible, change: TermChange) -> None:
     if change.source is not None or change.aliases is not None:
         aliases = entry.aliases if change.aliases is None else change.aliases
         entry.aliases = _names(aliases, but=entry.source)
-        for name in entry.names():
-            for other in bible.glossary:
-                if other is not entry and _holds(other.names(), name):
-                    raise _taken(name, other.source)
+        _only_owner(entry, bible.glossary)
     if change.target is not None or change.op == "add":
         entry.target = (change.target or "").strip()
         if not entry.target:
@@ -336,6 +346,15 @@ def _names(names: Sequence[str], *, but: str) -> list[str]:
 
 def _holds(names: Sequence[str], name: str) -> bool:
     return term_key(name) in map(term_key, names)
+
+
+def _only_owner[T: (Character, GlossaryEntry)](entry: T, entries: Sequence[T]) -> None:
+    mine = {term_key(name): name for name in entry.names()}
+    for other in entries:
+        if other is not entry:
+            for name in other.names():
+                if (key := term_key(name)) in mine:
+                    raise _taken(mine[key], other.names()[0])
 
 
 def _taken(name: str, owner: str) -> ChangeError:

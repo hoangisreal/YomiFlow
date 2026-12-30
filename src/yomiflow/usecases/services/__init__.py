@@ -156,6 +156,13 @@ from yomiflow.usecases.services.notebook import (
     save_style_preset,
 )
 from yomiflow.usecases.services.notebook_changes import change_notebook
+from yomiflow.usecases.services.notebook_share import (
+    SharePreview,
+    merge_shared,
+    preview_shared,
+    save_shared_notebook,
+    share_notebook,
+)
 from yomiflow.usecases.services.phase1 import approve_bible, prescan, prescan_map_failures
 from yomiflow.usecases.services.quality import (
     NOTEBOOK_CODES,
@@ -455,6 +462,7 @@ __all__ = [
     "SeriesEstimate",
     "SeriesLine",
     "SettingsBusyError",
+    "SharePreview",
     "StageModels",
     "StageReadiness",
     "StaleExportError",
@@ -548,6 +556,7 @@ __all__ = [
     "logs_dir",
     "make_runner",
     "merge_plan",
+    "merge_shared",
     "models_done",
     "notebook_lines",
     "notebook_usage",
@@ -556,6 +565,7 @@ __all__ = [
     "pick_compare",
     "prescan",
     "prescan_map_failures",
+    "preview_shared",
     "probe_model",
     "qa",
     "qa_rules",
@@ -593,6 +603,7 @@ __all__ = [
     "sample_chapter",
     "save_export_copy",
     "save_report",
+    "save_shared_notebook",
     "save_style_preset",
     "secret_backend_view",
     "secrets_dir",
@@ -613,6 +624,7 @@ __all__ = [
     "set_translator_note",
     "set_translator_notes",
     "setup_secret_backend",
+    "share_notebook",
     "spare_models",
     "stage_book",
     "stage_models",

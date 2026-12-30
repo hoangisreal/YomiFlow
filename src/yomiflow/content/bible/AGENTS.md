@@ -20,7 +20,8 @@
 - `terms.py`: `ADDRESS_WORDS`, `is_address_term`, `spelling_key` (compare Vietnamese terms by it, not by lower case alone)
 - `match.py`: `TermMatcher` (many names in one pass)
 - `changes.py`: `NotebookChange`, `apply_changes` (add, edit, delete one entry; every way in uses it),
-  `from_volume_on`
+  `from_volume_on`, `apply_to` (one change, in place)
+- `share.py`: `share` (what is given away: no text of the book), `read_shared`, `compare` (a stranger's file, entry by entry)
 - `usage.py`: `usage`, `lines_with`, `nested_names`
 - `termsets.py`: `read_termset`, `merge_terms` (shared CSV term sets)
 - `style_presets.py`: `BUILTIN`, `save_preset`

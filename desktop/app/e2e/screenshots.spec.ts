@@ -68,6 +68,23 @@ async function fillNotebook(request: APIRequestContext, vid: string) {
   expect(put.ok(), await put.text()).toBeTruthy()
 }
 
+/** A notebook from somebody else: something new, a blank it fills, a difference, one it cannot take. */
+const SHARED = {
+  yomiflow_notebook: 1,
+  series: 'Fixture Series',
+  style_notes: 'Giữ câu dài của người kể.',
+  people: [
+    { id: 'mira', name: 'Mira', name_vi: 'Mi Ra', aliases: ['Miri'], gender: 'female' },
+    { id: 'wren', name: 'Wren', name_vi: 'Hồng Tước', gender: 'male', notes: 'người đưa thư' },
+  ],
+  pairs: [
+    { src: 'wren', dst: 'mira', self_term: 'em', other_term: 'chị' },
+    { src: 'mira', dst: 'wren', self_term: 'chị', other_term: 'em', volume: 2, chapter: 3 },
+    { src: 'ghost', dst: 'mira', self_term: 'tôi', other_term: 'cô' },
+  ],
+  terms: [{ source: 'Tide Bell', target: 'Chuông Triều' }],
+}
+
 test('capture every page', async ({ page, request }) => {
   const shot = (name: string) => capture(page, name)
   // The SSE job stream keeps a request open, so 'networkidle' never fires: wait for the loaders.
@@ -118,12 +135,19 @@ test('capture every page', async ({ page, request }) => {
       for (const [tab, part] of [
         ['Thuật ngữ', '5c-so-tay-thuat-ngu'],
         ['Văn phong', '5d-so-tay-van-phong'],
-        ['Nhập từ tệp', '5e-so-tay-tep'],
+        ['Tệp', '5e-so-tay-tep'],
       ]) {
         await page.getByRole('tab', { name: tab }).click()
         await settled()
         await shot(part)
       }
+      await page.locator('input[type="file"][accept*="json"]').setInputFiles({
+        name: 'so-tay.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(SHARED)),
+      })
+      await expect(page.getByRole('button', { name: /^Nhận \d+ mục$/ })).toBeVisible()
+      await shot('5f-so-tay-nhan-tep')
     }
     if (name === '6-ban-dich') {
       await page.locator('[id^="para-"] > p').first().click()

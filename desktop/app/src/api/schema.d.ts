@@ -1327,6 +1327,68 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/bible/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bible Share
+         * @description The notebook as a file for somebody else: no quotes of the book, style examples, open
+         *     suggestions or narrators by chapter.
+         */
+        get: operations["bible_share_api_v1_volumes__vid__bible_share_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/bible/share/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bible Share Preview
+         * @description What a shared file says that this notebook does not, entry by entry. Nothing is stored:
+         *     send the ``change`` of the ticked entries to ``bible/changes``. 422 for another file.
+         */
+        post: operations["bible_share_preview_api_v1_volumes__vid__bible_share_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/bible/share/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bible Share Save
+         * @description The same file into the user's Downloads folder (desktop shell).
+         */
+        post: operations["bible_share_save_api_v1_volumes__vid__bible_share_save_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/bible/style": {
         parameters: {
             query?: never;
@@ -3684,6 +3746,8 @@ export interface components {
             /** Issues */
             issues: components["schemas"]["QaIssueRow"][];
         };
+        /** @enum {string} */
+        Kind: "person" | "pair" | "term" | "style";
         /** LinkBody */
         LinkBody: {
             /** Url */
@@ -3776,6 +3840,7 @@ export interface components {
             self_term?: string | null;
             /** Src */
             src?: string | null;
+            start?: components["schemas"]["Anchor"] | null;
         };
         Param: string | number;
         Params: {
@@ -4770,6 +4835,73 @@ export interface components {
             /** Password */
             password?: string | null;
         };
+        /** SharePreview */
+        SharePreview: {
+            diff: components["schemas"]["SharedDiff"];
+            /** Revision */
+            revision: string;
+            /** Series */
+            series: string;
+        };
+        /** SharedBody */
+        SharedBody: {
+            /** Text */
+            text: string;
+        };
+        /** SharedDiff */
+        SharedDiff: {
+            /** Entries */
+            entries: components["schemas"]["SharedEntry"][];
+            /** Same */
+            same: number;
+        };
+        /**
+         * SharedEntry
+         * @description One thing to tick. ``adds`` fills blanks of an entry the notebook has, ``differs`` writes
+         *     over what it says: a person may have one of each. A pair is one entry with all its stages.
+         */
+        SharedEntry: {
+            /**
+             * Changes
+             * @default []
+             */
+            changes: components["schemas"]["NotebookChange"][];
+            /**
+             * Code
+             * @default
+             */
+            code: string;
+            /** Fields */
+            fields: components["schemas"]["SharedField"][];
+            /** Key */
+            key: string;
+            kind: components["schemas"]["Kind"];
+            /** Label */
+            label: string;
+            /**
+             * Needs
+             * @default []
+             */
+            needs: string[];
+            /**
+             * Params
+             * @default {}
+             */
+            params: {
+                [key: string]: components["schemas"]["Param"];
+            };
+            state: components["schemas"]["State"];
+        };
+        /** SharedField */
+        SharedField: {
+            /** Mine */
+            mine: string;
+            /** Name */
+            name: string;
+            start?: components["schemas"]["Anchor"] | null;
+            /** Theirs */
+            theirs: string;
+        };
         /**
          * SharingView
          * @description What the Settings card shows: where to point the reader app and how to sign in.
@@ -4827,6 +4959,8 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** @enum {string} */
+        State: "new" | "adds" | "differs" | "unusable";
         /** StepCost */
         StepCost: {
             /**
@@ -7703,6 +7837,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BibleView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_share_api_v1_volumes__vid__bible_share_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_share_preview_api_v1_volumes__vid__bible_share_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharePreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_share_save_api_v1_volumes__vid__bible_share_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedExport"];
                 };
             };
             /** @description Validation Error */

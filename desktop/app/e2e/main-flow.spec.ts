@@ -1,5 +1,6 @@
 // Main flow (redesign A): shelf → volume → one button + one cost question (echo) → done screen
 // → hand edit locks → export → download.
+import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 
 test.beforeEach(async ({ page }) => {
@@ -443,6 +444,60 @@ test('a notebook written by hand: add, edit, delete and undo', async ({ page, re
   await page.reload()
   await tab('Forms of address (1)').click()
   await expect(pair('Mi Ra')).toContainText('em / anh')
+})
+
+test('a notebook given away as a file and taken over entry by entry', async ({ page, request }) => {
+  const api = 'http://127.0.0.1:8765/api/v1'
+  const headers = { Authorization: `Bearer e2e-${'t'.repeat(28)}` }
+  const volumes = (await (await request.get(`${api}/volumes`, { headers })).json()) as { id: number }[]
+  const url = `${api}/volumes/${volumes[0].id}/bible`
+  const fill = async (more: Record<string, unknown>) => {
+    const view = (await (await request.get(url, { headers })).json()) as { bible: Record<string, unknown>; revision: string }
+    const bible = { ...view.bible, characters: [], edges: [], glossary: [], pov: [], style_notes: '', ...more }
+    expect((await request.put(url, { headers, data: { bible, revision: view.revision } })).ok()).toBeTruthy()
+  }
+  const lantern = (target: string) => ({ source: 'Sky Lantern', target, evidence: ['A quote of the book'] })
+  await fill({
+    characters: [{ id: 'mira', name: 'Mira', name_vi: 'Mi Ra' }, { id: 'kael', name: 'Kael' }],
+    edges: [{ src: 'mira', dst: 'kael', self_term: 'em', other_term: 'anh' }],
+    glossary: [lantern('Đèn trời')],
+  })
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const tab = (name: string) => page.getByRole('tab', { name })
+  await page.goto(`/#/v/${volumes[0].id}/bible`)
+  await tab('Files').click()
+  const saving = page.waitForEvent('download')
+  await button('Save as a file').click()
+  const path = await (await saving).path()
+  expect(await readFile(path, 'utf-8')).not.toContain('quote of the book')
+
+  // The other library: another word for the lantern, and only one of the two people.
+  await fill({ characters: [{ id: 'k', name: 'Kael' }], glossary: [lantern('Thiên đăng')] })
+  await page.reload()
+  await tab('Files').click()
+  const chooser = page.waitForEvent('filechooser')
+  await button('Open a shared file…').click()
+  await (await chooser).setFiles(path)
+  const box = (name: RegExp) => page.getByRole('checkbox', { name })
+  await expect(box(/^Mira → Kael/)).toBeChecked()
+  await expect(box(/^Sky Lantern/)).not.toBeChecked()
+  await box(/^Mira in the/).uncheck()
+  await expect(box(/^Mira → Kael/)).toBeDisabled()
+  await box(/^Mira in the/).check()
+  await button('Take over 2 entries').click()
+  await expect(page.getByText('2 entries were taken over.')).toBeVisible()
+  await expect(button('Undo')).toBeInViewport()
+  // Only what differs is left of the file. Undone and taken again, the rest is on disk.
+  await expect(page.getByRole('checkbox')).toHaveCount(1)
+  await button('Undo').click()
+  await expect(page.getByRole('checkbox')).toHaveCount(3)
+  await button('Take over 2 entries').click()
+  await expect(page.getByRole('checkbox')).toHaveCount(1)
+  await page.reload()
+  await tab('Forms of address (1)').click()
+  await expect(page.getByRole('region', { name: 'Mi Ra speaking to' }).getByRole('listitem')).toContainText('em / anh')
+  await tab('Terms (1)').click()
+  await expect(page.getByText('Thiên đăng', { exact: true })).toBeVisible()
 })
 
 test('automatic mode translates a volume in one click and leaves a review report', async ({ page }, testInfo) => {

@@ -6,7 +6,7 @@ import re
 from collections.abc import Collection
 from difflib import SequenceMatcher
 
-from yomiflow.content.bible.model import Bible
+from yomiflow.content.bible.model import KEEP_CATEGORY, Bible
 from yomiflow.shared.source_lang import JA_RUN, JA_SCRIPT
 
 _TAGS = re.compile(r"<\s*/?\s*t\d+\s*/?\s*>")
@@ -143,7 +143,6 @@ def allowed_words(bible: Bible) -> set[str]:
 # Glossary entries the user marked "always keep as is" from the issue list: source == target.
 # They are removed as whole phrases before the English checks, so keeping "Good Night Club" does
 # not make every other "good" or "night" in the book look translated.
-KEEP_CATEGORY = "keep"
 
 
 def keep_phrases(bible: Bible) -> list[str]:

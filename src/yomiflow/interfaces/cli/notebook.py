@@ -82,6 +82,17 @@ def _bible(args: argparse.Namespace, settings: Settings) -> int:
                 )
         print("sửa quan hệ: trang bible (web) hoặc PUT /api/v1/volumes/<id>/bible/address")
         return 0
+    if args.share:
+        from yomiflow.usecases import services
+
+        _name, shared = services.share_notebook(settings, args.volume_id)
+        _result(json.loads(shared))
+        if args.output is not None:
+            args.output.write_text(shared, encoding="utf-8")
+            print(f"notebook to share written to {args.output}")
+        else:
+            print(shared)
+        return 0
     with open_db(settings.db_path) as conn:
         bible = load_bible(conn, repo.get_volume(conn, args.volume_id).series_id)
     # The revision lets bible-import refuse the file if the bible changes before it comes back.
@@ -96,12 +107,53 @@ def _bible(args: argparse.Namespace, settings: Settings) -> int:
     return 0
 
 
+def _bible_merge(args: argparse.Namespace, settings: Settings) -> int:
+    from yomiflow.content.bible.share import MAX_CHARS, ShareError
+    from yomiflow.usecases import services
+
+    try:
+        if args.file.stat().st_size > 4 * MAX_CHARS:  # bytes of UTF-8: not even read
+            raise ShareError("tệp sổ tay quá lớn")
+        seen, saved = services.merge_shared(
+            settings, args.volume_id, args.file.read_text(encoding="utf-8-sig")
+        )
+    except (OSError, UnicodeDecodeError, ShareError) as exc:
+        why = f"{args.file}: {exc}"
+        _say_error(why)
+        _OUT.fail("BadBible", why)
+        return 1
+    if seen.series:
+        print(f"tệp của bộ “{seen.series}”")
+    counts = {state: 0 for state in ("new", "adds", "differs", "unusable")}
+    for e in seen.diff.entries:
+        if e.kind == "style":
+            print("  để lại ghi chú văn phong của tệp; muốn dùng thì xem ở trang Sổ tay")
+            continue
+        counts[e.state] += 1
+        if e.state in ("differs", "unusable"):
+            said = ", ".join(f"{f.mine or '—'} ≠ {f.theirs}" for f in e.fields)
+            print(f"  giữ của bạn: {e.label} ({said})" if e.changes else f"  bỏ qua: {e.label}")
+    print(
+        f"thêm {counts['new']} mục, bổ sung {counts['adds']} mục, giữ {counts['differs']} mục "
+        f"khác, bỏ qua {counts['unusable']} mục; {seen.diff.same} mục đã có"
+    )
+    changed = saved.changed_characters if saved else []
+    _hint_bible_retranslate(args.volume_id, changed)
+    _result({**counts, "same": seen.diff.same, "changed_characters": changed})
+    return 0
+
+
 def _bible_import(args: argparse.Namespace, settings: Settings) -> int:
     from yomiflow.content.bible.model import Bible
     from yomiflow.usecases import services
 
+    if args.merge:
+        return _bible_merge(args, settings)
     try:
         raw = json.loads(args.file.read_text(encoding="utf-8-sig"))
+        if isinstance(raw, dict) and "yomiflow_notebook" in raw:
+            # Read as a whole notebook it is an empty one, and would replace everything.
+            raise ValueError("đây là sổ tay được chia sẻ, hãy thêm --merge")
         new = Bible.model_validate(raw)
     except (OSError, ValueError) as exc:  # JSONDecodeError and ValidationError included
         why = f"{args.file} không phải sổ tay hợp lệ: {str(exc).splitlines()[0]}"

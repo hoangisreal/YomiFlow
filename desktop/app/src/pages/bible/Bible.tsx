@@ -14,6 +14,7 @@ import { stepPrice, usePlan, useStartJob, useVid } from '../../lib/jobs/volume'
 import { useEditing } from './editing'
 import { Pairs } from './Pairs'
 import { People } from './People'
+import { ShareNotebook } from './ShareNotebook'
 import { Style } from './Style'
 import { Terms } from './Terms'
 import { Termsets } from './Termsets'
@@ -204,6 +205,7 @@ function Parts({
       )}
       {tab === 'files' && (
         <TabPanel id="bible" tab="files">
+          <ShareNotebook book={book} />
           <Termsets vid={vid} />
           <ReferencePanel vid={vid} />
         </TabPanel>

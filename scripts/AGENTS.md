@@ -21,7 +21,9 @@
 - `support_status.py`: `rows`, `problem` (lines of `docs/SUPPORT.md` whose real run is missing or outdated)
 - `pre-push`: hook that scans every commit a push would publish
 - `bench/run_bench.py`: `run_config`, `write_report` (same chapters, several models)
-- `bench/blind_pack.py`: `pack`, `tally`, `score` (blind A/B, no new calls)
+- `bench/blind_pack.py`: `pack`, `plant`, `read_judge`, `interval`, `score` (blind judges list errors, the script counts
+  the points; no new calls)
+- `bench/consistency.py`: `measure`, `compare` (address and terms by quarter and by volume; no calls)
 - `bench/story_bench.py`: `read_story`, `import_translated`, `tokens`, `review` (every step on `bench/stories/*.txt`, written for
   this project with planted errors; format in `read_story`)
 - `bench/token_report.py`: `load_report`, `format_markdown` (tokens and cost of finished calls)

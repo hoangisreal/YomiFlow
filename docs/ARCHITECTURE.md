@@ -75,7 +75,8 @@ per volume keeps two jobs off the same book, and one per running job shows wheth
 ## 6. Measuring quality
 - Scores from different graders are not comparable. Compare two configurations with a **blind, order-swapped A/B**
   between two independent judges, never the author of the change, keeping the answer key apart
-  (`bench/blind_pack.py` builds the pack from two finished translations without new model calls).
+  (`bench/blind_pack.py` builds the pack from two finished translations without new model calls). Judges only list
+  errors; the script counts the points. `bench/consistency.py` shows lost context. How both count: `bench/README.md`.
 - `bench/run_bench.py` compares model configurations on one chapter.
 
 ## 7. Code map

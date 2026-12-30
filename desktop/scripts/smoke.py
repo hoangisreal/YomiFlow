@@ -4,6 +4,8 @@
    wrong token gets 401), reports SMOKE OK, the app quits, and the sidecar must be gone.
 2. Crash run: the shell is killed hard (SIGKILL / TerminateProcess); the sidecar must notice
    stdin EOF and exit on its own — no orphan server holding the port.
+3. macOS only: Cmd+Q while the page holds unsaved words must ask, not quit. The page has none to
+   show here, so the second Cmd+Q quits, as it does when a page hangs.
 
 Usage: python desktop/scripts/smoke.py <path-to-app-binary>
 """
@@ -65,6 +67,36 @@ def run(app: str, mode: str) -> tuple[subprocess.Popen[str], int, str]:
     return proc, pid, verdict
 
 
+def press_cmd_q(pid: int) -> None:
+    script = f"""tell application "System Events"
+        set frontmost of (first process whose unix id is {pid}) to true
+        delay 1
+        keystroke "q" using command down
+    end tell"""
+    subprocess.run(["osascript", "-e", script], check=True, timeout=30)
+
+
+def check_cmd_q(app: str) -> list[str]:
+    proc, pid, verdict = run(app, "unsaved")
+    try:
+        if not verdict.startswith("SMOKE OK"):
+            return [f"Cmd+Q run: {verdict or 'no verdict'}"]
+        press_cmd_q(proc.pid)
+        time.sleep(3)
+        if proc.poll() is not None:
+            return ["Cmd+Q closed the app without asking about unsaved words"]
+        press_cmd_q(proc.pid)
+        code = proc.wait(timeout=30)
+        print(f"Cmd+Q run: asked, then exit={code}")
+        if code != 0 or not wait_gone(pid):
+            return [f"Cmd+Q run: exit={code}, sidecar {pid} alive: {alive(pid)}"]
+        return []
+    except (subprocess.SubprocessError, OSError) as exc:
+        return [f"Cmd+Q run: {exc}"]
+    finally:
+        proc.kill()
+
+
 def main() -> int:
     app = sys.argv[1]
     failures = []
@@ -87,6 +119,9 @@ def main() -> int:
         failures.append("crash run: no SIDECAR_PID line")
     elif not wait_gone(pid):
         failures.append(f"sidecar {pid} orphaned after the shell was killed")
+
+    if sys.platform == "darwin":
+        failures += check_cmd_q(app)
 
     for f in failures:
         print(f"FAIL {f}")

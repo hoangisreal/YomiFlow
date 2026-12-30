@@ -31,9 +31,13 @@ fn smoke_done(app: AppHandle, ok: bool, detail: String) {
     let Ok(mode) = std::env::var("YOMIFLOW_SMOKE") else {
         return;
     };
+    if mode == "unsaved" {
+        app.state::<Unsaved>().set(true);
+    }
     println!("SMOKE {} {}", if ok { "OK" } else { "FAIL" }, detail);
-    // "hold" keeps the app open so the CI harness can kill the shell and check for orphans.
-    if mode != "hold" {
+    // "hold" keeps the app open so the CI harness can kill the shell and check for orphans;
+    // "unsaved" so that it can press Cmd+Q as if the page held words that are not saved.
+    if mode != "hold" && mode != "unsaved" {
         app.exit(if ok { 0 } else { 1 });
     }
 }
@@ -105,6 +109,8 @@ fn main() {
                 if window.state::<Unsaved>().ask() && window.emit("close-asked", ()).is_ok() =>
             {
                 api.prevent_close();
+                let _ = window.unminimize(); // or nobody sees the question
+                let _ = window.set_focus();
             }
             _ => {}
         })
@@ -115,6 +121,11 @@ fn main() {
             app.manage(CachedUpdate::default());
             app.manage(Dropped::default());
             start_sidecar(app.handle().clone());
+            if cfg!(target_os = "macos") {
+                if let Err(e) = closing::quit_closes_window(app) {
+                    eprintln!("the menu keeps its own Quit: {e}");
+                }
+            }
             Ok(())
         })
         .build(context)

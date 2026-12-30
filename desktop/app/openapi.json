@@ -1005,6 +1005,29 @@
     "title": "CallTotals",
     "type": "object"
    },
+   "ChangesBody": {
+    "properties": {
+     "changes": {
+      "items": {
+       "$ref": "#/components/schemas/NotebookChange"
+      },
+      "maxItems": 1000,
+      "minItems": 1,
+      "title": "Changes",
+      "type": "array"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "changes",
+     "revision"
+    ],
+    "title": "ChangesBody",
+    "type": "object"
+   },
    "ChapterAuditScore": {
     "description": "One chapter's scores; None when the model's call for it failed (never made up).",
     "properties": {
@@ -3784,6 +3807,31 @@
     "title": "NoteBody",
     "type": "object"
    },
+   "NotebookChange": {
+    "discriminator": {
+     "mapping": {
+      "pair": "#/components/schemas/PairChange",
+      "person": "#/components/schemas/PersonChange",
+      "style": "#/components/schemas/StyleChange",
+      "term": "#/components/schemas/TermChange"
+     },
+     "propertyName": "kind"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/PersonChange"
+     },
+     {
+      "$ref": "#/components/schemas/PairChange"
+     },
+     {
+      "$ref": "#/components/schemas/TermChange"
+     },
+     {
+      "$ref": "#/components/schemas/StyleChange"
+     }
+    ]
+   },
    "NotebookLoss": {
     "properties": {
      "characters": {
@@ -3847,6 +3895,106 @@
     "title": "NotebookUsage",
     "type": "object"
    },
+   "PairChange": {
+    "additionalProperties": false,
+    "properties": {
+     "call_name": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Call Name"
+     },
+     "dst": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dst"
+     },
+     "key": {
+      "default": "",
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "pair",
+      "default": "pair",
+      "title": "Kind",
+      "type": "string"
+     },
+     "op": {
+      "enum": [
+       "add",
+       "edit",
+       "delete"
+      ],
+      "title": "Op",
+      "type": "string"
+     },
+     "other_term": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Other Term"
+     },
+     "relation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Relation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "self_term": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Self Term"
+     },
+     "src": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Src"
+     }
+    },
+    "required": [
+     "op"
+    ],
+    "title": "PairChange",
+    "type": "object"
+   },
    "Param": {
     "anyOf": [
      {
@@ -3890,6 +4038,141 @@
      "characters"
     ],
     "title": "PendingDismissBody",
+    "type": "object"
+   },
+   "PersonChange": {
+    "additionalProperties": false,
+    "properties": {
+     "aliases": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 200,
+         "type": "string"
+        },
+        "maxItems": 30,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Aliases"
+     },
+     "descriptor": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Descriptor"
+     },
+     "gender": {
+      "anyOf": [
+       {
+        "enum": [
+         "male",
+         "female",
+         "unknown",
+         "other"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Gender"
+     },
+     "key": {
+      "default": "",
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "person",
+      "default": "person",
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "name_vi": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name Vi"
+     },
+     "narrator_self": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Narrator Self"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     },
+     "op": {
+      "enum": [
+       "add",
+       "edit",
+       "delete"
+      ],
+      "title": "Op",
+      "type": "string"
+     },
+     "ref_in_narration": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ref In Narration"
+     }
+    },
+    "required": [
+     "op"
+    ],
+    "title": "PersonChange",
     "type": "object"
    },
    "PickBody": {
@@ -6470,6 +6753,27 @@
     "title": "StyleBody",
     "type": "object"
    },
+   "StyleChange": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "const": "style",
+      "default": "style",
+      "title": "Kind",
+      "type": "string"
+     },
+     "text": {
+      "maxLength": 8000,
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "StyleChange",
+    "type": "object"
+   },
    "StyleExample": {
     "description": "A short passage of the user's reference translation: English and how it was rendered.",
     "properties": {
@@ -6776,6 +7080,101 @@
      "enabled"
     ],
     "title": "SwitchBody",
+    "type": "object"
+   },
+   "TermChange": {
+    "additionalProperties": false,
+    "properties": {
+     "aliases": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 200,
+         "type": "string"
+        },
+        "maxItems": 30,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Aliases"
+     },
+     "category": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
+     "key": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "term",
+      "default": "term",
+      "title": "Kind",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "op": {
+      "enum": [
+       "add",
+       "edit",
+       "delete"
+      ],
+      "title": "Op",
+      "type": "string"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "target": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Target"
+     }
+    },
+    "required": [
+     "op"
+    ],
+    "title": "TermChange",
     "type": "object"
    },
    "TermsetImported": {
@@ -10547,6 +10946,59 @@
      }
     },
     "summary": "Bible Approve",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/changes": {
+   "post": {
+    "description": "Add, edit or delete people, address pairs and terms, or set the style notes: every\nchange of the list, in order, or none. Works before the volume was read ahead. 422 for\na change the notebook cannot take (``code`` says why).",
+    "operationId": "bible_change_api_v1_volumes__vid__bible_changes_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangesBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BibleSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Change",
     "tags": [
      "v1"
     ]

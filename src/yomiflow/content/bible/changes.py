@@ -1,0 +1,334 @@
+"""Changes to a notebook, one entry at a time: a person adds, edits or deletes one (ADR-0014).
+
+Every way in gives the same list of :data:`NotebookChange` to :func:`apply_changes`, so an edit by
+hand, a shared file and a model's proposal follow the same rules. Pure: nothing is stored here.
+A field left out (``None``) keeps what the entry says; an empty text clears it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Annotated, Final, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from yomiflow.content.bible.match import term_key
+from yomiflow.content.bible.model import (
+    GROUP,
+    USER,
+    Anchor,
+    Bible,
+    Character,
+    Edge,
+    Gender,
+    GlossaryEntry,
+    assign_codes,
+    derive_terms,
+    edge_key,
+    free_id,
+    slugify,
+    take_rule,
+)
+from yomiflow.content.bible.terms import is_address_term
+from yomiflow.content.bible.xungho import Relation, Rule
+from yomiflow.shared.errors import coded
+
+# Plain aliases: a ``type`` statement would put each under its own name into the OpenAPI schema.
+Op = Literal["add", "edit", "delete"]
+Name = Annotated[str, Field(max_length=200)]
+Names = Annotated[list[Name], Field(max_length=30)]
+Words = Annotated[str, Field(max_length=40)]
+Text = Annotated[str, Field(max_length=2000)]
+MAX_CHANGES: Final = 1000
+
+
+class _Change(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class PersonChange(_Change):
+    kind: Literal["person"] = "person"
+    op: Op
+    key: str = ""  # Character.id; for a person of the same list, their name
+    name: Name | None = None
+    name_vi: Name | None = None
+    aliases: Names | None = None
+    gender: Gender | None = None
+    descriptor: Text | None = None
+    narrator_self: Words | None = None
+    ref_in_narration: Words | None = None
+    notes: Text | None = None
+
+
+class PairChange(_Change):
+    kind: Literal["pair"] = "pair"
+    op: Op
+    key: str = ""  # edge_key
+    # Only for a new pair: a character's id or name, "*group" for the one spoken to.
+    src: Name | None = None
+    dst: Name | None = None
+    self_term: Words | None = None
+    other_term: Words | None = None
+    call_name: Name | None = None
+    relation: Relation | None = None
+
+
+class TermChange(_Change):
+    kind: Literal["term"] = "term"
+    op: Op
+    key: Name = ""  # any name of the entry
+    source: Name | None = None
+    target: Name | None = None
+    aliases: Names | None = None
+    category: Name | None = None
+    note: Text | None = None
+
+
+class StyleChange(_Change):
+    kind: Literal["style"] = "style"
+    text: Annotated[str, Field(max_length=8000)]
+
+
+type NotebookChange = Annotated[
+    PersonChange | PairChange | TermChange | StyleChange, Field(discriminator="kind")
+]
+
+
+class ChangeError(ValueError):
+    """A change the notebook cannot take; nothing of its list is applied."""
+
+
+def apply_changes(
+    bible: Bible, changes: Sequence[NotebookChange], *, volume: int, rules: Sequence[Rule]
+) -> Bible:
+    """A copy of ``bible`` with ``changes`` made in order, as an edit of volume ``volume``.
+
+    Raises :class:`ChangeError` at the first one that cannot be made. Whatever is added or edited
+    counts as decided by a person, so reading ahead may only propose something else.
+    """
+    out = bible.model_copy(deep=True)
+    for change in changes:
+        match change:
+            case PersonChange():
+                _change_person(out, change)
+            case PairChange():
+                _change_pair(out, change, volume, rules)
+            case TermChange():
+                _change_term(out, change)
+            case StyleChange():
+                out.style_notes = change.text.strip()
+    assign_codes(out)
+    return out
+
+
+def from_volume_on(bible: Bible, edge: Edge, volume: int) -> Edge:
+    """The edge to edit so that volumes before ``volume`` keep their words: ``edge`` itself, or a
+    copy added to ``bible`` that starts with this volume."""
+    start = Anchor(volume=volume, chapter=1, segment=1)
+    if (
+        volume > 1
+        and edge.source_volume != volume
+        and bible.effective_edge(edge.src, edge.dst, start.key()) is edge
+        and edge.anchor != start
+    ):
+        edge = edge.model_copy(update={"anchor": start, "source_volume": volume}, deep=True)
+        bible.edges.append(edge)
+    return edge
+
+
+# ---------------------------------------------------------------------- people
+def _change_person(bible: Bible, change: PersonChange) -> None:
+    if change.op == "add":
+        name = _named(change.name)
+        person = Character(id=free_id(bible, slugify(name)), name=name)
+        bible.characters.append(person)
+    else:
+        found = bible.by_id(change.key) or bible.by_name(change.key)
+        if found is None:
+            raise _missing("character", change.key)
+        person = found
+    if change.op == "delete":
+        bible.characters.remove(person)
+        for edges in (bible.edges, bible.proposals):
+            edges[:] = [e for e in edges if person.id not in e.pair()]
+        bible.pov = [p for p in bible.pov if p.character != person.id]
+        return
+    if change.name is not None:
+        person.name = _named(change.name)
+    if change.aliases is not None:
+        person.aliases = _names(change.aliases, but=person.name)
+    if change.name is not None or change.aliases is not None:
+        for name in person.names():
+            for other in bible.characters:
+                if other is not person and _holds(other.names(), name):
+                    raise _taken(name, other.name)
+    if change.name_vi is not None:
+        person.name_vi = change.name_vi.strip()
+    if change.gender is not None:
+        person.gender = change.gender
+    if change.descriptor is not None:
+        person.descriptor = change.descriptor.strip()
+    if change.narrator_self is not None:
+        person.narrator_self = change.narrator_self.strip() or None
+    if change.ref_in_narration is not None:
+        person.ref_in_narration = change.ref_in_narration.strip() or None
+    if change.notes is not None:
+        person.notes = change.notes.strip()
+    if person.status == "proposed":
+        person.status = "confirmed"
+
+
+# ----------------------------------------------------------------------- pairs
+def _change_pair(bible: Bible, change: PairChange, volume: int, rules: Sequence[Rule]) -> None:
+    if change.op == "add":
+        edge = _new_pair(bible, change, volume)
+    else:
+        found = [e for e in bible.edges if edge_key(e) == change.key]
+        if not found:
+            raise coded(
+                ChangeError(f"không có cặp xưng hô {change.key!r} trong sổ tay"),
+                "edge_missing",
+                key=change.key,
+            )
+        if change.op == "delete":
+            bible.edges = [e for e in bible.edges if e not in found]
+            return
+        if len(found) > 1:  # editing "the first" of two would be a guess
+            raise coded(
+                ChangeError(f"cặp xưng hô {change.key!r} bị trùng trong sổ tay"),
+                "edge_duplicate",
+                key=change.key,
+            )
+        edge = found[0]
+    before = (edge.self_term, edge.other_term)
+    words = (
+        before[0] if change.self_term is None else change.self_term.strip().lower(),
+        before[1] if change.other_term is None else change.other_term.strip().lower(),
+    )
+    # Words kept as they are stay valid: an older notebook may hold a name there.
+    typed = tuple(w.lower() for w in before) != words and any(words)
+    if typed and all(words) and not all(map(is_address_term, words)):
+        shown = "/".join(words)
+        raise coded(
+            ChangeError(f"không phải từ xưng hô tiếng Việt: {shown}"),
+            "address_words_invalid",
+            words=shown,
+        )
+    if change.op == "edit" and (typed or change.relation or change.call_name is not None):
+        edge = from_volume_on(bible, edge, volume)
+    if change.call_name is not None:
+        edge.call_name = change.call_name.strip()
+    if change.relation is not None:
+        edge.relation = change.relation
+        if not typed and (ruled := derive_terms(bible, edge, rules)) is not None:
+            take_rule(edge, ruled)
+    if typed:
+        edge.self_term, edge.other_term = words
+        edge.terms_from = USER
+    if not (edge.self_term and edge.other_term):
+        raise coded(
+            ChangeError("cặp xưng hô cần cả hai từ: tự xưng và gọi người kia"),
+            "change_words_missing",
+        )
+    edge.status, edge.doubt = "pinned", ""
+
+
+def _new_pair(bible: Bible, change: PairChange, volume: int) -> Edge:
+    src, dst = _person_id(bible, change.src), _person_id(bible, change.dst, group=True)
+    if src == dst:
+        raise coded(ChangeError("một cặp xưng hô cần hai người khác nhau"), "change_pair_self")
+    anchor = None if volume <= 1 else Anchor(volume=volume, chapter=1, segment=1)
+    edge = Edge(src=src, dst=dst, self_term="", other_term="", anchor=anchor, source_volume=volume)
+    now = bible.effective_edge(src, dst, (volume, 1, 1))
+    if now is not None:
+        raise coded(
+            ChangeError(f"sổ tay đã có cặp {edge_key(now)}; sửa cặp đó"),
+            "change_pair_exists",
+            key=edge_key(now),
+        )
+    bible.edges.append(edge)
+    return edge
+
+
+def _person_id(bible: Bible, ref: str | None, *, group: bool = False) -> str:
+    wanted = _named(ref)
+    if group and wanted == GROUP:
+        return GROUP
+    found = bible.by_id(wanted) or bible.by_name(wanted)
+    if found is None:
+        raise _missing("character", wanted)
+    return found.id
+
+
+# ----------------------------------------------------------------------- terms
+def _change_term(bible: Bible, change: TermChange) -> None:
+    if change.op == "add":
+        entry = GlossaryEntry(source=_named(change.source), target="")
+        bible.glossary.append(entry)
+    else:
+        # By the very spelling first: an older notebook may hold two that differ in case only.
+        found = next((g for g in bible.glossary if g.source == change.key), None)
+        found = found or bible.term(change.key)
+        if found is None:
+            raise _missing("term", change.key)
+        entry = found
+    if change.op == "delete":
+        bible.glossary = [g for g in bible.glossary if g is not entry]
+        return
+    if change.source is not None:
+        entry.source = _named(change.source)
+    if change.aliases is not None:
+        entry.aliases = _names(change.aliases, but=entry.source)
+    if change.source is not None or change.aliases is not None:
+        for name in entry.names():
+            for other in bible.glossary:
+                if other is not entry and _holds(other.names(), name):
+                    raise _taken(name, other.source)
+    if change.target is not None or change.op == "add":
+        entry.target = (change.target or "").strip()
+        if not entry.target:
+            raise coded(ChangeError("thuật ngữ cần có bản dịch"), "change_target_missing")
+    if change.category is not None:
+        entry.category = change.category.strip() or "term"
+    if change.note is not None:
+        entry.note = change.note.strip()
+    if entry.status == "proposed":
+        entry.status = "confirmed"
+
+
+# --------------------------------------------------------------------- helpers
+def _named(text: str | None) -> str:
+    if text is None or not text.strip():
+        raise coded(ChangeError("mục sổ tay cần có tên"), "change_name_missing")
+    return text.strip()
+
+
+def _names(names: Sequence[str], *, but: str) -> list[str]:
+    """Trimmed, each once, without the main name."""
+    out: list[str] = []
+    for name in (n.strip() for n in names):
+        if name and not _holds([but, *out], name):
+            out.append(name)
+    return out
+
+
+def _holds(names: Sequence[str], name: str) -> bool:
+    return term_key(name) in map(term_key, names)
+
+
+def _taken(name: str, owner: str) -> ChangeError:
+    return coded(
+        ChangeError(f"“{name}” đã là tên của mục “{owner}”"),
+        "change_name_taken",
+        name=name,
+        owner=owner,
+    )
+
+
+def _missing(kind: str, key: str) -> ChangeError:
+    return coded(
+        ChangeError(f"không có mục sổ tay {kind} {key!r}"),
+        "notebook_entry_missing",
+        kind=kind,
+        key=key,
+    )

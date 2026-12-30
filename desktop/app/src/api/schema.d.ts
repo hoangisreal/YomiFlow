@@ -1284,6 +1284,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/bible/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bible Change
+         * @description Add, edit or delete people, address pairs and terms, or set the style notes: every
+         *     change of the list, in order, or none. Works before the volume was read ahead. 422 for
+         *     a change the notebook cannot take (``code`` says why).
+         */
+        post: operations["bible_change_api_v1_volumes__vid__bible_changes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/bible/pending/dismiss": {
         parameters: {
             query?: never;
@@ -2623,6 +2645,13 @@ export interface components {
             /** Reasoning Tokens */
             reasoning_tokens: number;
         };
+        /** ChangesBody */
+        ChangesBody: {
+            /** Changes */
+            changes: components["schemas"]["NotebookChange"][];
+            /** Revision */
+            revision: string;
+        };
         /**
          * ChapterAuditScore
          * @description One chapter's scores; None when the model's call for it failed (never made up).
@@ -3689,6 +3718,7 @@ export interface components {
             /** Text */
             text: string;
         };
+        NotebookChange: components["schemas"]["PersonChange"] | components["schemas"]["PairChange"] | components["schemas"]["TermChange"] | components["schemas"]["StyleChange"];
         /** NotebookLoss */
         NotebookLoss: {
             /** Characters */
@@ -3714,6 +3744,35 @@ export interface components {
             /** Nested */
             nested: components["schemas"]["NestedNameView"][];
         };
+        /** PairChange */
+        PairChange: {
+            /** Call Name */
+            call_name?: string | null;
+            /** Dst */
+            dst?: string | null;
+            /**
+             * Key
+             * @default
+             */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "pair";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "add" | "edit" | "delete";
+            /** Other Term */
+            other_term?: string | null;
+            relation?: components["schemas"]["Relation"] | null;
+            /** Self Term */
+            self_term?: string | null;
+            /** Src */
+            src?: string | null;
+        };
         Param: string | number;
         Params: {
             [key: string]: components["schemas"]["Param"];
@@ -3727,6 +3786,40 @@ export interface components {
         PendingDismissBody: {
             /** Characters */
             characters: string[];
+        };
+        /** PersonChange */
+        PersonChange: {
+            /** Aliases */
+            aliases?: string[] | null;
+            /** Descriptor */
+            descriptor?: string | null;
+            /** Gender */
+            gender?: ("male" | "female" | "unknown" | "other") | null;
+            /**
+             * Key
+             * @default
+             */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "person";
+            /** Name */
+            name?: string | null;
+            /** Name Vi */
+            name_vi?: string | null;
+            /** Narrator Self */
+            narrator_self?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "add" | "edit" | "delete";
+            /** Ref In Narration */
+            ref_in_narration?: string | null;
         };
         /** PickBody */
         PickBody: {
@@ -4799,6 +4892,16 @@ export interface components {
             /** Revision */
             revision: string;
         };
+        /** StyleChange */
+        StyleChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "style";
+            /** Text */
+            text: string;
+        };
         /**
          * StyleExample
          * @description A short passage of the user's reference translation: English and how it was rendered.
@@ -4928,6 +5031,34 @@ export interface components {
         SwitchBody: {
             /** Enabled */
             enabled: boolean;
+        };
+        /** TermChange */
+        TermChange: {
+            /** Aliases */
+            aliases?: string[] | null;
+            /** Category */
+            category?: string | null;
+            /**
+             * Key
+             * @default
+             */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "term";
+            /** Note */
+            note?: string | null;
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "add" | "edit" | "delete";
+            /** Source */
+            source?: string | null;
+            /** Target */
+            target?: string | null;
         };
         /** TermsetImported */
         TermsetImported: {
@@ -7498,6 +7629,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BibleView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_change_api_v1_volumes__vid__bible_changes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangesBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BibleSaved"];
                 };
             };
             /** @description Validation Error */

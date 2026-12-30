@@ -1618,6 +1618,12 @@ export const en: Dict = {
     bible_invalid: 'The notebook is not valid: {{problems}}',
     bible_changed: 'The notebook changed since you opened it; reload, then edit again',
     notebook_entry_missing: 'No notebook entry {{kind}} “{{key}}”',
+    change_name_missing: 'Fill in the name or the original word',
+    change_target_missing: 'Fill in the translation of the term',
+    change_name_taken: '“{{name}}” is already a name of “{{owner}}”',
+    change_pair_exists: 'The notebook already has this address pair; edit that one',
+    change_pair_self: 'An address pair needs two different people',
+    change_words_missing: 'Fill in both words: for themself and for the other one',
     edge_missing: 'The notebook has no address pair “{{key}}”',
     address_words_invalid: '“{{words}}” are not Vietnamese terms of address',
     edge_duplicate:

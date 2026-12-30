@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from fastapi import APIRouter, File, Query, UploadFile
 from pydantic import BaseModel, Field
 
+from yomiflow.content.bible.changes import MAX_CHANGES, NotebookChange
 from yomiflow.content.bible.model import Bible
 from yomiflow.content.bible.xungho import AddressStyle, Relation
 from yomiflow.content.epub.errors import EpubError
@@ -40,6 +41,11 @@ class ProbeBody(BaseModel):
 
 class BibleBody(BaseModel):
     bible: Bible
+    revision: str  # from GET .../bible; 409 if the bible changed since
+
+
+class ChangesBody(BaseModel):
+    changes: Annotated[list[NotebookChange], Field(min_length=1, max_length=MAX_CHANGES)]
     revision: str  # from GET .../bible; 409 if the bible changed since
 
 
@@ -88,6 +94,15 @@ def add_routes(r: APIRouter, settings: Settings) -> None:
         ids/codes or edges to unknown characters."""
         return edit_call(
             lambda: services.replace_bible(settings, vid, body.bible, revision=body.revision)
+        )
+
+    @r.post("/volumes/{vid}/bible/changes")
+    def bible_change(vid: int, body: ChangesBody) -> services.BibleSaved:
+        """Add, edit or delete people, address pairs and terms, or set the style notes: every
+        change of the list, in order, or none. Works before the volume was read ahead. 422 for
+        a change the notebook cannot take (``code`` says why)."""
+        return edit_call(
+            lambda: services.change_notebook(settings, vid, body.changes, revision=body.revision)
         )
 
     @r.post("/volumes/{vid}/reference", status_code=201)

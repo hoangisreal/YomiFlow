@@ -155,6 +155,7 @@ from yomiflow.usecases.services.notebook import (
     replace_bible,
     save_style_preset,
 )
+from yomiflow.usecases.services.notebook_changes import change_notebook
 from yomiflow.usecases.services.phase1 import approve_bible, prescan, prescan_map_failures
 from yomiflow.usecases.services.quality import (
     NOTEBOOK_CODES,
@@ -487,6 +488,7 @@ __all__ = [
     "auto_review",
     "bible_view",
     "budget_view",
+    "change_notebook",
     "compare_models",
     "compare_readiness",
     "compare_routes",

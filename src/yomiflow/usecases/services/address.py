@@ -6,11 +6,11 @@ import sqlite3
 
 from pydantic import BaseModel
 
+from yomiflow.content.bible.changes import from_volume_on
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import (
     GROUP,
     REFERENCE,
-    Anchor,
     Bible,
     Edge,
     Status,
@@ -251,19 +251,8 @@ def set_edge_words(
                     words=f"{self_term}/{other_term}",
                 )
             spoken = spoken_pairs(conn, volume_id, old).get(key)
-            start = Anchor(volume=vol.ordinal, chapter=1, segment=1)
-            if (
-                not keep
-                and vol.ordinal > 1
-                and edge.source_volume != vol.ordinal
-                and new.effective_edge(edge.src, edge.dst, start.key()) is edge
-                and edge.anchor != start
-            ):
-                edge = edge.model_copy(
-                    update={"anchor": start, "source_volume": vol.ordinal}, deep=True
-                )
-                new.edges.append(edge)
             if not keep:
+                edge = from_volume_on(new, edge, vol.ordinal)
                 edge.self_term, edge.other_term = words
             edge.terms_from, edge.status, edge.doubt = "user", "pinned", ""
             save_bible(conn, vol.series_id, new)

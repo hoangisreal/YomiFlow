@@ -519,6 +519,30 @@ def test_a_line_unlocked_away_stays_unlocked_back_home(settings: Settings, tmp_p
     assert rows and not any(t.human_locked for t in rows.values())
 
 
+def test_unlocking_a_line_away_leaves_an_edit_the_old_series_still_uses(
+    settings: Settings, tmp_path: Path
+) -> None:
+    """The volume that left had the line from another one, which stayed and keeps it."""
+
+    def line(vid: int) -> int:
+        with open_db(settings.db_path) as conn:
+            segs = repo.list_segments(conn, volume_id=vid)
+        return next(s.id for s in segs if s.plain_text == LONG)
+
+    first = _book(settings, tmp_path, "A", 1)
+    services.edit_segment(settings, line(first), "Câu của người đọc.")
+    moved = _book(settings, tmp_path, "A", 2)
+    away = Arrangement(volumes=[Place(volume_id=moved, ordinal=1)], new_series="B")
+    services.arrange_volumes(settings, away)
+    services.unlock_segment(settings, line(moved))
+    later = _book(settings, tmp_path, "A", 3)
+    with open_db(settings.db_path) as conn:
+        now = repo.get_translations(conn, [line(first), line(later)])
+        away_now = repo.get_translations(conn, [line(moved)])[line(moved)]
+    assert [(t.text, t.human_locked) for t in now.values()] == [("Câu của người đọc.", True)] * 2
+    assert not away_now.human_locked
+
+
 def test_unlocking_a_line_away_leaves_the_edits_of_the_old_series(
     settings: Settings, tmp_path: Path
 ) -> None:

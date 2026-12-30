@@ -141,9 +141,10 @@ def test_dropped_and_forgotten_books_leave_nothing(
     halves = [
         settings.data_dir / "tmpab12_xyz.upload",
         settings.books_dir / ".import-ab12_xyz.part",
-        settings.books_dir / ".vol-1-ab12_xyz.part",  # as 0.6.2 named it
+        settings.books_dir / ".0123456789abcdef-ab12_xyz.part",  # as 0.6.2 named it
     ]
     own = [settings.data_dir / "backup.upload", settings.books_dir / ".download.part"]
+    own.append(settings.books_dir / ".novel-20261201.part")
     recent = settings.data_dir / "tmpcd34_xyz.upload"  # another window may still be writing it
     for path in (*halves, *own, recent):
         path.write_bytes(b"half")

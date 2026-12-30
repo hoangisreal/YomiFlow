@@ -277,8 +277,12 @@ class EpubBook:
         return next((el for el in ids if el.get("id") == uid), ids[0] if ids else None)
 
     def unique_identifier(self) -> str:
+        """What names the export. Not one inside ``dc-metadata`` (old EPUB 2): it was not read
+        until 0.6.2, and another name would lose the reading position of an export made then."""
         el = self._identifier_element()
-        return (el.text or "").strip() if el is not None else ""
+        if el is None or el.getparent() is not self.opf.find(".//opf:metadata", NS):
+            return ""
+        return (el.text or "").strip()
 
     def _unique_identifier(self) -> str:
         el = self._identifier_element()

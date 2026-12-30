@@ -325,6 +325,8 @@ def compare_models(
             choice, effort = route
             if cancel is not None and cancel.is_set():
                 raise Cancelled
+            if len(routes) - len(dropouts) < COMPARE_MIN:
+                break  # nothing to compare any more: do not pay for the rest
             with open_db(scratch) as conn:
                 repo.reset_chapter_in_copy(conn, sample.chapter_id)
             with open_db(settings.db_path) as conn:

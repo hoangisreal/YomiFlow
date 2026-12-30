@@ -52,7 +52,6 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
 )
-from yomiflow.infra.llm.gate import shared_gate
 from yomiflow.infra.llm.profiles import ProviderProfile
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Message, Usage
 from yomiflow.infra.llm.vendor_text import mask
@@ -375,7 +374,6 @@ class CLIProvider:
         # new one each time would keep Anthropic's cache from finding what follows it.
         self._folder: tempfile.TemporaryDirectory[str] | None = None
         self._live_lock = threading.Lock()
-        self._gate = shared_gate(profile.name, profile.parallel_limit() or 1)
 
     def list_models(self) -> list[str]:
         """The models codex offers this account (``codex debug models``: local, no quota);
@@ -403,12 +401,11 @@ class CLIProvider:
 
     def complete(self, request: LLMRequest) -> LLMResult:
         system, task = flatten(request.messages, json_mode=request.json_mode)
-        with self._gate:
-            started = time.monotonic()  # time in the queue is not the model's latency
-            if self.tool == "codex":
-                text, usage = self._ask_codex(request, system, task)
-            else:
-                text, usage = self._claude(request, system, task)
+        started = time.monotonic()
+        if self.tool == "codex":
+            text, usage = self._ask_codex(request, system, task)
+        else:
+            text, usage = self._claude(request, system, task)
         if not text.strip():
             raise coded(
                 TransientError(f"{self.tool}: trả lời rỗng"), "llm_empty_reply", name=self.tool

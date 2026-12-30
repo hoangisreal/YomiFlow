@@ -9,7 +9,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ### Changed
 - Breaking, command line: `yomiflow review` ends with exit code 1 when the model could not score some chapters or, reading the whole volume, some lines; the report is still printed, and the same command asks for those again. It said 0, as if the volume had been reviewed (#205).
-- Command line: `--chapters` with a chapter the volume does not have is refused. The others were translated and the wrong number was dropped without a word.
+- Command line: `--chapters` with a chapter the volume does not have is refused. The others were translated and the wrong number was dropped without a word. The option given twice (`--chapters 1 --chapters 2`) takes both; the last one won.
 - The AI review asks about several scenes at once, as translating does: its repairs, scores and pronoun fixes take about a third of the time with four calls at once.
 - A book with one large stylesheet for many chapters is imported and exported about three times faster, and the price of a series and the start of the app take less work.
 
@@ -22,9 +22,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Several calls at once no longer end a run on its budget while there is still room: a call waits for what the others only reserved. The limit itself is as strict as before.
 - Two queues of one series, in the app and on the command line, no longer spend its budget twice: the second is refused while the first runs.
 - A subscription no longer uses up a budget in dollars when its model has the name of a priced one.
-- A model behind a gateway on this computer that has a price in `config.toml` is no longer shown as "$0 · runs on this machine": its calls were counted, but the estimate left them out.
+- A model behind a gateway on this computer that has a price in `config.toml` is no longer shown as "$0 · runs on this machine": its calls were counted, but the estimate left them out. A script that uses one needs `--budget` or `--yes`, as for any paid model.
 - What a failed try did cost is counted, also when a gateway reports the failure inside a normal answer.
-- Stop ends the wait before a retry. With a provider that asked for a minute, the job stayed on "stopping" for up to five.
+- Stop ends the wait before a retry. With a provider that asked for a minute, the job stayed on "stopping" for up to five. A model that fails after Stop no longer hands its lines to the next one.
 - Closing the app sends no further call, waits a little longer for the last answers, and puts down an estimated cost for a call that is still unanswered then. Its cost was missing from the budget.
 - A line that comes back in a later scene no longer takes the translation, speaker and note of the first one when a run answers it from what was stored.
 - A book that shares only a repeated sentence with a volume is no longer taken for a new edition of it when you import it again.

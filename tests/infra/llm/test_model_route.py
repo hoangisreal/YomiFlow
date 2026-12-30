@@ -1,6 +1,7 @@
 """Model route: primary + ordered chain, switch at scene boundaries (ADR-0008)."""
 
 import sqlite3
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -23,6 +24,7 @@ from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
+from yomiflow.shared.errors import Cancelled
 from yomiflow.usecases.config import ConfigError, ModelChoice, Settings
 
 NO_SLEEP = RetryPolicy(sleep=lambda _: None)
@@ -404,6 +406,41 @@ def test_services_build_the_chain_and_skip_models_without_a_key(
     )
     with pytest.raises(Exception, match="miễn phí"):
         services.translator(free, 1)
+
+
+@pytest.mark.parametrize("step", ["translate", "redo"])
+def test_a_stop_while_a_model_fails_keeps_the_next_one_from_being_asked(
+    tmp_path: Path, step: str
+) -> None:
+    db, conn, vol = fixture_volume(tmp_path)
+    cancel = threading.Event()
+
+    def broke(_request: LLMRequest) -> str:
+        cancel.set()  # the reader presses Stop while the call is out
+        raise AccountError("402", 402)
+
+    first, backup = MockProvider(responder=broke), MockProvider(responder=translator_responder)
+    if step == "redo":
+        Translator(
+            db, runner=LLMRunner(backup, retry=NO_SLEEP), model="m", concurrency=1
+        ).translate_volume(vol)
+        backup.calls.clear()
+    runners = [LLMRunner(m, retry=NO_SLEEP, cancel=cancel) for m in (first, backup)]
+    eng = Translator(
+        db,
+        runner=runners[0],
+        model="a",
+        chain=[RouteEntry(runners[1], "b")],
+        concurrency=1,
+        cancel=cancel,
+    )
+    line = repo.list_segments(conn, volume_id=vol)[0].id
+    with pytest.raises(Cancelled):
+        if step == "redo":
+            eng.fix_lines(vol, {line: ["sai"]}, mode="redo")
+        else:
+            eng.translate_volume(vol)
+    assert (len(first.calls), len(backup.calls)) == (1, 0)
 
 
 @pytest.mark.parametrize(

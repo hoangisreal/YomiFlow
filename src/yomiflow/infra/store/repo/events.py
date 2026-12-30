@@ -27,8 +27,11 @@ def replace_event(
     conn: sqlite3.Connection, *, volume_id: int, kind: str, payload: dict[str, Any]
 ) -> int:
     """Add an event in place of the volume's earlier ones of ``kind``: a state, not a history."""
-    delete_events(conn, volume_id=volume_id, kind=kind)
-    return add_event(conn, volume_id=volume_id, kind=kind, payload=payload)
+    new = add_event(conn, volume_id=volume_id, kind=kind, payload=payload)
+    conn.execute(
+        "DELETE FROM event WHERE volume_id = ? AND kind = ? AND id <> ?", (volume_id, kind, new)
+    )
+    return new
 
 
 def move_events(conn: sqlite3.Connection, *, from_volume: int, to_volume: int, kind: str) -> None:
@@ -39,6 +42,13 @@ def move_events(conn: sqlite3.Connection, *, from_volume: int, to_volume: int, k
 
 
 def delete_events(conn: sqlite3.Connection, *, volume_id: int, kind: str) -> None:
+    """Delete them, but only empty the newest event of all: SQLite would give its id out again,
+    and a job that looks for a stop asked for after that id would not see the next one."""
+    conn.execute(
+        "UPDATE event SET kind = 'deleted', payload = '{}' "
+        "WHERE id = (SELECT MAX(id) FROM event) AND volume_id = ? AND kind = ?",
+        (volume_id, kind),
+    )
     conn.execute("DELETE FROM event WHERE volume_id = ? AND kind = ?", (volume_id, kind))
 
 

@@ -1,7 +1,101 @@
 # Benchmark chi phí – hiệu năng
 
-Số đo mới nhất: bản 0.6.0, ngày 2026-12-26. Số đo cũ hơn nằm ở [cuối trang](#số-đo-cũ--2026-12-10). Token, tiền và thời
-gian lấy từ `llm_call` và `job` thật trong SQLite, không ước tính.
+Số đo mới nhất: bản 0.7.0, ngày 2026-12-31. Số đo cũ hơn nằm ở [bản 0.6.0](#bản-060-một-tập-light-novel-qua-codex-cli-agy-và-openrouter)
+và [cuối trang](#số-đo-cũ--2026-12-10). Token, tiền và thời gian lấy từ `llm_call` và `job` thật trong SQLite, không ước tính.
+
+## Bản 0.7.0: năm tập liền của một bộ, có giữ được ngữ cảnh không
+
+*Yumemiru Danshi wa Genjitsushugisha* tập 1–5, bản tiếng Anh, dịch liền trong một bộ bằng **Dịch tự động**, mọi bước dùng
+`gemini-helium-low` qua `agy`. Cảnh bị Google từ chối thì chuyển sang `gpt-6.1-terra` effort `low` qua Codex CLI. Không ai sửa tay
+sổ tay hay bản dịch.
+
+| | Tập 1 | Tập 2 | Tập 3 | Tập 4 | Tập 5 | Cả năm tập |
+|---|---:|---:|---:|---:|---:|---:|
+| Đoạn đã dịch | 2.368/2.368 | 2.257/2.257 | 1.937/1.937 | 2.010/2.010 | 1.947/1.947 | **10.519/10.519** |
+| Lời thoại xưng hô đúng sổ tay | 99,8% | 99,9% | 100% | 100% | 100% | **99,9%** (5.437 câu) |
+| Dòng dùng đúng thuật ngữ của sổ tay | 98,1% | 91,3% | 95,8% | 92,3% | 99,4% | **96,1%** (517 dòng) |
+| Lượt gọi model | 177 | 170 | 150 | 137 | 131 | 765 |
+| Token vào / ra | 4,96M / 265k | 4,35M / 253k | 4,62M / 216k | 3,89M / 247k | 4,01M / 220k | 21,8M / 1,20M |
+| Thời gian | ~21 phút | ~20 phút¹ | ~18 phút | ~19 phút | ~17 phút | ~95 phút |
+| Lỗi `epubcheck` của EPUB xuất ra | 0 | 0 | 0 | 0 | 0 | 0 |
+
+¹ Không tính lúc chờ hạn mức Codex. Tập 2 không chạy một mạch, xem ngay dưới.
+
+- **Tập 2 có trợ giúp:** bộ lọc của Google từ chối bước nhận diện nhân vật. Bước đó và 18 chương đọc trước lấy lại từ kết quả
+  `deepseek-flash` đã có của chính tập này; phần gộp sổ tay và dịch vẫn do Helium làm. Google còn từ chối thêm 10 lượt lúc dịch
+  và rà lại, nên Terra dịch 206 đoạn (9% của tập).
+- **Không tính tập 2:** xưng hô 99,9% (4.205 câu), thuật ngữ 97,5% (402 dòng).
+- **Hạn mức:** cả năm tập đưa hạn mức tuần nhóm Gemini của gói dùng để đo từ 63% xuống 36%. Gói khác sẽ ra số khác.
+- **Trong từng tập không thấy trôi:** chia mỗi tập làm bốn phần, xưng hô đúng sổ tay ở phần nào cũng từ 99,4% trở lên.
+- Đa số dòng lệch thuật ngữ là cách nói ngắn hơn hoặc câu bị cắt ngang; có một dòng tên sách còn để tiếng Anh.
+
+### Sổ tay cũng có lúc sai
+
+Hai con số phần trăm ở trên chỉ nói bản dịch có theo sổ tay không. Sổ tay sai thì câu dịch sai theo mà vẫn được tính là đúng. Soát
+các cặp đổi xưng hô giữa các tập và các cảnh báo còn mở thì thấy hai chỗ sai, liên quan khoảng 80 câu thoại:
+
+- **Tập 2 và 3:** một bé gái năm tuổi bị xếp vai chị của một nam sinh. Model đọc đúng nhưng quy tắc kính ngữ của app đổi ngược lại.
+  Đã sửa ở [#262](https://github.com/hoangisreal/YomiFlow/pull/262), **sau** lượt đo này, nên số ở trên vẫn gồm lỗi đó.
+- **Tập 4:** tiếng "Senpai" gọi một người bị model ghi cho người khác, nên một đoạn ngắn xưng "em/chị" với bạn cùng lớp. Chưa sửa.
+
+App tự báo cả hai là "sổ tay có thể sai" ở trang Soát lỗi. Ở chế độ tự động không ai xem cảnh báo này, nên vẫn cần người liếc qua sổ tay.
+
+### Dịch trong bộ so với dịch riêng một tập
+
+Tập 5 dịch riêng, không có bốn tập trước, so với tập 5 dịch trong bộ. Cùng model; bản dịch riêng chạy trên mã nguồn 0.7.0 cũ hơn
+một chút. Chấm mù theo lỗi: thấp hơn là tốt hơn.
+
+| | Dịch riêng | Trong bộ |
+|---|---:|---:|
+| **Điểm lỗi trên 1.000 từ nguồn** | 6,16 | **5,32** |
+| Giám khảo 1 / 2 | 5,59 / 6,72 | 4,57 / 6,07 |
+| Lỗi nặng / nhẹ | 7 / 93 | 6 / 92 |
+| Nghĩa · bỏ sót · xưng hô · thuật ngữ | 33 · 1 · 9 · 6 | 23 · 2 · 8 · 4 |
+| Văn phong · ngôn ngữ · dấu câu | 39 · 7 · 5 | 35 · 9 · 17 |
+| Phiếu thích hơn (4 hòa) | 16 | 20 |
+| Thuật ngữ dịch giống tập 1 / 2 / 3 / 4 | 4/7 · 4/11 · 4/8 · 2/5 | 10/10 · 15/15 · 10/10 · 7/7 |
+| Cặp xưng hô giống tập 1 / 2 / 3 / 4 | 18/21 · 15/18 · 16/18 · 12/13 | 25/27 · 24/26 · 22/23 · 15/15 |
+
+- Chênh lệch là −0,84 điểm, khoảng 95% từ −2,70 đến +0,87, **có chứa 0**: không thấy dịch trong bộ kém đi, nhưng chưa chứng minh
+  được là câu văn hay hơn.
+- Khác biệt rõ là **tên gọi**: dịch riêng thì hơn nửa số thuật ngữ chung không khớp các tập trước. Dịch trong bộ thì khớp hết, vì
+  cả bộ dùng chung một sổ tay.
+- Phần lớn lỗi dấu câu là khoảng trắng thừa do model viết ra; trình đọc EPUB gộp lại nên người đọc không thấy.
+
+### So với bản 0.6.2
+
+Tập 5 dịch riêng bằng 0.6.2 và bằng mã nguồn 0.7.0 trước khi thêm sổ tay dùng chung, chạy cùng lúc, chấm mù theo cùng cách nhưng là
+lượt chấm khác, nên không so được với bảng trên.
+
+| | 0.6.2 | 0.7.0 |
+|---|---:|---:|
+| Điểm lỗi trên 1.000 từ nguồn | 5,92 | 4,63 |
+| Lỗi nặng / nhẹ | 7 / 109 | 3 / 95 |
+| Thời gian · lượt gọi | 1.072 giây · 130 | 1.106 giây · 136 |
+
+Chênh lệch −1,29, khoảng 95% từ −4,33 đến +1,17, cũng chứa 0: **không thấy kém đi, chưa chứng minh được là hay hơn**. Prompt dịch
+của hai bản giống nhau.
+
+Phần thấy nhanh hơn là ở app, đo bằng model giả luôn trả lời sau 0,4 giây, bốn lượt cùng lúc, sách sinh bằng code:
+
+| | 0.6.2 | 0.7.0 |
+|---|---:|---:|
+| Tổng duyệt AI, 84 lượt gọi | 27,0 giây | 12,1 giây |
+| Dừng ở 2/3 rồi chạy tiếp: tổng lượt gọi | 104 | 84 |
+| Nhập sách 80 chương, 600 kiểu CSS | 12,5 giây | 1,1 giây |
+| Xuất sách đó | 18,7 giây | 6,7 giây |
+
+### Cách chấm và giới hạn của lượt đo 0.7.0
+
+- `bench/consistency.py` đếm xưng hô và thuật ngữ trong bản dịch đã xong, không gọi model. Người nói của mỗi câu là do model dịch ghi.
+  15 câu model ghi là cố ý đổi xưng hô thì không tính vào phần trăm.
+- `bench/blind_pack.py` rút 20 đoạn trích rải đều tập 5: 400/1.947 dòng, 10.028 từ nguồn. Hai giám khảo, mỗi người chia hai
+  phiên Claude Opus 5.6 mới, không biết bản nào là bản nào; thứ tự hai bản đảo ngẫu nhiên và ngược nhau giữa hai giám khảo.
+- Giám khảo chỉ liệt kê lỗi kèm trích dẫn, script mới tính điểm: lỗi nặng 5, lỗi nhẹ 1. Số lỗi trong bảng là tổng của hai giám khảo.
+  Không trích dẫn nào sai.
+- Bốn đoạn khác được gài 19 lỗi để thử giám khảo: cả hai đều tìm ra 19/19. Bốn đoạn này không tính điểm.
+- **Một bộ truyện, một model, mỗi bản dịch một lần,** không có giám khảo người. Hai lần dịch cùng một tập vốn đã khác nhau, nên một
+  phần chênh lệch là ngẫu nhiên. Bản nguồn là bản dịch tiếng Anh, có chỗ tự nó đã khó hiểu.
 
 ## Bản 0.6.0: một tập light novel qua Codex CLI, agy và OpenRouter
 

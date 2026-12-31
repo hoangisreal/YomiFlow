@@ -54,9 +54,6 @@ export function Reader({
   useEffect(() => {
     localStorage.setItem(TYPO_KEY, JSON.stringify(typo))
   }, [typo])
-  useEffect(() => {
-    if (focus && rows.length) document.getElementById(`para-${focus}`)?.scrollIntoView({ block: 'center' })
-  }, [focus, rows.length])
   const currentIdx = chapters.findIndex((c) => c.id === chapter)
   const current = currentIdx >= 0 ? chapters[currentIdx] : undefined
   const prevChapter = currentIdx > 0 ? chapters[currentIdx - 1] : undefined

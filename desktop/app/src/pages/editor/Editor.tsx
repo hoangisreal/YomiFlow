@@ -5,7 +5,7 @@
 // size, English muted beside it, quiet chrome.
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { Button, ErrorBox, Loading, SELECT_SM } from '../../components/ui'
@@ -54,7 +54,16 @@ export function Editor() {
     },
   })
   const resolving = needOwner && owner.isPending
-  const chapter = search.chapter ?? (resolving ? undefined : (owner.data ?? summary.data?.chapters[0]?.id))
+  const positionKey = `yomiflow.reader.${vid}.${summary.data?.volume.source_sha256}`
+  const saved = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem(positionKey) ?? '{}') as { chapter?: number; segment?: number; offset?: number } | null
+    } catch {
+      return null
+    }
+  }, [positionKey])
+  const resume = !!saved && !search.chapter && !search.segment && summary.data?.chapters.some(c => c.id === saved.chapter)
+  const chapter = search.chapter ?? (resolving ? undefined : (owner.data ?? (resume ? saved.chapter : summary.data?.chapters[0]?.id)))
   // Shared with the notebook page (same key): only whether translator's notes are on is read.
   const bible = useQuery({
     queryKey: ['volume', vid, 'bible'],
@@ -72,18 +81,66 @@ export function Editor() {
       ),
   })
 
+  const loaded = !!segs.data?.length
+  useEffect(() => {
+    const main = document.querySelector('main')
+    if (!main || !loaded || !chapter || mode !== 'read') return
+    const remember = () => {
+      const top = main.getBoundingClientRect().top
+      const paragraphs = main.querySelectorAll<HTMLElement>('[id^="para-"]')
+      const first = Array.from(paragraphs).find(p => p.getBoundingClientRect().bottom > top + 80)
+      if (!first) return
+      const position = { chapter, segment: Number(first.id.slice(5)), offset: first.getBoundingClientRect().top - top }
+      try {
+        localStorage.setItem(positionKey, JSON.stringify(position))
+      } catch {
+        // Storage can be disabled; the reader must still work.
+      }
+    }
+    let timer: number | undefined
+    const schedule = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(remember, 120)
+    }
+    // The shell resets its scroll when changing pages. Restore after that, just once.
+    const frame = requestAnimationFrame(() => {
+      let position = saved
+      try {
+        // Returning from side-by-side: the last scroll may be newer than the page mount.
+        position = JSON.parse(localStorage.getItem(positionKey) ?? 'null') as typeof saved
+      } catch {
+        // Keep the last readable position.
+      }
+      if (search.segment) {
+        document.getElementById(`para-${search.segment}`)?.scrollIntoView({ block: 'center' })
+      } else if (position?.chapter === chapter && position.segment) {
+        const para = document.getElementById(`para-${position.segment}`)
+        if (para) main.scrollTop += para.getBoundingClientRect().top - main.getBoundingClientRect().top - (position.offset ?? 0)
+      } else main.scrollTop = 0
+      remember()
+      main.addEventListener('scroll', schedule, { passive: true })
+      window.addEventListener('pagehide', remember)
+    })
+    return () => {
+      cancelAnimationFrame(frame)
+      window.clearTimeout(timer)
+      main.removeEventListener('scroll', schedule)
+      window.removeEventListener('pagehide', remember)
+    }
+  }, [loaded, chapter, mode, positionKey, saved, search.segment])
+
   // Once per target: the lines are refetched after every save, and scrolling again then would
   // throw the reader back to the line the link named.
   const scrolledTo = useRef<number | null>(null)
   useEffect(() => {
-    if (!search.segment) scrolledTo.current = null
+    if (mode === 'read' || !search.segment) scrolledTo.current = null
     else if (segs.data && scrolledTo.current !== search.segment) {
       const row = document.getElementById(`seg-${search.segment}`)
       if (!row) return
       scrolledTo.current = search.segment
       row.scrollIntoView({ block: 'center' })
     }
-  }, [search.segment, segs.data])
+  }, [mode, search.segment, segs.data])
 
   const chapters = summary.data?.chapters ?? []
   const chapterIssues = new Map(
@@ -103,7 +160,7 @@ export function Editor() {
 
   if (summary.isPending || resolving) return <Loading className="p-8" />
   if (summary.isError) return <div className="p-8"><ErrorBox error={summary.error} /></div>
-  const rows = (segs.data ?? []).filter((v) => !onlyIssues || v.issues.length > 0)
+  const rows = (segs.data ?? []).filter((v) => !onlyIssues || v.issues.length > 0 || search.segment === v.segment.id)
   const currentIdx = chapters.findIndex((c) => c.id === chapter)
   const current = currentIdx >= 0 ? chapters[currentIdx] : undefined
   const prevChapter = currentIdx > 0 ? chapters[currentIdx - 1] : undefined
@@ -113,6 +170,7 @@ export function Editor() {
   if (mode === 'read') {
     return (
       <Reader
+        key={search.segment}
         vol={summary.data.volume}
         chapters={chapters}
         chapter={chapter}

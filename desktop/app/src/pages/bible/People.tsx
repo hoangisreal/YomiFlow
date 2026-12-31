@@ -1,6 +1,8 @@
+import { useMutation } from '@tanstack/react-query'
+import { api, unwrap, type Schemas } from '../../api/client'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Panel, StatusChip } from '../../components/ui'
+import { Button, ErrorBox, SELECT, Panel, StatusChip } from '../../components/ui'
 import { matches } from '../../lib/text/search'
 import { useConfirm } from '../../lib/ui/confirm'
 import { toneIndex } from '../../lib/ui/cover'
@@ -35,6 +37,7 @@ export function People({ book, editing, hits }: { book: Notebook; editing: Editi
         onOnly={setOnly}
         add={t('bible.addPerson')}
       />
+      {!editing.open && people.length > 0 && <Identity key={book.view.revision} book={book} people={people} />}
       {editing.open === NEW && <PersonForm book={book} editing={editing} />}
       {people.length > 0 && shown.length === 0 && <p className="text-sm text-ink-muted">{t('bible.noMatch')}</p>}
       <ul className="divide-y divide-line">
@@ -128,5 +131,67 @@ function PersonForm({ book, editing, c }: { book: Notebook; editing: Editing; c?
         </div>
       </details>
     </EntryFormBox>
+  )
+}
+
+function Identity({ book, people }: { book: Notebook; people: Person[] }) {
+  const { t } = useTranslation()
+  const confirm = useConfirm()
+  const [source, setSource] = useState('')
+  const [mode, setMode] = useState<'merge' | 'split'>('merge')
+  const [target, setTarget] = useState('')
+  const from = people.find(c => c.id === source)
+  const options = mode === 'merge'
+    ? people.filter(c => c.id !== source).map(c => [c.id, c.name])
+    : (from?.aliases ?? []).map(alias => [alias, alias])
+  const preview = useMutation({
+    mutationFn: async () => unwrap(await (await api()).POST('/api/v1/volumes/{vid}/bible/identity/preview', {
+      params: { path: { vid: book.vid } }, body: { source, target, mode, revision: book.view.revision },
+    })) as Schemas['IdentityPreview'],
+  })
+  const plan = preview.data
+  const apply = useMutation({
+    mutationFn: async () => {
+      if (!plan || !await confirm(t(mode === 'merge' ? 'bible.mergeConfirm' : 'bible.splitConfirm'))) return
+      await book.applyIdentity(plan, t(mode === 'merge' ? 'bible.merged' : 'bible.splitDone'))
+    },
+  })
+  const busy = preview.isPending || apply.isPending
+  return (
+    <details className="my-3 text-sm">
+      <summary className="cursor-pointer font-medium text-moss">{t('bible.identity')}</summary>
+      <fieldset disabled={busy} className="mt-3 flex flex-wrap items-center gap-2">
+        <select className={SELECT} aria-label={t('bible.fromPerson')} value={source} onChange={e => {
+          setSource(e.target.value); setTarget(''); preview.reset()
+        }}>
+          <option value="">{t('bible.fromPerson')}</option>
+          {people.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+        <select className={SELECT} aria-label={t('bible.identity')} value={mode} onChange={e => {
+          setMode(e.target.value === 'split' ? 'split' : 'merge'); setTarget(''); preview.reset()
+        }}>
+          <option value="merge">{t('bible.mergeInto')}</option>
+          <option value="split">{t('bible.splitOff')}</option>
+        </select>
+        <select className={SELECT} aria-label={t('bible.targetPerson')} disabled={!from} value={target} onChange={e => {
+          setTarget(e.target.value); preview.reset()
+        }}>
+          <option value="">{t('bible.targetPerson')}</option>
+          {options.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+        <Button size="sm" disabled={!target || busy} onClick={() => preview.mutate()}>{t('bible.previewIdentity')}</Button>
+      </fieldset>
+      {preview.isError && <ErrorBox error={preview.error} />}
+      {plan && (
+        <div className="mt-3 space-y-2 rounded-lg bg-paper-sunk p-3">
+          <p>{t('bible.identityImpact', { names: plan.aliases.join(', '), lines: plan.dialogue, pov: plan.narrations })}</p>
+          <p>{t('bible.identityRelations', { pairs: plan.relations.join('; ') || '—', terms: plan.terms.join(', ') || '—' })}</p>
+          <p>{t(mode === 'merge' ? 'bible.mergeConfirm' : 'bible.splitConfirm')}</p>
+          {plan.conflicts.length > 0 && <p className="text-amber">{t('bible.identityConflict', { pairs: plan.conflicts.join('; ') })}</p>}
+          <Button size="sm" disabled={busy} onClick={() => apply.mutate()}>{t('bible.applyIdentity')}</Button>
+          {apply.isError && <ErrorBox error={apply.error} />}
+        </div>
+      )}
+    </details>
   )
 }

@@ -13,6 +13,7 @@ from yomiflow.engines.translate.edits import as_long_as_before
 from yomiflow.engines.translate.parse import (
     ParsedLine,
     parse_output,
+    polish,
 )
 from yomiflow.engines.translate.run_base import RunBase
 from yomiflow.engines.translate.state import (
@@ -158,9 +159,15 @@ class LineFixer(RunBase):
                 problems.pop(ordinal, None)
         for ordinal, line in accepted.items():
             seg = targets[ordinal]
+            if ctx.preview is not None:
+                ctx.preview.append(repo.nfc(polish(seg.source_text, line.text)))
+                continue
             notes = merge_notes(current[seg.id].notes, line)
             # No cache key: a fix answers a different request than the scene translation.
             self._write(conn, seg, line.text, "llm", notes, "", None, fixing=True)
+        if ctx.preview is not None:
+            self._stats.segments_failed += len(problems)
+            return
         if not problems:
             return
         scene_id = next(iter(targets.values())).scene_id

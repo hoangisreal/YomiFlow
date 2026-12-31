@@ -24,6 +24,7 @@ class JobBody(BaseModel):
     # open QA issue of this code; ``note`` tells the model why (default: the QA findings).
     segment_ids: Annotated[list[int], Field(max_length=services.MAX_REDO_LINES)] = []
     issue: str | None = None
+    preview: bool = False
     note: Annotated[str, Field(max_length=500)] = ""
     # kind == "pipeline": stop after reading ahead so the reader checks the characters first;
     # kind == "auto" ignores it: the automatic mode approves the notebook itself (ADR-0025)
@@ -98,7 +99,7 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
                 body.kind,
                 scene_id=body.scene_id,
                 chars=",".join(body.characters),
-                lines=LineSelection(tuple(body.segment_ids), body.issue, body.note),
+                lines=LineSelection(tuple(body.segment_ids), body.issue, body.note, body.preview),
                 review_characters=body.review_characters,
                 start_over=body.start_over,
                 request=body.request,

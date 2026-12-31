@@ -141,6 +141,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         problems: dict[int, list[str]],
         *,
         mode: FixMode,
+        preview: list[str] | None = None,
         standalone: bool = False,
     ) -> RunStats:
         """Ask some lines again inside their replayed scene session (or standalone ±2 window
@@ -149,6 +150,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         with open_db(self.db_path) as conn:
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=False)
             ctx.fix_mode = mode
+            ctx.preview = preview
             fix: dict[int, dict[int, list[str]]] = {}
             chapters: list[int] = []
             for seg_id, msgs in problems.items():

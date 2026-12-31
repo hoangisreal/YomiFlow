@@ -82,6 +82,7 @@ def redo_segments(
     *,
     issue_code: str | None = None,
     note: str = "",
+    preview: list[str] | None = None,
     budget: Budget | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
@@ -128,6 +129,10 @@ def redo_segments(
         return skipped
     eng = translator(settings, volume_id, budget=budget, progress=progress, cancel=cancel)
     with _live_route(volume_id, eng):
+        if preview is not None:
+            return eng.fix_lines(volume_id, problems, mode="redo", preview=preview).model_copy(
+                update={"segments_sent": len(problems)}
+            )
         stats = eng.fix_lines(volume_id, problems, mode="redo")
     stats = stats.model_copy(
         update={
@@ -151,6 +156,7 @@ def retranslate_segments(
     *,
     issue_code: str | None = None,
     note: str = "",
+    preview: list[str] | None = None,
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> RunStats:
@@ -166,6 +172,7 @@ def retranslate_segments(
         segment_ids,
         issue_code=issue_code,
         note=note,
+        preview=preview,
         progress=progress,
         cancel=cancel,
     )

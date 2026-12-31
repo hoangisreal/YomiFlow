@@ -19,7 +19,7 @@
   `resolve`
 - `terms.py`: `ADDRESS_WORDS`, `is_address_term`, `spelling_key` (compare Vietnamese terms by it, not by lower case alone)
 - `match.py`: `TermMatcher` (many names in one pass)
-- `changes.py`: `NotebookChange`, `apply_changes` (add, edit, delete one entry; every way in uses it),
+- `changes.py`: `NotebookChange`, `reshape_person`, `apply_changes` (add, edit, delete one entry; every way in uses it),
   `from_volume_on`, `apply_to` (one change, in place)
 - `share.py`: `share` (what is given away: no text of the book), `read_shared`, `compare` (a stranger's file, entry by entry)
 - `proposal.py`: `proposed_entries` (what a model proposes, entry by entry)

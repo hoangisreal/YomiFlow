@@ -46,6 +46,7 @@ class LineSelection:
     segment_ids: tuple[int, ...] = ()
     issue_code: str | None = None
     note: str = ""  # why the lines are redone, sent to the model ("" = their QA findings)
+    preview: bool = False
 
     def empty(self) -> bool:
         return not self.segment_ids and not self.issue_code
@@ -216,12 +217,14 @@ def _resolve_issues(job: _Job) -> Outcome:
 def _segments(job: _Job) -> Outcome:
     lines = job.lines
     assert lines is not None
+    preview: list[str] | None = [] if lines.preview else None
     st = services.retranslate_segments(
         job.settings,
         job.vid,
         list(lines.segment_ids),
         issue_code=lines.issue_code,
         note=lines.note,
+        preview=preview,
         progress=job.progress,
         cancel=job.cancel,
     )
@@ -237,6 +240,10 @@ def _segments(job: _Job) -> Outcome:
                 "untranslated": st.skipped_untranslated,
                 "missing": st.skipped_missing,
             },
+        )
+    if preview:
+        return Outcome(
+            "segments", "đã dịch thử một dòng", {"written": 0, "failed": 0, "preview": preview[0]}
         )
     return Outcome(
         "segments",
@@ -431,6 +438,11 @@ def job_fn(
         kind not in JOB_KINDS
         or (kind == "scene" and scene_id is None)
         or (kind == "segments" and (lines is None or lines.empty()))
+        or (
+            lines is not None
+            and lines.preview
+            and (kind != "segments" or len(lines.segment_ids) != 1 or lines.issue_code is not None)
+        )
         or (kind == "compare" and compare is None)
         or (kind == "notebook-suggest" and not request.strip())
         or (start_over is not None and kind not in ("pipeline", "auto"))

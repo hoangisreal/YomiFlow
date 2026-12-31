@@ -155,7 +155,11 @@ from yomiflow.usecases.services.notebook import (
     replace_bible,
     save_style_preset,
 )
-from yomiflow.usecases.services.notebook_changes import change_notebook
+from yomiflow.usecases.services.notebook_changes import (
+    IdentityPreview,
+    change_notebook,
+    preview_identity,
+)
 from yomiflow.usecases.services.notebook_share import (
     SharePreview,
     merge_shared,
@@ -414,6 +418,7 @@ __all__ = [
     "ExportView",
     "FailedLine",
     "FoldersView",
+    "IdentityPreview",
     "Imported",
     "Incoming",
     "IssueGroup",
@@ -576,6 +581,7 @@ __all__ = [
     "pick_compare",
     "prescan",
     "prescan_map_failures",
+    "preview_identity",
     "preview_shared",
     "probe_model",
     "proposal_view",

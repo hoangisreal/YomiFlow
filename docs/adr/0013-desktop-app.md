@@ -3,6 +3,10 @@
 **Status:** accepted (2026-12-08; release and UI 2026-12-12)
 
 ## Decision
+- **Reader (2026-12-31):** both views search the volume locally. A link to a particular line
+  takes priority over the last chapter, paragraph and offset, kept per volume and source hash on
+  this device. Only an explicit, confirmed request starts a single-line translation preview.
+  Accepting a preview fills the edit buffer; Save uses the normal checked hand-edit path.
 - **Stack:** a Tauri 2 shell runs the Python core as a frozen sidecar behind a React UI in Vietnamese and English.
   PyInstaller onedir, not onefile: that one unpacks at every start and hides the server's PID.
 - **One button** (`pipeline.py`): read ahead → translate → fix pronouns → refine → check. Each step is an existing use

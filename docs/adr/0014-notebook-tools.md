@@ -13,6 +13,11 @@ Fixing recurring wording by hand is slow, and each series has its own terms and 
 - **`translation.raw_text` keeps the model's own words.** Caches, replay, refine and pronoun fixes use it, and rules
   are always recomputed from it. Otherwise a rule could match its own output ("Kei" → "Keiichi" → "Keiichiichi").
   Turning a rule off and applying again restores the text.
+- **Merge or split identities:** preview the resulting notebook at its current revision. A merge
+  keeps the chosen target, records the former codes so dialogue still resolves, and puts colliding
+  address rules into proposals (settled rules take priority over guesses). Self-relations are shown before removal. Splitting an alias creates
+  a separate person. Old dialogue codes stay with the original; references by alias follow the new person. Terms remain unchanged. The reader
+  confirms the preview and can undo via the same revision-checked notebook replacement.
 - **Notebook checks:** counts per term with the lines behind them, warnings for nested names. Term sets are CSV
   (`source,target,note`), to avoid a dependency, and an import only adds. Two more columns appear when needed: other
   names, and the mark of a phrase kept as it is.
@@ -55,6 +60,8 @@ Fixing recurring wording by hand is slow, and each series has its own terms and 
 - **Suggestions from hand edits:** the edit is compared word by word with the machine text it replaced. A change seen
   in ≥ 2 lines becomes a suggested rule, or a notebook entry when one English phrase is behind it in ≥ 80% of its
   lines. A change of address is never a term. It is offline; dismissals are `event` rows.
+- **Style examples:** the reader may supply source and target or select a hand-edited line.
+  Save the examples with the revisioned series notebook; never change or unlock the selected line.
 - **Style presets** fill the series' `style_notes`; they never change the system prompt.
 
 ## Not adopted

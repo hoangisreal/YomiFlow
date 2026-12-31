@@ -379,3 +379,64 @@ def _missing(kind: str, key: str) -> ChangeError:
         kind=kind,
         key=key,
     )
+
+
+def reshape_person(
+    bible: Bible, source: str, target: str, *, split: bool
+) -> tuple[Bible, list[str]]:
+    """Preview a merge into target, or split the selected alias off into a new character."""
+    out = bible.model_copy(deep=True)
+    person = out.by_id(source)
+    if person is None:
+        raise _missing("character", source)
+    if split:
+        if target not in person.aliases:
+            raise _missing("alias", target)
+        person.aliases.remove(target)
+        _change_person(out, PersonChange(op="add", name=target))
+        assign_codes(out)
+        return out, []
+    kept = out.by_id(target)
+    if kept is None or kept is person:
+        raise _missing("character", target)
+    out.characters.remove(person)
+    kept.aliases = _names([*kept.aliases, *person.names()], but=kept.name)
+    _only_owner(kept, out.characters)
+    kept.old_codes = list(
+        dict.fromkeys(c for c in [*kept.old_codes, person.code, *person.old_codes] if c)
+    )
+    if kept.status == "proposed":
+        kept.status = "confirmed"
+    for pov in out.pov:
+        if pov.character == source:
+            pov.character = target
+    conflicts = []
+    for edges in (out.proposals, out.edges):
+        moving = [e for e in edges if source in e.pair()]
+        edges[:] = [e for e in edges if source not in e.pair()]
+        for e in moving:
+            if e.src == source:
+                e.src = target
+            if e.dst == source:
+                e.dst = target
+            if e.src == e.dst:
+                conflicts.append(f"{edge_key(e)}: {e.self_term}/{e.other_term}")
+        moved = [e for e in moving if e.src != e.dst]
+        if edges is out.proposals:
+            edges.extend(moved)
+            continue
+        # Replay both histories in story order. At the same anchor prefer reviewed
+        # rules, then the survivor. A later guess cannot supersede a reviewed rule.
+        pairs = {e.pair() for e in moved}
+        history = [e for e in edges if e.pair() in pairs] + moved
+        edges[:] = [e for e in edges if e.pair() not in pairs]
+        for e in sorted(history, key=lambda e: (e.anchor_key(), not e.settled())):
+            current = out.effective_edge(e.src, e.dst, e.anchor_key())
+            if current and (
+                current.anchor_key() == e.anchor_key() or (current.settled() and not e.settled())
+            ):
+                conflicts.append(f"{edge_key(e)}: {e.self_term}/{e.other_term}")
+                out.proposals.append(e)
+            else:
+                edges.append(e)
+    return out, conflicts

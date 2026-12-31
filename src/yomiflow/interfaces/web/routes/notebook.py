@@ -45,6 +45,13 @@ class BibleBody(BaseModel):
     revision: str  # from GET .../bible; 409 if the bible changed since
 
 
+class IdentityBody(BaseModel):
+    source: str
+    target: Annotated[str, Field(min_length=1, max_length=200)]
+    mode: Literal["merge", "split"]
+    revision: str
+
+
 class ChangesBody(BaseModel):
     changes: Annotated[list[NotebookChange], Field(min_length=1, max_length=MAX_CHANGES)]
     revision: str  # from GET .../bible; 409 if the bible changed since
@@ -99,6 +106,19 @@ def add_routes(r: APIRouter, settings: Settings) -> None:
         ids/codes or edges to unknown characters."""
         return edit_call(
             lambda: services.replace_bible(settings, vid, body.bible, revision=body.revision)
+        )
+
+    @r.post("/volumes/{vid}/bible/identity/preview")
+    def identity_preview(vid: int, body: IdentityBody) -> services.IdentityPreview:
+        return edit_call(
+            lambda: services.preview_identity(
+                settings,
+                vid,
+                body.source,
+                body.target,
+                split=body.mode == "split",
+                revision=body.revision,
+            )
         )
 
     @r.post("/volumes/{vid}/bible/changes")

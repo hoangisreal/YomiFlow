@@ -35,7 +35,7 @@
 - `exports.py`: `export`, `export_current`, `save_export_copy`, `font_upload` (file name, style defaults, stale check)
 - `monitor.py`: `job_history`, `job_calls`, `failed_lines`, `step_of`, `save_report` (for a public issue: only
   numbers, codes, listed phrases and places in the code; never free text)
-- `notebook_changes.py`: `change_notebook` · `notebook.py`: `replace_bible`, `bible_view`, `import_termset` ·
+- `notebook_changes.py`: `change_notebook`, `preview_identity`, `IdentityPreview` · `notebook.py`: `replace_bible`, `bible_view`, `import_termset` ·
   `notebook_share.py`: `share_notebook`, `preview_shared`, `merge_shared` ·
   `notebook_suggest.py`: `suggest_changes`, `proposal_view`
 - `address.py`: `address_review`, `set_edge_relation`, `set_edge_words`

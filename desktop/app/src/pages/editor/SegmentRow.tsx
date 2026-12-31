@@ -1,4 +1,4 @@
-import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
@@ -6,7 +6,8 @@ import { LockIcon } from '../../components/icons'
 import { Button, ErrorBox, StatusChip } from '../../components/ui'
 import { issueLabel, originLabel } from '../../lib/text/issues'
 import { issueText } from '../../lib/text/issueText'
-import { estimateRows, plainChapterTitle } from '../../lib/jobs/volume'
+import { useJob, useVolumeJob } from '../../lib/jobs/jobs'
+import { estimateRows, plainChapterTitle, useStartJob } from '../../lib/jobs/volume'
 import { Layers } from './Layers'
 import { TranslatorNote } from './TranslatorNote'
 import { afterSave, type Draft, type SegmentView, type SetDraft } from './drafts'
@@ -218,6 +219,7 @@ function RowCells({
             </Button>
           )}
         </div>
+        {tr && !tr.human_locked && !dirty && <RedoLine vid={vid} sid={view.segment.id} current={server} onUse={setText} />}
         {dirty && <p className="text-xs text-ink-muted">{t('editor.saveHint')}</p>}
         {view.issues.length > 0 && (
           <ul className="space-y-0.5 text-xs text-ink-muted">
@@ -240,5 +242,41 @@ function RowCells({
         {tr && <Layers sid={view.segment.id} vid={vid} current={tr.text} />}
       </div>
     </>
+  )
+}
+
+function RedoLine({ vid, sid, current, onUse }: { vid: number; sid: number; current: string; onUse: (text: string) => void }) {
+  const { t } = useTranslation()
+  const [note, setNote] = useState('')
+  // A paid preview belongs to this paragraph, not the currently mounted editor.
+  const qc = useQueryClient()
+  const key = ['redo', vid, sid]
+  const { data: request } = useQuery<{ id: number; base: string } | null>({
+    queryKey: key, enabled: false, queryFn: () => null, gcTime: Infinity,
+  })
+  const start = useStartJob(vid)
+  const busy = useVolumeJob(vid)
+  const job = useJob(request?.id)
+  const preview = job?.outcome_data?.preview
+  return (
+    <details className="text-xs">
+      <summary className="cursor-pointer py-1 text-moss">{t('editor.redoLine')}</summary>
+      <textarea className={EDIT_BOX} maxLength={500} value={note} onChange={e => setNote(e.target.value)}
+        aria-label={t('editor.redoHint')} placeholder={t('editor.redoHint')} />
+      <Button size="sm" variant="quiet" disabled={!!busy || start.isPending} onClick={() => {
+        void start.mutateAsync({ kind: 'segments', segment_ids: [sid], preview: true, note, ask: t('editor.redoAsk') })
+          .then(result => {
+            if (result && !result.already_running) qc.setQueryData(key, { id: result.job_id, base: current })
+          }, () => { /* rendered by start.isError */ })
+      }}>{t('editor.redoPreview')}</Button>
+      {start.isError && <ErrorBox error={start.error} />}
+      {typeof preview === 'string' ? (
+        <div className="mt-2 space-y-2 rounded-lg bg-paper-sunk p-3">
+          <p className="text-reading-vi">{preview}</p>
+          {request?.base !== current ? <p>{t('editor.changedMeanwhile')}</p> :
+            <Button size="sm" onClick={() => onUse(preview)}>{t('editor.redoUse')}</Button>}
+        </div>
+      ) : (start.data?.already_running || (job && !['queued', 'running'].includes(job.status))) && <p>{t('editor.redoMissing')}</p>}
+    </details>
   )
 }

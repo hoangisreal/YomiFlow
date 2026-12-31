@@ -101,6 +101,7 @@ class Ctx:
     # Pronoun-fix mode: scene id → segment id → QA findings. Scenes are only replayed and
     # patched, never translated afresh.
     fix: dict[int, dict[int, list[str]]] | None = None
+    preview: list[str] | None = None  # a single requested line; do not write through
     fix_mode: FixMode = "pronoun"  # "redo": translate the lines again (selected by the user)
     # Session self-review (refine --mode session): scene id → segment id → QA hints, and the
     # checkpoint tag. Like ``fix``, scenes are only replayed, never translated afresh.

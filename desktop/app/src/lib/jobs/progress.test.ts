@@ -82,3 +82,11 @@ describe('job progress', () => {
     expect(progressText('đang làm', i18n.t)).toBe('đang làm')
   })
 })
+
+it('distinguishes network and quota waits and shows the local retry time', async () => {
+  await i18n.changeLanguage('en')
+  const time = new Date(1900000000000).toLocaleTimeString()
+  expect(progressText('chờ mạng · thử lại @1900000000', i18n.t)).toBe(`Waiting for network · Retrying at ${time}`)
+  expect(progressText('chờ hạn mức · thử lại @1900000000', i18n.t)).toBe(`Waiting for quota · Retrying at ${time}`)
+  await i18n.changeLanguage('vi')
+})

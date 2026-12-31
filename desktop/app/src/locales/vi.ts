@@ -338,6 +338,8 @@ export const vi = {
     allChapters: 'Xem cả {{count}} chương',
   },
   jobs: {
+    waitNetwork: 'Chờ kết nối mạng · Thử lại lúc {{time}}',
+    waitQuota: 'Chờ hạn mức · Thử lại lúc {{time}}',
     stop: 'Dừng',
     stopping: 'Đang dừng…',
     eta: '{{pct}}% · còn khoảng {{eta}}',
@@ -1467,6 +1469,7 @@ export const vi = {
     at: '(bước {{step}}, model {{model}})',
   },
   errors: {
+    route_resume: 'Đã ngắt sau khi đổi model. Kiểm tra model rồi tiếp tục từ điểm đã lưu.',
     start_over_dry_run: 'Chạy thử (echo) không thay được bản dịch thật. Chọn một model rồi dịch lại.',
     not_found: 'Không tìm thấy: {{what}}',
     translation_empty: 'Bản dịch đang trống',

@@ -25,7 +25,7 @@ side of all of them.
   (`llm/live.py`); otherwise it opens a new one with the whole history. An error ends the conversation, and with an
   ACP agent the process. Agents end with their provider. The file guard also watches an agent that waits between two
   requests: a violation kills it at once and stops the run at its next request.
-- One account, started by the user, with a cap on parallel requests; no quota left stops the run. Cost is $0, tokens
+- One account, started by the user, with a cap on parallel requests; no quota left stops the provider run. Checkpointed desktop jobs wait before resuming (ADR-0021). Cost is $0, tokens
   are logged.
 - **Claude Code on a personal plan is an experiment, off by default** (`claude_plan`, `ProviderProfile.enabled`).
   Anthropic does not let other products route requests through consumer plans without approval, so the app says so

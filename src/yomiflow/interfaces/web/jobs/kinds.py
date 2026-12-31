@@ -10,7 +10,7 @@ from typing import Literal, get_args
 from yomiflow.infra.llm.types import Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
-from yomiflow.interfaces.web.jobs.manager import JobFn, JobManager, Outcome, Progress
+from yomiflow.interfaces.web.jobs.manager import JobFn, JobManager, Outcome, Progress, resumable
 from yomiflow.usecases import comparing, pipeline, planning, services
 from yomiflow.usecases.config import Settings
 
@@ -437,9 +437,7 @@ def job_fn(
     ):
         raise UnknownJobError(f"loại việc không hợp lệ: {kind}")
 
-    def run(progress: Progress, cancel: threading.Event) -> Outcome:
-        if start_over is not None:
-            services.start_over(settings, vid, start_over)
+    def work(progress: Progress, cancel: threading.Event) -> Outcome:
         return _WORK[kind](
             _Job(
                 settings=settings,
@@ -457,6 +455,13 @@ def job_fn(
                 model=model,
             )
         )
+
+    once = resumable(work) if kind in {"pipeline", "auto", "translate", "prescan"} else work
+
+    def run(progress: Progress, cancel: threading.Event) -> Outcome:
+        if start_over is not None:
+            services.start_over(settings, vid, start_over)
+        return once(progress, cancel)
 
     return run
 

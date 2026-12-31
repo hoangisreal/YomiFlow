@@ -380,3 +380,40 @@ def test_ending_yomiflow_serve_stops_its_jobs_too(library: Library) -> None:
     with library.window() as window:
         job_id = _manager(window).start(library.vol, "translate", _until_stopped)
     assert library.row(job_id).status == "cancelled"
+
+
+def test_close_during_quota_wait_then_resume_from_first_unfinished_scene(
+    library: Library, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from yomiflow.infra.llm.cli import QuotaExhaustedError
+    from yomiflow.infra.llm.mock import EchoProvider
+    from yomiflow.infra.llm.types import LLMRequest, LLMResult
+
+    library.settings.concurrency = 1
+    sent: list[str] = []
+    complete = EchoProvider.complete
+
+    def interrupted(provider: EchoProvider, request: LLMRequest) -> LLMResult:
+        sent.append(request.messages[-1].content)
+        if len(sent) == 2:
+            raise QuotaExhaustedError("quota")
+        return complete(provider, request)
+
+    monkeypatch.setattr(EchoProvider, "complete", interrupted)
+    url = f"/api/v1/volumes/{library.vol}/jobs"
+    with library.window() as client:
+        started = client.post(url, json={"kind": "translate"}).json()
+        jid = started["job_id"]
+        _until(lambda: library.row(jid).message.startswith("chờ hạn mức"))
+        assert client.post(url, json={"kind": "translate"}).json() == {
+            "already_running": True,
+            "job_id": jid,
+        }
+    assert library.row(jid).status == "cancelled"
+    with library.window() as reopened:
+        assert _manager(reopened).running(library.vol) is None and len(sent) == 2
+        resumed = reopened.post(url, json={"kind": "translate"}).json()["job_id"]
+        _until(lambda: library.row(resumed).status != "running")
+        assert library.row(resumed).status == "done"
+    # The fixture has five scenes. Only the throttled one needed a second call.
+    assert len(sent) == 6 and sent[1] == sent[2] and sent.count(sent[0]) == 1

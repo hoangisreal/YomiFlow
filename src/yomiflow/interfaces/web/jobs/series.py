@@ -5,10 +5,13 @@ from __future__ import annotations
 import threading
 from collections.abc import Collection
 
+from yomiflow.infra.llm.cli import QuotaExhaustedError
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
+    ConnectionLostError,
     LLMError,
     NetworkDownError,
+    RateLimitError,
     llm_error_code,
 )
 from yomiflow.infra.store import repo
@@ -23,6 +26,7 @@ from yomiflow.interfaces.web.jobs.manager import (
     Outcome,
     Progress,
     error_data,
+    resumable,
 )
 from yomiflow.shared.errors import Cancelled, coded
 from yomiflow.usecases import pipeline, planning, services
@@ -47,6 +51,7 @@ def series_queue_fn(
     :func:`pipeline.run_auto_queue` (notebook approved, AI review and redo) in automatic mode
     (ADR-0025). Its row follows the volume it is on, its progress spreads over the volumes it
     had left when it started."""
+    completed = services.QueueResult()
     slot = {v.id: i for i, v in enumerate(todo)}
     width = 1.0 / max(1, len(todo))
 
@@ -79,7 +84,7 @@ def series_queue_fn(
             progress(span[0] + span[1] * min(max(frac, 0.0), 1.0), framed)
 
         # Only what the manager holds: a volume imported since the start is held by no one.
-        held = set(slot)
+        held = set(slot).difference(completed.translated)
         if mode == "auto":
             res = pipeline.run_auto_queue(
                 settings,
@@ -101,6 +106,11 @@ def series_queue_fn(
                 on_step=on_step,
                 only=held,
             )
+        # A new queue invocation reports only books completed since its last interruption.
+        res.translated[:0] = completed.translated
+        res.to_check[:0] = completed.to_check
+        res.open_issues += completed.open_issues
+        res.missing += completed.missing
         done = len(res.translated)
         at = res.waiting_for if res.waiting_for is not None else res.failed
         if at is None:
@@ -152,8 +162,19 @@ def series_queue_fn(
                 where,
             )
         cause = res.cause
-        if isinstance(cause, Cancelled | NetworkDownError):
-            raise cause  # stopped or paused like any job: the manager says so
+        if isinstance(
+            cause,
+            Cancelled
+            | ConnectionLostError
+            | NetworkDownError
+            | QuotaExhaustedError
+            | RateLimitError,
+        ):
+            completed.translated = res.translated
+            completed.to_check = res.to_check
+            completed.open_issues = res.open_issues
+            completed.missing = res.missing
+            raise cause
         if cause is None:  # lines failed: a rerun retries only those
             data = {**where, "failed": res.segments_failed, "detail": res.error}
             return Outcome(
@@ -169,7 +190,7 @@ def series_queue_fn(
             data.update(error_code=llm_error_code(cause), reason=res.error)
         return Outcome("queue_failed", f"dừng ở {name}: {res.error}", data, status="failed")
 
-    return run
+    return resumable(run)
 
 
 def start_series_queue(

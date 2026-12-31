@@ -13,9 +13,18 @@ from pydantic import BaseModel
 from yomiflow.engines.translate.engine import Translator
 from yomiflow.engines.translate.state import RouteEntry
 from yomiflow.infra.llm.base import model_family
-from yomiflow.infra.llm.errors import LocalServerDownError, MissingAPIKeyError, ProviderError
+from yomiflow.infra.llm.cli import QuotaExhaustedError
+from yomiflow.infra.llm.errors import (
+    ConnectionLostError,
+    LocalServerDownError,
+    MissingAPIKeyError,
+    NetworkDownError,
+    ProviderError,
+    RateLimitError,
+)
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
+from yomiflow.infra.store.errors import StoreError
 from yomiflow.shared.errors import code_of, coded
 from yomiflow.usecases.config import ModelChoice, Settings, effort_for, spare_effort
 from yomiflow.usecases.services.runners import _free_refused, make_runner
@@ -26,6 +35,7 @@ logger = logging.getLogger(__name__)
 # ADR-0008: the user changes models without stopping the job; it applies at the next scene.
 ROUTE_EVENT = "route"
 _live_lock = threading.Lock()
+_switched: set[int] = set()
 _live: dict[int, Translator] = {}  # volume id → translator of the running job (one per volume)
 
 
@@ -57,11 +67,22 @@ def _live_route(volume_id: int, eng: Translator) -> Iterator[Translator]:
     with _live_lock:
         _live[volume_id] = eng
     try:
-        yield eng
-    finally:
-        with _live_lock:
-            if _live.get(volume_id) is eng:
-                del _live[volume_id]
+        try:
+            yield eng
+        finally:
+            with _live_lock:
+                switched = volume_id in _switched
+                if _live.get(volume_id) is eng:
+                    del _live[volume_id]
+                _switched.discard(volume_id)
+    except (ConnectionLostError, NetworkDownError, RateLimitError, QuotaExhaustedError) as exc:
+        # A new worker would silently bill the configured model instead of the user's choice.
+        if not switched:
+            raise
+        raise coded(
+            StoreError("Đã ngắt sau khi đổi model. Kiểm tra model rồi tiếp tục từ điểm đã lưu."),
+            "route_resume",
+        ) from exc
 
 
 def route_view(settings: Settings, volume_id: int) -> RouteView:
@@ -133,6 +154,8 @@ def switch_route(settings: Settings, volume_id: int, specs: list[str]) -> RouteV
     eng.switch_route(entries)
     with _live_lock:
         ended = _live.get(volume_id) is not eng
+        if not ended:
+            _switched.add(volume_id)
     if ended:
         # The job finished between the lookup and the queueing: nothing will apply it.
         raise coded(RouteError("job vừa kết thúc trước khi đổi được model"), "route_job_ended")

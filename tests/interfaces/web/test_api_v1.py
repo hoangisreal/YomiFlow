@@ -817,3 +817,14 @@ def test_a_provider_moves_only_with_the_chosen_store_open(
     assert (moved.status_code, moved.json()["code"]) == (409, "provider_key_needs_store")
     conns = {c["id"]: c for c in client.get("/api/v1/connections").json()}
     assert conns["mybox"]["base_url"] == "https://one.example/v1"
+
+
+def test_interruption_after_live_switch_needs_user_resume(vol_client: VolClient) -> None:
+    from yomiflow.infra.llm.errors import NetworkDownError
+    from yomiflow.infra.store.errors import StoreError
+
+    _, settings, vid = vol_client
+    eng = services.translator(settings, vid)
+    with pytest.raises(StoreError, match="model"), services.routes._live_route(vid, eng):
+        services.switch_route(settings, vid, ["echo:b"])
+        raise NetworkDownError("offline")

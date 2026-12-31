@@ -15,10 +15,13 @@ from typing import IO, Literal
 
 from pydantic import ValidationError
 
+from yomiflow.infra.llm.cli import QuotaExhaustedError
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
+    ConnectionLostError,
     LLMError,
     NetworkDownError,
+    RateLimitError,
     call_of,
     llm_error_code,
 )
@@ -78,6 +81,43 @@ def error_data(exc: BaseException, detail: str) -> Params:
 
 
 JobFn = Callable[[Progress, threading.Event], Outcome]
+
+
+def resumable(work: JobFn) -> JobFn:
+    """Only for jobs with durable checkpoints. Keep the same owner and cancellation signal."""
+
+    def run(progress: Progress, cancel: threading.Event) -> Outcome:
+        if isinstance(cancel, StopSignal):
+            cancel.resumable = True
+        fraction = 0.0
+        delay = 30
+
+        def report(done: float, message: str) -> None:
+            nonlocal fraction
+            fraction = done
+            progress(done, message)
+
+        while not cancel.is_set():
+            try:
+                return work(report, cancel)
+            except (
+                NetworkDownError,
+                ConnectionLostError,
+                QuotaExhaustedError,
+                RateLimitError,
+            ) as exc:
+                network = isinstance(exc, NetworkDownError | ConnectionLostError)
+                retry = exc.retry_after if isinstance(exc, RateLimitError) else None
+                # Subscription agents do not supply an exact reset time.
+                seconds = max(1, retry or (delay if network else 900))
+                reason = "mạng" if network else "hạn mức"
+                progress(fraction, f"chờ {reason} · thử lại @{int(time.time() + seconds)}")
+                if cancel.wait(seconds):
+                    raise Cancelled from None
+                delay = min(300, delay * 2)
+        raise Cancelled
+
+    return run
 
 
 # A job kind of its own, outside JobKind: it is started for a series (POST

@@ -57,7 +57,7 @@ from yomiflow.infra.llm.errors import (
     TransientError,
     TruncatedError,
 )
-from yomiflow.infra.llm.runtime import LLMRunner
+from yomiflow.infra.llm.runtime import LLMRunner, StopSignal
 from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import transaction
@@ -86,6 +86,7 @@ class _NoAnswer:
     outage: bool = False  # the model is down, throttled or silent, not refusing this scene
     lost: bool = False  # it could not even be reached: the network may be gone
     final: bool = False  # no other model is asked
+    retry: ConnectionLostError | RateLimitError | None = None
 
 
 @dataclass(frozen=True)
@@ -382,6 +383,11 @@ class SceneTranslator(RunBase):
         if isinstance(got, _NoAnswer) and not got.final:
             got = self._ask_rescuers(scene, messages, index, route, got)
         if isinstance(got, _NoAnswer):
+            # Let configured spares answer first. Only a checkpointed caller can wait
+            # and retry without marking this scene failed or dropping the next one.
+            if got.retry and isinstance(self.cancel, StopSignal) and self.cancel.resumable:
+                self._abort.set()
+                raise got.retry
             self._fail(conn, need, keys, got.reason)
             if not got.final:
                 self._note_outage(scene, got.outage)
@@ -463,6 +469,7 @@ class SceneTranslator(RunBase):
                 f"thất bại sau nhiều lần thử ({exc})",
                 outage=True,
                 lost=isinstance(exc, ConnectionLostError),
+                retry=exc if isinstance(exc, ConnectionLostError | RateLimitError) else None,
             )
         except RequestRejectedError as exc:
             # 400/422: bad request or DeepSeek's input content filter; both repeat for every
@@ -558,7 +565,7 @@ class SceneTranslator(RunBase):
                 return _Answer(
                     reply, runner, model, "fallback", rescuer=True, rescuer_in_route=in_route
                 )
-        return _NoAnswer(reason, outage=why.outage, lost=lost)
+        return _NoAnswer(reason, outage=why.outage, lost=lost, retry=why.retry)
 
     def _accept_and_repair(
         self,

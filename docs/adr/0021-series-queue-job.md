@@ -7,6 +7,12 @@
 equivalent, and a `job` row names one volume (ADR-0011).
 
 ## Decision
+- **Wait and resume (2026-12-31):** desktop translation, prescan, pipeline and series jobs keep
+  their job lock while the network is down or the subscription quota is exhausted. Show the next
+  attempt, let Stop interrupt the wait, and re-enter the checkpointed use case (not a reset).
+  Do not retry a budget, login or refusal. A manual model switch is local to the worker:
+  stop and ask the reader to check the configured route rather than silently reverting on retry. Closing the app cancels the job; on a later launch the
+  reader can continue the saved work, without a surprise model call.
 - Job kind `series-queue`: `POST /api/v1/series/{id}/queue {budget_usd}`, priced beforehand by
   `GET …/queue/plan`. A volume's job route cannot start it.
 - It runs the CLI's `services.run_series_queue`, never with auto-approve: the stop for review is the point. Each step

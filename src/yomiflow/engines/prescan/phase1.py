@@ -55,10 +55,11 @@ from yomiflow.infra.llm.errors import (
     FatalProviderError,
     LLMError,
     MissingAPIKeyError,
+    RateLimitError,
 )
 from yomiflow.infra.llm.jsonout import BadJSONError, ask_json
 from yomiflow.infra.llm.keys import redact
-from yomiflow.infra.llm.runtime import LLMRunner, call_place
+from yomiflow.infra.llm.runtime import LLMRunner, StopSignal, call_place
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, open_db, transaction
 from yomiflow.shared.errors import Cancelled, coded
@@ -317,6 +318,12 @@ class _ReadAhead:
         except FatalProviderError, BudgetExceededError, MissingAPIKeyError:
             raise  # every other chapter would fail the same way
         except LLMError as exc:
+            if (
+                isinstance(self.cancel, StopSignal)
+                and self.cancel.resumable
+                and isinstance(exc, ConnectionLostError | RateLimitError)
+            ):
+                raise  # preserve completed maps; don't reduce an incomplete notebook
             # One chapter must not block the bible: reduce works from the rest, and the
             # next run retries only this chapter (no checkpoint was written for it).
             logger.warning("đọc trước chương %d lỗi: %s", ch.ordinal, exc)

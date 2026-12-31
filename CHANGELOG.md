@@ -4,6 +4,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.7.0] — 2026-12-31
+
 ### Added
 - Search either language across a volume, resume reading at the last paragraph, or preview a single-line retranslation with instructions before saving it as a hand edit.
 - Review suspicious address pairs with examples. Edit series style examples and preview merging characters or splitting aliases before accepting or undoing the change.

@@ -7,6 +7,9 @@ import { Button, ErrorBox, INPUT, StatusChip } from '../../components/ui'
 import { loadCover } from '../../lib/ui/cover'
 import { useConfirm } from '../../lib/ui/confirm'
 import { getExportStyle, NEUTRAL_STYLE, runStyledExport, type ExportStyle } from '../../lib/ui/features'
+import { useJob, useVolumeJob } from '../../lib/jobs/jobs'
+import { useStartJob } from '../../lib/jobs/volume'
+import { jobMessage } from '../../lib/jobs/outcome'
 import { written } from '../../lib/jobs/finished'
 import { saveExport } from '../../lib/desktop/download'
 import { inDesktop } from '../../lib/desktop/desktop'
@@ -207,6 +210,11 @@ function Illustrations({ vid, captions, onChange }: {
     })),
   })
   const id = selected || images.data?.[0]
+  const start = useStartJob(vid)
+  const busy = useVolumeJob(vid)
+  const [asked, setAsked] = useState<{ vid: number; image: string; job: number; base: string }>()
+  const job = useJob(asked?.job)
+  const result = job?.outcome_data?.preview
   const [preview, setPreview] = useState<{ id: string; url: string | null }>()
   useEffect(() => {
     if (!open || !id) return
@@ -241,6 +249,22 @@ function Illustrations({ vid, captions, onChange }: {
           {open && preview?.id === id && (preview.url
             ? <img className="max-h-96 max-w-full object-contain" alt={t('volume.captions')} src={preview.url} />
             : <p>{t('volume.noPictures')}</p>)}
+          <Button size="sm" variant="quiet" disabled={!!busy || start.isPending || preview?.id !== id || !preview.url} onClick={() => {
+            void start.mutateAsync({ kind: 'caption', request: id, ask: t('volume.askImage') }).then(row => {
+              if (row && !row.already_running) setAsked({ vid, image: id, job: row.job_id, base: captions[id] ?? '' })
+            }, () => { /* shown below */ })
+          }}>{t('volume.translateImage')}</Button>
+          {start.isError && <ErrorBox error={start.error} />}
+          {asked?.vid === vid && asked.image === id && job && (job.status === 'failed' || job.status === 'cancelled') && (
+            <p role="status" className="text-rust">{jobMessage(job, t)}</p>
+          )}
+          {asked?.vid === vid && asked.image === id && typeof result === 'string' && (
+            <div className="whitespace-pre-wrap rounded-lg bg-paper-sunk p-3">
+              <p>{result}</p>
+              {asked.base !== (captions[id] ?? '') ? <p>{t('editor.changedMeanwhile')}</p> :
+                <Button size="sm" onClick={() => { onChange(id, result); setAsked(undefined) }}>{t('editor.redoUse')}</Button>}
+            </div>
+          )}
           <label className="block">{t('volume.caption')}
             <textarea className={INPUT} value={captions[id] ?? ''} maxLength={1200} onChange={e => onChange(id, e.target.value)} />
           </label>

@@ -18,6 +18,7 @@ and spoken to over stdio with ``agent-client-protocol``. ADR-0009 sets the rules
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import logging
 import os
@@ -41,6 +42,7 @@ from acp.schema import (
     ClientCapabilities,
     DeniedOutcome,
     FileSystemCapabilities,
+    ImageContentBlock,
     Implementation,
     PermissionOption,
     RequestPermissionResponse,
@@ -227,6 +229,7 @@ class _Client:
     def __init__(self, work: Path) -> None:
         self.work = work
         self.violation = ""
+        self.images = False
         self.greeted = False  # initialize comes once per process
         self.violated = asyncio.Event()
         self._parts: list[str] = []
@@ -473,7 +476,7 @@ class ACPProvider:
         if self._agent.escaped is not None:  # after its last answer, with nobody waiting
             raise SandboxViolationError(self._agent.escaped)
         lane = self._take(holds)
-        session_id = lane.sessions.pop(holds, None)
+        session_id = lane.sessions.pop(holds, None) if request.image is None else None
         if session_id is not None:  # it has everything but this ask
             rule = answer_rule(json_mode=request.json_mode)
             prompt = f"{ask.content}\n\n{rule}\n\n{ANSWER_RULE}"
@@ -491,7 +494,8 @@ class ACPProvider:
             lane.close()  # what its conversations hold now is unknown
             raise
         said = Message(role="assistant", content=text)
-        lane.keep(held(setup, [*request.messages, said]), answer.session_id)
+        if request.image is None:  # Text alone cannot identify an image conversation.
+            lane.keep(held(setup, [*request.messages, said]), answer.session_id)
         with self._lanes_lock:
             self._lanes.append(lane)
         return LLMResult(
@@ -726,8 +730,8 @@ class _Agent:
             "đã hủy phiên và dừng lượt"
         )
 
-    async def _hello(self, conn: Any) -> None:
-        await conn.initialize(
+    async def _hello(self, conn: Any) -> bool:
+        hello = await conn.initialize(
             protocol_version=acp.PROTOCOL_VERSION,
             client_capabilities=ClientCapabilities(
                 fs=FileSystemCapabilities(read_text_file=False, write_text_file=False),
@@ -736,21 +740,31 @@ class _Agent:
             client_info=Implementation(name="YomiFlow", version=__version__),
         )
 
+        return bool(hello.agent_capabilities.prompt_capabilities.image)
+
     async def _converse(self, conn: Any, client: _Client, work: Path, job: _Job) -> _Answer:
         if not client.greeted:
-            await self._hello(conn)
+            client.images = await self._hello(conn)
             client.greeted = True
+        blocks: list[TextContentBlock | ImageContentBlock] = [
+            TextContentBlock(type="text", text=job.prompt)
+        ]
+        if job.request.image is not None:
+            if not client.images:
+                raise coded(FatalProviderError("Agent không hỗ trợ ảnh."), "image_unsupported")
+            mime, data = job.request.image
+            blocks.append(
+                ImageContentBlock(
+                    type="image", mime_type=mime, data=base64.b64encode(data).decode("ascii")
+                )
+            )
         session_id = job.session_id
         if session_id is None:
             session = await conn.new_session(cwd=str(work))
             await self._configure(conn, session, job.request)
             session_id = str(session.session_id)
         client.begin(session_id)
-        turn = asyncio.ensure_future(
-            conn.prompt(
-                session_id=session_id, prompt=[TextContentBlock(type="text", text=job.prompt)]
-            )
-        )
+        turn = asyncio.ensure_future(conn.prompt(session_id=session_id, prompt=blocks))
         watch = asyncio.ensure_future(client.violated.wait())
         try:
             await asyncio.wait({turn, watch}, return_when=asyncio.FIRST_COMPLETED)

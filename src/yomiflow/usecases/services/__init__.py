@@ -109,8 +109,10 @@ from yomiflow.usecases.services.exports import (
     illustration,
     illustration_ids,
     last_export,
+    require_caption_model,
     save_export_copy,
     set_export_style,
+    translate_caption,
 )
 from yomiflow.usecases.services.incoming import (
     Incoming,
@@ -601,6 +603,7 @@ __all__ = [
     "removed_volumes",
     "rename_series",
     "replace_bible",
+    "require_caption_model",
     "require_compare_ready",
     "require_model",
     "require_ready",
@@ -663,6 +666,7 @@ __all__ = [
     "thinking_view",
     "too_many_failed",
     "translate",
+    "translate_caption",
     "translator",
     "undo_suggestions",
     "unfinished_start_over",

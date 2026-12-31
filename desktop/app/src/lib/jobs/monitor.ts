@@ -47,6 +47,7 @@ const KIND_STAGE: Record<string, Stage> = {
   'series-queue': 'prescan',
   'series-auto': 'prescan',
   'reference-learn': 'other',
+  caption: 'other',
   'notebook-suggest': 'other',
 }
 

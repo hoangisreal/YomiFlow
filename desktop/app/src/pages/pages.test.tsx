@@ -217,6 +217,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     '/volumes/1/issues/page': () => db.issues(Number(query.get('limit'))),
     '/volumes/1/rules': () => ({ series_id: 1, rules: db.rules }),
     '/volumes/1/rule-suggestions': () => ({ edited_lines: 0, suggestions: [] }),
+    '/volumes/1/illustrations': () => ['one', 'two'],
     '/volumes/1/export': () => ({
       report: null, downloadable: false, file_name: 'Fixture - T01 (vi).epub', file_name_bilingual: 'Fixture - T01 (vi) (song ngữ).epub',
     }),
@@ -276,6 +277,7 @@ beforeEach(async () => {
   fetched = []
   HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) { this.setAttribute('open', '') }
   vi.stubGlobal('fetch', async (req: Request) => {
+    if (typeof req === 'string' && String(req).includes('/illustrations/')) return new Response(new Blob(['image']))
     const url = new URL(req.url)
     const path = url.pathname.replace('/api/v1', '')
     fetched.push(`${path}${url.search}`)
@@ -1478,6 +1480,24 @@ it('a stored rule that is skipped on every line says so and why', async () => {
   await open('/v/1/tools')
   expect(await screen.findByText(/^This rule does not run: Regular expression may run far too slowly/)).toBeVisible()
   expect(screen.getAllByText(/does not run/)).toHaveLength(1)
+})
+
+it('shows a paid caption failure only beside the requested illustration', async () => {
+  await open('/v/1')
+  const details = (await screen.findAllByText('Illustration captions'))[0].closest('details')!
+  details.open = true
+  fireEvent(details, new Event('toggle'))
+  const panel = within(details)
+  const button = await panel.findByRole('button', { name: 'Translate text in image' })
+  await waitFor(() => expect(button).toBeEnabled())
+  fireEvent.click(button)
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+  await settle()
+  expect(writes.at(-1)?.body).toMatchObject({ kind: 'caption', request: 'one' })
+  await jobEvent(jobRow({ id: 1, kind: 'caption', status: 'failed', outcome: null, message: 'Image failed' }))
+  expect(await panel.findByText(/Image failed/)).toBeVisible()
+  fireEvent.change(panel.getByRole('combobox'), { target: { value: 'two' } })
+  expect(panel.queryByText(/Image failed/)).toBeNull()
 })
 
 it('the export panel names the file the export will really write', async () => {

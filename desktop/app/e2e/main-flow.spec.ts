@@ -144,7 +144,14 @@ test('translate, hand-edit and export a volume', async ({ page }) => {
   await expect(box).toHaveValue('Bản sửa tay của tôi.')
 
   await page.goBack()
+  await page.getByText('Illustration captions', { exact: true }).first().click()
+  await page.getByRole('button', { name: 'Translate text in image' }).click()
+  await expect(page.getByRole('dialog')).toContainText('agy:gemini-helium-low')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await page.getByLabel('Vietnamese caption').fill('Chú thích thử')
+  const exporting = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/export'))
   await page.getByRole('button', { name: 'Export EPUB' }).first().click()
+  expect(Object.values((await exporting).postDataJSON().captions)).toEqual(['Chú thích thử'])
   // The done screen and the (closed) advanced panel both report the export.
   await expect(page.getByText(/^Exported: \d+ segments/).first()).toBeVisible({ timeout: 30_000 })
   const download = page.waitForEvent('download')

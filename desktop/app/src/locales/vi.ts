@@ -251,6 +251,7 @@ export const vi = {
       compare: 'so sánh các model',
       'bible-retranslate': 'dịch lại theo sổ tay',
       'reference-learn': 'học từ bản dịch',
+      caption: 'Dịch chữ trong ảnh',
       'notebook-suggest': 'AI sửa sổ tay',
       'series-queue': 'dịch cả bộ',
       auto: 'tự động',
@@ -260,7 +261,9 @@ export const vi = {
   volume: {
     captions: 'Chú thích tranh',
     caption: 'Chú thích tiếng Việt',
-    captionsHint: 'Nhập thủ công cho lần xuất này. Chú thích nằm dưới ảnh, ở mọi nơi ảnh xuất hiện. Ảnh gốc không đổi.',
+    translateImage: 'Dịch chữ trong ảnh',
+    askImage: 'Gửi riêng ảnh đang chọn cho agy:gemini-helium-low để dịch chữ? Thao tác này dùng hạn mức thuê bao.',
+    captionsHint: 'Nhập hoặc dịch chú thích cho lần xuất này. Chú thích nằm dưới ảnh, ở mọi nơi ảnh xuất hiện. Ảnh gốc không đổi.',
     noPictures: 'Không có ảnh hỗ trợ để hiển thị.',
     picture: 'Tranh {{number}}',
     progress: '{{done}}/{{total}} đoạn đã dịch',
@@ -280,6 +283,7 @@ export const vi = {
       scene: 'Dịch thử một cảnh',
       'bible-retranslate': 'Dịch lại các cảnh liên quan',
       'reference-learn': 'Học từ bản dịch có sẵn',
+      caption: 'Dịch chữ trong ảnh',
       'notebook-suggest': 'Nhờ AI sửa sổ tay',
       'series-queue': 'Dịch cả bộ',
       auto: 'Dịch tự động',
@@ -392,6 +396,7 @@ export const vi = {
     },
     outcome: {
       prescan: 'Sổ tay: {{characters}} nhân vật, {{edges}} cặp xưng hô',
+      caption: 'Đã dịch chữ trong ảnh',
       notebook_suggest: 'AI đề xuất {{entries}} mục cho sổ tay; mở Sổ tay để chọn mục cần nhận',
       reference_learn:
         'Học từ bản dịch: thêm {{added}}, cập nhật {{updated}}, khớp {{confirmed}}, {{proposals}} gợi ý chờ duyệt; lỗi {{failed}} lô',
@@ -1507,6 +1512,7 @@ export const vi = {
   },
   errors: {
     picture_source: 'Không đọc được ảnh từ sách gốc.',
+    image_unsupported: 'Chọn agy:gemini-helium-low và dùng phiên bản agy có hỗ trợ ảnh.',
     invalid_caption: 'Ảnh hoặc chú thích không hợp lệ.',
     route_resume: 'Đã ngắt sau khi đổi model. Kiểm tra model rồi tiếp tục từ điểm đã lưu.',
     start_over_dry_run: 'Chạy thử (echo) không thay được bản dịch thật. Chọn một model rồi dịch lại.',

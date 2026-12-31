@@ -277,6 +277,7 @@ export const en: Dict = {
       compare: 'comparing models',
       'bible-retranslate': 'Retranslating from the notebook',
       'reference-learn': 'Learning from a translation',
+      caption: 'Translate text in image',
       'notebook-suggest': 'AI changes to the notebook',
       'series-queue': 'Translating the series',
       auto: 'Translating automatically',
@@ -286,7 +287,9 @@ export const en: Dict = {
   volume: {
     captions: 'Illustration captions',
     caption: 'Vietnamese caption',
-    captionsHint: 'Enter captions manually for this export. Each appears below every use of the selected image. The original artwork stays intact.',
+    translateImage: 'Translate text in image',
+    askImage: 'Send the selected image to agy:gemini-helium-low for translation? This uses subscription quota.',
+    captionsHint: 'Type or translate captions for this export. Each appears below every use of the selected image. The original artwork stays intact.',
     noPictures: 'No supported image to display.',
     picture: 'Illustration {{number}}',
     progress: '{{done}}/{{total}} segments translated',
@@ -306,6 +309,7 @@ export const en: Dict = {
       scene: 'Try one scene',
       'bible-retranslate': 'Retranslate affected scenes',
       'reference-learn': 'Learn from an existing translation',
+      caption: 'Translate text in image',
       'notebook-suggest': 'Ask the AI to change the notebook',
       'series-queue': 'Translate whole series',
       auto: 'Translate automatically',
@@ -435,6 +439,7 @@ export const en: Dict = {
     },
     outcome: {
       prescan: 'Notebook: {{characters}} characters, {{edges}} address pairs',
+      caption: 'Image text translated',
       notebook_suggest: 'The AI proposes {{entries}} entries for the notebook; open it to choose which to save',
       reference_learn:
         'Learned from the translation: {{added}} added, {{updated}} updated, {{confirmed}} matched, {{proposals}} suggestions to review; {{failed}} batches failed',
@@ -1585,6 +1590,7 @@ export const en: Dict = {
   },
   errors: {
     picture_source: 'Cannot read images from the original EPUB.',
+    image_unsupported: 'Select agy:gemini-helium-low and use a version of agy that supports images.',
     invalid_caption: 'Unsupported image or invalid caption.',
     route_resume: 'Interrupted after a model switch. Check the configured model before resuming from the checkpoint.',
     start_over_dry_run: 'A dry run (echo) cannot replace a real translation. Pick a model, then start over.',

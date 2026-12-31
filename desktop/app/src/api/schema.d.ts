@@ -3770,7 +3770,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "auto-review" | "resolve-issues" | "segments" | "pipeline" | "auto" | "sample" | "reference-learn" | "notebook-suggest" | "compare";
+            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "auto-review" | "resolve-issues" | "segments" | "pipeline" | "auto" | "sample" | "reference-learn" | "caption" | "notebook-suggest" | "compare";
             /** Model */
             model?: string | null;
             /**

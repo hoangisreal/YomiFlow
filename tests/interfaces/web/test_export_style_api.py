@@ -187,6 +187,10 @@ def test_caption_only_a_selected_raster(tmp_path: Path, version: str) -> None:
         listing = client.get(f"{url}/illustrations")
         assert listing.status_code == 200
         [key] = listing.json()
+        assert client.post(f"{url}/jobs", json={"kind": "caption"}).status_code == 422
+        assert (
+            client.post(f"{url}/jobs", json={"kind": "caption", "request": key}).status_code == 409
+        )
         assert client.get(f"{url}/illustrations/{key}").content == png
         assert client.get(f"{url}/illustrations/bad.svg").status_code == 404
         assert (

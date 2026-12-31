@@ -8,7 +8,7 @@ import { api, unwrap } from '../api/client'
 import { CheckCircleIcon } from '../components/icons'
 import { Button, ErrorBox, Loading, Page, SELECT, StatusChip } from '../components/ui'
 import { VolumeCrumb } from '../components/VolumeCrumb'
-import { KeepForm, LINK, QaRules } from '../components/IssueTools'
+import { PairEvidence, KeepForm, LINK, QaRules } from '../components/IssueTools'
 import { stepQuestion } from '../lib/jobs/costQuestion'
 import { useVolumeJob } from '../lib/jobs/jobs'
 import { inboxEmpty } from '../lib/jobs/finished'
@@ -236,6 +236,7 @@ function InboxRow({
         <span className="min-w-0 flex-1 basis-60">
           {text && <span className="mb-0.5 line-clamp-3 text-reading-vi">{text}</span>}
           <span className="text-ink-muted">{readableIssueMessage(issueText(i.message, t), characters)}</span>
+          <PairEvidence vid={vid} item={item} />
         </span>
         <span className="flex shrink-0 flex-wrap gap-3">
           {i.segment_id !== null ? (
@@ -247,7 +248,7 @@ function InboxRow({
             >
               {t('flow.fix')}
             </Link>
-          ) : i.code === 'bible_suspect' ? (
+          ) : i.code === 'bible_suspect' && !item.address?.length ? (
             <Link className={LINK} to="/v/$vid/bible" params={{ vid: String(vid) }}>
               {t('flow.openNotebook')}
             </Link>

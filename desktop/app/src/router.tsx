@@ -40,7 +40,7 @@ const routes = [
   createRoute({ getParentRoute: () => root, path: '/settings', component: Settings }),
   createRoute({ getParentRoute: () => root, path: '/monitor', component: Monitor }),
   createRoute({ getParentRoute: () => root, path: '/v/$vid', component: Volume }),
-  createRoute({ getParentRoute: () => root, path: '/v/$vid/bible', component: Bible }),
+  createRoute({ getParentRoute: () => root, path: '/v/$vid/bible', component: Bible, validateSearch: (s): { pair?: string } => typeof s.pair === 'string' ? { pair: s.pair } : {} }),
   createRoute({ getParentRoute: () => root, path: '/v/$vid/editor', component: Editor, validateSearch: numberSearch }),
   createRoute({ getParentRoute: () => root, path: '/v/$vid/inbox', component: Inbox }),
   createRoute({ getParentRoute: () => root, path: '/v/$vid/tools', component: Tools }),

@@ -1,6 +1,7 @@
 // Series notebook, one part at a time: people, who calls whom what, terms, style, and what comes
 // from files. Approving it is the step the translation queue waits for.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap, type Schemas } from '../../api/client'
@@ -69,7 +70,8 @@ function Parts({
   const qc = useQueryClient()
   const book = useNotebook(vid, view, revision)
   const editing = useEditing()
-  const [tab, setTab] = useState<Tab>(() => (rows.some((r) => r.needs_review) ? 'pairs' : 'people'))
+  const pair = useSearch({ strict: false }).pair
+  const [tab, setTab] = useState<Tab>(() => (pair || rows.some((r) => r.needs_review) ? 'pairs' : 'people'))
   const [asking, setAsking] = useState<Asking>({ request: '', of: '', picked: {} }) // here: another tab must not lose it
   // How many of this volume's lines use each entry (and miss a confirmed term), nested names.
   const usage = useQuery({

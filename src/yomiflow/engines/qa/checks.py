@@ -33,6 +33,7 @@ SWITCHABLE_CODES = frozenset(
         "japanese",
         "pronoun",
         "pronoun_flip",
+        "role_swap",
         "quotes",
         "utterances",
         "repeat",

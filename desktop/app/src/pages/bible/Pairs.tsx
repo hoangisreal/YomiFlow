@@ -2,7 +2,8 @@
 // a series has a hundred pairs, and three select boxes on each could not be read.
 import { useMutation } from '@tanstack/react-query'
 import type { TFunction } from 'i18next'
-import { useState } from 'react'
+import { useSearch } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { Schemas } from '../../api/client'
 import { LockIcon } from '../../components/icons'
@@ -39,6 +40,12 @@ const TONE: Relation['tone'][] = ['unknown', 'polite', 'warm', 'teasing', 'rough
 
 export function Pairs({ book, editing, rows }: { book: Notebook; editing: Editing; rows: Row[] }) {
   const { t } = useTranslation()
+  const pair = useSearch({ strict: false }).pair
+  useEffect(() => {
+    if (!pair) return
+    const frame = requestAnimationFrame(() => document.getElementById(`pair-${pair}`)?.scrollIntoView({ block: 'center' }))
+    return () => cancelAnimationFrame(frame)
+  }, [pair])
   const [query, setQuery] = useState('')
   const [only, setOnly] = useState(false)
   useEntryGone(editing, (key) => rows.some((r) => r.key === key))
@@ -75,7 +82,7 @@ export function Pairs({ book, editing, rows }: { book: Notebook; editing: Editin
               <h3 className="border-b border-line pb-1.5 text-sm font-semibold">{title}</h3>
               <ul className="divide-y divide-line/70">
                 {said.map((row) => (
-                  <li key={row.key} className="py-2 text-sm">
+                  <li key={row.key} id={`pair-${row.key}`} className={`py-2 text-sm ${pair === row.key ? "bg-amber-soft" : ""}`}>
                     {editing.open === row.key ? (
                       <PairForm book={book} editing={editing} row={row} />
                     ) : (

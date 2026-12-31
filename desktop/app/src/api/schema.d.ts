@@ -2348,6 +2348,21 @@ export interface components {
             /** Revision */
             revision: string;
         };
+        /** AddressEvidence */
+        AddressEvidence: {
+            /** Chapter Id */
+            chapter_id: number;
+            /** Example */
+            example: string;
+            /** Flagged */
+            flagged: number;
+            /** Key */
+            key: string;
+            /** Related */
+            related: number;
+            /** Segment Id */
+            segment_id: number;
+        };
         /** AddressReview */
         AddressReview: {
             /** Revision */
@@ -3614,6 +3629,8 @@ export interface components {
         };
         /** IssueItem */
         IssueItem: {
+            /** Address */
+            address?: components["schemas"]["AddressEvidence"][] | null;
             /** After */
             after: string | null;
             /** Before */

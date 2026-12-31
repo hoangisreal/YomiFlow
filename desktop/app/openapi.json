@@ -23,6 +23,44 @@
     "title": "AddressBody",
     "type": "object"
    },
+   "AddressEvidence": {
+    "properties": {
+     "chapter_id": {
+      "title": "Chapter Id",
+      "type": "integer"
+     },
+     "example": {
+      "title": "Example",
+      "type": "string"
+     },
+     "flagged": {
+      "title": "Flagged",
+      "type": "integer"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "related": {
+      "title": "Related",
+      "type": "integer"
+     },
+     "segment_id": {
+      "title": "Segment Id",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "key",
+     "related",
+     "flagged",
+     "segment_id",
+     "chapter_id",
+     "example"
+    ],
+    "title": "AddressEvidence",
+    "type": "object"
+   },
    "AddressReview": {
     "properties": {
      "revision": {
@@ -3182,6 +3220,20 @@
    },
    "IssueItem": {
     "properties": {
+     "address": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/AddressEvidence"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Address"
+     },
      "after": {
       "anyOf": [
        {

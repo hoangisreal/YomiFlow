@@ -2,6 +2,8 @@
 // the series, and "always keep as is" for English a line should keep (test report 2026-12-15:
 // the inbox the done screen links to had neither).
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link } from '@tanstack/react-router'
+import type { IssueItem } from '../lib/text/issuePage'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../api/client'
@@ -86,4 +88,18 @@ export function KeepForm({ vid, id, initial, onDone }: { vid: number; id: number
       {teach.isError && <ErrorBox error={teach.error} />}
     </form>
   )
+}
+
+export function PairEvidence({ vid, item }: { vid: number; item: IssueItem }) {
+  const { t } = useTranslation()
+  return item.address?.map(row => (
+    <span key={row.key} className="mt-2 block text-sm">
+      <span className="block text-ink-muted">{t('bible.related', { related: row.related, flagged: row.flagged })}</span>
+      <Link className="block text-reading-vi hover:underline" to="/v/$vid/editor" params={{ vid: String(vid) }}
+        search={{ chapter: row.chapter_id, segment: row.segment_id }}>{row.example}</Link>
+      <Link className={LINK} to="/v/$vid/bible" params={{ vid: String(vid) }} search={{ pair: row.key }}>
+        {t('bible.inspectPair')}
+      </Link>
+    </span>
+  ))
 }

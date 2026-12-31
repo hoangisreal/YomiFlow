@@ -3058,6 +3058,99 @@
     "title": "HTTPValidationError",
     "type": "object"
    },
+   "IdentityBody": {
+    "properties": {
+     "mode": {
+      "enum": [
+       "merge",
+       "split"
+      ],
+      "title": "Mode",
+      "type": "string"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "source": {
+      "title": "Source",
+      "type": "string"
+     },
+     "target": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Target",
+      "type": "string"
+     }
+    },
+    "required": [
+     "source",
+     "target",
+     "mode",
+     "revision"
+    ],
+    "title": "IdentityBody",
+    "type": "object"
+   },
+   "IdentityPreview": {
+    "properties": {
+     "aliases": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Aliases",
+      "type": "array"
+     },
+     "bible": {
+      "$ref": "#/components/schemas/Bible"
+     },
+     "conflicts": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Conflicts",
+      "type": "array"
+     },
+     "dialogue": {
+      "title": "Dialogue",
+      "type": "integer"
+     },
+     "narrations": {
+      "title": "Narrations",
+      "type": "integer"
+     },
+     "relations": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Relations",
+      "type": "array"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "terms": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Terms",
+      "type": "array"
+     }
+    },
+    "required": [
+     "bible",
+     "revision",
+     "aliases",
+     "relations",
+     "conflicts",
+     "terms",
+     "dialogue",
+     "narrations"
+    ],
+    "title": "IdentityPreview",
+    "type": "object"
+   },
    "ImportAs": {
     "description": "Where the reader put it. A blank series is guessed; no volume: the next free one.",
     "properties": {
@@ -11391,6 +11484,58 @@
      }
     },
     "summary": "Bible Change",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/identity/preview": {
+   "post": {
+    "operationId": "identity_preview_api_v1_volumes__vid__bible_identity_preview_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/IdentityBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/IdentityPreview"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Identity Preview",
     "tags": [
      "v1"
     ]

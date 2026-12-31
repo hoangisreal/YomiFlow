@@ -66,6 +66,7 @@ const freshDb = () => ({
   matches: [] as object[], // of a find and replace
   dismissable: true, // false: the sidecar refuses to drop a finding
   issues: (_limit: number): unknown => ({ total: 0, kinds: [], resolvable: 0, segment_ids: [], items: [] }),
+  examples: [] as { source: string; target: string }[],
   notes: false, // translator's notes on for the series
   revision: 1, // of the notebook: every write must name it
   down: false, // the sidecar answers everything with an error
@@ -94,7 +95,7 @@ let fetched: string[] = []
 const bibleView = () => ({
   bible: {
     series: 'Fixture', style_notes: '', edges: db.edges, glossary: [], pov: [], proposals: [], address_style: 'modern',
-    translator_notes: db.notes,
+    translator_notes: db.notes, style_examples: db.examples,
     characters: db.people,
   },
   revision: `r${db.revision}`,
@@ -135,6 +136,12 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     if (method === 'DELETE' && path.endsWith(`/${db.proposal?.id}`)) db.proposal = null
     return { revision: `r${db.revision}`, proposal: db.proposal, ...db.askPrice }
   }
+  if (path === '/volumes/1/bible/identity/preview') {
+    return {
+      bible: { ...bibleView().bible, characters: [db.people[1]] }, revision: 'r1',
+      dialogue: 2, aliases: ['Rin'], narrations: 0, terms: [], relations: ['rin>tom'], conflicts: ['rin>tom'],
+    }
+  }
   if (path === '/volumes/1/bible/share/preview') {
     if (body?.text === 'hello') return { code: 'share_not_notebook', detail: 'x' }
     const entries = db.shared.map((e) => ({ kind: 'person', state: 'new', fields: [], needs: [], changes: [], code: '', params: {}, ...e }))
@@ -144,6 +151,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     if (body?.revision !== `r${db.revision}`) return { code: 'bible_changed', detail: 'x' }
     if (method === 'PUT') {
       db.people = (body.bible as { characters: typeof db.people }).characters
+      db.examples = (body.bible as { style_examples: typeof db.examples }).style_examples
     }
     for (const { kind: _kind, op, key, ...fields } of (body.changes ?? []) as Record<string, unknown>[]) {
       if (op === 'edit') db.people = db.people.map((c) => (c.id === key ? { ...c, ...fields } : c))
@@ -701,6 +709,43 @@ describe('the notebook', () => {
     await say('confirm')
     expect(field('name')).toHaveValue('Rin')
     expect(writes).toEqual([])
+  })
+
+  it('shows merge conflicts before confirmation, then offers undo', async () => {
+    await open('/v/1/bible')
+    fireEvent.click(await screen.findByText(i18n.t('bible.identity')))
+    fireEvent.change(screen.getByLabelText(i18n.t('bible.fromPerson')), { target: { value: 'rin' } })
+    fireEvent.change(screen.getByLabelText(i18n.t('bible.targetPerson')), { target: { value: 'tom' } })
+    fireEvent.click(button(i18n.t('bible.previewIdentity')))
+    expect(await screen.findByText(i18n.t('bible.identityConflict', { pairs: 'rin>tom' }))).toBeVisible()
+    expect(writes).toMatchObject([{ path: '/volumes/1/bible/identity/preview', body: {
+      source: 'rin', target: 'tom', mode: 'merge', revision: 'r1',
+    } }])
+    fireEvent.click(button(i18n.t('bible.applyIdentity')))
+    await say('cancel')
+    expect(db.people).toHaveLength(2)
+    fireEvent.click(button(i18n.t('bible.applyIdentity')))
+    await say('confirm')
+    expect(db.people).toHaveLength(1)
+    fireEvent.click(button(i18n.t('bible.undo')))
+    await settle()
+    expect(db.people.map(c => c.id)).toEqual(['rin', 'tom'])
+  })
+
+  it('uses a hand edit as a style example and removes it without changing the line', async () => {
+    db.segments[1].translation.human_locked = true
+    await open('/v/1/bible')
+    fireEvent.click(await screen.findByRole('tab', { name: i18n.t('bible.tabs.style') }))
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('bible.exampleAdd') }))
+    fireEvent.change(await screen.findByLabelText(i18n.t('bible.exampleSelect')), { target: { value: '2' } })
+    expect(fetched).toContain('/volumes/1/segments?status=hand')
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(db.examples).toEqual([{ source: 'Line 2.', target: 'Dòng 2.' }])
+    fireEvent.click(button(i18n.t('bible.exampleRemove')))
+    await settle()
+    expect(db.examples).toEqual([])
+    expect(db.segments[1].translation.human_locked).toBe(true)
   })
 
   it('deletes a person after saying what goes with them, and takes it back', async () => {

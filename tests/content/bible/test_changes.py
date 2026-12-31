@@ -7,9 +7,15 @@ from typing import Any
 import pytest
 from pydantic import TypeAdapter
 
-from yomiflow.content.bible.changes import ChangeError, NotebookChange, apply_changes
+from yomiflow.content.bible.changes import (
+    ChangeError,
+    NotebookChange,
+    apply_changes,
+    reshape_person,
+)
 from yomiflow.content.bible.merge import merge_bibles
 from yomiflow.content.bible.model import (
+    Anchor,
     Bible,
     Character,
     Edge,
@@ -352,3 +358,37 @@ def test_the_code_of_a_deleted_person_names_nobody() -> None:
     bible = _change(bible, {"kind": "person", "op": "add", "name": "Riku", "aliases": ["ri"]})
     assert bible.character("ri") is None
     assert (found := bible.character("Riku")) is not None and found.code != "ri"
+
+
+def test_identity_retains_old_code_and_pins_across_anchors() -> None:
+    old = Bible(
+        series="S",
+        characters=[
+            Character(id="first", code="bl", name="Blue"),
+            Character(id="sky", code="sk", name="Sky"),
+            Character(id="bl", code="bc", name="Bl"),
+        ],
+        edges=[
+            Edge(src="sky", dst="bl", self_term="tôi", other_term="cậu", status="pinned"),
+            Edge(src="first", dst="bl", self_term="anh", other_term="em", anchor=Anchor(volume=2)),
+        ],
+    )
+    merged, conflicts = reshape_person(old, "first", "sky", split=False)
+    assert merged.character("bl") == merged.by_id("sky")
+    assert conflicts and merged.effective_edge("sky", "bl", (2, 1, 1)) == old.edges[0]
+    old.edges[0].status = "proposed"
+    old.edges[1].status = "confirmed"
+    old.edges[1].anchor = None
+    merged, conflicts = reshape_person(old, "first", "sky", split=False)
+    assert conflicts and merged.edges[0].status == "confirmed"
+
+    # Moving an entire history retains later reviewed changes. A later unreviewed
+    # guess on the survivor must not mask an earlier reviewed rule on the source.
+    old.edges[0].anchor = Anchor(volume=2)
+    merged, conflicts = reshape_person(old, "first", "sky", split=False)
+    assert conflicts and len(merged.edges) == 1 and merged.edges[0].status == "confirmed"
+    old.edges[0].src = "first"
+    old.edges[0].status = "pinned"
+    merged, conflicts = reshape_person(old, "first", "sky", split=False)
+    assert not conflicts and len(merged.edges) == 2
+    assert merged.effective_edge("sky", "bl", (2, 1, 1)) == merged.edges[1]

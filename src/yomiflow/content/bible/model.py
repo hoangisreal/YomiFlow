@@ -224,6 +224,9 @@ class Bible(_Model):
         for c in self.characters:  # nearly every note: worth not building the rest
             if c.code == exact:
                 return c
+        for c in self.characters:
+            if exact in c.old_codes:
+                return c  # a merged speaker's exact code still outranks somebody else's name
         if exact in self.retired_codes:  # an old note about somebody deleted since
             return None
         ways: tuple[Callable[[Character], bool], ...] = (

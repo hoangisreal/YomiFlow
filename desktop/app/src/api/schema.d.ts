@@ -1306,6 +1306,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/bible/identity/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Identity Preview */
+        post: operations["identity_preview_api_v1_volumes__vid__bible_identity_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/bible/pending/dismiss": {
         parameters: {
             query?: never;
@@ -3563,6 +3580,38 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** IdentityBody */
+        IdentityBody: {
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "merge" | "split";
+            /** Revision */
+            revision: string;
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+        };
+        /** IdentityPreview */
+        IdentityPreview: {
+            /** Aliases */
+            aliases: string[];
+            bible: components["schemas"]["Bible"];
+            /** Conflicts */
+            conflicts: string[];
+            /** Dialogue */
+            dialogue: number;
+            /** Narrations */
+            narrations: number;
+            /** Relations */
+            relations: string[];
+            /** Revision */
+            revision: string;
+            /** Terms */
+            terms: string[];
         };
         /**
          * ImportAs
@@ -7927,6 +7976,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BibleSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    identity_preview_api_v1_volumes__vid__bible_identity_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityPreview"];
                 };
             };
             /** @description Validation Error */

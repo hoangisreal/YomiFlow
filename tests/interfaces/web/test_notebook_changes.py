@@ -363,3 +363,66 @@ def test_a_shared_notebook_does_not_replace_the_whole_one(
     body = {"bible": {"series": "S", **shared}, "revision": before["revision"]}
     assert client.put(url, json=body).status_code == 422
     assert client.get(url).json() == before
+
+
+def test_merge_or_split_preview_undo_and_conflicting_edges(
+    app: tuple[TestClient, Settings, int],
+) -> None:
+    client, settings, vid = app
+    url = f"/api/v1/volumes/{vid}/bible"
+    with open_db(settings.db_path) as conn, transaction(conn):
+        bible = Bible(
+            series="S",
+            characters=[
+                Character(id="a", code="aa", name="Blue", aliases=["Azure"]),
+                Character(id="b", code="bb", name="Sky"),
+                Character(id="c", code="cc", name="Ash"),
+            ],
+            edges=[
+                Edge(src="a", dst="c", self_term="anh", other_term="em", status="confirmed"),
+                Edge(src="b", dst="c", self_term="tôi", other_term="cậu", status="pinned"),
+            ],
+            glossary=[GlossaryEntry(source="Azure", target="Xanh")],
+        )
+        save_bible(conn, repo.get_volume(conn, vid).series_id, bible)
+        s = repo.list_segments(conn, volume_id=vid)[2]
+        repo.write_machine_translation(
+            conn,
+            segment_id=s.id,
+            text="“Chào em.”",
+            origin="llm",
+            model="m",
+            cache_key=None,
+            notes="⟦3#1|aa>cc⟧",
+        )
+    old = client.get(url).json()
+    body = {"source": "a", "target": "b", "mode": "merge", "revision": old["revision"]}
+    preview = url + "/identity/preview"
+    assert client.post(preview.replace(f"/{vid}/", "/999/"), json=body).status_code == 404
+    assert client.post(preview, json=body | {"target": "a"}).status_code == 422
+    result = client.post(preview, json=body).json()
+    assert client.get(url).json() == old
+    assert result["dialogue"] == 1 and result["terms"] == ["Azure"]
+    assert result["conflicts"] and result["aliases"] == ["Blue", "Azure"]
+    changed = Bible.model_validate(result["bible"])
+    assert changed.character("aa") == changed.by_id("b")
+    assert len(changed.edges) == 1 and changed.edges[0].status == "pinned"
+    assert changed.proposals[0].self_term == "anh"
+    saved = client.put(url, json={"revision": old["revision"], "bible": result["bible"]}).json()
+    assert client.post(preview, json=body).status_code == 409
+    assert (
+        client.put(url, json={"revision": saved["revision"], "bible": old["bible"]}).status_code
+        == 200
+    )
+    assert client.get(url).json()["bible"] == old["bible"]
+    split = client.post(preview, json=body | {"mode": "split", "target": "Azure"}).json()
+    separate = Bible.model_validate(split["bible"])
+    assert separate.by_name("Azure") != separate.by_id("a")
+    applied = client.put(url, json={"revision": old["revision"], "bible": split["bible"]})
+    assert applied.status_code == 200
+    assert client.get(url).json()["bible"] == split["bible"]
+    back = client.put(url, json={"revision": applied.json()["revision"], "bible": old["bible"]})
+    assert back.status_code == 200
+    assert client.get(url).json()["bible"] == old["bible"]
+    assert separate.character("aa") == separate.by_id("a") and separate.edges == bible.edges
+    assert client.post(preview, json=body | {"mode": "split", "target": "Ash"}).status_code == 422

@@ -75,6 +75,14 @@ export function useNotebook(vid: number, view: Schemas['BibleView'], pairs: stri
     change: (changes: Change[]) => write(() => send(changes)),
     remove: (change: Change, text: string) => undoable([change], text),
     undoable,
+    applyIdentity: (preview: Schemas['IdentityPreview'], text: string) =>
+      saved(async () => {
+        if (preview.revision !== view.revision) throw new ApiError(409, 'stale preview', 'bible_changed')
+        const { revision } = unwrap(await (await api()).PUT('/api/v1/volumes/{vid}/bible', {
+          params: { path }, body: { bible: preview.bible as Bible, revision: preview.revision },
+        }))
+        setUndo({ text, revision, before: view.bible })
+      }),
     takeBack: (last: Undo) =>
       saved(async () => {
         unwrap(

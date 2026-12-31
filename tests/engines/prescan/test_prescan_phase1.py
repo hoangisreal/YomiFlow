@@ -1361,3 +1361,38 @@ def test_a_narrator_only_the_series_knows_is_not_taken_for_somebody_else(
     names = {c.id: c.name for c in bible.characters}
     assert {names[p.character] for p in bible.pov} == {narrator}
     assert sorted(names.values()) == sorted({*known, *(r["name"] for r in reduced)})
+
+
+def test_resumable_prescan_waits_even_after_one_good_map(tmp_path: Path) -> None:
+    from yomiflow.infra.llm.errors import ConnectionLostError
+    from yomiflow.infra.llm.runtime import StopSignal
+
+    db, conn, vol = fixture_volume(tmp_path)
+    cancel = StopSignal()
+    cancel.resumable = True
+
+    def responder(request: LLMRequest) -> str:
+        if (
+            request.messages[0].content.startswith("TASK: map")
+            and "Chapter Two" in request.messages[-1].content
+        ):
+            raise ConnectionLostError("offline")
+        return translator_responder(request)
+
+    runner = _runner(MockProvider(responder=responder))
+    with pytest.raises(ConnectionLostError):
+        run_prescan(
+            db,
+            vol,
+            map_runner=runner,
+            map_model="m",
+            reduce_runner=runner,
+            reduce_model="r",
+            cancel=cancel,
+            concurrency=1,
+        )
+    assert repo.latest_event(conn, volume_id=vol, kind="prescan.done") is None
+    resumed = MockProvider(responder=translator_responder)
+    _prescan(db, vol, resumed)
+    maps = [r for r in resumed.calls if r.messages[0].content.startswith("TASK: map")]
+    assert len(maps) == 1 and "Chapter Two" in maps[0].messages[-1].content

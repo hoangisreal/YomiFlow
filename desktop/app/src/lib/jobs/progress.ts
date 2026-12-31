@@ -60,6 +60,11 @@ const STEPS: Record<string, string> = {
 
 /** The detail of a progress message (without the pipeline's "2/5 Step:" prefix), translated. */
 export function progressText(message: string, t: TFunction): string {
+  const wait = /^chờ (mạng|hạn mức) · thử lại @(\d+)$/.exec(message)
+  if (wait) {
+    const time = new Date(Number(wait[2]) * 1000).toLocaleTimeString()
+    return t(wait[1] === 'mạng' ? 'jobs.waitNetwork' : 'jobs.waitQuota', { time })
+  }
   const started = STEPS[STEP_STARTS.exec(message)?.[1] ?? '']
   if (started) return t('jobs.progress.step', { step: t(`flow.steps.${started}`) })
   const step = STEP_MESSAGE.exec(message)

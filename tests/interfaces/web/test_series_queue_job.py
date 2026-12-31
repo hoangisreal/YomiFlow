@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub
 
 from yomiflow.engines.translate.state import RunStats
-from yomiflow.infra.llm.errors import BudgetExceededError
+from yomiflow.infra.llm.errors import BudgetExceededError, ConnectionLostError, NetworkDownError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import connect, open_db
 from yomiflow.interfaces.web.app import create_app
@@ -303,3 +303,37 @@ def test_plan_and_queue_have_an_automatic_mode(saga: Setup) -> None:
         client.get(f"/api/v1/series/{sid}/queue/plan", params={"mode": "auto"}).json()["volumes"]
         == []
     )
+
+
+@pytest.mark.parametrize("error", [NetworkDownError, ConnectionLostError])
+def test_resumed_series_keeps_the_first_books_warnings(
+    saga: Setup, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    _, settings, sid, ids = saga
+    with open_db(settings.db_path) as conn:
+        volumes = repo.list_volumes(conn, series_id=sid)
+    calls: list[object] = []
+
+    def interrupted(*args: object, **kwargs: object) -> services.QueueResult:
+        calls.append(kwargs["only"])
+        if len(calls) == 1:
+            return services.QueueResult(
+                translated=[ids[0]],
+                failed=ids[1],
+                cause=error("offline"),
+                open_issues=2,
+                to_check=[ids[0]],
+                missing=1,
+            )
+        return services.QueueResult(translated=[ids[1]], open_issues=3)
+
+    class Clock(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            return self.is_set()
+
+    monkeypatch.setattr(pipeline, "run_auto_queue", interrupted)
+    run = series_queue_fn(settings, sid, volumes, None, lambda _id: None, mode="auto")
+    result = run(lambda f, m: None, Clock())
+    assert calls == [set(ids), {ids[1]}]
+    assert result.code == "queue_auto_done_check"
+    assert result.data == {"translated": 2, "open": 5, "books": 1, "failed": 1}

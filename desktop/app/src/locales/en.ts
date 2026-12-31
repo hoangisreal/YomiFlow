@@ -381,6 +381,8 @@ export const en: Dict = {
     allChapters: 'Show all {{count}} chapters',
   },
   jobs: {
+    waitNetwork: 'Waiting for network · Retrying at {{time}}',
+    waitQuota: 'Waiting for quota · Retrying at {{time}}',
     stop: 'Stop',
     stopping: 'Stopping…',
     eta: '{{pct}}% · about {{eta}} left',
@@ -1545,6 +1547,7 @@ export const en: Dict = {
     at: '(step: {{step}}, model: {{model}})',
   },
   errors: {
+    route_resume: 'Interrupted after a model switch. Check the configured model before resuming from the checkpoint.',
     start_over_dry_run: 'A dry run (echo) cannot replace a real translation. Pick a model, then start over.',
     not_found: 'Not found: {{what}}',
     translation_empty: 'The translation is empty',

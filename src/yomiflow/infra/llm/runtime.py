@@ -183,6 +183,7 @@ class StopSignal(threading.Event):
     not stored within seconds is lost, so nothing more is asked for, as after a Ctrl-C."""
 
     at_once = False
+    resumable = False  # only checkpointed jobs have an outer wait loop
 
     def set_at_once(self) -> None:
         self.at_once = True

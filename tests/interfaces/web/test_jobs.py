@@ -13,6 +13,8 @@ from support.yf_helpers import fixture_volume
 
 from yomiflow.content.bible.model import Bible, Character, Edge
 from yomiflow.engines.translate.state import RunStats
+from yomiflow.infra.llm.cli import QuotaExhaustedError
+from yomiflow.infra.llm.errors import BudgetExceededError, NetworkDownError
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.interfaces.web.jobs.kinds import (
@@ -24,7 +26,7 @@ from yomiflow.interfaces.web.jobs.kinds import (
     job_fn,
 )
 from yomiflow.interfaces.web.jobs.manager import JobManager, Outcome
-from yomiflow.shared.errors import code_of
+from yomiflow.shared.errors import Cancelled, code_of
 from yomiflow.usecases import comparing, pipeline, services
 from yomiflow.usecases.config import Settings
 
@@ -352,3 +354,72 @@ def test_job_manager_concurrency_guards_settings_lock_and_series_conflicts(tmp_p
     finally:
         release.set()
         wait_idle()
+
+
+def test_checkpointed_job_waits_then_resumes_and_never_retries_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = Settings(data_dir=tmp_path).all_on("echo")
+    errors: list[Exception] = [NetworkDownError("offline"), QuotaExhaustedError("quota")]
+    waits: list[float | None] = []
+    messages: list[str] = []
+
+    class Clock(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            waits.append(timeout)
+            return self.is_set()
+
+    def translate(*args: Any, **kwargs: Any) -> RunStats:
+        if errors:
+            raise errors.pop(0)
+        return RunStats(segments_written=2)
+
+    monkeypatch.setattr(services, "translate", translate)
+    work = job_fn(settings, 1, "translate")
+
+    def progress(frac: float, message: str) -> None:
+        messages.append(message)
+
+    assert work(progress, Clock()).data["written"] == 2
+    assert waits == [30, 900]
+    assert messages[0].startswith("chờ mạng · thử lại @") and messages[1].startswith(
+        "chờ hạn mức · thử lại @"
+    )
+    errors.append(BudgetExceededError("cap"))
+    with pytest.raises(BudgetExceededError):
+        work(progress, Clock())
+    assert waits == [30, 900]
+    errors.append(NetworkDownError("offline"))
+    stop = Clock()
+    with pytest.raises(Cancelled):
+        work(lambda _frac, _message: stop.set(), stop)
+
+
+def test_checkpoint_job_waits_on_exhausted_scene_throttle(tmp_path: Path) -> None:
+    from yomiflow.engines.translate.engine import Translator
+    from yomiflow.infra.llm.errors import RateLimitError
+    from yomiflow.infra.llm.mock import MockProvider
+    from yomiflow.infra.llm.runtime import LLMRunner, RetryPolicy, StopSignal
+    from yomiflow.interfaces.web.jobs.manager import resumable
+
+    db, conn, vid = fixture_volume(tmp_path)
+    signal = StopSignal()
+    notices: list[str] = []
+
+    def progress(done: float, message: str) -> None:
+        if message.startswith("chờ hạn mức"):
+            notices.append(message)
+            signal.set()
+
+    provider = MockProvider(replies=[RateLimitError("throttled", retry_after=10)] * 10)
+
+    def work(report: Any, cancel: threading.Event) -> Outcome:
+        runner = LLMRunner(provider, retry=RetryPolicy(attempts=1))
+        Translator(db, runner=runner, model="m", cancel=cancel, concurrency=1).translate_volume(vid)
+        return Outcome("done", "done")
+
+    with pytest.raises(Cancelled):
+        resumable(work)(progress, signal)
+    assert len(notices) == 1
+    assert len(provider.calls) == 1
+    assert conn.execute("SELECT COUNT(*) FROM translation_attempt").fetchone()[0] == 0

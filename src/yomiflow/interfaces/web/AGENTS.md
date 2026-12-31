@@ -28,7 +28,7 @@
 - `errors.py`: `http_error`, `store_call`, `edit_call`, `call`, `on_validation_error` (typed error → status + code),
   `CatchCrash` (anything else → a 500 with a reference to the log)
 - `uploads.py`: `UploadLimit`, `UPLOAD_PATHS`, `save_upload`
-- `jobs/manager.py`: `JobManager` (one job per volume; `start_series`, `idle_volumes`), `JobLock`, `Outcome`
+- `jobs/manager.py`: `JobManager` (one job per volume; `start_series`, `idle_volumes`), `JobLock`, `Outcome`, `resumable`
 - `jobs/kinds.py`: `JobKind`, `_WORK` (what each kind does), `job_fn`, `start_checked` · `jobs/series.py`: `series_queue_fn`
   (pipeline and automatic modes), `start_series_queue`
 - `jobs/watch.py`: `JobWatcher`, `JobEvent` (rows + cost → SSE events)

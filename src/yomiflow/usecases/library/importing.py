@@ -118,6 +118,10 @@ SAMPLE_CHARS = 50_000
 def book_language(book: EpubBook) -> SourceLang:
     """The source language of a (cleaned) book: its ``dc:language`` checked against its text."""
     labels = book.metadata("language")
+    return detect(labels[0] if labels else None, book_sample(book))
+
+
+def book_sample(book: EpubBook) -> str:
     parts: list[str] = []
     size = 0
     for item in book.spine_documents():
@@ -129,7 +133,7 @@ def book_language(book: EpubBook) -> SourceLang:
         size += len(text)
         if size >= SAMPLE_CHARS:
             break
-    return detect(labels[0] if labels else None, "".join(parts)[:SAMPLE_CHARS])
+    return "".join(parts)[:SAMPLE_CHARS]
 
 
 @contextlib.contextmanager

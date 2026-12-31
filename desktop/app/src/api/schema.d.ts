@@ -3617,6 +3617,11 @@ export interface components {
             kind: "epub" | "txt" | "calibre";
             /** Known Series */
             known_series: boolean;
+            /**
+             * Language Warning
+             * @default false
+             */
+            language_warning: boolean;
             /** Name */
             name: string;
             same_book: components["schemas"]["SameBook"] | null;

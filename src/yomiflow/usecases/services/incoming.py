@@ -24,9 +24,9 @@ from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.shared.errors import coded
-from yomiflow.shared.source_lang import SourceLang
+from yomiflow.shared.source_lang import SourceLang, kana_share, normalize
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.library.importing import file_sha256
+from yomiflow.usecases.library.importing import book_sample, file_sha256
 from yomiflow.usecases.library.naming import guess_place
 from yomiflow.usecases.services.volumes import Imported, import_book
 
@@ -55,6 +55,17 @@ class Incoming(BaseModel):
     volume: int | None  # None: the book does not say
     same_book: SameBook | None  # this very file, already on the shelf
     has_cover: bool
+    language_warning: bool = False
+
+
+def _unlikely_source(sample: str, label: str | None) -> bool:
+    """A prompt to verify, never a third segmentation mode. Avoid guessing on short fragments."""
+    if kana_share(sample) >= 0.02:
+        return False
+    if label and normalize(label) is None and label.lower() not in {"und", "mul"}:
+        return True
+    letters = [c for c in sample if c.isalpha()]
+    return len(letters) >= 100 and sum(not c.isascii() for c in letters) > 0.12 * len(letters)
 
 
 def _root(settings: Settings) -> Path:
@@ -74,10 +85,13 @@ def stage_book(settings: Settings, upload: Path, name: str) -> Incoming:
     """Take a file (it is moved) and say what it is. An EPUB is opened, so a broken or protected
     one is refused here; other formats are only recognised, and converted by the import."""
     with upload.open("rb") as fh:
-        kind = probe(fh.read(_HEAD_BYTES), name, zip_path=upload)
+        head = fh.read(_HEAD_BYTES)
+        kind = probe(head, name, zip_path=upload)
+    warning = kind == "txt" and _unlikely_source(head.decode("utf-8", errors="ignore"), None)
     title, collection = Path(name).stem, None
     if kind == "epub":
         book = EpubBook.open(upload, name=name)
+        warning = _unlikely_source(book_sample(book), next(iter(book.metadata("language")), None))
         title, collection = " ".join(book.title.split()), book.series()
     elif kind == "calibre":
         require_calibre(Path(name).suffix)
@@ -109,6 +123,7 @@ def stage_book(settings: Settings, upload: Path, name: str) -> Incoming:
         same_book=None
         if same is None
         else SameBook(volume_id=same.id, series_name=same.series_name, ordinal=same.ordinal),
+        language_warning=warning,
         has_cover=kind == "epub" and has_cover(folder / "book", digest),
     )
 

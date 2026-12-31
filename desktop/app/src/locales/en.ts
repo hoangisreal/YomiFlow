@@ -145,6 +145,7 @@ export const en: Dict = {
     openVolume: 'Open volume {{ordinal}}',
   },
   imports: {
+    languageWarning: 'This may not be English or Japanese. Check the source language below before importing.',
     list: 'Books waiting to be imported',
     moreFiles: 'Add files…',
     pickFolder: 'Choose folder…',

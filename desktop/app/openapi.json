@@ -3170,6 +3170,11 @@
       "title": "Known Series",
       "type": "boolean"
      },
+     "language_warning": {
+      "default": false,
+      "title": "Language Warning",
+      "type": "boolean"
+     },
      "name": {
       "title": "Name",
       "type": "string"

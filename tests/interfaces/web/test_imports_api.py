@@ -171,3 +171,22 @@ def test_a_book_being_imported_is_not_swept(
 
     monkeypatch.setattr(incoming, "import_book", slow)
     assert client.post(f"{API}/{book['id']}/commit", json={}).status_code == 201
+
+
+@pytest.mark.parametrize(
+    ("text", "warn"),
+    [
+        ("这是一个很长的故事。每天晚上、小猫坐在窗台上看星星。", True),
+        ("そして、子猫は毎晩窓辺に座って星を見ていました。", False),
+        ("A kitten watched the stars from the window every night.", False),
+        ("Mỗi đêm, chú mèo nhỏ ngồi bên cửa sổ và ngắm nhìn những vì sao.", True),
+    ],
+)
+def test_language_warning_at_staging(
+    client: TestClient, tmp_path: Path, text: str, warn: bool
+) -> None:
+    data = build_epub(
+        tmp_path / "b.epub", [Chapter("c.xhtml", "One", f"<p>{text * 8}</p>")]
+    ).read_bytes()
+    assert _stage(client, data)["language_warning"] is warn
+    assert _stage(client, (text * 8).encode(), "story.txt")["language_warning"] is warn

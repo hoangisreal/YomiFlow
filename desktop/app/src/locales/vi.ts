@@ -131,6 +131,7 @@ export const vi = {
     openVolume: 'Mở tập {{ordinal}}',
   },
   imports: {
+    languageWarning: 'Có thể sách không phải tiếng Anh hay Nhật. Kiểm tra ngôn ngữ nguồn bên dưới trước khi nhập.',
     list: 'Sách chờ nhập',
     moreFiles: 'Thêm tệp…',
     pickFolder: 'Chọn thư mục…',

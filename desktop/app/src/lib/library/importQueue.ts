@@ -134,7 +134,7 @@ export function importQueue(io: ImportIo) {
       chosen: incoming.same_book === null,
     })
     if (!now.direct) return
-    if (doubts(state.items, io.books()).has(key)) {
+    if (incoming.language_warning || doubts(state.items, io.books()).has(key)) {
       change(key, { direct: false })
       io.onDoubt()
     } else start([key], {})

@@ -22,6 +22,7 @@ import binascii
 import errno
 import hashlib
 import hmac
+import html
 import ipaddress
 import logging
 import re
@@ -525,6 +526,23 @@ def create_opds_app(
             return known
         return next((b for b in scan() if b.id == book_id), None)
 
+    async def downloads(_request: Request) -> Response:
+        links = "".join(
+            f'<li><a href="/opds/book/{b.id}.epub">{html.escape(b.title)}</a>'
+            f" · {html.escape(b.series)} · {b.size // 1024} KiB</li>"
+            for b in scan()
+        )
+        page = (
+            '<!doctype html><html lang="vi"><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<title>YomiFlow · EPUB</title><h1>Tải sách / <span lang="en">Download EPUB</span></h1>'
+            + (f"<ul>{links}</ul>" if links else "<p>Chưa có sách / No exported books</p>")
+            + "</html>"
+        )
+        # The sandbox otherwise blocks even a user clicking an attachment link.
+        csp = SECURITY_HEADERS["Content-Security-Policy"] + " allow-downloads"
+        return Response(page, media_type="text/html", headers={"Content-Security-Policy": csp})
+
     async def start(_request: Request) -> Response:
         return feed(navigation_feed(scan()), NAVIGATION)
 
@@ -570,6 +588,7 @@ def create_opds_app(
     app = Starlette(
         routes=[
             Route("/", home, methods=["GET"]),
+            Route("/books", downloads, methods=["GET"]),
             Route("/opds", start, methods=["GET"]),
             Route("/opds/all", everything, methods=["GET"]),
             Route("/opds/series/{sid}", series, methods=["GET"]),

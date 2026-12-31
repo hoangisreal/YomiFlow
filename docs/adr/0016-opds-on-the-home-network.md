@@ -1,6 +1,6 @@
 # ADR-0016: Send books to a reader over OPDS on the home network
 
-**Status:** accepted (2026-12-18)
+**Status:** accepted (amended 2026-12-31)
 
 ## Context
 KOReader, Moon+ Reader and FBReader can browse an OPDS catalog, which saves copying files by cable. The phone must
@@ -8,7 +8,7 @@ then reach the computer, while the API holds the user's keys and stays on loopba
 the LAN is a security decision.
 
 ## Decision
-- **A second, separate listener** (`web/opds.py`) with GET routes only: feeds, books and covers. It has no `/api/v1`,
+- **A second, separate listener** (`web/opds.py`) with GET routes only: feeds, books, covers and a script-free browser list at `/books` using the same download links. It has no `/api/v1`,
   no token and no database, and cannot change anything.
 - **Only `out/`.** Books are named by an opaque id from the feed and looked up in a listing, so no path from a client
   reaches the disk. Hidden files and symlinks that leave `out/` are skipped.

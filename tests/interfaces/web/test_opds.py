@@ -707,3 +707,24 @@ def test_cli_share_prints_address_user_and_pin(
     assert "cảnh báo: ai cùng mạng Wi-Fi" in captured.err
     assert "không mã hóa" in captured.err  # plain HTTP: the PIN can be read off the air
     assert "đã dừng chia sẻ" in captured.err
+
+
+def test_browser_downloads_share_the_catalog_guard(client: StarletteClient, out: Path) -> None:
+    build_epub(out / "unsafe.epub", CHAPTERS, title="&lt;script&gt;alert(1)&lt;/script&gt;")
+    assert client.get("/books").status_code == 401
+    page = client.get("/books", headers=_auth())
+    assert page.status_code == 200 and "text/html" in page.headers["content-type"]
+    assert "<script>" not in page.text and "&lt;script&gt;" in page.text
+    assert "no-store" in page.headers["cache-control"]
+    assert "sandbox allow-downloads" in page.headers["content-security-policy"]
+    links = [a.get("href", "") for a in etree.HTML(page.content).iter("a")]
+    assert len(links) == 5
+    for link in links:
+        assert link.startswith("/opds/book/") and link.endswith(".epub")
+        assert client.get(link).status_code == 401
+        assert client.get(link, headers=_auth()).content.startswith(b"PK")
+    assert client.get("/api/v1/volumes", headers=_auth()).status_code == 404
+    assert client.post("/books", headers=_auth()).status_code == 405
+    for _ in range(opds.MAX_FAILURES):
+        client.get("/books", headers=_auth(pin="wrong"))
+    assert client.get("/opds", headers=_auth()).status_code == 429

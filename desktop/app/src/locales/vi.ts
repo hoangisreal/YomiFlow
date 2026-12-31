@@ -756,6 +756,7 @@ export const vi = {
     open: 'Mở thư mục dữ liệu',
   },
   share: {
+    browser: 'Tải EPUB trong trình duyệt',
     title: 'Gửi sách sang máy đọc (OPDS)',
     intro:
       'Cho ứng dụng đọc sách trên điện thoại hay máy đọc (KOReader, Moon+ Reader, FBReader) duyệt và tải các sách bạn đã xuất qua Wi-Fi, khỏi phải cắm cáp.',

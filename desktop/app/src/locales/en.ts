@@ -805,6 +805,7 @@ export const en: Dict = {
     open: 'Open the data folder',
   },
   share: {
+    browser: 'Download EPUBs in a browser',
     title: 'Send books to your reader (OPDS)',
     intro:
       'Lets the reading app on your phone or e-reader (KOReader, Moon+ Reader, FBReader) browse and download the books you exported over Wi-Fi, without a cable.',

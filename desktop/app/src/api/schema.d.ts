@@ -3692,6 +3692,11 @@ export interface components {
              */
             note: string;
             /**
+             * Preview
+             * @default false
+             */
+            preview: boolean;
+            /**
              * Request
              * @default
              */
@@ -9637,6 +9642,7 @@ export interface operations {
         parameters: {
             query?: {
                 chapter?: number | null;
+                q?: string | null;
                 issue?: string | null;
                 status?: ("untranslated" | "machine" | "hand") | null;
             };

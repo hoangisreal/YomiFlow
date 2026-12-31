@@ -193,7 +193,9 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     })),
     '/volumes/1/bible/usage': () => ({ entries: [], nested: [] }),
     '/volumes/1/bible/address': () => ({ revision: db.pairs.revision || `r${db.revision}`, rows: db.pairs.rows }),
-    '/volumes/1/segments': () => db.segments.filter((l) => l.segment.chapter_id === Number(query.get('chapter') ?? 1)),
+    '/volumes/1/segments': () => db.segments.filter((l) => query.has('q')
+      ? l.translation.text.includes(query.get('q')!)
+      : !query.has('chapter') || l.segment.chapter_id === Number(query.get('chapter'))),
     '/volumes/1/step-costs': () => [{ step: 'translate', ...USAGE, calls: 2, failed: 1, seconds: 3 }],
     '/volumes/1/failed-lines': () => [
       {
@@ -1141,6 +1143,27 @@ describe('"next issue"', () => {
     await settle()
   }
 
+  it('resumes a later chapter, but a search result opens its own chapter and line', async () => {
+    const key = 'yomiflow.reader.1.'
+    localStorage.setItem(key, JSON.stringify({ chapter: 2, segment: 4, offset: -37 }))
+    try {
+      await open('/v/1/editor')
+      expect(document.getElementById('para-4')).not.toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: i18n.t('reader.find') }))
+      const input = screen.getByLabelText(i18n.t('reader.findHint'))
+      fireEvent.change(input, { target: { value: 'Dòng 6' } })
+      fireEvent.submit(input.closest('form')!)
+      fireEvent.click(await screen.findByRole('link', { name: /Three · 6/ }))
+      await settle()
+      expect(document.getElementById('seg-6')).not.toBeNull()
+      expect(router.state.location.search).toMatchObject({ chapter: 3, segment: 6 })
+      expect(writes).toEqual([])
+    } finally {
+      await go('/v/1')
+      localStorage.removeItem(key)
+    }
+  })
+
   it('goes on to the next chapter that has any, and round again', async () => {
     await open('/v/1/editor', { chapter: 1 })
     for (let i = 0; i < 4; i += 1) await press()
@@ -1650,6 +1673,27 @@ describe('what is typed is never dropped without a word', () => {
     fireEvent.click(screen.getByRole('button', { name: i18n.t('common.confirm') }))
     await settle()
     expect(router.state.location.pathname).toBe('/settings')
+  })
+
+  it('keeps a paid preview across paragraphs without saving or locking the line', async () => {
+    await open('/v/1/editor', { chapter: 1 })
+    fireEvent.click(para(1))
+    fireEvent.click(screen.getByText(i18n.t('editor.redoLine')))
+    type(screen.getByLabelText(i18n.t('editor.redoHint')), 'Use a softer voice')
+    fireEvent.click(screen.getByText(i18n.t('editor.redoPreview')))
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('common.confirm') }))
+    await settle()
+    expect(writes).toMatchObject([{ path: '/volumes/1/jobs', body: {
+      kind: 'segments', segment_ids: [1], preview: true, note: 'Use a softer voice',
+    } }])
+    fireEvent.click(para(2))
+    await jobEvent(jobRow({ id: 1, outcome_data: { preview: 'Dòng thử.' } }))
+    fireEvent.click(para(1))
+    fireEvent.click(screen.getByText(i18n.t('editor.redoLine')))
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('editor.redoUse') }))
+    expect(box(1)).toHaveValue('Dòng thử.')
+    expect(db.segments[0].translation).toMatchObject({ text: 'Dòng 1.', human_locked: false })
+    type(box(1), 'Dòng 1.')
   })
 
   it("keeps a half-typed translator's note when another paragraph opens", async () => {

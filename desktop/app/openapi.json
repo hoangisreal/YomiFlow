@@ -3416,6 +3416,11 @@
       "title": "Note",
       "type": "string"
      },
+     "preview": {
+      "default": false,
+      "title": "Preview",
+      "type": "boolean"
+     },
      "request": {
       "default": "",
       "maxLength": 2000,
@@ -14099,6 +14104,22 @@
         }
        ],
        "title": "Chapter"
+      }
+     },
+     {
+      "in": "query",
+      "name": "q",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Q"
       }
      },
      {

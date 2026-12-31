@@ -526,6 +526,18 @@ def test_replacement_rules_crud_preview_and_apply(ctx: Ctx) -> None:
     assert client.post(f"/api/v1/volumes/{vid + 99}/rules/apply").status_code == 404
 
 
+def test_whole_book_search_source_and_target(ctx: Ctx) -> None:
+    client, _, vid = ctx
+    url = f"/api/v1/volumes/{vid}/segments"
+    lines = client.get(url, params={"q": "GUILD hall"}).json()
+    assert len(lines) == 1
+    sid = lines[0]["segment"]["id"]
+    assert client.put(f"/api/v1/segments/{sid}", json={"text": "Một mái nhà."}).status_code == 200
+    assert client.get(url, params={"q": "MÁI"}).json()[0]["segment"]["id"] == sid
+    assert client.get(url, params={"q": "%_"}).json() == []
+    assert client.get("/api/v1/volumes/99999/segments?q=word").status_code == 404
+
+
 def test_suspect_pair_links_to_actual_edge_without_declaring_every_line_wrong(
     tmp_path: Path,
 ) -> None:
@@ -574,3 +586,13 @@ def test_suspect_pair_links_to_actual_edge_without_declaring_every_line_wrong(
     assert row["related"] == 6 and row["flagged"] == 5 and "Mày" in row["example"]
     assert row["key"] == client.get(base + "/bible/address").json()["rows"][0]["key"]
     assert client.get(base + "/bible").json()["bible"]["edges"][0]["status"] == "confirmed"
+
+
+def test_search_matches_the_visible_line_not_its_tags(ctx: Ctx) -> None:
+    client, settings, vid = ctx
+    with open_db(settings.db_path) as conn:
+        seg = next(s for s in repo.list_segments(conn, volume_id=vid) if "<t1>" in s.source_text)
+        repo.set_human_translation(conn, segment_id=seg.id, text="<t1>Đêm</t1> buông.")
+    url = f"/api/v1/volumes/{vid}/segments"
+    assert client.get(url, params={"q": "đêm buông"}).json()[0]["segment"]["id"] == seg.id
+    assert not client.get(url, params={"q": "t1"}).json()

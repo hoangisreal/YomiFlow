@@ -1071,6 +1071,10 @@ export const vi = {
     suggestionTermAdded: 'Đã thêm “{{source}}” → “{{target}}” vào sổ tay. Sổ tay chỉ áp cho các lần dịch sau.',
   },
   reader: {
+    find: 'Tìm trong tập',
+    findHint: 'Tìm trong bản gốc và bản dịch',
+    nothing: 'Không tìm thấy đoạn nào.',
+    closeFind: 'Đóng tìm kiếm',
     mode: 'Cách xem',
     read: 'Đọc',
     side: 'Song song',
@@ -1098,6 +1102,12 @@ export const vi = {
     },
   },
   editor: {
+    redoLine: 'Dịch lại câu này',
+    redoHint: 'Yêu cầu riêng (tối đa 500 ký tự)',
+    redoAsk: 'Dùng model dịch để tạo một bản xem trước? Bản hiện tại sẽ được giữ nguyên.',
+    redoUse: 'Đưa vào ô sửa',
+    redoMissing: 'Không có bản xem trước. Kiểm tra lịch sử tác vụ.',
+    redoPreview: 'Xem trước',
     origins: {
       llm: 'AI',
       fallback: 'Model dự phòng',

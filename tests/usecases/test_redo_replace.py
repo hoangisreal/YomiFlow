@@ -188,3 +188,40 @@ def test_redo_accepts_a_short_answer_for_a_long_rejected_line(tmp_path: Path) ->
     stats = _translator(db, redo).fix_lines(vol, {seg.id: ["còn tiếng Anh"]}, mode="redo")
     assert stats.segments_written == 1
     assert repo.get_translations(conn, [seg.id])[seg.id].text == "“Chào,” Rin nói."
+
+
+def test_single_line_preview_keeps_current_and_history_until_accepted(tmp_path: Path) -> None:
+    settings, vid = _echo_volume(tmp_path)
+    client = TestClient(base_url="http://localhost", app=create_app(settings))
+    base = f"/api/v1/volumes/{vid}"
+    line = client.get(f"{base}/segments?q=river").json()[0]
+    sid = line["segment"]["id"]
+    url = f"/api/v1/segments/{sid}"
+    history = client.get(url + "/attempts").json()
+    job = {"kind": "segments", "segment_ids": [sid], "preview": True, "note": "x" * 500}
+    assert client.post(base + "/jobs", json=job | {"note": "x" * 501}).status_code == 422
+    assert client.post(base + "/jobs", json=job | {"issue": "echo"}).status_code == 422
+    result = _wait(client, client.post(base + "/jobs", json=job).json()["job_id"])
+    data = result["outcome_data"]
+    assert isinstance(data, dict) and data["preview"] == "Night fell over the river."
+    assert client.get(url + "/attempts").json() == history
+    assert client.get(f"{base}/segments?q=river").json()[0]["translation"] == line["translation"]
+    saved = client.put(url, json={"text": "Đêm buông trên sông.", "seen": data["preview"]})
+    assert saved.json()["translation"]["human_locked"]
+    assert len(client.get(url + "/attempts").json()) == len(history) + 1
+    assert (
+        _wait(client, client.post(base + "/jobs", json=job).json()["job_id"])["outcome"]
+        == "segments_skipped"
+    )
+
+
+def test_malformed_preview_does_not_count_as_a_failed_translation(tmp_path: Path) -> None:
+    db, conn, vid = fixture_volume(tmp_path)
+    _translator(db, MockProvider(responder=translator_responder)).translate_volume(vid)
+    sid = repo.list_segments(conn, volume_id=vid)[0].id
+    before = repo.newest_attempts(conn, vid)
+    preview: list[str] = []
+    engine = _translator(db, MockProvider(responder=lambda _req: "missing line"))
+    stats = engine.fix_lines(vid, {sid: ["brief"]}, mode="redo", preview=preview)
+    assert not preview and stats.segments_failed == 1
+    assert repo.newest_attempts(conn, vid) == before

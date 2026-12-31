@@ -59,6 +59,7 @@ export function useStartJob(vid: number) {
         characters: [],
         segment_ids: [],
         note: '',
+        preview: false,
         request: '',
         review_characters: false,
         ...job,

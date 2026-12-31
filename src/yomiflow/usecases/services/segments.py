@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import sqlite3
+import unicodedata
 from collections.abc import Collection
 from typing import Literal
 from uuid import uuid4
 
 from pydantic import BaseModel
 
+from yomiflow.content.segment.placeholder import Skeleton
 from yomiflow.engines.lines import translator_note_of
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.translate.audit import load_review_report
@@ -76,6 +78,7 @@ def list_segment_views(
     chapter_id: int | None = None,
     issue_code: str | None = None,
     status: LineStatus | None = None,
+    query: str | None = None,
 ) -> list[SegmentView]:
     """A volume's (or chapter's) lines; ``issue_code`` keeps lines with that open QA issue,
     ``status`` lines not yet translated, machine-translated or edited by hand."""
@@ -93,6 +96,13 @@ def list_segment_views(
         views = [v for v in views if any(i.code == issue_code for i in v.issues)]
     if status:
         views = [v for v in views if _status_of(v) == status]
+    if query and (needle := unicodedata.normalize("NFC", query.strip()).casefold()):
+        views = [
+            v
+            for v in views
+            if needle in v.segment.plain_text.casefold()
+            or (v.translation and needle in Skeleton(v.translation.text).plain.casefold())
+        ]
     return views
 
 

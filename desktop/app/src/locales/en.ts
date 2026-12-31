@@ -1134,6 +1134,10 @@ export const en: Dict = {
     suggestionTermAdded: 'Added “{{source}}” → “{{target}}” to the notebook. The notebook only steers later translations.',
   },
   reader: {
+    find: 'Find in book',
+    findHint: 'Search source and translation',
+    nothing: 'No matching passages.',
+    closeFind: 'Close search',
     mode: 'View',
     read: 'Read',
     side: 'Side by side',
@@ -1163,6 +1167,12 @@ export const en: Dict = {
     },
   },
   editor: {
+    redoLine: 'Retranslate this line',
+    redoHint: 'Instructions (up to 500 characters)',
+    redoAsk: 'Use the translation model to preview a new version? The current line will not change.',
+    redoUse: 'Use in editor',
+    redoMissing: 'No preview available. Check the job history.',
+    redoPreview: 'Preview',
     origins: {
       llm: 'AI',
       fallback: 'Fallback model',

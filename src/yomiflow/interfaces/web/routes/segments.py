@@ -35,13 +35,14 @@ def add_routes(r: APIRouter, settings: Settings) -> None:
     def segments(
         vid: int,
         chapter: int | None = None,
+        q: str | None = None,
         issue: str | None = None,
         status: services.LineStatus | None = None,
     ) -> list[services.SegmentView]:
         """Lines of a volume or chapter; ``issue`` = open QA code, ``status`` = translation."""
         return store_call(
             lambda: services.list_segment_views(
-                settings, vid, chapter_id=chapter, issue_code=issue, status=status
+                settings, vid, chapter_id=chapter, issue_code=issue, status=status, query=q
             )
         )
 

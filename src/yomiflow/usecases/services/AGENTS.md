@@ -19,13 +19,13 @@
 - `__init__.py`: re-exports every use case
 - `locks.py`: `volume_lock`, `series_locked` · `runners.py`: `volume_budget`, `make_runner`, `offpeak_gate`, `RetryNotice`
 - `volumes.py`: `import_book`, `import_sample`, `reimport`, `library`, `volume_summary`, `estimate`, `remove_volume`
-- `incoming.py`: `stage_book`, `import_incoming`, `sweep_incoming` (books waiting)
+- `incoming.py`: `stage_book`, `import_incoming`, `sweep_incoming`
 - `arrange.py`: `arrange_volumes` (undoable), `merge_plan`, `rename_series`,
   `order_series`
 - `resets.py`: `reset`, `reset_preview` (back to untranslated; only here do hand edits go)
 - `phase1.py`: `prescan`, `approve_bible` · `queues.py`: `run_series_queue`, `run_queue`, `queue_volumes`
   (per mode), `within_series_budget`
-- `translation.py`: `translator`, `spare_models` (who gets refused or failed lines), `translate`, `start_over` (marks
+- `translation.py`: `translator`, `spare_models`, `translate`, `start_over` (marks
   lines, calls no model), `unfinished_start_over`, `too_many_failed` (when failed lines stop a run), `fix_pronouns`,
   `retranslate_segments`, `redo_segments` (lock-free), `retranslate_for_bible`
 - `routes.py`: `route_view`, `switch_route` (model of a running job)
@@ -39,8 +39,8 @@
   `notebook_share.py`: `share_notebook`, `preview_shared`, `merge_shared` ·
   `notebook_suggest.py`: `suggest_changes`, `proposal_view`
 - `address.py`: `address_review`, `set_edge_relation`, `set_edge_words`
-- `segments.py`: `edit_segment`, `apply_suggestion`, `apply_suggestions`, `undo_suggestions`, `dismiss_finding` (the AI review's findings), `unlock_segment` · `translator_notes.py`: `set_translator_notes`
-- `quality.py`: `qa`, `issue_page`, `keep_phrase` · `rules.py`: `find_replace`, `add_rule`
+- `segments.py`: `edit_segment`, `apply_suggestion`, `apply_suggestions`, `undo_suggestions`, `dismiss_finding`, `unlock_segment` · `translator_notes.py`: `set_translator_notes`
+- `quality.py`: `qa`, `issue_page`, `AddressEvidence`, `keep_phrase` · `rules.py`: `find_replace`, `add_rule`
 - `suggestions.py`: `rule_suggestions` · `reference.py`: `add_reference`, `learn_from_reference`
 - `connections.py`: `list_connection_views`, `upsert_custom_provider`
 - `secret_store.py`: `use_secret_store`, `unlock_vault`, `setup_secret_backend`

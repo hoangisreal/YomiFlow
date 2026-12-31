@@ -1,6 +1,6 @@
 # ADR-0007: QA only reports; hand edits are inviolable; exports are re-validated
 
-**Status:** accepted (amended 2026-12-27)
+**Status:** accepted (amended 2026-12-31)
 
 ## Decision
 - **Hand edits (`human_locked`) are never overwritten**: a guard in the transaction, a SQL condition and a trigger.
@@ -16,6 +16,9 @@
   added reference translation stay.
 - **QA warns and changes nothing.** It is negative: only pronouns the active edge forbids are flagged, with filters
   for third persons and nouns (`anh ấy`, `cô giáo`, `bà con`); a dropped pronoun is fine.
+- **Possible role reversal** is an advisory finding only, separate from wrong vocabulary. Require
+  an aligned English active clause and its two explicit Vietnamese roles in reverse; never infer
+  reversal just from word order or missing words. The benchmark uses the same exception check.
 - **The source settles what the Vietnamese leaves open** (changed 2026-12-24): `mình`/`ta` counts only when the
   English has an *I*, `bạn` not when it has a *friend*, words inside ‘…’ belong to someone else, and speech without a
   speaker note takes the speaker of its line. "On purpose" (`|p=`) excuses only the words it names. On a library of

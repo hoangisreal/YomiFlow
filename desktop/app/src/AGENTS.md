@@ -1,6 +1,6 @@
 # `desktop/app/src/` — shared UI, hooks and pure logic
 
-The screens have their own guide, `pages/`; the bookshelf's logic too, `lib/library/`.
+Other guides: `pages/` (screens), `lib/library/` (bookshelf).
 
 ## Files
 App
@@ -20,7 +20,7 @@ App
 - `components/QuickSearch.tsx`: `QuickSearch` (Ctrl/⌘+K) · `components/SearchSelect.tsx`: `SearchSelect`
 - `components/ImportProvider.tsx`: `ImportProvider` · `components/ImportSheet.tsx`: `ImportSheet`, `ImportCard`
 - `components/BookCover.tsx`: `BookCover` · `components/VolumeCrumb.tsx`: `VolumeCrumb`
-- `components/IssueTools.tsx`: `QaRules`, `KeepForm` · `components/CoverageNotice.tsx`: `CoverageNotice`
+- `components/IssueTools.tsx`: `QaRules`, `KeepForm`, `PairEvidence` · `components/CoverageNotice.tsx`: `CoverageNotice`
 - `components/ExportStylePanel.tsx`: `ExportStylePanel` · `components/ReviewReportCard.tsx`: `ReviewReportCard`
 - `components/RunModeSwitch.tsx`: `RunModeSwitch`, `ModeOption`
 - `components/Menu.tsx`: `Menu` (actions at a point) · `components/FormDialog.tsx`: `FormDialog`

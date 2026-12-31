@@ -21,7 +21,7 @@ async function table(names: string[]) {
   const queue = importQueue({
     read: async (file): Promise<Incoming> => ({
       id: file.name, name: file.name, kind: 'txt', title: file.name, series: 'Guessed', known_series: false,
-      volume: Number.parseInt(file.name, 10), same_book: null, has_cover: false,
+      volume: Number.parseInt(file.name, 10), same_book: null, has_cover: false, language_warning: false,
     }),
     commit: async (_, body) => commits.push(body),
     drop: async () => undefined, books: () => [], onImported: () => undefined, onDoubt: () => undefined,

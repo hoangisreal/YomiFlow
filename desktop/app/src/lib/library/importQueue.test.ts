@@ -6,7 +6,7 @@ const file = (name: string) => new File(['x'], name)
 let ids = 0
 const incoming = (over: Partial<Incoming> = {}): Incoming => ({
   id: `id${(ids += 1)}`, name: 'a.epub', kind: 'epub', title: 'Lantern Days 1', series: 'Lantern Days', known_series: false,
-  volume: 1, same_book: null, has_cover: false, ...over,
+  volume: 1, same_book: null, has_cover: false, language_warning: false, ...over,
 })
 
 /** The file's name says what it is: "3.epub" is volume 3, "x.epub" has none. */
@@ -127,6 +127,16 @@ describe('importing books', () => {
 })
 
 describe('files dropped on a shelf', () => {
+  it('stops a direct import for a language check and accepts a manual choice', async () => {
+    const { q, io, commits, settled, keys } = setup({ read: async () => incoming({ language_warning: true }) })
+    q.add([file('1.epub')], 'Harbour')
+    await settled()
+    expect(io.onDoubt).toHaveBeenCalledOnce()
+    expect(commits).toEqual([])
+    q.start(keys(), { source_lang: 'ja' })
+    await vi.waitFor(() => expect(commits[0]?.source_lang).toBe('ja'))
+  })
+
   it('go straight into its series', async () => {
     const { q, io, commits } = setup({}, [{ series_name: 'Harbour', ordinal: 1 }])
     q.add([file('2.epub'), file('3.epub')], 'Harbour')

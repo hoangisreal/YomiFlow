@@ -9,7 +9,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from yomiflow.content.bible.match import TermMatcher
-from yomiflow.content.bible.model import GROUP, Bible, Character
+from yomiflow.content.bible.model import GROUP, Bible, Character, Edge
 from yomiflow.content.bible.terms import spelling_key
 from yomiflow.content.segment.structure import SPEECH_QUOTES
 from yomiflow.engines.lines import (
@@ -204,22 +204,28 @@ def check_segment(
         said = vi_quotes[note.utterance - 1]
         original = speech[note.utterance - 1].text if lang == "en" else None
         also = called_words(bible, sp.id, dst, at, original or "")
-        bad = forbidden_pronouns(said, edge.self_term, edge.other_term, original, also)
-        if bad and note.deviation:
-            # "On purpose" covers the words it names. Weak models add the mark to half of their
-            # lines, most of them by the table, and some of the rest use a third form.
-            meant = f"{edge.self_term} {re.sub(r'[/,]', ' ', note.deviation)}"
-            if not forbidden_pronouns(said, meant, edge.other_term, original, also):
-                issues.append(
-                    Issue(
-                        sid,
-                        "dev",
-                        "deviation",
-                        f"{note.segment}#{note.utterance} {note.speaker}>{note.addressee} "
-                        f"cố ý dùng {note.deviation}",
-                    )
+        bad, exception, swapped = address_check(said, edge, original, also, note.deviation)
+        if swapped:
+            issues.append(
+                Issue(
+                    sid,
+                    "warning",
+                    "role_swap",
+                    f"{sp.code}→{note.addressee}: có thể đảo vai người nói và người nghe "
+                    f"({edge.self_term}/{edge.other_term})",
                 )
-                continue
+            )
+        if exception:
+            issues.append(
+                Issue(
+                    sid,
+                    "dev",
+                    "deviation",
+                    f"{note.segment}#{note.utterance} {note.speaker}>{note.addressee} "
+                    f"cố ý dùng {note.deviation}",
+                )
+            )
+            continue
         if bad:
             issues.append(
                 Issue(
@@ -237,6 +243,42 @@ def check_segment(
                 Issue(sid, "warning", "glossary", f"Thiếu thuật ngữ đã chốt: {source} → {target}")
             )
     return issues
+
+
+# Only unambiguous active clauses with explicit subject and object in both languages.
+# Word order alone also reverses for passive voice, fronted objects and reported speech.
+_ACTIVE = re.compile(
+    r"(?:i(?: will|['’]ll)? (?:call|help|meet|see|love|miss|thank) you|"
+    r"you(?: will|['’]ll)? (?:call|help|meet|see|love|miss|thank) me)"
+)
+_TRANSITIVE = re.compile(r"(\w+) (?:sẽ |đã )?(?:gọi(?: cho)?|giúp|gặp|thấy|yêu|nhớ|cảm ơn) (\w+)")
+
+
+def address_check(
+    said: str, edge: Edge, original: str | None, also: dict[int, set[str]], deviation: str | None
+) -> tuple[list[str], bool, bool]:
+    """Forbidden forms, justified exception and suspected reversal, shared with the benchmark."""
+    mine, theirs = edge.self_term.lower(), edge.other_term.lower()
+    bad = forbidden_pronouns(said, mine, theirs, original, also)
+    if bad and deviation:
+        meant = mine + " " + re.sub(r"[/,]", " ", deviation)
+        if not forbidden_pronouns(said, meant, theirs, original, also):
+            return [], True, False
+    if original and not also and mine != theirs and not bad:
+        trim = ' “”.!?,‘’"'
+        source = original.strip(trim).lower()
+        clause = _TRANSITIVE.fullmatch(said.strip(trim).lower())
+        if clause and _ACTIVE.fullmatch(source):
+            reversed_roles = (theirs, mine) if source.startswith("i") else (mine, theirs)
+            return [], False, clause.groups() == reversed_roles
+    return bad, False, False
+
+
+def unambiguous_notes(raw: str) -> list[Note]:
+    """One vote per quote, none if the translator gave conflicting attributions."""
+    notes = list(dict.fromkeys(parse_notes(raw)))
+    counts = Counter(n.utterance for n in notes)
+    return [n for n in notes if counts[n.utterance] == 1]
 
 
 def spoken(vi: str) -> list[str]:

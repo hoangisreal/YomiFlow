@@ -131,6 +131,7 @@ export const vi = {
     openVolume: 'Mở tập {{ordinal}}',
   },
   imports: {
+    languageWarning: 'Có thể sách không phải tiếng Anh hay Nhật. Kiểm tra ngôn ngữ nguồn bên dưới trước khi nhập.',
     list: 'Sách chờ nhập',
     moreFiles: 'Thêm tệp…',
     pickFolder: 'Chọn thư mục…',
@@ -654,6 +655,7 @@ export const vi = {
         glossary_drift: 'Thuật ngữ dịch không đều',
         length: 'Độ dài bất thường',
         pronoun: 'Xưng hô khác sổ tay',
+        role_swap: 'Có thể đảo vai',
         pronoun_flip: 'Xưng hô đổi giữa chừng',
         quotes: 'Dấu ngoặc lời thoại',
         repeat: 'Lặp từ',
@@ -1185,6 +1187,7 @@ export const vi = {
     quotes: 'Dấu ngoặc kép lệch cặp: {{opening}} mở, {{closing}} đóng',
     utterances: 'Số lời thoại lệch: nguồn {{source}}, bản dịch {{target}}',
     deviation: '{{where}} cố ý dùng {{words}}',
+    roleSwap: '{{pair}}: có thể đảo vai người nói và người nghe ({{terms}})',
     pronoun: '{{pair}}: dùng “{{words}}” nhưng bảng xưng hô là {{terms}}',
     pronounFlip: '{{pair}}: đổi xưng hô từ “{{before}}” sang “{{after}}” ở chương {{chapter}} đoạn {{line}} mà sổ tay chưa ghi cặp xưng hô này — thêm cặp (có mốc nếu quan hệ đổi thật)',
     glossary: 'Thiếu thuật ngữ đã chốt: {{source}} → {{target}}',
@@ -1211,6 +1214,8 @@ export const vi = {
     remark: 'có lời nhận xét của AI thay vì bản dịch',
   },
   bible: {
+    related: '{{related}} đoạn liên quan · {{flagged}} đoạn bị cảnh báo, chưa xác nhận sai',
+    inspectPair: 'Kiểm tra cặp này',
     tabsLabel: 'Phần của sổ tay',
     tabs: { people: 'Nhân vật', pairs: 'Xưng hô', terms: 'Thuật ngữ', style: 'Văn phong', ask: 'Nhờ AI', files: 'Tệp' },
     findPerson: 'Tìm nhân vật',

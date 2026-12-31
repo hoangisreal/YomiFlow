@@ -33,6 +33,11 @@ def _hermetic_env(
     # An exported YOMIFLOW_CONFIG would point config_path() (and app-settings.json, which the
     # Settings API writes) at the developer's real files.
     monkeypatch.delenv("YOMIFLOW_CONFIG", raising=False)
+    # Tests use in-process providers and loopback servers. A host SOCKS proxy can make
+    # even constructing an offline SDK client require an optional transport.
+    for name in ("ALL_PROXY", "HTTP_PROXY", "HTTPS_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.lower(), raising=False)
     # Settings() / the sidecar default to the per-user data dir: never the developer's library.
     monkeypatch.setenv("YOMIFLOW_DATA_DIR", str(tmp_path_factory.mktemp("yf-data")))
     keys.reset_for_tests()

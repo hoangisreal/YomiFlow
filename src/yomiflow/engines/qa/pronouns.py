@@ -356,6 +356,15 @@ def forbidden_pronouns(
             turned = [set()]
         starts = [at for at, _ in ours] if sure else [0]
         others = [_Others(vi, en, mine, theirs, sure) for vi, en in pairs]
+    # Word boundaries also occur inside a hyphenated noun or a chant copied intact.
+    # Mask just these occurrences so an actual "cô" or "ta" elsewhere is still checked.
+    utterance = re.sub(r"\b(?:sô|sóc)-cô-la\b", lambda m: "…" * len(m[0]), utterance, flags=re.I)
+    if source is not None and "-" in utterance:
+        chant = re.compile(r"\bta(?:-\w+){2,}\b", re.I)
+        copied = {word.lower() for word in chant.findall(source)}
+        utterance = chant.sub(
+            lambda m: "…" * len(m[0]) if m[0].lower() in copied else m[0], utterance
+        )
     tokens = list(WORD.finditer(utterance))
     found: list[str] = []
     for i, m in enumerate(tokens):
@@ -379,6 +388,8 @@ def forbidden_pronouns(
         if w in CHECKED_KINSHIP:
             if prev in KINSHIP_PREV or nxt in KINSHIP_NEXT:
                 continue
+            if w == "anh" and prev == "hoa" and nxt == "đào":
+                continue  # not "anh đào đất", where đào is a verb
             if w == "anh" and (prev in ANH_COMPOUND_PREV or nxt in ANH_COMPOUND_NEXT):
                 continue
             if i + 2 < len(tokens) and (nxt, tokens[i + 2].group(0).lower()) in JOB_NEXT:

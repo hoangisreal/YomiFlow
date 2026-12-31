@@ -524,3 +524,53 @@ def test_replacement_rules_crud_preview_and_apply(ctx: Ctx) -> None:
         client.post(f"/api/v1/volumes/{vid + 99}/rules", json={"pattern": "a"}).status_code == 404
     )
     assert client.post(f"/api/v1/volumes/{vid + 99}/rules/apply").status_code == 404
+
+
+def test_suspect_pair_links_to_actual_edge_without_declaring_every_line_wrong(
+    tmp_path: Path,
+) -> None:
+    settings = Settings(data_dir=tmp_path / "d").all_on("echo")
+    settings.ensure_dirs()
+    book = build_epub(
+        tmp_path / "dialogue.epub", [Chapter("a.xhtml", "One", "<p>“You are late.”</p>" * 6)]
+    )
+    with open_db(settings.db_path) as conn:
+        vid = import_epub(conn, book, books_dir=settings.books_dir, series="S")
+        bible = Bible.model_validate(
+            {
+                "series": "S",
+                "characters": [
+                    {"id": "a", "name": "Lan", "code": "la"},
+                    {"id": "b", "name": "Min", "code": "mi"},
+                ],
+                "edges": [
+                    {
+                        "src": "a",
+                        "dst": "b",
+                        "self_term": "tôi",
+                        "other_term": "cậu",
+                        "status": "confirmed",
+                    }
+                ],
+            }
+        )
+        with transaction(conn):
+            save_bible(conn, repo.get_volume(conn, vid).series_id, bible)
+            for i, s in enumerate(repo.list_segments(conn, volume_id=vid)):
+                repo.write_machine_translation(
+                    conn,
+                    segment_id=s.id,
+                    text="“Mày đến muộn rồi.”" if i < 5 else "“Cậu đến muộn rồi.”",
+                    origin="llm",
+                    model="m",
+                    cache_key=None,
+                    notes=f"⟦{s.ordinal}#1|la>mi⟧",
+                )
+    services.rerun_qa(settings, vid)
+    client = TestClient(create_app(settings), base_url="http://localhost")
+    base = f"/api/v1/volumes/{vid}"
+    items = client.get(base + "/issues/page?code=bible_suspect").json()["items"]
+    row = items[0]["address"][0]
+    assert row["related"] == 6 and row["flagged"] == 5 and "Mày" in row["example"]
+    assert row["key"] == client.get(base + "/bible/address").json()["rows"][0]["key"]
+    assert client.get(base + "/bible").json()["bible"]["edges"][0]["status"] == "confirmed"

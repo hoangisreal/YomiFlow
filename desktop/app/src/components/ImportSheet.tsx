@@ -251,6 +251,7 @@ const Row = memo(function Row({
               <span className="min-w-0 whitespace-pre-line">{item.error}</span>
             </p>
           )}
+          {!busy && incoming?.language_warning && <p role="alert" className="text-amber">{t('imports.languageWarning')}</p>}
           {!busy && doubt && (
             <p className={BLOCKING.has(doubt) && item.chosen ? 'text-rust' : 'text-amber'}>
               {doubt === 'same_book' && same

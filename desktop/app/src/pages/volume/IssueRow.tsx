@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, ApiError, unwrap } from '../../api/client'
-import { KeepForm, LINK } from '../../components/IssueTools'
+import { PairEvidence, KeepForm, LINK } from '../../components/IssueTools'
 import { AREA, Button, ErrorBox } from '../../components/ui'
 import { dropIssue, issuePageKey, type IssueItem, type IssuePage } from '../../lib/text/issuePage'
 import { readableIssueMessage, suggestKeep, TEACHABLE } from '../../lib/text/issues'
@@ -81,6 +81,7 @@ export function IssueRow({
         <span className="min-w-0 flex-1 basis-80">
           {row && <span className="mb-0.5 block text-reading-vi">{shown(row)}</span>}
           <span className="text-ink-muted">{readableIssueMessage(issueText(issue.message, t), characters)}</span>
+          <PairEvidence vid={vid} item={item} />
         </span>
         <span className="flex shrink-0 flex-wrap gap-3">
           {row && (
@@ -88,7 +89,7 @@ export function IssueRow({
               {t('flow.fix')}
             </button>
           )}
-          {issue.code === 'bible_suspect' && (
+          {issue.code === 'bible_suspect' && !item.address?.length && (
             <Link className={LINK} to="/v/$vid/bible" params={{ vid: String(vid) }}>
               {t('flow.openNotebook')}
             </Link>

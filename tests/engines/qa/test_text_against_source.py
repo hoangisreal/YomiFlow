@@ -243,3 +243,25 @@ def test_an_edit_that_drops_a_sentence_is_refused() -> None:
     bible = _bible()
     worse = regressions(seg, line, "“Tôi hiểu,” tôi nói.", "", said, bible, 1, {1: 1}, set())
     assert any("thiếu một lời thoại" in w for w in worse)
+
+
+@pytest.mark.parametrize(
+    ("source", "vi", "expected"),
+    [
+        ("I love cherry blossoms.", "Tớ thích hoa anh đào.", []),
+        ("I like chocolate.", "Tớ thích sô-cô-la.", []),
+        ("I like chocolate.", "Tớ thích sô cô la.", []),
+        ("You scold me.", "Cô la tớ.", ["pronoun"]),
+        ("I sing ta-ra-da!", "Tớ hát ta-ra-da!", []),
+        ("I sing!", "Ta hát!", ["pronoun"]),
+        ("I sing ta-ra-da!", "Ta hát ta-ra-da!", ["pronoun"]),
+        ("You dig here.", "Anh đào đất ở đây.", ["pronoun"]),
+        ("I will call you.", "Cậu sẽ gọi cho tớ.", ["role_swap"]),
+        ("I will call you.", "Tớ sẽ gọi cho cậu.", []),
+        ("You will call me.", "Cậu sẽ gọi cho tớ.", []),
+        ("I will call you.", "Sẽ gọi sau nhé.", []),
+        ("I will ask you to call me.", "Tớ sẽ nhờ cậu gọi cho tớ.", []),
+    ],
+)
+def test_address_in_context(source: str, vi: str, expected: list[str]) -> None:
+    assert [i.code for i in _check(f"“{source}”", f"“{vi}”", "⟦7#1|A>B⟧")] == expected

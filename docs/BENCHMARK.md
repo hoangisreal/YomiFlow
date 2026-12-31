@@ -12,7 +12,7 @@ sổ tay hay bản dịch.
 | | Tập 1 | Tập 2 | Tập 3 | Tập 4 | Tập 5 | Cả năm tập |
 |---|---:|---:|---:|---:|---:|---:|
 | Đoạn đã dịch | 2.368/2.368 | 2.257/2.257 | 1.937/1.937 | 2.010/2.010 | 1.947/1.947 | **10.519/10.519** |
-| Lời thoại xưng hô đúng sổ tay | 99,8% | 99,9% | 100% | 100% | 100% | **99,9%** (5.437 câu) |
+| Không bị báo lệch (trước khi sửa QA) | 99,8% | 99,9% | 100% | 100% | 100% | **99,9%** (5.437 câu) |
 | Dòng dùng đúng thuật ngữ của sổ tay | 98,1% | 91,3% | 95,8% | 92,3% | 99,4% | **96,1%** (517 dòng) |
 | Lượt gọi model | 177 | 170 | 150 | 137 | 131 | 765 |
 | Token vào / ra | 4,96M / 265k | 4,35M / 253k | 4,62M / 216k | 3,89M / 247k | 4,01M / 220k | 21,8M / 1,20M |
@@ -24,14 +24,26 @@ sổ tay hay bản dịch.
 - **Tập 2 có trợ giúp:** bộ lọc của Google từ chối bước nhận diện nhân vật. Bước đó và 18 chương đọc trước lấy lại từ kết quả
   `deepseek-flash` đã có của chính tập này; phần gộp sổ tay và dịch vẫn do Helium làm. Google còn từ chối thêm 10 lượt lúc dịch
   và rà lại, nên Terra dịch 206 đoạn (9% của tập).
-- **Không tính tập 2:** xưng hô 99,9% (4.205 câu), thuật ngữ 97,5% (402 dòng).
+- **Không tính tập 2:** không bị báo lệch 99,9% (4.205 câu), thuật ngữ 97,5% (402 dòng).
 - **Hạn mức:** cả năm tập đưa hạn mức tuần nhóm Gemini của gói dùng để đo từ 63% xuống 36%. Gói khác sẽ ra số khác.
-- **Trong từng tập không thấy trôi:** chia mỗi tập làm bốn phần, xưng hô đúng sổ tay ở phần nào cũng từ 99,4% trở lên.
+- **Trong từng tập không thấy trôi:** chia mỗi tập làm bốn phần, tỷ lệ không bị báo lệch xưng hô ở phần nào cũng từ 99,4% trở lên.
 - Đa số dòng lệch thuật ngữ là cách nói ngắn hơn hoặc câu bị cắt ngang; có một dòng tên sách còn để tiếng Anh.
 
 ### Sổ tay cũng có lúc sai
 
-Hai con số phần trăm ở trên chỉ nói bản dịch có theo sổ tay không. Sổ tay sai thì câu dịch sai theo mà vẫn được tính là đúng. Soát
+**99,9% không phải độ chính xác.** Trên bản sao năm tập, đo được 5.437/7.031 lời thoại (77,3%),
+tách riêng 15 ngoại lệ có chủ ý và 1.579 câu không đủ dữ kiện để đo. Đã kiểm tra cả **3/3 cảnh báo cũ**:
+hai lần “cô” trong danh từ ghép có gạch nối và một lần “ta” trong chuỗi âm giữ nguyên từ nguồn.
+Cả ba đều báo nhầm về đại từ. Mẫu quá nhỏ để suy rộng; đây là tỷ lệ trong số cảnh báo, không phải
+tỷ lệ báo nhầm trên mọi câu đúng. Sau khi thêm ca đối chứng và sửa, không còn cảnh báo nào trên
+5.437 câu. Khi đếm nguyên từ ở đúng lời thoại, 2.779 câu không có từ nào trong cặp, 1.960 có một
+phía và 698 có cả hai. Lược chủ ngữ không phải lỗi. Có cả hai từ cũng chưa chứng minh vai đúng.
+
+Trước khi sửa, `bench/consistency.py --sample 20` chọn 418 câu (82, 89, 80, 87, 80 theo tập):
+tất cả cảnh báo và tối đa 20 câu mỗi tập cho từng nhóm còn lại, kể cả ngoại lệ và câu chưa đo được.
+Danh sách trộn chỉ gồm mã đoạn và số thứ tự lời thoại. Chưa có nhãn độc lập cho người nói/nghe,
+tính đúng của cặp trong sổ tay, việc dùng đúng cặp và độ tự nhiên. **Chưa đo được tỷ lệ bỏ sót.**
+Sổ tay sai thì câu dịch sai theo mà vẫn có thể không bị báo. Soát
 các cặp đổi xưng hô giữa các tập và các cảnh báo còn mở thì thấy hai chỗ sai, liên quan khoảng 80 câu thoại:
 
 - **Tập 2 và 3:** một bé gái năm tuổi bị xếp vai chị của một nam sinh. Model đọc đúng nhưng quy tắc kính ngữ của app đổi ngược lại.
@@ -39,6 +51,27 @@ các cặp đổi xưng hô giữa các tập và các cảnh báo còn mở th�
 - **Tập 4:** tiếng "Senpai" gọi một người bị model ghi cho người khác, nên một đoạn ngắn xưng "em/chị" với bạn cùng lớp. Chưa sửa.
 
 App tự báo cả hai là "sổ tay có thể sai" ở trang Soát lỗi. Ở chế độ tự động không ai xem cảnh báo này, nên vẫn cần người liếc qua sổ tay.
+
+### Ba hướng tối ưu: đo lại ngoại tuyến, chưa thay mặc định
+
+Trên bản sao 5 tập, áp dụng tiêu chí chọn cảnh của bước rà phiên cho **bản dịch cuối** rồi đối chiếu
+với các lượt `translate.review` thực tế của Helium Low. Đây không phải chạy lại từ bản nháp:
+các lỗi đã sửa sẽ không còn trong đầu vào. Tổng thời gian gọi không phải thời gian trên đồng hồ.
+
+| Cách chọn | Cảnh chọn / 243 | Token vào | Token ra | Tổng thời gian gọi đã ghi (giây) |
+|---|---:|---:|---:|---:|
+| `all` | 243 | 7.961.714 | 169.474 | 1.121,8 |
+| `flagged` | 219 | 7.366.470 | 158.649 | 1.032,8 |
+| `dialogue` | 235 | 7.807.090 | 168.025 | 1.090,5 |
+
+- **Song song:** 760 lượt agy, 11 lượt có lỗi, không có lần thử thêm trong trường `attempts`.
+  Từ thời điểm ghi và độ trễ, ước tính 5.613 giây có một lượt đang chạy và 188 giây có hai lượt.
+  Hai khoảng không cùng khối lượng công việc; chưa so sánh được tốc độ hay hạn mức khi đặt 1 và 2.
+- **Gộp tác vụ:** trong 61 lượt sửa xưng hô có 29 lượt cùng chương với ít nhất một lượt khác
+  (12 nhóm). Trong 36 lượt xử lý QA có 22 lượt như vậy (2 nhóm). Cùng chương chưa chắc có thể
+  gộp: còn phải khớp ngữ cảnh, thứ tự và điểm lưu. Chưa đo phần token phụ trội của agy.
+- Chưa có lượt chạy đối chứng và chấm mù bằng Helium Low trên cùng đầu vào. Không suy ra mức
+  tiết kiệm, độ bất định hoặc mức giảm chất lượng từ các số liệu hồi cứu này.
 
 ### Dịch trong bộ so với dịch riêng một tập
 

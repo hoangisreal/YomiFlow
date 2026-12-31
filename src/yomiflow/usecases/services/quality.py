@@ -5,15 +5,17 @@ from __future__ import annotations
 import functools
 import logging
 import sqlite3
+from collections import Counter
 from collections.abc import Callable
 from typing import Literal
 
 from pydantic import BaseModel
 
 from yomiflow.content.bible.io import load_bible, save_bible
+from yomiflow.content.bible.model import edge_key
 from yomiflow.engines.qa.checks import SWITCHABLE_CODES, run_qa
-from yomiflow.engines.qa.leftovers import EN_STOPWORDS
-from yomiflow.engines.qa.line_checks import Issue
+from yomiflow.engines.qa.leftovers import EN_STOPWORDS, plain
+from yomiflow.engines.qa.line_checks import Issue, spoken, unambiguous_notes, who_to_whom
 from yomiflow.engines.translate import reviewer
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
@@ -95,7 +97,88 @@ class IssueKind(BaseModel):
     lines: int  # distinct lines carrying it
 
 
+class AddressEvidence(BaseModel):
+    key: str
+    related: int
+    flagged: int
+    segment_id: int
+    chapter_id: int
+    example: str
+
+
+def _address_evidence(
+    conn: sqlite3.Connection,
+    volume_id: int,
+    every: list[repo.QaIssueRow],
+    page: list[repo.QaIssueRow],
+) -> dict[int, list[AddressEvidence]]:
+    """Join a stored volume warning to today's dialogue notes, not to a guessed first edge.
+    A pair can have several successive forms of address. Show the evidence for each separately."""
+    suspects = {
+        i.id: i.message.removeprefix("Cặp xưng hô ").split(":")[0].split(" bị ")[0]
+        for i in page
+        if i.code == "bible_suspect"
+    }
+    if not suspects:
+        return {}
+    vol = repo.get_volume(conn, volume_id)
+    bible = load_bible(conn, vol.series_id)
+    flagged = {(i.segment_id, i.message.split(":")[0]) for i in every if i.code == "pronoun"}
+    chapters = {c.id: c.ordinal for c in repo.list_chapters(conn, volume_id)}
+    segments = repo.list_segments(conn, volume_id=volume_id)
+    trs = repo.get_translations(conn, [s.id for s in segments])
+    speech = Counter(
+        u.segment_id
+        for u in repo.list_utterances(conn, [s.id for s in segments])
+        if u.kind == "speech"
+    )
+    groups: dict[tuple[str, str], dict[int, AddressEvidence]] = {}
+    for s in segments:
+        tr = trs.get(s.id)
+        if not tr or not tr.notes or tr.human_locked:
+            continue
+        quotes = spoken(plain(tr.text))
+        if len(quotes) != speech[s.id]:
+            continue
+        for note in unambiguous_notes(tr.notes):
+            pair = who_to_whom(bible, note.speaker, note.addressee)
+            if not pair or not 1 <= note.utterance <= len(quotes):
+                continue
+            speaker, dst = pair
+            label = f"{speaker.code}→{note.addressee}"
+            if label not in suspects.values():
+                continue
+            edge = bible.effective_edge(
+                speaker.id, dst, (vol.ordinal, chapters[s.chapter_id], s.ordinal)
+            )
+            if edge is None:
+                continue
+            key = edge_key(edge)
+            rows = groups.setdefault((label, key), {})
+            rows[s.id] = AddressEvidence(
+                key=key,
+                related=1,
+                flagged=int((s.id, label) in flagged),
+                segment_id=s.id,
+                chapter_id=s.chapter_id,
+                example=plain(tr.text)[:320],
+            )
+    out: dict[int, list[AddressEvidence]] = {}
+    for iid, label in suspects.items():
+        for (name, _), rows in groups.items():
+            if name != label:
+                continue
+            sample = max(rows.values(), key=lambda r: r.flagged)
+            out.setdefault(iid, []).append(
+                sample.model_copy(
+                    update={"related": len(rows), "flagged": sum(r.flagged for r in rows.values())}
+                )
+            )
+    return out
+
+
 class IssueItem(BaseModel):
+    address: list[AddressEvidence] | None = None
     issue: repo.QaIssueRow
     line: SegmentView | None  # the flagged line (None for a volume-level finding)
     before: str | None  # the lines around it, as shown (translation, else the source)
@@ -141,6 +224,7 @@ def issue_page(
             if (code is None or i.code == code) and (group is None or issue_group(i) == group)
         ]
         page = chosen[offset : offset + limit]
+        evidence = _address_evidence(conn, volume_id, every, page)
         wanted = {i.segment_id for i in page if i.segment_id is not None}
         order: list[int] = []
         if wanted:
@@ -172,6 +256,7 @@ def issue_page(
     items = [
         IssueItem(
             issue=i,
+            address=evidence.get(i.id),
             line=views.get(i.segment_id) if i.segment_id is not None else None,
             before=text(at[i.segment_id] - 1) if i.segment_id is not None else None,
             after=text(at[i.segment_id] + 1) if i.segment_id is not None else None,

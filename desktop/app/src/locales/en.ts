@@ -145,6 +145,7 @@ export const en: Dict = {
     openVolume: 'Open volume {{ordinal}}',
   },
   imports: {
+    languageWarning: 'This may not be English or Japanese. Check the source language below before importing.',
     list: 'Books waiting to be imported',
     moreFiles: 'Add files…',
     pickFolder: 'Choose folder…',
@@ -700,6 +701,7 @@ export const en: Dict = {
         glossary_drift: 'Term translated unevenly',
         length: 'Unusual length',
         pronoun: 'Address off the table',
+        role_swap: 'Possible role reversal',
         pronoun_flip: 'Address changes midway',
         quotes: 'Dialogue quote marks',
         repeat: 'Repeated words',
@@ -1253,6 +1255,7 @@ export const en: Dict = {
     quotes: 'Quote marks do not pair up: {{opening}} opening, {{closing}} closing',
     utterances: 'Number of spoken lines differs: {{source}} in the original, {{target}} in the translation',
     deviation: '{{where}} uses {{words}} on purpose',
+    roleSwap: '{{pair}}: speaker and listener may be reversed ({{terms}})',
     pronoun: '{{pair}}: says “{{words}}” but the address table has {{terms}}',
     pronounFlip: '{{pair}}: address terms change from “{{before}}” to “{{after}}” at chapter {{chapter}}, line {{line}}, and the notebook does not have this pair. Add it (with a starting point if the relationship really changes)',
     glossary: 'Confirmed term missing: {{source}} → {{target}}',
@@ -1278,6 +1281,8 @@ export const en: Dict = {
     remark: 'it holds a remark by the AI instead of a translation',
   },
   bible: {
+    related: '{{related}} related passages · {{flagged}} flagged, not confirmed errors',
+    inspectPair: 'Check this pair',
     tabsLabel: 'Parts of the notebook',
     tabs: { people: 'Characters', pairs: 'Forms of address', terms: 'Terms', style: 'Style', ask: 'Ask the AI', files: 'Files' },
     findPerson: 'Find a character',

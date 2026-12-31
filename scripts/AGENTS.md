@@ -23,7 +23,7 @@
 - `bench/run_bench.py`: `run_config`, `write_report` (same chapters, several models)
 - `bench/blind_pack.py`: `pack`, `plant`, `read_judge`, `interval`, `score` (blind judges list errors, the script counts
   the points; no new calls)
-- `bench/consistency.py`: `measure`, `compare` (address and terms by quarter and by volume; no calls)
+- `bench/consistency.py`: `measure`, `compare`, `figures` (quarterly counts, blind `--sample`; no calls)
 - `bench/story_bench.py`: `read_story`, `import_translated`, `tokens`, `review` (every step on `bench/stories/*.txt`, written for
   this project with planted errors; format in `read_story`)
 - `bench/token_report.py`: `load_report`, `format_markdown` (tokens and cost of finished calls)

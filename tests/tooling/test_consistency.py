@@ -95,3 +95,49 @@ def test_lost_context_shows_in_the_quarter_where_it_was_lost(
             "same_translation": 1,
         }
     ]
+
+
+def test_mark_does_not_excuse_a_third_term(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    book = _volume(
+        tmp_path / "one", ["mày"] + ["cậu"] * 7, ["hội quán"] * 8, "cậu", "hội quán", marked=1
+    )
+    assert _module().main([book]) == 0
+    result = json.loads(capsys.readouterr().out)["volumes"][0]
+    assert result["on_purpose"] == 0
+    assert result["address"]["percent"] == 87.5
+    assert result["evidence"] == {
+        "speech": 8,
+        "unscored": 0,
+        "flagged": 1,
+        "both": 7,
+        "one": 0,
+        "neither": 0,
+    }
+
+
+def test_repeated_and_ambiguous_notes_do_not_inflate_coverage(tmp_path: Path) -> None:
+    data = tmp_path / "book"
+    _volume(data, ["cậu"] * 8, ["hội quán"] * 8, "cậu", "hội quán")
+    mod = _module()
+    with open_db(data / "yomiflow.db") as conn, transaction(conn):
+        conn.execute("UPDATE translation SET notes=notes||notes")
+        conn.execute("UPDATE translation SET notes=notes||'⟦1#1|tomo>ri⟧' WHERE segment_id=1")
+        result = mod.figures(mod.measure(conn, 1))
+    assert result["address"]["lines"] == 7 and result["evidence"]["unscored"] == 1
+
+
+def test_blind_sample_includes_every_alert_but_no_labels(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data = _volume(tmp_path / "sample", ["cậu"] * 4 + ["anh"] * 4, ["hội"] * 8, "cậu", "hội", 5)
+    mod = _module()
+    args = [data, "--sample", "1"]
+    assert mod.main(args) == 0
+    sample = json.loads(capsys.readouterr().out)["volumes"][0]["sample"]
+    # Three violations (6-8), one deliberate exception (5), one unflagged from 1-4.
+    assert len(sample) == 5 and all(len(row) == 2 and row[1] == 1 for row in sample)
+    assert {5, 6, 7, 8} < {row[0] for row in sample} <= set(range(1, 9))
+    assert mod.main(args) == 0
+    assert json.loads(capsys.readouterr().out)["volumes"][0]["sample"] == sample

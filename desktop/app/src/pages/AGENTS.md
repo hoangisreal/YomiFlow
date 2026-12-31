@@ -16,7 +16,7 @@ Volume: `Volume` picks the panel by state (`Start`, `Running`, `Finished`)
 - `volume/Start.tsx`: `Start` · `volume/Running.tsx`: `Running` · `volume/Finished.tsx`: `Finished`
 - `volume/LastRun.tsx`: `LastRun`, `LastJob` · `volume/StepActions.tsx`: `StepActions` · `volume/StartOver.tsx`: `StartOver`
 - `volume/IssueRow.tsx`: `IssueRow` · `volume/EstimatePanel.tsx`: `EstimatePanel` · `volume/Contents.tsx`: `Contents`
-- `volume/ExportActions.tsx`: `ExportActions`, `ExportReportView`
+- `volume/ExportActions.tsx`: `ExportActions`, `Illustrations`, `ExportReportView`
 
 Editor
 - `editor/Editor.tsx`: `Editor` · `editor/Reader.tsx`: `Reader` (read mode), `Paragraph`

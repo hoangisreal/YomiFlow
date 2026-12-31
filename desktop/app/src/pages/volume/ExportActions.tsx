@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api, unwrap } from '../../api/client'
 import { ExportStylePanel } from '../../components/ExportStylePanel'
 import { Button, ErrorBox, INPUT, StatusChip } from '../../components/ui'
+import { loadCover } from '../../lib/ui/cover'
 import { useConfirm } from '../../lib/ui/confirm'
 import { getExportStyle, NEUTRAL_STYLE, runStyledExport, type ExportStyle } from '../../lib/ui/features'
 import { written } from '../../lib/jobs/finished'
@@ -25,6 +26,7 @@ export function ExportActions({ s, primary = false }: { s: Summary; primary?: bo
   const [title, setTitle] = useState('')
   // Off by default: the bilingual book is for checking or learning, the plain one for reading.
   const [bilingual, setBilingual] = useState(false)
+  const [captions, setCaptions] = useState<Record<string, string>>({})
   const savedStyle = useQuery({
     queryKey: ['export-style'],
     queryFn: getExportStyle,
@@ -37,6 +39,7 @@ export function ExportActions({ s, primary = false }: { s: Summary; primary?: bo
         allow_stale: allowStale,
         title: title.trim() || null,
         bilingual,
+        captions: Object.fromEntries(Object.entries(captions).filter(([, text]) => text.trim())),
         style: effectiveStyle,
       }),
     onSuccess: () => {
@@ -100,6 +103,7 @@ export function ExportActions({ s, primary = false }: { s: Summary; primary?: bo
           )}
         </span>
       </label>
+      <Illustrations vid={vid} captions={captions} onChange={(id, text) => setCaptions(prev => ({ ...prev, [id]: text }))} />
       <ExportStylePanel value={effectiveStyle} onChange={setStyleDraft} />
       <div className="flex flex-wrap items-center gap-2">
         <Button
@@ -183,6 +187,66 @@ export function ExportActions({ s, primary = false }: { s: Summary; primary?: bo
       {doExport.isError && <ErrorBox error={doExport.error} />}
       {save.isError && save.variables === vid && <ErrorBox error={save.error} />}
     </div>
+  )
+}
+
+function Illustrations({ vid, captions, onChange }: {
+  vid: number
+  captions: Record<string, string>
+  onChange: (id: string, text: string) => void
+}) {
+  const { t } = useTranslation()
+  const [open, setOpen] = useState(false)
+  const [selected, setSelected] = useState('')
+  const images = useQuery({
+    queryKey: ['illustrations', vid],
+    enabled: open,
+    staleTime: Infinity,
+    queryFn: async () => unwrap(await (await api()).GET('/api/v1/volumes/{vid}/illustrations', {
+      params: { path: { vid } },
+    })),
+  })
+  const id = selected || images.data?.[0]
+  const [preview, setPreview] = useState<{ id: string; url: string | null }>()
+  useEffect(() => {
+    if (!open || !id) return
+    let gone = false
+    let objectUrl: string | null = null
+    void loadCover(`/api/v1/volumes/${vid}/illustrations/${id}`, 900).then(url => {
+      if (gone) {
+        if (url) URL.revokeObjectURL(url)
+        return
+      }
+      objectUrl = url
+      setPreview({ id, url })
+    }, () => { if (!gone) setPreview({ id, url: null }) })
+    return () => {
+      gone = true
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [id, open, vid])
+  return (
+    <details className="max-w-md space-y-2" onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer font-medium">{t('volume.captions')}</summary>
+      <p className="text-xs text-ink-muted">{t('volume.captionsHint')}</p>
+      {images.isError && <ErrorBox error={images.error} />}
+      {images.data?.length === 0 && <p>{t('volume.noPictures')}</p>}
+      {id && (
+        <>
+          <select className={INPUT} aria-label={t('volume.captions')} value={id} onChange={e => setSelected(e.target.value)}>
+            {images.data?.map((key, index) => (
+              <option key={key} value={key}>{t('volume.picture', { number: index + 1 })}{captions[key]?.trim() ? ' ✓' : ''}</option>
+            ))}
+          </select>
+          {open && preview?.id === id && (preview.url
+            ? <img className="max-h-96 max-w-full object-contain" alt={t('volume.captions')} src={preview.url} />
+            : <p>{t('volume.noPictures')}</p>)}
+          <label className="block">{t('volume.caption')}
+            <textarea className={INPUT} value={captions[id] ?? ''} maxLength={1200} onChange={e => onChange(id, e.target.value)} />
+          </label>
+        </>
+      )}
+    </details>
   )
 }
 

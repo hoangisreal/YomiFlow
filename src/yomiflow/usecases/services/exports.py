@@ -7,6 +7,7 @@ import itertools
 import re
 import sqlite3
 import unicodedata
+from collections.abc import Iterator
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import BinaryIO
@@ -14,6 +15,8 @@ from typing import BinaryIO
 import platformdirs
 from pydantic import BaseModel
 
+from yomiflow.content.epub.book import EpubBook
+from yomiflow.content.epub.errors import EpubError
 from yomiflow.content.epub.style import (
     ExportStyle,
     FontFamilyInfo,
@@ -26,12 +29,35 @@ from yomiflow.infra.store.db import open_db
 from yomiflow.infra.store.errors import NotFoundError, StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings, load_app_settings
-from yomiflow.usecases.library.export import ExportReport, export_volume
+from yomiflow.usecases.library.export import ExportReport, export_volume, illustrations
+from yomiflow.usecases.library.importing import source_file
 from yomiflow.usecases.services.app_settings import _write_app_settings
 
 
 class StaleExportError(StoreError):
     """Stale segments (a failed re-translation kept the old text) and no ``allow_stale``."""
+
+
+def _pictures(settings: Settings, volume_id: int) -> Iterator[tuple[str, str, bytes]]:
+    with open_db(settings.db_path) as conn:
+        src = repo.get_volume(conn, volume_id).source_path
+    try:
+        book = EpubBook.open(source_file(src, settings.books_dir))
+        for key, _, kind, data in illustrations(book):
+            yield key, kind, data
+    except EpubError as exc:
+        raise coded(StoreError("Không đọc được ảnh từ sách gốc."), "picture_source") from exc
+
+
+def illustration_ids(settings: Settings, volume_id: int) -> list[str]:
+    return list(dict.fromkeys(key for key, *_ in _pictures(settings, volume_id)))
+
+
+def illustration(settings: Settings, volume_id: int, image_id: str) -> tuple[str, bytes]:
+    for key, kind, data in _pictures(settings, volume_id):
+        if image_id == key:
+            return kind, data
+    raise coded(NotFoundError("Ảnh hoặc chú thích không hợp lệ."), "invalid_caption")
 
 
 def export(
@@ -43,6 +69,7 @@ def export(
     allow_stale: bool = True,
     bilingual: bool = False,
     style: ExportStyle | None = None,
+    captions: dict[str, str] | None = None,
 ) -> ExportReport:
     """Build the Vietnamese EPUB. ``allow_stale=False`` (the app) refuses while stale text
     remains; the CLI keeps exporting and warns, so existing scripts do not break.
@@ -81,6 +108,7 @@ def export(
             books_dir=settings.books_dir,
             bilingual=bilingual,
             style=effective_style,
+            captions=captions,
             fonts_dir=settings.fonts_dir,
             extra_env_names={p.api_key_env for p in settings.providers.values() if p.api_key_env},
             elsewhere=target.parent.resolve() != settings.out_dir.resolve(),

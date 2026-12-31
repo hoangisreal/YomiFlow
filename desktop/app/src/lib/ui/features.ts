@@ -77,7 +77,7 @@ export const saveExportStyle = async (body: ExportStyle) =>
 
 export const runStyledExport = async (
   vid: number,
-  body: { allow_stale: boolean; title: string | null; bilingual: boolean; style: ExportStyle },
+  body: { allow_stale: boolean; title: string | null; bilingual: boolean; style: ExportStyle; captions?: Record<string, string> },
 ) => unwrap(await (await api()).POST('/api/v1/volumes/{vid}/export', { params: { path: { vid } }, body }))
 
 export const getReviewSettings = async () => unwrap(await (await api()).GET('/api/v1/settings/review'))

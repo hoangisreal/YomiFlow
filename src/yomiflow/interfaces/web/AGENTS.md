@@ -23,7 +23,7 @@
   `routes/volumes.py` (shelf, import, covers, costs), `routes/library.py` (move, renumber, series, reset),
   `routes/imports.py` (books waiting to be imported, the sample),
   `routes/jobs.py` (runs, log, queue, compare, route), `routes/notebook.py`, `routes/segments.py` (lines, find and replace), `routes/checks.py` (issues, QA rules,
-  replacement rules), `routes/export.py`, `routes/events.py` (SSE), `routes/app_settings.py` (connections, keys,
+  replacement rules), `routes/export.py` (including `images`, `image`), `routes/events.py` (SSE), `routes/app_settings.py` (connections, keys,
   budgets, sharing)
 - `errors.py`: `http_error`, `store_call`, `edit_call`, `call`, `on_validation_error` (typed error → status + code),
   `CatchCrash` (anything else → a 500 with a reference to the log)

@@ -258,6 +258,11 @@ export const vi = {
     } satisfies Record<JobRowKind, string>,
   },
   volume: {
+    captions: 'Chú thích tranh',
+    caption: 'Chú thích tiếng Việt',
+    captionsHint: 'Nhập thủ công cho lần xuất này. Chú thích nằm dưới ảnh, ở mọi nơi ảnh xuất hiện. Ảnh gốc không đổi.',
+    noPictures: 'Không có ảnh hỗ trợ để hiển thị.',
+    picture: 'Tranh {{number}}',
     progress: '{{done}}/{{total}} đoạn đã dịch',
     nextStep: 'Bước tiếp theo',
     actions: {
@@ -1501,6 +1506,8 @@ export const vi = {
     at: '(bước {{step}}, model {{model}})',
   },
   errors: {
+    picture_source: 'Không đọc được ảnh từ sách gốc.',
+    invalid_caption: 'Ảnh hoặc chú thích không hợp lệ.',
     route_resume: 'Đã ngắt sau khi đổi model. Kiểm tra model rồi tiếp tục từ điểm đã lưu.',
     start_over_dry_run: 'Chạy thử (echo) không thay được bản dịch thật. Chọn một model rồi dịch lại.',
     not_found: 'Không tìm thấy: {{what}}',

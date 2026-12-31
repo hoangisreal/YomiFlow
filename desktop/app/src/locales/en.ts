@@ -284,6 +284,11 @@ export const en: Dict = {
     } satisfies Record<JobRowKind, string>,
   },
   volume: {
+    captions: 'Illustration captions',
+    caption: 'Vietnamese caption',
+    captionsHint: 'Enter captions manually for this export. Each appears below every use of the selected image. The original artwork stays intact.',
+    noPictures: 'No supported image to display.',
+    picture: 'Illustration {{number}}',
     progress: '{{done}}/{{total}} segments translated',
     nextStep: 'Next step',
     actions: {
@@ -1579,6 +1584,8 @@ export const en: Dict = {
     at: '(step: {{step}}, model: {{model}})',
   },
   errors: {
+    picture_source: 'Cannot read images from the original EPUB.',
+    invalid_caption: 'Unsupported image or invalid caption.',
     route_resume: 'Interrupted after a model switch. Check the configured model before resuming from the checkpoint.',
     start_over_dry_run: 'A dry run (echo) cannot replace a real translation. Pick a model, then start over.',
     not_found: 'Not found: {{what}}',

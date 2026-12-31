@@ -32,7 +32,7 @@
 - `review.py`: `refine`, `auto_review` (with bounded `redo_rounds`), `resolve_issues`, `auto_cycle_current` ·
   `cycle.py`: `CycleState` (where a review stopped) ·
   `compare.py`: `compare_models`
-- `exports.py`: `export`, `export_current`, `save_export_copy`, `font_upload` (file name, style defaults, stale check)
+- `exports.py`: `illustration_ids`, `illustration`, `export`, `export_current`, `save_export_copy`, `font_upload`
 - `monitor.py`: `job_history`, `job_calls`, `failed_lines`, `step_of`, `save_report` (for a public issue: only
   numbers, codes, listed phrases and places in the code; never free text)
 - `notebook_changes.py`: `change_notebook`, `preview_identity`, `IdentityPreview` · `notebook.py`: `replace_bible`, `bible_view`, `import_termset` ·

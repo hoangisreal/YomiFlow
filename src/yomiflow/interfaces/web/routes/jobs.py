@@ -31,6 +31,10 @@ class JobBody(BaseModel):
     # kind == "pipeline" or "auto": translate the whole volume again, hand edits aside, with the
     # notebook as it is ("keep") or read ahead again ("reread").
     start_over: services.StartOver | None = None
+    # kind == "notebook-suggest": what the notebook should say, in the reader's own words.
+    request: Annotated[str, Field(max_length=services.MAX_REQUEST)] = ""
+    # And the model the reader agreed to pay for; 409 when the settings name another by now.
+    model: Annotated[str, Field(max_length=300)] | None = None
 
 
 class QueueBody(BaseModel):
@@ -84,6 +88,8 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
     @r.post("/volumes/{vid}/jobs")
     def job_start(vid: int, body: JobBody) -> JobStarted:
         """409 for an archived volume or when a model the job needs is not connected yet."""
+        if body.kind == "notebook-suggest" and (agreed := body.model) is not None:
+            store_call(lambda: services.require_model(settings, agreed))
         job_id, created = store_call(
             lambda: start_checked(
                 manager,
@@ -95,6 +101,8 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
                 lines=LineSelection(tuple(body.segment_ids), body.issue, body.note),
                 review_characters=body.review_characters,
                 start_over=body.start_over,
+                request=body.request,
+                model=body.model,
             )
         )
         return JobStarted(job_id=job_id, already_running=not created)

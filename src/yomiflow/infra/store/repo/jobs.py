@@ -115,6 +115,17 @@ def list_jobs(conn: sqlite3.Connection, *, volume_id: int, limit: int = 20) -> l
     return [_job(r) for r in rows]
 
 
+def last_job(conn: sqlite3.Connection, *, volume_id: int, but: Sequence[str]) -> JobRow | None:
+    """The newest job of a volume that is of none of the kinds in ``but``."""
+    row = conn.execute(
+        _JOB_SELECT
+        + "WHERE volume_id = ? AND kind NOT IN (SELECT value FROM json_each(?)) "
+        + "ORDER BY id DESC LIMIT 1",
+        (volume_id, json.dumps(list(but))),
+    ).fetchone()
+    return None if row is None else _job(row)
+
+
 def job_page(
     conn: sqlite3.Connection, *, before_id: int | None = None, limit: int = 50
 ) -> tuple[list[JobRow], bool]:

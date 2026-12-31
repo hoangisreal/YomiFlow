@@ -74,6 +74,11 @@ export function useVolumeJob(volumeId: number): JobEvent | undefined {
   )
 }
 
+/** One job, live or just ended. */
+export function useJob(id: number | undefined): JobRow | undefined {
+  return useJobsValue(({ jobs }) => Object.values(jobs).find((e) => e.job.id === id)?.job)
+}
+
 /** Ids of the volumes with a live job, sorted and joined by commas (a string compares by value). */
 export function useBusyVolumes(): string {
   return useJobsValue(({ jobs }) =>

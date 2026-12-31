@@ -200,19 +200,48 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("bible", help="print the series bible of a volume as JSON")
     p.add_argument("volume_id", type=int)
     p.add_argument("-o", "--output", type=Path, help="write the JSON to a file instead")
-    p.add_argument(
+    what = p.add_mutually_exclusive_group()
+    what.add_argument(
         "--review",
         action="store_true",
         help="list address pairs to review (unsure ones first) instead of the JSON",
+    )
+    what.add_argument(
+        "--share",
+        action="store_true",
+        help="a file for somebody else: no quotes of the book (read it with bible-import --merge)",
     )
 
     p = sub.add_parser("bible-import", help="replace a series bible with a JSON file")
     p.add_argument("volume_id", type=int)
     p.add_argument("file", type=Path)
-    p.add_argument(
+    how = p.add_mutually_exclusive_group()
+    how.add_argument(
         "--force",
         action="store_true",
         help="replace it even if the bible changed since the file was exported",
+    )
+    how.add_argument(
+        "--merge",
+        action="store_true",
+        help="add what a shared file (bible --share) has and this one lacks; yours is kept",
+    )
+
+    p = sub.add_parser(
+        "bible-suggest",
+        help="paid: a model turns what you ask for into changes to the bible, shown first",
+    )
+    p.add_argument("volume_id", type=int)
+    p.add_argument(
+        "request",
+        nargs="?",
+        help="what the bible should say, in your own words; without it: the last answer, free",
+    )
+    p.add_argument("--apply", action="store_true", help="save the changes, except deletions")
+    p.add_argument(
+        "--proposal",
+        metavar="ID",
+        help="with --apply and no request: the answer to save, by the id it was shown with",
     )
 
     p = sub.add_parser(

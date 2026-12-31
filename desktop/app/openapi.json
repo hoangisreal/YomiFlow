@@ -642,6 +642,13 @@
       "title": "Proposals",
       "type": "array"
      },
+     "retired_codes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Retired Codes",
+      "type": "array"
+     },
      "series": {
       "title": "Series",
       "type": "string"
@@ -727,11 +734,16 @@
      "revision": {
       "title": "Revision",
       "type": "string"
+     },
+     "volume": {
+      "title": "Volume",
+      "type": "integer"
      }
     },
     "required": [
      "bible",
      "revision",
+     "volume",
      "approved",
      "pending_characters"
     ],
@@ -1003,6 +1015,29 @@
      "cost_usd"
     ],
     "title": "CallTotals",
+    "type": "object"
+   },
+   "ChangesBody": {
+    "properties": {
+     "changes": {
+      "items": {
+       "$ref": "#/components/schemas/NotebookChange"
+      },
+      "maxItems": 10000,
+      "minItems": 1,
+      "title": "Changes",
+      "type": "array"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "changes",
+     "revision"
+    ],
+    "title": "ChangesBody",
     "type": "object"
    },
    "ChapterAuditScore": {
@@ -3181,13 +3216,18 @@
         "type": "null"
        }
       ]
+     },
+     "resolvable": {
+      "title": "Resolvable",
+      "type": "boolean"
      }
     },
     "required": [
      "issue",
      "line",
      "before",
-     "after"
+     "after",
+     "resolvable"
     ],
     "title": "IssueItem",
     "type": "object"
@@ -3232,6 +3272,10 @@
       "title": "Kinds",
       "type": "array"
      },
+     "resolvable": {
+      "title": "Resolvable",
+      "type": "integer"
+     },
      "segment_ids": {
       "items": {
        "type": "integer"
@@ -3247,6 +3291,7 @@
     "required": [
      "total",
      "kinds",
+     "resolvable",
      "segment_ids",
      "items"
     ],
@@ -3290,15 +3335,34 @@
        "auto",
        "sample",
        "reference-learn",
+       "notebook-suggest",
        "compare"
       ],
       "title": "Kind",
       "type": "string"
      },
+     "model": {
+      "anyOf": [
+       {
+        "maxLength": 300,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Model"
+     },
      "note": {
       "default": "",
       "maxLength": 500,
       "title": "Note",
+      "type": "string"
+     },
+     "request": {
+      "default": "",
+      "maxLength": 2000,
+      "title": "Request",
       "type": "string"
      },
      "review_characters": {
@@ -3690,6 +3754,15 @@
     "title": "KeptPhrase",
     "type": "object"
    },
+   "Kind": {
+    "enum": [
+     "person",
+     "pair",
+     "term",
+     "style"
+    ],
+    "type": "string"
+   },
    "LinkBody": {
     "properties": {
      "url": {
@@ -3784,6 +3857,31 @@
     "title": "NoteBody",
     "type": "object"
    },
+   "NotebookChange": {
+    "discriminator": {
+     "mapping": {
+      "pair": "#/components/schemas/PairChange",
+      "person": "#/components/schemas/PersonChange",
+      "style": "#/components/schemas/StyleChange",
+      "term": "#/components/schemas/TermChange"
+     },
+     "propertyName": "kind"
+    },
+    "oneOf": [
+     {
+      "$ref": "#/components/schemas/PersonChange"
+     },
+     {
+      "$ref": "#/components/schemas/PairChange"
+     },
+     {
+      "$ref": "#/components/schemas/TermChange"
+     },
+     {
+      "$ref": "#/components/schemas/StyleChange"
+     }
+    ]
+   },
    "NotebookLoss": {
     "properties": {
      "characters": {
@@ -3847,6 +3945,116 @@
     "title": "NotebookUsage",
     "type": "object"
    },
+   "PairChange": {
+    "additionalProperties": false,
+    "properties": {
+     "call_name": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Call Name"
+     },
+     "dst": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dst"
+     },
+     "key": {
+      "default": "",
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "pair",
+      "default": "pair",
+      "title": "Kind",
+      "type": "string"
+     },
+     "op": {
+      "enum": [
+       "add",
+       "edit",
+       "delete"
+      ],
+      "title": "Op",
+      "type": "string"
+     },
+     "other_term": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Other Term"
+     },
+     "relation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Relation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "self_term": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Self Term"
+     },
+     "src": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Src"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Anchor"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "required": [
+     "op"
+    ],
+    "title": "PairChange",
+    "type": "object"
+   },
    "Param": {
     "anyOf": [
      {
@@ -3890,6 +4098,141 @@
      "characters"
     ],
     "title": "PendingDismissBody",
+    "type": "object"
+   },
+   "PersonChange": {
+    "additionalProperties": false,
+    "properties": {
+     "aliases": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 200,
+         "type": "string"
+        },
+        "maxItems": 30,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Aliases"
+     },
+     "descriptor": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Descriptor"
+     },
+     "gender": {
+      "anyOf": [
+       {
+        "enum": [
+         "male",
+         "female",
+         "unknown",
+         "other"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Gender"
+     },
+     "key": {
+      "default": "",
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "person",
+      "default": "person",
+      "title": "Kind",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "name_vi": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name Vi"
+     },
+     "narrator_self": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Narrator Self"
+     },
+     "notes": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Notes"
+     },
+     "op": {
+      "enum": [
+       "add",
+       "edit",
+       "delete"
+      ],
+      "title": "Op",
+      "type": "string"
+     },
+     "ref_in_narration": {
+      "anyOf": [
+       {
+        "maxLength": 40,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ref In Narration"
+     }
+    },
+    "required": [
+     "op"
+    ],
+    "title": "PersonChange",
     "type": "object"
    },
    "PickBody": {
@@ -4292,6 +4635,108 @@
      "cost_usd"
     ],
     "title": "ProbeView",
+    "type": "object"
+   },
+   "Proposal": {
+    "properties": {
+     "answer": {
+      "title": "Answer",
+      "type": "string"
+     },
+     "at": {
+      "title": "At",
+      "type": "string"
+     },
+     "dry_run": {
+      "title": "Dry Run",
+      "type": "boolean"
+     },
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/SharedEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "malformed": {
+      "default": 0,
+      "title": "Malformed",
+      "type": "integer"
+     },
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "request": {
+      "title": "Request",
+      "type": "string"
+     },
+     "revision": {
+      "default": "",
+      "title": "Revision",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "request",
+     "answer",
+     "at",
+     "model",
+     "dry_run",
+     "entries"
+    ],
+    "title": "Proposal",
+    "type": "object"
+   },
+   "ProposalView": {
+    "properties": {
+     "model": {
+      "title": "Model",
+      "type": "string"
+     },
+     "proposal": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Proposal"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "quota": {
+      "title": "Quota",
+      "type": "boolean"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "usd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Usd"
+     }
+    },
+    "required": [
+     "revision",
+     "proposal",
+     "model",
+     "quota",
+     "usd"
+    ],
+    "title": "ProposalView",
     "type": "object"
    },
    "ProposedRule": {
@@ -6129,6 +6574,159 @@
     "title": "SetupBody",
     "type": "object"
    },
+   "SharePreview": {
+    "properties": {
+     "diff": {
+      "$ref": "#/components/schemas/SharedDiff"
+     },
+     "revision": {
+      "title": "Revision",
+      "type": "string"
+     },
+     "series": {
+      "title": "Series",
+      "type": "string"
+     }
+    },
+    "required": [
+     "revision",
+     "series",
+     "diff"
+    ],
+    "title": "SharePreview",
+    "type": "object"
+   },
+   "SharedBody": {
+    "properties": {
+     "text": {
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "SharedBody",
+    "type": "object"
+   },
+   "SharedDiff": {
+    "properties": {
+     "entries": {
+      "items": {
+       "$ref": "#/components/schemas/SharedEntry"
+      },
+      "title": "Entries",
+      "type": "array"
+     },
+     "same": {
+      "title": "Same",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "entries",
+     "same"
+    ],
+    "title": "SharedDiff",
+    "type": "object"
+   },
+   "SharedEntry": {
+    "description": "One thing to tick, of a shared file or a proposal (`proposal.py`). ``adds`` fills blanks\nof an entry the notebook has, ``differs`` writes over what it says: a person may have one of\neach. A pair is one entry with all its stages.",
+    "properties": {
+     "changes": {
+      "default": [],
+      "items": {
+       "$ref": "#/components/schemas/NotebookChange"
+      },
+      "title": "Changes",
+      "type": "array"
+     },
+     "code": {
+      "default": "",
+      "title": "Code",
+      "type": "string"
+     },
+     "fields": {
+      "items": {
+       "$ref": "#/components/schemas/SharedField"
+      },
+      "title": "Fields",
+      "type": "array"
+     },
+     "key": {
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "$ref": "#/components/schemas/Kind"
+     },
+     "label": {
+      "title": "Label",
+      "type": "string"
+     },
+     "needs": {
+      "default": [],
+      "items": {
+       "type": "string"
+      },
+      "title": "Needs",
+      "type": "array"
+     },
+     "params": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/Param"
+      },
+      "default": {},
+      "title": "Params",
+      "type": "object"
+     },
+     "state": {
+      "$ref": "#/components/schemas/State"
+     }
+    },
+    "required": [
+     "key",
+     "kind",
+     "label",
+     "state",
+     "fields"
+    ],
+    "title": "SharedEntry",
+    "type": "object"
+   },
+   "SharedField": {
+    "properties": {
+     "mine": {
+      "title": "Mine",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "start": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Anchor"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "theirs": {
+      "title": "Theirs",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "mine",
+     "theirs"
+    ],
+    "title": "SharedField",
+    "type": "object"
+   },
    "SharingView": {
     "description": "What the Settings card shows: where to point the reader app and how to sign in.",
     "properties": {
@@ -6276,6 +6874,16 @@
     ],
     "title": "StageReadiness",
     "type": "object"
+   },
+   "State": {
+    "enum": [
+     "new",
+     "adds",
+     "differs",
+     "deleted",
+     "unusable"
+    ],
+    "type": "string"
    },
    "StepCost": {
     "properties": {
@@ -6468,6 +7076,27 @@
      "revision"
     ],
     "title": "StyleBody",
+    "type": "object"
+   },
+   "StyleChange": {
+    "additionalProperties": false,
+    "properties": {
+     "kind": {
+      "const": "style",
+      "default": "style",
+      "title": "Kind",
+      "type": "string"
+     },
+     "text": {
+      "maxLength": 8000,
+      "title": "Text",
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "title": "StyleChange",
     "type": "object"
    },
    "StyleExample": {
@@ -6776,6 +7405,101 @@
      "enabled"
     ],
     "title": "SwitchBody",
+    "type": "object"
+   },
+   "TermChange": {
+    "additionalProperties": false,
+    "properties": {
+     "aliases": {
+      "anyOf": [
+       {
+        "items": {
+         "maxLength": 200,
+         "type": "string"
+        },
+        "maxItems": 30,
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Aliases"
+     },
+     "category": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category"
+     },
+     "key": {
+      "default": "",
+      "maxLength": 200,
+      "title": "Key",
+      "type": "string"
+     },
+     "kind": {
+      "const": "term",
+      "default": "term",
+      "title": "Kind",
+      "type": "string"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "maxLength": 2000,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "op": {
+      "enum": [
+       "add",
+       "edit",
+       "delete"
+      ],
+      "title": "Op",
+      "type": "string"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source"
+     },
+     "target": {
+      "anyOf": [
+       {
+        "maxLength": 200,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Target"
+     }
+    },
+    "required": [
+     "op"
+    ],
+    "title": "TermChange",
     "type": "object"
    },
    "TermsetImported": {
@@ -7312,6 +8036,11 @@
       },
       "title": "Chapters",
       "type": "array"
+     },
+     "checks_cut": {
+      "default": false,
+      "title": "Checks Cut",
+      "type": "boolean"
      },
      "cost": {
       "$ref": "#/components/schemas/CostSummary"
@@ -10552,6 +11281,59 @@
     ]
    }
   },
+  "/api/v1/volumes/{vid}/bible/changes": {
+   "post": {
+    "description": "Add, edit or delete people, address pairs and terms, or set the style notes: every\nchange of the list, in order, or none. Works before the volume was read ahead. 422 for\na change the notebook cannot take (``code`` says why).",
+    "operationId": "bible_change_api_v1_volumes__vid__bible_changes_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangesBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/BibleSaved"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Change",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
   "/api/v1/volumes/{vid}/bible/pending/dismiss": {
    "post": {
     "description": "Stop offering to retranslate these changed characters' scenes (until they change\nagain); a finished ``bible-retranslate`` job does the same by itself.",
@@ -10600,6 +11382,238 @@
      }
     },
     "summary": "Bible Pending Dismiss",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/proposal": {
+   "get": {
+    "description": "What a model proposed last (job ``notebook-suggest``) against the notebook as it is\nnow, and what asking costs. Send the ``changes`` of the ticked entries to\n``bible/changes``: nothing is saved before.",
+    "operationId": "bible_proposal_api_v1_volumes__vid__bible_proposal_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProposalView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Proposal",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/proposal/{proposal_id}": {
+   "delete": {
+    "description": "Drops this one; a newer one stays and is in the answer.",
+    "operationId": "bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal__proposal_id__delete",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     },
+     {
+      "in": "path",
+      "name": "proposal_id",
+      "required": true,
+      "schema": {
+       "title": "Proposal Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ProposalView"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Proposal Dismiss",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/share": {
+   "get": {
+    "description": "The notebook as a file for somebody else: no quotes of the book, style examples, open\nsuggestions or narrators by chapter.",
+    "operationId": "bible_share_api_v1_volumes__vid__bible_share_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {}
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Share",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/share/preview": {
+   "post": {
+    "description": "What a shared file says that this notebook does not, entry by entry. Nothing is stored:\nsend the ``change`` of the ticked entries to ``bible/changes``. 422 for another file.",
+    "operationId": "bible_share_preview_api_v1_volumes__vid__bible_share_preview_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SharedBody"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SharePreview"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Share Preview",
+    "tags": [
+     "v1"
+    ]
+   }
+  },
+  "/api/v1/volumes/{vid}/bible/share/save": {
+   "post": {
+    "description": "The same file into the user's Downloads folder (desktop shell).",
+    "operationId": "bible_share_save_api_v1_volumes__vid__bible_share_save_post",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "vid",
+      "required": true,
+      "schema": {
+       "title": "Vid",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SavedExport"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Bible Share Save",
     "tags": [
      "v1"
     ]

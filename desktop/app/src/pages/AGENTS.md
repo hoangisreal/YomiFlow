@@ -24,13 +24,15 @@ Editor
   `editor/useNearView.ts`: `useNearView` · `editor/TranslatorNote.tsx`: `TranslatorNote`
 - `editor/Layers.tsx`: `Layers` (versions) · `editor/drafts.ts`: `useDrafts`, `useLeaveGuard` (unsaved edits)
 - `editor/EditorBar.tsx`: `EditorBar`, `ModeSwitch` · `editor/ChapterPager.tsx`: `ChapterPager`
-- `editor/nextIssue.ts`: `findNextIssueChapter` · `editor/TypoPanel.tsx`: `TypoPanel` · `editor/typo.ts`: `loadTypo`
+- `editor/nextIssue.ts`: `findNextIssueChapter`, `useNextIssue` · `editor/TypoPanel.tsx`: `TypoPanel` · `editor/typo.ts`: `loadTypo`
 - `editor/style.ts`: `EDIT_BOX`
 
 Series notebook and address review
-- `bible/Bible.tsx`: `Bible` · `bible/CharacterCard.tsx`: `CharacterCard` · `bible/AddressLine.tsx`: `AddressLine`
-- `bible/InlineEdit.tsx`: `InlineEdit`, `FromReference` · `bible/StyleNotes.tsx`: `StyleNotes`
-- `bible/Termsets.tsx`: `Termsets`
+- `bible/Bible.tsx`: `Bible` (tabs) · `bible/People.tsx`: `People` · `bible/Pairs.tsx`: `Pairs`, `PairRow`
+- `bible/Terms.tsx`: `Terms` · `bible/Style.tsx`: `Style` · `bible/Termsets.tsx`: `Termsets` · `bible/ShareNotebook.tsx`: `ShareNotebook`
+- `bible/AskAi.tsx`: `AskAi` (a model proposes) · `bible/EntryPicker.tsx`: `EntryPicker` (entries to tick, for both)
+- `bible/useNotebook.ts`: `useNotebook` (every save, with its revision; undo)
+- `bible/editing.ts`: `useEditing`, `useEntryForm` · `bible/entries.tsx`: `EntryFormBox`, `Field`, `ListBar`
 
 Settings
 - `settings/Settings.tsx`: `Settings` (tabs), `Folders` · `settings/Updates.tsx`: `Updates`

@@ -86,7 +86,7 @@ class SecretBusyError(SecretActionError):
 
 class SecretBackendView(BaseModel):
     choice: Literal["keyring", "vault", "session"] | None
-    open: bool  # a store is active in this process
+    open: bool  # the store chosen is active in this process
     locked: bool  # the vault is chosen but not unlocked in this process
     vault_exists: bool
     probe_backend: str | None
@@ -102,14 +102,19 @@ def _check_password(password: str) -> None:
         )
 
 
+def _is_chosen(store: SecretStore, choice: str | None) -> bool:
+    """Not once another process chose another store: a key would go where the page does not say."""
+    return choice is None or store.backend == choice
+
+
 def _open_store() -> SecretStore:
     from yomiflow.infra.llm import keys
     from yomiflow.infra.secrets.backend import VaultLocked, load_state
 
     store = keys.secret_store()
-    if store is not None:
-        return store
     choice = load_state(secrets_dir()).choice
+    if store is not None and _is_chosen(store, choice):
+        return store
     if choice == "vault":
         raise coded(VaultLocked("kho mật khẩu đang khóa; mở khóa trước"), "vault_locked")
     if choice:
@@ -127,7 +132,8 @@ def secret_backend_view() -> SecretBackendView:
 
     root = secrets_dir()
     state = load_state(root)
-    is_open = keys.secret_store() is not None
+    store = keys.secret_store()
+    is_open = store is not None and _is_chosen(store, state.choice)
     return SecretBackendView(
         choice=state.choice,
         open=is_open,
@@ -144,7 +150,13 @@ def setup_secret_backend(
     """Same rules as ``yomiflow secrets setup``: an existing vault is unlocked, never re-created;
     a failing keyring raises BackendChoiceNeeded so the UI offers vault/session instead."""
     from yomiflow.infra.llm import keys
-    from yomiflow.infra.secrets.backend import VAULT_FILE, load_state, setup
+    from yomiflow.infra.secrets.backend import (
+        VAULT_FILE,
+        BackendState,
+        load_state,
+        save_state,
+        setup,
+    )
 
     if choice == "vault" or password:
         _check_password(password or "")
@@ -162,10 +174,13 @@ def setup_secret_backend(
         raise coded(SecretBusyError("đang mở kho bí mật, thử lại sau"), "secret_busy_open")
     try:
         current = keys.secret_store()
-        if (choice or load_state(secrets_dir()).choice) == "session" and (
+        state = load_state(secrets_dir())
+        if (choice or state.choice) == "session" and (
             current is not None and current.backend == "session"
         ):
             # A new SessionStore is empty: "check again" or a double submit must not wipe keys.
+            if state.choice != "session":
+                save_state(secrets_dir(), BackendState("session", state.probe))
             return secret_backend_view()
         use_secret_store(setup(secrets_dir(), choice, password=password or None))
     finally:

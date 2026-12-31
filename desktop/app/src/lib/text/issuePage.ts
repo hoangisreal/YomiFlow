@@ -33,8 +33,9 @@ export function useIssuePage(vid: number, f: IssueFilter) {
 /** The page without one dismissed finding: only that row and its counts change, nothing is
  *  loaded again. A line leaves `segment_ids` only when the page holds every matching finding. */
 export function dropIssue(page: IssuePage, id: number): IssuePage {
-  const gone = page.items.find((i) => i.issue.id === id)?.issue
-  if (!gone) return page
+  const row = page.items.find((i) => i.issue.id === id)
+  if (!row) return page
+  const gone = row.issue
   const items = page.items.filter((i) => i.issue.id !== id)
   const sameLine = (code?: string) =>
     items.some((i) => i.issue.segment_id === gone.segment_id && (code === undefined || i.issue.code === code))
@@ -48,5 +49,5 @@ export function dropIssue(page: IssuePage, id: number): IssuePage {
   const whole = page.items.length === page.total
   const segment_ids =
     whole && gone.segment_id !== null && !sameLine() ? page.segment_ids.filter((s) => s !== gone.segment_id) : page.segment_ids
-  return { ...page, total: page.total - 1, kinds, segment_ids, items }
+  return { ...page, total: page.total - 1, resolvable: page.resolvable - (row.resolvable ? 1 : 0), kinds, segment_ids, items }
 }

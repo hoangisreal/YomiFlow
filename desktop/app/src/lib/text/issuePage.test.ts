@@ -18,11 +18,12 @@ const page: IssuePage = {
     { code: 'echo', issues: 2, lines: 2 },
     { code: 'quotes', issues: 1, lines: 1 },
   ],
+  resolvable: 2,
   segment_ids: [10, 11],
   items: [
-    { issue: issue(1, 'echo', 10), line: null, before: null, after: null },
-    { issue: issue(2, 'echo', 11), line: null, before: null, after: null },
-    { issue: issue(3, 'quotes', 11), line: null, before: null, after: null },
+    { issue: issue(1, 'echo', 10), line: null, before: null, after: null, resolvable: true },
+    { issue: issue(2, 'echo', 11), line: null, before: null, after: null, resolvable: true },
+    { issue: issue(3, 'quotes', 11), line: null, before: null, after: null, resolvable: false },
   ],
 }
 
@@ -30,7 +31,8 @@ describe('dropIssue', () => {
   it('removes only the dismissed finding and updates its counts', () => {
     const next = dropIssue(page, 2)
     expect(next.items.map((i) => i.issue.id)).toEqual([1, 3])
-    expect(next.total).toBe(2)
+    expect([next.total, next.resolvable]).toEqual([2, 1])
+    expect(dropIssue(page, 3).resolvable).toBe(2) // the AI was not going to take that one
     expect(next.kinds).toEqual([
       { code: 'echo', issues: 1, lines: 1 },
       { code: 'quotes', issues: 1, lines: 1 },

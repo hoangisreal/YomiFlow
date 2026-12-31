@@ -35,6 +35,13 @@ export interface ConnOption {
   suggested_models: readonly string[]
 }
 
+/** The model when its provider can be used now and it is not `but`, the one already there; else '':
+ *  a comparison never starts on one without a key. */
+export function usable(spec: string | undefined, conns: readonly ConnOption[], but = ''): string {
+  const id = spec?.split(':', 1)[0]
+  return spec && spec !== but && conns.some((c) => c.id === id && c.status === 'ready') ? spec : ''
+}
+
 /** Suggest a sensible second model when the user has not picked one yet: prefer another ready
  * non-local provider, otherwise another distinct model offered by the first model's provider. */
 export function suggestSecondModel(

@@ -35,22 +35,23 @@ const jobRow = (over: Partial<JobRow> = {}): JobRow => ({
   started_at: '2026-12-22T04:05:00.000Z', finished_at: '2026-12-22T04:06:00.000Z',
   outcome: 'segments', outcome_data: { written: 3, failed: 0 }, ...over,
 })
-const line = (id: number) => ({
+const line = (id: number, chapter = 1) => ({
   segment: {
-    id, volume_id: 1, chapter_id: 1, scene_id: 1, ordinal: id, doc_path: 'a.xhtml', doc_index: id, kind: 'p',
+    id, volume_id: 1, chapter_id: chapter, scene_id: 1, ordinal: id, doc_path: 'a.xhtml', doc_index: id, kind: 'p',
     source_text: `Line ${id}.`, plain_text: `Line ${id}.`, source_hash: String(id),
   },
   translation: {
     segment_id: id, text: `Dòng ${id}.`, origin: 'llm', model: 'm', cache_key: null, notes: '', flag: null,
     human_locked: false, locked_at: null as string | null, updated_at: '2026-12-22T04:05:00.000Z', raw_text: null,
   },
-  issues: [],
+  issues: [] as unknown[],
   translator_note: null,
 })
 
 const USAGE = { input_tokens: 100, cache_hit_tokens: 80, output_tokens: 10, reasoning_tokens: 0, latency_ms: 1500, cost_usd: 0.01 }
 const freshDb = () => ({
   jobs: [] as JobRow[],
+  checksCut: false,
   logs: {} as Record<number, Schemas['JobLogRow'][]>,
   translated: LINES,
   empty: false, // nothing on the shelf yet
@@ -61,8 +62,22 @@ const freshDb = () => ({
   history: [] as JobRow[],
   calls: [] as Schemas['JobCall'][],
   rules: [] as Schemas['RuleView'][],
-  issues: (): unknown => ({ total: 0, kinds: [], segment_ids: [], items: [] }),
+  chapters: [{ id: 1, title: 'One' }],
+  matches: [] as object[], // of a find and replace
+  dismissable: true, // false: the sidecar refuses to drop a finding
+  issues: (_limit: number): unknown => ({ total: 0, kinds: [], resolvable: 0, segment_ids: [], items: [] }),
   notes: false, // translator's notes on for the series
+  revision: 1, // of the notebook: every write must name it
+  down: false, // the sidecar answers everything with an error
+  pairs: { revision: '', rows: [] as Schemas['AddressRow'][] }, // revision '' = the notebook's
+  people: [
+    { id: 'rin', name: 'Rin', name_vi: 'Rin', code: 'RI', gender: 'female' },
+    { id: 'tom', name: 'Tom', name_vi: '', code: 'TO', gender: 'unknown' },
+  ] as Record<string, unknown>[],
+  edges: [{ src: 'rin', dst: 'tom', self_term: 'tớ', other_term: 'cậu' }],
+  shared: [] as (Omit<Partial<Schemas['SharedEntry']>, 'changes'> & { key: string; changes?: object[] })[], // what a shared file says that the notebook does not
+  proposal: null as Record<string, unknown> | null, // what a model proposed for the notebook
+  askPrice: { model: 'a:one', usd: 0.02 as number | null, quota: false },
   route: null as Schemas['RouteView'] | null, // null: no step translates
   segments: Array.from({ length: LINES }, (_, i) => line(i + 1)),
   plan: {
@@ -78,11 +93,12 @@ let fetched: string[] = []
 
 const bibleView = () => ({
   bible: {
-    series: 'Fixture', style_notes: '', edges: [], glossary: [], pov: [], proposals: [], address_style: 'modern',
+    series: 'Fixture', style_notes: '', edges: db.edges, glossary: [], pov: [], proposals: [], address_style: 'modern',
     translator_notes: db.notes,
-    characters: [{ id: 'rin', name: 'Rin', name_vi: 'Rin', code: 'RI', gender: 'female' }],
+    characters: db.people,
   },
-  revision: 'r1',
+  revision: `r${db.revision}`,
+  volume: 3,
   approved: true,
   pending_characters: db.pending,
 })
@@ -115,11 +131,34 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     db.pending = ['rin'] // the server keeps what an edit left to redo
     return { revision: 'r2', address_style: 'classic', changed_edges: 1, changed_characters: ['rin'] }
   }
+  if (path.startsWith('/volumes/1/bible/proposal')) {
+    if (method === 'DELETE' && path.endsWith(`/${db.proposal?.id}`)) db.proposal = null
+    return { revision: `r${db.revision}`, proposal: db.proposal, ...db.askPrice }
+  }
+  if (path === '/volumes/1/bible/share/preview') {
+    if (body?.text === 'hello') return { code: 'share_not_notebook', detail: 'x' }
+    const entries = db.shared.map((e) => ({ kind: 'person', state: 'new', fields: [], needs: [], changes: [], code: '', params: {}, ...e }))
+    return { revision: `r${db.revision}`, series: 'Theirs', diff: { entries, same: 2 } }
+  }
+  if (path === '/volumes/1/bible/changes' || (method === 'PUT' && path === '/volumes/1/bible')) {
+    if (body?.revision !== `r${db.revision}`) return { code: 'bible_changed', detail: 'x' }
+    if (method === 'PUT') {
+      db.people = (body.bible as { characters: typeof db.people }).characters
+    }
+    for (const { kind: _kind, op, key, ...fields } of (body.changes ?? []) as Record<string, unknown>[]) {
+      if (op === 'edit') db.people = db.people.map((c) => (c.id === key ? { ...c, ...fields } : c))
+      if (op === 'add') db.people = [...db.people, { ...db.people[0], ...fields, id: 'added' } as (typeof db.people)[number]]
+      if (op === 'delete') db.people = db.people.filter((c) => c.id !== key)
+    }
+    return { revision: `r${++db.revision}`, changed_characters: [] }
+  }
   if (path === '/volumes/1/bible/pending/dismiss') {
     const gone = (body?.characters ?? []) as string[]
     db.pending = db.pending.filter((c) => !gone.includes(c))
     return bibleView()
   }
+  if (method === 'POST' && /^\/issues\/\d+\/resolve$/.test(path)) return db.dismissable ? {} : undefined
+  if (path === '/volumes/1/replace/preview') return { matches: db.matches, truncated: false }
   if (method === 'POST' && path === '/volumes/1/jobs') return { job_id: 1, already_running: false }
   if (method === 'POST' && /^\/jobs\/\d+\/stop$/.test(path)) return db.jobs[0]
   if (method === 'POST' && /^\/jobs\/\d+\/report$/.test(path)) return { path: 'Downloads/report.txt' }
@@ -133,11 +172,14 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
   }
   const get: Record<string, () => unknown> = {
     '/volumes/1': () => ({
-      volume, chapters: [{ id: 1, volume_id: 1, ordinal: 1, doc_path: 'a.xhtml', title: 'One', token_estimate: 9 }],
+      volume, chapters: db.chapters.map((c) => ({ ...c, volume_id: 1, ordinal: c.id, doc_path: 'a.xhtml', token_estimate: 9 })),
       segments: LINES, translated: db.translated, open_issues: 0, stale: 0, dry_run: 0, left_out: db.leftOut, uncovered: [],
       cost: { calls: 0, input_tokens: 0, output_tokens: 0, cache_hit_tokens: 0, cache_miss_tokens: 0, cost_usd: 0 },
-      jobs: db.jobs, running_job: null,
-      chapter_progress: [{ chapter_id: 1, segments: LINES, translated: db.translated, open_issues: 0 }],
+      jobs: db.jobs, checks_cut: db.checksCut, running_job: null,
+      chapter_progress: db.chapters.map((c) => ({
+        chapter_id: c.id, segments: LINES, translated: db.translated,
+        open_issues: db.segments.filter((l) => l.segment.chapter_id === c.id).flatMap((l) => l.issues).length,
+      })),
     }),
     '/volumes/1/plan': () =>
       query.get('mode') === 'auto'
@@ -150,8 +192,8 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
       badge: '', base_url: null, custom: false, docs_url: '', key_url: '', note: '', preset: null, safety: '', secret: null,
     })),
     '/volumes/1/bible/usage': () => ({ entries: [], nested: [] }),
-    '/volumes/1/bible/address': () => ({ revision: 'r1', rows: [] }),
-    '/volumes/1/segments': () => db.segments,
+    '/volumes/1/bible/address': () => ({ revision: db.pairs.revision || `r${db.revision}`, rows: db.pairs.rows }),
+    '/volumes/1/segments': () => db.segments.filter((l) => l.segment.chapter_id === Number(query.get('chapter') ?? 1)),
     '/volumes/1/step-costs': () => [{ step: 'translate', ...USAGE, calls: 2, failed: 1, seconds: 3 }],
     '/volumes/1/failed-lines': () => [
       {
@@ -162,7 +204,7 @@ function answer(method: string, path: string, body: Record<string, unknown> | nu
     '/jobs': () => ({ jobs: db.history, has_more: false }),
     '/volumes/1/qa-rules': () => [],
     '/volumes/1/review-report': () => ({ report: null, actions: [] }),
-    '/volumes/1/issues/page': () => db.issues(),
+    '/volumes/1/issues/page': () => db.issues(Number(query.get('limit'))),
     '/volumes/1/rules': () => ({ series_id: 1, rules: db.rules }),
     '/volumes/1/rule-suggestions': () => ({ edited_lines: 0, suggestions: [] }),
     '/volumes/1/export': () => ({
@@ -229,9 +271,10 @@ beforeEach(async () => {
     fetched.push(`${path}${url.search}`)
     const body = req.method === 'GET' ? null : ((await req.clone().json().catch(() => null)) as Record<string, unknown> | null)
     if (req.method !== 'GET') writes.push({ method: req.method, path, body })
+    if (db.down) return new Response('{"detail":"down"}', { status: 500, headers: { 'content-type': 'application/json' } })
     const out = await answer(req.method, path, body, url.searchParams)
     return new Response(JSON.stringify(out ?? { detail: 'nf' }), {
-      status: out === undefined ? 404 : (out as { code?: string }).code === 'line_changed' ? 409 : 200,
+      status: out === undefined ? 404 : ['line_changed', 'bible_changed', 'share_not_notebook'].includes((out as { code?: string }).code ?? '') ? 409 : 200,
       headers: { 'content-type': 'application/json' },
     })
   })
@@ -295,7 +338,7 @@ describe('"nothing left to look at" is said only when it is known', () => {
 
   it('not while the list of findings loads', async () => {
     const waiting: (() => void)[] = [] // one request per group
-    db.issues = () => new Promise((r) => waiting.push(() => r({ total: 0, kinds: [], segment_ids: [], items: [] })))
+    db.issues = () => new Promise((r) => waiting.push(() => r({ total: 0, kinds: [], resolvable: 0, segment_ids: [], items: [] })))
     await open('/v/1')
     await screen.findByText(i18n.t('flow.done'))
     expect(heading('flow.nothingToLook')).toBeNull()
@@ -305,6 +348,7 @@ describe('"nothing left to look at" is said only when it is known', () => {
 
   it('not when the last run stopped before its checks, which can be run from here', async () => {
     db.jobs = [jobRow({ kind: 'pipeline', status: 'cancelled', outcome: 'cancelled' })]
+    db.checksCut = true
     await open('/v/1')
     await waitFor(() => expect(heading('flow.unchecked')).toBeVisible())
     expect(heading('flow.nothingToLook')).toBeNull()
@@ -512,11 +556,410 @@ describe('the run monitor', () => {
   })
 })
 
+describe('the notebook', () => {
+  const button = (name: string) => screen.getByRole('button', { name })
+  const edit = (name: string) => button(i18n.t('bible.editEntry', { name }))
+  const field = (label: 'nameVi' | 'name') => screen.getByLabelText(i18n.t(`bible.${label}`))
+  const write = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } })
+  const asks = (text: string) => screen.findByRole('dialog').then((d) => expect(d).toHaveTextContent(text))
+  const say = async (word: 'confirm' | 'cancel') => {
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: i18n.t(`common.${word}`) }))
+    await settle()
+  }
+  const editTom = async () => {
+    await open('/v/1/bible')
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('bible.editEntry', { name: 'Tom' }) }))
+    write(field('nameVi'), ' Tôm ')
+  }
+
+  it('saves only the field that was typed in, and gives the focus back', async () => {
+    await editTom()
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(writes).toEqual([
+      { method: 'POST', path: '/volumes/1/bible/changes', body: { revision: 'r1', changes: [{ kind: 'person', op: 'edit', key: 'tom', name_vi: 'Tôm' }] } },
+    ])
+    expect(screen.getByText('→ Tôm')).toBeVisible()
+    expect(edit('Tom')).toHaveFocus()
+  })
+
+  it('keeps what was typed when the notebook changed meanwhile, and saves on the second press', async () => {
+    await editTom()
+    db.revision = 5 // a job finished
+    db.people = db.people.map((c) => (c.id === 'tom' ? { ...c, name_vi: 'Tom ơi', gender: 'male' } : c))
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(screen.getByText(new RegExp(i18n.t('bible.changedMeanwhile')))).toBeVisible()
+    expect(field('nameVi')).toHaveValue(' Tôm ')
+    expect(screen.getByText(i18n.t('bible.nowReads', { value: 'Tom ơi' }))).toBeVisible()
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(db.people[1]).toMatchObject({ name_vi: 'Tôm', gender: 'male' })
+  })
+
+  it('keeps what was typed when the entry was deleted meanwhile, to be added again', async () => {
+    await editTom()
+    db.revision = 5
+    db.people = db.people.filter((c) => c.id !== 'tom')
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(screen.getByText(new RegExp(i18n.t('bible.entryGone')))).toBeVisible()
+    expect(field('name')).toHaveValue('Tom')
+    expect(field('nameVi')).toHaveValue(' Tôm ')
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(writes.at(-1)!.body).toEqual({ revision: 'r5', changes: [{ kind: 'person', op: 'add', name: 'Tom', name_vi: 'Tôm' }] })
+  })
+
+  it('keeps the form and what was typed when the save and the reload after it fail', async () => {
+    await editTom()
+    db.down = true
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(field('nameVi')).toHaveValue(' Tôm ')
+    db.down = false
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(db.people[1]).toMatchObject({ name_vi: 'Tôm' })
+  })
+
+  const pair: Schemas['AddressRow'] = {
+    key: 'rin>tom@0.0.0', src: 'rin', dst: 'tom', src_name: 'Rin', dst_name: 'Tom', self_term: 'tớ', other_term: 'cậu', call_name: '',
+    volume: null, chapter: null, relation: null, relation_label: '', terms_from: 'llm', source: '', status: 'confirmed', lines: 1,
+    needs_review: true, doubt: '', suggestion: null,
+  }
+
+  it('saves no pair that was read from an older notebook than the page shows', async () => {
+    db.pairs = { revision: 'r0', rows: [pair] }
+    await open('/v/1/bible')
+    db.pairs.revision = ''
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('bible.rightPair', { pair: 'Rin → Tom' }) }))
+    await settle()
+    expect(writes).toEqual([])
+    fireEvent.click(button(i18n.t('bible.rightPair', { pair: 'Rin → Tom' })))
+    await settle()
+    expect(writes).toMatchObject([{ method: 'PUT', path: '/volumes/1/bible/address/words', body: { revision: 'r1' } }])
+  })
+
+  it.each([[null, true], [3, false]])('a pair from volume %s: deleting it in volume 3 asks first: %s', async (volume, asked) => {
+    db.pairs.rows = [{ ...pair, volume, chapter: volume && 1 }]
+    await open('/v/1/bible')
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Edit Rin → Tom/ }))[0])
+    fireEvent.click(button(i18n.t('bible.delete')))
+    if (asked) {
+      await asks(i18n.t('bible.deletePairAsk', { name: 'Rin → Tom', volume: 3 }))
+      expect(writes).toEqual([])
+      await say('confirm')
+    }
+    await settle()
+    expect(writes).toMatchObject([{ body: { changes: [{ kind: 'pair', op: 'delete', key: 'rin>tom@0.0.0' }] } }])
+  })
+
+  it('takes no words while an entry is being saved, and opens no other one', async () => {
+    await editTom()
+    fireEvent.click(button(i18n.t('bible.save')))
+    write(field('nameVi'), 'Tôm và nữa')
+    fireEvent.click(edit('Rin'))
+    expect(field('nameVi')).toHaveValue(' Tôm ')
+    await settle()
+    expect(writes).toHaveLength(1)
+    expect(db.people[1]).toMatchObject({ name_vi: 'Tôm' })
+    expect(screen.queryByLabelText(i18n.t('bible.name'))).toBeNull()
+  })
+
+  it('pressing Add twice keeps the form and still asks before it goes', async () => {
+    await open('/v/1/bible')
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('bible.addPerson') }))
+    await settle()
+    write(field('name'), 'Kael')
+    fireEvent.click(button(i18n.t('bible.addPerson')))
+    await settle()
+    expect(field('name')).toHaveValue('Kael')
+    fireEvent.click(screen.getByRole('tab', { name: `${i18n.t('bible.tabs.terms')} (0)` }))
+    await asks(i18n.t('bible.leaveUnsaved'))
+    await say('cancel')
+    expect(field('name')).toHaveValue('Kael')
+  })
+
+  it('asks before typed text goes: another entry, another tab, another page', async () => {
+    await editTom()
+    const lost = i18n.t('bible.leaveUnsaved')
+    fireEvent.click(edit('Rin'))
+    await asks(lost)
+    await say('cancel')
+    fireEvent.click(screen.getByRole('tab', { name: `${i18n.t('bible.tabs.terms')} (0)` }))
+    await asks(lost)
+    await say('cancel')
+    expect(field('nameVi')).toHaveValue(' Tôm ')
+    void router.navigate({ to: '/settings' })
+    await asks(lost)
+    await say('cancel')
+    expect(field('nameVi')).toHaveValue(' Tôm ')
+    fireEvent.click(edit('Rin'))
+    await say('confirm')
+    expect(field('name')).toHaveValue('Rin')
+    expect(writes).toEqual([])
+  })
+
+  it('deletes a person after saying what goes with them, and takes it back', async () => {
+    const before = db.people
+    await open('/v/1/bible')
+    const remove = async () => {
+      fireEvent.click(await screen.findByRole('button', { name: i18n.t('bible.editEntry', { name: 'Rin' }) }))
+      fireEvent.click(button(i18n.t('bible.delete')))
+      await asks(i18n.t('bible.deletePersonAsk', { name: 'Rin', pairs: 1, chapters: 0 }))
+    }
+    await remove()
+    await say('cancel')
+    expect(writes).toEqual([])
+    expect(field('name')).toHaveValue('Rin') // still open
+    fireEvent.click(button(i18n.t('bible.cancel')))
+    await settle()
+    await remove()
+    await say('confirm')
+    expect(db.people.map((c) => c.id)).toEqual(['tom'])
+    expect(button(i18n.t('bible.undo'))).toHaveFocus()
+    fireEvent.click(button(i18n.t('bible.undo')))
+    await settle()
+    expect(writes.at(-1)).toMatchObject({ method: 'PUT', path: '/volumes/1/bible', body: { revision: 'r2' } })
+    expect(db.people).toEqual(before)
+    expect(screen.queryByRole('button', { name: i18n.t('bible.undo') })).toBeNull()
+  })
+
+  describe('from a shared file', () => {
+    const mira = { kind: 'person', op: 'add', name: 'Mira' } as const
+    const miraToTom = { kind: 'pair', op: 'add', src: 'Mira', dst: 'tom', self_term: 'em', other_term: 'anh' } as const
+    const later = { ...miraToTom, self_term: 'tớ', start: { volume: 3, chapter: 2, segment: 1 } } as const
+    const stages = [
+      { name: 'self_term', mine: '', theirs: 'em', start: null },
+      { name: 'self_term', mine: 'em', theirs: 'tớ', start: later.start },
+    ]
+    const tomName = { kind: 'person', op: 'edit', key: 'tom', name_vi: 'Tôm' } as const
+    const rinName = { kind: 'person', op: 'edit', key: 'rin', name_vi: 'Lâm' } as const
+    const style = { kind: 'style', text: 'Câu ngắn.' } as const
+    const box = (name: RegExp) => screen.getByRole('checkbox', { name })
+    const take = (count: number) => button(i18n.t('bible.share.take', { count }))
+    const pick = async (text: string) => {
+      fireEvent.click(await screen.findByRole('tab', { name: i18n.t('bible.tabs.files') }))
+      await settle()
+      const input = document.querySelector('input[type="file"][accept*="json"]')!
+      fireEvent.change(input, { target: { files: [new File([text], 'theirs.json')] } })
+      await settle()
+    }
+    beforeEach(() => {
+      db.shared = [
+        { key: 'mira', label: 'Mira', changes: [mira] },
+        { key: 'pair', label: 'Mira → Tom', kind: 'pair', needs: ['mira'], changes: [miraToTom, later], fields: stages },
+        { key: 'tom', label: 'Tom', state: 'adds', fields: [{ name: 'name_vi', mine: '', theirs: 'Tôm' }], changes: [tomName] },
+        { key: 'rin', label: 'Rin', state: 'differs', fields: [{ name: 'name_vi', mine: 'Rin', theirs: 'Lâm' }], changes: [rinName] },
+        { key: 'style', label: '', kind: 'style', fields: [{ name: 'style_notes', mine: '', theirs: 'Câu ngắn.' }], changes: [style] },
+        { key: 'ghost', label: 'Ghost → Tom', kind: 'pair', state: 'unusable', code: 'change_pair_self' },
+      ]
+    })
+    const changes = () => writes.filter((w) => w.path.endsWith('/bible/changes')).map((w) => w.body)
+
+    it('ticks what fills gaps, never what differs or the style, and takes it in one save that can be undone', async () => {
+      await open('/v/1/bible')
+      await pick('{}')
+      expect(screen.getAllByRole('checkbox').map((b) => (b as HTMLInputElement).checked)).toEqual([true, true, false, true, false, false])
+      expect(box(/Ghost/)).toBeDisabled()
+      expect(screen.getByText(new RegExp(i18n.t('errors.change_pair_self')))).toBeVisible()
+      expect(changes()).toEqual([])
+      expect(box(/^Mira → Tom/)).toHaveAccessibleName(new RegExp(`em.*${i18n.t('bible.from', { volume: 3, n: 2 }).replace(/[()]/g, '.')}.*tớ`))
+      const before = db.people
+      fireEvent.click(box(/^Rin/))
+      fireEvent.click(take(4))
+      await settle()
+      expect(changes()).toEqual([{ revision: 'r1', changes: [mira, miraToTom, later, tomName, rinName] }])
+      fireEvent.click(button(i18n.t('bible.undo')))
+      await settle()
+      expect(writes.filter((w) => w.method === 'PUT')).toMatchObject([{ path: '/volumes/1/bible', body: { revision: 'r2' } }])
+      expect(db.people).toEqual(before)
+    })
+
+    it('leaves out a pair whose new person is not taken', async () => {
+      await open('/v/1/bible')
+      await pick('{}')
+      fireEvent.click(box(/^Mira(?! →)/))
+      expect(box(/^Mira → Tom/)).toBeDisabled()
+      expect(box(/^Mira → Tom/)).not.toBeChecked()
+      fireEvent.click(take(1))
+      await settle()
+      expect(changes()).toEqual([{ revision: 'r1', changes: [tomName] }])
+    })
+
+    it('compares again when the notebook changed meanwhile, and says so', async () => {
+      await open('/v/1/bible')
+      await pick('{}')
+      fireEvent.click(box(/^Mira(?! →)/)) // not wanted, and still not after the list is compared again
+      db.revision = 5
+      fireEvent.click(take(1))
+      await settle()
+      const moved = new RegExp(i18n.t('bible.share.changedMeanwhile'))
+      expect(screen.getByText(moved)).toBeVisible()
+      fireEvent.click(take(1))
+      await settle()
+      expect(changes().at(-1)).toEqual({ revision: 'r5', changes: [tomName] })
+      expect(screen.queryByText(moved)).toBeNull()
+    })
+
+    it('says why another file cannot be opened', async () => {
+      await open('/v/1/bible')
+      await pick('hello')
+      expect(screen.getByText(new RegExp(i18n.t('errors.share_not_notebook')))).toBeVisible()
+      expect(screen.queryByRole('checkbox')).toBeNull()
+    })
+  })
+
+  describe('from what a model proposes', () => {
+    const text = (key: string, params = {}) => i18n.t(`bible.ask.${key}`, params)
+    const entry = (more: object) => ({ kind: 'person', state: 'new', fields: [], needs: [], changes: [], code: '', params: {}, ...more })
+    const kael = { kind: 'person', op: 'add', name: 'Kael' } as const
+    const tomName = { kind: 'person', op: 'edit', key: 'tom', name_vi: '' } as const
+    const stage = { kind: 'pair', op: 'delete', key: 'tom>rin@2.1.1' } as const
+    const noRin = { kind: 'person', op: 'delete', key: 'rin' } as const
+    const box = (name: RegExp) => screen.getByRole('checkbox', { name })
+    const openTab = async () => {
+      await open('/v/1/bible')
+      fireEvent.click(await screen.findByRole('tab', { name: i18n.t('bible.tabs.ask') }))
+      await waitFor(() => expect(fetched).toContain('/volumes/1/bible/proposal'))
+      await settle()
+    }
+    const proposed = () => {
+      db.proposal = {
+        id: 'p1', malformed: 0, at: '2026-12-30T01:00:00Z', request: 'Rin is gone', answer: 'Kael is new.', dry_run: false, model: 'm', cost_usd: 0.02,
+        entries: [
+          entry({ key: 'kael', label: 'Kael', changes: [kael] }),
+          entry({ key: 'tom', label: 'Tom', state: 'differs', fields: [{ name: 'name_vi', mine: 'Tôm', theirs: '' }], changes: [tomName] }),
+          entry({ key: 'rin', label: 'Rin', state: 'deleted', fields: [{ name: 'pairs', mine: '2', theirs: '' }, { name: 'chapters', mine: '3', theirs: '' }], changes: [noRin] }),
+          entry({ key: 'stage', label: 'Kim → Rin', kind: 'pair', state: 'deleted', fields: [{ name: 'self_term', mine: 'em', theirs: 'tớ' }], changes: [stage] }),
+          entry({ key: 'x', label: 'Ghost', state: 'unusable', code: 'proposal_entry_missing', params: { name: 'Ghost' } }),
+        ],
+      }
+    }
+    const saves = () => writes.filter((w) => w.path.endsWith('/bible/changes')).map((w) => w.body)
+    const jobs = () => writes.filter((w) => w.path === '/volumes/1/jobs')
+
+    it('says the price before it sends the request, and sends nothing on "no"', async () => {
+      await openTab()
+      const send = () => screen.getByRole('button', { name: new RegExp(text('send')) })
+      expect(send()).toBeDisabled()
+      write(screen.getByLabelText(text('request')), 'Kael is new')
+      expect(send()).toHaveTextContent('0.02')
+      fireEvent.click(send())
+      expect(await screen.findByRole('dialog')).toHaveTextContent('0.02')
+      await say('cancel')
+      expect(jobs()).toEqual([])
+      fireEvent.click(send())
+      await say('confirm')
+      expect(jobs()).toMatchObject([{ body: { kind: 'notebook-suggest', request: 'Kael is new', model: db.askPrice.model } }])
+    })
+
+    it('asks about the plan, not about money, when a plan pays', async () => {
+      db.askPrice = { model: 'Gemini', usd: 0, quota: true }
+      await openTab()
+      write(screen.getByLabelText(text('request')), 'Kael is new')
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(text('send')) }))
+      await asks(text('confirmQuota', { model: 'Gemini' }))
+    })
+
+    it('keeps the request and the ticks on another tab, and starts a new answer with its own', async () => {
+      proposed()
+      await openTab()
+      write(screen.getByLabelText(text('request')), 'more')
+      fireEvent.click(await screen.findByRole('checkbox', { name: /^Kael/ }))
+      for (const part of ['files', 'ask'] as const) {
+        fireEvent.click(screen.getByRole('tab', { name: i18n.t(`bible.tabs.${part}`) }))
+        await settle()
+      }
+      expect(screen.getByLabelText(text('request'))).toHaveValue('more')
+      expect(await screen.findByRole('checkbox', { name: /^Kael/ })).not.toBeChecked()
+      db.proposal = { ...db.proposal!, id: 'p2' }
+      const send = () => screen.getByRole('button', { name: new RegExp(text('send')) })
+      fireEvent.click(send()) // asks what is waiting now
+      await asks(text('replaces'))
+      await say('cancel')
+      expect(box(/^Kael/)).toBeChecked()
+    })
+
+    it('says why the job it started failed', async () => {
+      await openTab()
+      write(screen.getByLabelText(text('request')), 'Kael is new')
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(text('send')) }))
+      await say('confirm')
+      const job = jobRow({ id: 1, kind: 'notebook-suggest', status: 'running', outcome: null })
+      await jobEvent(job)
+      await jobEvent({ ...job, status: 'failed', outcome: 'budget', outcome_data: { detail: 'cap 5 USD' } })
+      expect(screen.getByText(/Over budget: cap 5 USD/)).toBeVisible()
+    })
+
+    it('asks twice when the price is unknown, and names the model', async () => {
+      db.askPrice = { model: 'x:odd', usd: null, quota: false }
+      await openTab()
+      write(screen.getByLabelText(text('request')), 'Kael is new')
+      fireEvent.click(screen.getByRole('button', { name: new RegExp(text('send')) }))
+      await say('confirm')
+      await asks(text('confirmUnpriced', { model: 'x:odd' }))
+      expect(jobs()).toEqual([])
+      await say('confirm')
+      expect(jobs()).toHaveLength(1)
+    })
+
+    it('leaves a deletion to the reader, and saves only what is ticked', async () => {
+      proposed()
+      await openTab()
+      expect(screen.getByText('Kael is new.')).toBeVisible()
+      expect(box(/^Kael/)).toBeChecked()
+      expect(box(/^Tom/)).toBeChecked()
+      expect(box(/^Tom/)).toHaveAccessibleName(new RegExp(`Tôm.*${text('cleared').replace(/[()]/g, '.')}`))
+      expect(box(/^Rin/)).not.toBeChecked()
+      expect(box(/^Rin/)).toHaveAccessibleName(new RegExp(`${text('pairsToo', { count: 2 })}.*${text('chaptersToo', { count: 3 })}`))
+      expect(box(/^Kim → Rin/)).not.toBeChecked()
+      expect(box(/^Kim → Rin/)).toHaveAccessibleName(/em → tớ/)
+      expect(box(/^Ghost/)).toBeDisabled()
+      expect(saves()).toEqual([])
+      fireEvent.click(box(/^Tom/))
+      fireEvent.click(button(text('take', { count: 1 })))
+      await settle()
+      expect(saves()).toEqual([{ revision: 'r1', changes: [kael] }])
+      expect(button(i18n.t('bible.undo'))).toBeVisible()
+    })
+
+    it('says so when the notebook changed meanwhile, and can be discarded', async () => {
+      proposed()
+      await openTab()
+      db.revision = 5
+      fireEvent.click(button(text('take', { count: 2 })))
+      await settle()
+      expect(screen.getByText(new RegExp(i18n.t('bible.changedMeanwhile')))).toBeVisible()
+      fireEvent.click(button(text('close')))
+      await settle()
+      expect(writes.at(-1)).toMatchObject({ method: 'DELETE', path: '/volumes/1/bible/proposal/p1' })
+      expect(screen.queryByRole('checkbox')).toBeNull()
+    })
+  })
+
+  it('offers no undo that would take back a later change', async () => {
+    await open('/v/1/bible')
+    db.edges = []
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('bible.editEntry', { name: 'Rin' }) }))
+    fireEvent.click(button(i18n.t('bible.delete')))
+    await say('confirm')
+    fireEvent.click(edit('Tom'))
+    write(field('nameVi'), 'Tôm')
+    fireEvent.click(button(i18n.t('bible.save')))
+    await settle()
+    expect(screen.queryByRole('button', { name: i18n.t('bible.undo') })).toBeNull()
+  })
+})
+
 describe('the offer to retranslate after a notebook change', () => {
   const offer = () => screen.queryByRole('button', { name: i18n.t('bible.retranslate') })
   const change = async () => {
     await open('/v/1/bible')
+    fireEvent.click(await screen.findByRole('tab', { name: i18n.t('bible.tabs.style') }))
     fireEvent.change(await screen.findByDisplayValue(i18n.t('bible.styles.modern')), { target: { value: 'classic' } })
+    fireEvent.click(await screen.findByRole('button', { name: i18n.t('common.confirm') }))
     await waitFor(() => expect(offer()).toBeVisible())
   }
 
@@ -558,6 +1001,166 @@ describe('the offer to retranslate after a notebook change', () => {
   })
 })
 
+describe('the steps above a volume', () => {
+  const steps = () => within(screen.getByRole('list', { name: i18n.t('volume.stepsLabel') }))
+
+  it('leave the check open when the last run stopped before it', async () => {
+    db.jobs = [jobRow({ kind: 'pipeline', status: 'cancelled', outcome: 'cancelled' })]
+    db.checksCut = true
+    await open('/v/1')
+    await screen.findByText(i18n.t('flow.done'))
+    expect(steps().getByText(i18n.t('flow.steps.qa')).closest('li')).toHaveAttribute('aria-current', 'step')
+    db.jobs = [jobRow({ kind: 'qa', outcome: 'qa', outcome_data: { issues: 0 } }), ...db.jobs]
+    db.checksCut = false
+    await jobEvent(db.jobs[0]!)
+    expect(steps().getByText(i18n.t('flow.steps.qa')).closest('li')).not.toHaveAttribute('aria-current')
+  })
+
+  it('show no moving bar before anything ran, nor an export of the untouched book', async () => {
+    db.translated = 0
+    db.plan.needs_prescan = true
+    await open('/v/1')
+    await screen.findByRole('group', { name: i18n.t('flow.modeLabel') })
+    expect(steps().getByText(i18n.t('flow.steps.prescan')).closest('li')).toHaveAttribute('aria-current', 'step')
+    expect(steps().getByText(i18n.t('flow.steps.prescan')).closest('ol')!.querySelector('progress')).toBeNull()
+    expect(screen.queryByRole('button', { name: i18n.t('volume.export') })).toBeNull()
+  })
+})
+
+describe('the inbox', () => {
+  const issue = (id: number, code: string) => ({
+    id, volume_id: 1, segment_id: id, code, severity: 'warning', message: `Lỗi ${id}`, status: 'open', created_at: '',
+  })
+  beforeEach(() => {
+    db.segments[0]!.translation.text = 'Câu <t1>nghiêng</t1>.'
+    db.issues = () => ({
+      total: 2, segment_ids: [1, 2], resolvable: 6,
+      kinds: [{ code: 'length', severity: 'warning', issues: 5, lines: 5 }, { code: 'english', severity: 'warning', issues: 2, lines: 2 }],
+      items: [issue(1, 'english'), issue(2, 'length')].map((i) => ({ issue: i, line: db.segments[i.id - 1], before: null, after: null })),
+    })
+  })
+  const row = (text: string) => screen.getByText(text).closest('li')!
+
+  it('quotes the line, and offers the same actions in the same order as the finished volume', async () => {
+    await open('/v/1/inbox')
+    const mine = within(row('Câu nghiêng.'))
+    const actions = [...row('Câu nghiêng.').querySelectorAll('a, button')].map((el) => el.textContent)
+    expect(actions).toEqual(['flow.fix', 'flow.ignore', 'flow.keep'].map((k) => i18n.t(k)))
+    expect(mine.getByRole('link')).toHaveAttribute('href', expect.stringContaining('segment=1'))
+  })
+
+  it('asks for no more rows than the server gives, and says what is left', async () => {
+    const first = db.issues(100) as Schemas['IssuePage']
+    const asked: number[] = []
+    db.issues = (limit) => {
+      asked.push(limit)
+      return { ...first, total: 3000 }
+    }
+    await open('/v/1/inbox')
+    const limits = [100, 600, 1100, 1600, 2000]
+    for (const n of limits.keys()) {
+      await waitFor(() => expect(asked).toEqual(limits.slice(0, n + 1)))
+      if (n === limits.length - 1) break
+      const more = await screen.findByRole('button', { name: /^Show more/ })
+      await waitFor(() => expect(more).toBeEnabled())
+      fireEvent.click(more)
+    }
+    expect(await screen.findByText(i18n.t('inbox.moreHidden', { count: 2998 }))).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^Show more/ })).toBeNull()
+    // Settling one makes room for the next, which only the server has.
+    fireEvent.click(within(row('Câu nghiêng.')).getByRole('button', { name: i18n.t('flow.ignore') }))
+    await waitFor(() => expect(asked).toEqual([...limits, 2000]))
+  })
+
+  it('says at the row that a finding could not be dropped', async () => {
+    db.dismissable = false
+    await open('/v/1/inbox')
+    fireEvent.click(within(row('Câu nghiêng.')).getByRole('button', { name: i18n.t('flow.ignore') }))
+    expect(await within(row('Câu nghiêng.')).findByRole('alert')).toBeVisible()
+    expect(within(row('Dòng 2.')).queryByRole('alert')).toBeNull()
+  })
+
+  it('names all the findings and the price before the AI takes them on', async () => {
+    db.plan.step_usd = { 'resolve-issues': 0.04 }
+    await open('/v/1/inbox')
+    fireEvent.change(screen.getByRole('combobox', { name: i18n.t('inbox.all') }), { target: { value: 'english' } })
+    await settle()
+    // Of 5 + 2 the job leaves one out, whatever the filter shows.
+    fireEvent.click(screen.getByRole('button', { name: /^Let the AI handle 6/ }))
+    const ask = await screen.findByRole('dialog')
+    expect(ask).toHaveTextContent('looks at 6 open places')
+    expect(ask).toHaveTextContent('≈ $0.040')
+    expect(writes).toEqual([])
+    fireEvent.click(within(ask).getByRole('button', { name: i18n.t('common.confirm') }))
+    await settle()
+    expect(writes.at(-1)).toMatchObject({ path: '/volumes/1/jobs', body: { kind: 'resolve-issues' } })
+  })
+
+  it('does not praise a volume whose checks never ran, and runs them as a job', async () => {
+    db.issues = freshDb().issues
+    db.jobs = [jobRow({ kind: 'pipeline', status: 'cancelled', outcome: 'cancelled' })]
+    db.checksCut = true
+    await open('/v/1/inbox')
+    expect(await screen.findByText(i18n.t('flow.unchecked'))).toBeVisible()
+    expect(screen.queryByText(i18n.t('inbox.empty'))).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: i18n.t('volume.actions.qa') }))
+    await settle()
+    expect(writes.at(-1)).toMatchObject({ path: '/volumes/1/jobs', body: { kind: 'qa' } })
+  })
+})
+
+it('find and replace says how many lines it changes and how many it leaves', async () => {
+  db.matches = [
+    { segment_id: 1, ordinal: 1, before: 'a', after: 'b', error: '' },
+    { segment_id: 2, ordinal: 2, before: 'a', after: '', error: 'empty' },
+    { segment_id: 3, ordinal: 3, before: 'a', after: 'b', error: '' },
+  ]
+  await open('/v/1/tools')
+  const find = within(screen.getByLabelText(i18n.t('tools.find')).closest('form')!)
+  // The same words as in the rules below, and on: the search has always told "Rin" from "rin".
+  expect(find.getByRole('checkbox', { name: i18n.t('tools.caseSensitive') })).toBeChecked()
+  fireEvent.click(find.getByRole('checkbox', { name: i18n.t('tools.caseSensitive') }))
+  fireEvent.change(screen.getByLabelText(i18n.t('tools.find')), { target: { value: 'a' } })
+  fireEvent.click(find.getByRole('button', { name: i18n.t('tools.preview') }))
+  expect(await screen.findByText('2 lines will change · 1 skipped')).toBeVisible()
+  expect(writes.at(-1)).toMatchObject({ body: { find: 'a', ignore_case: true } })
+})
+
+describe('"next issue"', () => {
+  let shown: string[] = []
+  beforeEach(() => {
+    shown = []
+    vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(function scroll(this: Element) { shown.push(this.id) })
+    // Chapter 1 has two flagged lines, 2 none, 3 one.
+    db.chapters = [{ id: 1, title: 'One' }, { id: 2, title: 'Two' }, { id: 3, title: 'Three' }]
+    db.segments = [line(1), line(2), line(3), line(4, 2), line(5, 3), line(6, 3)]
+    for (const n of [0, 2, 5]) db.segments[n]!.issues = [{ id: n, code: 'length', severity: 'warning', message: 'Dài', segment_id: n + 1 }]
+  })
+  const press = async () => {
+    fireEvent.click(screen.getByRole('button', { name: /Next issue$/ }))
+    await settle()
+  }
+
+  it('goes on to the next chapter that has any, and round again', async () => {
+    await open('/v/1/editor', { chapter: 1 })
+    for (let i = 0; i < 4; i += 1) await press()
+    expect(shown).toEqual(['para-1', 'para-3', 'para-6', 'para-1'])
+  })
+
+  it('goes on after the line a link opened, and does not skip one when a line is mended', async () => {
+    await open('/v/1/editor', { chapter: 1, segment: 1 })
+    fireEvent.click(await screen.findByText(i18n.t('reader.side')))
+    await settle()
+    shown = []
+    await press()
+    expect(shown).toEqual(['seg-3'])
+    db.segments[2]!.issues = []
+    await jobEvent(jobRow({ outcome: 'segments' })) // the page loads its lines again
+    await press()
+    expect(shown.at(-1)).toBe('seg-6')
+  })
+})
+
 it('a finished volume leads to its EPUB from the first card', async () => {
   const seen: string[] = []
   Element.prototype.scrollIntoView = function (this: Element) { seen.push(this.id) }
@@ -582,7 +1185,7 @@ it('automatic mode shows one automatic run with its own cost question', async ()
   await waitFor(() => expect(fetched).toContain('/volumes/1/plan?mode=auto'))
   await waitFor(() => expect(within(group).getByRole('button', { name: i18n.t('flow.modes.auto') })).toHaveAttribute('aria-pressed', 'true'))
   expect(screen.getByText(i18n.t('flow.modeHints.auto'))).toBeVisible()
-  expect(screen.getByText(i18n.t('flow.howAuto'))).toBeVisible()
+  expect(screen.getByText(i18n.t('flow.howAuto'), { exact: false })).toBeVisible()
   expect(screen.queryByRole('checkbox', { name: /Review characters before translating/ })).toBeNull()
   expect(screen.getByRole('button', { name: i18n.t('flow.try') })).toBeVisible()
   expect(screen.getAllByRole('link', { name: i18n.t('flow.compare') }).length).toBeGreaterThan(0)
@@ -875,7 +1478,7 @@ describe('what is typed is never dropped without a word', () => {
   const openQuickFix = async () => {
     const issue = { id: 9, segment_id: 2, code: 'length', severity: 'error', message: 'ngắn', resolved: false }
     db.issues = () => ({
-      total: 1, kinds: [{ code: 'length', severity: 'error', issues: 1, lines: 1 }], segment_ids: [2],
+      total: 1, kinds: [{ code: 'length', severity: 'error', issues: 1, lines: 1 }], resolvable: 1, segment_ids: [2],
       items: [{ issue, line: db.segments[1], before: null, after: null }],
     })
     await open('/v/1')
@@ -984,7 +1587,7 @@ describe('what is typed is never dropped without a word', () => {
     const quick = await openQuickFix()
     type(quick(), 'Của tôi.')
     db.segments[1] = { ...db.segments[1], translation: { ...db.segments[1].translation, text: 'Ở cửa sổ kia.' } }
-    db.issues = () => ({ total: 0, kinds: [], segment_ids: [], items: [] }) // the other window's text has nothing wrong
+    db.issues = () => ({ total: 0, kinds: [], resolvable: 0, segment_ids: [], items: [] }) // the other window's text has nothing wrong
     const press = async () => {
       fireEvent.click(screen.getAllByRole('button', { name: i18n.t('flow.saveEdit') })[0]!)
       await settle()

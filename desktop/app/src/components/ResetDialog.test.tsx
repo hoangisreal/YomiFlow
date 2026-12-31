@@ -96,7 +96,7 @@ it('says where the copy of the data is', async () => {
   fireEvent.click(box(/edited by hand/))
   await press('Reset')
   expect(sent[0].hand_edits).toBe(true)
-  expect(screen.getByText(backup)).toBeVisible()
+  await waitFor(() => expect(screen.getByText('/data/backups/before-reset.db')).toBeVisible()) // a new dialog opens
   expect(onClose).not.toHaveBeenCalled()
   await press('Close')
   expect(onClose).toHaveBeenCalled()

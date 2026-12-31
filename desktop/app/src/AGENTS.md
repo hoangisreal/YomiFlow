@@ -11,7 +11,7 @@ App
 
 `components/`
 - `components/ui.tsx`: `Button`, `Panel`, `Badge`, `ErrorBox`, `Segmented`, `Page`, `INPUT`, `SELECT`
-- `components/icons.tsx`: hand-drawn icons · `components/ProviderIcon.tsx`: `ProviderIcon`
+- `components/icons.tsx`: icons · `components/ProviderIcon.tsx`: `ProviderIcon`
 - `components/Shell.tsx`: `Shell` (navigation) · `components/JobTray.tsx`: `JobTray` (running jobs)
 - `components/RunMonitor.tsx`: `RunMonitor` (live) · `components/SwitchModel.tsx`: `SwitchModel`
 - `components/RunDetails.tsx`: `StepUsage`, `JobCalls`, `FailedLines`, `ReportTools`
@@ -24,7 +24,7 @@ App
 - `components/ExportStylePanel.tsx`: `ExportStylePanel` · `components/ReviewReportCard.tsx`: `ReviewReportCard`
 - `components/RunModeSwitch.tsx`: `RunModeSwitch`, `ModeOption`
 - `components/Menu.tsx`: `Menu` (actions at a point) · `components/FormDialog.tsx`: `FormDialog`
-- `components/ResetDialog.tsx`: `ResetDialog`
+- `components/ResetDialog.tsx`: `ResetDialog` · `components/Tabs.tsx`: `Tabs`
 - `components/ReferencePanel.tsx`: `ReferencePanel` · `components/NotConnected.tsx`: `NotConnected`
 
 `lib/`: each file is tested beside it
@@ -39,7 +39,7 @@ App
   `lib/jobs/readiness.ts`: `useReadiness`
 - `lib/text/errors.ts`: `errorText`, `errorPlace` · `lib/text/text.ts`: `stripTags` · `lib/text/diff.ts`: `wordDiff`
 - `lib/text/issueText.ts`, `lib/text/issues.ts`, `lib/text/issuePage.ts`: QA findings
-- `lib/text/bible.ts`, `lib/text/reference.ts`, `lib/text/compare.ts`: wording
+- `lib/text/reference.ts`, `lib/text/compare.ts`: wording
 - `lib/text/search.ts`: `search`, `fold`, `untelex` · `lib/text/format.ts`: `usd`, `duration`
 - `lib/ui/confirm.ts`, `lib/ui/theme.ts`, `lib/ui/sidebar.ts`, `lib/ui/recent.ts`: hooks
 - `lib/ui/drag.ts`: `usePointerDrag`, `ghostOf` · `lib/ui/stable.ts`: `useStable`

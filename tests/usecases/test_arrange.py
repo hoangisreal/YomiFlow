@@ -6,6 +6,7 @@ from __future__ import annotations
 import random
 import sqlite3
 from pathlib import Path
+from typing import Any
 
 import pytest
 from support.epub_builder import Chapter, build_epub
@@ -189,7 +190,7 @@ def test_a_number_taken_meanwhile_ends_the_old_entries(settings: Settings, tmp_p
     _move(settings, (a, t, 2))
     _move(settings, (b, s, 1))  # volume 2 becomes volume 1
     kept = _load(settings, s)
-    assert [e.source_volume for e in kept.edges] == [None, 1]
+    assert [e.source_volume for e in kept.edges] == [1]  # both start here: the old one goes
     assert [p.volume for p in kept.pov] == [1]
     _move(settings, (a, s, 2))  # back, but its entries are gone: it must be read again
     assert _state(settings, a)[0] is False
@@ -676,3 +677,57 @@ def test_a_moved_volume_is_planned_with_phase_1(settings: Settings, tmp_path: Pa
     assert "prescan_map" not in planning.paid_stages(settings, a)
     _move(settings, (a, t, 1))
     assert "prescan_map" in planning.paid_stages(settings, a)
+
+
+def test_two_words_that_come_to_start_at_one_place_become_one_entry() -> None:
+    """Both had one key: neither could be edited, and deleting one took the other along."""
+    gone, stays = (
+        Edge(
+            src="rin",
+            dst="tom",
+            self_term=word,
+            other_term="cậu",
+            anchor=Anchor(volume=n, chapter=1, segment=1),
+            source_volume=n,
+            status="pinned",
+        )
+        for n, word in ((2, "tớ"), (3, "tôi"))
+    )
+    out = remap_volumes(Bible(series="S", edges=[stays, gone]), {3: 2}, {2})
+    assert [(e.self_term, e.source_volume) for e in out.edges] == [("tôi", 2)]
+
+
+def _stage(volume: int, words: str, **more: Any) -> Edge:
+    said: dict[str, Any] = {
+        "status": "pinned",
+        "terms_from": "user",
+        "source_volume": volume,
+    } | more
+    anchor = Anchor(volume=volume, chapter=1, segment=1)
+    me, you = words.split("/")
+    return Edge(src="rin", dst="tom", self_term=me, other_term=you, anchor=anchor, **said)
+
+
+@pytest.mark.parametrize("swapped", [False, True])
+def test_what_a_reader_settled_is_not_lost_when_two_places_become_one(swapped: bool) -> None:
+    """A guess gives way to it whatever comes last in the list; two decisions are both kept, one
+    in force and one to look at."""
+
+    def after(mine: Edge, there: Edge) -> tuple[list[str], list[str]]:
+        edges = [there, mine] if swapped else [mine, there]
+        out = remap_volumes(Bible(series="S", edges=edges), {2: 3})
+        return [e.self_term for e in out.edges], [e.self_term for e in out.proposals]
+
+    guess = _stage(3, "tôi/cậu", status="proposed", terms_from="llm")
+    assert after(_stage(2, "tớ/cậu"), guess) == (["tớ"], [])
+    # The words of the volume that moved: those of the place it moves to were for another one.
+    assert after(_stage(2, "tớ/cậu"), _stage(3, "em/anh")) == (["tớ"], ["em"])
+    assert after(_stage(2, "tớ/cậu"), _stage(3, "tớ/cậu")) == (["tớ"], [])
+
+
+def test_people_whose_ids_read_alike_keep_their_own_pairs() -> None:
+    edges = [
+        Edge(src=src, dst=dst, self_term="tớ", other_term="cậu", source_volume=1)
+        for src, dst in (("a>b", "c"), ("a", "b>c"))
+    ]
+    assert len(remap_volumes(Bible(series="S", edges=edges), {1: 2}).edges) == 2

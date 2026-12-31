@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checksCut, doneKind, inboxEmpty, written } from './finished'
+import { doneKind, inboxEmpty, written } from './finished'
 
 describe('doneKind', () => {
   it('is done only when every line was through a run', () => {
@@ -15,21 +15,6 @@ describe('doneKind', () => {
   })
 })
 
-describe('checksCut', () => {
-  const job = (kind: string, status: string) => ({ kind, status })
-
-  it('is true when the last job that writes lines did not finish', () => {
-    expect(checksCut([job('pipeline', 'cancelled')])).toBe(true)
-    expect(checksCut([job('compare', 'done'), job('pipeline', 'failed'), job('qa', 'done')])).toBe(true)
-  })
-
-  it('is false once a run or a check finished, or without jobs (the CLI writes none)', () => {
-    expect(checksCut([])).toBe(false)
-    expect(checksCut([job('qa', 'done'), job('pipeline', 'cancelled')])).toBe(false)
-    expect(checksCut([job('compare', 'failed'), job('refine', 'done')])).toBe(false)
-  })
-})
-
 describe('inboxEmpty', () => {
   it('never calls an untranslated volume free of issues', () => {
     expect(inboxEmpty({ segments: 18, translated: 0, dry_run: 0 })).toBe('nothing')
@@ -41,5 +26,11 @@ describe('inboxEmpty', () => {
   it('says how much was checked while the volume is half done', () => {
     expect(inboxEmpty({ segments: 18, translated: 5, dry_run: 0 })).toBe('partial')
     expect(inboxEmpty({ segments: 18, translated: 18, dry_run: 0 })).toBe('clean')
+  })
+
+  it('says nothing was looked at when the last run stopped before its checks', () => {
+    expect(inboxEmpty({ segments: 18, translated: 5, checks_cut: true })).toBe('unchecked')
+    expect(inboxEmpty({ segments: 18, translated: 18, checks_cut: true })).toBe('unchecked')
+    expect(inboxEmpty({ segments: 18, translated: 0, checks_cut: true })).toBe('nothing')
   })
 })

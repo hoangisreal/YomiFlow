@@ -8,12 +8,10 @@ export function ChapterPager({
   vid,
   prev,
   next,
-  onMove,
 }: {
   vid: number
   prev: Chapter | undefined
   next: Chapter | undefined
-  onMove: () => void
 }) {
   const { t } = useTranslation()
   if (!prev && !next) return null
@@ -24,7 +22,6 @@ export function ChapterPager({
           to="/v/$vid/editor"
           params={{ vid: String(vid) }}
           search={{ chapter: prev.id }}
-          onClick={onMove}
           className="inline-flex h-10 max-w-full items-center gap-2 rounded-full border border-line px-4 text-sm font-medium text-ink hover:bg-paper-sunk"
         >
           <ChevronLeftIcon className="size-4 shrink-0" />
@@ -38,7 +35,6 @@ export function ChapterPager({
           to="/v/$vid/editor"
           params={{ vid: String(vid) }}
           search={{ chapter: next.id }}
-          onClick={onMove}
           className="inline-flex h-10 max-w-full items-center gap-2 rounded-full border border-line px-4 text-sm font-medium text-ink hover:bg-paper-sunk"
         >
           <span className="truncate">{t('reader.nextChapter')}: {plainChapterTitle(next.title) || `#${next.ordinal}`}</span>

@@ -233,7 +233,7 @@ const ShelfBook = memo(function ShelfBook({
           <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-0.5">
             <span className="w-16 shrink-0 text-[13px] text-ink-muted tabular-nums">{t('cover.volume', { n: number ?? vol.ordinal })}</span>
             <span className="min-w-40 flex-1">
-              <span className="line-clamp-2 text-sm font-medium">{vol.title}</span>
+              <span className="line-clamp-2 text-sm font-medium" title={vol.title}>{vol.title}</span>
               {showSeries && <span className="block truncate text-xs text-ink-muted">{vol.series_name}</span>}
             </span>
             <StatusChip tone={status.tone} plain>
@@ -244,7 +244,11 @@ const ShelfBook = memo(function ShelfBook({
           <>
             {/* Accessible name: "{title}, {volume}, {status}" (§4.6). */}
             {showSeries && <p className="mt-2 truncate text-[11px] font-medium text-ink-muted">{vol.series_name}</p>}
-            <p className={`${showSeries ? 'mt-0.5' : 'mt-2.5'} line-clamp-2 text-[13px] leading-[18px] font-medium`}>{vol.title}</p>
+            <p className={`${showSeries ? 'mt-0.5' : 'mt-2.5'} line-clamp-2 text-[13px] leading-[18px] font-medium`} title={vol.title}>
+              {/* First, or a long title hides it; the accessible name has it after the title. */}
+              <span aria-hidden className="text-ink-muted">{t('cover.volume', { n: vol.ordinal })} · </span>
+              {vol.title}
+            </p>
             <span className="sr-only">, {t('cover.volume', { n: vol.ordinal })}, </span>
             <StatusChip tone={status.tone} plain className="mt-0.5">
               {status.label}

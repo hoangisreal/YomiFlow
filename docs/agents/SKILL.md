@@ -14,7 +14,7 @@ Never start a paid command without the user's go-ahead and a budget.
   `{"event":"result","ok":true,"exit_code":0,"command":"…","data":{…},"error":null}`.
   Human text goes to stderr. Parse the **last** line.
 - Paid commands (`prescan`, `translate`, `retranslate-scene`, `retranslate-lines`, `bible-retranslate`,
-  `probe`, `fix-pronouns`, `refine`, `review`, `run`, `queue`, `reference <id> learn`) refuse to run off a terminal (exit 2,
+  `bible-suggest`, `probe`, `fix-pronouns`, `refine`, `review`, `run`, `queue`, `reference <id> learn`) refuse to run off a terminal (exit 2,
   `ConfirmationRequired`) unless you pass `--budget USD` (cap per volume, already spent money counts)
   or `--yes` (use the configured budget). Prefer `--budget`. Output sent wholly to a file or pipe counts as no
   terminal. In a terminal without `--json` they ask
@@ -64,6 +64,8 @@ All other commands (`yomiflow <command> --help` for arguments):
 - Translate a volume again from nothing, paid: `translate <id> --start-over keep` (or `reread`); hand edits
   stay. The same command goes on after a stop; `--fresh` does every line again.
 - Fix a volume, paid: `fix-pronouns`, `refine`, `retranslate-lines`, `retranslate-scene`, `bible-retranslate`.
+- Change the notebook in words, paid: `bible-suggest <id> "…"` proposes. Show the
+  proposals first; `bible-suggest <id> --apply --proposal <proposal id>` then saves that answer, free.
 - Notebook and wording, free: `bible-import`, `address-style`, `translator-notes`, `notebook`, `style`, `rules`,
   `replace`.
 - Connections: `probe` (paid, one line), `secrets`, `serve` (local API), `share`.

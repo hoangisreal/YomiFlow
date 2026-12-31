@@ -107,6 +107,7 @@ function FindReplace({ vid }: { vid: number }) {
   // `q` is replaced by every edit: a preview that came late belongs to an older one.
   const current = shown === q ? shown : null
   const matches = current ? (preview.data?.matches ?? []) : []
+  const skipped = matches.filter((m) => m.error).length
 
   return (
     <Card title={t('tools.replace')}>
@@ -116,7 +117,7 @@ function FindReplace({ vid }: { vid: number }) {
           <input aria-label={t('tools.with')} placeholder={t('tools.with')} value={q.replace} onChange={(e) => set({ replace: e.target.value })} className={`${FIELD} min-w-56 flex-1`} />
         </div>
         <div className="flex flex-wrap items-center gap-4">
-          <Check label={t('tools.ignoreCase')} checked={q.ignore_case} onChange={(v) => set({ ignore_case: v })} />
+          <Check label={t('tools.caseSensitive')} checked={!q.ignore_case} onChange={(v) => set({ ignore_case: !v })} />
           <Check label={t('tools.wholeWord')} checked={q.whole_word} onChange={(v) => set({ whole_word: v })} />
           <Check label={t('tools.wholeSeries')} checked={q.scope === 'series'} onChange={(v) => set({ scope: v ? 'series' : 'volume' })} />
           <span className="flex-1" />
@@ -140,7 +141,8 @@ function FindReplace({ vid }: { vid: number }) {
       {current && (
         <div className="mt-4 space-y-3">
           <p className="text-sm text-ink-muted">
-            {matches.length ? t('tools.found', { count: matches.length }) : t('tools.noneFound')}
+            {matches.length ? t('tools.found', { count: matches.length - skipped }) : t('tools.noneFound')}
+            {skipped > 0 && ` · ${t('tools.foundSkipped', { count: skipped })}`}
             {preview.data?.truncated && ` ${t('tools.truncated')}`}
           </p>
           <ul className="max-h-96 divide-y divide-line overflow-auto text-sm">
@@ -265,9 +267,12 @@ function Rules({ vid, check }: { vid: number; check: RulesCheck }) {
         <input aria-label={t('tools.pattern')} placeholder={t('tools.pattern')} value={draft.pattern} onChange={(e) => setDraft({ ...draft, pattern: e.target.value })} className={`${FIELD} w-48`} />
         <input aria-label={t('tools.replacement')} placeholder={t('tools.replacement')} value={draft.replacement} onChange={(e) => setDraft({ ...draft, replacement: e.target.value })} className={`${FIELD} w-48`} />
         <input aria-label={t('tools.note')} placeholder={t('tools.note')} value={draft.note} onChange={(e) => setDraft({ ...draft, note: e.target.value })} className={`${FIELD} min-w-40 flex-1`} />
-        <Check label="regex" checked={draft.is_regex} onChange={(v) => setDraft({ ...draft, is_regex: v })} />
         <Check label={t('tools.caseSensitive')} checked={draft.case_sensitive} onChange={(v) => setDraft({ ...draft, case_sensitive: v })} />
         <Check label={t('tools.everySeries')} checked={global} onChange={setGlobal} />
+        <details className="text-sm">
+          <summary className="cursor-pointer text-ink-muted hover:text-ink">{t('tools.advanced')}</summary>
+          <Check label={t('tools.regex')} checked={draft.is_regex} onChange={(v) => setDraft({ ...draft, is_regex: v })} />
+        </details>
         <Button type="submit" variant="ghost" disabled={!draft.pattern || add.isPending}>
           {t('tools.addRule')}
         </Button>

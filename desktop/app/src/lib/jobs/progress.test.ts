@@ -59,7 +59,7 @@ describe('job progress', () => {
     await i18n.changeLanguage('vi')
     expect(progressText('3/5 Soát xưng hô: bắt đầu', i18n.t)).toBe('Đang làm bước “Soát xưng hô”…')
     expect(progressText('5/5 Soát lỗi: tự xử lý cảnh báo QA', i18n.t)).toBe('Đang tự xử lý cảnh báo QA…')
-    expect(progressText('5/5 Soát lỗi: dịch lại dòng còn lỗi QA', i18n.t)).toBe('Đang dịch lại các dòng còn lỗi QA…')
+    expect(progressText('5/5 Soát lỗi: dịch lại dòng còn lỗi QA', i18n.t)).toBe('Đang dịch lại các đoạn còn lỗi QA…')
   })
 
   it('names the nested AI review sub-progress', async () => {

@@ -14,13 +14,15 @@ import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
-from yomiflow.content.bible.model import Bible, GlossaryEntry
+from yomiflow.content.bible.model import KEEP_CATEGORY, Bible, GlossaryEntry
 from yomiflow.shared.errors import coded
 
 DIR_NAME = "termsets"
 FIELDS = ("source", "target", "note")
 # A fourth column when a term has names in another language, joined by this.
 ALIASES, NAME_SEP = "aliases", " | "
+# And one more when a phrase stays as it is in the source, which no other category tells.
+CATEGORY = "category"
 MAX_BYTES = 2_000_000  # a term list, not a book: refuse anything bigger before parsing
 _NAME = re.compile(r"[\w][\w .-]{0,63}")
 _FORMULA_START = frozenset("=+-@")
@@ -119,6 +121,7 @@ def read_termset(path: Path) -> list[GlossaryEntry]:
                 if not source or source.casefold() in seen:
                     continue
                 seen.add(source.casefold())
+                kept = (row.get(CATEGORY) or "").strip() == KEEP_CATEGORY
                 out.append(
                     GlossaryEntry(
                         source=source,
@@ -129,6 +132,7 @@ def read_termset(path: Path) -> list[GlossaryEntry]:
                             for part in (row.get(ALIASES) or "").split(NAME_SEP)
                             if (name := _nfc(part)) and name.casefold() != source.casefold()
                         ],
+                        category=KEEP_CATEGORY if kept else "term",
                         status="confirmed",  # the user wrote it: QA holds translations to it
                     )
                 )
@@ -155,9 +159,12 @@ def write_termset(path: Path, entries: list[GlossaryEntry]) -> None:
     with tmp.open("w", encoding="utf-8", newline="") as fh:
         writer = csv.writer(fh)
         named = any(e.aliases for e in entries)
-        writer.writerow([*FIELDS, ALIASES] if named else FIELDS)
+        kept = any(e.category == KEEP_CATEGORY for e in entries)
+        writer.writerow([*FIELDS, *([ALIASES] if named else []), *([CATEGORY] if kept else [])])
         for e in entries:
             cells = [e.source, e.target, e.note, *([NAME_SEP.join(e.aliases)] if named else [])]
+            if kept:
+                cells.append(KEEP_CATEGORY if e.category == KEEP_CATEGORY else "")
             writer.writerow([_cell(c) for c in cells])
     tmp.replace(path)  # a crash mid-write leaves the old set, not half a file
 

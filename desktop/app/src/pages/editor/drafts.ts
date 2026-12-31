@@ -37,10 +37,10 @@ export const isUnsaved = (d: Draft) => d.text !== d.base
 
 /** Leaving the page (a link, Alt+Left, closing the window) would drop the drafts without a word:
  *  ask first. Another chapter or view of the same page keeps them. */
-export function useLeaveGuard(unsaved: number) {
+export function useLeaveGuard(unsaved: number, question?: string) {
   const { t } = useTranslation()
   const confirm = useConfirm()
-  const discard = useStable(() => confirm(t('editor.leaveUnsaved', { count: unsaved }), { leaving: true }))
+  const discard = useStable(() => confirm(question ?? t('editor.leaveUnsaved', { count: unsaved }), { leaving: true }))
   const some = unsaved > 0
   // The shell closes the window without the page's `beforeunload`.
   useEffect(() => (some ? beforeClose(discard) : undefined), [some, discard])

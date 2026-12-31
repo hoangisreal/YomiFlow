@@ -6,11 +6,11 @@ import sqlite3
 
 from pydantic import BaseModel
 
+from yomiflow.content.bible.changes import from_volume_on
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.content.bible.model import (
     GROUP,
     REFERENCE,
-    Anchor,
     Bible,
     Edge,
     Status,
@@ -29,14 +29,13 @@ from yomiflow.content.bible.xungho import (
     Rule,
     load_rules,
 )
-from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.volume_checks import refine_pushback, spoken_pairs
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.shared.errors import coded
 from yomiflow.shared.paths import config_dir
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.services.notebook import BibleConflictError, _note_changes
+from yomiflow.usecases.services.notebook import BibleConflictError, _check_again, _note_changes
 
 
 def address_rules() -> list[Rule]:
@@ -107,6 +106,12 @@ def _terms_source(edge: Edge, labels: dict[str, str]) -> str:
     return "Chưa có quan hệ"  # a bible from before relations existed
 
 
+def _past(bible: Bible, edge: Edge, volume: int) -> bool:
+    """Other words have replaced it by this volume; only an earlier one can still change it."""
+    now = bible.effective_edge(edge.src, edge.dst, (volume, 1, 1))
+    return now is not None and edge.anchor_key() < now.anchor_key()
+
+
 def address_rows(
     conn: sqlite3.Connection, volume_id: int, bible: Bible, rules: list[Rule]
 ) -> list[AddressRow]:
@@ -134,6 +139,7 @@ def address_rows(
         c = bible.by_id(ref)
         return (c.name_vi or c.name) if c else ref
 
+    ordinal = repo.get_volume(conn, volume_id).ordinal
     rows = [
         AddressRow(
             key=edge_key(e),
@@ -158,7 +164,8 @@ def address_rows(
             and e.terms_from != "user"
             and (
                 not e.terms_from.startswith("rule:") or bool(doubt(e)) or edge_key(e) in suggestions
-            ),
+            )
+            and not _past(bible, e, ordinal),
             doubt=doubt(e),
             suggestion=suggestions.get(edge_key(e)),
         )
@@ -191,6 +198,7 @@ def flagged_pairs(settings: Settings, volume_id: int) -> int:
         if e.status != "pinned"
         and e.terms_from != "user"
         and ((e.doubt and e.source_volume == vol.ordinal) or edge_key(e) in pushback)
+        and not _past(bible, e, vol.ordinal)
     )
 
 
@@ -251,19 +259,8 @@ def set_edge_words(
                     words=f"{self_term}/{other_term}",
                 )
             spoken = spoken_pairs(conn, volume_id, old).get(key)
-            start = Anchor(volume=vol.ordinal, chapter=1, segment=1)
-            if (
-                not keep
-                and vol.ordinal > 1
-                and edge.source_volume != vol.ordinal
-                and new.effective_edge(edge.src, edge.dst, start.key()) is edge
-                and edge.anchor != start
-            ):
-                edge = edge.model_copy(
-                    update={"anchor": start, "source_volume": vol.ordinal}, deep=True
-                )
-                new.edges.append(edge)
             if not keep:
+                edge = from_volume_on(new, edge, vol.ordinal)
                 edge.self_term, edge.other_term = words
             edge.terms_from, edge.status, edge.doubt = "user", "pinned", ""
             save_bible(conn, vol.series_id, new)
@@ -272,7 +269,7 @@ def set_edge_words(
             # A running job goes on writing the old pair: its lines will need the offer.
             quiet = keep or (agreed and not repo.job_holds_old_notebook(conn, volume_id))
             changed = [] if quiet else _note_changes(conn, volume_id, old, saved)
-        run_qa(conn, volume_id)
+        _check_again(conn, volume_id)
         saved_key = edge_key(edge)
         row = next(r for r in address_rows(conn, volume_id, saved, rules) if r.key == saved_key)
     return RelationSaved(revision=saved.digest(), changed_characters=changed, row=row)
@@ -289,14 +286,16 @@ def set_edge_relation(
     """Set what A is to B on one edge; the rule table then picks the words and the edge is
     pinned (the user decided). With no matching rule the words stay, the edge is confirmed
     (Phase 1 may then only propose) and stays in the "to review" group for the user to type the
-    words. ``revision=None`` skips the stale check (the web form, which saves inside one
-    transaction anyway)."""
+    words. An edge that came with an earlier volume keeps its words there, as with
+    ``set_edge_words``. ``revision=None`` skips the stale check (the web form, which saves inside
+    one transaction anyway)."""
     rules = address_rules()
     with open_db(settings.db_path) as conn:
         vol = repo.get_volume(conn, volume_id)
         with transaction(conn):
             old = load_bible(conn, vol.series_id)
             new, edge = _edge_to_edit(old, key, revision)
+            edge = from_volume_on(new, edge, vol.ordinal)
             edge.relation = relation
             edge.doubt = ""  # the user looked and decided
             if (ruled := derive_terms(new, edge, rules)) is not None:
@@ -312,7 +311,9 @@ def set_edge_relation(
             save_bible(conn, vol.series_id, new)
             saved = load_bible(conn, vol.series_id)
             changed = _note_changes(conn, volume_id, old, saved)
-        row = next(r for r in address_rows(conn, volume_id, saved, rules) if r.key == key)
+        _check_again(conn, volume_id)
+        saved_key = edge_key(edge)
+        row = next(r for r in address_rows(conn, volume_id, saved, rules) if r.key == saved_key)
     return RelationSaved(
         revision=saved.digest(),
         changed_characters=changed,
@@ -347,6 +348,8 @@ def set_address_style(
             save_bible(conn, vol.series_id, new)
             saved = load_bible(conn, vol.series_id)
             changed = _note_changes(conn, volume_id, old, saved)
+        if edges:
+            _check_again(conn, volume_id)
     return StyleSaved(
         revision=saved.digest(),
         address_style=saved.address_style,

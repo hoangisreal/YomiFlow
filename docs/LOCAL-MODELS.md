@@ -58,7 +58,7 @@ fallback = "none"                              # không chuyển cảnh bị t�
 # timeout_s = 1800    # giây chờ một yêu cầu; mặc định 900 cho máy cục bộ, tăng lên nếu máy chậm
 ```
 
-- Trong app, chọn cùng các bước đó ở **Cài đặt → Model cho từng bước**, tắt "Dùng model khác khi một cảnh bị bộ
+- Trong app, chọn cùng các bước đó ở **Cài đặt → Model cho từng bước và tùy chỉnh khác**, tắt "Dùng model khác khi một cảnh bị bộ
   lọc nội dung từ chối" và để trống danh sách "Chuyển việc dịch sang model này khi hết hạn mức…". Lựa chọn trong app
   được ưu tiên hơn `config.toml`. Kiểm tra bằng `yomiflow providers` (lệnh này chưa in model tổng duyệt).
 - `concurrency` (mục `[run]`) vẫn là số chương chạy song song, nhưng mọi yêu cầu tới cùng một máy cục bộ xếp

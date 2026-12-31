@@ -57,7 +57,7 @@ export function ReferencePanel({ vid }: { vid: number }) {
     const ask = view.learn_quota
       ? t('reference.learnAskQuota', { calls: view.learn_calls, models: view.learn_quota })
       : view.learn_usd == null
-        ? [first, t('flow.askUnpricedAgain', { models: t('volume.estimate.unknown') })]
+        ? [first, t('reference.learnAgain')]
         : first
     start.mutate({ kind: 'reference-learn', ask })
   }

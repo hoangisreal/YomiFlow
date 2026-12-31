@@ -1284,6 +1284,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/volumes/{vid}/bible/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bible Change
+         * @description Add, edit or delete people, address pairs and terms, or set the style notes: every
+         *     change of the list, in order, or none. Works before the volume was read ahead. 422 for
+         *     a change the notebook cannot take (``code`` says why).
+         */
+        post: operations["bible_change_api_v1_volumes__vid__bible_changes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/volumes/{vid}/bible/pending/dismiss": {
         parameters: {
             query?: never;
@@ -1299,6 +1321,110 @@ export interface paths {
          *     again); a finished ``bible-retranslate`` job does the same by itself.
          */
         post: operations["bible_pending_dismiss_api_v1_volumes__vid__bible_pending_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/bible/proposal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bible Proposal
+         * @description What a model proposed last (job ``notebook-suggest``) against the notebook as it is
+         *     now, and what asking costs. Send the ``changes`` of the ticked entries to
+         *     ``bible/changes``: nothing is saved before.
+         */
+        get: operations["bible_proposal_api_v1_volumes__vid__bible_proposal_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/bible/proposal/{proposal_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Bible Proposal Dismiss
+         * @description Drops this one; a newer one stays and is in the answer.
+         */
+        delete: operations["bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal__proposal_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/bible/share": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Bible Share
+         * @description The notebook as a file for somebody else: no quotes of the book, style examples, open
+         *     suggestions or narrators by chapter.
+         */
+        get: operations["bible_share_api_v1_volumes__vid__bible_share_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/bible/share/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bible Share Preview
+         * @description What a shared file says that this notebook does not, entry by entry. Nothing is stored:
+         *     send the ``change`` of the ticked entries to ``bible/changes``. 422 for another file.
+         */
+        post: operations["bible_share_preview_api_v1_volumes__vid__bible_share_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/volumes/{vid}/bible/share/save": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bible Share Save
+         * @description The same file into the user's Downloads folder (desktop shell).
+         */
+        post: operations["bible_share_save_api_v1_volumes__vid__bible_share_save_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2472,6 +2598,8 @@ export interface components {
             pov?: components["schemas"]["ScenePov"][];
             /** Proposals */
             proposals?: components["schemas"]["Edge"][];
+            /** Retired Codes */
+            retired_codes?: string[];
             /** Series */
             series: string;
             /** Style Examples */
@@ -2509,6 +2637,8 @@ export interface components {
             pending_characters: string[];
             /** Revision */
             revision: string;
+            /** Volume */
+            volume: number;
         };
         /** Body_fonts_upload_api_v1_fonts_post */
         Body_fonts_upload_api_v1_fonts_post: {
@@ -2622,6 +2752,13 @@ export interface components {
             output_tokens: number;
             /** Reasoning Tokens */
             reasoning_tokens: number;
+        };
+        /** ChangesBody */
+        ChangesBody: {
+            /** Changes */
+            changes: components["schemas"]["NotebookChange"][];
+            /** Revision */
+            revision: string;
         };
         /**
          * ChapterAuditScore
@@ -3483,6 +3620,8 @@ export interface components {
             before: string | null;
             issue: components["schemas"]["QaIssueRow"];
             line: components["schemas"]["SegmentView"] | null;
+            /** Resolvable */
+            resolvable: boolean;
         };
         /** IssueKind */
         IssueKind: {
@@ -3502,6 +3641,8 @@ export interface components {
             items: components["schemas"]["IssueItem"][];
             /** Kinds */
             kinds: components["schemas"]["IssueKind"][];
+            /** Resolvable */
+            resolvable: number;
             /** Segment Ids */
             segment_ids: number[];
             /** Total */
@@ -3520,12 +3661,19 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "auto-review" | "resolve-issues" | "segments" | "pipeline" | "auto" | "sample" | "reference-learn" | "compare";
+            kind: "prescan" | "translate" | "scene" | "bible-retranslate" | "qa" | "pronoun-fix" | "refine" | "auto-review" | "resolve-issues" | "segments" | "pipeline" | "auto" | "sample" | "reference-learn" | "notebook-suggest" | "compare";
+            /** Model */
+            model?: string | null;
             /**
              * Note
              * @default
              */
             note: string;
+            /**
+             * Request
+             * @default
+             */
+            request: string;
             /**
              * Review Characters
              * @default false
@@ -3651,6 +3799,8 @@ export interface components {
             /** Issues */
             issues: components["schemas"]["QaIssueRow"][];
         };
+        /** @enum {string} */
+        Kind: "person" | "pair" | "term" | "style";
         /** LinkBody */
         LinkBody: {
             /** Url */
@@ -3689,6 +3839,7 @@ export interface components {
             /** Text */
             text: string;
         };
+        NotebookChange: components["schemas"]["PersonChange"] | components["schemas"]["PairChange"] | components["schemas"]["TermChange"] | components["schemas"]["StyleChange"];
         /** NotebookLoss */
         NotebookLoss: {
             /** Characters */
@@ -3714,6 +3865,36 @@ export interface components {
             /** Nested */
             nested: components["schemas"]["NestedNameView"][];
         };
+        /** PairChange */
+        PairChange: {
+            /** Call Name */
+            call_name?: string | null;
+            /** Dst */
+            dst?: string | null;
+            /**
+             * Key
+             * @default
+             */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "pair";
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "add" | "edit" | "delete";
+            /** Other Term */
+            other_term?: string | null;
+            relation?: components["schemas"]["Relation"] | null;
+            /** Self Term */
+            self_term?: string | null;
+            /** Src */
+            src?: string | null;
+            start?: components["schemas"]["Anchor"] | null;
+        };
         Param: string | number;
         Params: {
             [key: string]: components["schemas"]["Param"];
@@ -3727,6 +3908,40 @@ export interface components {
         PendingDismissBody: {
             /** Characters */
             characters: string[];
+        };
+        /** PersonChange */
+        PersonChange: {
+            /** Aliases */
+            aliases?: string[] | null;
+            /** Descriptor */
+            descriptor?: string | null;
+            /** Gender */
+            gender?: ("male" | "female" | "unknown" | "other") | null;
+            /**
+             * Key
+             * @default
+             */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "person";
+            /** Name */
+            name?: string | null;
+            /** Name Vi */
+            name_vi?: string | null;
+            /** Narrator Self */
+            narrator_self?: string | null;
+            /** Notes */
+            notes?: string | null;
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "add" | "edit" | "delete";
+            /** Ref In Narration */
+            ref_in_narration?: string | null;
         };
         /** PickBody */
         PickBody: {
@@ -3897,6 +4112,45 @@ export interface components {
             problem: string;
             /** Text */
             text: string;
+        };
+        /** Proposal */
+        Proposal: {
+            /** Answer */
+            answer: string;
+            /** At */
+            at: string;
+            /** Dry Run */
+            dry_run: boolean;
+            /** Entries */
+            entries: components["schemas"]["SharedEntry"][];
+            /** Id */
+            id: string;
+            /**
+             * Malformed
+             * @default 0
+             */
+            malformed: number;
+            /** Model */
+            model: string;
+            /** Request */
+            request: string;
+            /**
+             * Revision
+             * @default
+             */
+            revision: string;
+        };
+        /** ProposalView */
+        ProposalView: {
+            /** Model */
+            model: string;
+            proposal: components["schemas"]["Proposal"] | null;
+            /** Quota */
+            quota: boolean;
+            /** Revision */
+            revision: string;
+            /** Usd */
+            usd: number | null;
         };
         /**
          * ProposedRule
@@ -4673,6 +4927,74 @@ export interface components {
             /** Password */
             password?: string | null;
         };
+        /** SharePreview */
+        SharePreview: {
+            diff: components["schemas"]["SharedDiff"];
+            /** Revision */
+            revision: string;
+            /** Series */
+            series: string;
+        };
+        /** SharedBody */
+        SharedBody: {
+            /** Text */
+            text: string;
+        };
+        /** SharedDiff */
+        SharedDiff: {
+            /** Entries */
+            entries: components["schemas"]["SharedEntry"][];
+            /** Same */
+            same: number;
+        };
+        /**
+         * SharedEntry
+         * @description One thing to tick, of a shared file or a proposal (`proposal.py`). ``adds`` fills blanks
+         *     of an entry the notebook has, ``differs`` writes over what it says: a person may have one of
+         *     each. A pair is one entry with all its stages.
+         */
+        SharedEntry: {
+            /**
+             * Changes
+             * @default []
+             */
+            changes: components["schemas"]["NotebookChange"][];
+            /**
+             * Code
+             * @default
+             */
+            code: string;
+            /** Fields */
+            fields: components["schemas"]["SharedField"][];
+            /** Key */
+            key: string;
+            kind: components["schemas"]["Kind"];
+            /** Label */
+            label: string;
+            /**
+             * Needs
+             * @default []
+             */
+            needs: string[];
+            /**
+             * Params
+             * @default {}
+             */
+            params: {
+                [key: string]: components["schemas"]["Param"];
+            };
+            state: components["schemas"]["State"];
+        };
+        /** SharedField */
+        SharedField: {
+            /** Mine */
+            mine: string;
+            /** Name */
+            name: string;
+            start?: components["schemas"]["Anchor"] | null;
+            /** Theirs */
+            theirs: string;
+        };
         /**
          * SharingView
          * @description What the Settings card shows: where to point the reader app and how to sign in.
@@ -4730,6 +5052,8 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** @enum {string} */
+        State: "new" | "adds" | "differs" | "deleted" | "unusable";
         /** StepCost */
         StepCost: {
             /**
@@ -4798,6 +5122,16 @@ export interface components {
             address_style: "modern" | "classic";
             /** Revision */
             revision: string;
+        };
+        /** StyleChange */
+        StyleChange: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "style";
+            /** Text */
+            text: string;
         };
         /**
          * StyleExample
@@ -4928,6 +5262,34 @@ export interface components {
         SwitchBody: {
             /** Enabled */
             enabled: boolean;
+        };
+        /** TermChange */
+        TermChange: {
+            /** Aliases */
+            aliases?: string[] | null;
+            /** Category */
+            category?: string | null;
+            /**
+             * Key
+             * @default
+             */
+            key: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "term";
+            /** Note */
+            note?: string | null;
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "add" | "edit" | "delete";
+            /** Source */
+            source?: string | null;
+            /** Target */
+            target?: string | null;
         };
         /** TermsetImported */
         TermsetImported: {
@@ -5134,6 +5496,11 @@ export interface components {
             chapter_progress: components["schemas"]["ChapterProgress"][];
             /** Chapters */
             chapters: components["schemas"]["ChapterRow"][];
+            /**
+             * Checks Cut
+             * @default false
+             */
+            checks_cut: boolean;
             cost: components["schemas"]["CostSummary"];
             /**
              * Dry Run
@@ -7511,6 +7878,41 @@ export interface operations {
             };
         };
     };
+    bible_change_api_v1_volumes__vid__bible_changes_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangesBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BibleSaved"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     bible_pending_dismiss_api_v1_volumes__vid__bible_pending_dismiss_post: {
         parameters: {
             query?: never;
@@ -7533,6 +7935,166 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BibleView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_proposal_api_v1_volumes__vid__bible_proposal_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_proposal_dismiss_api_v1_volumes__vid__bible_proposal__proposal_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalView"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_share_api_v1_volumes__vid__bible_share_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_share_preview_api_v1_volumes__vid__bible_share_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SharedBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SharePreview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    bible_share_save_api_v1_volumes__vid__bible_share_save_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vid: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedExport"];
                 };
             };
             /** @description Validation Error */

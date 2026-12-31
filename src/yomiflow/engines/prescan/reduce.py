@@ -6,6 +6,7 @@ import logging
 from collections import Counter, defaultdict
 from collections.abc import Mapping, Sequence
 
+from yomiflow.content.bible.match import term_key
 from yomiflow.content.bible.model import (
     GROUP,
     Anchor,
@@ -24,7 +25,7 @@ from yomiflow.content.bible.xungho import (
     Rule,
     load_rules,
 )
-from yomiflow.engines.prescan.cues import address_shifts
+from yomiflow.engines.prescan.cues import JA_SELF, address_shifts
 from yomiflow.engines.prescan.edges import by_rule, edge_facts, edge_ok, elder_names, gender_by_name
 from yomiflow.engines.prescan.schema import CastList, ChapterFacts, Reduced
 from yomiflow.shared.source_lang import JA_SCRIPT
@@ -33,6 +34,21 @@ logger = logging.getLogger(__name__)
 
 
 # ---------------------------------------------------------------------------- helpers
+def drop_self_words(bible: Bible, *, typed: Bible | None = None) -> None:
+    """A word for "I" is nobody's nickname: with 僕 as one, they are in every chapter. Unless the
+    reader's own entry in the notebook ``typed`` has it: somebody is known by that very word."""
+    own = {
+        c.id: set(c.aliases)
+        for c in (typed.characters if typed is not None else [])
+        if c.status != "proposed"
+    }
+    for person in bible.characters:
+        mine = own.get(person.id, set())
+        person.aliases = [
+            a for a in person.aliases if a in mine or not JA_SELF.fullmatch(a.strip())
+        ]
+
+
 def check_reduced(reduced: Reduced, cast: CastList) -> None:
     """Refuse a reduce without characters for a book that has some.
 
@@ -273,12 +289,14 @@ def reduced_to_bible(
                 doubt=re_.doubt,
             )
         )
-    shown = {g.source.casefold(): g.source for g in known_terms}
+    # Only now: an edge may name the narrator by it. Kept, 僕 would find them in every chapter.
+    drop_self_words(bible)
+    shown = {term_key(g.source): g.source for g in known_terms}
     for g in reduced.glossary:
         source = g.source.strip()
         # Only a name from the list it was shown: an invented one would hide a new term. A reply
         # that files the term under that name itself means the same.
-        known = shown.get(g.known.strip().casefold()) or shown.get(source.casefold())
+        known = shown.get(term_key(g.known)) or shown.get(term_key(source))
         if source and known:
             bible.glossary.append(
                 GlossaryEntry(source=known, aliases=[source], target=g.target, category=g.category)

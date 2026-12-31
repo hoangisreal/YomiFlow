@@ -27,7 +27,12 @@ from yomiflow.usecases.config import (
 )
 from yomiflow.usecases.services.app_settings import _write_app_settings
 from yomiflow.usecases.services.runners import make_runner
-from yomiflow.usecases.services.secret_store import SecretActionError, _open_store, secrets_dir
+from yomiflow.usecases.services.secret_store import (
+    SecretActionError,
+    _is_chosen,
+    _open_store,
+    secrets_dir,
+)
 
 if TYPE_CHECKING:
     from yomiflow.infra.llm.connections import Connection
@@ -200,8 +205,8 @@ def _drop_custom_key(name: str) -> None:
     from yomiflow.infra.secrets.backend import load_state
     from yomiflow.infra.secrets.store import SecretStoreError
 
-    store = keys.secret_store()
-    if store is not None:
+    store, choice = keys.secret_store(), load_state(secrets_dir()).choice
+    if store is not None and _is_chosen(store, choice):
         try:
             store.delete(custom_key_env(name))
         except SecretStoreError as exc:
@@ -211,8 +216,9 @@ def _drop_custom_key(name: str) -> None:
                 name=name,
                 reason=str(exc),
             ) from None
-    elif load_state(secrets_dir()).choice in {"keyring", "vault"}:
-        # A closed keyring/vault may still hold the key; a session store dies with the process.
+    elif store is not None or choice in {"keyring", "vault"}:
+        # A closed keyring/vault, or the one still open that is not the choice any more, may hold
+        # the key; a session store dies with the process.
         raise coded(
             SecretActionError(f"mở kho bí mật trước để xóa key của {name}"),
             "provider_key_needs_store",

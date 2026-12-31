@@ -115,10 +115,10 @@ về, cập nhật và gỡ cài đặt: [`docs/INSTALL.md`](docs/INSTALL.md).
 
 Muốn xem app trước? Bấm **Xem sách mẫu**: một truyện ngắn tiếng Anh có sẵn, chưa dịch, không cần khóa hay tài khoản.
 
-1. **Kết nối AI.** Vào **Cài đặt**, chọn nơi lưu khóa rồi bấm **Dùng kho này**. App đặt sẵn DeepSeek:
-   [lấy khóa](https://platform.deepseek.com/api_keys), bấm **Thêm khóa** ở dòng DeepSeek API, dán vào rồi bấm **Lưu
-   khóa**. Muốn dùng API của hãng khác thì thêm khóa của hãng đó, chọn model ở mục **Model cho từng bước** rồi bấm **Lưu
-   model**.
+1. **Kết nối AI.** Vào **Cài đặt**, bấm **Thêm khóa** ở dòng nhà cung cấp bạn dùng, dán khóa vào rồi bấm **Lưu khóa**.
+   App đặt sẵn DeepSeek ([lấy khóa](https://platform.deepseek.com/api_keys)); với hãng khác thì bấm thêm **Dùng nhà cung
+   cấp này cho mọi bước**, hoặc chọn từng model ở **Model cho từng bước và tùy chỉnh khác**. Khóa được cất trong kho khóa
+   của hệ điều hành; bấm **Đổi kho** nếu muốn cất nơi khác.
 2. **Thêm sách.** Kéo tệp vào **Tủ sách**, xem lại tên bộ và số tập trong bảng hiện ra, rồi bấm **Nhập 1 sách**.
 3. **Dịch thử** (không bắt buộc). Mở tập đó và bấm **Dịch thử chương đầu trước**. App gửi chữ của cả tập cho AI để lập sổ
    tay, rồi chỉ dịch một chương. Với API trả phí, cả hai phần đều tính tiền; khi dịch cả tập, chúng được dùng lại. Nếu app
@@ -128,7 +128,7 @@ Muốn xem app trước? Bấm **Xem sách mẫu**: một truyện ngắn tiến
    - **Tự động** → **Dịch tự động:** app hiện chi phí ước tính nếu biết giá, bạn xác nhận một lần rồi chờ.
    - **Từng bước:** đánh dấu **Xem nhân vật trước khi dịch** rồi bấm **Dịch tập này**. App đọc trước xong thì dừng. Sửa sổ
      tay, bấm **Duyệt sổ tay**, rồi về trang tập bấm nút dịch lần nữa.
-5. **Lấy sách.** Bấm **Lấy tệp EPUB**. Nếu chưa xuất, hoặc đã sửa bản dịch hay đổi cách trình bày từ lần xuất trước, thì bấm
+5. **Lấy sách.** Bấm **Xuất hoặc tải EPUB**. Nếu chưa xuất, hoặc đã sửa bản dịch hay đổi cách trình bày từ lần xuất trước, thì bấm
    **Xuất EPUB**. Sau đó bấm **Tải bản đã xuất**.
 
 ## Chọn AI và chi phí

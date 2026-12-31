@@ -12,8 +12,9 @@ from pydantic import BaseModel
 
 from yomiflow.content.bible.io import load_bible, save_bible
 from yomiflow.engines.qa.checks import SWITCHABLE_CODES, run_qa
-from yomiflow.engines.qa.leftovers import EN_STOPWORDS, KEEP_CATEGORY
+from yomiflow.engines.qa.leftovers import EN_STOPWORDS
 from yomiflow.engines.qa.line_checks import Issue
+from yomiflow.engines.translate import reviewer
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.shared.errors import coded
@@ -99,6 +100,7 @@ class IssueItem(BaseModel):
     line: SegmentView | None  # the flagged line (None for a volume-level finding)
     before: str | None  # the lines around it, as shown (translation, else the source)
     after: str | None
+    resolvable: bool  # an AI review would take it on
 
 
 class IssuePage(BaseModel):
@@ -106,6 +108,7 @@ class IssuePage(BaseModel):
 
     total: int  # issues matching the filter
     kinds: list[IssueKind]  # every open issue of the volume, by code (filter ignored)
+    resolvable: int  # of these, how many an AI review would take on (job "resolve-issues")
     segment_ids: list[int]  # distinct lines of the matching issues, in issue order
     items: list[IssueItem]
 
@@ -130,6 +133,8 @@ def issue_page(
             if i.segment_id is not None:
                 lines.add(i.segment_id)
             kinds[i.code] = (n + 1, lines)
+        translations = repo.get_translations(conn, list({x for _, s in kinds.values() for x in s}))
+        for_ai = {i.id for i in reviewer.resolvable(every, translations)}
         chosen = [
             i
             for i in every
@@ -170,12 +175,14 @@ def issue_page(
             line=views.get(i.segment_id) if i.segment_id is not None else None,
             before=text(at[i.segment_id] - 1) if i.segment_id is not None else None,
             after=text(at[i.segment_id] + 1) if i.segment_id is not None else None,
+            resolvable=i.id in for_ai,
         )
         for i in page
     ]
     return IssuePage(
         total=len(chosen),
         kinds=[IssueKind(code=c, issues=n, lines=len(s)) for c, (n, s) in sorted(kinds.items())],
+        resolvable=len(for_ai),
         segment_ids=list(dict.fromkeys(i.segment_id for i in chosen if i.segment_id is not None)),
         items=items,
     )
@@ -201,7 +208,7 @@ def keep_phrase(settings: Settings, volume_id: int, phrase: str) -> KeptPhrase:
     English checks skip it as a whole phrase (``leftovers.keep_phrases``). The checks run again, so
     every other line flagged only for it clears at once.
     """
-    from yomiflow.content.bible.model import GlossaryEntry
+    from yomiflow.content.bible.model import KEEP_CATEGORY, GlossaryEntry
 
     phrase = phrase.strip()
     if not phrase or phrase.casefold() in EN_STOPWORDS:

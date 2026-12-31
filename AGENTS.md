@@ -38,12 +38,19 @@ Layer folders are in `src/yomiflow/`; imports go down them only (ADR-0024). On d
 ```bash
 uv sync
 uv run pytest -q tests/engines/qa                          # one area; no path = everything. Never touches the network
-uv run ruff format . && uv run ruff check --fix .  # lines ≤ 100
-uv run mypy                                        # strict, every .py file of the repo
+uv run ruff format . && uv run ruff check --fix . && uv run mypy  # lines ≤ 100; strict, every .py file
 uv run yomiflow --help                             # --dry-run = offline echo model, --json for agents
-pnpm --dir desktop/app install
 pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir desktop/app test
 ```
+
+## Testing
+The pull request says which tiers ran and which did not. Details: `tests/AGENTS.md`, `desktop/app/AGENTS.md`.
+1. Every edit: pytest of the area, mypy, ruff; for the UI also typecheck, lint, Vitest.
+2. Every pull request: all Python tests. UI or `/api/v1` touched: the whole e2e suite on your machine before the
+   push; a flow new to the user has an e2e test through it.
+3. Layout changed: run the `ui-shots` workflow on the branch, open the pictures and look, link the run.
+4. Release: the main flows in the packaged native app, and one real translation (ask the owner first).
+Green in Chromium proves nothing for macOS and Linux: the app runs on WebKit there.
 
 ## Invariants (breaking one = stop and ask)
 - Hand-edited translations (`human_locked`) are never overwritten: every write goes through the `store` guard. Only a
@@ -53,8 +60,7 @@ pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir de
   EPUBs are edited in place on the original DOM, never rebuilt from text.
 - Never commit copyrighted book text, names or covers, not even in tests: fixtures are generated in code.
 - Tests never call the network. Commands that spend money or subscription quota run only when the human asks, on a
-  copy (`--data-dir`), with `--budget`.
-- Paid use cases run under the volume lock with a budget from `volume_budget`.
+  copy (`--data-dir`), with `--budget`. Paid use cases run under the volume lock with a budget from `volume_budget`.
 - Providers: first-party APIs or user-configured profiles; no OpenRouter `:free` models; subscription tools only by
   launching the vendor's own binary, never by reading or reusing its tokens.
 - API keys only through `llm/keys.py`: never in config, argv, logs, error messages or commits.
@@ -71,5 +77,4 @@ pnpm --dir desktop/app typecheck && pnpm --dir desktop/app lint && pnpm --dir de
 - Code copied from MIT/Apache projects: credit it at the top of the file and in `THIRD_PARTY_NOTICES.md`; GPL or
   unlicensed projects: learn ideas only.
 - Bugs: a test that fails first, then the fix. Small single-purpose diffs; commit messages say *why*.
-- A new or renamed source file, symbol, table or command: update the folder's `AGENTS.md`
-  (`tests/contract/test_agent_docs.py` names the line).
+- New or renamed file, symbol, table, command: update the folder's `AGENTS.md` (`tests/contract/` names the line).

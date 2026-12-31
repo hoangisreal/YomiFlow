@@ -15,6 +15,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections.abc import Iterable
+from functools import lru_cache
 
 from yomiflow.shared.source_lang import JA_SCRIPT, strip_ruby
 
@@ -42,6 +43,18 @@ def _trie_pattern(words: Iterable[str]) -> str:
     return build(trie)
 
 
+def one_apostrophe(text: str) -> str:
+    """Books print "Rin’s", models and people type "Rin's": compare names in one spelling."""
+    return text.replace("’", "'")
+
+
+@lru_cache(maxsize=1 << 16)  # a notebook taken over looks for each name in every entry
+def term_key(name: str) -> str:
+    """Two spellings of one term have the same key."""
+    # Composed, as TermMatcher compares: "é" may be typed or stored as e + accent.
+    return one_apostrophe(unicodedata.normalize("NFC", name.strip()).casefold())
+
+
 class TermMatcher:
     """Which of ``terms`` (compared case-blind) a text contains as whole words."""
 
@@ -49,10 +62,10 @@ class TermMatcher:
         # Composed (NFC) on both sides: an EPUB from macOS tools can hold "é" as e + accent.
         # Hits come back in the caller's own lower-case spelling, which its lookups key on.
         given = list(terms)
+        terms = [one_apostrophe(unicodedata.normalize("NFC", t)) for t in given]
         self._yours: dict[str, set[str]] = {}
-        for t in given:
-            self._yours.setdefault(unicodedata.normalize("NFC", t).lower(), set()).add(t.lower())
-        terms = [unicodedata.normalize("NFC", t) for t in given]
+        for own, t in zip(given, terms, strict=True):
+            self._yours.setdefault(t.lower(), set()).add(own.lower())
         # One spelling per term for the trie: lower-case, so terms differing only in case share
         # branches (the scan takes the longest term per branch), unless lower() changes the
         # length ("İ" becomes "i" + a combining dot): the case-blind regex would then miss it.
@@ -86,7 +99,7 @@ class TermMatcher:
         return {yours for hit in self._found(text) for yours in self._yours.get(hit, {hit})}
 
     def _found(self, text: str) -> set[str]:
-        text = unicodedata.normalize("NFC", text)
+        text = one_apostrophe(unicodedata.normalize("NFC", text))
         # Furigana marks (``｜水《みず》｜城《き》``) split a Japanese term: match the bare text.
         bare = strip_ruby(text.lower()) if self._japanese else ""
         hits = {t for t in self._japanese if t in bare}

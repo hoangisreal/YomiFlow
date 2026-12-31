@@ -21,11 +21,12 @@ from support.epub_builder import (
 from support.yf_helpers import translator_responder
 
 from yomiflow.content.bible.io import save_bible
+from yomiflow.content.bible.merge import NamedLines, merge_bibles
 from yomiflow.content.bible.model import (
     Bible,
+    Character,
     GlossaryEntry,
     NounBank,
-    merge_bibles,
     render_dynamic_context,
     render_glossary,
 )
@@ -33,16 +34,18 @@ from yomiflow.content.bible.usage import lines_with
 from yomiflow.engines.prescan import chapter_map, cues, prompts
 from yomiflow.engines.prescan.cues import _cue_for, japanese_address_cues
 from yomiflow.engines.prescan.phase1 import run_prescan
-from yomiflow.engines.prescan.schema import ChapterFacts, Interaction
+from yomiflow.engines.prescan.reduce import reduced_to_bible
+from yomiflow.engines.prescan.schema import ChapterFacts, Interaction, Reduced
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.qa.leftovers import is_japanese_echo, japanese_leftovers
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.parse import SHORT, length_problem
+from yomiflow.infra.llm.errors import ProviderError
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import connect
+from yomiflow.infra.store.db import connect, open_db
 from yomiflow.usecases.library.importing import import_epub
 
 _LINE = re.compile(r"^\[(\d+)\] (.*)$", re.MULTILINE)
@@ -143,8 +146,9 @@ def test_a_bare_title_is_counted_once_not_as_a_name() -> None:
         ("佐藤先輩", 0),
         ("先輩", 0),
         ("お兄ちゃん", 1),
-        ("お嬢様", 2),
-        ("田中先生", 3),
+        ("お姉さん", 2),
+        ("お嬢様", 3),
+        ("田中先生", 4),
         # Plain suffixes and bare names say nothing about rank.
         ("水城さん", None),
         ("リンちゃん", None),
@@ -190,6 +194,22 @@ def test_prescan_of_a_japanese_volume_uses_the_japanese_prompts(tmp_path: Path) 
     assert done is not None
     assert done["prompt_version"] == prompts.PROMPT_VERSION_JA
     assert done["reduce_version"] == prompts.REDUCE_VERSION_JA
+
+
+def test_a_word_for_i_is_nobodys_nickname() -> None:
+    # Seen with a real model: the narrator then counts as present in every chapter with 僕.
+    reply = {
+        "characters": [
+            {"name": "Haru", "aliases": ["ハル", "僕", "ボク"], "gender": "male"},
+            {"name": "Mio", "aliases": ["ミオ", "あたし", "私市"], "gender": "female"},
+        ],
+        "edges": [{"src": "僕", "dst": "Mio", "self_term": "tớ", "other_term": "cậu"}],
+    }
+    bible = reduced_to_bible(Reduced.model_validate(reply), series="S", volume=1)
+    assert [c.aliases for c in bible.characters] == [["ハル"], ["ミオ", "私市"]]
+    assert bible.present_characters("「僕は知らない」とミオが言った。") == {"mio"}
+    # What the model said about him under that word still counts.
+    assert [(e.src, e.dst) for e in bible.edges] == [("haru", "mio")]
 
 
 # ------------------------------------------------------------------------------ QA
@@ -317,7 +337,11 @@ def _series(tmp_path: Path, *languages: str, terms: list[GlossaryEntry]) -> tupl
 
 
 def _read_ahead(
-    db: Path, vol: int, *glossary: dict[str, str], terms: tuple[str, ...] = ()
+    db: Path,
+    vol: int,
+    *glossary: dict[str, str],
+    terms: tuple[str, ...] = (),
+    failing: str = "",
 ) -> tuple[Bible, list[str]]:
     """The notebook after reading ``vol`` ahead, and what the merge step was sent."""
     asked: list[str] = []
@@ -325,10 +349,12 @@ def _read_ahead(
     def responder(request: LLMRequest) -> str:
         system, user = request.messages[0].content, request.messages[-1].content
         if system.startswith("TASK: map"):
+            if failing and failing in user:
+                raise ProviderError("odd", 418)
             return json.dumps({"present": ["Rin"], "terms": [{"term": t} for t in terms]})
         if system.startswith("TASK: reduce"):
             asked.append(user)
-            people = [{"name": "Rin", "gender": "female"}]
+            people = [{"name": "Rin", "aliases": ["Rinny"], "gender": "female"}]
             return json.dumps({"characters": people, "glossary": glossary}, ensure_ascii=False)
         return translator_responder(request)
 
@@ -349,11 +375,13 @@ def test_a_japanese_volume_takes_over_the_terms_of_the_english_ones(tmp_path: Pa
     known = [
         GlossaryEntry(source="Student Council", target="Hội học sinh", status="confirmed"),
         GlossaryEntry(source="Old Mill", target="Cối Xay Cũ"),
+        GlossaryEntry(source="Miller’s Hall", target="Sảnh Thợ Xay"),
     ]
     db, (_en, ja) = _series(tmp_path, "en", "ja", terms=known)
     reply = [
         {**COUNCIL, "known": "student council"},
         {"source": "古い風車", "target": "Cối xay gió cổ", "known": "Old Mill"},
+        {"source": "粉屋の館", "target": "x", "known": "Miller's Hall"},
         # Not on the list it was shown: a term of its own.
         {"source": "酒場", "target": "quán rượu", "known": "The Tavern"},
     ]
@@ -361,6 +389,7 @@ def test_a_japanese_volume_takes_over_the_terms_of_the_english_ones(tmp_path: Pa
     assert [(g.source, g.aliases, g.target, g.status) for g in bible.glossary] == [
         ("Student Council", ["生徒会"], "Hội học sinh", "confirmed"),
         ("Old Mill", ["古い風車"], "Cối Xay Cũ", "proposed"),
+        ("Miller’s Hall", ["粉屋の館"], "Sảnh Thợ Xay", "proposed"),
         ("酒場", [], "quán rượu", "proposed"),
     ]
     assert "- Student Council → Hội học sinh\n- Old Mill → Cối Xay Cũ" in asked[0]
@@ -386,6 +415,48 @@ def test_a_term_filed_under_its_known_name_keeps_the_known_word(tmp_path: Path) 
     bible, _asked = _read_ahead(db, ja, reply)
     assert bible.glossary == known
     assert _read_ahead(db, ja, reply)[1] == []
+
+
+def _translated(db: Path, vol: int, notebook: Bible, *, model: str = "m") -> None:
+    """``vol`` translated by ``model``, with ``notebook`` as the notebook of its series."""
+    with open_db(db) as conn:
+        save_bible(conn, repo.get_volume(conn, vol).series_id, notebook)
+        for seg in repo.list_segments(conn, volume_id=vol):
+            repo.write_machine_translation(
+                conn, segment_id=seg.id, text="x", origin="llm", model=model, cache_key=None
+            )
+        conn.commit()
+
+
+def test_a_chapter_that_could_not_be_read_has_no_say_in_a_gender(tmp_path: Path) -> None:
+    db, (first, _second) = _series(tmp_path, "en", "en", terms=[])  # Rin is in 2 lines
+    chapters = [
+        Chapter("c1.xhtml", "One", "<p>Rin slept.</p>"),
+        Chapter("c2.xhtml", "Two", "<p>Storm.</p>" + "<p>Rinny ran.</p>" * 4),
+    ]
+    rin = Character(id="rin", code="ri", name="Rin", gender="male")
+    _translated(db, first, Bible(series="S", characters=[rin]))
+    with open_db(db) as conn:
+        epub = build_epub(tmp_path / "3.epub", chapters)
+        third = import_epub(conn, epub, books_dir=tmp_path / "b", series="S", volume=3)
+        conn.commit()
+    assert _read_ahead(db, third, failing="Storm")[0].characters[0].gender == "male"
+    assert _read_ahead(db, third)[0].characters[0].gender == "female"
+
+
+def test_a_term_a_translated_volume_uses_keeps_its_word(tmp_path: Path) -> None:
+    hall = GlossaryEntry(source="guild hall", target="sảnh hội")
+    db, (first, second) = _series(tmp_path, "en", "en", terms=[hall])
+    guess = {"source": "guild hall", "target": "đại sảnh phường hội"}
+    bible, _asked = _read_ahead(db, second, guess)
+    assert bible.glossary[0].target == guess["target"]  # no translated line holds the old word
+    old = Bible(series="S", glossary=[hall])
+    _translated(db, first, old, model=repo.DRY_RUN_MODEL)  # still the source text
+    assert _read_ahead(db, second, guess)[0].glossary[0].target == guess["target"]
+    _translated(db, first, old)
+    assert _read_ahead(db, second, guess)[0].glossary[0].target == "sảnh hội"
+    # The volume that is read again does not hold itself to its own old guess.
+    assert _read_ahead(db, first, guess)[0].glossary[0].target == guess["target"]
 
 
 def test_a_latin_name_out_of_a_japanese_volume_is_not_asked_about_again(tmp_path: Path) -> None:
@@ -463,3 +534,36 @@ def test_the_translator_sees_both_names_of_a_term() -> None:
     # Kept as is in English, which the Japanese name does not show.
     title = GlossaryEntry(source="Twin Star", aliases=["双星"], target="Twin Star")
     assert "双星 → Twin Star" in render_glossary(Bible(series="S", glossary=[title]))
+
+
+def test_a_link_never_takes_the_word_translated_volumes_use() -> None:
+    settled = GlossaryEntry(source="Student Council", target="Hội học sinh", status="confirmed")
+    guess = GlossaryEntry(source="生徒会", target="Ban tự trị")
+    link = GlossaryEntry(source="Student Council", aliases=["生徒会"], target="Hội học sinh")
+
+    def after(lines: dict[str, NamedLines]) -> list[tuple[str, list[str], str]]:
+        old, new = (Bible(series="S", glossary=g) for g in ([settled, guess], [link]))
+        merged = merge_bibles(old, new, volume=3, lines=lines)
+        return [(g.source, g.aliases, g.target) for g in merged.glossary]
+
+    assert after({"生徒会": NamedLines(translated=frozenset({7}))}) == [
+        ("Student Council", [], "Hội học sinh"),
+        ("生徒会", [], "Ban tự trị"),
+    ]
+    # Only read so far: the guess gives way.
+    assert after({}) == [("Student Council", ["生徒会"], "Hội học sinh")]
+
+
+def test_reading_ahead_drops_a_word_for_i_an_older_notebook_holds(tmp_path: Path) -> None:
+    db, (vol,) = _series(tmp_path, "ja", terms=[])
+    people = [
+        Character(id="haru", name="Haru", aliases=["ハル", "僕"]),
+        # Typed by the reader: somebody known by that very word.
+        Character(id="crow", name="Crow", aliases=["わらわ"], status="confirmed"),
+    ]
+    with open_db(db) as conn:
+        series = repo.get_volume(conn, vol).series_id
+        save_bible(conn, series, Bible(series="S", characters=people))
+        conn.commit()
+    after = _read_ahead(db, vol)[0]
+    assert [c.aliases for c in after.characters[:2]] == [["ハル"], ["わらわ"]]

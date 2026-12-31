@@ -24,15 +24,12 @@ from yomiflow.engines.align.store import (
     save_alignment,
 )
 from yomiflow.infra.llm.errors import ProviderError
-from yomiflow.infra.llm.price_cache import cached_prices_for
-from yomiflow.infra.llm.pricing import estimate_cost, price_for
-from yomiflow.infra.llm.profiles import vendor_of
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.infra.store.errors import StoreError
 from yomiflow.shared.errors import coded
 from yomiflow.usecases.config import Settings
-from yomiflow.usecases.estimate import uses_quota
+from yomiflow.usecases.estimate import call_price, uses_quota
 from yomiflow.usecases.services.locks import _locked
 from yomiflow.usecases.services.notebook import BibleConflictError, BibleSaved
 from yomiflow.usecases.services.runners import (
@@ -69,15 +66,8 @@ def _reference_view(
     vol = repo.get_volume(conn, volume_id)
     calls, tokens_in, tokens_out = ref_learn.estimate_tokens(ref_learn.learn_pairs(conn, alignment))
     choice = settings.prescan_map
-    profile = settings.providers.get(choice.provider)
-    extra, vendor = (profile.prices if profile else None), vendor_of(profile)
-    fetched = cached_prices_for(settings.price_cache_file, choice.provider) or None
     on_plan = uses_quota(settings, choice)
-    usd = (
-        None
-        if on_plan or price_for(choice.model, extra=extra, vendor=vendor, fetched=fetched) is None
-        else estimate_cost(choice.model, tokens_in, tokens_out, extra, vendor, fetched=fetched)
-    )
+    usd = None if on_plan else call_price(settings, choice, tokens_in, tokens_out)
     learned = repo.event_since(
         conn, volume_id=vol.id, kind=REFERENCE_EVENT, resets=(repo.NOTEBOOK_RESET,)
     )

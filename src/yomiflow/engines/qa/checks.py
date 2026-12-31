@@ -44,6 +44,9 @@ SWITCHABLE_CODES = frozenset(
 )
 
 
+CHECKED_EVENT = "qa.checked"  # the whole volume, by whatever command or job
+
+
 def run_qa(
     conn: sqlite3.Connection, volume_id: int, *, segment_ids: list[int] | None = None
 ) -> list[Issue]:
@@ -51,7 +54,10 @@ def run_qa(
     # The write lock from the first read on: a line edited while a long book is looked at got the
     # findings of its old text back. A second at most, and only other writers wait.
     with transaction(conn):
-        return _run_qa(conn, volume_id, segment_ids)
+        issues = _run_qa(conn, volume_id, segment_ids)
+        if segment_ids is None:
+            repo.replace_event(conn, volume_id=volume_id, kind=CHECKED_EVENT, payload={})
+        return issues
 
 
 def _run_qa(conn: sqlite3.Connection, volume_id: int, segment_ids: list[int] | None) -> list[Issue]:

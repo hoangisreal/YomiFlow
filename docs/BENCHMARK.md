@@ -116,6 +116,26 @@ bộ chọn cảnh thật, cùng lời nhắc rà ngắn, cùng đầu vào, kh�
   49% nếu coi các lỗi độc lập). Chưa kiểm tra phục hồi giữa lô trên truyện dài.
   Giữ nguyên cấu hình mặc định cho đến khi kiểm chứng trên toàn tập và chuỗi tập.
 
+### Kiểm chứng tác vụ nhỏ trên bản sao 5 tập
+
+Lấy toàn bộ 29 cảnh có lượt sửa xưng hô cùng chương với cảnh khác (10, 2, 4, 11, 2 theo tập).
+Mỗi cảnh lấy câu đầu đủ thông tin: một ghi chú lời thoại, không ngoại lệ, có cặp, không khóa
+tay, nguồn tối đa 240 ký tự. Dùng cùng nguồn, bản dịch cuối và cặp cho ba lượt rà; không cho
+model xem kết quả lần trước. Lưu riêng từng phản hồi để không phải gọi lại những lô đã xong.
+
+| Cách rà | Lượt | Giây | Token vào | Token ra | Retry | Mất/đảo mã |
+|---|---:|---:|---:|---:|---:|---:|
+| Từng câu, ACP 1 | 29 | 86,87 | 474.183 | 6.808 | 0 | 0 |
+| Từng câu, ACP 2 | 29 | 50,42 | 474.258 | 7.276 | 0 | 0 |
+| Cùng chương, ACP 1 | 12 | 49,51 | 197.012 | 5.227 | 0 | 0 |
+
+Hai phương án sau mỗi phương án khác bản tuần tự ở 2 câu. Helium Low chấm mù hai lần
+đảo thứ tự đều chấp nhận 29/29 ở cả ba cách. Gộp giảm 58,5% token vào; chạy song song
+giảm 42,0% thời gian nhưng không giảm token vào. Không gặp lỗi quota hay phải thử lại.
+Không coi hai lượt chấm cùng model là hai mẫu độc lập. Đây là câu đã biên tập, không đo
+khả năng tìm lỗi ở bản nháp, giữ ngữ cảnh dài hay khôi phục một lô hỏng giữa chừng;
+chưa có cơ sở áp dụng hàng loạt khi dịch lại cả bộ.
+
 ### Dịch trong bộ so với dịch riêng một tập
 
 Tập 5 dịch riêng, không có bốn tập trước, so với tập 5 dịch trong bộ. Cùng model; bản dịch riêng chạy trên mã nguồn 0.7.0 cũ hơn

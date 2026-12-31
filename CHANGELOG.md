@@ -5,6 +5,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Added
+- Search either language across a volume, resume reading at the last paragraph, or preview a single-line retranslation with instructions before saving it as a hand edit.
+- Review suspicious address pairs with examples. Edit series style examples and preview merging characters or splitting aliases before accepting or undoing the change.
+- Confirm uncertain source languages on import. Checkpointed jobs wait for connectivity or quota and can be stopped while waiting.
+- Type captions at export or preview a translation of the selected illustration with agy Helium Low. Download exported EPUBs through the PIN-protected browser page on the OPDS server.
 - The run monitor has "Switch model…" while a step translates: from the next scene on another model goes on, without stopping the run or changing the models in Settings.
 - A series with English and Japanese volumes shares its terms: reading a volume ahead links 生徒会 to the "Student Council" the notebook already has and keeps its Vietnamese. Translation and checks know both names (#249).
 - The notebook page adds, edits and deletes people, forms of address, terms and the style note, also before a volume is read ahead. A deletion can be undone, unsaved text is asked about before it goes, and an edit made from an outdated page is refused without losing what was typed.

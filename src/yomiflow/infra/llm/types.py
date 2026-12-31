@@ -25,6 +25,7 @@ class LLMRequest(BaseModel):
     max_output_tokens: int | None = None
     temperature: float | None = None
     json_mode: bool = False
+    image: tuple[str, bytes] | None = None
 
 
 def cache_points(messages: Sequence[Message]) -> set[int]:

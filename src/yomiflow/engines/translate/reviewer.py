@@ -501,6 +501,8 @@ def resolve_open_issues(
     Returns ``(actions, rejected_count, rounds_run)``. ``state`` is brought up to date and
     ``save`` called after each batch; a loop given the ``state`` of a stopped one goes on there.
     """
+    if runner.provider.name == "echo":
+        return [], 0, 0
     state = ResolveState() if state is None else state
     last = max(1, max_rounds)
     while state.round <= last:

@@ -6,21 +6,25 @@ block is found again by (document, index) and checked by source hash before it i
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import sqlite3
 import uuid
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
+from lxml import etree
 from pydantic import BaseModel, Field
 
 from yomiflow.content.bible.io import load_bible
 from yomiflow.content.epub.bilingual import SourceCopies
-from yomiflow.content.epub.book import EpubBook
+from yomiflow.content.epub.book import EpubBook, resolve_href
+from yomiflow.content.epub.cover import MAX_COVER, cover_type
 from yomiflow.content.epub.css import clean_book, make_horizontal
 from yomiflow.content.epub.fonts import FontReport, fix_fonts
 from yomiflow.content.epub.footnotes import FootnoteWriter
+from yomiflow.content.epub.markup import XHTML, XML_BAD, XML_LANG
 from yomiflow.content.epub.style import ExportStyle, StyleReport, apply_export_style
 from yomiflow.content.epub.validate import check_epub
 from yomiflow.content.segment.placeholder import (
@@ -258,6 +262,44 @@ def _settle_pipeline(
         )
 
 
+def illustrations(book: EpubBook) -> Iterator[tuple[str, etree._Element, str, bytes]]:
+    """Only manifest rasters actually displayed in a chapter. Never accept a client path."""
+    for doc in book.spine_documents():
+        for img in book.document(doc.path).iter(f"{XHTML}img"):
+            path = resolve_href(doc.path, img.get("src", ""))
+            kind = cover_type(path)
+            item = book.item_by_path(path)
+            if not kind or not item or item.media_type != kind or not book.has(path):
+                continue
+            data = book.read_bytes(path)
+            if not data or len(data) > MAX_COVER:
+                continue
+            parent = img.getparent()
+            anchor = parent if parent is not None and parent.tag == f"{XHTML}picture" else img
+            yield hashlib.sha256(path.encode()).hexdigest()[:24], anchor, kind, data
+
+
+def _caption(book: EpubBook, captions: dict[str, str]) -> None:
+    remaining = set(captions)
+    for key, img, _, _ in illustrations(book):
+        if key not in captions:
+            continue
+        text = captions[key].strip()
+        if not text or XML_BAD.search(text):
+            continue
+        remaining.discard(key)
+        parent = img.getparent()
+        tag = "p" if parent is not None and parent.tag == f"{XHTML}body" else "span"
+        label = etree.Element(f"{XHTML}{tag}")
+        label.set(XML_LANG, "vi")
+        label.set("style", "display: block; text-align: center")
+        label.text = text
+        label.tail, img.tail = img.tail, None
+        img.addnext(label)
+    if remaining:
+        raise coded(StoreError("Ảnh hoặc chú thích không hợp lệ."), "invalid_caption")
+
+
 def export_volume(
     conn: sqlite3.Connection,
     volume_id: int,
@@ -268,6 +310,7 @@ def export_volume(
     books_dir: Path | None = None,
     bilingual: bool = False,
     style: ExportStyle | None = None,
+    captions: dict[str, str] | None = None,
     fonts_dir: Path | None = None,
     extra_env_names: Iterable[str] | None = None,
     elsewhere: bool = False,
@@ -318,6 +361,8 @@ def export_volume(
     if copies is not None:
         # After set_language, which would relabel the copies' source lang as Vietnamese.
         report.bilingual_pairs = copies.write(source_lang=source_lang)
+    if captions:
+        _caption(book, captions)
     if style is not None and not style.is_neutral():
         report.style = apply_export_style(book, style, fonts_dir=fonts_dir)
     _name_book(book, vol, title, bilingual=bilingual)

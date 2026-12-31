@@ -26,6 +26,7 @@ class ExportBody(BaseModel):
     bilingual: bool = False
     # Optional font & typography choices (ADR-0022); None uses settings.export_style.
     style: ExportStyle | None = None
+    captions: dict[str, Annotated[str, Field(min_length=1, max_length=1200)]] | None = None
 
 
 class SuggestionBody(BaseModel):
@@ -54,6 +55,15 @@ class DismissBody(SuggestionBody):
 
 
 def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
+    @r.get("/volumes/{vid}/illustrations")
+    def images(vid: int) -> list[str]:
+        return store_call(lambda: services.illustration_ids(settings, vid))
+
+    @r.get("/volumes/{vid}/illustrations/{image_id}", response_class=Response)
+    def image(vid: int, image_id: str) -> Response:
+        kind, data = store_call(lambda: services.illustration(settings, vid, image_id))
+        return Response(data, media_type=kind, headers={"X-Content-Type-Options": "nosniff"})
+
     @r.get("/volumes/{vid}/export")
     def export_last(vid: int) -> services.ExportView:
         return store_call(lambda: services.last_export(settings, vid)[0])
@@ -69,7 +79,13 @@ def add_routes(r: APIRouter, settings: Settings, manager: JobManager) -> None:
             bilingual = body.bilingual if body else False
             style = body.style if body else None
             services.export(
-                settings, vid, title=title, allow_stale=allow, bilingual=bilingual, style=style
+                settings,
+                vid,
+                title=title,
+                allow_stale=allow,
+                bilingual=bilingual,
+                style=style,
+                captions=body.captions if body else None,
             )
             return services.last_export(settings, vid)[0]
 

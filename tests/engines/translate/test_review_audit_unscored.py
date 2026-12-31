@@ -305,3 +305,17 @@ def test_another_model_gives_its_own_scores(tmp_path: Path) -> None:
         audit.audit_volume_quality(settings.db_path, LLMRunner(mock), model, vol)
         calls.append(len(mock.calls))
     assert calls == [1, 1, 2]
+
+
+def test_echo_audit_is_unscored_without_malformed_replies(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from yomiflow.engines.translate.dryrun import echo_reply
+    from yomiflow.infra.llm.mock import EchoProvider
+
+    settings, vol = _volume(tmp_path, 1)
+    report = audit.audit_volume_quality(
+        settings.db_path, LLMRunner(EchoProvider(echo_reply)), "echo", vol
+    )
+    assert report.overall_score is None and report.chapters_unscored == 1
+    assert not caplog.records

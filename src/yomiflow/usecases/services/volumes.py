@@ -273,7 +273,7 @@ class UncoveredDocument(BaseModel):
 
 
 # Jobs that neither write lines nor check them: how they ended says nothing about the checks.
-JOBS_WITHOUT_LINES = ("prescan", "compare", "reference-learn", "notebook-suggest")
+JOBS_WITHOUT_LINES = ("prescan", "compare", "reference-learn", "notebook-suggest", "caption")
 
 
 class VolumeSummary(BaseModel):

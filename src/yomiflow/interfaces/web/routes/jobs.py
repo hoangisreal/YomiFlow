@@ -32,6 +32,7 @@ class JobBody(BaseModel):
     # kind == "pipeline" or "auto": translate the whole volume again, hand edits aside, with the
     # notebook as it is ("keep") or read ahead again ("reread").
     start_over: services.StartOver | None = None
+    # kind == "caption": opaque illustration ID, never a path.
     # kind == "notebook-suggest": what the notebook should say, in the reader's own words.
     request: Annotated[str, Field(max_length=services.MAX_REQUEST)] = ""
     # And the model the reader agreed to pay for; 409 when the settings name another by now.

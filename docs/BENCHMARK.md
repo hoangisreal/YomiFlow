@@ -41,8 +41,24 @@ phía và 698 có cả hai. Lược chủ ngữ không phải lỗi. Có cả ha
 
 Trước khi sửa, `bench/consistency.py --sample 20` chọn 418 câu (82, 89, 80, 87, 80 theo tập):
 tất cả cảnh báo và tối đa 20 câu mỗi tập cho từng nhóm còn lại, kể cả ngoại lệ và câu chưa đo được.
-Danh sách trộn chỉ gồm mã đoạn và số thứ tự lời thoại. Chưa có nhãn độc lập cho người nói/nghe,
-tính đúng của cặp trong sổ tay, việc dùng đúng cặp và độ tự nhiên. **Chưa đo được tỷ lệ bỏ sót.**
+Danh sách trộn chỉ gồm mã đoạn và số thứ tự lời thoại. Helium Low qua agy ACP chấm mù 418 câu trên bản sao,
+20 lô tối đa 25 câu, với câu trước/sau, nguồn, bản dịch và cặp nếu biết; không thấy nhóm hay kết luận QA.
+Đây là lượt chấm riêng nhưng cùng họ model đã dịch, không phải nhãn chuẩn của người đọc.
+
+| Câu hỏi | Đồng ý | Không | Thiếu bằng chứng |
+|---|---:|---:|---:|
+| Đúng người nói và người nghe? | 300 | 4 | 114 |
+| Cặp trong sổ tay hợp quan hệ? | 293 | 14 | 111 |
+| Dùng đúng cặp và đúng vai? | 204 | 17 | 197 |
+| Lời thoại tự nhiên? | 415 | 3 | 0 |
+
+Đối chiếu 24 mẫu có ít nhất một nhãn “không”: trong 17 câu bị nghi dùng sai cặp, 15 là ngoại lệ
+đã đánh dấu (kể cả khi bản dịch sửa quan hệ sai trong sổ tay). Một câu dùng đủ hai từ nhưng
+quy định vai vế đáng ngờ: cần xem lại quan hệ, không phải bỏ sót từ sai. Câu còn lại lẫn lời kể
+và tiếng kêu ngắn, không đủ căn cứ kết luận sai đại từ. Hai trong ba nhận xét về độ tự nhiên
+liên quan đến cách gọi thân thuộc giữ nguyên tiếng Anh. Không lấy 204/221 làm độ chính xác:
+mẫu lấy dư ngoại lệ, gần một nửa thiếu chứng cứ về cặp và chưa có nhãn chuẩn để đo tỷ lệ bỏ sót.
+
 Sổ tay sai thì câu dịch sai theo mà vẫn có thể không bị báo. Soát
 các cặp đổi xưng hô giữa các tập và các cảnh báo còn mở thì thấy hai chỗ sai, liên quan khoảng 80 câu thoại:
 
@@ -70,8 +86,35 @@ các lỗi đã sửa sẽ không còn trong đầu vào. Tổng thời gian g�
 - **Gộp tác vụ:** trong 61 lượt sửa xưng hô có 29 lượt cùng chương với ít nhất một lượt khác
   (12 nhóm). Trong 36 lượt xử lý QA có 22 lượt như vậy (2 nhóm). Cùng chương chưa chắc có thể
   gộp: còn phải khớp ngữ cảnh, thứ tự và điểm lưu. Chưa đo phần token phụ trội của agy.
-- Chưa có lượt chạy đối chứng và chấm mù bằng Helium Low trên cùng đầu vào. Không suy ra mức
-  tiết kiệm, độ bất định hoặc mức giảm chất lượng từ các số liệu hồi cứu này.
+
+### Đối chứng nhỏ với Helium Low qua agy ACP (31/12/2026)
+
+Tám câu tạo riêng trong một chương, mỗi câu một cảnh: bốn câu thoại, bốn câu kể. Cài bốn
+lỗi biết trước (đảo vai, thêm thời điểm, sai số, mất phủ định), ba cảnh có gợi ý QA. Dùng
+bộ chọn cảnh thật, cùng lời nhắc rà ngắn, cùng đầu vào, không ghi đè bản dịch. Thời gian
+đo trên đồng hồ, gồm khởi tạo agent; token lấy từ phản hồi, không suy từ số ký tự.
+
+| Cách chạy | Lượt | Giây | Token vào | Token ra | Lỗi cài còn lại |
+|---|---:|---:|---:|---:|---:|
+| all, từng câu | 8 | 22,65 | 130.431 | 1.043 | 0/4 |
+| flagged | 3 | 10,10 | 48.916 | 551 | 2/4 |
+| dialogue | 5 | 14,04 | 81.509 | 736 | 1/4 |
+| gộp 4 câu cùng chương | 2 | 7,89 | 32.708 | 525 | 0/4 |
+| all, giới hạn ACP 2 | 8 | 11,68 | 130.410 | 1.126 | 0/4 |
+| all, giới hạn ACP 1 (chạy lại) | 8 | 22,87 | 130.440 | 1.261 | 0/4 |
+
+- Chấm mù hai lần đảo thứ tự cho cùng kết quả và khớp kiểm tra thủ công. Hai chính sách
+  chọn lọc đều bỏ sót sai số; flagged còn bỏ sót mốc thời gian thêm vào. Không thay all.
+- Chỉ tăng số luồng vẫn bị giới hạn một lượt (20,44 giây). Với giới hạn thật bằng 2, tổng
+  độ trễ là 23,28 giây trong 11,68 giây thực; không có lỗi hay retry. Đầu ra trùng lượt
+  tuần tự. Chưa đo được quota dài hạn hoặc mất ngữ cảnh giữa các cảnh liên tiếp.
+- Gộp giảm khoảng 75% token vào, đủ 8 mã đúng thứ tự. Ba yêu cầu tối thiểu “Say OK.”
+  có 16.200, 16.203 và 16.196 token vào, không hit cache. Đây là tổng chi phí đầu vào
+  gồm cả chỉ dẫn và cấu hình agent trên máy thử, không phải hằng số overhead.
+- Đây là thử nghiệm sàng lọc, không phải chạy lại pipeline cả bộ. Một cặp đo tốc độ và
+  bốn lỗi không đủ kết luận tương đương (0/4 bỏ sót vẫn có cận trên Wilson 95% khoảng
+  49% nếu coi các lỗi độc lập). Chưa kiểm tra phục hồi giữa lô trên truyện dài.
+  Giữ nguyên cấu hình mặc định cho đến khi kiểm chứng trên toàn tập và chuỗi tập.
 
 ### Dịch trong bộ so với dịch riêng một tập
 

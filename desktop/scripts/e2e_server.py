@@ -7,6 +7,7 @@ Run: ``uv run python desktop/scripts/e2e_server.py [--port 8765]``
 from __future__ import annotations
 
 import argparse
+import base64
 import os
 import sys
 import tempfile
@@ -17,7 +18,7 @@ import uvicorn
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))  # the fixture builder: no copyrighted text anywhere
 
-from support.epub_builder import SCENE_BREAK_BODY, Chapter, build_epub  # noqa: E402
+from support.epub_builder import SCENE_BREAK_BODY, Chapter, Resource, build_epub  # noqa: E402
 
 from yomiflow.infra.store.db import open_db  # noqa: E402
 from yomiflow.interfaces.sidecar import create_app  # noqa: E402
@@ -43,7 +44,21 @@ def main() -> int:
         data / "fixture.epub",
         [
             Chapter("c1.xhtml", "Chapter One", SCENE_BREAK_BODY),
-            Chapter("c2.xhtml", "Chapter Two", "<h1>Chapter Two</h1><p>“Hi,” said Rin.</p>"),
+            Chapter(
+                "c2.xhtml",
+                "Chapter Two",
+                '<h1>Chapter Two</h1><p>“Hi,” said Rin.</p><p><img src="../art.png" alt=""/></p>',
+            ),
+        ],
+        resources=[
+            Resource(
+                "art.png",
+                "image/png",
+                base64.b64decode(
+                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+                ),
+                "art",
+            )
         ],
         title="Little Fixture Novel",
     )

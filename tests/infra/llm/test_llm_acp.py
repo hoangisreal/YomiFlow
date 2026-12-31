@@ -485,3 +485,11 @@ def test_the_agent_ends_with_its_provider(tmp_path: Path) -> None:
     del provider
     gc.collect()
     assert not lane.alive
+
+
+def test_image_requires_advertised_support_and_reaches_agent() -> None:
+    req = LLMRequest(model=REQ.model, messages=REQ.messages, image=("image/png", b"abc"))
+    with pytest.raises(FatalProviderError) as exc:
+        _provider("ok").complete(req)
+    assert code_of(exc.value) == ("image_unsupported", {})
+    assert _provider("image").complete(req).text == "image/png:YWJj"

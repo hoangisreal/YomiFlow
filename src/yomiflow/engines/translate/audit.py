@@ -44,7 +44,7 @@ from yomiflow.infra.llm.errors import (
 )
 from yomiflow.infra.llm.jsonout import ask_json
 from yomiflow.infra.llm.runtime import LLMRunner, call_place
-from yomiflow.infra.llm.types import Thinking
+from yomiflow.infra.llm.types import LLMRequest, Message, Thinking
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
 from yomiflow.shared.errors import Cancelled
@@ -288,6 +288,22 @@ def audit_volume_quality(
         key, request = asked[ch_id]
         try:
             with call_place(ch_id):
+                if runner.provider.name == "echo":
+                    # Offline benchmarks count the actual prompt but cannot grade the chapter.
+                    runner.complete(
+                        LLMRequest(
+                            model=model,
+                            messages=(
+                                Message(role="system", content=sys_prompt),
+                                Message(role="user", content=request),
+                            ),
+                            json_mode=True,
+                            thinking=thinking,
+                            max_output_tokens=max_output_tokens,
+                        ),
+                        purpose="review.audit",
+                    )
+                    return
                 reply = ask_json(
                     runner,
                     model=model,

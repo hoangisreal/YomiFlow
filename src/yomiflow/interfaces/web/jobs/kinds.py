@@ -29,6 +29,7 @@ JobKind = Literal[
     "auto",  # the pipeline with the notebook approved and the AI review/redo cycle (ADR-0025)
     "sample",  # a trial: read ahead, translate the first real chapter, check it
     "reference-learn",  # names, terms and address words from the user's translation (ADR-0017)
+    "caption",
     "notebook-suggest",  # changes to the notebook the reader asked a model for (ADR-0014)
     "compare",  # the sample chapter by two to six models, judged blind (ADR-0020)
 ]
@@ -393,6 +394,11 @@ def _notebook_suggest(job: _Job) -> Outcome:
     return Outcome("notebook_suggest", f"đề xuất {n} mục cho sổ tay, chờ bạn chọn", {"entries": n})
 
 
+def _caption(job: _Job) -> Outcome:
+    text = services.translate_caption(job.settings, job.vid, job.request, cancel=job.cancel)
+    return Outcome("caption", "Đã dịch chữ trong ảnh", {"preview": text})
+
+
 def _qa(job: _Job) -> Outcome:
     issues = len(services.qa(job.settings, job.vid))
     return Outcome("qa", f"{issues} vấn đề", {"issues": issues})
@@ -414,6 +420,7 @@ _WORK: dict[str, Callable[[_Job], Outcome]] = {
     "sample": _pipeline,
     "reference-learn": _reference_learn,
     "notebook-suggest": _notebook_suggest,
+    "caption": _caption,
     "compare": _compare,
 }
 
@@ -444,7 +451,7 @@ def job_fn(
             and (kind != "segments" or len(lines.segment_ids) != 1 or lines.issue_code is not None)
         )
         or (kind == "compare" and compare is None)
-        or (kind == "notebook-suggest" and not request.strip())
+        or (kind in ("caption", "notebook-suggest") and not request.strip())
         or (start_over is not None and kind not in ("pipeline", "auto"))
     ):
         raise UnknownJobError(f"loại việc không hợp lệ: {kind}")
@@ -521,6 +528,8 @@ def start_checked(
     if manager.running(vid) is None and not export_only:
         # A missing key would only fail inside the job, after the cost question; say it now.
         # A running job is returned as is below, whatever its models.
+        if kind == "caption":
+            services.require_caption_model(settings)
         stages = _stages_for(settings, vid, kind)
         if start_over == "reread":
             stages = (*stages, *(s for s in services.PRESCAN_STAGES if s not in stages))

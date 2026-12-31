@@ -54,6 +54,10 @@ export function Share() {
                 {state.urls.map((url) => (
                   <Copyable key={url} value={url} />
                 ))}
+                <dt className="mt-2 text-ink-muted">{t('share.browser')}</dt>
+                {state.urls.map((url) => (
+                  <Copyable key={url} value={new URL('/books', url).href} />
+                ))}
               </div>
             )}
             <div>

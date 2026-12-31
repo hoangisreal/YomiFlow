@@ -7,6 +7,10 @@ Readers want a font with Vietnamese letters and basic typography (size, line hei
 e-ink and phones, without the book being rebuilt.
 
 ## Decision
+- **Optional illustration captions (2026-12-31):** use chapter raster images, selected by opaque
+  identifier, not user-supplied paths. Manual Vietnamese text belongs to this export only. Insert
+  it as text after the image or enclosing picture, preserving the original bytes and following text.
+  Listing and viewing images is local; no automatic upload or change of model.
 - **Still an edit of the original DOM:** one added stylesheet, `yomiflow-style.css`, linked last, and font files under
   `Fonts/`. The default style is neutral: exports stay the same until the user picks something.
 - **Built-in fonts are full four-face TTF families** (Liberation Serif, Open Sans; OFL): Kobo and Apple Books do not

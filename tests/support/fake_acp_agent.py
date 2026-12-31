@@ -83,6 +83,13 @@ class FakeAgent:
         ]
 
     async def initialize(self, protocol_version: int, **kwargs: Any) -> InitializeResponse:
+        if self.behaviour == "image":
+            return InitializeResponse.model_validate(
+                {
+                    "protocolVersion": protocol_version,
+                    "agentCapabilities": {"promptCapabilities": {"image": True}},
+                }
+            )
         return InitializeResponse(protocol_version=protocol_version)
 
     async def new_session(self, cwd: str, **kwargs: Any) -> NewSessionResponse:
@@ -149,6 +156,8 @@ class FakeAgent:
             secret_vars = sorted(k for k in os.environ if k.endswith("_API_KEY"))
             info = {"prompt": text, "cwd": self.cwd, "env": secret_vars, **self.values}
             await self._say(json.dumps(info, ensure_ascii=False))
+        elif b == "image":
+            await self._say(f"{prompt[1].mime_type}:{prompt[1].data}")
         elif b == "ok":
             await self._say("Để tôi dịch cảnh này.", "m1")
             await self._tool("think", None)

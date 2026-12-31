@@ -9,6 +9,8 @@ routing requests through consumer logins, reading OAuth tokens or acting as a pr
 side of all of them.
 
 ## Decision
+- For an explicitly confirmed caption (#265), only the selected raster is attached to a fresh
+  agy Helium Low conversation after ACP advertises image support. No fallback or automatic export.
 - Launch only the vendor's own binary: `codex app-server`, or `codex exec` for a Codex without it (`llm/cli.py`,
   `llm/codex_server.py`), and ACP agents such as `agy acp` (`llm/acp.py`).
 - **No sign-in of our own.** Sign in with ChatGPT (OAuth in the app) was never verified with a real account and held

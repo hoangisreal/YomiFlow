@@ -581,6 +581,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "yf-provider"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+ "yf-domain",
+]
+
+[[package]]
 name = "yf-store"
 version = "0.1.0"
 dependencies = [

@@ -1,6 +1,129 @@
 # Benchmark chi phí – hiệu năng
 
-Số đo mới nhất: bản 0.7.0, ngày 2026-12-31. Số đo cũ hơn nằm ở [bản 0.6.0](#bản-060-một-tập-light-novel-qua-codex-cli-agy-và-openrouter)
+## Thử nghiệm Rust: truy xuất ngữ cảnh và dịch đối chứng
+
+Ngày 01/01/2027 (UTC+7), *Yumemiru Danshi wa Genjitsushugisha*, tập 1–5, Anh → Việt.
+Python 0.7.0 (`a6d13fb`), mã thử nghiệm `e207fe0`, Linux x64, CPython 3.14.10, Rust 1.101.0
+(`--release`, PyO3 0.28.3). Mã thử nghiệm chỉ chạy trong [benchmark](../bench/context_bench.py),
+**không nằm trong bộ cài 0.7.0**.
+
+### Ngoại tuyến: cả 10.519 đoạn, 243 cảnh
+
+Dùng bản sao SQLite và ảnh chụp sổ tay lúc dịch **từng tập**, không lấy sổ tay cuối tập 5
+cho các tập trước. A là hàm Python tìm người có mặt, chọn các cạnh xưng hô theo mốc và
+lấy nhân vật phụ, thuật ngữ theo cảnh. B thay phần tra cứu bằng Rust, giữ khâu chuẩn hóa
+và trình bày bằng Python. **243/243 cảnh trùng** tập mã nhân vật, danh sách cạnh có thứ tự
+và chuỗi ngữ cảnh phụ. Đây không phải kiểm chứng tương đương toàn bộ quy trình dịch.
+
+C dùng B rồi thêm tối đa một đoạn nguồn ở mỗi phạm vi: cảnh trước trong chương, chương
+trước trong tập, tập ngay trước, các tập xa hơn. Chỉ lập chỉ mục sau khi tra cảnh hiện tại.
+Đoạn dài 30–320 ký tự, trùng ít nhất hai từ dài từ năm ký tự; ưu tiên từ ít gặp, hòa thì
+lấy đoạn mới hơn. Không dùng câu dịch cũ. 695 đoạn gợi nhớ (157, 232, 178, 128 theo bốn
+phạm vi) đều đứng trước cảnh đích. Đúng thứ tự không đảm bảo đúng sự kiện: sổ tay chung
+đã đọc trước cả tập, và hai từ trùng có thể không liên quan.
+
+| Tập | Cảnh | B trùng A | C có gợi nhớ | Phần tư 1 | 2 | 3 | 4 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 60 | 60 | 58 | 13 | 15 | 15 | 15 |
+| 2 | 52 | 52 | 51 | 12 | 13 | 13 | 13 |
+| 3 | 51 | 51 | 50 | 12 | 13 | 13 | 12 |
+| 4 | 38 | 38 | 37 | 9 | 9 | 10 | 9 |
+| 5 | 42 | 42 | 41 | 10 | 10 | 11 | 10 |
+| **Bộ** | **243** | **243** | **237** | **56** | **60** | **62** | **59** |
+
+Bốn cột cuối đếm cảnh có gợi nhớ theo thứ tự cảnh trong từng tập. Đo mỗi cấu hình ở
+tiến trình riêng, làm nóng một lượt rồi đo 20 lượt trên dữ liệu đã nạp. Thời gian tính bằng
+ms, **trung vị / p95**; tra cứu tính trên 4.860 lượt/cấu hình. CPU là thời gian CPU của
+tiến trình, RAM là RSS đỉnh gồm cả Python, dữ liệu và thư viện. Không tính SQLite, chờ
+model, QA hay xuất sách. Có tác vụ khác chạy trên máy, không suy rộng sang thiết bị khác.
+
+| Cấu hình | Cả bộ | CPU | Lập chỉ mục cả bộ¹ | Tra mỗi cảnh | RAM (MiB) |
+|---|---:|---:|---:|---:|---:|
+| A · Python | 5.637 / 10.185 | 5.626 / 10.146 | 1,05 / 1,76 | 19,61 / 73,50 | 93,9 |
+| B · Rust tương đương | 179 / 180 | 179 / 179 | 2,31 / 2,41 | 0,55 / 1,76 | 94,5 |
+| C · Rust có gợi nhớ | 293 / 296 | 292 / 296 | 24,51 / 24,67 | 0,89 / 2,53 | 101,0 |
+
+¹ Gồm chia sổ tay thành phần cố định và phần theo cảnh; C gồm cả cập nhật chỉ mục sau mỗi
+cảnh. Ở loạt đo trước khi dựng lại thư viện, trung vị A/B/C là 6.212/265/446 ms. Thứ tự
+không đổi, nhưng mức chênh thay đổi theo tải máy. Tệp mở rộng Linux x64 là 754.488 byte,
+**không** phải mức tăng dung lượng bộ cài.
+Bộ cài đã phát hành, theo thứ tự x64 / arm64 (MiB): Windows Setup 35,1 / 33,2;
+Linux AppImage 123,5 / 119,7; macOS DMG 43,7 / 44,4. Không có bộ cài B hoặc C để
+so sánh kích thước sau khi đóng gói.
+
+### Pilot: 30 cặp cảnh, không dịch lại năm tập
+
+Mỗi tập chia sáu khoảng liên tiếp, lấy cảnh gần giữa mỗi khoảng (8–60 đoạn, 800–6.400 ký tự).
+30 cảnh, 815 đoạn; cả 30 đều có gợi nhớ. Mỗi cảnh là một phiên mới, chỉ đưa nguồn của
+cảnh đó, bật sổ tay động. Dùng cùng hàm dựng lời nhắc 0.7.0 cho hai bên, C chỉ thêm bằng
+chứng nguồn. Không mô phỏng hội thoại cả chương, sửa QA hay biên tập. B trùng A nên không
+tốn thêm một lượt dịch B. Chỉ dùng `agy:gemini-helium-low` (agy 1.6.7, ACP) để dịch và chấm,
+không dự phòng. Lượt lịch sử có model khác bên dưới **không phải đối chứng**; sổ tay chung
+vẫn chịu ảnh hưởng của lần đọc trước có trợ giúp ở tập 2.
+
+Trộn thứ tự gọi và nhãn X/Y (seed 701); chấm hai lần, lần hai đảo vị trí. Giám khảo thấy
+cùng bằng chứng về người kể, cặp xưng hô, từ ngữ và đoạn nguồn trước đó. Chấm người nói,
+người nghe và quan hệ đúng lúc; nhất quán tên, giọng và sự kiện; lộ thông tin tương lai,
+thừa thiếu nghĩa và sai sắc thái. Dùng [quy tắc tính điểm](../bench/README.md), bỏ trích dẫn
+không khớp, lấy trung bình hai lần rồi tính điểm lỗi trên 1.000 từ nguồn (thấp hơn tốt hơn).
+Hai lượt cùng họ model với bên dịch không độc lập và có thể cùng bỏ sót lỗi; không phải
+đánh giá của người đọc hay phép đo riêng khả năng nhớ chính xác từng sự kiện.
+
+Mỗi ô: **số cặp · điểm A / điểm C**. Tính theo tổng số từ của các cảnh, không lấy trung bình các phần tư.
+
+| Tập | Phần tư 1 | 2 | 3 | 4 | Cả tập |
+|---|---:|---:|---:|---:|---:|
+| 1 | 2 · 7,73 / 0,45 | 1 · 1,59 / 0,0 | 1 · 1,72 / 1,72 | 2 · 0,46 / 9,23 | 6 · 3,12 / 3,09 |
+| 2 | 1 · 0,67 / 5,36 | 2 · 1,16 / 3,49 | 2 · 2,11 / 4,21 | 1 · 0,84 / 1,26 | 6 · 1,2 / 3,35 |
+| 3 | 2 · 7,93 / 3,38 | 1 · 2,14 / 0,0 | 2 · 1,59 / 1,99 | 1 · 0,0 / 7,36 | 6 · 3,84 / 2,97 |
+| 4 | 2 · 3,03 / 3,41 | 1 · 1,4 / 6,98 | 2 · 3,72 / 0,33 | 1 · 2,8 / 2,4 | 6 · 3,11 / 2,34 |
+| 5 | 1 · 2,0 / 0,0 | 2 · 0,55 / 38,27 | 2 · 3,25 / 0,52 | 1 · 1,0 / 2,99 | 6 · 2,16 / 8,43 |
+| **Bộ** | 8 · 4,9 / 2,52 | 7 · 1,35 / 9,39 | 9 · 2,72 / 1,43 | 6 · 0,9 / 4,82 | 30 · 2,69 / 4,11 |
+
+**30/30 cặp được chấm đủ, 20.862 từ nguồn.** A có 56,15 điểm lỗi, C có 85,65. Chênh lệch
+C − A tính trước khi làm tròn là **+1,41 điểm/1.000 từ**, khoảng tin cậy 95% **[−1,08; +4,58]**
+(bootstrap 10.000 lần, lấy lại cả cặp cảnh). Khoảng này chứa 0: chưa chứng minh được bên nào
+tốt hơn, **cũng chưa thể nói C không làm chất lượng giảm**. Hai lượt chấm cùng thích A ở
+14 cảnh, C ở 10, không đồng thuận ở 6. Không có lỗi bị loại vì trích sai. Chỉ một hoặc hai
+cảnh mỗi ô nhỏ, không dùng bảng để suy ra xu hướng trong cả tập.
+
+- Đếm cả hai lượt, cùng lỗi có thể xuất hiện hai lần. A/C lần lượt có 31/37 nhãn xưng hô,
+  13/12 sai nghĩa, 4/6 thiếu hoặc thêm ý, 3/1 thuật ngữ, 25/26 văn phong, 3/4 ngôn ngữ,
+  13/3 dấu câu và 0/1 chưa dịch.
+- Điểm C tăng mạnh ở phần tư thứ hai tập 5. Trong một cảnh, cả hai lượt đều đánh dấu bốn
+  lỗi xưng hô nặng ở C. Ở cảnh khác chỉ một lượt báo một dòng chưa dịch (25 điểm theo
+  quy tắc dù giám khảo ghi mức nhẹ). Chưa có người xác nhận các nhãn này.
+- Dữ liệu không tách riêng lỗi nhớ sự kiện, tính cách, tiết lộ trước, hay từng vai nói/nghe.
+  Không kết luận nhớ đúng chỉ từ số đoạn tìm được hoặc số lỗi xưng hô.
+
+| Lượt | Số gọi | Token vào / ra | Token trúng cache | Tổng chờ (giây) | Trung vị / p95 (giây) |
+|---|---:|---:|---:|---:|---:|
+| Dịch A | 34 | 805.152 / 79.913 | 94.974 | 355,27 | 10,38 / 15,03 |
+| Dịch C | 34 | 837.452 / 80.592 | 88.958 | 424,40 | 10,92 / 21,55 |
+| Chấm hai thứ tự | 60 | 1.276.841 / 159.567 | 0 | 578,65 | 9,00 / 13,93 |
+| **Tất cả** | **128** | **2.919.445 / 320.072** | **183.932** | **1.358,31** | **9,92 / 16,24** |
+
+Độ trễ ACP gồm cả agent, không phải thời gian suy luận thuần. Không có retry ở tầng
+truyền tải. Có **tám lượt dịch không qua kiểm tra** mã đoạn hoặc thẻ, bốn mỗi bên, đã gọi
+lại đúng cảnh và cùng model. Bảy lượt thuộc tập 1; khi tiếp tục đã chuyển thư mục tạm
+ra ngoài cây dự án. Không quy chênh lệch token hay thời gian gọi lại cho Rust. Chỉ tính
+30 câu trả lời được nhận mỗi bên, đầu vào A/C là 642.828/648.889 token.
+
+Ngân sách chung 1 USD. Sổ chi phí ghi **0 USD** vì dùng gói thuê bao, không phải miễn phí.
+Không có số hạn mức trước lúc bắt đầu. Giữa lượt đo, `agy usage` báo nhóm Gemini còn
+khoảng 30% tuần, 87% ngắn hạn; sau khi xong còn 28% và 76%. Đây là số dư tài khoản ở
+hai thời điểm, **không** phải mức tiêu hao của toàn pilot.
+
+### Quyết định sau thử nghiệm
+
+B tiết kiệm khoảng 5,46 giây truy xuất cho cả bộ theo trung vị, không phải tăng tốc dịch
+toàn bộ theo cùng tỷ lệ. So với thời gian chờ model chỉ trong pilot, chưa có lý do chuyển
+QA, lập lịch hay SQLite sang Rust. Giữ Python cho các phần đó, nghiên cứu, benchmark,
+EPUB, CSS và phông chữ. Kiểm tra SQLite đạt, dữ liệu nguồn, bản dịch, sổ tay và lượt dịch
+đã lưu trên bản sao không đổi. Đã rà soát mã độc lập; chưa kiểm chứng đóng gói phần mở rộng
+trên sáu hệ đích hoặc chất lượng bằng người đọc. **Giữ B và C ở nhánh thử nghiệm.**
+
+Lượt dịch toàn bộ: bản 0.7.0, ngày 2026-12-31. Số đo cũ hơn nằm ở [bản 0.6.0](#bản-060-một-tập-light-novel-qua-codex-cli-agy-và-openrouter)
 và [cuối trang](#số-đo-cũ--2026-12-10). Token, tiền và thời gian lấy từ `llm_call` và `job` thật trong SQLite, không ước tính.
 
 ## Bản 0.7.0: năm tập liền của một bộ, có giữ được ngữ cảnh không

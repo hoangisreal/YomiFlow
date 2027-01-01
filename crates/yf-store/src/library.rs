@@ -1,0 +1,186 @@
+use super::{Error, Result, Store};
+use rusqlite::{TransactionBehavior, params};
+use yf_domain::{Book, Language, nfc, source_hash};
+
+pub struct Line {
+    pub id: i64,
+    pub chapter: i64,
+    pub title: String,
+    pub scene: i64,
+    pub ordinal: usize,
+    pub source: String,
+    pub doc_path: String,
+    pub doc_index: i64,
+    pub hash: String,
+    pub translation: Option<String>,
+    pub locked: bool,
+    pub echo: bool,
+}
+
+impl Store {
+    pub fn import(
+        &mut self,
+        book: &Book,
+        series: &str,
+        number: Option<i64>,
+        path: &str,
+        digest: &str,
+        publish: impl FnOnce() -> Result<bool>,
+    ) -> Result<i64> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let name = nfc(series.trim());
+        if name.trim().is_empty() {
+            return Err(Error::Invalid);
+        }
+        let existing = tx
+            .prepare("SELECT id,name FROM series ORDER BY name=? DESC,id")?
+            .query_map([&name], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let sid = if let Some((id, _)) = existing
+            .iter()
+            .find(|(_, s)| nfc(s).to_lowercase() == name.to_lowercase())
+        {
+            *id
+        } else {
+            tx.execute("INSERT INTO series(name) VALUES(?)", [name])?;
+            tx.last_insert_rowid()
+        };
+        let ordinal=match number{
+            Some(n)=>n,
+            None=>tx.query_row("SELECT coalesce(max(ordinal),0)+1 FROM volume WHERE series_id=? AND archived_at IS NULL",[sid],|r|r.get(0))?
+        };
+        if !(1..=9999).contains(&ordinal)
+            || tx
+                .prepare(
+                    "SELECT 1 FROM volume WHERE series_id=?
+            AND archived_at IS NULL AND (source_sha256=? OR ordinal=?)",
+                )?
+                .exists(params![sid, digest, ordinal])?
+        {
+            return Err(Error::Invalid);
+        }
+        // Reusing a vacated number requires the notebook remap, not a simple insert.
+        if tx
+            .prepare(
+                "SELECT 1 FROM event e LEFT JOIN volume v ON v.id=e.volume_id WHERE
+            e.kind IN ('series.place','removed') AND json_extract(e.payload,'$.ordinal')=?
+            AND coalesce(json_extract(e.payload,'$.series_id'),v.series_id)=?",
+            )?
+            .exists([ordinal, sid])?
+        {
+            return Err(Error::Invalid);
+        }
+        tx.execute(
+            "INSERT INTO volume(series_id,ordinal,title,source_path,source_sha256,pipeline_version)
+            VALUES(?,?,?,?,?,?)",
+            params![sid, ordinal, book.title, path, digest, book.pipeline],
+        )?;
+        let vid = tx.last_insert_rowid();
+        let event = |kind: &str, payload: serde_json::Value| {
+            tx.execute(
+                "INSERT INTO event(volume_id,kind,payload) VALUES(?,?,?)",
+                params![vid, kind, payload.to_string()],
+            )
+        };
+        if book.language == Language::Ja {
+            event("source.lang", serde_json::json!({"lang":"ja"}))?;
+        }
+        let mut count = 0;
+        for (ci, ch) in book.chapters.iter().enumerate() {
+            tx.execute(
+                "INSERT INTO chapter(volume_id,ordinal,doc_path,title,token_estimate)
+                VALUES(?,?,?,?,?)",
+                params![vid, ci as i64 + 1, ch.doc_path, ch.title, ch.tokens],
+            )?;
+            let cid = tx.last_insert_rowid();
+            let mut line = 0;
+            for (si, scene) in ch.scenes.iter().enumerate() {
+                tx.execute(
+                    "INSERT INTO scene(chapter_id,ordinal,token_estimate) VALUES(?,?,?)",
+                    params![cid, si as i64 + 1, scene.tokens],
+                )?;
+                let scene_id = tx.last_insert_rowid();
+                for seg in &scene.segments {
+                    line += 1;
+                    count += 1;
+                    tx.prepare_cached("INSERT INTO segment(volume_id,chapter_id,scene_id,ordinal,
+                        doc_path,doc_index,kind,source_text,plain_text,source_hash) VALUES(?,?,?,?,?,?,?,?,?,?)")?
+                        .execute(params![vid,cid,scene_id,line,seg.doc_path,seg.doc_index,seg.kind,
+                            seg.source,seg.plain,source_hash(&seg.source)])?;
+                    let id = tx.last_insert_rowid();
+                    for u in &seg.utterances {
+                        tx.prepare_cached(
+                            "INSERT INTO utterance(segment_id,idx,kind,text) VALUES(?,?,?,?)",
+                        )?
+                        .execute(params![id, u.index, u.kind, u.text])?;
+                    }
+                }
+            }
+        }
+        if count == 0 {
+            return Err(Error::Invalid);
+        }
+        event(
+            "import",
+            serde_json::json!({"chapters":book.chapters.len(),"segments":count}),
+        )?;
+        if !book.gaps.is_empty() {
+            event("coverage", serde_json::json!({"documents":book.gaps}))?;
+        }
+        tx.execute("INSERT INTO translation(segment_id,text,origin,human_locked,locked_at)
+            SELECT g.id,o.text,'override',1,strftime('%Y-%m-%dT%H:%M:%fZ','now') FROM segment g
+            JOIN human_override o ON o.series_id=? AND o.source_hash=g.source_hash WHERE g.volume_id=?",
+            [sid,vid])?;
+        let placed = publish()?;
+        if let Err(error) = tx.commit() {
+            if placed {
+                let cleanup = self
+                    .0
+                    .transaction_with_behavior(TransactionBehavior::Immediate)?;
+                let name = path.rsplit(['/', '\\']).next().ok_or(Error::Invalid)?;
+                let used = cleanup
+                    .prepare("SELECT 1 FROM volume WHERE substr(source_path,-length(?1))=?1")?
+                    .exists([name])?;
+                if !used {
+                    std::fs::remove_file(path)?;
+                }
+                cleanup.commit()?;
+            }
+            return Err(error.into());
+        }
+        Ok(vid)
+    }
+
+    pub fn lines(&self, vid: i64) -> Result<Vec<Line>> {
+        let mut query = self.0.prepare(
+            "SELECT g.id,c.ordinal,c.title,s.ordinal,g.ordinal,g.source_text,
+            g.doc_path,g.doc_index,g.source_hash,t.text,coalesce(t.human_locked,0),
+            coalesce(t.model='echo' AND t.human_locked=0,0) FROM segment g
+            JOIN chapter c ON c.id=g.chapter_id JOIN scene s ON s.id=g.scene_id
+            LEFT JOIN translation t ON t.segment_id=g.id
+            WHERE g.volume_id=? ORDER BY c.ordinal,g.ordinal",
+        )?;
+        Ok(query
+            .query_map([vid], |r| {
+                Ok(Line {
+                    id: r.get(0)?,
+                    chapter: r.get(1)?,
+                    title: r.get(2)?,
+                    scene: r.get(3)?,
+                    ordinal: r.get::<_, u32>(4)? as usize,
+                    source: r.get(5)?,
+                    doc_path: r.get(6)?,
+                    doc_index: r.get(7)?,
+                    hash: r.get(8)?,
+                    translation: r.get(9)?,
+                    locked: r.get(10)?,
+                    echo: r.get(11)?,
+                })
+            })?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+}

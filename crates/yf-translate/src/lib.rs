@@ -1,3 +1,5 @@
+mod lines;
+pub use lines::export_text;
 pub mod prompt;
 mod templates;
 use regex::Regex;

@@ -1,6 +1,8 @@
 //! v0.7 SQLite repository. Share migrations, not a second copy of the schema.
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
+mod library;
+pub use library::Line;
 use std::{
     fs::{self, File, OpenOptions},
     io,
@@ -198,7 +200,7 @@ fn copy(db: &Connection, destination: &Path, previous: Option<&Path>) -> Result<
         .unwrap_or(Path::new("."));
     fs::create_dir_all(dir)?;
     let tmp = tempfile::NamedTempFile::new_in(dir)?;
-    db.backup("main", tmp.path(), None)?;
+    db.backup("main", tmp.path(), None::<fn(rusqlite::backup::Progress)>)?;
     {
         let copy = Connection::open_with_flags(tmp.path(), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         verify(&copy)?;
@@ -265,7 +267,7 @@ impl Store {
                 Err(rusqlite::Error::SqliteFailure(err, _))
                     if attempt < 20
                         && (err.code == rusqlite::ErrorCode::DatabaseBusy
-                            || err.extended_code == rusqlite::ffi::SQLITE_IOERR_TRUNCATE) =>
+                            || err.extended_code.get() == rusqlite::ffi::SQLITE_IOERR_TRUNCATE) =>
                 {
                     std::thread::sleep(Duration::from_millis(50 * attempt))
                 }

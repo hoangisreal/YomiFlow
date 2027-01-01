@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
+import uuid
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -123,6 +125,9 @@ def run(req: dict[str, Any]) -> dict[str, Any]:
         if issues.leaks or any(f.place not in old for f in issues.structure):
             raise ValueError("damaged export")
 
+    with source.open("rb") as original:
+        seed = book.unique_identifier() or hashlib.file_digest(original, "sha256").hexdigest()
+    book.set_identifier(f"urn:uuid:{uuid.uuid5(uuid.NAMESPACE_URL, 'yomiflow-vi:' + seed)}")
     destination = Path(req["output"])
     if destination.resolve() == source.resolve() or destination.suffix.lower() != ".epub":
         raise ValueError("unsafe destination")

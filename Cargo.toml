@@ -16,3 +16,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1"
 thiserror = "2"
+yf-store = { path = "crates/yf-store" }
+yf-book = { path = "crates/yf-book" }
+yf-provider = { path = "crates/yf-provider" }
+yf-translate = { path = "crates/yf-translate" }
+yf-app = { path = "crates/yf-app" }

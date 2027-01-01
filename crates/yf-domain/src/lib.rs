@@ -1,0 +1,109 @@
+//! Values shared by storage, QA and translation. No filesystem, provider or runtime.
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{borrow::Cow, sync::LazyLock};
+use unicode_normalization::UnicodeNormalization;
+
+/// Reading order: volume, chapter, segment (ordinals, not database ids).
+pub type Position = (i64, i64, i64);
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    En,
+    Ja,
+}
+
+impl Language {
+    pub fn normalize(label: &str) -> Option<Self> {
+        match label
+            .trim()
+            .split(['_', '-'])
+            .next()?
+            .to_ascii_lowercase()
+            .as_str()
+        {
+            "en" | "eng" | "english" => Some(Self::En),
+            "ja" | "jp" | "jpn" | "japanese" => Some(Self::Ja),
+            _ => None,
+        }
+    }
+
+    pub fn detect(label: &str, sample: &str) -> Self {
+        static LETTERS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{L}").unwrap());
+        let letters = LETTERS.find_iter(sample).count();
+        let kana=sample.chars().filter(|c|matches!(c,'\u{3041}'..='\u{309f}'|'\u{30a1}'..='\u{30fa}'|'\u{30fc}'..='\u{30ff}'|'\u{ff66}'..='\u{ff9f}')).count();
+        let threshold = if Self::normalize(label) == Some(Self::Ja) {
+            0.02
+        } else {
+            0.2
+        };
+        if letters > 0 && kana as f64 / letters as f64 >= threshold {
+            Self::Ja
+        } else {
+            Self::En
+        }
+    }
+
+    pub fn weighted_chars(self, text: &str) -> f64 {
+        match self {
+            Self::En => text.chars().count() as f64,
+            Self::Ja => strip_ruby(text).chars().count() as f64 * 3.2,
+        }
+    }
+}
+
+pub fn strip_ruby(text: &str) -> Cow<'_, str> {
+    static RUBY: LazyLock<Regex> = LazyLock::new(|| Regex::new("《[^》]*》|｜").unwrap());
+    RUBY.replace_all(text, "")
+}
+
+pub fn nfc(text: &str) -> String {
+    text.nfc().collect()
+}
+
+pub fn sha256(text: &str) -> String {
+    Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+pub fn source_hash(text: &str) -> String {
+    sha256(text)[..32].into()
+}
+
+pub fn cache_key(text: &str, version: &str, model: &str, context: &str) -> String {
+    sha256(&[text, version, model, context].join("\x1f"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hash_source_bytes_not_normalized_display_text() {
+        assert_eq!(source_hash("abc"), "ba7816bf8f01cfea414140de5dae2223");
+        assert_eq!(nfc("a\u{306}\u{301}"), "ắ");
+        assert_ne!(source_hash("a\u{306}\u{301}"), source_hash("ắ"));
+        assert_ne!(
+            cache_key("Yes", "p", "m", "a"),
+            cache_key("Yes", "p", "m", "b")
+        );
+    }
+    #[test]
+    fn language_thresholds_are_inclusive() {
+        assert_eq!(
+            Language::detect("ja_JP", &format!("あ{}", "a".repeat(49))),
+            Language::Ja
+        );
+        assert_eq!(
+            Language::detect("ja", &format!("あ{}", "a".repeat(50))),
+            Language::En
+        );
+        assert_eq!(Language::detect("en", "あabcd"), Language::Ja);
+        assert_eq!(Language::detect("ja", "…"), Language::En);
+        assert_eq!(strip_ruby("｜月《つき》と《"), "月と《");
+    }
+}

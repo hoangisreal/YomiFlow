@@ -1,0 +1,10 @@
+[package]
+name = "yf-context"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+yf-domain.workspace = true
+thiserror.workspace = true

@@ -20,16 +20,23 @@ def build_native() -> Path:
     """Build with the interpreter that will be frozen, not the runner's system Python."""
     crate = HERE.parents[1] / "bench/context"
     target = crate / "target"
+    # On macOS the importing interpreter supplies CPython symbols at load time.
+    # Pass this only to the extension, never to dependency build scripts.
+    args = (
+        ["--", "-C", "link-arg=-Wl,-undefined,dynamic_lookup"] if sys.platform == "darwin" else []
+    )
     subprocess.run(
         [
             "cargo",
-            "build",
+            "rustc",
+            "--lib",
             "--locked",
             "--release",
             "--manifest-path",
             str(crate / "Cargo.toml"),
             "--target-dir",
             str(target),
+            *args,
         ],
         check=True,
         env={**os.environ, "PYO3_PYTHON": sys.executable, "PYO3_BUILD_EXTENSION_MODULE": "1"},

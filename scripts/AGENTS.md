@@ -20,6 +20,8 @@
 - `public_snapshot.py`: `committed_files`, `scan` (secrets, private words, books, links to docs that do not exist)
 - `support_status.py`: `rows`, `problem` (lines of `docs/SUPPORT.md` whose real run is missing or outdated)
 - `pre-push`: hook that scans every commit a push would publish
+- `bench/context_bench.py`: `corpus`, `run`, `sample`, `pilot`, `report` (offline context parity before a paired pilot)
+- `bench/context/src/lib.rs`: `Index`, `Memory` (experimental PyO3 context retrieval)
 - `bench/run_bench.py`: `run_config`, `write_report` (same chapters, several models)
 - `bench/blind_pack.py`: `pack`, `plant`, `read_judge`, `interval`, `score` (blind judges list errors, the script counts
   the points; no new calls)

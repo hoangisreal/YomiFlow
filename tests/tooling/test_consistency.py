@@ -8,9 +8,9 @@ from typing import Any
 
 import pytest
 from support.epub_builder import Chapter, build_epub
-from support.paths import REPO_ROOT
+from support.paths import REPO_ROOT, load_script
 
-from yomiflow.content.bible.io import save_bible
+from yomiflow.content.bible.io import freeze, save_bible
 from yomiflow.content.bible.model import Bible, Character, Edge, GlossaryEntry
 from yomiflow.infra.store import repo
 from yomiflow.infra.store.db import open_db, transaction
@@ -141,3 +141,108 @@ def test_blind_sample_includes_every_alert_but_no_labels(
     assert {5, 6, 7, 8} < {row[0] for row in sample} <= set(range(1, 9))
     assert mod.main(args) == 0
     assert json.loads(capsys.readouterr().out)["volumes"][0]["sample"] == sample
+
+
+def test_context_baseline_uses_each_frozen_notebook_and_no_old_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "bench"))
+    bench = load_script("bench/context_bench.py")
+    with open_db(tmp_path / "yomiflow.db") as db:
+        for v in range(1, 6):
+            chapters = [
+                Chapter(
+                    f"{i}.xhtml",
+                    str(i),
+                    (
+                        f"<p>Volume {v} chapter {i}. "
+                        + "A visitor brought a paper lantern. " * 3
+                        + "</p>"
+                    )
+                    * 8,
+                )
+                for i in range(6)
+            ]
+            book = build_epub(tmp_path / f"{v}.epub", chapters)
+            vid = import_epub(db, book, books_dir=tmp_path / "books", series="Ink", volume=v)
+            bible = Bible(series="Ink", style_notes=f"Voice {v}")
+            snapshot = freeze(db, repo.get_volume(db, vid).series_id, bible)
+            for chapter in repo.list_chapters(db, vid):
+                for scene in repo.list_scenes(db, chapter.id):
+                    repo.put_scene_turn(
+                        db,
+                        scene_id=scene.id,
+                        request="unused",
+                        response="NEVER_REPLAY",
+                        snapshot_hash=snapshot,
+                        model="different",
+                    )
+        books = bench.corpus(db)
+        assert [b.style_notes for b, _ in books] == [f"Voice {v}" for v in range(1, 6)]
+        for bible, items in books:
+            chosen = bench.sample(items)
+            assert [s.quarter for s in chosen] == [1, 1, 2, 3, 3, 4]
+            ctx = bench.baseline(bible, bench.split_noun_bank(bible), chosen[0])
+            req = bench.request(db, bible, chosen[0], ctx)
+            assert req.model == "gemini-helium-low"
+            assert "NEVER_REPLAY" not in req.model_dump_json()
+        pair = bench.Pair(chosen[0], "A", {"A": req, "C": req}, "reference")
+        bench.bind_plan(tmp_path, [pair])
+        number = pair.item.scene.id
+        # Eight lines of 4 + 3 * 6 words. C alone gets a major error, in both positions.
+        for arm in ("A", "C"):
+            (tmp_path / f"{bench.VERSION}-{number}-{arm}.json").write_text(
+                json.dumps([arm] * 8), encoding="utf-8"
+            )
+        for order, side in enumerate(("Y", "X"), 1):
+            verdict = {
+                "better": {str(number): "="},
+                "errors": [
+                    {
+                        "passage": number,
+                        "line": 1,
+                        "side": side,
+                        "quote": "C",
+                        "kind": "meaning",
+                        "severity": "major",
+                    }
+                ],
+            }
+            (tmp_path / f"{bench.VERSION}-{number}-judge{order}.json").write_text(
+                json.dumps(verdict), encoding="utf-8"
+            )
+            bench.report(db, tmp_path, [pair])
+            output = capsys.readouterr().out
+            if order == 1:
+                assert "complete 0 of 1" in output
+            else:
+                assert "0 0 1 176 0.0 28.41" in output
+        pair.first = "B"
+        with pytest.raises(ValueError, match="Changed pilot inputs"):
+            bench.bind_plan(tmp_path, [pair])
+    bench.main(["--data-dir", str(tmp_path), "--engine", "A"])
+    assert "[6, 6, 6, 6, 6]" in capsys.readouterr().out
+
+
+def test_context_pilot_refuses_live_or_redirected_db(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(REPO_ROOT / "bench"))
+    bench = load_script("bench/context_bench.py")
+    monkeypatch.setattr(bench, "__file__", str(tmp_path / "context_bench.py"))
+    data = tmp_path / "out" / "copy"
+    data.mkdir(parents=True)
+    original = tmp_path / "yomiflow.db"
+    original.touch()
+    path = data / "yomiflow.db"
+    path.hardlink_to(original)
+    for folder in [data, tmp_path]:
+        with pytest.raises(SystemExit, match="2"):
+            bench.main(["--data-dir", str(folder), "--pilot", "--budget", "1"])
+    path.unlink()
+    path.touch()
+    assert bench.private_copy(data)
+    for budget in ("0", "1.01", "nan"):
+        with pytest.raises(SystemExit, match="2"):
+            bench.main(["--data-dir", str(data), "--pilot", "--budget", budget])

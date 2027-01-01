@@ -176,3 +176,128 @@ def test_preferences_are_compared_with_a_fair_coin() -> None:
     assert bp.sign_test(5, 5) == 1.0
     assert bp.sign_test(1, 9) == pytest.approx(22 / 1024)  # 2 * (1 + 10) / 2**10
     assert bp.sign_test(0, 0) == 1.0
+
+
+def test_series_draw_and_paired_interval(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    bp = _module()
+    out = tmp_path / "pack"
+    args = ["series", "-o", str(out)]
+    books = [
+        build_epub(
+            tmp_path / f"{n}.epub",
+            [Chapter("c.xhtml", "C", "".join(f"<p>Rain {n}{i:03}.</p>" for i in range(880)))],
+        )
+        for n in range(1, 6)
+    ]
+    for side in ("a", "b"):
+        folder = tmp_path / side
+        folder.mkdir()
+        args.append(f"--{side}")
+        with open_db(folder / "yomiflow.db") as db, transaction(db):
+            for n, book in enumerate(books, 1):
+                vid = import_epub(db, book, books_dir=folder / "books", series="S", volume=n)
+                args.append(f"{folder}:{vid}")
+                for s in repo.list_segments(db, volume_id=vid):
+                    repo.set_human_translation(
+                        db, segment_id=s.id, text=f"Bản {side} {s.id} hôm nay trời không có mưa."
+                    )
+    assert bp.main(args) == 0
+    key = json.loads((out / "key.json").read_bytes())
+    assert len(key) == 220
+    real = [p for p in key if p["plants"] is None]
+    assert len(real) == 200
+    assert len({line for p in key for line in p["source"]}) == 4400
+    for p in key:
+        assert len(p["source"]) == 20
+        assert all(
+            int(line[5]) == p["volume"] and int(line[6:9]) // 220 + 1 == p["quarter"]
+            for line in p["source"]
+        )
+    for n in range(1, 6):
+        for q in range(1, 5):
+            assert sum(p["volume"] == n and p["quarter"] == q for p in real) == 10
+    assert bp.main(args) == 2  # never overwrite a private pack
+    answers = {}
+    for order in (1, 2):
+        errors = []
+        for p in key:
+            if p["volume"] == 1 or p["plants"]:
+                x_is_b = (p["first"] == "B") == (order == 1)
+                errors.append(
+                    dict(
+                        passage=p["number"],
+                        line=1,
+                        side="X" if x_is_b else "Y",
+                        quote=p["b"][0],
+                        kind="style",
+                        severity="minor",
+                    )
+                )
+        answers[order] = _judge(out, order, key, errors)
+    assert bp.main(["score", "-o", str(out), "--judge", "1", str(answers[1])]) == 2
+    got = _score(bp, out, answers, capsys)
+    # 40 points / 8,000 source words. Paired order reversal is not a second sample.
+    assert got["passages"] == 200 and got["source_words"] == 8000
+    assert got["b_minus_a_95"] == [5, 5]
+    assert got["by_volume"]["1"]["b_minus_a"] == 25
+    assert got["by_volume"]["2"]["b_minus_a"] == 0
+    assert got["by_quarter"]["3"]["b_minus_a"] == 5
+    assert "better_p" not in got
+    assert got["planted_found"]["1"] != "0/0"
+    assert got["mode"] == "plain"
+    duplicate = ["score", "-o", str(out), "--judge", "1", str(answers[1])]
+    assert bp.main([*duplicate, "--judge", "2", str(answers[1])]) == 2
+    assert (
+        bp.main([*duplicate, "--judge", "1", str(answers[2]), "--judge", "2", str(answers[1])]) == 2
+    )
+
+    import hashlib
+
+    from yomiflow.content.bible.model import Bible
+
+    frozen = tmp_path / "frozen"
+    frozen.mkdir()
+    entries = []
+    for n, book in enumerate(books, 1):
+        notebook = Bible(series="S")
+        (frozen / f"{n}.json").write_text(notebook.canonical_json(), encoding="utf8")
+        entries.append(
+            dict(
+                ordinal=n,
+                sha256=hashlib.sha256(book.read_bytes()).hexdigest(),
+                notebook=notebook.digest(),
+            )
+        )
+    (frozen / "manifest.json").write_text(json.dumps({"volumes": entries}), encoding="utf8")
+    extra = tmp_path / "context"
+    assert bp.main(["series", "-o", str(extra), "--evidence", str(frozen), *args[3:]]) == 0
+    annotated = json.loads((extra / "key.json").read_bytes())
+    assert [p["source"] for p in annotated] == [p["source"] for p in key]
+    assert all(p["evidence"] == [] for p in annotated)
+    with open_db(tmp_path / "a" / "yomiflow.db") as db:
+        repo.set_human_translation(db, segment_id=1, text="<t1></t1>")
+    with pytest.raises(ValueError, match="finished"):
+        bp._series_lines((tmp_path / "a", 1), 1, None)
+
+
+def test_evidence_is_scoped_to_the_lines_it_applies_to() -> None:
+    from yomiflow.content.bible.model import Anchor, Bible, Character, Edge
+
+    bp = _module()
+    old = Edge(src="a", dst="b", self_term="tôi", other_term="cậu", status="confirmed")
+    bible = Bible(
+        series="Test",
+        characters=[Character(id="a", name="Sun"), Character(id="b", name="Rain")],
+        edges=[
+            old,
+            old.model_copy(update={"anchor": Anchor(segment=11), "other_term": "anh"}),
+            old.model_copy(update={"anchor": Anchor(segment=21), "other_term": "future"}),
+        ],
+    )
+    rows = [(1, n, "hash", "Sun and Rain", "text") for n in range(1, 21)]
+    assert bp.evidence(bible, 1, rows) == [
+        "1-10: Sun → Rain: tôi / cậu",
+        "11-20: Sun → Rain: tôi / anh",
+    ]

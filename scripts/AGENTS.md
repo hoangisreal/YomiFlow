@@ -23,7 +23,7 @@
 - `bench/run_bench.py`: `run_config`, `write_report` (same chapters, several models)
 - `bench/parity/reference.py`: `inventory`, `freeze`, `Tape`, `replay`, `oracle` (v0.7.0 differential inputs)
 - `bench/performance/measure.py`: `measure`, `sample`, `summary` (Linux, offline cold and warm runs)
-- `bench/blind_pack.py`: `pack`, `plant`, `read_judge`, `interval`, `score` (blind judges list errors, the script counts
+- `bench/blind_pack.py`: `pack`, `series`, `evidence`, `plant`, `read_judge`, `interval`, `score` (blind judges list errors, the script counts
   the points; no new calls)
 - `bench/consistency.py`: `measure`, `compare`, `figures` (quarterly counts, blind `--sample`; no calls)
 - `bench/story_bench.py`: `read_story`, `import_translated`, `tokens`, `review` (every step on `bench/stories/*.txt`, written for

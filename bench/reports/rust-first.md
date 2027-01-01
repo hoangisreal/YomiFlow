@@ -77,3 +77,18 @@ No claim on RSS for short processes: sampling can miss peaks and the child can
 inherit a high-water mark. Full engine, provider, QA, job, API, installer, fault
 and quality gates remain open. No AGY quota used, no blind scores or live speed
 estimates. The 30-scene pilot must precede the controlled and end-to-end runs.
+
+## Blind scoring protocol (tested on generated fixtures only)
+
+`bench/blind_pack.py series` takes five ordered volumes on each side. Use the
+same seed for plain scoring and a separate `--evidence bench/out/frozen` pack.
+The latter includes confirmed/pinned address terms scoped to excerpt lines;
+it is not a substitute for independent review of identities and reveal times.
+Each volume contributes ten disjoint 20-line passages per quarter, plus one
+control per quarter. Keep the private key separate from the two sets of prompts.
+Score using both presentation orders. With A as baseline and D in the B slot,
+`b_minus_a_95` estimates D minus A per 1,000 source words. Each of 10,000
+bootstrap replicates resamples 40 paired passages within each volume; quarters
+are reporting groups, not additional bootstrap strata. The strict +0.5 upper
+bound is applied before rounding. A numerical pass is not a quality verdict:
+inspect control misses, invalid quotes and serious errors independently.

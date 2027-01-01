@@ -108,13 +108,8 @@ class SceneTranslator(RunBase):
     def _previous_tail(
         self, conn: sqlite3.Connection, prev_part: list[repo.SceneRow]
     ) -> list[tuple[int, str, str]]:
-        """Last translated lines of the previous part, to carry its voice into a new session.
-
-        Read from the previous part's stored turns, not the current translations: a later fix
-        of those lines must not change this session's prefix, or a replay misses the provider
-        cache for the whole part (ADR-0005). Hand-edited (locked) lines are the
-        exception: the user's choice must carry over, and costs one miss when made. A scene
-        without a turn falls back to its translations."""
+        """Carry the previous voice from stored turns so fixes preserve cache hits (ADR-0005).
+        Prefer current text for human locks and when no turn exists."""
         turns = repo.get_scene_turns(conn, [sc.id for sc in prev_part])
         done: list[tuple[int, str, str]] = []
         for sc in prev_part:
@@ -236,13 +231,8 @@ class SceneTranslator(RunBase):
         utt_ids: list[str],
         depth: int = 0,
     ) -> dict[int, ParsedLine]:
-        """Translate ``need`` in batches that fit the output limit; a cut-off reply is halved.
-
-        Batches go out one after another in the same session (each sees the previous answers)
-        because the benchmark measured ~2.4 output tokens per source token: a whole 11k-token
-        scene would always hit max_tokens and be paid for twice. Halving stays as a safety
-        net for a model that loops until max_tokens anyway.
-        """
+        """Batch sequentially (~2.4 output tokens per source token); halve on truncation.
+        V2 already split by output budget and relationship changes."""
         batches = [need] if ctx.plan else self._batches(need, utt_ids, ctx.lang)
         if len(batches) > 1:
             return self._sequential(conn, ctx, scene, batches, history, keys, utt_ids, depth)
@@ -703,8 +693,7 @@ class SceneTranslator(RunBase):
         reply: str,
         by_ord: dict[int, repo.SegmentRow],
     ) -> str | None:
-        """Ask once more for the lines of a scene whose ``reply`` has none of them; None when
-        the model still gives none. More rounds are wasted: there is no draft to repair."""
+        """Retry an empty reply once: without a draft, further repairs are futile."""
         if self.repair_rounds < 1:
             return None
         problems = self._accept({}, by_ord, {}, {}, by_ord)
@@ -737,12 +726,8 @@ class SceneTranslator(RunBase):
         by_ord: dict[int, repo.SegmentRow],
         accepted: dict[int, ParsedLine],
     ) -> LLMError | Cancelled | None:
-        """Ask once who speaks to whom, when the model forgot its notes for most of a scene.
-
-        Without them no address check can look at the scene: five such scenes held three quarters
-        of all the unchecked speech of a real library. The codes alone cost a few hundred output
-        tokens, and the translation is not written again. Returns what has to stop the run once
-        the lines are written: they are good without their notes."""
+        """Recover missing speaker/listener codes once so address QA can run.
+        Return fatal errors for propagation after saving the valid translations."""
         ordinals = {by_ord[n].id: n for n in accepted}
         speech = [
             (ordinals[u.segment_id], u.idx)
@@ -780,10 +765,8 @@ class SceneTranslator(RunBase):
     def _check_silent(
         self, scene_id: int, quote: str, runner: LLMRunner, index: int, route: list[RouteEntry]
     ) -> None:
-        """Count a scene the active model answered without one requested line. After
-        ``SILENT_SCENES`` in a row, a model that cannot translate a neutral line either is dead
-        (say, a used-up plan): an account error, so the job moves to the route's next model or
-        stops. One that can is only declining these scenes, and the run goes on."""
+        """After SILENT_SCENES empty replies, probe a neutral line. If that fails too,
+        switch models or stop; otherwise treat these as scene-specific refusals."""
         model = route[index].model
         with self._lock:
             active = self._is_active(index, route)

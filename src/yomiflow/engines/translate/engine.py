@@ -1,13 +1,8 @@
-"""Phase 2 engine: per-chapter sessions, scene by scene, with checkpoints.
+"""Phase 2: parallel chapters share a frozen bible and respect human locks.
 
-* A chapter is split into parts of at most ``session_cap`` source tokens; each part is one
-  multi-turn session whose prefix (system + chapter message + ack) never changes.
-* Each finished scene stores its clean turn in ``scene_turn``; a resumed or re-run session replays
-  those turns as history instead of paying for them again. A turn is the bytes that were sent
-  and is only replaced when the scene is translated again: fix, review and refine leave it, so
-  the provider's prefix cache keeps serving the replay (ADR-0005).
-* Chapters run in parallel threads, all reading one frozen bible snapshot.
-* Every write goes through ``repo.write_machine_translation`` (the human-lock guard).
+V1 keeps a fixed prefix per chapter part. Replay exact scene_turn bytes across
+fixes and reviews for provider cache hits (ADR-0005). V2 scopes context to each
+window; AGY may continue a bounded sequence of successful turns.
 """
 
 from __future__ import annotations
@@ -65,8 +60,7 @@ STANDALONE_PRONOUN_FIX_LIMIT = 12
 
 
 def _exchange(request: str, answer: str) -> list[Message]:
-    """A scene's turn in the session. One that got no line at all is left out: some vendors
-    refuse an empty message, and every later scene of the chapter would fail with it."""
+    """Omit empty replies: some providers reject them on every later turn."""
     if not answer.strip():
         return []
     return [Message(role="user", content=request), Message(role="assistant", content=answer)]
@@ -107,8 +101,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         return self._stats
 
     def _retry_outages(self, ctx: Ctx) -> None:
-        """One more pass over the chapters that lost a scene while the model was out of reach.
-        A run it never answered is not asked again: that would only wait out every retry."""
+        """Retry chapters affected by outages once, unless the whole run went unanswered."""
         with self._lock:
             chapters = sorted(self._outage_chapters)
             self._outage_chapters.clear()

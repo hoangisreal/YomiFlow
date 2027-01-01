@@ -32,8 +32,8 @@ với sổ tay đã đóng băng của từng tập và hai worker. Không gọi
 
 Giảm 68,9% ký tự nhưng tăng 16,5% lượt gọi. V2 tách cửa sổ khi đổi quan hệ;
 echo không tạo mã người nói nên cũng kích hoạt lượt xin ghi chú. Đây không phải
-số token tính phí hay tỷ lệ retry của model thật. Chưa có phép đo cache của
-provider, tốc độ dịch thật hoặc điểm dịch mù cho v2.
+số token tính phí hay tỷ lệ retry của model thật. AGY có cách nối phiên riêng;
+không ngoại suy mức giảm ký tự này sang lượt dịch thật.
 
 Kiểm tra riêng cache local trên DB tạm: sau lượt echo đầu, thêm một thuật ngữ
 đã xác nhận nhưng không có trong sách rồi xóa dòng máy dịch trên bản sao, giữ
@@ -50,7 +50,64 @@ câu trả lời của chương đang chạy song song. Ưu tiên luật đã du
 một dòng bằng chứng. Nếu không định vị được bằng chứng thì chỉ có mốc và tập;
 không suy ra chính xác lúc tiết lộ bí mật từ lời diễn giải. Tên chính, POV và
 quy ước biên tập chưa có thời điểm riêng. Không xem đây là chứng minh đã loại
-mọi tiết lộ sớm. Cần đối chứng mù trước khi cân nhắc thay mặc định.
+mọi tiết lộ sớm.
+
+### Đối chứng Core v2 trên một tập thật
+
+Ngày 01/01/2027, Linux x64, `378effc`, tập 1 của bộ bên dưới, Anh → Việt.
+So hai đường dịch trong cùng bản build, không phải hai bộ cài. Chạy v1 rồi v2
+trên hai bản sao cùng nguồn và sổ tay, `--start-over keep`, không có dòng khóa tay.
+Chỉ dùng `agy:gemini-helium-low`, không fallback; chưa sửa xưng hô hay biên tập.
+Mỗi bên dịch đủ 18 chương, 60 cảnh, xuất 2.368/2.368 đoạn, EPUBCheck đạt.
+
+| Một lượt mỗi bên | v1 | Core v2 |
+|---|---:|---:|
+| Gọi dịch / retry | 72 / 0 | 82 / 0 |
+| Token vào / ra | 2.160.158 / 157.718 | 1.874.700 / 161.033 |
+| Token vào trúng cache AGY | 1.375.955 (63,7%) | 1.066.689 (56,9%) |
+| Token vào không trúng cache | 784.203 | 808.011 |
+| Tổng thời gian gọi model | 714,0 s | 749,1 s |
+| Trung vị / p95 mỗi lượt gọi | 9,33 / 19,30 s | 8,98 / 15,44 s |
+| QA xưng hô / thoại chấm được | 24 / 1.306 | 14 / 1.254 |
+| Không cảnh báo xưng hô theo từng ¼ (%) | 99,0 · 97,1 · 99,0 · 97,7 | 99,7 · 98,8 · 98,7 · 98,5 |
+| Giữ thuật ngữ theo từng ¼ (%) | 100 · 100 · 100 · 96 | 100 · 100 · 100 · 100 |
+
+V2 giảm 13,2% token vào nhưng tăng 3,0% token không trúng cache và 4,9% tổng
+thời gian gọi. Đây là quota thuê bao, không suy ra USD tiết kiệm. Một lần chạy
+tuần tự không đo được lợi ích song song hay loại trừ biến động máy chủ. Cả hai
+không phải thử lại nên chưa đo được mức giảm retry.
+
+Theo `bench/consistency.py`, trong 1.527 câu thoại có 221 → 272 câu không đủ
+dữ liệu chấm và 0 → 1 ngoại lệ có chủ ý. Trên **1.238 câu chấm được ở cả hai**
+(ghép theo ID đoạn và số thứ tự thoại), 6 bị cảnh báo ở cả hai, 12 chỉ ở v1,
+8 chỉ ở v2: 18 → 14, không phải giảm 10 lỗi đã xác nhận. Model tự ghi người
+nói/nghe; không có cảnh báo không đồng nghĩa dịch đúng. QA còn báo một câu
+lặp nguồn ở mỗi bản và 1 → 2 cảnh báo độ dài.
+
+**Chấm mù trước hiệu chỉnh.** `bench/blind_pack.py`, seed 7, 40 đoạn trích
+rải đều (790 dòng, 18.197 từ nguồn) và 6 mẫu kiểm soát không tính điểm.
+Mỗi đoạn được chấm riêng hai lần, đảo X/Y, chỉ có nguồn và hai bản dịch,
+không kèm sổ tay. Cùng Helium Low dịch và chấm, không phải hai giám khảo
+độc lập. Hai lượt phát hiện 28/29 và 27/29 lỗi cài sẵn; không loại trích dẫn nào.
+
+| Chỉ số | v1 | Core v2 |
+|---|---:|---:|
+| Điểm lỗi/1.000 từ (thấp hơn tốt hơn) | 3,86 | 4,53 |
+| Theo thứ tự trình bày 1 / 2 | 3,78 / 3,95 | 4,66 / 4,39 |
+| Được chọn ở cả hai thứ tự | 21 | 18 |
+| Lượt đánh dấu xưng hô / văn phong | 29 / 49 | 20 / 30 |
+| Lượt đánh dấu thuật ngữ / sai nghĩa / bỏ sót | 4 / 22 / 9 | 30 / 27 / 14 |
+
+Một đoạn đổi lựa chọn khi đảo thứ tự. Số lần đánh dấu cộng cả hai lượt,
+không phải số lỗi độc lập. Riêng v2, 22/30 đánh dấu thuật ngữ trích cùng
+một tên nhân vật, không phải mục trong bảng thuật ngữ. Không coi đây là
+22 lỗi khác nhau hoặc kết luận về cách viết đúng khi không có sổ tay.
+
+Chênh lệch v2 − v1 **+0,67** điểm lỗi/1.000 từ, khoảng bootstrap 95% lấy
+mẫu lại theo đoạn **[−1,41; +2,83]**. Chưa chứng minh v2 tốt hơn hoặc tương
+đương về chất lượng. Không dùng số liệu cache local, mức giảm cảnh báo hay
+tốc độ truy xuất riêng để thay cho kết quả này. **Giữ v1 mặc định, chưa phát
+hành 0.8.0.**
 
 ## Thử nghiệm Rust: truy xuất ngữ cảnh và dịch đối chứng
 

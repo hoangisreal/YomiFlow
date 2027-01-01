@@ -26,7 +26,7 @@ không kiểm việc cài, cập nhật từ bản cũ hay gỡ.
 | Windows ARM: Setup, Portable | Thử nghiệm | chưa ghi | `.github/workflows/desktop.yml` `desktop/scripts/smoke.py` | `desktop/src-tauri` `desktop/sidecar` `.github/workflows/desktop.yml` | chưa ký số |
 | macOS, chip Apple: dmg | Thử nghiệm | chưa ghi | `.github/workflows/desktop.yml` `desktop/scripts/smoke.py` | `desktop/src-tauri` `desktop/sidecar` `.github/workflows/desktop.yml` | chưa ký số |
 | macOS, chip Intel: dmg | Thử nghiệm | chưa ghi | `.github/workflows/desktop.yml` `desktop/scripts/smoke.py` | `desktop/src-tauri` `desktop/sidecar` `.github/workflows/desktop.yml` | chưa ký số |
-| Linux x64: AppImage, deb | Thử nghiệm | chưa ghi | `.github/workflows/desktop.yml` `desktop/scripts/smoke.py` | `desktop/src-tauri` `desktop/sidecar` `.github/workflows/desktop.yml` | hộp chọn tệp không chọn được thư mục; `.deb` không tự cập nhật |
+| Linux x64: AppImage, deb | Thử nghiệm | 2027-01-01 · v0.7.0 · `a6d13fb` · Xvfb không GPU: sidecar đóng gói đạt kiểm tra ở cả hai bản; **không** xác nhận được giao diện. AppImage giải nén dừng trong WebKitGTK (cả 0.6.2); với deb, WebKitWebProcess dừng trước khi báo sẵn sàng | `.github/workflows/desktop.yml` `desktop/scripts/smoke.py` | `desktop/src-tauri` `desktop/sidecar` `.github/workflows/desktop.yml` | hộp chọn tệp không chọn được thư mục; `.deb` không tự cập nhật |
 | Linux ARM: AppImage, deb | Thử nghiệm | chưa ghi | `.github/workflows/desktop.yml` `desktop/scripts/smoke.py` | `desktop/src-tauri` `desktop/sidecar` `.github/workflows/desktop.yml` | như Linux x64 |
 
 ## Nhà cung cấp AI

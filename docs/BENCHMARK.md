@@ -114,6 +114,26 @@ Không có số hạn mức trước lúc bắt đầu. Giữa lượt đo, `agy
 khoảng 30% tuần, 87% ngắn hạn; sau khi xong còn 28% và 76%. Đây là số dư tài khoản ở
 hai thời điểm, **không** phải mức tiêu hao của toàn pilot.
 
+### C2: lọc theo nhân vật, chỉ kiểm tra ngoại tuyến
+
+Ở C, trong 695 đoạn gợi nhớ có 178 đoạn nhắc ít nhất một nhân vật ngoài cảnh,
+trong đó 115 đoạn chỉ nhắc người ngoài cảnh. 250 đoạn khác không nhận ra tên nào.
+Một cảnh ở tập 5 bị cả hai lượt chấm báo bốn lỗi xưng hô nặng đã nhận một đoạn
+chỉ nhắc hai người ngoài cảnh. Chưa biết đó có phải nguyên nhân hay không.
+
+C2 dùng tên và bí danh trong sổ tay đóng băng của tập đích. Trước khi chọn đoạn tốt
+nhất cho từng phạm vi, yêu cầu nhận ra ít nhất một nhân vật và tất cả phải có mặt
+trong cảnh đích (kể cả người kể đã biết). Không có đoạn phù hợp thì bỏ trống.
+Đối chiếu lại bằng hàm Python trên toàn bộ năm tập: **661/661** đoạn đứng trước
+cảnh đích, có tên và không nhắc người ngoài theo bộ nhận dạng này. Có gợi nhớ ở
+**232/243** cảnh, gồm đủ **30/30** cảnh pilot. Đổi lại, có thể bỏ mất lời thoại
+không nhắc tên và vẫn không biết chắc ai nói với ai.
+
+Đo riêng bằng `--engine C2` trên cùng bản sao, 20 lượt: trung vị / p95 lần lượt
+951 / 972 ms cả bộ, 3,27 / 8,96 ms mỗi cảnh. Tốn thêm thời gian so với C. Đây là
+kiểm tra bộ lọc, **không chấm lại chất lượng dịch**. Không gọi model, không dùng
+thêm quota, không thay đầu vào hoặc điểm của pilot C ở trên.
+
 ### Quyết định sau thử nghiệm
 
 B tiết kiệm khoảng 5,46 giây truy xuất cho cả bộ theo trung vị, không phải tăng tốc dịch

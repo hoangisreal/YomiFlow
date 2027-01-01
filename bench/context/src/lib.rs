@@ -127,6 +127,69 @@ impl Memory {
     }
 
     fn recall(&self, at: Position, text: &str) -> PyResult<Vec<(Position, String)>> {
+        self.select(at, text, |_| true)
+    }
+
+    fn scoped(
+        &self,
+        at: Position,
+        text: &str,
+        index: &Index,
+        cast: HashSet<String>,
+    ) -> PyResult<Vec<(Position, String)>> {
+        self.select(at, text, |line| index.in_cast(line, &cast))
+    }
+
+    fn remember(&mut self, lines: Vec<(Position, String)>) -> PyResult<()> {
+        let mut last = self.last;
+        for (p, _) in &lines {
+            if last.is_some_and(|prev| prev >= *p) {
+                return Err(pyo3::exceptions::PyValueError::new_err("out of order"));
+            }
+            last = Some(*p);
+        }
+        self.last = last;
+        for (p, text) in lines {
+            if !(30..=320).contains(&text.chars().count()) {
+                continue;
+            }
+            for term in keywords(&text) {
+                self.postings
+                    .entry(term)
+                    .or_default()
+                    .push(self.lines.len());
+            }
+            self.lines.push((p, text));
+        }
+        Ok(())
+    }
+}
+
+impl Index {
+    // Match against the target volume's frozen aliases, including names learned since
+    // the source line. Unattributed dialogue alone cannot establish a speaker.
+    fn in_cast(&self, line: &str, cast: &HashSet<String>) -> bool {
+        let low = line.to_lowercase().replace('’', "'");
+        let mut shared = false;
+        for (id, names) in &self.characters {
+            if occurs(&low, &low, names) {
+                if !cast.contains(id) {
+                    return false;
+                }
+                shared = true;
+            }
+        }
+        shared
+    }
+}
+
+impl Memory {
+    fn select(
+        &self,
+        at: Position,
+        text: &str,
+        accept: impl Fn(&str) -> bool,
+    ) -> PyResult<Vec<(Position, String)>> {
         if self.last.is_some_and(|p| p >= at) {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "history overlaps target",
@@ -158,7 +221,10 @@ impl Memory {
             } else {
                 3
             };
-            best[scope] = best[scope].max(Some((score, i)));
+            let candidate = Some((score, i));
+            if candidate > best[scope] && accept(&self.lines[i].1) {
+                best[scope] = candidate;
+            }
         }
         let mut out: Vec<_> = best
             .into_iter()
@@ -167,30 +233,6 @@ impl Memory {
             .collect();
         out.sort_by_key(|x| x.0);
         Ok(out)
-    }
-
-    fn remember(&mut self, lines: Vec<(Position, String)>) -> PyResult<()> {
-        let mut last = self.last;
-        for (p, _) in &lines {
-            if last.is_some_and(|prev| prev >= *p) {
-                return Err(pyo3::exceptions::PyValueError::new_err("out of order"));
-            }
-            last = Some(*p);
-        }
-        self.last = last;
-        for (p, text) in lines {
-            if !(30..=320).contains(&text.chars().count()) {
-                continue;
-            }
-            for term in keywords(&text) {
-                self.postings
-                    .entry(term)
-                    .or_default()
-                    .push(self.lines.len());
-            }
-            self.lines.push((p, text));
-        }
-        Ok(())
     }
 }
 
@@ -235,6 +277,40 @@ mod tests {
         assert_eq!(ids, HashSet::from(["a".to_string()]));
         assert_eq!(edges, [3, 1, 5]);
         assert_eq!(terms, [0]);
+    }
+
+    #[test]
+    fn scene_cast_filters_before_ranking() {
+        let mut memory = Memory::new();
+        let old = "Kite found the missing lighthouse beacon.";
+        let mixed = "Kite told Reed about the missing lighthouse beacon.";
+        memory
+            .remember(vec![((1, 1, 1), old.into()), ((1, 1, 2), mixed.into())])
+            .unwrap();
+        let query = "missing lighthouse beacon";
+        let at = (2, 1, 1);
+        let index = Index::new(
+            vec![
+                ("a".into(), vec![("kite".into(), false)]),
+                ("b".into(), vec![("reed".into(), false)]),
+            ],
+            vec![],
+            vec![],
+        );
+        let cast = HashSet::from(["a".to_string()]);
+        assert!(!index.in_cast("The missing lighthouse beacon was found.", &cast));
+        assert!(index.in_cast(
+            "KITE found the missing lighthouse beacon among the reeds.",
+            &cast
+        ));
+        assert_eq!(memory.recall(at, query).unwrap()[0].1, mixed);
+        assert_eq!(memory.scoped(at, query, &index, cast).unwrap()[0].1, old);
+        assert!(
+            memory
+                .scoped(at, query, &index, HashSet::new())
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

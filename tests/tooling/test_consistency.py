@@ -243,6 +243,9 @@ def test_context_pilot_refuses_live_or_redirected_db(
     path.unlink()
     path.touch()
     assert bench.private_copy(data)
+    # The offline candidate cannot silently consume quota or overwrite the original pilot.
+    with pytest.raises(SystemExit, match="2"):
+        bench.main(["--data-dir", str(data), "--engine", "C2", "--pilot", "--budget", "1"])
     for budget in ("0", "1.01", "nan"):
         with pytest.raises(SystemExit, match="2"):
             bench.main(["--data-dir", str(data), "--pilot", "--budget", budget])

@@ -2,7 +2,8 @@
 
 Linux: PYO3_PYTHON="$PWD/.venv/bin/python" PYO3_BUILD_EXTENSION_MODULE=1 cargo build \
     --manifest-path bench/context/Cargo.toml --locked --release
-uv run python bench/context_bench.py --data-dir bench/out/pilot [--engine A|B|C]
+uv run python bench/context_bench.py --data-dir bench/out/pilot [--engine A|B|C|C2]
+C2 filters prior lines by the current cast (offline only).
 Default: check parity, no model. --pilot --budget 1 spends subscription quota (not USD).
 --report scores saved trials offline. Keep this backup exclusive to a single pilot.
 """
@@ -174,8 +175,16 @@ def lookup(index: Any, bible: Bible, bank: NounBank, item: Scene) -> Context:
     return Context(ids, [bible.edges[i] for i in edges], "\n".join(parts))
 
 
-def recall(memory: Any, item: Scene) -> str:
-    hits = memory.recall(item.start, item.text)
+def recall(memory: Any, item: Scene, index: Any, present: set[str]) -> list[tuple[Position, str]]:
+    hits: list[tuple[Position, str]] = (
+        memory.scoped(item.start, item.text, index, present)
+        if index is not None
+        else memory.recall(item.start, item.text)
+    )
+    return hits
+
+
+def render_memory(hits: list[tuple[Position, str]]) -> str:
     if not hits:
         return ""
     return (
@@ -186,7 +195,7 @@ def recall(memory: Any, item: Scene) -> str:
 
 def run(books: Books, engine: str, *, verify: bool = False) -> tuple[list[Context], int, list[int]]:
     start = perf_counter_ns()
-    memory = native().Memory() if engine == "C" else None
+    memory = native().Memory() if engine in ("C", "C2") else None
     build = perf_counter_ns() - start
     times = []
     results = []
@@ -203,7 +212,13 @@ def run(books: Books, engine: str, *, verify: bool = False) -> tuple[list[Contex
             if verify and context != baseline(bible, bank, item):
                 raise ValueError(f"Context mismatch: {item.start}")
             if memory is not None:
-                context.memory = recall(memory, item)
+                hits = recall(memory, item, index if engine == "C2" else None, context.present)
+                context.memory = render_memory(hits)
+                if verify and engine == "C2":
+                    for pos, text in hits:
+                        names = bible.present_characters(text)
+                        if pos >= item.start or not names or not names <= context.present:
+                            raise ValueError(f"Invalid scene evidence: {pos} for {item.start}")
             times.append(perf_counter_ns() - t)
             if memory is not None:
                 t = perf_counter_ns()
@@ -558,7 +573,7 @@ def private_copy(data: Path) -> bool:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True)
-    parser.add_argument("--engine", choices=["A", "B", "C", "verify"], default="verify")
+    parser.add_argument("--engine", choices=["A", "B", "C", "C2", "verify"], default="verify")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--pilot", action="store_true")
     actions.add_argument("--report", action="store_true")
@@ -582,6 +597,9 @@ def main(argv: list[str] | None = None) -> None:
         if args.engine == "verify":
             plan = pairs(db, books)
             print("parity", sum(len(items) for _, items in books), "pairs", len(plan), flush=True)
+            if not args.pilot and not args.report:
+                filtered, _, _ = run(books, "C2", verify=True)
+                print("C2 scenes with prior evidence", sum(bool(c.memory) for c in filtered))
             if args.pilot:
                 pilot(db, plan, data, args.budget)
             if args.report:

@@ -79,6 +79,54 @@ pub fn cache_key(text: &str, version: &str, model: &str, context: &str) -> Strin
     sha256(&[text, version, model, context].join("\x1f"))
 }
 
+#[derive(Deserialize)]
+pub struct Book {
+    pub title: String,
+    pub language: Language,
+    pub pipeline: i64,
+    pub chapters: Vec<Chapter>,
+    pub gaps: Vec<Gap>,
+}
+#[derive(Serialize, Deserialize)]
+pub struct Gap {
+    pub doc: String,
+    pub total: usize,
+    pub missing: usize,
+}
+#[derive(Deserialize)]
+pub struct Chapter {
+    pub doc_path: String,
+    pub title: String,
+    pub tokens: i64,
+    pub scenes: Vec<Scene>,
+}
+#[derive(Deserialize)]
+pub struct Scene {
+    pub tokens: i64,
+    pub segments: Vec<Segment>,
+}
+#[derive(Deserialize)]
+pub struct Segment {
+    pub doc_path: String,
+    pub doc_index: i64,
+    pub kind: String,
+    pub source: String,
+    pub plain: String,
+    pub utterances: Vec<Utterance>,
+}
+#[derive(Deserialize)]
+pub struct Utterance {
+    pub index: i64,
+    pub kind: String,
+    pub text: String,
+}
+#[derive(Serialize)]
+pub struct ExportLine {
+    pub doc_path: String,
+    pub doc_index: i64,
+    pub hash: String,
+    pub text: Option<String>,
+}
 #[cfg(test)]
 mod tests {
     use super::*;

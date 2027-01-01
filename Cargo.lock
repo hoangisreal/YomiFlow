@@ -562,6 +562,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "yf-book"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "yf-domain",
+]
+
+[[package]]
 name = "yf-context"
 version = "0.1.0"
 dependencies = [

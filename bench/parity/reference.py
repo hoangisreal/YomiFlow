@@ -15,8 +15,16 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+from yomiflow.content.bible.model import Bible
 from yomiflow.engines.translate.budget import estimate_output_tokens, estimate_source_tokens
-from yomiflow.engines.translate.prompt import repair_request, scene_request
+from yomiflow.engines.translate.prompt import (
+    chapter_message,
+    prompt_version,
+    repair_request,
+    scene_request,
+    system_prompt,
+    version_for,
+)
 from yomiflow.infra.llm.base import Provider
 from yomiflow.infra.llm.types import LLMRequest, LLMResult
 from yomiflow.infra.store.repo import cache_key
@@ -153,7 +161,30 @@ def _inputs(folder: Path, series: int, out: Path) -> None:
 
 def oracle(row: dict[str, Any]) -> dict[str, Any]:
     text, lang = row["text"], row["lang"]
+    book = Bible.model_validate(row["notebook"])
+    compact = row["compact"]
+    system = system_prompt(book, lang, compact_tags=compact)
+    chapter = chapter_message(
+        title="## Test\n Scene",
+        part=2,
+        parts=2,
+        source_lines=[(9, text), (10, "…")],
+        scene_starts=frozenset({10}),
+        bible=book,
+        edges=[],
+        narrators=[],
+        narrator=book.characters[0],
+        previous=[(8, "Sky", "Trời")],
+        lang=lang,
+    )
+    context = hashlib.sha256((system + "\x1e" + chapter).encode()).hexdigest()[:24]
+    if row["dynamic"]:
+        context = hashlib.sha256((context + "\x1e" + row["dynamic"]).encode()).hexdigest()[:24]
     return dict(
+        system=hashlib.sha256(system.encode()).hexdigest(),
+        chapter=chapter,
+        repeated=context + "#1",
+        prompt_version=version_for(prompt_version(book, compact_tags=compact), lang),
         source=estimate_source_tokens(text, lang),
         output=estimate_output_tokens(text, row["notes"], lang),
         detected=detect(lang, text),
@@ -174,6 +205,30 @@ def oracle(row: dict[str, Any]) -> dict[str, Any]:
 def cases() -> list[dict[str, Any]]:
     return [
         dict(
+            notebook=dict(
+                series="Test",
+                translator_notes=notes,
+                characters=[
+                    dict(
+                        id="a",
+                        code="A",
+                        name="Blue",
+                        name_vi="Lam",
+                        aliases=["Sky"],
+                        narrator_self="tôi",
+                        ref_in_narration="cô",
+                        descriptor="pilot",
+                    )
+                ],
+                glossary=[
+                    dict(source="beacon", target="đèn", note=" at sea "),
+                    dict(source="gate", target="cổng", status="confirmed"),
+                    dict(source="X", target="x"),
+                ],
+                style_notes="  test  ",
+                style_examples=[dict(source="One  line", target="Một dòng")] if examples else [],
+            ),
+            compact=compact,
             text=text,
             lang=lang,
             notes=i,
@@ -196,6 +251,9 @@ def cases() -> list[dict[str, Any]]:
                 ("✨" * 13, "en"),
             ]
         )
+        for notes in (True, False)
+        for compact in (True, False)
+        for examples in (True, False)
     ]
 
 

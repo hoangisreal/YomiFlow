@@ -1,0 +1,308 @@
+use crate::templates::*;
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use yf_domain::Language;
+
+/// Projection only. Never persist this in place of a complete notebook.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Notebook {
+    pub characters: Vec<Character>,
+    pub glossary: Vec<Term>,
+    pub style_notes: String,
+    pub style_examples: Vec<Example>,
+    pub translator_notes: bool,
+}
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Character {
+    pub id: String,
+    pub code: String,
+    pub name: String,
+    pub name_vi: String,
+    pub aliases: Vec<String>,
+    pub gender: String,
+    pub descriptor: String,
+    pub narrator_self: Option<String>,
+    pub ref_in_narration: Option<String>,
+}
+#[derive(Default, Deserialize)]
+#[serde(default)]
+pub struct Term {
+    pub source: String,
+    pub target: String,
+    pub aliases: Vec<String>,
+    pub status: String,
+    pub note: String,
+}
+#[derive(Deserialize)]
+pub struct Example {
+    pub source: String,
+    pub target: String,
+}
+
+fn single(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+impl Character {
+    fn render(&self) -> String {
+        let mut name = self.name.clone();
+        if !self.name_vi.is_empty() && self.name_vi != name {
+            name.push_str(&format!(" → {}", self.name_vi))
+        }
+        if !self.aliases.is_empty() {
+            name.push_str(&format!(" (còn gọi: {})", self.aliases.join(", ")))
+        }
+        let gender = if self.gender.is_empty() {
+            "unknown"
+        } else {
+            &self.gender
+        };
+        let mut line = format!("- {} | {name} | {gender}", self.code);
+        if !self.descriptor.is_empty() {
+            line.push_str(&format!(" | {}", self.descriptor))
+        }
+        for (label, term) in [
+            ("khi kể chuyện xưng", &self.narrator_self),
+            ("lời kể gọi là", &self.ref_in_narration),
+        ] {
+            if let Some(value) = term.as_ref().filter(|s| !s.is_empty()) {
+                line.push_str(&format!(" | {label}: {value}"));
+            }
+        }
+        line
+    }
+}
+
+fn block(lines: Vec<String>) -> String {
+    if lines.is_empty() {
+        "- (chưa có)".into()
+    } else {
+        lines.join("\n")
+    }
+}
+
+impl Notebook {
+    fn terms(&self) -> String {
+        let mut fixed = Vec::new();
+        let mut hints = Vec::new();
+        for item in &self.glossary {
+            let names = std::iter::once(&item.source)
+                .chain(&item.aliases)
+                .map(String::as_str)
+                .filter(|n| !n.trim().is_empty())
+                .collect::<Vec<_>>();
+            if item.target.is_empty()
+                || names
+                    .iter()
+                    .all(|n| n.to_lowercase() == item.target.to_lowercase())
+            {
+                continue;
+            }
+            let mut line = format!("- {} → {}", names.join(" / "), item.target);
+            if !item.note.trim().is_empty() {
+                line.push_str(&format!(" ({})", item.note.trim()))
+            }
+            if item.status.is_empty() || item.status == "proposed" {
+                hints.push(line)
+            } else {
+                fixed.push(line)
+            }
+        }
+        if !hints.is_empty() {
+            fixed.push("Gợi ý (dùng nếu tự nhiên trong câu, được diễn đạt khác):".into());
+            fixed.extend(hints);
+        }
+        block(fixed)
+    }
+
+    pub fn version(&self, lang: Language, compact: bool) -> String {
+        let base = match (self.translator_notes, self.style_examples.is_empty()) {
+            (false, true) => "p2-v5",
+            (true, true) => "p2-v6",
+            (false, false) => "p2-v7-ex",
+            (true, false) => "p2-v7",
+        };
+        format!(
+            "{base}{}{}",
+            if compact { "-compact" } else { "" },
+            if lang == Language::Ja { "-ja-v1" } else { "" }
+        )
+    }
+    pub fn system(&self, lang: Language, compact: bool) -> String {
+        let mut parts = vec![
+            "TASK: translate".to_string(),
+            if lang == Language::Ja {
+                STYLE_GUIDE_JA
+            } else {
+                STYLE_GUIDE
+            }
+            .into(),
+            if compact {
+                COMPACT_FORMAT_RULES
+            } else {
+                FORMAT_RULES
+            }
+            .into(),
+        ];
+        if self.translator_notes {
+            parts.push(TRANSLATOR_NOTES_RULES.into())
+        }
+        parts.extend([
+            "## Nhân vật (mã | tên | giới tính | đặc điểm | cách xưng trong lời kể)".into(),
+            block(self.characters.iter().map(Character::render).collect()),
+            "## Thuật ngữ".into(),
+            self.terms(),
+        ]);
+        if !self.style_notes.trim().is_empty() {
+            parts.extend([
+                "## Ghi chú của biên tập".into(),
+                self.style_notes.trim().into(),
+            ])
+        }
+        if !self.style_examples.is_empty() {
+            parts.push("## Văn mẫu của bộ truyện".into());
+            parts.push("Trích bản dịch tiếng Việt các tập trước mà người đọc đã quen. Bắt chước giọng văn, nhịp câu, cách xưng hô và cách gọi tên; KHÔNG chép lại câu nào.".into());
+            let label = if lang == Language::Ja { "JA" } else { "EN" };
+            for (i, e) in self.style_examples.iter().enumerate() {
+                parts.push(format!(
+                    "Mẫu {}\n{label}: {}\nVI: {}",
+                    i + 1,
+                    single(&e.source),
+                    single(&e.target)
+                ));
+            }
+        }
+        parts.join("\n\n")
+    }
+}
+
+pub fn scene_request(
+    scene: usize,
+    ids: &[usize],
+    utterances: &[String],
+    pairs: &str,
+    dynamic: &str,
+) -> String {
+    let mut lines = vec![format!(
+        "Cảnh {scene}. Dịch các đoạn: {}",
+        numbers(ids.iter())
+    )];
+    if !utterances.is_empty() {
+        lines.push(format!("Ghi chú lời nói cho: {}", utterances.join(" ")))
+    }
+    if !pairs.is_empty() {
+        lines.push(format!(
+            "Xưng hô trong cảnh này (A→B: A tự xưng / A gọi B):\n{pairs}"
+        ))
+    }
+    if !dynamic.is_empty() {
+        lines.push(dynamic.to_string())
+    }
+    lines.join("\n")
+}
+fn numbers<'a>(ids: impl Iterator<Item = &'a usize>) -> String {
+    ids.map(|n| format!("[{n}]")).collect::<Vec<_>>().join(" ")
+}
+pub fn repair_request(errors: &BTreeMap<usize, String>) -> String {
+    let mut lines = vec![format!("Viết lại các đoạn: {}", numbers(errors.keys()))];
+    lines.extend(errors.iter().map(|(n, msg)| format!("- [{n}]: {msg}")));
+    lines.push("Chỉ trả các dòng đó, đúng định dạng `[n] bản dịch`. Giữ đủ thẻ <tN> của đoạn gốc; đoạn gốc không có thẻ thì không thêm thẻ nào.".into());
+    lines.join("\n")
+}
+
+pub struct Chapter<'a> {
+    pub title: &'a str,
+    pub part: usize,
+    pub parts: usize,
+    pub lang: Language,
+    pub edges: &'a str,
+    pub narrator: Option<&'a Character>,
+    pub narrators: &'a [String],
+    pub previous: &'a [(usize, String, String)],
+    pub lines: &'a [(usize, &'a str, bool)],
+}
+impl Chapter<'_> {
+    pub fn message(&self) -> String {
+        let title = single(self.title);
+        let mut head = format!("# {}", title.trim_start_matches('#').trim());
+        if self.parts > 1 {
+            head.push_str(&format!(" (phần {}/{})", self.part, self.parts))
+        }
+        let mut out = vec![
+            head,
+            "## Xưng hô đang hiệu lực (A→B: A tự xưng / A gọi B)".into(),
+            if self.edges.is_empty() {
+                "- (chưa có)"
+            } else {
+                self.edges
+            }
+            .into(),
+        ];
+        if let Some(c) = self.narrator {
+            let term = c
+                .narrator_self
+                .as_ref()
+                .filter(|s| !s.is_empty())
+                .map(|s| format!(", xưng “{s}” trong lời kể"))
+                .unwrap_or_default();
+            let first = if self.lang == Language::Ja {
+                "俺/僕/私"
+            } else {
+                "I"
+            };
+            out.push("## Người kể".into());
+            out.push(format!("Người kể chương này: {} ({}){term}. Lời kể ngôi thứ nhất (“{first}”) là của nhân vật này, trừ khi một cảnh cho thấy rõ người kể khác (đổi góc nhìn).",c.code,c.name));
+        } else if !self.narrators.is_empty() {
+            out.push("## Người kể ngôi thứ nhất".into());
+            out.push(
+                self.narrators
+                    .iter()
+                    .map(|s| format!("- {s}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+        }
+        if !self.previous.is_empty() {
+            let label = if self.lang == Language::Ja {
+                "JA"
+            } else {
+                "EN"
+            };
+            out.push(
+                "## Cuối phần trước (đã dịch; giữ giọng, xưng hô và cách gọi tên như vậy)".into(),
+            );
+            out.push(
+                self.previous
+                    .iter()
+                    .map(|(n, src, vi)| format!("{label} {n}: {src}\nVI {n}: {vi}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            );
+        }
+        let mut body = Vec::new();
+        for &(n, text, start) in self.lines {
+            if start {
+                body.push("— Cảnh mới —".into())
+            }
+            body.push(format!("[{n}] {text}"));
+        }
+        out.push("## Nguyên văn (đánh số đoạn)".into());
+        out.push(body.join("\n"));
+        out.push("Tôi sẽ yêu cầu dịch lần lượt từng cảnh. Chỉ dịch các đoạn được yêu cầu.".into());
+        out.join("\n\n")
+    }
+}
+
+pub fn context_hash(system: &str, chapter: &str, dynamic: &str, repeat: usize) -> String {
+    use yf_domain::sha256;
+    let mut key = sha256(&format!("{system}\x1e{chapter}"))[..24].to_string();
+    if !dynamic.is_empty() {
+        key = sha256(&format!("{key}\x1e{dynamic}"))[..24].to_string()
+    }
+    if repeat > 0 {
+        key.push_str(&format!("#{repeat}"))
+    }
+    key
+}

@@ -1,0 +1,15 @@
+[package]
+name = "yf-translate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+yf-domain.workspace = true
+yf-context.workspace = true
+serde.workspace = true
+regex.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

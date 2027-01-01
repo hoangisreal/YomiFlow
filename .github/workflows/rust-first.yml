@@ -36,6 +36,12 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo build --workspace --release --locked
+      - name: Differential prompts and cache keys
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cargo build --release --locked --example parity
+          uv run python bench/parity/reference.py cases | target/release/examples/parity | uv run python bench/parity/reference.py diff
   audit:
     runs-on: ubuntu-latest
     permissions:

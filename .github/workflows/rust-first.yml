@@ -41,7 +41,8 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          cargo build --release --locked --example parity
+          cargo build --release --locked --example parity --example replay
+          YF_REPLAY_TEST=1 uv run pytest -o addopts="" -q tests/tooling/test_run_bench.py
           uv run python bench/parity/reference.py cases | target/release/examples/parity | uv run python bench/parity/reference.py diff
   audit:
     runs-on: ubuntu-latest

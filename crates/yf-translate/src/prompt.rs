@@ -7,6 +7,8 @@ use yf_domain::Language;
 #[derive(Default, Deserialize)]
 #[serde(default)]
 pub struct Notebook {
+    pub edges: Vec<Edge>,
+    pub pov: Vec<Pov>,
     pub characters: Vec<Character>,
     pub glossary: Vec<Term>,
     pub style_notes: String,
@@ -305,4 +307,185 @@ pub fn context_hash(system: &str, chapter: &str, dynamic: &str, repeat: usize) -
         key.push_str(&format!("#{repeat}"))
     }
     key
+}
+
+#[derive(Deserialize)]
+pub struct Pov {
+    volume: i64,
+    chapter: i64,
+    scene: i64,
+    character: String,
+    #[serde(default)]
+    status: String,
+}
+#[derive(Deserialize)]
+#[serde(default)]
+pub struct Anchor {
+    volume: i64,
+    chapter: i64,
+    segment: i64,
+}
+impl Default for Anchor {
+    fn default() -> Self {
+        Self {
+            volume: 1,
+            chapter: 1,
+            segment: 1,
+        }
+    }
+}
+#[derive(Deserialize)]
+pub struct Edge {
+    src: String,
+    dst: String,
+    self_term: String,
+    other_term: String,
+    #[serde(default)]
+    call_name: String,
+    anchor: Option<Anchor>,
+    #[serde(default)]
+    trigger: String,
+}
+
+pub struct Context<'a> {
+    book: &'a Notebook,
+    index: yf_context::Index,
+}
+pub struct Selected<'a> {
+    pub ids: std::collections::HashSet<String>,
+    pub edges: String,
+    pub narrator: Option<&'a Character>,
+    pub narrators: Vec<String>,
+}
+impl Notebook {
+    pub fn context(&self) -> Context<'_> {
+        use std::sync::LazyLock;
+        static JA: LazyLock<regex::Regex> = LazyLock::new(|| {
+            regex::Regex::new("[々〆〻ぁ-ゟァ-ヺー-ヿㇰ-ㇿ㐀-䶿一-鿿豈-﫿ｦ-ﾟ]").unwrap()
+        });
+        let chars = self
+            .characters
+            .iter()
+            .map(|c| {
+                let names = std::iter::once(&c.name)
+                    .chain(&c.aliases)
+                    .filter(|s| !s.is_empty())
+                    .map(|s| (s.to_lowercase().replace('’', "'"), JA.is_match(s)))
+                    .collect();
+                (c.id.clone(), names)
+            })
+            .collect();
+        let edges = self
+            .edges
+            .iter()
+            .map(|e| {
+                (
+                    (e.src.clone(), e.dst.clone()),
+                    e.anchor
+                        .as_ref()
+                        .map(|a| (a.volume, a.chapter, a.segment))
+                        .unwrap_or_default(),
+                )
+            })
+            .collect();
+        Context {
+            book: self,
+            index: yf_context::Index::new(chars, vec![], edges),
+        }
+    }
+}
+impl<'a> Context<'a> {
+    pub fn select(&self, text: &str, start: yf_domain::Position, last: i64) -> Selected<'a> {
+        let narrator = self
+            .book
+            .pov
+            .iter()
+            .filter(|p| (p.volume, p.chapter, p.scene) == (start.0, start.1, 0))
+            .min_by_key(|p| p.status != "confirmed")
+            .and_then(|p| self.book.characters.iter().find(|c| c.id == p.character));
+        let low = text.to_lowercase().replace('’', "'");
+        let (mut ids, edges, _) = self.index.lookup(
+            &low,
+            &yf_domain::strip_ruby(&low),
+            narrator.map(|c| c.id.clone()),
+            start,
+            (start.0, start.1, last),
+        );
+        if let Some(c) = narrator {
+            ids.insert(c.id.clone());
+        }
+        let narrators = self
+            .book
+            .characters
+            .iter()
+            .filter(|c| ids.contains(&c.id))
+            .filter_map(|c| {
+                c.narrator_self
+                    .as_ref()
+                    .filter(|s| !s.is_empty())
+                    .map(|s| format!("{} xưng “{s}”", c.code))
+            })
+            .collect();
+        let code = |id: &String| {
+            self.book
+                .characters
+                .iter()
+                .find(|c| c.id == *id)
+                .map_or_else(|| id.clone(), |c| c.code.clone())
+        };
+        let edges = edges
+            .iter()
+            .map(|&i| {
+                let e = &self.book.edges[i];
+                let mut line = format!(
+                    "- {}→{}: {} / {}",
+                    code(&e.src),
+                    code(&e.dst),
+                    e.self_term,
+                    e.other_term
+                );
+                if !e.call_name.is_empty() {
+                    line.push_str(&format!("; gọi tên: {}", e.call_name))
+                }
+                if let Some(a) = &e.anchor {
+                    line.push_str(&format!(" (từ chương {} đoạn {}", a.chapter, a.segment));
+                    if !e.trigger.is_empty() {
+                        line.push_str(&format!(": {}", e.trigger))
+                    }
+                    line.push(')');
+                }
+                line
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        Selected {
+            ids,
+            edges,
+            narrator,
+            narrators,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn confirmed_narrator_and_temporal_edge() {
+        let book:Notebook=serde_json::from_str(r#"{
+          "characters":[{"id":"a","code":"A","name":"Sun"},{"id":"b","code":"B","name":"青空"}],
+          "pov":[{"volume":2,"chapter":1,"scene":0,"character":"b"},
+                 {"volume":2,"chapter":1,"scene":0,"character":"a","status":"confirmed"}],
+          "edges":[{"src":"a","dst":"b","self_term":"tôi","other_term":"bạn"},
+              {"src":"a","dst":"b","self_term":"tớ","other_term":"cậu","anchor":{"volume":2,"segment":9}}]
+        }"#).unwrap();
+        let context = book.context();
+        let early = context.select("｜青《あお》｜空《ぞら》", (2, 1, 3), 8);
+        assert_eq!(early.ids.len(), 2);
+        assert_eq!(early.edges, "- A→B: tôi / bạn");
+        assert_eq!(
+            context.select("青空", (2, 1, 9), 10).edges,
+            "- A→B: tớ / cậu (từ chương 1 đoạn 9)"
+        );
+    }
 }

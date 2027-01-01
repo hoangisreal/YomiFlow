@@ -94,3 +94,89 @@ def test_failed_freeze_can_retry_and_never_overwrites(tmp_path: Path) -> None:
     out.mkdir()
     with pytest.raises(FileExistsError):
         reference.freeze(tmp_path, 1, out)
+
+
+def test_freeze_covers_every_scene_and_only_keeps_validated_fields(tmp_path: Path) -> None:
+    import json
+
+    from support.epub_builder import SCENE_BREAK_BODY
+    from support.paths import load_script
+
+    from yomiflow.content.bible.model import Bible
+    from yomiflow.infra.store import repo
+    from yomiflow.infra.store.db import open_db
+    from yomiflow.usecases.library.importing import import_epub
+
+    ref = load_script("bench/parity/reference.py")
+    folder, books = tmp_path / "frozen", tmp_path / "separate"
+    bible = Bible(series="Test")
+    with open_db(tmp_path / "yomiflow.db") as db:
+        for n in range(1, 6):
+            book = build_epub(
+                tmp_path / f"{n}.epub",
+                [Chapter("c.xhtml", str(n), SCENE_BREAK_BODY + f"<p>{n}.</p>")],
+            )
+            import_epub(db, book, series="Test", volume=n, books_dir=books)
+        repo.save_snapshot(
+            db, series_id=1, digest=bible.digest(), data='{"series":"Test","extra":123}'
+        )
+        scenes = list(db.execute("SELECT id FROM scene ORDER BY id"))
+        for index, (sid,) in enumerate(scenes):
+            if index == len(scenes) - 1:
+                with pytest.raises(ValueError, match="every scene"):
+                    ref.freeze(tmp_path, 1, folder, books)
+            repo.put_scene_turn(
+                db,
+                scene_id=sid,
+                request="",
+                response="",
+                model="echo",
+                snapshot_hash=bible.digest(),
+            )
+        ref.freeze(tmp_path, 1, folder, books)
+        assert (folder / "5.json").read_text() == bible.canonical_json()
+        for data, error in [
+            ('{"series":"other"}', "digest mismatch"),
+            ('{"series":{}}', "^invalid notebook$"),
+        ]:
+            db.execute("UPDATE bible_snapshot SET data=?", (data,))
+            with pytest.raises(ValueError, match=error):
+                ref.freeze(tmp_path, 1, tmp_path / "rejected", books)
+    assert len(json.loads((folder / "manifest.json").read_text())["volumes"]) == 5
+
+
+@pytest.mark.parametrize("scenario", ["locked", "batch"])
+def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None:
+    import os
+    import sqlite3
+
+    from support.paths import load_script
+
+    from yomiflow.content.bible.model import Bible
+    from yomiflow.infra.store import repo
+    from yomiflow.infra.store.db import open_db
+    from yomiflow.usecases.library.importing import import_epub
+
+    if "YF_REPLAY_TEST" not in os.environ:
+        pytest.skip("requires cargo build --release --example replay")
+    binary = REPO_ROOT / "target/release/examples" / ("replay.exe" if os.name == "nt" else "replay")
+    ref = load_script("bench/parity/reference.py")
+    body = "<p>Rain.</p><hr/><p>More rain.</p>"
+    if scenario == "batch":
+        body = "<p>EN: First.</p>" + ("<p>" + "Rain. " * 310 + "</p>") * 12
+    book = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", body)])
+    with open_db(tmp_path / "python.db") as db:
+        import_epub(db, book, series="Test", volume=1, books_dir=tmp_path / "books")
+        repo.save_bible_json(db, 1, Bible(series="Test").canonical_json())
+        if scenario == "locked":
+            repo.set_human_translation(db, segment_id=1, text="Mưa.")
+        else:
+            # Exercise the output cap independently from the importer's scene cap.
+            db.execute("UPDATE segment SET scene_id=1")
+            db.execute("DELETE FROM scene WHERE id<>1")
+    count = 2 if scenario == "locked" else 13
+    assert ref._replay(tmp_path, binary, count) == (1 if scenario == "locked" else 2)
+    with sqlite3.connect(tmp_path / "rust.db") as db:
+        db.execute("DELETE FROM translation WHERE segment_id=2")
+    with pytest.raises(ValueError, match="translation mismatch"):
+        ref._compare(tmp_path, count)

@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
@@ -17,6 +18,8 @@ from typing import Any
 
 from yomiflow.content.bible.model import Bible
 from yomiflow.engines.translate.budget import estimate_output_tokens, estimate_source_tokens
+from yomiflow.engines.translate.dryrun import echo_reply
+from yomiflow.engines.translate.engine import Translator
 from yomiflow.engines.translate.prompt import (
     chapter_message,
     prompt_version,
@@ -26,12 +29,17 @@ from yomiflow.engines.translate.prompt import (
     version_for,
 )
 from yomiflow.infra.llm.base import Provider
+from yomiflow.infra.llm.mock import EchoProvider
+from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest, LLMResult
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import backup_db, open_db
 from yomiflow.infra.store.repo import cache_key
 from yomiflow.interfaces.cli.parser import build_parser
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.shared.source_lang import detect, strip_ruby
 from yomiflow.usecases.config import Settings
+from yomiflow.usecases.library.importing import import_epub
 
 MODEL = "agy:gemini-helium-low"
 
@@ -92,7 +100,7 @@ def inventory() -> dict[str, list[str]]:
     }
 
 
-def freeze(folder: Path, series: int, out: Path) -> None:
+def freeze(folder: Path, series: int, out: Path, books_dir: Path | None = None) -> None:
     """Select only source inputs. Never clone translations, settings, or provider credentials."""
     out.parent.mkdir(parents=True, exist_ok=True)
     if out.exists():
@@ -100,11 +108,11 @@ def freeze(folder: Path, series: int, out: Path) -> None:
     with tempfile.TemporaryDirectory(dir=out.parent) as temp:
         stage = Path(temp) / "inputs"
         stage.mkdir(mode=0o700)
-        _inputs(folder, series, stage)
+        _inputs(folder, series, stage, books_dir)
         stage.rename(out)
 
 
-def _inputs(folder: Path, series: int, out: Path) -> None:
+def _inputs(folder: Path, series: int, out: Path, books_dir: Path | None = None) -> None:
     manifest: dict[str, Any] = {
         "baseline": "a6d13fb",
         "hybrid": "10c22d7",
@@ -126,8 +134,9 @@ def _inputs(folder: Path, series: int, out: Path) -> None:
         if [b[1] for b in books] != [1, 2, 3, 4, 5]:
             raise ValueError("expected five consecutive volumes")
         for vid, ordinal, path, digest in books:
-            source = (folder / "books" / Path(path).name).resolve()
-            if source.parent != (folder / "books").resolve() or source.suffix.lower() != ".epub":
+            library = books_dir or (folder / "books")
+            source = (library / Path(path).name).resolve()
+            if source.parent != library.resolve() or source.suffix.lower() != ".epub":
                 raise ValueError("not a library EPUB")
             content = source.read_bytes()
             if hashlib.sha256(content).hexdigest() != digest:
@@ -138,15 +147,16 @@ def _inputs(folder: Path, series: int, out: Path) -> None:
             ).fetchone()
             snapshots = db.execute(
                 "SELECT DISTINCT b.hash,b.data FROM chapter c "
-                "JOIN scene s ON s.chapter_id=c.id JOIN scene_turn t ON t.scene_id=s.id "
-                "JOIN bible_snapshot b ON b.hash=t.snapshot_hash "
-                "WHERE c.volume_id=? AND b.series_id=?",
-                (vid, series),
+                "JOIN scene s ON s.chapter_id=c.id LEFT JOIN scene_turn t ON t.scene_id=s.id "
+                "LEFT JOIN bible_snapshot b ON b.hash=t.snapshot_hash AND b.series_id=? "
+                "WHERE c.volume_id=?",
+                (series, vid),
             ).fetchall()
-            notebook = None
-            if len(snapshots) == 1:
-                notebook, data = snapshots[0]
-                (out / f"{ordinal}.json").write_text(data, encoding="utf8")
+            if len(snapshots) != 1 or not snapshots[0][0]:
+                raise ValueError("expected one notebook covering every scene")
+            notebook, data = snapshots[0]
+            checked = _checked_bible(data, notebook)
+            (out / f"{ordinal}.json").write_text(checked.canonical_json(), encoding="utf8")
             manifest["volumes"].append(
                 dict(
                     ordinal=ordinal,
@@ -157,6 +167,75 @@ def _inputs(folder: Path, series: int, out: Path) -> None:
                 )
             )
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
+
+
+def _checked_bible(data: str | bytes, digest: str) -> Bible:
+    try:
+        notebook = Bible.model_validate_json(data)
+    except ValueError:
+        raise ValueError("invalid notebook") from None
+    if notebook.digest() != digest:
+        raise ValueError("notebook digest mismatch")
+    return notebook
+
+
+def _compare(folder: Path, count: int) -> None:
+    with closing(sqlite3.connect(":memory:", uri=True)) as db:
+        for schema in ("python", "rust"):
+            path = (folder / f"{schema}.db").resolve()
+            db.execute(f"ATTACH DATABASE ? AS {schema}", (path.as_uri() + "?mode=ro",))
+        fields = "segment_id,text,cache_key,notes,model,origin,human_locked"
+        for a, b in (("python", "rust"), ("rust", "python")):
+            rows = db.execute(f"SELECT count(*) FROM {a}.translation").fetchone()[0]
+            mismatch = db.execute(
+                f"SELECT {fields} FROM {a}.translation EXCEPT "
+                f"SELECT {fields} FROM {b}.translation LIMIT 1"
+            ).fetchone()
+            if rows != count or mismatch:
+                raise ValueError("translation mismatch")
+
+
+def _replay(folder: Path, binary: Path, count: int) -> int:
+    """Start with a fresh single-volume database, never a translated library."""
+    path = folder / "python.db"
+    with open_db(path) as db:
+        backup_db(db, folder / "input.db")
+    tape = Tape(folder / "echo.jsonl", EchoProvider(echo_reply))
+    engine = Translator(path, runner=LLMRunner(tape), model="echo", concurrency=1, repair_rounds=0)
+    stats = engine.translate_volume(1)
+    if stats.segments_failed:
+        raise ValueError("reference failed")
+    subprocess.run([binary, folder], check=True, timeout=300, capture_output=True)
+    _compare(folder, count)
+    with tape.path.open(encoding="utf8") as stream:
+        return sum(1 for _ in stream)
+
+
+def replay(source: Path, binary: Path) -> list[dict[str, int]]:
+    volumes = json.loads((source / "manifest.json").read_bytes())["volumes"]
+    if [v["ordinal"] for v in volumes] != [1, 2, 3, 4, 5]:
+        raise ValueError("expected five consecutive volumes")
+    results = []
+    for volume in volumes:
+        n = volume["ordinal"]
+        notebook = _checked_bible((source / f"{n}.json").read_bytes(), volume["notebook"])
+        with tempfile.TemporaryDirectory(dir=source.parent) as temp:
+            folder = Path(temp)
+            book = folder / "input.epub"
+            book.write_bytes((source / f"{n}.epub").read_bytes())
+            if hashlib.sha256(book.read_bytes()).hexdigest() != volume["sha256"]:
+                raise ValueError("input changed")
+            with open_db(folder / "python.db") as db:
+                import_epub(db, book, series="Test", volume=n, books_dir=folder / "books")
+                scenes, segments = db.execute(
+                    "SELECT count(distinct scene_id),count(*) FROM segment"
+                ).fetchone()
+                if not scenes or (scenes, segments) != (volume["scenes"], volume["segments"]):
+                    raise ValueError("segmentation changed")
+                repo.save_bible_json(db, 1, notebook.canonical_json())
+            calls = _replay(folder, binary, segments)
+            results.append(dict(volume=n, scenes=scenes, segments=segments, calls=calls))
+    return results
 
 
 def oracle(row: dict[str, Any]) -> dict[str, Any]:
@@ -259,15 +338,31 @@ def cases() -> list[dict[str, Any]]:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["inventory", "freeze", "cases", "oracle", "diff"])
+    parser.add_argument(
+        "mode", choices=["inventory", "freeze", "replay", "cases", "oracle", "diff"]
+    )
     parser.add_argument("--folder", type=Path, required="freeze" in sys.argv)
     parser.add_argument("--series", type=int, required="freeze" in sys.argv)
+    parser.add_argument("--books-dir", type=Path)
     args = parser.parse_args()
+    frozen = Path(__file__).resolve().parents[1] / "out" / "frozen"
     match args.mode:
         case "inventory":
             print(json.dumps(inventory(), indent=2))
         case "freeze":
-            freeze(args.folder, args.series, Path(__file__).resolve().parents[1] / "out" / "frozen")
+            freeze(
+                args.folder,
+                args.series,
+                frozen,
+                args.books_dir,
+            )
+        case "replay":
+            binary = (
+                frozen.parents[2]
+                / "target/release/examples"
+                / ("replay.exe" if os.name == "nt" else "replay")
+            )
+            print(json.dumps(replay(frozen, binary)))
         case "cases":
             for case in cases():
                 print(json.dumps(case))

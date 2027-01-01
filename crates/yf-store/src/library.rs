@@ -1,5 +1,5 @@
 use super::{Error, Result, Store};
-use rusqlite::{TransactionBehavior, params};
+use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use yf_domain::{Book, Language, nfc, source_hash};
 
 pub struct Line {
@@ -9,6 +9,9 @@ pub struct Line {
     pub scene: i64,
     pub ordinal: usize,
     pub source: String,
+    pub plain: String,
+    pub tokens: usize,
+    pub utterances: Vec<String>,
     pub doc_path: String,
     pub doc_index: i64,
     pub hash: String,
@@ -155,11 +158,23 @@ impl Store {
         Ok(vid)
     }
 
+    pub fn notebook(&self, series: i64) -> Result<Option<String>> {
+        Ok(self
+            .0
+            .query_row("SELECT data FROM bible WHERE series_id=?", [series], |r| {
+                r.get(0)
+            })
+            .optional()?)
+    }
+
     pub fn lines(&self, vid: i64) -> Result<Vec<Line>> {
         let mut query = self.0.prepare(
             "SELECT g.id,c.ordinal,c.title,s.ordinal,g.ordinal,g.source_text,
             g.doc_path,g.doc_index,g.source_hash,t.text,coalesce(t.human_locked,0),
-            coalesce(t.model='echo' AND t.human_locked=0,0) FROM segment g
+            coalesce(t.model='echo' AND t.human_locked=0,0),g.plain_text,s.token_estimate,
+            (SELECT group_concat(g.ordinal || '#' || u.idx ||
+              CASE WHEN u.kind='thought' THEN '(nghĩ)' ELSE '' END,' ' ORDER BY u.idx)
+              FROM utterance u WHERE u.segment_id=g.id) FROM segment g
             JOIN chapter c ON c.id=g.chapter_id JOIN scene s ON s.id=g.scene_id
             LEFT JOIN translation t ON t.segment_id=g.id
             WHERE g.volume_id=? ORDER BY c.ordinal,g.ordinal",
@@ -173,6 +188,14 @@ impl Store {
                     scene: r.get(3)?,
                     ordinal: r.get::<_, u32>(4)? as usize,
                     source: r.get(5)?,
+                    plain: r.get(12)?,
+                    tokens: r.get::<_, u32>(13)? as usize,
+                    utterances: r
+                        .get::<_, Option<String>>(14)?
+                        .unwrap_or_default()
+                        .split_whitespace()
+                        .map(str::to_owned)
+                        .collect(),
                     doc_path: r.get(6)?,
                     doc_index: r.get(7)?,
                     hash: r.get(8)?,

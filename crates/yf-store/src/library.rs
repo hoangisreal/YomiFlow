@@ -18,6 +18,8 @@ pub struct Line {
     pub translation: Option<String>,
     pub locked: bool,
     pub echo: bool,
+    pub notes: String,
+    pub raw: Option<String>,
 }
 
 impl Store {
@@ -174,7 +176,7 @@ impl Store {
             coalesce(t.model='echo' AND t.human_locked=0,0),g.plain_text,s.token_estimate,
             (SELECT group_concat(g.ordinal || '#' || u.idx ||
               CASE WHEN u.kind='thought' THEN '(nghĩ)' ELSE '' END,' ' ORDER BY u.idx)
-              FROM utterance u WHERE u.segment_id=g.id) FROM segment g
+              FROM utterance u WHERE u.segment_id=g.id),coalesce(t.notes,''),t.raw_text FROM segment g
             JOIN chapter c ON c.id=g.chapter_id JOIN scene s ON s.id=g.scene_id
             LEFT JOIN translation t ON t.segment_id=g.id
             WHERE g.volume_id=? ORDER BY c.ordinal,g.ordinal",
@@ -200,6 +202,8 @@ impl Store {
                     doc_index: r.get(7)?,
                     hash: r.get(8)?,
                     translation: r.get(9)?,
+                    notes: r.get(15)?,
+                    raw: r.get(16)?,
                     locked: r.get(10)?,
                     echo: r.get(11)?,
                 })

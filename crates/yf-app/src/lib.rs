@@ -2,6 +2,7 @@
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     fs::{self, File},
     io,
     path::{Path, PathBuf},
@@ -11,9 +12,9 @@ use yf_domain::{ExportLine, Language, cache_key};
 use yf_provider::{Echo, Message, Provider, Replay, Request, Role};
 use yf_store::{Line, Machine, Origin, Scope, Store, Volume, lock};
 use yf_translate::{
-    parse,
-    prompt::{Chapter, Notebook, context_hash, scene_request},
-    valid_line,
+    LOST_NARRATION, LOST_SPEECH, ParsedLine, SHORT, check_line, has_translator_note,
+    length_problem, lost_text, mend_line, parse,
+    prompt::{Chapter, Notebook, context_hash, repair_request, scene_request},
 };
 
 #[derive(Debug, Error)]
@@ -54,6 +55,163 @@ fn digest(path: &Path) -> io::Result<String> {
         hash.update(&bytes[..n]);
     }
     Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn answer(n: usize, text: &str, notes: &str) -> String {
+    if notes.is_empty() {
+        format!("[{n}] {text}")
+    } else {
+        format!("[{n}] {text} {notes}")
+    }
+}
+
+#[derive(Default)]
+struct Batch {
+    accepted: BTreeMap<usize, ParsedLine>,
+    soft: BTreeMap<usize, ParsedLine>,
+    error: Option<Error>,
+}
+
+fn ask_notes(
+    provider: &mut impl Provider,
+    request: &mut Request,
+    batch: &[&Line],
+    result: &mut Batch,
+) -> Result<()> {
+    let speech = batch
+        .iter()
+        .filter(|s| {
+            result.accepted.contains_key(&s.ordinal) || result.soft.contains_key(&s.ordinal)
+        })
+        .flat_map(|s| &s.utterances)
+        .filter(|id| !id.ends_with("(nghĩ)"))
+        .collect::<Vec<_>>();
+    let noted = result
+        .accepted
+        .values()
+        .chain(result.soft.values())
+        .flat_map(|line| &line.speech)
+        .map(|note| note.id())
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut missing = speech
+        .iter()
+        .filter(|id| !noted.contains(id.as_str()))
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>();
+    if missing.len() < 4 || missing.len() * 2 < speech.len() {
+        return Ok(());
+    }
+    request.messages.push(Message {
+        role: Role::User,
+        content: yf_translate::prompt::notes_request(&missing),
+    });
+    let response = provider.complete(request)?;
+    if response.provider != "echo" || response.model != "echo" {
+        return Err(yf_provider::Error::Route.into());
+    }
+    for note in yf_translate::speech_notes(&response.text) {
+        let id = note.id();
+        if let Some(index) = missing.iter().position(|wanted| *wanted == id)
+            && let Some(line) = result
+                .accepted
+                .get_mut(&note.segment)
+                .or_else(|| result.soft.get_mut(&note.segment))
+        {
+            missing.swap_remove(index);
+            line.speech.push(note);
+        }
+    }
+    for line in result.accepted.values_mut().chain(result.soft.values_mut()) {
+        line.speech.sort_by_key(|note| note.utterance)
+    }
+    Ok(())
+}
+
+fn request_batch(
+    provider: &mut impl Provider,
+    history: &mut Vec<Message>,
+    batch: &[&Line],
+    lang: Language,
+    rounds: u8,
+) -> Batch {
+    let mut result = Batch::default();
+    let start = history.len();
+    // The caller's history retains the original request, not intermediate repairs.
+    let mut request = Request::text("echo", std::mem::take(history));
+    request.temperature = Some(1.);
+    request.max_output_tokens = Some(16000);
+    for round in 0..=rounds {
+        let response = match provider.complete(&request) {
+            Ok(r) if r.provider == "echo" && r.model == "echo" => r,
+            Ok(_) => {
+                result.error = Some(yf_provider::Error::Route.into());
+                break;
+            }
+            Err(e) => {
+                result.error = Some(e.into());
+                break;
+            }
+        };
+        let mut parsed = parse(&response.text);
+        let mut problems = BTreeMap::new();
+        for (i, s) in batch.iter().enumerate() {
+            let n = s.ordinal;
+            if result.accepted.contains_key(&n) {
+                continue;
+            }
+            let Some(mut line) = parsed.lines.remove(&n) else {
+                problems.insert(n, "thiếu đoạn này".to_string());
+                continue;
+            };
+            if let Err(problem) = check_line(&s.source, &line.text) {
+                if let Some(fixed) = mend_line(&s.source, &line.text) {
+                    line.text = fixed
+                } else {
+                    problems.insert(n, problem);
+                    continue;
+                }
+            }
+            let next = batch.get(i + 1).filter(|next| {
+                next.ordinal == n + 1
+                    && !result.accepted.contains_key(&next.ordinal)
+                    && !parsed.lines.contains_key(&next.ordinal)
+            });
+            if let Some(problem) =
+                length_problem(&s.source, &line.text, next.map(|s| s.source.as_str()), lang)
+                    .or_else(|| lost_text(&s.source, &line.text, lang))
+            {
+                problems.insert(n, problem.to_owned());
+                if matches!(problem, SHORT | LOST_SPEECH | LOST_NARRATION) {
+                    result.soft.insert(n, line);
+                }
+                continue;
+            }
+            result.soft.remove(&n);
+            result.accepted.insert(n, line);
+        }
+        request.messages.push(Message {
+            role: Role::Assistant,
+            content: response.text,
+        });
+        if problems.is_empty() || round == rounds {
+            if rounds > 0
+                && let Err(e) = ask_notes(provider, &mut request, batch, &mut result)
+            {
+                result.error = Some(e);
+            }
+            if problems.keys().any(|n| !result.soft.contains_key(n)) {
+                result.error = Some(Error::Invalid)
+            }
+            break;
+        }
+        request.messages.push(Message {
+            role: Role::User,
+            content: repair_request(&problems),
+        });
+    }
+    *history = request.messages;
+    history.truncate(start);
+    result
 }
 
 impl App {
@@ -193,15 +351,15 @@ impl App {
         if !dry_run {
             return Err(Error::Offline);
         }
-        self.offline(id, &mut Echo)
+        self.offline(id, &mut Echo, 0)
     }
 
     /// Replay v0.7 echo recordings only. All writes retain dry-run provenance.
-    pub fn replay(&mut self, id: i64, tape: &mut Replay) -> Result<Value> {
-        self.offline(id, tape)
+    pub fn replay(&mut self, id: i64, tape: &mut Replay, rounds: u8) -> Result<Value> {
+        self.offline(id, tape, rounds)
     }
 
-    fn offline(&mut self, id: i64, provider: &mut impl Provider) -> Result<Value> {
+    fn offline(&mut self, id: i64, provider: &mut impl Provider, rounds: u8) -> Result<Value> {
         let _lock = lock(&self.dir, Scope::Volume(id))?;
         let volume = self.active(id)?;
         let lang = Language::normalize(&volume.source_lang).ok_or(Error::Invalid)?;
@@ -220,6 +378,16 @@ impl App {
         let mut locked = 0;
         let lines = self.store.lines(id)?;
         for chapter in lines.chunk_by(|a, b| a.chapter == b.chapter) {
+            let mut room = if notebook.translator_notes {
+                5usize.saturating_sub(
+                    chapter
+                        .iter()
+                        .filter(|s| has_translator_note(&s.notes))
+                        .count(),
+                )
+            } else {
+                0
+            };
             let chunks = chapter
                 .chunk_by(|a, b| a.scene == b.scene)
                 .collect::<Vec<_>>();
@@ -350,23 +518,25 @@ impl App {
                             role: Role::User,
                             content,
                         });
-                        let mut request = Request::text("echo", history);
-                        request.temperature = Some(1.);
-                        request.max_output_tokens = Some(16000);
-                        let response = provider.complete(&request)?;
-                        history = request.messages;
-                        if response.provider != "echo" {
-                            return Err(yf_provider::Error::Route.into());
-                        }
-                        let mut parsed = parse(&response.text);
+                        let mut result = request_batch(provider, &mut history, batch, lang, rounds);
                         let mut turn = Vec::new();
                         for s in batch {
-                            let raw = parsed.lines.remove(&s.ordinal).ok_or(Error::Invalid)?;
-                            if !valid_line(&s.source, &raw) {
-                                return Err(Error::Invalid);
+                            let soft = result.soft.contains_key(&s.ordinal);
+                            let Some(mut line) = result
+                                .accepted
+                                .remove(&s.ordinal)
+                                .or_else(|| result.soft.remove(&s.ordinal))
+                            else {
+                                continue;
+                            };
+                            if room == 0 {
+                                line.translator_note = None
+                            } else if line.translator_note.is_some() {
+                                room -= 1;
                             }
-                            turn.push(format!("[{}] {raw}", s.ordinal));
-                            let text = yf_translate::export_text(&s.source, &raw, false);
+                            let notes = line.notes(s.ordinal);
+                            turn.push(answer(s.ordinal, &line.text, &notes));
+                            let text = yf_translate::export_text(&s.source, &line.text, false);
                             if self.store.machine(
                                 s.id,
                                 Machine {
@@ -374,14 +544,17 @@ impl App {
                                     raw: None,
                                     model: "echo",
                                     origin: Origin::Model,
-                                    key: Some(&keys[&s.id]),
-                                    notes: "",
+                                    key: Some(if soft { "" } else { &keys[&s.id] }),
+                                    notes: &notes,
                                     flag: None,
                                 },
                             )? {
                                 written += 1;
                             }
-                            answers.insert(s.ordinal, text);
+                            answers.insert(s.ordinal, (text, notes));
+                        }
+                        if let Some(error) = result.error {
+                            return Err(error);
                         }
                         history.push(Message {
                             role: Role::Assistant,
@@ -392,12 +565,16 @@ impl App {
                     history.truncate(history_len);
                     let mut rendered = Vec::new();
                     for s in *scene {
-                        if let Some(text) =
-                            s.translation.as_ref().or_else(|| answers.get(&s.ordinal))
-                        {
-                            rendered.push(format!("[{}] {text}", s.ordinal));
-                            previous.push((s.ordinal, s.source.clone(), text.clone()));
-                        }
+                        let (text, notes) =
+                            if let Some(text) = s.raw.as_ref().or(s.translation.as_ref()) {
+                                (text, &s.notes)
+                            } else if let Some((text, notes)) = answers.get(&s.ordinal) {
+                                (text, notes)
+                            } else {
+                                continue;
+                            };
+                        rendered.push(answer(s.ordinal, text, notes));
+                        previous.push((s.ordinal, s.source.clone(), text.clone()));
                     }
                     if !rendered.is_empty() {
                         history.push(Message {

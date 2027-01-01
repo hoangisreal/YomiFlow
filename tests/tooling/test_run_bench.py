@@ -145,7 +145,7 @@ def test_freeze_covers_every_scene_and_only_keeps_validated_fields(tmp_path: Pat
     assert len(json.loads((folder / "manifest.json").read_text())["volumes"]) == 5
 
 
-@pytest.mark.parametrize("scenario", ["locked", "batch"])
+@pytest.mark.parametrize("scenario", ["locked", "batch", "ja"])
 def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None:
     import os
     import sqlite3
@@ -162,21 +162,72 @@ def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None
     binary = REPO_ROOT / "target/release/examples" / ("replay.exe" if os.name == "nt" else "replay")
     ref = load_script("bench/parity/reference.py")
     body = "<p>Rain.</p><hr/><p>More rain.</p>"
+    if scenario == "ja":
+        body = "<p>" + "あ" * 25 + "</p><p>雨。</p>"
     if scenario == "batch":
         body = "<p>EN: First.</p>" + ("<p>" + "Rain. " * 310 + "</p>") * 12
-    book = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", body)])
+    book = build_epub(
+        tmp_path / "b.epub",
+        [Chapter("c.xhtml", "C", body)],
+        language="ja" if scenario == "ja" else "en",
+    )
     with open_db(tmp_path / "python.db") as db:
         import_epub(db, book, series="Test", volume=1, books_dir=tmp_path / "books")
         repo.save_bible_json(db, 1, Bible(series="Test").canonical_json())
         if scenario == "locked":
             repo.set_human_translation(db, segment_id=1, text="Mưa.")
-        else:
+        elif scenario == "batch":
             # Exercise the output cap independently from the importer's scene cap.
             db.execute("UPDATE segment SET scene_id=1")
             db.execute("DELETE FROM scene WHERE id<>1")
-    count = 2 if scenario == "locked" else 13
-    assert ref._replay(tmp_path, binary, count) == (1 if scenario == "locked" else 2)
+    count = 13 if scenario == "batch" else 2
+    assert ref._replay(tmp_path, binary, count) == (2 if scenario == "batch" else 1)
     with sqlite3.connect(tmp_path / "rust.db") as db:
         db.execute("DELETE FROM translation WHERE segment_id=2")
     with pytest.raises(ValueError, match="translation mismatch"):
         ref._compare(tmp_path, count)
+
+
+def test_native_repair_preserves_valid_lines_and_ignores_extra_answers(tmp_path: Path) -> None:
+    import os
+    import subprocess
+
+    from support.paths import load_script
+
+    from yomiflow.content.bible.model import Bible
+    from yomiflow.engines.translate.engine import Translator
+    from yomiflow.infra.llm.mock import EchoProvider
+    from yomiflow.infra.llm.runtime import LLMRunner
+    from yomiflow.infra.store import repo
+    from yomiflow.infra.store.db import backup_db, open_db
+    from yomiflow.usecases.library.importing import import_epub
+
+    if "YF_REPLAY_TEST" not in os.environ:
+        pytest.skip("requires cargo build --release --example replay")
+    binary = REPO_ROOT / "target/release/examples" / ("replay.exe" if os.name == "nt" else "replay")
+    ref = load_script("bench/parity/reference.py")
+    path = tmp_path / "python.db"
+    body = "<p>Rain.</p><p>A <i>red</i> sky.</p><p>Clouds.</p><p>Wind.</p><hr/>"
+    body += "<p>“Snow!”</p><p>“Sun!”</p><p>“Fog!”</p><p>“Mist!”</p>"
+    book = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", body)])
+    with open_db(path) as db:
+        import_epub(db, book, series="Test", volume=1, books_dir=tmp_path / "books")
+        bible = Bible(series="Test", translator_notes=True)
+        repo.save_bible_json(db, 1, bible.canonical_json())
+        backup_db(db, tmp_path / "input.db")
+    replies = iter(
+        [
+            "[1] Mưa. ⟦1#1|a>b⟧ ⟦tn|Mưa rào.⟧\n[2] Trời đỏ.\n[4] Đoạn này không cần dịch.",
+            "[1] Sai.\n[2] Trời <t1>đỏ</t1>.\n[4] Gió.",
+            "[3] Mây.",
+            "[5] “Tuyết!”\n[6] “Nắng!”\n[7] “Sương!”\n[8] “Mù!”",
+            "⟦5#1|a>b⟧\n⟦5#1|x>y⟧\n⟦6#1|b>a⟧\n⟦7#1|a>b⟧\n⟦8#1|b>a⟧",
+        ]
+    )
+    tape = ref.Tape(tmp_path / "echo.jsonl", EchoProvider(lambda _: next(replies)))
+    stats = Translator(
+        path, runner=LLMRunner(tape), model="echo", concurrency=1, repair_rounds=2
+    ).translate_volume(1)
+    assert stats.segments_written == 8
+    subprocess.run([binary, tmp_path, "2"], check=True)
+    ref._compare(tmp_path, 8)

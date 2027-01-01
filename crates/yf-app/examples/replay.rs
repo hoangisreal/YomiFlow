@@ -9,7 +9,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "echo",
         BufReader::new(File::open(folder.join("echo.jsonl"))?),
     )?;
-    let stats = app.replay(1, &mut tape)?;
+    let rounds = match std::env::args_os()
+        .nth(2)
+        .as_deref()
+        .and_then(|s| s.to_str())
+    {
+        Some("0") => 0,
+        Some("2") => 2,
+        _ => return Err("expected repair rounds: 0 or 2".into()),
+    };
+    let stats = app.replay(1, &mut tape, rounds)?;
     if !tape.exhausted() {
         return Err("unused responses".into());
     }

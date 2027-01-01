@@ -207,6 +207,13 @@ pub fn scene_request(
 fn numbers<'a>(ids: impl Iterator<Item = &'a usize>) -> String {
     ids.map(|n| format!("[{n}]")).collect::<Vec<_>>().join(" ")
 }
+pub fn notes_request(missing: &[String]) -> String {
+    format!(
+        "Bản dịch trên thiếu ghi chú người nói. Chỉ trả ghi chú, không viết lại bản dịch, cho: {}\nMỗi ghi chú một dòng, đúng dạng `⟦n#k|người nói>người nghe⟧`, dùng mã nhân vật, `*group`, `self` hoặc `?` như đã nêu.",
+        missing.join(" ")
+    )
+}
+
 pub fn repair_request(errors: &BTreeMap<usize, String>) -> String {
     let mut lines = vec![format!("Viết lại các đoạn: {}", numbers(errors.keys()))];
     lines.extend(errors.iter().map(|(n, msg)| format!("- [{n}]: {msg}")));

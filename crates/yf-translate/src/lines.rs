@@ -10,11 +10,11 @@ fn plain(text: &str) -> String {
         .replace("&amp;", "&")
 }
 
-fn strip_codes(source: &str, line: &str) -> String {
-    static CODE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+pub(crate) static CODE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
         r#"(?i)\s*⟦\s*(?:(?:\d+\s*#\s*)?tn\s*[|:][^⟧]*(?:⟧|$)|\d+\s*#\s*\d+\s*\|(?:[^⟦⟧]*⟧|[^\s⟦⟧“”"<.,!?…]*))"#).unwrap()
-    });
+});
+fn strip_codes(source: &str, line: &str) -> String {
     static OWN: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)⟦\s*tn\s*[|:][^⟧\n]*⟧").unwrap());
     if !line.contains('⟦') {

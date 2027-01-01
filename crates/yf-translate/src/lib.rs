@@ -3,10 +3,7 @@ pub use lines::export_text;
 pub mod prompt;
 mod templates;
 use regex::Regex;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    sync::LazyLock,
-};
+use std::{collections::BTreeMap, sync::LazyLock};
 use yf_domain::Language;
 
 pub fn estimate_source(text: &str, lang: Language) -> usize {
@@ -62,7 +59,7 @@ pub fn group_parts(costs: &[usize], cap: usize) -> Vec<std::ops::Range<usize>> {
 }
 
 static TAG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<\s*(/?)\s*t([0-9]+)\s*(/?)\s*>").unwrap());
+    LazyLock::new(|| Regex::new(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>").unwrap());
 
 fn structure(text: &str) -> Option<BTreeMap<usize, (usize, bool)>> {
     let mut tags = BTreeMap::new();
@@ -90,41 +87,15 @@ fn structure(text: &str) -> Option<BTreeMap<usize, (usize, bool)>> {
 }
 
 pub fn valid_line(source: &str, translated: &str) -> bool {
-    !translated.trim().is_empty()
-        && structure(source).is_some_and(|s| structure(translated) == Some(s))
+    check_line(source, translated).is_ok()
 }
 
-#[derive(Default)]
-pub struct Parsed {
-    pub lines: BTreeMap<usize, String>,
-    pub duplicate: BTreeSet<usize>,
-    pub out_of_order: bool,
-}
-
-pub fn parse(text: &str) -> Parsed {
-    static LINE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^\s*\[([0-9]+)\]\s?(?:(?:VI|EN)\s*:\s*)?(.*)$").unwrap());
-    static NOTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"⟦[^⟧]*(?:⟧|$)").unwrap());
-    let mut out = Parsed::default();
-    let mut last = None;
-    for raw in text.lines() {
-        let Some(c) = LINE.captures(raw.trim().trim_matches('`')) else {
-            continue;
-        };
-        let Ok(n) = c[1].parse::<usize>() else {
-            continue;
-        };
-        out.out_of_order |= last.is_some_and(|l| l > n);
-        last = Some(n);
-        if out.lines.contains_key(&n) {
-            out.duplicate.insert(n);
-            continue;
-        }
-        let body = NOTE.replace_all(&c[2], "").replace('⟧', "");
-        out.lines.insert(n, body.trim().into());
-    }
-    out
-}
+mod validate;
+pub use validate::{
+    LOST_NARRATION, LOST_SPEECH, SHORT, check_line, length_problem, lost_text, mend_line,
+};
+mod parse;
+pub use parse::{Parsed, ParsedLine, SpeechNote, has_translator_note, parse, speech_notes};
 
 #[cfg(test)]
 mod tests {
@@ -154,10 +125,24 @@ mod tests {
         );
     }
     #[test]
+    fn unicode_breaks_and_full_width_line_numbers() {
+        let result = parse("[１] Một\r[2] Hai\u{2028}[3] Ba ⟦3#tn|<t１>ba</t１>⟧");
+        assert_eq!(result.lines[&1].text, "Một");
+        assert_eq!(result.lines[&2].text, "Hai");
+        assert_eq!(result.lines[&3].notes(3), "⟦3#tn|ba⟧");
+    }
+
+    #[test]
+    fn reject_empty_wrapped_translations() {
+        assert!(mend_line("<t1>Red.</t1>", "").is_none());
+        assert!(!valid_line("<t1>Red.</t1>", "<t1></t1>"));
+        assert!(valid_line("<t1/>", "<t1/>"));
+    }
+    #[test]
     fn keep_first_and_flag_duplicate() {
         let result = parse("hello\n[2] VI: Hai ⟦2#1|a>b⟧\n[1] Một\n[2] Another");
         assert!(result.out_of_order);
         assert!(result.duplicate.contains(&2));
-        assert_eq!(result.lines[&2], "Hai");
+        assert_eq!(result.lines[&2].text, "Hai");
     }
 }

@@ -20,6 +20,7 @@ from yomiflow.content.bible.model import Bible
 from yomiflow.engines.translate.budget import estimate_output_tokens, estimate_source_tokens
 from yomiflow.engines.translate.dryrun import echo_reply
 from yomiflow.engines.translate.engine import Translator
+from yomiflow.engines.translate.parse import parse_output
 from yomiflow.engines.translate.prompt import (
     chapter_message,
     prompt_version,
@@ -205,7 +206,7 @@ def _replay(folder: Path, binary: Path, count: int) -> int:
     stats = engine.translate_volume(1)
     if stats.segments_failed:
         raise ValueError("reference failed")
-    subprocess.run([binary, folder], check=True, timeout=300, capture_output=True)
+    subprocess.run([binary, folder, "0"], check=True, timeout=300, capture_output=True)
     _compare(folder, count)
     with tape.path.open(encoding="utf8") as stream:
         return sum(1 for _ in stream)
@@ -260,6 +261,7 @@ def oracle(row: dict[str, Any]) -> dict[str, Any]:
     if row["dynamic"]:
         context = hashlib.sha256((context + "\x1e" + row["dynamic"]).encode()).hexdigest()[:24]
     return dict(
+        parsed={str(n): [v.text, v.notes_text()] for n, v in parse_output(row["reply"]).items()},
         system=hashlib.sha256(system.encode()).hexdigest(),
         chapter=chapter,
         repeated=context + "#1",
@@ -307,6 +309,13 @@ def cases() -> list[dict[str, Any]]:
                 style_notes="  test  ",
                 style_examples=[dict(source="One  line", target="Một dòng")] if examples else [],
             ),
+            reply=[
+                "[1] Trời.\n“Chào!” ⟦1#2 | a > b | p = angry⟧\n[2] Mưa.",
+                "[3] <t1>một\nhai</t1>\n# remark\n[3] Hai.\n[1] EN: One.",
+                "[2] Câu ⟦tn| hai\n dòng ⟧\n[3] ba ⟦3#tn|dài <t1>hơn</t1>⟧",
+                "[4] Bốn ⟦tn: hỏng\n“không in”\n[5] Năm. ⟦5#1|a>b",
+                "[6] Sáu\n“Chào”\n[7] Bảy\n? [7] uncertain\n⟦6#tn|sáu⟧",
+            ][i],
             compact=compact,
             text=text,
             lang=lang,

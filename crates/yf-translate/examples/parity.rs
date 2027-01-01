@@ -15,6 +15,7 @@ use yf_translate::{
 struct Case {
     lang: Language,
     text: String,
+    reply: String,
     notes: usize,
     version: String,
     model: String,
@@ -46,7 +47,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             previous: &[(8, "Sky".into(), "Trời".into())],
         }
         .message();
+        let parsed = yf_translate::parse(&c.reply);
+        let rows = parsed
+            .lines
+            .iter()
+            .map(|(n, line)| (*n, [line.text.clone(), line.notes(*n)]))
+            .collect::<BTreeMap<_, _>>();
         let result = json!({
+            "parsed":rows,
             "chapter":chapter,
             "repeated":context_hash(&system,&chapter,&c.dynamic,1),
             "source":estimate_source(&c.text,c.lang),

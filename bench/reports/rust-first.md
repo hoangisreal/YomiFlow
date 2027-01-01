@@ -1,0 +1,73 @@
+# Rust-first: partial offline results
+
+**Decision: keep v0.7.0.** This is an experiment, not a replacement candidate.
+A is v0.7.0 (`a6d13fb`), B is Core v2 (`10c22d7`), C is the Rust parity
+work in progress. D has not been measured. [Core CI at 0a8ce5e](https://github.com/hoangisreal/YomiFlow/actions/runs/53215055350)
+tested Linux, Windows and macOS, not six installers or the native UI.
+
+## Reproducible comparison
+
+Run from the experiment root after `uv sync --locked`:
+
+```sh
+cargo build --workspace --release --locked
+cargo build --release --locked --example parity --example replay
+uv run python bench/parity/reference.py inventory | diff - bench/reports/v0.7.0.json
+uv run python bench/parity/reference.py cases | target/release/examples/parity | uv run python bench/parity/reference.py diff
+YF_REPLAY_TEST=1 uv run pytest -o addopts="" -q tests/tooling/test_run_bench.py
+```
+
+The inventory contains 56 command entries and 141 HTTP operations, not a count of ports.
+Rust CLI currently exposes list, backup, import, offline translate, export; options,
+errors and output are not yet fully compatible. No Rust HTTP server or Desktop switch yet.
+Keep the original library untouched: use an isolated `--data-dir`. For release CLI
+book operations set `YOMIFLOW_BOOK_PYTHON` to the absolute path of the virtualenv's
+Python executable. Roll back by returning to A and its original data directory;
+restore any test backup alongside the library, never on top of it.
+
+For the private run, first use `reference.py freeze --folder LIBRARY --series ID`
+(with optional `--books-dir BOOKS`) once. It requires a single verified snapshot
+covering every scene **within each volume**. Keep all inputs and tapes under
+ignored storage. Run `uv run python bench/parity/reference.py replay`. Each volume
+starts from a new import and its own notebook, without translations or cache.
+The reference uses echo, one worker, zero repair rounds. Rust consumes a copy of
+the same input and must exhaust the recorded responses by full request digest.
+Only aggregate counts are printed. This is not an AGY translation.
+
+| Volume | Scenes | Segments | Requests |
+|---:|---:|---:|---:|
+| 1 | 60 | 2,368 | 60 |
+| 2 | 52 | 2,257 | 52 |
+| 3 | 51 | 1,937 | 51 |
+| 4 | 38 | 2,010 | 40 |
+| 5 | 42 | 1,947 | 44 |
+| Total | 243 | 10,519 | 247 |
+
+No differences in translation text, notes, cache keys, origin, model or lock flags.
+Separately, at 0a8ce5e, the five Rust CLI imports matched A on chapter, scene,
+segment, document path/index and source hash. A second dry run wrote no new lines.
+EPUBCheck exited 0 on all five inputs and all five exports. Echo rows are omitted
+on export; this does **not** validate a fully translated EPUB.
+
+## Startup microbenchmark (Linux, 0a8ce5e)
+
+`bench/performance/measure.py ARMS.json --micro`, 30 rounds, rotating A/B/C.
+Each arm invokes its own executable with `--data-dir {data} --json list`.
+Cold means a new empty data directory, warm means a second process on the same
+directory. No OS page-cache flush. Wall time includes process start and exit.
+C release executable: 7,015,976 bytes, excluding Python worker and Desktop.
+
+| Arm | State | Median ms | p95 ms | Std dev ms | Median CPU ms |
+|---|---|---:|---:|---:|---:|
+| A | cold | 651.57 | 1117.03 | 144.41 | 641.51 |
+| A | warm | 628.96 | 700.91 | 80.29 | 627.27 |
+| B | cold | 651.89 | 1088.98 | 132.90 | 642.11 |
+| B | warm | 628.12 | 1055.95 | 118.86 | 626.80 |
+| C | cold | 39.60 | 56.48 | 7.06 | 19.44 |
+| C | warm | 2.49 | 3.72 | 0.51 | 2.35 |
+
+Not Desktop readiness, sustained throughput or proof of the application targets.
+No claim on RSS for short processes: sampling can miss peaks and the child can
+inherit a high-water mark. Full engine, provider, QA, job, API, installer, fault
+and quality gates remain open. No AGY quota used, no blind scores or live speed
+estimates. The 30-scene pilot must precede the controlled and end-to-end runs.

@@ -72,7 +72,15 @@ fn main() {
             app.and_then(|a| a.export(volume_id, output.as_deref())),
         ),
     };
+    let failed = result
+        .as_ref()
+        .ok()
+        .and_then(|data| data.pointer("/stats/segments_failed"))
+        .and_then(|n| n.as_u64())
+        .unwrap_or(0);
+    let partial=(failed>0).then(||json!({"type":"SegmentsFailed","message":format!("{failed} đoạn bị lỗi; chạy lại đúng lệnh này để thử lại")}));
     let code = match &result {
+        Ok(_) if failed > 0 => 1,
         Ok(_) => 0,
         Err(yf_app::Error::BadInput) => 7,
         Err(yf_app::Error::Offline) => 2,
@@ -82,12 +90,16 @@ fn main() {
         let error = result
             .as_ref()
             .err()
-            .map(|e| json!({"type":"Error","message":e.to_string()}));
+            .map(|e| json!({"type":"Error","message":e.to_string()}))
+            .or(partial);
         println!(
             "{}",
             json!({"event":"result","ok":code==0,"command":name,"data":result.ok(),"exit_code":code,"error":error})
         );
     } else {
+        if let Some(error) = partial {
+            eprintln!("{}", error["message"].as_str().unwrap_or_default());
+        }
         match result {
             Ok(data) => println!("{data:#}"),
             Err(e) => eprintln!("{e}"),

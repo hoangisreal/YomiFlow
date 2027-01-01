@@ -96,6 +96,7 @@ pub use validate::{
 };
 mod parse;
 pub use parse::{Parsed, ParsedLine, SpeechNote, has_translator_note, parse, speech_notes};
+pub use parse::{answer_lines, without_translator_note};
 
 #[cfg(test)]
 mod tests {

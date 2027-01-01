@@ -65,8 +65,23 @@ fn answer(n: usize, text: &str, notes: &str) -> String {
     }
 }
 
+fn exchange(history: &mut Vec<Message>, request: String, response: String) {
+    if !response.trim().is_empty() {
+        history.push(Message {
+            role: Role::User,
+            content: request,
+        });
+        history.push(Message {
+            role: Role::Assistant,
+            content: response,
+        });
+    }
+}
+
 #[derive(Default)]
 struct Batch {
+    calls: Vec<(&'static str, u64, u64)>,
+    problems: BTreeMap<usize, String>,
     accepted: BTreeMap<usize, ParsedLine>,
     soft: BTreeMap<usize, ParsedLine>,
     error: Option<Error>,
@@ -109,6 +124,11 @@ fn ask_notes(
     if response.provider != "echo" || response.model != "echo" {
         return Err(yf_provider::Error::Route.into());
     }
+    result.calls.push((
+        "translate.notes",
+        response.usage.input_tokens,
+        response.usage.output_tokens,
+    ));
     for note in yf_translate::speech_notes(&response.text) {
         let id = note.id();
         if let Some(index) = missing.iter().position(|wanted| *wanted == id)
@@ -152,6 +172,16 @@ fn request_batch(
                 break;
             }
         };
+        let purpose = if round == 0 {
+            "translate.scene"
+        } else {
+            "translate.repair"
+        };
+        result.calls.push((
+            purpose,
+            response.usage.input_tokens,
+            response.usage.output_tokens,
+        ));
         let mut parsed = parse(&response.text);
         let mut problems = BTreeMap::new();
         for (i, s) in batch.iter().enumerate() {
@@ -199,9 +229,8 @@ fn request_batch(
             {
                 result.error = Some(e);
             }
-            if problems.keys().any(|n| !result.soft.contains_key(n)) {
-                result.error = Some(Error::Invalid)
-            }
+            problems.retain(|n, _| !result.soft.contains_key(n));
+            result.problems = problems;
             break;
         }
         request.messages.push(Message {
@@ -363,19 +392,22 @@ impl App {
         let _lock = lock(&self.dir, Scope::Volume(id))?;
         let volume = self.active(id)?;
         let lang = Language::normalize(&volume.source_lang).ok_or(Error::Invalid)?;
-        let notebook: Notebook = serde_json::from_str(
-            self.store
-                .notebook(volume.series_id)?
-                .as_deref()
-                .unwrap_or("{}"),
-        )
-        .map_err(|_| Error::Invalid)?;
+        let data = self.store.notebook(volume.series_id)?.unwrap_or_else(|| {
+            json!({"series":volume.series_name,"characters":[],"edges":[],"glossary":[],
+            "pov":[],"proposals":[],"style_notes":""})
+            .to_string()
+        });
+        let notebook: Notebook = serde_json::from_str(&data).map_err(|_| Error::Invalid)?;
+        let snapshot = self.store.snapshot(volume.series_id, &data)?;
         let ctx = notebook.context();
         let system = notebook.system(lang, false);
         let version = notebook.version(lang, false);
         let mut written = 0;
         let mut scenes = 0;
         let mut locked = 0;
+        let mut reused = 0;
+        let mut failed = 0;
+        let mut cached = 0;
         let lines = self.store.lines(id)?;
         for chapter in lines.chunk_by(|a, b| a.chapter == b.chapter) {
             let mut room = if notebook.translator_notes {
@@ -451,7 +483,6 @@ impl App {
                 let mut occurrences = std::collections::HashMap::<&str, usize>::new();
                 previous.clear();
                 for scene in part {
-                    scenes += 1;
                     let mut need = Vec::new();
                     let mut keys = std::collections::HashMap::new();
                     for s in *scene {
@@ -462,14 +493,32 @@ impl App {
                             format!("{prefix}#{n}")
                         };
                         *n += 1;
-                        if s.locked {
-                            locked += 1
-                        }
                         if s.translation.is_none() {
                             need.push(s);
                             keys.insert(s.id, cache_key(&s.source, &version, "echo", &context));
                         }
                     }
+                    let scene_id = scene[0].scene_id;
+                    if need.is_empty()
+                        && let Some((request, response)) = self.store.turn(scene_id)?
+                    {
+                        let sent = yf_translate::answer_lines(&response);
+                        for s in *scene {
+                            let value = if s.locked {
+                                s.raw.as_ref().or(s.translation.as_ref())
+                            } else {
+                                sent.get(&s.ordinal)
+                            };
+                            if let Some(text) = value {
+                                previous.push((s.ordinal, s.source.clone(), text.clone()));
+                            }
+                        }
+                        exchange(&mut history, request, response);
+                        reused += 1;
+                        continue;
+                    }
+                    scenes += 1;
+                    locked += scene.iter().filter(|s| s.locked).count();
                     let ask = |group: &[&Line], all: &[&Line]| {
                         let selected = select(all);
                         let ids = group.iter().map(|s| s.ordinal).collect::<Vec<_>>();
@@ -495,7 +544,45 @@ impl App {
                     } else {
                         ask(&need, &all)
                     };
-                    let mut answers = std::collections::BTreeMap::new();
+                    // v0.7 reuses a scene only when every requested line is cached.
+                    let mut hits = Vec::new();
+                    for s in &need {
+                        let Some((text, notes)) = self.store.echo_cache(&keys[&s.id])? else {
+                            break;
+                        };
+                        if !yf_translate::valid_line(&s.source, &text) {
+                            break;
+                        }
+                        hits.push((text, notes));
+                    }
+                    if !need.is_empty() && hits.len() == need.len() {
+                        for (s, (text, mut notes)) in need.drain(..).zip(hits) {
+                            if has_translator_note(&notes) {
+                                if room > 0 {
+                                    room -= 1;
+                                } else {
+                                    notes = yf_translate::without_translator_note(&notes);
+                                }
+                            }
+                            match self.store.machine(
+                                s.id,
+                                Machine {
+                                    text: &text,
+                                    raw: None,
+                                    model: "echo",
+                                    origin: Origin::Cache,
+                                    key: Some(&keys[&s.id]),
+                                    notes: &notes,
+                                    flag: None,
+                                },
+                            ) {
+                                Ok(true) => cached += 1,
+                                Err(yf_store::Error::Locked) => locked += 1,
+                                Ok(false) => return Err(Error::Invalid),
+                                Err(e) => return Err(e.into()),
+                            }
+                        }
+                    }
                     let costs = need
                         .iter()
                         .map(|s| (s.source.as_str(), s.utterances.len()))
@@ -519,6 +606,9 @@ impl App {
                             content,
                         });
                         let mut result = request_batch(provider, &mut history, batch, lang, rounds);
+                        for (purpose, input, output) in result.calls {
+                            self.store.echo_call(scene_id, purpose, input, output)?;
+                        }
                         let mut turn = Vec::new();
                         for s in batch {
                             let soft = result.soft.contains_key(&s.ordinal);
@@ -527,6 +617,14 @@ impl App {
                                 .remove(&s.ordinal)
                                 .or_else(|| result.soft.remove(&s.ordinal))
                             else {
+                                if let Some(reason) = result.problems.get(&s.ordinal) {
+                                    self.store.failed_echo(
+                                        s.id,
+                                        &keys[&s.id],
+                                        &format!("[{}] {reason}", s.ordinal),
+                                    )?;
+                                    failed += 1;
+                                }
                                 continue;
                             };
                             if room == 0 {
@@ -537,7 +635,7 @@ impl App {
                             let notes = line.notes(s.ordinal);
                             turn.push(answer(s.ordinal, &line.text, &notes));
                             let text = yf_translate::export_text(&s.source, &line.text, false);
-                            if self.store.machine(
+                            match self.store.machine(
                                 s.id,
                                 Machine {
                                     text: &text,
@@ -548,13 +646,19 @@ impl App {
                                     notes: &notes,
                                     flag: None,
                                 },
-                            )? {
-                                written += 1;
+                            ) {
+                                Ok(true) => written += 1,
+                                Err(yf_store::Error::Locked) => locked += 1,
+                                Ok(false) => return Err(Error::Invalid),
+                                Err(e) => return Err(e.into()),
                             }
-                            answers.insert(s.ordinal, (text, notes));
                         }
                         if let Some(error) = result.error {
                             return Err(error);
+                        }
+                        if turn.is_empty() {
+                            history.pop();
+                            continue;
                         }
                         history.push(Message {
                             role: Role::Assistant,
@@ -563,35 +667,23 @@ impl App {
                     }
                     // Provider batch turns are local. Subsequent scenes see one cleaned turn.
                     history.truncate(history_len);
-                    let mut rendered = Vec::new();
+                    let response = self.store.echo_turn(scene_id, &whole, &snapshot)?;
+                    let sent = yf_translate::answer_lines(&response);
                     for s in *scene {
-                        let (text, notes) =
-                            if let Some(text) = s.raw.as_ref().or(s.translation.as_ref()) {
-                                (text, &s.notes)
-                            } else if let Some((text, notes)) = answers.get(&s.ordinal) {
-                                (text, notes)
-                            } else {
-                                continue;
-                            };
-                        rendered.push(answer(s.ordinal, text, notes));
-                        previous.push((s.ordinal, s.source.clone(), text.clone()));
+                        if let Some(text) = sent.get(&s.ordinal) {
+                            previous.push((s.ordinal, s.source.clone(), text.clone()));
+                        }
                     }
-                    if !rendered.is_empty() {
-                        history.push(Message {
-                            role: Role::User,
-                            content: whole,
-                        });
-                        history.push(Message {
-                            role: Role::Assistant,
-                            content: rendered.join("\n"),
-                        });
-                    }
+                    exchange(&mut history, whole, response);
                 }
                 previous.drain(..previous.len().saturating_sub(20));
             }
         }
-        Ok(
-            json!({"stats":{"scenes":scenes,"segments_written":written,"segments_locked":locked,"segments_failed":0}}),
-        )
+        let stats = json!({"scenes":scenes,"scenes_reused":reused,"segments_written":written,
+            "segments_locked":locked,"segments_cached":cached,"segments_failed":failed,
+            "segments_rescued":0,"fallback_scenes":0,"model_switches":0,"skipped_locked":0,
+            "skipped_untranslated":0,"skipped_missing":0,"segments_sent":0,"edits_accepted":0,"edits_rejected":0});
+        self.store.finish_echo(id, &stats)?;
+        Ok(json!({"stats":stats,"volume_cost":self.store.volume_cost(id)?}))
     }
 }

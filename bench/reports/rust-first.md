@@ -43,7 +43,13 @@ Only aggregate counts are printed. This is not an AGY translation.
 | 5 | 42 | 1,947 | 44 |
 | Total | 243 | 10,519 | 247 |
 
-No differences in translation text, notes, cache keys, origin, model or lock flags.
+No differences in translation text (including pre-rule values), notes, cache keys,
+origin, model or lock flags. The comparison also checks all cache entries, saved
+scene requests/responses, notebook snapshots and volume status in both directions.
+Separate synthetic tests exercise two repair rounds, speaker notes, continuation
+lines, a Japanese short answer, locked edits and reuse of live or empty turns.
+The Rust validator rejects text reduced to empty markup even when the original
+outer tags can be reconstructed. This safety check is stricter than v0.7.0.
 Separately, at 0a8ce5e, the five Rust CLI imports matched A on chapter, scene,
 segment, document path/index and source hash. A second dry run wrote no new lines.
 EPUBCheck exited 0 on all five inputs and all five exports. Echo rows are omitted

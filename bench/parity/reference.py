@@ -185,15 +185,24 @@ def _compare(folder: Path, count: int) -> None:
         for schema in ("python", "rust"):
             path = (folder / f"{schema}.db").resolve()
             db.execute(f"ATTACH DATABASE ? AS {schema}", (path.as_uri() + "?mode=ro",))
-        fields = "segment_id,text,cache_key,notes,model,origin,human_locked"
+        tables = {
+            "translation": "segment_id,text,cache_key,notes,model,origin,human_locked,raw_text",
+            "translation_cache": "cache_key,text,notes,model",
+            "scene_turn": "scene_id,request,response,snapshot_hash,model",
+            "bible_snapshot": "hash,series_id,data",
+            "volume": "id,status",
+        }
         for a, b in (("python", "rust"), ("rust", "python")):
             rows = db.execute(f"SELECT count(*) FROM {a}.translation").fetchone()[0]
-            mismatch = db.execute(
-                f"SELECT {fields} FROM {a}.translation EXCEPT "
-                f"SELECT {fields} FROM {b}.translation LIMIT 1"
-            ).fetchone()
-            if rows != count or mismatch:
+            if rows != count:
                 raise ValueError("translation mismatch")
+            for table, fields in tables.items():
+                mismatch = db.execute(
+                    f"SELECT {fields} FROM {a}.{table} EXCEPT "
+                    f"SELECT {fields} FROM {b}.{table} LIMIT 1"
+                ).fetchone()
+                if mismatch:
+                    raise ValueError(f"{table} mismatch")
 
 
 def _replay(folder: Path, binary: Path, count: int) -> int:

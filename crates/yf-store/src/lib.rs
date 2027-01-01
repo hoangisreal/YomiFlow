@@ -474,6 +474,24 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_sees_an_edit_after_scene_load_and_never_replaces_a_live_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let mut editor = Store::open(&path).unwrap();
+        seed(&editor);
+        let mut writer = Store::open(&path).unwrap();
+        assert!(writer.lines(1).unwrap()[0].translation.is_none());
+        editor.edit(1, "new edit").unwrap();
+        writer.echo_turn(1, "ask", "snapshot").unwrap();
+        assert_eq!(writer.turn(1).unwrap().unwrap().1, "[1] new edit");
+        editor
+            .0
+            .execute("UPDATE scene_turn SET model='live',response='original'", [])
+            .unwrap();
+        writer.echo_turn(1, "ask", "snapshot").unwrap();
+        assert_eq!(writer.turn(1).unwrap().unwrap().1, "original");
+    }
+    #[test]
     fn lock_blocks_an_already_open_writer_and_survives_restore() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("test.db");

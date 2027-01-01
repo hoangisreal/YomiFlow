@@ -70,6 +70,13 @@ fn note_text(raw: &str) -> Option<String> {
     (!text.is_empty() && text.chars().count() <= 600).then_some(text)
 }
 
+pub fn without_translator_note(notes: &str) -> String {
+    TN.replace_all(notes, "")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 pub fn has_translator_note(notes: &str) -> bool {
     TN.captures_iter(notes)
         .any(|m| m.get(1).is_some() && note_text(&m[2]).is_some())
@@ -133,6 +140,25 @@ fn continues(line: &str, current: usize, previous: &ParsedLine, next: Option<usi
     next.is_some()
         && next == current.checked_add(1)
         && line.starts_with(['“', '"', '‘', '「', '『'])
+}
+
+/// Previous parts use the exact stored turn, not a later machine edit.
+pub fn answer_lines(response: &str) -> BTreeMap<usize, String> {
+    static START: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\[([0-9]+)\] ").unwrap());
+    static TRAILING: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?:\s*⟦[^⟧]*⟧)+\s*$").unwrap());
+    let mut lines = BTreeMap::new();
+    let mut marks = START.captures_iter(response).peekable();
+    while let Some(m) = marks.next() {
+        let end = marks
+            .peek()
+            .map_or(response.len(), |next| next.get(0).unwrap().start());
+        let body = response[m.get(0).unwrap().end()..end].trim_end_matches('\n');
+        if let Ok(n) = m[1].parse() {
+            lines.insert(n, TRAILING.replace(body, "").into_owned());
+        }
+    }
+    lines
 }
 
 pub fn parse(text: &str) -> Parsed {

@@ -20,6 +20,7 @@ from pathlib import Path
 from support.epub_builder import Chapter,build_epub
 import sys
 build_epub(Path(sys.argv[1])/'in.epub',[Chapter('doc.xhtml','One','<p>Rain.</p><p>Again.</p>')])
+build_epub(Path(sys.argv[1])/'bad.epub',[Chapter('b.xhtml','Test','<p>VI:</p><hr/><p>Later.</p>')])
 build_epub(Path(sys.argv[1])/'extra.epub',[Chapter('doc.xhtml','Other','<p>Sun.</p>')])
 "#,
     );
@@ -70,10 +71,32 @@ with open_db(Path(sys.argv[1])/'yomiflow.db') as db:
     let run = cli(&["--dry-run", "translate", "1"], true);
     assert_eq!(run["stats"]["segments_written"], 1);
     assert_eq!(run["stats"]["segments_locked"], 1);
-    assert_eq!(
-        cli(&["--dry-run", "translate", "1"], true)["stats"]["segments_written"],
-        0
+    let resumed = cli(&["--dry-run", "translate", "1"], true);
+    assert_eq!(resumed["stats"]["segments_written"], 0);
+    assert_eq!(resumed["stats"]["scenes_reused"], 1);
+    python(
+        r#"
+from pathlib import Path
+from yomiflow.infra.store.db import open_db
+from yomiflow.infra.store import repo
+from yomiflow.content.bible.model import Bible
+import sys
+with open_db(Path(sys.argv[1])/'yomiflow.db') as db:
+    turn=repo.get_scene_turns(db,[1])[1]
+    assert turn.snapshot_hash == Bible(series="Test").digest()
+    assert turn.response == "[1] Mưa.\n[2] Again."
+    assert repo.discard_dry_run(db, volume_id=1)==1
+    assert not repo.get_scene_turns(db,[1])
+    assert repo.get_translations(db,[1])[1].human_locked
+    db.execute("UPDATE translation_cache SET notes='⟦2#1|a>b⟧ ⟦2#tn|extra⟧'")
+"#,
     );
+    let cache = cli(&["--dry-run", "translate", "1"], true);
+    assert_eq!(cache["stats"]["segments_cached"], 1);
+    assert_eq!(cache["stats"]["segments_written"], 0);
+    assert_eq!(cache["volume_cost"]["calls"], 1);
+    assert_eq!(cache["volume_cost"]["cost_usd"], 0.);
+    assert_eq!(run["volume_cost"], cache["volume_cost"]);
     assert_eq!(cli(&["list"], true)[0]["dry_run"], 1);
     cli(&["backup", "-o", "saved.db"], true);
     cli(&["backup", "-o", "saved.db"], false);
@@ -89,6 +112,22 @@ with zipfile.ZipFile(out) as z:
     doc=next(n for n in z.namelist() if n.endswith('doc.xhtml'))
     text=z.read(doc).decode()
     assert 'Mưa.' in text and 'Again.' in text
+"#,
+    );
+    cli(&["import", "bad.epub", "--series", "New"], true);
+    let partial = cli(&["--dry-run", "translate", "2"], false);
+    assert_eq!(partial["stats"]["segments_failed"], 1);
+    assert_eq!(partial["stats"]["segments_written"], 1);
+    python(
+        r#"
+from pathlib import Path
+from yomiflow.infra.store.db import open_db
+import sys
+with open_db(Path(sys.argv[1])/'yomiflow.db') as db:
+    assert db.execute("SELECT notes FROM translation WHERE segment_id=2").fetchone()[0]=='⟦2#1|a>b⟧'
+    assert db.execute("SELECT count(*) FROM translation_attempt WHERE valid=0").fetchone()[0]==1
+    assert db.execute("SELECT status FROM volume WHERE id=2").fetchone()[0]=='translating'
+    assert db.execute("SELECT text FROM translation WHERE segment_id=4").fetchone()[0]=='Later.'
 "#,
     );
 }

@@ -145,7 +145,7 @@ def test_freeze_covers_every_scene_and_only_keeps_validated_fields(tmp_path: Pat
     assert len(json.loads((folder / "manifest.json").read_text())["volumes"]) == 5
 
 
-@pytest.mark.parametrize("scenario", ["locked", "batch", "ja"])
+@pytest.mark.parametrize("scenario", ["locked", "batch", "ja", "resume", "empty"])
 def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None:
     import os
     import sqlite3
@@ -174,8 +174,17 @@ def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None
     with open_db(tmp_path / "python.db") as db:
         import_epub(db, book, series="Test", volume=1, books_dir=tmp_path / "books")
         repo.save_bible_json(db, 1, Bible(series="Test").canonical_json())
-        if scenario == "locked":
+        if scenario in {"locked", "resume", "empty"}:
             repo.set_human_translation(db, segment_id=1, text="Mưa.")
+            if scenario in {"resume", "empty"}:
+                repo.put_scene_turn(
+                    db,
+                    scene_id=1,
+                    request="Old request.",
+                    response="   " if scenario == "empty" else "[1] Old answer.",
+                    model="live",
+                    snapshot_hash="original",
+                )
         elif scenario == "batch":
             # Exercise the output cap independently from the importer's scene cap.
             db.execute("UPDATE segment SET scene_id=1")

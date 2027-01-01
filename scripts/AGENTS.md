@@ -21,6 +21,8 @@
 - `support_status.py`: `rows`, `problem` (lines of `docs/SUPPORT.md` whose real run is missing or outdated)
 - `pre-push`: hook that scans every commit a push would publish
 - `bench/run_bench.py`: `run_config`, `write_report` (same chapters, several models)
+- `bench/parity/reference.py`: `inventory`, `freeze`, `Tape`, `oracle` (v0.7.0 differential inputs)
+- `bench/performance/measure.py`: `measure`, `sample`, `summary` (Linux, offline cold and warm runs)
 - `bench/blind_pack.py`: `pack`, `plant`, `read_judge`, `interval`, `score` (blind judges list errors, the script counts
   the points; no new calls)
 - `bench/consistency.py`: `measure`, `compare`, `figures` (quarterly counts, blind `--sample`; no calls)

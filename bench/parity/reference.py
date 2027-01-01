@@ -1,0 +1,234 @@
+"""Offline v0.7.0 oracle. Private exchanges and source data belong under bench/out."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sqlite3
+import sys
+import tempfile
+import threading
+from collections import defaultdict, deque
+from contextlib import closing
+from pathlib import Path
+from typing import Any
+
+from yomiflow.engines.translate.budget import estimate_output_tokens, estimate_source_tokens
+from yomiflow.engines.translate.prompt import repair_request, scene_request
+from yomiflow.infra.llm.base import Provider
+from yomiflow.infra.llm.types import LLMRequest, LLMResult
+from yomiflow.infra.store.repo import cache_key
+from yomiflow.interfaces.cli.parser import build_parser
+from yomiflow.interfaces.web.app import create_app
+from yomiflow.shared.source_lang import detect, strip_ruby
+from yomiflow.usecases.config import Settings
+
+MODEL = "agy:gemini-helium-low"
+
+
+class Tape:
+    """One private tape per provider/run. Concurrent chapters can interleave differently."""
+
+    def __init__(self, path: Path, provider: Provider | None = None) -> None:
+        self.provider = provider
+        self.lock = threading.Lock()
+        self.path = path
+        self.replies: dict[str, deque[LLMResult]] = defaultdict(deque)
+        if provider is not None:
+            self.name = provider.name
+            os.close(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
+        else:
+            self.name = "replay"
+            with path.open(encoding="utf8") as stream:
+                for line in stream:
+                    row = json.loads(line)
+                    self.replies[row["request"]].append(LLMResult.model_validate(row["response"]))
+
+    def complete(self, request: LLMRequest) -> LLMResult:
+        if request.image is not None:
+            raise ValueError("text replay only")
+        key = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
+        if self.provider is None:
+            with self.lock:
+                if not self.replies.get(key):
+                    raise LookupError("unrecorded or exhausted request")
+                return self.replies[key].popleft()
+        result = self.provider.complete(request)
+        with self.lock, self.path.open("a", encoding="utf8") as out:
+            print(json.dumps({"request": key, "response": result.model_dump()}), file=out)
+        return result
+
+
+def inventory() -> dict[str, list[str]]:
+    def commands(parser: argparse.ArgumentParser, prefix: str) -> list[str]:
+        items = []
+        for action in parser._actions:
+            if isinstance(action, argparse._SubParsersAction):
+                for name, sub in action.choices.items():
+                    items.append(prefix + name)
+                    items.extend(commands(sub, prefix + name + " "))
+        return items
+
+    with tempfile.TemporaryDirectory() as root:
+        paths = create_app(Settings(data_dir=Path(root))).openapi()["paths"]
+    return {
+        "cli": sorted(commands(build_parser(), "")),
+        "api": sorted(
+            f"{method.upper()} {path}"
+            for path, methods in paths.items()
+            for method in methods
+            if method != "parameters"
+        ),
+    }
+
+
+def freeze(folder: Path, series: int, out: Path) -> None:
+    """Select only source inputs. Never clone translations, settings, or provider credentials."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if out.exists():
+        raise FileExistsError(out)
+    with tempfile.TemporaryDirectory(dir=out.parent) as temp:
+        stage = Path(temp) / "inputs"
+        stage.mkdir(mode=0o700)
+        _inputs(folder, series, stage)
+        stage.rename(out)
+
+
+def _inputs(folder: Path, series: int, out: Path) -> None:
+    manifest: dict[str, Any] = {
+        "baseline": "a6d13fb",
+        "hybrid": "10c22d7",
+        "model": MODEL,
+        "fallback": None,
+        "budget_usd": 1,
+        "volumes": [],
+    }
+    with closing(
+        sqlite3.connect((folder / "yomiflow.db").resolve().as_uri() + "?mode=ro", uri=True)
+    ) as db:
+        db.execute("BEGIN")
+        books = db.execute(
+            "SELECT id,ordinal,source_path,source_sha256 FROM volume "
+            "WHERE series_id=? AND archived_at IS NULL AND ordinal BETWEEN 1 AND 5 "
+            "ORDER BY ordinal",
+            (series,),
+        ).fetchall()
+        if [b[1] for b in books] != [1, 2, 3, 4, 5]:
+            raise ValueError("expected five consecutive volumes")
+        for vid, ordinal, path, digest in books:
+            source = (folder / "books" / Path(path).name).resolve()
+            if source.parent != (folder / "books").resolve() or source.suffix.lower() != ".epub":
+                raise ValueError("not a library EPUB")
+            content = source.read_bytes()
+            if hashlib.sha256(content).hexdigest() != digest:
+                raise ValueError("library source changed")
+            (out / f"{ordinal}.epub").write_bytes(content)
+            scenes, segments = db.execute(
+                "SELECT count(distinct scene_id),count(*) FROM segment WHERE volume_id=?", (vid,)
+            ).fetchone()
+            snapshots = db.execute(
+                "SELECT DISTINCT b.hash,b.data FROM chapter c "
+                "JOIN scene s ON s.chapter_id=c.id JOIN scene_turn t ON t.scene_id=s.id "
+                "JOIN bible_snapshot b ON b.hash=t.snapshot_hash "
+                "WHERE c.volume_id=? AND b.series_id=?",
+                (vid, series),
+            ).fetchall()
+            notebook = None
+            if len(snapshots) == 1:
+                notebook, data = snapshots[0]
+                (out / f"{ordinal}.json").write_text(data, encoding="utf8")
+            manifest["volumes"].append(
+                dict(
+                    ordinal=ordinal,
+                    sha256=digest,
+                    scenes=scenes,
+                    segments=segments,
+                    notebook=notebook,
+                )
+            )
+    (out / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
+
+
+def oracle(row: dict[str, Any]) -> dict[str, Any]:
+    text, lang = row["text"], row["lang"]
+    return dict(
+        source=estimate_source_tokens(text, lang),
+        output=estimate_output_tokens(text, row["notes"], lang),
+        detected=detect(lang, text),
+        bare=strip_ruby(text),
+        cache=cache_key(
+            source_text=text,
+            prompt_version=row["version"],
+            model=row["model"],
+            context_hash=row["context"],
+        ),
+        request=scene_request(
+            row["scene"], row["ids"], row["utterances"], row["pairs"], row["dynamic"]
+        ),
+        repair=repair_request({int(k): v for k, v in row["errors"].items()}),
+    )
+
+
+def cases() -> list[dict[str, Any]]:
+    return [
+        dict(
+            text=text,
+            lang=lang,
+            notes=i,
+            version="p2-v5",
+            model="echo",
+            context=str(i),
+            scene=i + 1,
+            ids=[9, 10],
+            utterances=["9#1"] if i else [],
+            pairs="a→b: tôi / bạn" if i else "",
+            dynamic="context" if i == 2 else "",
+            errors={"10": "tag", "9": "missing"},
+        )
+        for i, (text, lang) in enumerate(
+            [
+                ("", "en"),
+                ("A's rain. a\u0301", "en"),
+                ("｜灯《あかり》が消えた。", "ja"),
+                ("《broken", "ja"),
+                ("✨" * 13, "en"),
+            ]
+        )
+    ]
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=["inventory", "freeze", "cases", "oracle", "diff"])
+    parser.add_argument("--folder", type=Path, required="freeze" in sys.argv)
+    parser.add_argument("--series", type=int, required="freeze" in sys.argv)
+    args = parser.parse_args()
+    match args.mode:
+        case "inventory":
+            print(json.dumps(inventory(), indent=2))
+        case "freeze":
+            freeze(args.folder, args.series, Path(__file__).resolve().parents[1] / "out" / "frozen")
+        case "cases":
+            for case in cases():
+                print(json.dumps(case))
+        case "oracle":
+            for line in sys.stdin:
+                print(json.dumps(oracle(json.loads(line))))
+        case "diff":
+            failures = 0
+            for number, (case, line) in enumerate(zip(cases(), sys.stdin, strict=True), 1):
+                expected, actual = oracle(case), json.loads(line)
+                if actual != expected:
+                    failures += 1
+                    print(
+                        number,
+                        [
+                            k
+                            for k in expected.keys() | actual.keys()
+                            if expected.get(k) != actual.get(k)
+                        ],
+                    )
+            print(f"{failures} differences in {len(cases())} cases")
+            sys.exit(bool(failures))

@@ -1,21 +1,23 @@
 # Benchmark chi phí – hiệu năng
 
-## Core v2 · nhánh thử nghiệm local, 01/01/2027
+## Core v2 · nhánh thử nghiệm, 01/01/2027
 
-Chỉ bật cho lần chạy `translate --core-v2`. Không thay bộ cài hoặc mặc định v1.
+Chọn `translate --core-v2` cho một lượt CLI hoặc bật trong **Cài đặt → Kết nối
+và model → Model cho từng bước và tùy chỉnh khác**. Bản Desktop của nhánh này
+đóng gói mô-đun Rust. V1 vẫn là mặc định. Tắt tùy chọn để quay lại v1.
 Dùng hai bản sao độc lập khi so sánh: lệnh dịch tiếp vẫn giữ các dòng đã lưu,
 kể cả từ v1. Cache của cửa sổ v2 thì tách riêng. Không cần thay lược đồ SQLite.
 
 Trên Linux, từ gốc worktree có môi trường Python 3.14 và các crate đã lưu:
 
 ```bash
-PYO3_PYTHON="$PWD/.venv/bin/python" cargo build --offline --locked --release --manifest-path bench/context/Cargo.toml
-ln -s "$PWD/bench/context/target/release/libyf_context.so" .venv/lib/python3.14/site-packages/yf_context.so
+CARGO_NET_OFFLINE=true uv run --offline python desktop/sidecar/build.py --native-only
+export PYTHONPATH="$PWD/bench/context/target/python"
 uv run --offline yomiflow --data-dir /tmp/yf-copy --dry-run translate 1 --core-v2
 uv run --offline python bench/context_bench.py --data-dir bench/out/pilot --engine windows
 ```
 
-Tạo liên kết một lần; dòng dry-run cần bản sao đã nhập tập 1. `--offline` của uv
+Dòng dry-run cần bản sao đã nhập tập 1. `--offline` của uv
 chỉ áp dụng cho gói phần mềm, không thay thế `--dry-run`. Lệnh benchmark chỉ dùng
 MockProvider, đọc bản sao 5 tập ở chế độ chỉ đọc, chạy mỗi nhánh trên một DB tạm
 với sổ tay đã đóng băng của từng tập và hai worker. Không gọi API.
@@ -40,6 +42,8 @@ cache. V1 dùng lại 0/10.519 đoạn (468 lượt mock); v2 dùng lại 10.519
 lệ hit chung. Test thay đổi xưng hô trong cảnh kiểm tra chiều ngược lại: chỉ
 cửa sổ bị ảnh hưởng phải dịch lại.
 
+AGY nối các lượt thành công trong cùng chương khi lịch sử còn vừa ngân sách;
+đổi tuyến, chia lại vì cắt câu hoặc sửa lỗi thì không giả lập câu trả lời cũ.
 Mỗi cửa sổ chỉ dùng nguồn hiện tại và gợi nhớ từ nguồn đứng trước, không lấy
 câu trả lời của chương đang chạy song song. Ưu tiên luật đã duyệt. Với quan hệ
 đề xuất, dùng mốc muộn nhất giữa hiệu lực, tập nguồn và lần đầu khớp nguyên văn

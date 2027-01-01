@@ -86,12 +86,10 @@ def _translate(args: argparse.Namespace, settings: Settings) -> int:
     if chapter_ids == []:  # a typo must not report a successful run of nothing
         return ExitCode.USAGE
     vid = args.volume_id
-    if args.core_v2:
-        from yomiflow.engines.translate.core_v2 import native
+    if args.core_v2 or settings.core_v2:
+        from yomiflow.engines.translate.core_v2 import available
 
-        try:
-            _ = native().batches
-        except ImportError, AttributeError:
+        if not available():
             message = "--core-v2 cần bản yf_context mới trên PYTHONPATH (xem docs/BENCHMARK.md)"
             _say_error(message)
             _OUT.fail("UsageError", message)

@@ -67,6 +67,13 @@ def test_health_requires_token(sidecar: tuple[subprocess.Popen[str], int]) -> No
     # Every path is behind the token, including unknown ones and the OpenAPI docs.
     assert _get(port, "/docs", None)[0] == 401
     assert _get(port, "/nope", None)[0] == 401
+    if _FROZEN:
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/v1/settings/review",
+            headers={"Authorization": f"Bearer {TOKEN}"},
+        )
+        with urllib.request.urlopen(req, timeout=5) as response:
+            assert json.load(response)["core_v2_available"] is True
 
 
 def test_cors_only_for_tauri_origin(sidecar: tuple[subprocess.Popen[str], int]) -> None:

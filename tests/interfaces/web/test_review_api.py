@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from support.epub_builder import Chapter, build_epub
 
+from yomiflow.engines.translate.core_v2 import available
 from yomiflow.infra.store.db import open_db
 from yomiflow.interfaces.web.app import create_app
 from yomiflow.usecases.config import Settings
@@ -30,6 +31,8 @@ def test_review_settings_and_report_api(tmp_path: Path) -> None:
     assert got.json() == {
         "refine_mode": "session",
         "auto_review": False,
+        "core_v2": False,
+        "core_v2_available": available(),
         "review_depth": "sample",
     }
 
@@ -39,7 +42,23 @@ def test_review_settings_and_report_api(tmp_path: Path) -> None:
         json={"refine_mode": "editor", "auto_review": True, "review_depth": "whole"},
     )
     assert put.status_code == 200
-    assert put.json() == {"refine_mode": "editor", "auto_review": True, "review_depth": "whole"}
+    assert put.json() == {
+        **got.json(),
+        "refine_mode": "editor",
+        "auto_review": True,
+        "review_depth": "whole",
+    }
+    core = client.put(
+        "/api/v1/settings/review", json={**put.json(), "core_v2": True, "core_v2_available": True}
+    )
+    if available():
+        assert core.json()["core_v2"] and settings.core_v2
+        assert settings.with_app_settings({"run": {"core_v2": True}}).core_v2
+        old = client.put("/api/v1/settings/review", json={"auto_review": True})
+        assert old.json()["core_v2"]
+    else:
+        assert (core.status_code, core.json()["code"]) == (422, "core_v2_unavailable")
+        assert not settings.core_v2
 
     # Empty review report on fresh volume.
     rep = client.get(f"/api/v1/volumes/{vol}/review-report")

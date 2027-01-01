@@ -78,6 +78,26 @@ test('settings tabs, theme, language, budget and data folders work end to end', 
   const connectionsTab = page.getByRole('tab', { name: 'Connections & Models' })
   await expect(connectionsTab).toHaveAttribute('aria-selected', 'true')
 
+  // Native builds expose the same persisted switch that the translation worker reads.
+  const advanced = page.getByText('The model of each step, and more', { exact: true })
+  await advanced.click()
+  const core = page.getByRole('checkbox', { name: /Use Core v2 for translation/ })
+  await expect(core).toBeVisible()
+  if (await core.isEnabled()) {
+    await core.click()
+    await expect(core).toBeChecked()
+    await expect(core).toBeEnabled()
+    await page.reload()
+    await advanced.click()
+    await expect(core).toBeChecked()
+    await core.click()
+    await expect(core).not.toBeChecked()
+    await expect(core).toBeEnabled()
+  } else {
+    await expect(page.getByText(/Core v2 Rust module is missing/)).toBeVisible()
+  }
+  await advanced.click()
+
   // Keyboard tab navigation (ArrowRight → Appearance, End → Data & Updates, Home → Connections).
   await connectionsTab.focus()
   await page.keyboard.press('ArrowRight')

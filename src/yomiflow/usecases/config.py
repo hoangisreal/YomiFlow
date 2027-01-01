@@ -76,6 +76,7 @@ RUN_KEYS = (
     "opds_port",
     "refine_mode",
     "refine_policy",
+    "core_v2",
     "dynamic_bible",
     "compact_tags",
     "auto_review",
@@ -133,8 +134,8 @@ class Settings(BaseModel):
     # Which scenes refine checks: all (default), flagged (QA warnings or >=3 characters), or
     # dialogue (QA warnings or dialogue utterances). Keeps "all" until blind A/B approves gating.
     refine_policy: Literal["all", "flagged", "dialogue"] = "all"
+    core_v2: bool = False
     # Opt-in NoBAT-style split: core noun bank in Tier 1, rare entries matched per scene in Tier 3.
-    core_v2: bool = Field(default=False, exclude=True)  # experimental CLI override only
     dynamic_bible: bool = False
     # Opt-in compact utterance-tag prompt (p2-v8-compact) for blind A/B cost testing.
     compact_tags: bool = False
@@ -351,7 +352,15 @@ APP_SETTINGS_NAME = "app-settings.json"
 APP_SECTIONS = frozenset({"providers", "models", "run", "effort", "export"})
 # Run settings the app may set (the rest stays in config.toml).
 APP_RUN_KEYS = frozenset(
-    {"budget_usd", "thinking", "refine_mode", "auto_review", "review_depth", "claude_plan"}
+    {
+        "budget_usd",
+        "thinking",
+        "refine_mode",
+        "auto_review",
+        "review_depth",
+        "claude_plan",
+        "core_v2",
+    }
 )
 # Transport and pricing only. kind is always "openai"; the key's secret-store entry is derived
 # from the name, so a file edit cannot make us read another variable (``HOME``, a cloud key).

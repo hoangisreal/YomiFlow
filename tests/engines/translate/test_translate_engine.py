@@ -1042,7 +1042,8 @@ def test_native_windows_known_at_and_selective_cache(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("cut", [True, False])
-def test_native_repairs_only_uncertain_lines(tmp_path: Path, cut: bool) -> None:
+@pytest.mark.parametrize("indent", ["", "　"])
+def test_native_repairs_only_uncertain_lines(tmp_path: Path, cut: bool, indent: str) -> None:
     pytest.importorskip("yf_context")
     db = tmp_path / "v.db"
     conn = connect(db)
@@ -1060,8 +1061,8 @@ def test_native_repairs_only_uncertain_lines(tmp_path: Path, cut: bool) -> None:
         attempts.append(req.messages[-1].content)
         if len(attempts) == 1:
             if cut:
-                raise TruncatedError("cut", partial_text="[1] Một viên đá rơi.\n[2] Một")
-            return "[1] Một viên đá rơi.\n[2] Cánh cửa đóng.\n[2] Cánh cửa mở."
+                raise TruncatedError("cut", partial_text=f"[1] Một viên đá rơi.\n{indent}[2] Một")
+            return f"[1] Một viên đá rơi.\n[2] Cánh cửa đóng.\n{indent}[2] Cánh cửa mở."
         return "[2] Một cánh cửa mở."
 
     stats = _translator(db, MockProvider(responder=answer), core_v2=True).translate_volume(vol)
@@ -1148,3 +1149,101 @@ def test_native_identical_chapter_in_another_volume_is_not_a_hit(tmp_path: Path)
         stats = _translator(db, mock, core_v2=True).translate_volume(vol, chapter_ids=[first.id])
         assert stats.segments_written == 1 and stats.segments_cached == 0
     assert len(mock.calls) == 2
+
+
+def test_helium_extends_only_exact_prior_turns(tmp_path: Path) -> None:
+    pytest.importorskip("yf_context")
+    db = tmp_path / "a.db"
+    conn = connect(db)
+    vol = import_epub(
+        conn,
+        build_epub(
+            tmp_path / "a.epub",
+            [
+                Chapter("a.xhtml", "A", "<p>A stone fell.</p><hr/><p>A bell rang.</p>"),
+                Chapter("b.xhtml", "B", "<p>A door opened.</p>"),
+            ],
+        ),
+        books_dir=tmp_path / "books",
+    )
+    mock = MockProvider(["[1] Một viên đá rơi.", "[2] Chuông reo vang.", "[1] Một cánh cửa mở."])
+    mock.name = "agy"
+    stats = Translator(
+        db, runner=_runner(mock), model="test", concurrency=1, core_v2=True
+    ).translate_volume(vol)
+    assert stats.segments_written == 3
+    first, second, last = [c.messages for c in mock.calls]
+    assert len(first) == len(last) == 2 and "bell" not in first[-1].content
+    assert second[:-2] == first and second[-2].content == "[1] Một viên đá rơi."
+    assert "bell" in second[-1].content and "stone" not in second[-1].content
+    assert "bell" not in last[-1].content
+
+
+def test_window_cache_distinguishes_identical_source_lines(tmp_path: Path) -> None:
+    pytest.importorskip("yf_context")
+    db = tmp_path / "repeat.db"
+    conn = connect(db)
+    body = "<p>Come along now.</p><p>Come along now.</p>"
+    vol = import_epub(
+        conn,
+        build_epub(tmp_path / "r.epub", [Chapter("a.xhtml", "A", body)]),
+        books_dir=tmp_path / "books",
+    )
+    mock = MockProvider(["[1] Đến đây nào cậu.\n[2] Đến đây nào anh."])
+    _translator(db, mock, core_v2=True).translate_volume(vol)
+    ids = [s.id for s in repo.list_segments(conn, volume_id=vol)]
+    repo.clear_machine_translations(conn, segment_ids=ids)
+    stats = _translator(db, mock, core_v2=True).translate_volume(vol)
+    assert stats.segments_cached == 2
+    rows = repo.get_translations(conn, ids)
+    assert [rows[i].text for i in ids] == ["Đến đây nào cậu.", "Đến đây nào anh."]
+
+
+def test_native_cut_fallback_keeps_its_origin(tmp_path: Path) -> None:
+    pytest.importorskip("yf_context")
+    db = tmp_path / "cap.db"
+    conn = connect(db)
+    body = "<p>A stone fell.</p><p>A door opened.</p>"
+    vol = import_epub(
+        conn,
+        build_epub(tmp_path / "r.epub", [Chapter("a.xhtml", "A", body)]),
+        books_dir=tmp_path / "books",
+    )
+    primary = MockProvider([RefusalError("blocked"), "[2] Cánh cửa mở."])
+    spare = MockProvider([TruncatedError("cut", partial_text="[1] Một viên đá rơi.\n[2] Cánh")])
+    _translator(db, primary, core_v2=True, fallback=(_runner(spare), "spare")).translate_volume(vol)
+    first = repo.list_segments(conn, volume_id=vol)[0].id
+    tr = repo.get_translations(conn, [first])[first]
+    assert (tr.origin, tr.model, tr.flag) == ("fallback", "spare", "fallback")
+
+
+def test_helium_split_does_not_invent_previous_turn(tmp_path: Path) -> None:
+    pytest.importorskip("yf_context")
+    db = tmp_path / "cap.db"
+    conn = connect(db)
+    body = "<p>A stone fell.</p><p>A door opened.</p>"
+    vol = import_epub(
+        conn,
+        build_epub(tmp_path / "r.epub", [Chapter("a.xhtml", "A", body)]),
+        books_dir=tmp_path / "books",
+    )
+    mock = MockProvider([TruncatedError("cut"), "[1] Một viên đá rơi.", "[2] Cánh cửa mở."])
+    mock.name = "agy"
+    _translator(db, mock, core_v2=True).translate_volume(vol)
+    assert len(mock.calls) == 3
+    assert (
+        len(mock.calls[-1].messages) == 2 and "door opened" in mock.calls[-1].messages[-1].content
+    )
+
+
+def test_helium_session_budget_counts_japanese_source_weight() -> None:
+    from yomiflow.engines.translate.core_v2 import ChapterSession
+
+    session = ChapterSession("ja")
+    route = ("agy", "test", "off")
+    # 40 Japanese characters alone cost 32 tokens. Treating them as English
+    # would fit two windows in 50, continuing the same conversation.
+    prefix, ask = session.prepare("rules", "森" * 40, "[1]", route, 50)
+    session.accept(prefix, ask, "Rừng.")
+    second, _ = session.prepare("rules", "空" * 40, "[2]", route, 50)
+    assert [m.role for m in second] == ["system"]

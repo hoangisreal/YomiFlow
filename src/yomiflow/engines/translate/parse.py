@@ -96,7 +96,9 @@ def _continues(line: str, current: int, open_tag: bool, next_numbered: int | Non
     return next_numbered == current + 1 and _OPEN_QUOTE.match(line) is not None
 
 
-def parse_output(text: str) -> dict[int, ParsedLine]:
+def parse_output(
+    text: str, *, numbered: list[tuple[int, str]] | None = None
+) -> dict[int, ParsedLine]:
     """``[n] text ⟦notes⟧`` lines → {n: ParsedLine}; commentary never reaches the book."""
     out: dict[int, ParsedLine] = {}
     current: int | None = None
@@ -115,6 +117,8 @@ def parse_output(text: str) -> dict[int, ParsedLine]:
             in_unclosed_tn = False
             current = int(m.group(1))
             body = m.group(2)
+            if numbered is not None:
+                numbered.append((current, body))
             if current in out:  # a duplicate id: keep the first, the model repeated itself
                 current = None
                 continue

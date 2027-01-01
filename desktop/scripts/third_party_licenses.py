@@ -448,8 +448,9 @@ def collect(platform: str) -> list[Component]:
         *python_sboms(names),
         *js_components(pnpm_listing(ROOT / "desktop/app")),
         *rust_components(cargo_metadata(ROOT / "desktop/src-tauri/Cargo.toml")),
+        *rust_components(cargo_metadata(ROOT / "bench/context/Cargo.toml")),
     ]
-    return [with_fallback(c) for c in components]
+    return list({(c.ecosystem, c.name, c.version): with_fallback(c) for c in components}.values())
 
 
 def main(argv: list[str] | None = None) -> int:

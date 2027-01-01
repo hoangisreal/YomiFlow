@@ -4742,6 +4742,16 @@ export interface components {
              */
             auto_review: boolean;
             /**
+             * Core V2
+             * @default false
+             */
+            core_v2: boolean;
+            /**
+             * Core V2 Available
+             * @default false
+             */
+            core_v2_available: boolean;
+            /**
              * Refine Mode
              * @default session
              * @enum {string}

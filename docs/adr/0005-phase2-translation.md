@@ -51,3 +51,11 @@ A window cache hit requires the actual message prefix and request, not just sour
 Existing saved translations remain checkpoints, not cache entries: compare engines on
 separate copies. Preserve the scene-level request/answer for later editing, as with
 v1 split batches. Do not infer provider cache hits from local reuse.
+
+### Bounded AGY continuation (0.8 candidate)
+
+For AGY only, keep a chapter's consecutive successful windows as exact alternating
+turns up to the session budget. Each new user turn contains both the source window
+and its request. Start over on a route change, skipped window, repair, cache hit or
+chapter boundary. Never replay a later chapter or synthesize an assistant reply.
+The cache key includes the actual history. The generic API path stays stateless.

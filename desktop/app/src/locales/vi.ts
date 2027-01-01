@@ -1511,6 +1511,7 @@ export const vi = {
     at: '(bước {{step}}, model {{model}})',
   },
   errors: {
+    core_v2_unavailable: 'Thiếu mô-đun Rust cho Core v2. Hãy tắt Core v2 hoặc cài bản có mô-đun này.',
     picture_source: 'Không đọc được ảnh từ sách gốc.',
     image_unsupported: 'Chọn agy:gemini-helium-low và dùng phiên bản agy có hỗ trợ ảnh.',
     invalid_caption: 'Ảnh hoặc chú thích không hợp lệ.',
@@ -1928,6 +1929,8 @@ export const vi = {
     },
     depthHint: 'Đọc mẫu xem 12 đoạn mỗi chương rồi cho điểm. Đọc cả tập đối chiếu mọi đoạn với nguyên văn và chỉ ra từng đoạn sai, không cho điểm; cách này tốn hơn, câu hỏi trước khi chạy có ghi giá.',
     wholeEffort: 'Đọc cả tập nên để mức suy luận của Tổng duyệt AI là Vừa. Trên một tập thật, mức Vừa chỉ ra khoảng gấp ba số đoạn sai so với Thấp và viết khoảng 2,3 lần số token.',
+    coreToggle: 'Dùng Core v2 khi dịch',
+    coreHint: 'Thử nghiệm: chỉ gửi ngữ cảnh liên quan và giữ mốc đổi xưng hô. Không dịch lại những đoạn đã lưu.',
     autoReviewToggle: 'Tổng duyệt AI cả khi dịch từng bước',
     autoReviewHint: 'Sau khi dịch và soát lỗi xong, tự động xử lý cảnh báo QA, rà nhất quán và đọc lại bản dịch.',
     saved: 'Đã lưu cài đặt tổng duyệt',

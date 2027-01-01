@@ -25,7 +25,7 @@ Shell
 - `src-tauri/src/sidecar/tests.rs`, `src-tauri/src/updater/tests.rs`, `src-tauri/src/dropped/tests.rs`: no window
 
 Sidecar and scripts
-- `sidecar/build.py`: `main` (PyInstaller) · `sidecar/entry.py`: its entry point
+- `sidecar/build.py`: `main` (PyInstaller), `build_native` (PyO3) · `sidecar/entry.py`: its entry point
 - `scripts/openapi.py`: `schema` (API snapshot the frontend types come from)
 - `scripts/e2e_server.py`: sidecar with the echo model for Playwright
 - `scripts/perf_library_server.py`: `add_books`, `add_long_novel` (200 invented books with full-size covers and a novel

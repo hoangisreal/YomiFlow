@@ -32,7 +32,7 @@ from yomiflow.engines.translate.answers import (
 from yomiflow.engines.translate.budget import (
     group_parts,
 )
-from yomiflow.engines.translate.core_v2 import VERSION, CorePlan
+from yomiflow.engines.translate.core_v2 import VERSION, ChapterSession, CorePlan
 from yomiflow.engines.translate.fix import LineFixer
 from yomiflow.engines.translate.refine import SceneEditor
 from yomiflow.engines.translate.rescue import LineRescuer
@@ -485,6 +485,7 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
             scenes = repo.list_scenes(conn, chapter_id)
             if ctx.plan:
                 self._tls.scale = 1.0
+                self._tls.session = ChapterSession(ctx.lang)
                 parts = [[sc] for sc in scenes]
             else:
                 parts = group_parts(scenes, self.session_cap)
@@ -685,6 +686,8 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                 history += _exchange(turn.request, turn.response)
                 continue
             if turn is not None and not forced and all(s.id in translations for s in need):
+                if ctx.plan:
+                    self._tls.session = ChapterSession(ctx.lang)
                 history += _exchange(turn.request, turn.response)
                 self._tick(reused=True)
             else:
@@ -788,25 +791,25 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                 sub = [u for u in utt_ids if int(u.split("#", 1)[0]) in ords]
                 ask = prompt.scene_request(scene.ordinal, [s.ordinal for s in group], sub)
                 body = ctx.plan.window(chapter, group, self.session_cap)
-                prefix = [
-                    Message(role="system", content=ctx.system),
-                    Message(role="user", content=body),
-                    Message(role="assistant", content=prompt.ACK),
-                ]
+                session: ChapterSession = self._tls.session
+                route = (
+                    self.runner.provider.name,
+                    self.model,
+                    str(self.runner.thinking or self.thinking),
+                )
+                prefix, ask = session.prepare(ctx.system, body, ask, route, self.session_cap)
                 material = json.dumps(
                     [
                         VERSION,
                         ctx.volume.id,
                         ctx.volume.ordinal,
-                        prompt.ACK,
-                        self.runner.provider.name,
+                        route,
                         self.temperature,
                         self.thinking,
                         self.runner.thinking,
                         self.max_output_tokens,
                         chapter.ordinal,
-                        ctx.system,
-                        body,
+                        [(m.role, m.content) for m in prefix],
                         ask,
                     ],
                     ensure_ascii=False,

@@ -14,11 +14,12 @@ from yomiflow.content.bible.model import Bible, Edge, render_character_list, ren
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.budget import estimate_source_tokens
 from yomiflow.engines.translate.parse import ParsedLine, parse_output
+from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
 from yomiflow.shared.source_lang import JA_SCRIPT, strip_ruby
 
 type Position = tuple[int, int, int]
-VERSION = "core-v2.3"
+VERSION = "core-v2.4"
 
 
 def normalize_ids(text: str) -> str:
@@ -28,6 +29,17 @@ def normalize_ids(text: str) -> str:
 
 def native() -> ModuleType:
     return importlib.import_module("yf_context")
+
+
+def available() -> bool:
+    try:
+        module = native()
+    except ImportError, OSError:
+        return False
+    return all(
+        hasattr(module, attr)
+        for attr in ("Index", "Memory", "compile_context", "conflicts", "batches")
+    ) and hasattr(module.Memory, "before")
 
 
 def _names(values: list[str]) -> list[tuple[str, bool]]:
@@ -170,10 +182,51 @@ class CorePlan:
             header.append(memory)
         return "\n\n".join([*header, body])
 
-    def parse(self, reply: str) -> dict[int, ParsedLine]:
-        reply = normalize_ids(reply)
-        rows = [
-            (int(n), line) for n, line in re.findall(r"^[ \t`]*\[(\d{1,12})\](.*)$", reply, re.M)
+    def parse(self, reply: str, *, truncated: bool = False) -> dict[int, ParsedLine]:
+        rows: list[tuple[int, str]] = []
+        lines = parse_output(normalize_ids(reply), numbered=rows)
+        # IDs outside any book's range cannot be sent to usize.
+        bad = self.native.conflicts([(n, body) for n, body in rows if n <= 2**31 - 1])
+        if truncated and rows:
+            bad.add(rows[-1][0])
+        return {n: line for n, line in lines.items() if n not in bad and n <= 2**31 - 1}
+
+
+class ChapterSession:
+    """A worker's previous AGY exchange, never shared across chapters."""
+
+    def __init__(self, lang: str) -> None:
+        self.lang = lang
+        self.turns: list[Message] = []
+        self.route: tuple[str, str, str] | None = None
+        self.tokens = 0
+
+    def prepare(
+        self, system: str, body: str, ask: str, route: tuple[str, str, str], cap: int
+    ) -> tuple[list[Message], str]:
+        previous, self.turns = self.turns, []
+        start = [Message(role="system", content=system)]
+        if route[0] != "agy":
+            return [
+                *start,
+                Message(role="user", content=body),
+                Message(role="assistant", content=prompt.ACK),
+            ], ask
+        current = body + "\n\n" + ask
+        if (
+            route == self.route
+            and previous
+            and self.tokens + estimate_source_tokens(current, self.lang) <= cap
+        ):
+            return previous, current
+        self.route = route
+        self.tokens = 0
+        return start, current
+
+    def accept(self, prefix: list[Message], ask: str, answer: str) -> None:
+        self.turns = [
+            *prefix,
+            Message(role="user", content=ask),
+            Message(role="assistant", content=answer),
         ]
-        bad = self.native.conflicts(rows)
-        return {n: line for n, line in parse_output(reply).items() if n not in bad}
+        self.tokens += estimate_source_tokens(ask, self.lang) + estimate_source_tokens(answer)

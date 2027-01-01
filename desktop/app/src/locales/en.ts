@@ -1589,6 +1589,7 @@ export const en: Dict = {
     at: '(step: {{step}}, model: {{model}})',
   },
   errors: {
+    core_v2_unavailable: 'The Core v2 Rust module is missing. Turn off Core v2 or install a build that includes it.',
     picture_source: 'Cannot read images from the original EPUB.',
     image_unsupported: 'Select agy:gemini-helium-low and use a version of agy that supports images.',
     invalid_caption: 'Unsupported image or invalid caption.',
@@ -2014,6 +2015,8 @@ export const en: Dict = {
     },
     depthHint: 'A sample is 12 lines per chapter, with a score. The whole volume compares every line with the original and names the wrong ones, without a score; it costs more, and the question before a run names the price.',
     wholeEffort: 'For the whole volume, set the AI review effort to Medium. On one real volume it named about three times as many wrong lines as Low, for about 2.3 times the output tokens.',
+    coreToggle: 'Use Core v2 for translation',
+    coreHint: 'Experimental: limit context to relevant passages and track when forms of address change. Saved translations are kept.',
     autoReviewToggle: 'AI review after step-by-step runs too',
     autoReviewHint: 'Automatically resolves open QA findings, checks consistency, and reads the translation again.',
     saved: 'Saved review settings',

@@ -34,11 +34,26 @@ export function ReviewDefaults() {
   })
   if (query.isPending) return <Loading />
   if (query.isError) return <ErrorBox error={query.error} onRetry={() => void query.refetch()} />
-  const data = query.data
+  const data = save.isPending ? save.variables : query.data
   const level = stages.data && run.data && effortOf(stages.data, 'review', run.data.thinking)
   return (
     <Card title={t('review.settingsTitle')}>
       <div className="space-y-4 text-sm">
+        <label className="flex items-start gap-3">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 accent-moss"
+            checked={data.core_v2 ?? false}
+            disabled={save.isPending || (!data.core_v2_available && !data.core_v2)}
+            onChange={(e) => save.mutate({ ...data, core_v2: e.target.checked })}
+          />
+          <span>
+            <span className="font-medium">{t('review.coreToggle')}</span>
+            <span className="block text-xs text-ink-muted">
+              {data.core_v2_available ? t('review.coreHint') : t('errors.core_v2_unavailable')}
+            </span>
+          </span>
+        </label>
         <p className="text-ink-muted">{t('review.settingsHint')}</p>
         <fieldset className="space-y-2">
           <legend className="mb-2 font-medium">{t('review.refineMode')}</legend>

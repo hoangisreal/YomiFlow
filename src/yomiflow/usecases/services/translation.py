@@ -10,6 +10,7 @@ from collections.abc import Collection
 from typing import Literal
 
 from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.translate.core_v2 import available
 from yomiflow.engines.translate.engine import Translator
 from yomiflow.engines.translate.state import RouteEntry, RunStats
 from yomiflow.infra.llm.base import model_family
@@ -342,6 +343,8 @@ def translate(
     progress: Progress | None = None,
     cancel: threading.Event | None = None,
 ) -> RunStats:
+    if settings.core_v2 and not available():
+        raise coded(ValueError("Thiếu mô-đun Rust cho Core v2."), "core_v2_unavailable")
     eng = translator(settings, volume_id, progress=progress, cancel=cancel)
     with _live_route(volume_id, eng):
         stats = eng.translate_volume(volume_id, chapter_ids=chapter_ids)

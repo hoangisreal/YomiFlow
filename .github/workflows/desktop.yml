@@ -59,6 +59,14 @@ jobs:
       # unless told not to, so the freeze says --no-dev too (release audit).
       - run: uv sync --locked --no-dev --group build
 
+      # The same compiler as desktop/src-tauri/rust-toolchain.toml (a test keeps them equal).
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: desktop/src-tauri
+
       - name: Freeze sidecar (PyInstaller onedir)
         run: uv run --no-dev --group build python desktop/sidecar/build.py
 
@@ -88,14 +96,6 @@ jobs:
           cache-dependency-path: |
             desktop/pnpm-lock.yaml
             desktop/app/pnpm-lock.yaml
-      # The same compiler as desktop/src-tauri/rust-toolchain.toml (a test keeps them equal).
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: 1.100.1
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: desktop/src-tauri
-
       - run: pnpm --dir desktop install --frozen-lockfile
       - name: Build the UI (React, served from disk by the shell)
         run: |

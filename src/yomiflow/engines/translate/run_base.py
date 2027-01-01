@@ -393,9 +393,15 @@ class RunBase:
                 gate=self._gate,
             )
         except LLMError:
+            if self.core_v2:
+                self._tls.continuation = None
             if self._halt.is_set():  # stopped, not failed: no fallback, no line marked as failed
                 raise Cancelled from None
             raise
+        if self.core_v2:
+            self._tls.continuation = (
+                (messages, result.text) if purpose == "translate.scene" else None
+            )
         if self.core_v2 and purpose == "translate.scene":
             self._tls.produced = result.usage.output_tokens
             self._tls.latency = result.latency_ms

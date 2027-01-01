@@ -5969,6 +5969,16 @@
       "title": "Auto Review",
       "type": "boolean"
      },
+     "core_v2": {
+      "default": false,
+      "title": "Core V2",
+      "type": "boolean"
+     },
+     "core_v2_available": {
+      "default": false,
+      "title": "Core V2 Available",
+      "type": "boolean"
+     },
      "refine_mode": {
       "default": "session",
       "enum": [

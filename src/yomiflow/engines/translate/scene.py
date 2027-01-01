@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import re
 import sqlite3
 from dataclasses import dataclass
 from itertools import pairwise
@@ -170,6 +169,8 @@ class SceneTranslator(RunBase):
         # The same words again later on may be another speaker, or mean something else: that line
         # has an answer of its own. The first keeps the key it always had.
         repeats: dict[int, int] = getattr(self._tls, "repeats", {})
+        if ctx.plan:
+            repeats = {s.id: s.ordinal for s in need}
         keys = {
             s.id: repo.cache_key(
                 source_text=s.source_text,
@@ -211,7 +212,17 @@ class SceneTranslator(RunBase):
                 need = []
 
         if need:
-            self._call_and_repair(conn, ctx, scene, need, request, history, keys, utt_ids)
+            accepted = self._call_and_repair(
+                conn, ctx, scene, need, request, history, keys, utt_ids
+            )
+            if (
+                ctx.plan
+                and self.runner.provider.name == "agy"
+                and len(accepted) == len(need)
+                and self._tls.continuation
+                and self._tls.continuation[0] == [*history, Message(role="user", content=request)]
+            ):
+                self._tls.session.accept(history, request, self._tls.continuation[1])
 
     def _call_and_repair(
         self,
@@ -237,6 +248,7 @@ class SceneTranslator(RunBase):
             return self._sequential(conn, ctx, scene, batches, history, keys, utt_ids, depth)
         try:
             if ctx.plan:
+                self._tls.cut_spare = None
                 self._tls.produced = 0
                 self._tls.latency = 0
             result = self._call_once(conn, ctx, scene, need, request, history, keys)
@@ -260,17 +272,14 @@ class SceneTranslator(RunBase):
             if ctx.plan:
                 self._tls.scale = max(0.4, self._tls.scale * 0.6)
                 # Only blocks closed by a subsequent numbered line are complete.
-                partial = normalize_ids(exc.partial_text)
-                parsed = ctx.plan.parse(partial)
-                last = re.findall(r"(?m)^[ \t`]*\[(\d{1,12})\]", partial)
-                if last:
-                    parsed.pop(int(last[-1]), None)
+                parsed = ctx.plan.parse(exc.partial_text, truncated=True)
                 by_ord = {s.ordinal: s for s in need}
                 accepted: dict[int, ParsedLine] = {}
                 self._accept(parsed, by_ord, accepted, {}, by_ord, lang=ctx.lang)
                 self._limit_translator_notes(conn, ctx, by_ord, accepted)
                 index, route = self._pinned()
-                origin = "fallback" if index else "llm"
+                spare = self._tls.cut_spare
+                origin = "fallback" if index or spare else "llm"
                 for n, line in accepted.items():
                     self._write(
                         conn,
@@ -279,8 +288,8 @@ class SceneTranslator(RunBase):
                         origin,
                         line.notes_text(),
                         "",
-                        "fallback" if index else None,
-                        route[index].model,
+                        "fallback" if origin == "fallback" else None,
+                        spare or route[index].model,
                     )
                 if accepted:
                     left = [s for s in need if s.ordinal not in accepted]
@@ -382,11 +391,15 @@ class SceneTranslator(RunBase):
                 sub_pairs,
                 dynamic_context=sub_dyn,
             )
+            if ctx.plan and self.runner.provider.name == "agy":
+                assert chapter is not None
+                turns = history[:1]
+                sub_req = ctx.plan.window(chapter, group, self.session_cap) + "\n\n" + sub_req
             got = self._call_and_repair(
                 conn, ctx, scene, group, sub_req, turns, keys, sub_utts, depth
             )
             out.update(got)
-            if got:
+            if got and not (ctx.plan and self.runner.provider.name == "agy"):
                 answer = "\n".join(
                     f"[{n}] {line.text}" + (f" {line.notes_text()}" if line.notes_text() else "")
                     for n, line in sorted(got.items())
@@ -464,8 +477,9 @@ class SceneTranslator(RunBase):
         """The scene's own model: its reply holds at least one of the lines asked for."""
         runner, model = route[index].runner, route[index].model
         # Keyed by model too: after a switch, the next model may well accept this session.
+        scope = messages if self.core_v2 else messages[:-1][:2]
         prefix = hashlib.sha256(
-            "\x1e".join([model, *(m.content for m in messages[:-1][:2])]).encode()
+            "\x1e".join([model, *(m.content for m in scope)]).encode()
         ).hexdigest()
         with self._lock:
             if prefix in self._rejected_prefixes:
@@ -583,6 +597,9 @@ class SceneTranslator(RunBase):
             logger.warning("cảnh %d: %s; chuyển sang %s", scene.id, reason, model)
             try:
                 reply = self._complete(runner, model, messages, "translate.fallback")
+            except TruncatedError:
+                self._tls.cut_spare = model
+                raise
             except AccountError as exc:
                 if not in_route:
                     # The legacy fallback stops the run as before, but must not read as the

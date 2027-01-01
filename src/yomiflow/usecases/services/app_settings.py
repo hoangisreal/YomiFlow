@@ -8,6 +8,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from yomiflow.engines.translate.core_v2 import available
 from yomiflow.engines.translate.reading import ReviewDepth
 from yomiflow.engines.translate.state import EditMode
 from yomiflow.infra.llm.types import Thinking
@@ -197,6 +198,8 @@ class ReviewSettingsView(BaseModel):
     refine_mode: EditMode = "session"
     auto_review: bool = False
     review_depth: ReviewDepth = "sample"
+    core_v2: bool = False
+    core_v2_available: bool = False
 
 
 def review_settings_view(settings: Settings) -> ReviewSettingsView:
@@ -204,6 +207,8 @@ def review_settings_view(settings: Settings) -> ReviewSettingsView:
         refine_mode=settings.refine_mode,
         auto_review=settings.auto_review,
         review_depth=settings.review_depth,
+        core_v2=settings.core_v2,
+        core_v2_available=available(),
     )
 
 
@@ -214,13 +219,20 @@ def set_review_settings(
     with guard:
         app = load_app_settings(settings.app_settings_file)
         run = app.get("run")
+        # Older clients do not send this key; editing review must not switch engines.
+        enabled = body.core_v2 if "core_v2" in body.model_fields_set else settings.core_v2
+        if enabled and not settings.core_v2 and not available():
+            raise coded(ValueError("Thiếu mô-đun Rust cho Core v2."), "core_v2_unavailable")
         app["run"] = {
             **(run if isinstance(run, dict) else {}),
+            "core_v2": enabled,
             "refine_mode": body.refine_mode,
             "auto_review": body.auto_review,
             "review_depth": body.review_depth,
         }
-        _write_app_settings(settings, app, ("refine_mode", "auto_review", "review_depth"))
+        _write_app_settings(
+            settings, app, ("refine_mode", "auto_review", "review_depth", "core_v2")
+        )
     return review_settings_view(settings)
 
 

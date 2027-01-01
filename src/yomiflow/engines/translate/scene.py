@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import sqlite3
 from dataclasses import dataclass
+from itertools import pairwise
 
 from yomiflow.content.bible.model import (
     render_dynamic_context,
@@ -19,7 +21,6 @@ from yomiflow.engines.lines import (
 from yomiflow.engines.translate import prompt
 from yomiflow.engines.translate.answers import (
     answer_lines,
-    scene_answer,
 )
 from yomiflow.engines.translate.budget import (
     MIN_BATCH_BUDGET,
@@ -27,6 +28,7 @@ from yomiflow.engines.translate.budget import (
     REASONING_RESERVE,
     estimate_output_tokens,
 )
+from yomiflow.engines.translate.core_v2 import native, normalize_ids
 from yomiflow.engines.translate.parse import (
     ParsedLine,
     parse_output,
@@ -60,7 +62,6 @@ from yomiflow.infra.llm.errors import (
 from yomiflow.infra.llm.runtime import LLMRunner, StopSignal
 from yomiflow.infra.llm.types import Message
 from yomiflow.infra.store import repo
-from yomiflow.infra.store.db import transaction
 from yomiflow.shared.errors import Cancelled, coded
 
 logger = logging.getLogger(__name__)
@@ -148,41 +149,19 @@ class SceneTranslator(RunBase):
         )
         return render_edges(ctx.bible, edges) if edges else ""
 
-    def _translate_scene(
+    def _translate_window(
         self,
         conn: sqlite3.Connection,
         ctx: Ctx,
         scene: repo.SceneRow,
-        segs: list[repo.SegmentRow],
         need: list[repo.SegmentRow],
-        translations: dict[int, repo.TranslationRow],
-        utt_by_seg: dict[int, list[repo.UtteranceRow]],
+        request: str,
         history: list[Message],
         context_hash: str,
         forced: bool,
-        *,
-        written: bool = False,
-    ) -> tuple[str, str]:
-        """``written``: every line of ``need`` is already in the DB (an account error, or the end
-        of an earlier run, hit after the last write); only the scene turn is stored, nothing is
-        asked again."""
-        locked_count = sum(
-            1 for s in segs if s.id in translations and translations[s.id].human_locked
-        )
-        utt_ids = [
-            f"{s.ordinal}#{u.idx}" + ("(nghĩ)" if u.kind == "thought" else "")
-            for s in need
-            for u in utt_by_seg.get(s.id, [])
-        ]
-        dyn = getattr(self._tls, "scene_dynamic", {}).get(scene.id, "")
-        request = prompt.scene_request(
-            scene.ordinal,
-            [s.ordinal for s in need],
-            utt_ids,
-            getattr(self._tls, "scene_pairs", {}).get(scene.id, ""),
-            dynamic_context=dyn,
-        )
-        final: dict[int, ParsedLine] = {}
+        utt_ids: list[str],
+        dyn: str,
+    ) -> None:
         effective_hash = (
             hashlib.sha256((context_hash + "\x1e" + dyn).encode()).hexdigest()[:24]
             if dyn
@@ -209,7 +188,7 @@ class SceneTranslator(RunBase):
             t.flag == repo.RESTART_FLAG
             for t in repo.get_translations(conn, [s.id for s in need]).values()
         )
-        if ctx.use_cache and not forced and not replaced and need and not written:
+        if ctx.use_cache and not forced and not replaced and need:
             hits = {s.id: repo.cache_get(conn, keys[s.id]) for s in need}
             if all(h is not None for h in hits.values()):
                 room = self._note_room(conn, ctx, need[0].chapter_id, {s.id for s in need})
@@ -227,31 +206,12 @@ class SceneTranslator(RunBase):
                             )
                             note_text = without_translator_note(note_text)
                     self._write(conn, s, h.text, "cache", note_text, keys[s.id], None)
-                    final[s.ordinal] = ParsedLine(h.text)
                 with self._lock:
                     self._stats.segments_cached += len(need)
                 need = []
 
-        if need and not written:
-            final.update(
-                self._call_and_repair(conn, ctx, scene, need, request, history, keys, utt_ids)
-            )
-
-        # Untranslated lines are left out: never show the model English as its own answer.
-        response = scene_answer(conn, segs)
-        with transaction(conn):
-            repo.put_scene_turn(
-                conn,
-                scene_id=scene.id,
-                request=request,
-                response=response,
-                snapshot_hash=ctx.digest,
-                model=self.model,
-            )
-        with self._lock:
-            self._stats.scenes += 1
-            self._stats.segments_locked += locked_count
-        return request, response
+        if need:
+            self._call_and_repair(conn, ctx, scene, need, request, history, keys, utt_ids)
 
     def _call_and_repair(
         self,
@@ -272,11 +232,23 @@ class SceneTranslator(RunBase):
         scene would always hit max_tokens and be paid for twice. Halving stays as a safety
         net for a model that loops until max_tokens anyway.
         """
-        batches = self._batches(need, utt_ids, ctx.lang)
+        batches = [need] if ctx.plan else self._batches(need, utt_ids, ctx.lang)
         if len(batches) > 1:
             return self._sequential(conn, ctx, scene, batches, history, keys, utt_ids, depth)
         try:
-            return self._call_once(conn, ctx, scene, need, request, history, keys)
+            if ctx.plan:
+                self._tls.produced = 0
+                self._tls.latency = 0
+            result = self._call_once(conn, ctx, scene, need, request, history, keys)
+            if ctx.plan:
+                scale = self._tls.scale
+                estimate = sum(
+                    estimate_output_tokens(s.source_text, lang=ctx.lang) for s in need
+                ) + 8 * len(utt_ids)
+                slow = self._tls.latency > 90000
+                risk = self._tls.produced > 1.15 * estimate or slow or len(result) != len(need)
+                self._tls.scale = max(0.4, scale * 0.8) if risk else min(1.0, scale + 0.05)
+            return result
         except TruncatedError as exc:
             logger.warning(
                 "cảnh %d: câu trả lời bị cắt ở giới hạn đầu ra (%d đoạn, %d ký tự): %s",
@@ -285,6 +257,42 @@ class SceneTranslator(RunBase):
                 len(exc.partial_text),  # the text itself is in bad_reply, not in the log
                 exc,
             )
+            if ctx.plan:
+                self._tls.scale = max(0.4, self._tls.scale * 0.6)
+                # Only blocks closed by a subsequent numbered line are complete.
+                partial = normalize_ids(exc.partial_text)
+                parsed = ctx.plan.parse(partial)
+                last = re.findall(r"(?m)^[ \t`]*\[(\d{1,12})\]", partial)
+                if last:
+                    parsed.pop(int(last[-1]), None)
+                by_ord = {s.ordinal: s for s in need}
+                accepted: dict[int, ParsedLine] = {}
+                self._accept(parsed, by_ord, accepted, {}, by_ord, lang=ctx.lang)
+                self._limit_translator_notes(conn, ctx, by_ord, accepted)
+                index, route = self._pinned()
+                origin = "fallback" if index else "llm"
+                for n, line in accepted.items():
+                    self._write(
+                        conn,
+                        by_ord[n],
+                        line.text,
+                        origin,
+                        line.notes_text(),
+                        "",
+                        "fallback" if index else None,
+                        route[index].model,
+                    )
+                if accepted:
+                    left = [s for s in need if s.ordinal not in accepted]
+                    if left and depth < 2:
+                        accepted.update(
+                            self._sequential(
+                                conn, ctx, scene, [left], history, keys, utt_ids, depth + 1
+                            )
+                        )
+                    elif left:
+                        self._fail(conn, left, keys, "bản dịch bị cắt ở giới hạn token")
+                    return accepted
             if len(need) < 2 or depth >= 2:
                 self._fail(conn, need, keys, "bản dịch bị cắt ở giới hạn token")
                 return {}
@@ -293,7 +301,12 @@ class SceneTranslator(RunBase):
         return self._sequential(conn, ctx, scene, halves, history, keys, utt_ids, depth + 1)
 
     def _batches(
-        self, need: list[repo.SegmentRow], utt_ids: list[str], lang: str = "en"
+        self,
+        need: list[repo.SegmentRow],
+        utt_ids: list[str],
+        lang: str = "en",
+        *,
+        cuts: set[int] | None = None,
     ) -> list[list[repo.SegmentRow]]:
         notes: dict[int, int] = {}
         for u in utt_ids:
@@ -305,6 +318,21 @@ class SceneTranslator(RunBase):
         budget = OUTPUT_BUDGET * self.max_output_tokens
         if reserve:
             budget = max(MIN_BATCH_BUDGET, budget - reserve)
+        if cuts is not None:
+            costs = []
+            previous = 0
+            for s in need:
+                cost = estimate_output_tokens(s.source_text, notes.get(s.ordinal, 0), lang)
+                cost += 2 * s.source_text.count("<t")
+                costs.append((cost, any(previous < n <= s.ordinal for n in cuts)))
+                previous = s.ordinal
+            limit = min(
+                self.max_output_tokens * OUTPUT_BUDGET,
+                budget * getattr(self._tls, "scale", 1.0),
+                self.session_cap * 2.4,
+            )
+            ends = [0, *native().batches(costs, limit), len(need)]
+            return [need[a:b] for a, b in pairwise(ends)]
         batches: list[list[repo.SegmentRow]] = [[]]
         used = 0.0
         for s in need:
@@ -329,17 +357,22 @@ class SceneTranslator(RunBase):
     ) -> dict[int, ParsedLine]:
         out: dict[int, ParsedLine] = {}
         turns = list(history)
+        if ctx.plan:
+            # These retries see a different question; never populate the parent's cache.
+            keys = dict.fromkeys(keys, "")
         for group in groups:
             ords = {s.ordinal for s in group}
             sub_utts = [u for u in utt_ids if int(u.split("#", 1)[0]) in ords]
             chapter = getattr(self._tls, "scene_chapter", {}).get(scene.id)
-            if chapter is not None:
+            if ctx.plan:
+                sub_pairs = ""
+            elif chapter is not None:
                 sub_pairs = self._pairs_for(ctx, chapter, group)
             else:
                 sub_pairs = getattr(self._tls, "scene_pairs", {}).get(scene.id, "")
             sub_dyn = (
                 render_dynamic_context(ctx.noun_bank, " ".join(s.plain_text for s in group))
-                if ctx.noun_bank is not None
+                if ctx.noun_bank is not None and not ctx.plan
                 else ""
             )
             sub_req = prompt.scene_request(
@@ -444,7 +477,9 @@ class SceneTranslator(RunBase):
                 # new one (that would silence its breaker).
                 if self._is_active(index, route):
                     self._primary_ok = True
-            if not by_ord.keys().isdisjoint(parse_output(reply)):
+            if not by_ord.keys().isdisjoint(
+                parse_output(normalize_ids(reply) if self.core_v2 else reply)
+            ):
                 return self._answered(reply, index, route)
             runner.keep_bad_reply(
                 "translate.scene", model, "không có dòng [n] nào được yêu cầu", reply
@@ -579,7 +614,12 @@ class SceneTranslator(RunBase):
         accepted: dict[int, ParsedLine] = {}
         short: dict[int, ParsedLine] = {}
         problems = self._accept(
-            parse_output(got.reply), by_ord, accepted, short, by_ord, lang=ctx.lang
+            ctx.plan.parse(got.reply) if ctx.plan else parse_output(got.reply),
+            by_ord,
+            accepted,
+            short,
+            by_ord,
+            lang=ctx.lang,
         )
         if problems:
             self._keep_bad(got.runner, got.model, problems, got.reply, rescuer=got.rescuer)
@@ -613,7 +653,7 @@ class SceneTranslator(RunBase):
                 break
             talk.append(Message(role="assistant", content=fixed))
             problems = self._accept(
-                parse_output(fixed),
+                ctx.plan.parse(fixed) if ctx.plan else parse_output(fixed),
                 {n: by_ord[n] for n in problems},
                 accepted,
                 short,
@@ -667,7 +707,8 @@ class SceneTranslator(RunBase):
         except LLMError as exc:
             logger.warning("nhắc lại định dạng cho %s thất bại: %s", model, exc)
             return None
-        return None if by_ord.keys().isdisjoint(parse_output(again)) else again
+        checked = normalize_ids(again) if self.core_v2 else again
+        return None if by_ord.keys().isdisjoint(parse_output(checked)) else again
 
     def _ask_notes(
         self,

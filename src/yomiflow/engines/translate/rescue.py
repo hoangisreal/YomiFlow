@@ -71,9 +71,10 @@ class LineRescuer(RunBase):
             # The app translates this form (desktop/app/src/lib/jobs/progress.ts).
             self.progress(0.99, f"dịch riêng câu lỗi {n}/{len(by_scene)}")
             scene = repo.get_scene(conn, scene_id)
-            for start in range(0, len(ids), RESCUE_BATCH):
+            size = 1 if ctx.plan else RESCUE_BATCH
+            for start in range(0, len(ids), size):
                 with call_place(scene.chapter_id, scene_id):
-                    self._rescue_lines(conn, ctx, scene, ids[start : start + RESCUE_BATCH], ladder)
+                    self._rescue_lines(conn, ctx, scene, ids[start : start + size], ladder)
             self._complete_turn(conn, scene_id)
 
     def _rescue_lines(
@@ -100,10 +101,26 @@ class LineRescuer(RunBase):
             if self.cancel.is_set():
                 raise Cancelled
             self._await_offpeak(entry)
-            messages = [
-                Message(role="system", content=ctx.system),
-                Message(role="user", content=self._rescue_ask(conn, ctx, scene, segs, reasons)),
-            ]
+            if ctx.plan:
+                body = ctx.plan.window(
+                    repo.get_chapter(conn, scene.chapter_id), list(left.values()), self.session_cap
+                )
+                messages = [
+                    Message(role="system", content=ctx.system),
+                    Message(role="user", content=body),
+                    Message(role="assistant", content=prompt.ACK),
+                    Message(
+                        role="user",
+                        content=prompt.scene_request(
+                            scene.ordinal, list(left), utterance_ids(conn, list(left.values()))
+                        ),
+                    ),
+                ]
+            else:
+                messages = [
+                    Message(role="system", content=ctx.system),
+                    Message(role="user", content=self._rescue_ask(conn, ctx, scene, segs, reasons)),
+                ]
             try:
                 reply = self._complete(entry.runner, entry.model, messages, "translate.rescue")
             except AccountError as exc:
@@ -130,7 +147,14 @@ class LineRescuer(RunBase):
                 continue
             accepted: dict[int, ParsedLine] = {}
             short: dict[int, ParsedLine] = {}
-            problems = self._accept(parse_output(reply), left, accepted, short, left, lang=ctx.lang)
+            problems = self._accept(
+                ctx.plan.parse(reply) if ctx.plan else parse_output(reply),
+                left,
+                accepted,
+                short,
+                left,
+                lang=ctx.lang,
+            )
             if problems:
                 entry.runner.keep_bad_reply(
                     "translate.rescue",

@@ -31,7 +31,7 @@ from yomiflow.infra.llm.errors import (
     UnansweredError,
     llm_error_code,
 )
-from yomiflow.infra.llm.gate import shared_gate
+from yomiflow.infra.llm.gate import AdaptiveGate, shared_gate
 from yomiflow.infra.llm.pricing import Budget, ExtraPrices, cost_usd, estimate_cost, price_for
 from yomiflow.infra.llm.profiles import ProviderProfile, vendor_of
 from yomiflow.infra.llm.types import LLMRequest, LLMResult, Thinking, Usage
@@ -89,6 +89,7 @@ class _Place:
 
 
 # Passing it through every request would touch each caller for something only the runner needs.
+_adaptive: ContextVar[AdaptiveGate | None] = ContextVar("llm_adaptive", default=None)
 _place: ContextVar[_Place | None] = ContextVar("llm_place", default=None)
 
 
@@ -307,7 +308,9 @@ class LLMRunner:
             self.budget.limit_usd,
         )
 
-    def complete(self, request: LLMRequest, *, purpose: str) -> LLMResult:
+    def complete(
+        self, request: LLMRequest, *, purpose: str, gate: AdaptiveGate | None = None
+    ) -> LLMResult:
         self._check_priced(request.model)
         if self.thinking is not None:
             request = request.model_copy(update={"thinking": self.thinking})
@@ -324,7 +327,8 @@ class LLMRunner:
         request = self._fit_caps(request)
         spent, answered = 0.0, False
         try:
-            result, attempts = self._attempts(request, purpose, reserved)
+            with _adaptive.set(gate):
+                result, attempts = self._attempts(request, purpose, reserved)
             spent = self._cost(request.model, result.usage)
             answered = True
         except LLMError as exc:
@@ -409,7 +413,10 @@ class LLMRunner:
                     attempt + 1,
                     time.monotonic(),
                 )
-                with self._turn(retry=attempt > 0), _awaited(write_down):
+                stopped = self._cancel.is_set if attempt else self._stopped_waiting
+                gate = _adaptive.get()
+                slot = gate.turn(stopped) if gate else contextlib.nullcontext()
+                with slot, self._turn(retry=attempt > 0), _awaited(write_down):
                     result = self.provider.complete(request)
             except Cancelled:
                 if retried:

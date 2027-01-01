@@ -13,12 +13,14 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import sqlite3
 from collections import Counter
 from collections.abc import Callable, Sequence
 
 from yomiflow.content.bible.model import (
+    NounBank,
     render_dynamic_context,
 )
 from yomiflow.engines.translate import prompt
@@ -30,6 +32,7 @@ from yomiflow.engines.translate.answers import (
 from yomiflow.engines.translate.budget import (
     group_parts,
 )
+from yomiflow.engines.translate.core_v2 import VERSION, CorePlan
 from yomiflow.engines.translate.fix import LineFixer
 from yomiflow.engines.translate.refine import SceneEditor
 from yomiflow.engines.translate.rescue import LineRescuer
@@ -85,6 +88,14 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                 if chapter_ids is None or c.id in chapter_ids
             ]
             ctx = self._context(conn, volume_id, force=frozenset(), use_cache=True)
+            if self.core_v2:
+                ctx.plan = CorePlan(conn, ctx.volume, ctx.bible)
+                ctx.system = prompt.system_prompt(
+                    ctx.bible, ctx.lang, noun_bank=NounBank(), compact_tags=self.compact_tags
+                )
+                if self.concurrency > 1:
+                    weights = ctx.plan.weights
+                    chapters.sort(key=lambda c: -weights.get(c.id, 0))
             repo.set_volume_status(conn, volume_id, "translating")
             self._total_scenes = max(1, sum(len(repo.list_scenes(conn, c.id)) for c in chapters))
         self._run_chapters(ctx, [c.id for c in chapters])
@@ -472,7 +483,11 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         try:
             chapter = repo.get_chapter(conn, chapter_id)
             scenes = repo.list_scenes(conn, chapter_id)
-            parts = group_parts(scenes, self.session_cap)
+            if ctx.plan:
+                self._tls.scale = 1.0
+                parts = [[sc] for sc in scenes]
+            else:
+                parts = group_parts(scenes, self.session_cap)
             for part_no, part in enumerate(parts, start=1):
                 if only_until is not None and only_until not in {s.id for s in part}:
                     continue
@@ -496,6 +511,29 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
         seg_by_scene = {sc.id: repo.list_segments(conn, scene_id=sc.id) for sc in part}
         all_segs = [s for sc in part for s in seg_by_scene[sc.id]]
         if not all_segs:
+            return
+        if ctx.plan:
+            sc = part[0]
+            self._tls.scene_chapter = {sc.id: chapter}
+            by_seg: dict[int, list[repo.UtteranceRow]] = {}
+            for u in repo.list_utterances(conn, [s.id for s in all_segs]):
+                by_seg.setdefault(u.segment_id, []).append(u)
+            try:
+                self._run_scenes(
+                    conn,
+                    ctx,
+                    chapter,
+                    part,
+                    only_until,
+                    seg_by_scene,
+                    [],
+                    repo.get_scene_turns(conn, [sc.id]),
+                    by_seg,
+                    "",
+                )
+            finally:
+                self._tls.scene_chapter = {}
+                self._end_scenes()
             return
         first, last = all_segs[0].ordinal, all_segs[-1].ordinal
         vol = ctx.volume.ordinal
@@ -705,3 +743,95 @@ class Translator(SceneTranslator, SceneEditor, LineFixer, LineRescuer):
                 self._tick(reused=False)
             if only_until is not None and scene.id == only_until:
                 return
+
+    def _translate_scene(
+        self,
+        conn: sqlite3.Connection,
+        ctx: Ctx,
+        scene: repo.SceneRow,
+        segs: list[repo.SegmentRow],
+        need: list[repo.SegmentRow],
+        translations: dict[int, repo.TranslationRow],
+        utt_by_seg: dict[int, list[repo.UtteranceRow]],
+        history: list[Message],
+        context_hash: str,
+        forced: bool,
+        *,
+        written: bool = False,
+    ) -> tuple[str, str]:
+        """``written``: every line of ``need`` is already in the DB (an account error, or the end
+        of an earlier run, hit after the last write); only the scene turn is stored, nothing is
+        asked again."""
+        locked_count = sum(
+            1 for s in segs if s.id in translations and translations[s.id].human_locked
+        )
+        utt_ids = [
+            f"{s.ordinal}#{u.idx}" + ("(nghĩ)" if u.kind == "thought" else "")
+            for s in need
+            for u in utt_by_seg.get(s.id, [])
+        ]
+        dyn = getattr(self._tls, "scene_dynamic", {}).get(scene.id, "")
+        request = prompt.scene_request(
+            scene.ordinal,
+            [s.ordinal for s in need],
+            utt_ids,
+            getattr(self._tls, "scene_pairs", {}).get(scene.id, ""),
+            dynamic_context=dyn,
+        )
+        if ctx.plan and need and not written:
+            chapter = self._tls.scene_chapter[scene.id]
+            groups = self._batches(
+                need, utt_ids, ctx.lang, cuts=ctx.plan.cuts(chapter.ordinal, need)
+            )
+            for group in groups:
+                ords = {s.ordinal for s in group}
+                sub = [u for u in utt_ids if int(u.split("#", 1)[0]) in ords]
+                ask = prompt.scene_request(scene.ordinal, [s.ordinal for s in group], sub)
+                body = ctx.plan.window(chapter, group, self.session_cap)
+                prefix = [
+                    Message(role="system", content=ctx.system),
+                    Message(role="user", content=body),
+                    Message(role="assistant", content=prompt.ACK),
+                ]
+                material = json.dumps(
+                    [
+                        VERSION,
+                        ctx.volume.id,
+                        ctx.volume.ordinal,
+                        prompt.ACK,
+                        self.runner.provider.name,
+                        self.temperature,
+                        self.thinking,
+                        self.runner.thinking,
+                        self.max_output_tokens,
+                        chapter.ordinal,
+                        ctx.system,
+                        body,
+                        ask,
+                    ],
+                    ensure_ascii=False,
+                )
+                fingerprint = hashlib.sha256(material.encode()).hexdigest()
+                self._translate_window(
+                    conn, ctx, scene, group, ask, prefix, fingerprint, forced, sub, ""
+                )
+        elif need and not written:
+            self._translate_window(
+                conn, ctx, scene, need, request, history, context_hash, forced, utt_ids, dyn
+            )
+
+        # Untranslated lines are left out: never show the model English as its own answer.
+        response = scene_answer(conn, segs)
+        with transaction(conn):
+            repo.put_scene_turn(
+                conn,
+                scene_id=scene.id,
+                request=request,
+                response=response,
+                snapshot_hash=ctx.digest,
+                model=self.model,
+            )
+        with self._lock:
+            self._stats.scenes += 1
+            self._stats.segments_locked += locked_count
+        return request, response

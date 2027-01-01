@@ -134,6 +134,7 @@ class Settings(BaseModel):
     # dialogue (QA warnings or dialogue utterances). Keeps "all" until blind A/B approves gating.
     refine_policy: Literal["all", "flagged", "dialogue"] = "all"
     # Opt-in NoBAT-style split: core noun bank in Tier 1, rare entries matched per scene in Tier 3.
+    core_v2: bool = Field(default=False, exclude=True)  # experimental CLI override only
     dynamic_bible: bool = False
     # Opt-in compact utterance-tag prompt (p2-v8-compact) for blind A/B cost testing.
     compact_tags: bool = False

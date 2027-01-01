@@ -570,10 +570,57 @@ def private_copy(data: Path) -> bool:
     )
 
 
+def windows(db: sqlite3.Connection, books: Books) -> None:
+    """Exercise both production translators on disposable snapshots. No external provider."""
+    from tempfile import TemporaryDirectory
+
+    from yomiflow.content.bible.io import save_bible
+    from yomiflow.engines.translate.dryrun import echo_reply
+    from yomiflow.engines.translate.engine import Translator
+    from yomiflow.infra.llm.mock import MockProvider
+    from yomiflow.infra.store.db import open_db
+
+    for enabled in (False, True):
+        counts: Counter[str] = Counter()
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "windows.db"
+            with closing(sqlite3.connect(path)) as dst:
+                db.backup(dst)
+            for bible, scenes in books:
+                v = scenes[0].volume
+                ids = [s.id for sc in scenes for s in sc.lines]
+                with open_db(path) as conn:
+                    save_bible(conn, v.series_id, bible)
+                    repo.clear_machine_translations(conn, segment_ids=ids)
+                mock = MockProvider(responder=echo_reply)
+                translator = Translator(
+                    path,
+                    runner=LLMRunner(mock),
+                    model="offline-windows",
+                    concurrency=2,
+                    core_v2=enabled,
+                )
+                stats = translator.translate_volume(v.id)
+                counts.update(stats.model_dump())
+                for req in mock.calls:
+                    counts["calls"] += 1
+                    counts["input_chars"] += sum(len(m.content) for m in req.messages)
+                    counts["primary"] += int(req.messages[-1].content.startswith("Cảnh "))
+                if (
+                    stats.segments_failed
+                    or stats.segments_written + stats.segments_locked + stats.segments_cached
+                    != len(ids)
+                ):
+                    raise ValueError("Incomplete offline run")
+        print("core-v2" if enabled else "baseline", dict(+counts), flush=True)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, required=True)
-    parser.add_argument("--engine", choices=["A", "B", "C", "C2", "verify"], default="verify")
+    parser.add_argument(
+        "--engine", choices=["A", "B", "C", "C2", "windows", "verify"], default="verify"
+    )
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--pilot", action="store_true")
     actions.add_argument("--report", action="store_true")
@@ -594,7 +641,9 @@ def main(argv: list[str] | None = None) -> None:
         db.row_factory = sqlite3.Row
         books = corpus(db)
         print([len(items) for _, items in books], flush=True)
-        if args.engine == "verify":
+        if args.engine == "windows":
+            windows(db, books)
+        elif args.engine == "verify":
             plan = pairs(db, books)
             print("parity", sum(len(items) for _, items in books), "pairs", len(plan), flush=True)
             if not args.pilot and not args.report:

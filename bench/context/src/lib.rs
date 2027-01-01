@@ -127,7 +127,7 @@ impl Memory {
     }
 
     fn recall(&self, at: Position, text: &str) -> PyResult<Vec<(Position, String)>> {
-        self.select(at, text, |_| true)
+        self.select(at, text, false, |_| true)
     }
 
     fn scoped(
@@ -137,7 +137,18 @@ impl Memory {
         index: &Index,
         cast: HashSet<String>,
     ) -> PyResult<Vec<(Position, String)>> {
-        self.select(at, text, |line| index.in_cast(line, &cast))
+        self.select(at, text, false, |line| index.in_cast(line, &cast))
+    }
+
+    // For parallel readers: filter postings before computing document frequencies.
+    fn before(
+        &self,
+        at: Position,
+        text: &str,
+        index: &Index,
+        cast: HashSet<String>,
+    ) -> PyResult<Vec<(Position, String)>> {
+        self.select(at, text, true, |line| index.in_cast(line, &cast))
     }
 
     fn remember(&mut self, lines: Vec<(Position, String)>) -> PyResult<()> {
@@ -188,9 +199,10 @@ impl Memory {
         &self,
         at: Position,
         text: &str,
+        frozen: bool,
         accept: impl Fn(&str) -> bool,
     ) -> PyResult<Vec<(Position, String)>> {
-        if self.last.is_some_and(|p| p >= at) {
+        if !frozen && self.last.is_some_and(|p| p >= at) {
             return Err(pyo3::exceptions::PyValueError::new_err(
                 "history overlaps target",
             ));
@@ -198,6 +210,7 @@ impl Memory {
         let mut scores = HashMap::<usize, (usize, usize)>::new();
         for term in keywords(text) {
             if let Some(hits) = self.postings.get(&term) {
+                let hits = &hits[..hits.partition_point(|&i| self.lines[i].0 < at)];
                 for &i in hits {
                     let (score, count) = scores.entry(i).or_default();
                     *score += 1000 / (10 + hits.len());
@@ -236,8 +249,54 @@ impl Memory {
     }
 }
 
+#[pyfunction]
+fn batches(rows: Vec<(f64, bool)>, limit: f64) -> Vec<usize> {
+    let mut ends = Vec::new();
+    let mut used = 0.0;
+    for (i, (cost, boundary)) in rows.into_iter().enumerate() {
+        if i > 0 && (boundary || used + cost > limit) {
+            ends.push(i);
+            used = 0.0;
+        }
+        used += cost;
+    }
+    ends
+}
+
+// Keep one complete answer per ID. Ambiguous repetitions must go through repair.
+#[pyfunction]
+fn conflicts(rows: Vec<(usize, String)>) -> HashSet<usize> {
+    let mut seen = HashMap::new();
+    let mut bad = HashSet::new();
+    for (id, body) in rows {
+        if seen
+            .insert(id, body.clone())
+            .is_some_and(|prev| prev != body)
+        {
+            bad.insert(id);
+        }
+    }
+    bad
+}
+
+// Mandatory blocks are rendered by the caller. Optional evidence is indivisible.
+#[pyfunction]
+fn compile_context(blocks: Vec<(String, usize)>, mut budget: usize) -> String {
+    let mut selected = Vec::new();
+    for (text, cost) in blocks {
+        if cost <= budget {
+            budget -= cost;
+            selected.push(text);
+        }
+    }
+    selected.join("\n")
+}
+
 #[pymodule]
 fn yf_context(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(batches, m)?)?;
+    m.add_function(wrap_pyfunction!(conflicts, m)?)?;
+    m.add_function(wrap_pyfunction!(compile_context, m)?)?;
     m.add_class::<Index>()?;
     m.add_class::<Memory>()
 }
@@ -245,6 +304,22 @@ fn yf_context(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_validate_and_pack() {
+        assert_eq!(
+            batches(vec![(2., false), (3., false), (1., true), (6., false)], 5.),
+            vec![2, 3]
+        );
+        assert_eq!(
+            conflicts(vec![(1, "a".into()), (1, "b".into()), (2, "c".into())]),
+            HashSet::from([1])
+        );
+        assert_eq!(
+            compile_context(vec![("big".into(), 6), ("fit".into(), 5)], 5),
+            "fit"
+        );
+    }
 
     #[test]
     fn alias_boundaries_order_and_anchor_ties() {
@@ -304,12 +379,30 @@ mod tests {
             &cast
         ));
         assert_eq!(memory.recall(at, query).unwrap()[0].1, mixed);
-        assert_eq!(memory.scoped(at, query, &index, cast).unwrap()[0].1, old);
+        assert_eq!(
+            memory.scoped(at, query, &index, cast.clone()).unwrap()[0].1,
+            old
+        );
         assert!(
             memory
                 .scoped(at, query, &index, HashSet::new())
                 .unwrap()
                 .is_empty()
+        );
+        // Parallel workers read one frozen index. Even an exact match at the
+        // target or in a later chapter cannot displace the earlier evidence.
+        memory
+            .remember(vec![
+                (at, "Kite located the missing lighthouse beacon.".into()),
+                (
+                    (2, 2, 1),
+                    "Kite fixed the missing lighthouse beacon.".into(),
+                ),
+            ])
+            .unwrap();
+        assert_eq!(
+            memory.before(at, query, &index, cast).unwrap(),
+            vec![((1, 1, 1), old.into())]
         );
     }
 

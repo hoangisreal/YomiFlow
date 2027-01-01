@@ -16,7 +16,7 @@ from support.pipeline import run_mock_prescan as _prescan
 from support.yf_helpers import fixture_volume, translator_responder
 
 from yomiflow.content.bible.io import load_bible, save_bible
-from yomiflow.content.bible.model import Character, Edge, ScenePov
+from yomiflow.content.bible.model import Anchor, Character, Edge, ScenePov
 from yomiflow.content.epub.book import EpubBook
 from yomiflow.content.epub.markup import text_of
 from yomiflow.engines.prescan.phase1 import run_prescan
@@ -994,3 +994,157 @@ def test_resume_translates_only_the_lines_still_missing(tmp_path: Path) -> None:
     after = repo.get_translations(conn, scene_ids)
     assert victim.id in after
     assert all(after[i].updated_at == t.updated_at for i, t in before.items())  # untouched
+
+
+def test_native_windows_known_at_and_selective_cache(tmp_path: Path) -> None:
+    pytest.importorskip("yf_context")
+    db = tmp_path / "v.db"
+    conn = connect(db)
+    body = (
+        "<p>Aster met Beryl at the station.</p><p>Aster waved at Beryl.</p>"
+        "<p>Aster followed Beryl home.</p>"
+    )
+    vol = import_epub(
+        conn,
+        build_epub(tmp_path / "a.epub", [Chapter("a.xhtml", "A", body)]),
+        books_dir=tmp_path / "books",
+    )
+    series = repo.get_volume(conn, vol).series_id
+    bible = load_bible(conn, series)
+    bible.characters = [Character(id=n, code=n[0], name=n) for n in ("Aster", "Beryl", "Outside")]
+    bible.edges = [
+        Edge(src="Aster", dst="Beryl", self_term="tôi", other_term="cô"),
+        Edge(
+            src="Aster",
+            dst="Beryl",
+            self_term="anh",
+            other_term="em",
+            anchor=Anchor(segment=2),
+            evidence=["Aster followed Beryl home."],
+        ),
+    ]
+    save_bible(conn, series, bible)
+    mock = MockProvider(responder=translator_responder)
+    stats = _translator(db, mock, core_v2=True).translate_volume(vol)
+    assert not stats.segments_failed and len(mock.calls) == 2
+    first, last = [call.messages[1].content for call in mock.calls]
+    assert "tôi / cô" in first and "anh / em" not in first and "followed" not in first
+    assert "anh / em" in last and "tôi / cô" not in last
+    assert all("Outside" not in m.content for c in mock.calls for m in c.messages)
+    assert mock.calls[0].messages[0] == mock.calls[1].messages[0]
+    ids = [s.id for s in repo.list_segments(conn, volume_id=vol)]
+    repo.clear_machine_translations(conn, segment_ids=ids)
+    bible.edges[1].other_term = "bạn"
+    save_bible(conn, series, bible)
+    stats = _translator(db, mock, core_v2=True).translate_volume(vol)
+    assert stats.segments_cached == 2 and len(mock.calls) == 3
+    assert "anh / bạn" in mock.calls[-1].messages[1].content
+
+
+@pytest.mark.parametrize("cut", [True, False])
+def test_native_repairs_only_uncertain_lines(tmp_path: Path, cut: bool) -> None:
+    pytest.importorskip("yf_context")
+    db = tmp_path / "v.db"
+    conn = connect(db)
+    vol = import_epub(
+        conn,
+        build_epub(
+            tmp_path / "a.epub",
+            [Chapter("a.xhtml", "A", "<p>A stone fell.</p><p>A door opened.</p>")],
+        ),
+        books_dir=tmp_path / "books",
+    )
+    attempts = []
+
+    def answer(req: LLMRequest) -> str:
+        attempts.append(req.messages[-1].content)
+        if len(attempts) == 1:
+            if cut:
+                raise TruncatedError("cut", partial_text="[1] Một viên đá rơi.\n[2] Một")
+            return "[1] Một viên đá rơi.\n[2] Cánh cửa đóng.\n[2] Cánh cửa mở."
+        return "[2] Một cánh cửa mở."
+
+    stats = _translator(db, MockProvider(responder=answer), core_v2=True).translate_volume(vol)
+    assert stats.segments_written == 2 and not stats.segments_failed
+    assert len(attempts) == 2 and "[1]" not in attempts[1] and "[2]" in attempts[1]
+
+
+def test_native_locked_resume_and_parallel_order(tmp_path: Path) -> None:
+    pytest.importorskip("yf_context")
+    db, conn, vol = fixture_volume(tmp_path)
+    ids = [s.id for s in repo.list_segments(conn, volume_id=vol)]
+    repo.set_human_translation(conn, segment_id=ids[0], text="Bản người đọc giữ.")
+    mock = MockProvider(responder=translator_responder)
+    stats = _translator(db, mock, core_v2=True).translate_volume(vol)
+    assert not stats.segments_failed and stats.segments_locked == 1
+    assert repo.get_translations(conn, ids)[ids[0]].text == "Bản người đọc giữ."
+    resumed = _translator(db, MockProvider(), core_v2=True).translate_volume(vol)
+    assert resumed.scenes_reused == 5
+    repo.clear_machine_translations(conn, segment_ids=ids)
+    serial = Translator(
+        db, runner=_runner(MockProvider()), model="mock-model", core_v2=True, concurrency=1
+    )
+    assert serial.translate_volume(vol).segments_cached == len(ids) - 1
+
+
+def test_native_ja_matches_alias_but_not_future_or_outsider(tmp_path: Path) -> None:
+    pytest.importorskip("yf_context")
+    db = tmp_path / "j.db"
+    conn = connect(db)
+    body = "<p>青空と白雲は歩いた。</p><hr/><p>遠山は門を開けた。</p>"
+    vol = import_epub(
+        conn,
+        build_epub(tmp_path / "j.epub", [Chapter("a.xhtml", "A", body)]),
+        books_dir=tmp_path / "books",
+        source_lang="ja",
+    )
+    series = repo.get_volume(conn, vol).series_id
+    bible = load_bible(conn, series)
+    bible.characters = [
+        Character(id="blue", name="青空"),
+        Character(id="white", name="雲", aliases=["白雲"]),
+        Character(id="far", name="遠山"),
+    ]
+    bible.edges = [
+        Edge(src="blue", dst="white", self_term="ta", other_term="ngươi"),
+        Edge(src="white", dst="blue", self_term="tôi", other_term="chị", anchor=Anchor(volume=2)),
+    ]
+    save_bible(conn, series, bible)
+    mock = MockProvider(responder=translator_responder)
+    _translator(db, mock, core_v2=True).translate_volume(vol)
+    first = mock.calls[0].messages[1].content
+    assert "ta / ngươi" in first and "tôi / chị" not in first and "遠山" not in first
+
+
+def test_native_bold_numbers_need_no_reminder(tmp_path: Path) -> None:
+    pytest.importorskip("yf_context")
+    db = tmp_path / "v.db"
+    conn = connect(db)
+    vol = import_epub(
+        conn,
+        build_epub(tmp_path / "a.epub", [Chapter("a.xhtml", "A", "<p>A stone fell.</p>")]),
+        books_dir=tmp_path / "books",
+    )
+    mock = MockProvider(["- **[1]** Một viên đá rơi."])
+    stats = _translator(db, mock, core_v2=True).translate_volume(vol)
+    assert stats.segments_written == 1 and len(mock.calls) == 1
+
+
+def test_native_identical_chapter_in_another_volume_is_not_a_hit(tmp_path: Path) -> None:
+    pytest.importorskip("yf_context")
+    db = tmp_path / "series.db"
+    conn = connect(db)
+    mock = MockProvider(responder=translator_responder)
+    for n in (1, 2):
+        epub = build_epub(
+            tmp_path / f"book{n}.epub",
+            [
+                Chapter("a.xhtml", "A", "<p>A stone fell.</p>"),
+                Chapter("b.xhtml", "B", f"<p>Book {n}.</p>"),
+            ],
+        )
+        vol = import_epub(conn, epub, books_dir=tmp_path / "books", series="series", volume=n)
+        first = repo.list_chapters(conn, vol)[0]
+        stats = _translator(db, mock, core_v2=True).translate_volume(vol, chapter_ids=[first.id])
+        assert stats.segments_written == 1 and stats.segments_cached == 0
+    assert len(mock.calls) == 2

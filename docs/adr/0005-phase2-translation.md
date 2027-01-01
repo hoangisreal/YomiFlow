@@ -1,6 +1,6 @@
 # ADR-0005: Phase 2 translates scene by scene in cached multi-turn sessions
 
-**Status:** accepted (amended 2026-12-30)
+**Status:** accepted (amended 2027-01-01)
 
 ## Context
 Input tokens dominate the cost, and cheap providers cache only an exact byte prefix they have already seen. Without
@@ -40,3 +40,14 @@ the address table and recent context in view the translator drifts.
 
 ## Consequences
 A prompt change bumps `p2-v*` and the cache key. Editing an earlier part costs later parts one cache miss.
+
+## Local experiment — Core v2 (2027-01-01, not the default)
+
+The opt-in translation pass uses an immutable source index, not live cross-chapter
+answers. Independent chapters may start longest first; batches within a scene stay
+ordered. Use a stable system prefix, a scoped source window and only prior evidence.
+An edge must be both effective and known; undated legacy rules are editorial defaults.
+A window cache hit requires the actual message prefix and request, not just source text.
+Existing saved translations remain checkpoints, not cache entries: compare engines on
+separate copies. Preserve the scene-level request/answer for later editing, as with
+v1 split batches. Do not infer provider cache hits from local reuse.

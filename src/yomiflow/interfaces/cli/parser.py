@@ -393,6 +393,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="chapter ordinals (default: all)",
     )
     p.add_argument(
+        "--core-v2",
+        action="store_true",
+        help="experimental native scene windows (requires yf_context)",
+    )
+    p.add_argument(
         "--dynamic-bible",
         action="store_true",
         help="keep core characters/glossary in system prompt; match rare entries per scene",

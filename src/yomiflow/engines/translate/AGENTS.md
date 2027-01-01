@@ -27,12 +27,11 @@
 `tests/engines/prescan/test_japanese_pipeline.py` pins the hash of the main English prompts.
 
 ## Files
-`Translator` is one class in six files; every part extends `RunBase`. A chapter runs `_run_chapters` → `_run_part` →
-`_run_scenes` → `_translate_scene` → `_call_and_repair` → `_call_once` → `_accept` → `_write` / `_fail`
+- `core_v2.py`: `CorePlan`, `native`, `normalize_ids`, `_timeline`, `VERSION` (experimental `--core-v2` windows)
 - `engine.py`: `Translator`: entry points `translate_volume`, `retranslate_scene`, `fix_pronouns`, `fix_lines`,
-  `refine_volume`, `retranslate_for_bible`; `_run_chapters`, `_run_part`, `_run_scenes`
+  `refine_volume`, `retranslate_for_bible`; `_run_chapters`, `_run_part`, `_run_scenes`, `_translate_scene`
 - `run_base.py`: `RunBase`: model route (`switch_route`), `_run_pool`, `_halt_calls`, `_accept`, `_write`, `_fail`
-- `scene.py`: `SceneTranslator`: `_translate_scene`, `_call_and_repair`, `_call_once`, `_batches`,
+- `scene.py`: `SceneTranslator`: `_translate_window`, `_call_and_repair`, `_call_once`, `_batches`,
   `_ask_pinned`, `_ask_rescuers`, `_accept_and_repair`
 - `refine.py`: `SceneEditor`: `_refine_scene`, `_review_scene`, `_apply_edits` · `fix.py`: `LineFixer`
 - `rescue.py`: `LineRescuer`: `_rescue`, `_rescue_lines` (lines still missing) ·

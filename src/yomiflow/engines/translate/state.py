@@ -13,6 +13,7 @@ from yomiflow.content.bible.model import (
     Bible,
     NounBank,
 )
+from yomiflow.engines.translate.core_v2 import CorePlan
 from yomiflow.infra.llm.errors import (
     BudgetExceededError,
     FatalProviderError,
@@ -108,6 +109,7 @@ class Ctx:
     review: dict[int, dict[int, list[str]]] | None = None
     review_tag: str = ""
     noun_bank: NounBank | None = None
+    plan: CorePlan | None = None
 
 
 # Sessions in which the primary failed, with no success yet, before the run stops.

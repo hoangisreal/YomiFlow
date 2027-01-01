@@ -22,10 +22,12 @@ from support.yf_helpers import fixture_volume
 from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.infra.llm.errors import (
     ConnectionLostError,
+    RateLimitError,
     RequestRejectedError,
     TransientError,
     llm_error_code,
 )
+from yomiflow.infra.llm.gate import AdaptiveGate
 from yomiflow.infra.llm.mock import MockProvider
 from yomiflow.infra.llm.openai_compat import OpenAICompatProvider, _mapped_errors
 from yomiflow.infra.llm.profiles import ProviderProfile
@@ -511,3 +513,14 @@ def test_gemini_connect_hook_only_shortens_the_connect_phase() -> None:
     short = _Req({"connect": 2.0, "read": 300.0, "write": 300.0, "pool": 300.0})
     gemini._short_connect(short)
     assert short.extensions["timeout"]["connect"] == 2.0
+
+
+def test_native_limit_reacts_to_429_even_when_retry_succeeds() -> None:
+    gate = AdaptiveGate(4)
+    provider = MockProvider([RateLimitError("429"), "ok", "ok", "ok", "ok"])
+    runner = LLMRunner(provider, retry=RetryPolicy(sleep=_Waits()))
+    assert runner.complete(_ask(), purpose="translate.scene", gate=gate).text == "ok"
+    assert gate.limit == 2
+    for _ in range(3):
+        runner.complete(_ask(), purpose="translate.scene", gate=gate)
+    assert gate.limit == 3

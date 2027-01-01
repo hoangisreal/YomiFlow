@@ -582,3 +582,10 @@ def test_recorder_connection_is_closed_when_dropped(tmp_path: Path) -> None:
     gc.collect()
     with pytest.raises(Exception, match="closed"):
         conn.execute("SELECT 1")
+
+
+def test_native_translate_cli(tmp_path: Path) -> None:
+    pytest.importorskip("yf_context")
+    data = ["--data-dir", str(tmp_path / "d"), "--dry-run"]
+    assert cli.main([*data, "import", str(_epub(tmp_path)), "--series", "S"]) == 0
+    assert cli.main([*data, "translate", "1", "--core-v2"]) == 0

@@ -1,5 +1,53 @@
 # Benchmark chi phí – hiệu năng
 
+## Core v2 · nhánh thử nghiệm local, 01/01/2027
+
+Chỉ bật cho lần chạy `translate --core-v2`. Không thay bộ cài hoặc mặc định v1.
+Dùng hai bản sao độc lập khi so sánh: lệnh dịch tiếp vẫn giữ các dòng đã lưu,
+kể cả từ v1. Cache của cửa sổ v2 thì tách riêng. Không cần thay lược đồ SQLite.
+
+Trên Linux, từ gốc worktree có môi trường Python 3.14 và các crate đã lưu:
+
+```bash
+PYO3_PYTHON="$PWD/.venv/bin/python" cargo build --offline --locked --release --manifest-path bench/context/Cargo.toml
+ln -s "$PWD/bench/context/target/release/libyf_context.so" .venv/lib/python3.14/site-packages/yf_context.so
+uv run --offline yomiflow --data-dir /tmp/yf-copy --dry-run translate 1 --core-v2
+uv run --offline python bench/context_bench.py --data-dir bench/out/pilot --engine windows
+```
+
+Tạo liên kết một lần; dòng dry-run cần bản sao đã nhập tập 1. `--offline` của uv
+chỉ áp dụng cho gói phần mềm, không thay thế `--dry-run`. Lệnh benchmark chỉ dùng
+MockProvider, đọc bản sao 5 tập ở chế độ chỉ đọc, chạy mỗi nhánh trên một DB tạm
+với sổ tay đã đóng băng của từng tập và hai worker. Không gọi API.
+
+| Đo toàn bộ lượt dịch | v1 | v2 |
+|---|---:|---:|
+| Cảnh / đoạn đã ghi | 243 / 10.519 | 243 / 10.519 |
+| Đoạn lỗi | 0 | 0 |
+| Ký tự đầu vào, cộng cả lịch sử và lượt phụ | 24.267.592 | 7.542.161 |
+| Lượt dịch chính | 247 | 293 |
+| Tổng lượt gọi mock | 468 | 545 |
+
+Giảm 68,9% ký tự nhưng tăng 16,5% lượt gọi. V2 tách cửa sổ khi đổi quan hệ;
+echo không tạo mã người nói nên cũng kích hoạt lượt xin ghi chú. Đây không phải
+số token tính phí hay tỷ lệ retry của model thật. Chưa có phép đo cache của
+provider, tốc độ dịch thật hoặc điểm dịch mù cho v2.
+
+Kiểm tra riêng cache local trên DB tạm: sau lượt echo đầu, thêm một thuật ngữ
+đã xác nhận nhưng không có trong sách rồi xóa dòng máy dịch trên bản sao, giữ
+cache. V1 dùng lại 0/10.519 đoạn (468 lượt mock); v2 dùng lại 10.519/10.519
+đoạn (0 lượt mock). Đây là tình huống thay đổi không liên quan, không phải tỷ
+lệ hit chung. Test thay đổi xưng hô trong cảnh kiểm tra chiều ngược lại: chỉ
+cửa sổ bị ảnh hưởng phải dịch lại.
+
+Mỗi cửa sổ chỉ dùng nguồn hiện tại và gợi nhớ từ nguồn đứng trước, không lấy
+câu trả lời của chương đang chạy song song. Ưu tiên luật đã duyệt. Với quan hệ
+đề xuất, dùng mốc muộn nhất giữa hiệu lực, tập nguồn và lần đầu khớp nguyên văn
+một dòng bằng chứng. Nếu không định vị được bằng chứng thì chỉ có mốc và tập;
+không suy ra chính xác lúc tiết lộ bí mật từ lời diễn giải. Tên chính, POV và
+quy ước biên tập chưa có thời điểm riêng. Không xem đây là chứng minh đã loại
+mọi tiết lộ sớm. Cần đối chứng mù trước khi cân nhắc thay mặc định.
+
 ## Thử nghiệm Rust: truy xuất ngữ cảnh và dịch đối chứng
 
 Ngày 01/01/2027 (UTC+7), *Yumemiru Danshi wa Genjitsushugisha*, tập 1–5, Anh → Việt.

@@ -43,6 +43,7 @@ from yomiflow.infra.llm.errors import (
     AccountError,
     LLMError,
 )
+from yomiflow.infra.llm.gate import AdaptiveGate
 from yomiflow.infra.llm.keys import redact
 from yomiflow.infra.llm.pricing import has_offpeak, seconds_until_offpeak
 from yomiflow.infra.llm.runtime import LLMRunner, OnRetry
@@ -83,12 +84,14 @@ class RunBase:
         progress: Progress | None = None,
         cancel: threading.Event | None = None,
         offpeak_only: bool = False,
+        core_v2: bool = False,
         dynamic_bible: bool = False,
         compact_tags: bool = False,
         now: Callable[[], datetime] | None = None,
         sleep: Callable[[float], bool] | None = None,
     ) -> None:
         self.offpeak_only = offpeak_only
+        self.core_v2 = core_v2
         self.dynamic_bible = dynamic_bible
         self.compact_tags = compact_tags
         self._now = now or (lambda: datetime.now(UTC))
@@ -110,6 +113,7 @@ class RunBase:
         self.retry_notice: OnRetry | None = None
         self.thinking: Thinking = thinking
         self.concurrency = max(1, concurrency)
+        self._gate = AdaptiveGate(self.concurrency) if core_v2 else None
         self.session_cap = session_cap
         self.max_output_tokens = max_output_tokens
         # Per-part scene metadata stored on thread-local storage (never mutated across threads).
@@ -386,11 +390,15 @@ class RunBase:
                     temperature=self.temperature,
                 ),
                 purpose=purpose,
+                gate=self._gate,
             )
         except LLMError:
             if self._halt.is_set():  # stopped, not failed: no fallback, no line marked as failed
                 raise Cancelled from None
             raise
+        if self.core_v2 and purpose == "translate.scene":
+            self._tls.produced = result.usage.output_tokens
+            self._tls.latency = result.latency_ms
         return result.text
 
     def _rules_for(self, conn: sqlite3.Connection, volume_id: int) -> list[rules.CompiledRule]:

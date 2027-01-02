@@ -3,7 +3,9 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 use serde::Serialize;
 mod library;
 mod qa;
-pub use library::{Call, Correction, EditorBatch, EditorProgress, Line, SourceChapter, draft_hash};
+pub use library::{
+    Call, Correction, EditorBatch, EditorProgress, Line, ScanChapter, SourceChapter, draft_hash,
+};
 use std::{
     fs::{self, File, OpenOptions},
     io,

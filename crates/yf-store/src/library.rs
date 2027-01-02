@@ -780,3 +780,95 @@ impl Store {
         Ok(())
     }
 }
+
+pub struct ScanChapter {
+    pub id: i64,
+    pub ordinal: i64,
+    pub title: String,
+    pub scenes: Vec<Vec<String>>,
+    pub lines: Vec<(i64, String)>,
+}
+
+impl Store {
+    /// Preserve empty chapters and the original segment numbering, even across scene breaks.
+    pub fn scan_chapters(&self, volume: i64) -> Result<Vec<ScanChapter>> {
+        let mut stmt = self.0.prepare(
+            "SELECT c.id,c.ordinal,c.title,g.scene_id,g.ordinal,g.plain_text
+            FROM chapter c LEFT JOIN segment g ON g.chapter_id=c.id
+            WHERE c.volume_id=? ORDER BY c.ordinal,g.ordinal",
+        )?;
+        let mut rows = stmt.query([volume])?;
+        let mut chapters = Vec::<ScanChapter>::new();
+        let mut previous = None;
+        while let Some(row) = rows.next()? {
+            let id = row.get(0)?;
+            if chapters.last().is_none_or(|c| c.id != id) {
+                chapters.push(ScanChapter {
+                    id,
+                    ordinal: row.get(1)?,
+                    title: row.get(2)?,
+                    scenes: vec![],
+                    lines: vec![],
+                });
+                previous = None;
+            }
+            let Some(n) = row.get::<_, Option<i64>>(4)? else {
+                continue;
+            };
+            let chapter = chapters.last_mut().ok_or(Error::Invalid)?;
+            let scene = row.get::<_, Option<i64>>(3)?;
+            if chapter.scenes.is_empty() || scene != previous {
+                chapter.scenes.push(vec![]);
+            }
+            previous = scene;
+            let text: String = row.get(5)?;
+            chapter
+                .scenes
+                .last_mut()
+                .ok_or(Error::Invalid)?
+                .push(format!("[{n}] {text}"));
+            chapter.lines.push((n, text));
+        }
+        Ok(chapters)
+    }
+
+    pub fn prescan<T: serde::de::DeserializeOwned>(
+        &self,
+        volume: i64,
+        chapter: i64,
+        stage: &str,
+    ) -> Result<Option<T>> {
+        let raw = self
+            .0
+            .query_row(
+                "SELECT data FROM prescan_result WHERE volume_id=? AND chapter_id=? AND stage=?",
+                params![volume, chapter, stage],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?;
+        raw.map(|s| serde_json::from_str(&s).map_err(|_| Error::Invalid))
+            .transpose()
+    }
+
+    pub fn save_prescan(
+        &mut self,
+        volume: i64,
+        chapter: i64,
+        stage: &str,
+        data: &impl serde::Serialize,
+    ) -> Result<()> {
+        let json = serde_json::to_string(data).map_err(|_| Error::Invalid)?;
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let written=tx.execute("INSERT INTO prescan_result(volume_id,chapter_id,stage,data)
+            SELECT ?1,?2,?3,?4 WHERE ?2=0 OR EXISTS(SELECT 1 FROM chapter WHERE volume_id=?1 AND id=?2)
+            ON CONFLICT(volume_id,stage,chapter_id) DO UPDATE SET data=excluded.data",
+            params![volume,chapter,stage,json])?;
+        if written != 1 {
+            return Err(Error::Invalid);
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}

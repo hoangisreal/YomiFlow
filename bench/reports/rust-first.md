@@ -14,9 +14,17 @@ address shifts, Japanese dialogue cues, and both reduce prompt variants.
 Rust tests exercise the 8k/32k reasoning boundary, nested truncation,
 and stopping at the first failed half. On the five frozen inputs,
 the cast samples and 86 map parts (18 / 18 / 17 / 17 / 16) matched
-the Python planner with an empty roster. This is a planning comparison,
-not live inference or a comparison of generated notebooks. No prescan CLI,
-checkpoint persistence or notebook merge in Rust yet.
+the Python planner with an empty roster.
+
+With an independent synthetic two-person cast, the Python runner and Rust
+replay matched 96 full requests (20 / 20 / 19 / 19 / 18) and the JSON of
+cast, map and reduce checkpoints on single-volume copies. The replay
+interrupts after the first map part, consumes only remaining replies on
+resume and reopens with no replies left. A Japanese test splits 32,006
+characters into two parts, checks five checkpoints and leaves the volume
+at imported. This is offline replay, not model quality evidence. The
+prescan CLI, live JSON repair, earlier-volume inputs, address-rule resolution
+and notebook merge are not integrated in Rust yet.
 
 ## Post-translation rules (partial)
 

@@ -145,6 +145,29 @@ def test_freeze_covers_every_scene_and_only_keeps_validated_fields(tmp_path: Pat
     assert len(json.loads((folder / "manifest.json").read_text())["volumes"]) == 5
 
 
+def test_native_prescan_resumes_a_split_chapter(tmp_path: Path) -> None:
+    import os
+
+    from support.paths import load_script
+
+    from yomiflow.infra.store.db import open_db
+    from yomiflow.usecases.library.importing import import_epub
+
+    if "YF_REPLAY_TEST" not in os.environ:
+        pytest.skip("requires cargo build --release --example replay")
+    binary = REPO_ROOT / "target/release/examples" / ("replay.exe" if os.name == "nt" else "replay")
+    body = "<p>「僕と先生」" + "そら" * 8000 + "</p><hr/><p>" + "あめ" * 8000 + "</p>"
+    book = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", body)], language="ja")
+    with open_db(tmp_path / "python.db") as db:
+        import_epub(db, book, series="Test", volume=1, books_dir=tmp_path / "books")
+    ref = load_script("bench/parity/reference.py")
+    assert ref._compare_prescan(tmp_path, binary) == 4
+    with open_db(tmp_path / "scan-rust.db") as db:
+        # Cast + two raw parts + verified full chapter + reduce.
+        assert db.execute("SELECT count(*) FROM prescan_result").fetchone()[0] == 5
+        assert db.execute("SELECT status FROM volume").fetchone()[0] == "imported"
+
+
 @pytest.mark.parametrize("scenario", ["locked", "batch", "ja", "resume", "empty", "rules"])
 def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None:
     import os
@@ -202,6 +225,8 @@ def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None
             add_rule(db, series_id=1, pattern="Moon", replacement="off", enabled=False)
     count = 13 if scenario == "batch" else 2
     assert ref._replay(tmp_path, binary, count) == (2 if scenario == "batch" else 1)
+    if scenario in {"locked", "ja", "batch"}:
+        assert ref._compare_prescan(tmp_path, binary) == 3
     ref._compare_qa(
         tmp_path, binary.parents[1] / ("yomiflow.exe" if os.name == "nt" else "yomiflow")
     )

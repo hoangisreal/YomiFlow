@@ -1,5 +1,6 @@
 //! Application services shared by native entry points.
 mod editor;
+mod prescan;
 pub use editor::{Mode, Policy, Refine};
 mod reference;
 use serde_json::{Value, json};

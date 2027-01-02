@@ -27,6 +27,7 @@ from yomiflow.engines.prescan.chapter_map import (
     verify_chapter_facts,
 )
 from yomiflow.engines.prescan.cues import address_shifts, japanese_address_cues
+from yomiflow.engines.prescan.phase1 import run_prescan
 from yomiflow.engines.prescan.prompts import prompts_for
 from yomiflow.engines.prescan.reduce import aggregate
 from yomiflow.engines.prescan.schema import CastList, ChapterFacts, Interaction
@@ -48,7 +49,7 @@ from yomiflow.engines.translate.prompt import (
     version_for,
 )
 from yomiflow.infra.llm.base import Provider
-from yomiflow.infra.llm.mock import EchoProvider
+from yomiflow.infra.llm.mock import EchoProvider, MockProvider
 from yomiflow.infra.llm.runtime import LLMRunner
 from yomiflow.infra.llm.types import LLMRequest, LLMResult
 from yomiflow.infra.store import repo
@@ -242,6 +243,74 @@ def _replay(folder: Path, binary: Path, count: int) -> int:
         return sum(1 for _ in stream)
 
 
+def _compare_prescan(folder: Path, binary: Path) -> int:
+    """Replay one isolated book without bringing in any previous volume's notebook."""
+    path = folder / "scan-python.db"
+    with open_db(folder / "python.db") as db:
+        backup_db(db, path)
+    with open_db(path) as db:
+        repo.save_bible_json(db, 1, Bible(series="Test").canonical_json())
+        backup_db(db, folder / "scan-input.db")
+
+    def respond(request: LLMRequest) -> str:
+        task = request.messages[0].content.splitlines()[0]
+        if task == "TASK: cast":
+            return '{"characters":[{"name":"A","aliases":"C"},{"name":"B"}]}'
+        if task == "TASK: map":
+            return json.dumps(
+                dict(
+                    present=["A", "B"],
+                    narrator="A",
+                    interactions=[
+                        dict(src="A", listener="B", segment=1, address="captain"),
+                        dict(
+                            src="A",
+                            dst="B",
+                            segment=2,
+                            quote="an invented line of dialogue not in the source",
+                        ),
+                    ],
+                    terms=[dict(term="signal")],
+                )
+            )
+        if task != "TASK: reduce":
+            raise ValueError("unexpected prescan step")
+        return json.dumps(
+            dict(
+                characters=[dict(name="A"), dict(name="B")],
+                glossary=[dict(source="signal", target="tín hiệu")],
+            )
+        )
+
+    provider = MockProvider(responder=respond)
+    tape = Tape(folder / "scan.jsonl", provider)
+    runner = LLMRunner(tape)
+    run_prescan(
+        path,
+        1,
+        map_runner=runner,
+        map_model="echo",
+        reduce_runner=runner,
+        reduce_model="echo",
+        concurrency=1,
+        checkpoint_reduce=True,
+    )
+    subprocess.run([binary, folder, "prescan"], check=True, timeout=300, capture_output=True)
+
+    def checkpoints(source: Path) -> list[tuple[str, int, Any]]:
+        with open_db(source) as db:
+            return [
+                (stage, ch, json.loads(data))
+                for stage, ch, data in db.execute(
+                    "SELECT stage,chapter_id,data FROM prescan_result ORDER BY stage,chapter_id"
+                )
+            ]
+
+    if checkpoints(path) != checkpoints(folder / "scan-rust.db"):
+        raise ValueError("prescan checkpoint mismatch")
+    return len(provider.calls)
+
+
 def _compare_qa(folder: Path, cli: Path) -> int:
     columns = "segment_id,severity,code,message,resolved,fingerprint"
     sql = f"SELECT {columns} FROM qa_issue ORDER BY id"
@@ -350,6 +419,7 @@ def replay(source: Path, binary: Path) -> list[dict[str, int]]:
             if planned != _scan_oracle(scan):
                 raise ValueError("prescan request mismatch")
             calls = _replay(folder, binary, segments)
+            scan_calls = _compare_prescan(folder, binary)
             cli = binary.parents[1] / ("yomiflow.exe" if os.name == "nt" else "yomiflow")
             qa = _compare_qa(folder, cli)
             session = _compare_editor(folder, binary, EchoProvider(lambda _: "OK"), mode="session")
@@ -358,6 +428,7 @@ def replay(source: Path, binary: Path) -> list[dict[str, int]]:
                 dict(
                     volume=n,
                     map_parts=sum(len(entry[1]) for entry in planned["maps"]),
+                    scan_calls=scan_calls,
                     scenes=scenes,
                     segments=segments,
                     calls=calls,

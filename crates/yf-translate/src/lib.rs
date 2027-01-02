@@ -1,3 +1,4 @@
+pub mod align;
 mod lines;
 pub use lines::export_text;
 pub mod prompt;

@@ -1,4 +1,5 @@
 //! Application services shared by native entry points.
+mod reference;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -251,8 +252,11 @@ impl App {
         Ok(Self { dir, store })
     }
     fn active(&self, id: i64) -> Result<Volume> {
+        self.volume(id, false)
+    }
+    fn volume(&self, id: i64, include_archived: bool) -> Result<Volume> {
         self.store
-            .volumes(false)?
+            .volumes(include_archived)?
             .into_iter()
             .find(|v| v.id == id)
             .ok_or(Error::Missing)

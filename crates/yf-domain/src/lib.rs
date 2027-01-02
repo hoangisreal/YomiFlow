@@ -80,6 +80,14 @@ pub fn cache_key(text: &str, version: &str, model: &str, context: &str) -> Strin
 }
 
 #[derive(Deserialize)]
+pub struct ReferenceChapter {
+    #[serde(default)]
+    pub title: String,
+    pub number: Option<u32>,
+    pub paragraphs: Vec<String>,
+}
+
+#[derive(Deserialize)]
 pub struct Book {
     pub title: String,
     pub language: Language,

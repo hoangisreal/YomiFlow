@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import random
 import sqlite3
 import subprocess
 import sys
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from yomiflow.content.bible.model import Bible
+from yomiflow.engines.align.aligner import align_chapters, align_paragraphs
 from yomiflow.engines.translate.budget import estimate_output_tokens, estimate_source_tokens
 from yomiflow.engines.translate.dryrun import echo_reply
 from yomiflow.engines.translate.engine import Translator
@@ -249,6 +251,21 @@ def replay(source: Path, binary: Path) -> list[dict[str, int]]:
 
 
 def oracle(row: dict[str, Any]) -> dict[str, Any]:
+    if "target" in row:
+
+        def chapters(side: str) -> list[tuple[str, list[str]]]:
+            return [
+                (f"Chapter {c['number']}" if c["number"] else "", c["paragraphs"])
+                for c in row[side]
+            ]
+
+        left, right = chapters("source"), chapters("target")
+        pairs = align_chapters(left, right, lang=row["lang"])
+        beads = align_paragraphs(left[0][1], right[0][1], row["ratio"], lang=row["lang"])
+        return dict(
+            pairs=[[p.en, p.vi] for p in pairs],
+            beads=[dict(en=list(b.en), vi=list(b.vi), score=b.score) for b in beads],
+        )
     text, lang = row["text"], row["lang"]
     book = Bible.model_validate(row["notebook"])
     compact = row["compact"]
@@ -290,6 +307,56 @@ def oracle(row: dict[str, Any]) -> dict[str, Any]:
         ),
         repair=repair_request({int(k): v for k, v in row["errors"].items()}),
     )
+
+
+def _align_cases() -> list[dict[str, Any]]:
+    rng = random.Random(17)
+    items: list[dict[str, Any]] = [
+        dict(
+            lang="en",
+            ratio=None,
+            source=[dict(number=1, paragraphs=["a" * 10] * 4)],
+            target=[dict(number=1, paragraphs=["b" * 22] * 3)],
+        )
+    ]
+    for lang in ("en", "ja"):
+        for n, m in (
+            (0, 0),
+            (1, 0),
+            (0, 1),
+            (1, 2),
+            (2, 1),
+            (3, 3),
+            (9, 7),
+            (24, 46),
+            (60, 30),
+            (120, 120),
+        ):
+            source = [
+                f"Near Blue {100 + i}. " + "rain " * rng.randrange(1, 15)
+                if lang == "en"
+                else f"｜灯《あかり》{100 + i}" + "ともる。" * rng.randrange(1, 5)
+                for i in range(n)
+            ]
+            target = [f"Bên Blue {100 + i}. " + "mưa " * rng.randrange(1, 20) for i in range(m)]
+            for ratio in (None, 1.25):
+                items.append(
+                    dict(
+                        lang=lang,
+                        ratio=ratio,
+                        source=[
+                            dict(number=1, paragraphs=source),
+                            dict(number=2, paragraphs=["Sun."] * 10),
+                            dict(number=3, paragraphs=["Rain."] * 40),
+                        ],
+                        target=[
+                            dict(number=1, paragraphs=target),
+                            dict(number=None, paragraphs=["Ghi chú."]),
+                            dict(number=3, paragraphs=["Mưa."] * 40),
+                        ],
+                    )
+                )
+    return items
 
 
 def cases() -> list[dict[str, Any]]:
@@ -351,7 +418,7 @@ def cases() -> list[dict[str, Any]]:
         for notes in (True, False)
         for compact in (True, False)
         for examples in (True, False)
-    ]
+    ] + _align_cases()
 
 
 if __name__ == "__main__":

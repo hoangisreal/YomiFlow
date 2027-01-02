@@ -7,9 +7,21 @@ use std::{
 };
 use yf_domain::{Language, cache_key, sha256, strip_ruby};
 use yf_translate::{
-    estimate_output, estimate_source,
+    align, estimate_output, estimate_source,
     prompt::{Chapter, Notebook, context_hash, repair_request, scene_request},
 };
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Input {
+    Alignment {
+        lang: Language,
+        source: Vec<align::Chapter>,
+        target: Vec<align::Chapter>,
+        ratio: Option<f64>,
+    },
+    Prompt(serde_json::Value),
+}
 
 #[derive(Deserialize)]
 struct Case {
@@ -32,7 +44,25 @@ struct Case {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     for line in io::stdin().lock().lines() {
-        let c: Case = serde_json::from_str(&line?)?;
+        let c = match serde_json::from_str::<Input>(&line?)? {
+            Input::Alignment {
+                lang,
+                source,
+                target,
+                ratio,
+            } => {
+                let pairs = align::align_chapters(&source, &target, lang);
+                let beads = align::align_paragraphs(
+                    &source[0].paragraphs,
+                    &target[0].paragraphs,
+                    lang,
+                    ratio,
+                );
+                println!("{}", json!({"pairs":pairs,"beads":beads}));
+                continue;
+            }
+            Input::Prompt(c) => serde_json::from_value::<Case>(c)?,
+        };
         let lang = if c.lang == Language::Ja { "ja" } else { "en" };
         let system = c.notebook.system(c.lang, c.compact);
         let chapter = Chapter {

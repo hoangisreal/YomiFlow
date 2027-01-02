@@ -37,7 +37,7 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: uv run --locked cargo test --workspace --locked
       - run: cargo build --workspace --release --locked
-      - name: Differential prompts and cache keys
+      - name: Differential prompts, cache keys, parsing and reference alignment
         if: runner.os == 'Linux'
         shell: bash
         run: |

@@ -66,9 +66,24 @@ def chapter(ch: Chapter) -> dict[str, Any]:
 
 
 def run(req: dict[str, Any]) -> dict[str, Any]:
-    if req["version"] != 1 or req["operation"] not in ("import", "export"):
+    if req["version"] != 1 or req["operation"] not in ("import", "export", "reference"):
         raise ValueError("protocol")
     source = Path(req["source"])
+    if req["operation"] == "reference":
+        from yomiflow.content.formats.txt import heading_number
+        from yomiflow.engines.align.reader import read_reference
+
+        return dict(
+            numbers=[heading_number(title, is_title=True) for title in req["headings"]],
+            chapters=[
+                dict(
+                    title=ch.title,
+                    number=heading_number(ch.title, is_title=True),
+                    paragraphs=ch.paragraphs,
+                )
+                for ch in read_reference(source)
+            ],
+        )
     book = EpubBook.open(source)
     clean_book(book)
     lang: SourceLang = req.get("lang") or language(book)

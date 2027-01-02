@@ -83,6 +83,19 @@ fn call<T: DeserializeOwned>(request: Value) -> Result<T, Error> {
     Ok(reply.result)
 }
 
+#[derive(Deserialize)]
+pub struct Reference {
+    pub numbers: Vec<Option<u32>>,
+    pub chapters: Vec<yf_domain::ReferenceChapter>,
+}
+
+pub fn reference(source: &Path, headings: &[&str]) -> Result<Reference, Error> {
+    call(
+        json!({"version":1,"operation":"reference","source":source.to_str().ok_or(Error::Protocol)?,
+         "headings":headings}),
+    )
+}
+
 pub fn import(source: &Path) -> Result<Book, Error> {
     call(json!({"version":1,"operation":"import","source":source.to_str().ok_or(Error::Protocol)?}))
 }

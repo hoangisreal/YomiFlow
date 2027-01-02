@@ -23,7 +23,86 @@ pub struct Line {
     pub raw: Option<String>,
 }
 
+pub struct SourceChapter {
+    pub ordinal: i64,
+    pub title: String,
+    pub ids: Vec<i64>,
+    pub paragraphs: Vec<String>,
+}
+
 impl Store {
+    pub fn source_chapters(&self, vid: i64) -> Result<Vec<SourceChapter>> {
+        let mut stmt = self.0.prepare(
+            "SELECT c.ordinal,c.title,g.id,g.plain_text FROM chapter c
+             LEFT JOIN segment g ON g.chapter_id=c.id WHERE c.volume_id=?
+             ORDER BY c.ordinal,g.ordinal",
+        )?;
+        let mut rows = stmt.query([vid])?;
+        let mut chapters = Vec::<SourceChapter>::new();
+        while let Some(row) = rows.next()? {
+            let ordinal = row.get(0)?;
+            if chapters.last().is_none_or(|c| c.ordinal != ordinal) {
+                chapters.push(SourceChapter {
+                    ordinal,
+                    title: row.get(1)?,
+                    ids: vec![],
+                    paragraphs: vec![],
+                })
+            }
+            if let Some(id) = row.get(2)? {
+                let chapter = chapters.last_mut().ok_or(Error::Invalid)?;
+                chapter.ids.push(id);
+                chapter.paragraphs.push(row.get(3)?);
+            }
+        }
+        Ok(chapters)
+    }
+
+    pub fn learned_at(&self, vid: i64) -> Result<Option<String>> {
+        Ok(self
+            .0
+            .query_row(
+                "SELECT json_extract(payload,'$.at') FROM event
+            WHERE volume_id=?1 AND kind='reference.learned' AND id>
+            coalesce((SELECT max(id) FROM event WHERE volume_id=?1 AND kind='reset.notebook'),0)
+            ORDER BY id DESC LIMIT 1",
+                [vid],
+                |r| r.get(0),
+            )
+            .optional()?
+            .flatten())
+    }
+
+    pub fn forget_reference_replies(
+        &mut self,
+        vid: i64,
+        remove: impl FnOnce() -> std::io::Result<bool>,
+    ) -> Result<bool> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // A job waiting for an event after this ID must still see the next stop.
+        tx.execute(
+            "UPDATE event SET kind='deleted',payload='{}' WHERE
+            id=(SELECT max(id) FROM event) AND volume_id=? AND kind='reference.reply'",
+            [vid],
+        )?;
+        tx.execute(
+            "DELETE FROM event WHERE volume_id=? AND kind='reference.reply'",
+            [vid],
+        )?;
+        let removed = remove()?;
+        tx.commit()?;
+        Ok(removed)
+    }
+
+    pub fn utc_now(&self) -> Result<String> {
+        Ok(self.0.query_row(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%S+00:00','now')",
+            [],
+            |r| r.get(0),
+        )?)
+    }
     pub fn import(
         &mut self,
         book: &Book,

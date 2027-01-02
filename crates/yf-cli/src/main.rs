@@ -16,7 +16,17 @@ struct Cli {
     command: Command,
 }
 #[derive(Subcommand)]
+enum Reference {
+    Add { path: PathBuf },
+    Remove,
+}
+#[derive(Subcommand)]
 enum Command {
+    Reference {
+        volume_id: i64,
+        #[command(subcommand)]
+        action: Option<Reference>,
+    },
     List {
         #[arg(long)]
         all: bool,
@@ -53,6 +63,14 @@ fn main() {
     });
     let app = App::open(&args.data_dir);
     let (name, result) = match args.command {
+        Command::Reference { volume_id, action } => (
+            "reference",
+            app.and_then(|mut a| match action {
+                Some(Reference::Add { path }) => a.add_reference(volume_id, &path),
+                Some(Reference::Remove) => a.remove_reference(volume_id),
+                None => a.reference(volume_id),
+            }),
+        ),
         Command::List { all } => ("list", app.and_then(|a| a.list(all))),
         Command::Backup { output } => ("backup", app.and_then(|a| a.backup(output.as_deref()))),
         Command::Import {

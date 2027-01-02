@@ -176,3 +176,131 @@ build_epub(Path(sys.argv[1])/'in.epub',[Chapter('p.xhtml','One','<p>Rain.</p>')]
     let mut b = cli(&["export", "2", "-o", "same.epub"]);
     assert_ne!(a.wait().unwrap().success(), b.wait().unwrap().success());
 }
+
+#[test]
+fn local_reference_matches_the_python_file_format() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let python = |script: &str| {
+        assert!(
+            Command::new("uv")
+                .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+                .env("PYTHONPATH", "tests")
+                .args(["run", "--locked", "python", "-c", script])
+                .arg(root)
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    python(
+        r#"
+from pathlib import Path
+from support.ref_builder import make_chapters,write_en,write_vi
+import sys
+d=Path(sys.argv[1])
+book=make_chapters(109,chapters=4)
+write_en(d/'source.epub',book)
+write_vi(d/'ref.epub',book,front_page=True,merge_first=True,drop=3)
+write_vi(d/'other.epub',make_chapters(22,chapters=1,paras=2))
+"#,
+    );
+    let run = |args: &[&str], ok: bool| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_yomiflow"));
+        if !args.contains(&"add") && !args.contains(&"import") {
+            command.env("YOMIFLOW_BOOK_PYTHON", root.join("absent"));
+        }
+        let out = command
+            .current_dir(root)
+            .args(["--json", "--data-dir", "."])
+            .args(args)
+            .output()
+            .unwrap();
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(out.status.success(), ok, "{v}");
+        v["data"].clone()
+    };
+    run(&["import", "source.epub", "--series", "Test"], true);
+    assert!(run(&["reference", "1"], true).is_null());
+    let view = run(&["reference", "1", "add", "ref.epub"], true);
+    assert_eq!(view["stats"]["chapters_matched"], 3);
+    assert_eq!(view["stale"], false);
+    let saved = root.join("references/volume-1.json");
+    let first = std::fs::read(&saved).unwrap();
+    for file in ["other.epub", "source.epub"] {
+        run(&["reference", "1", "add", file], false);
+        assert_eq!(std::fs::read(&saved).unwrap(), first);
+    }
+    let status = run(&["reference", "1"], true);
+    assert_eq!(status, view);
+    std::fs::write(root.join("view.json"), status.to_string()).unwrap();
+    python(
+        r#"
+from pathlib import Path
+from yomiflow.infra.store.db import open_db
+from yomiflow.engines.align.reader import read_reference
+from yomiflow.engines.align.store import load_alignment,build_alignment
+from yomiflow.engines.align.learn import learn_pairs,estimate_tokens
+import sys,json
+d=Path(sys.argv[1])
+with open_db(d/"yomiflow.db") as db:
+    got=load_alignment(d,1)
+    want=build_alignment(db,1,read_reference(d/"ref.epub"),file_name="ref.epub")
+    assert got.model_dump(exclude={"added_at"})==want.model_dump(exclude={"added_at"})
+    view=json.loads((d/"view.json").read_bytes())
+    assert (view["learn_calls"],view["learn_input_tokens"])==estimate_tokens(learn_pairs(db,want))[:2]
+    assert db.execute("SELECT COUNT(*) FROM llm_call").fetchone()[0]==0
+    db.execute("""INSERT INTO event(volume_id,kind,payload)
+                  VALUES(1,'reference.learned','{"at":"2026-01-01"}')""")
+"#,
+    );
+    assert_eq!(run(&["reference", "1"], true)["learned_at"], "2026-01-01");
+    let safe = root.join("safe.json");
+    std::fs::rename(&saved, &safe).unwrap();
+    std::fs::create_dir(&saved).unwrap();
+    python(
+        r#"
+from pathlib import Path
+from yomiflow.infra.store.db import open_db
+import sys
+with open_db(Path(sys.argv[1])/"yomiflow.db") as db:
+    db.execute("INSERT INTO event(volume_id,kind) VALUES(1,'reference.reply')")
+"#,
+    );
+    run(&["reference", "1", "remove"], false);
+    python(
+        r#"
+from pathlib import Path
+from yomiflow.infra.store.db import open_db
+import sys
+with open_db(Path(sys.argv[1])/"yomiflow.db") as db:
+    assert db.execute("SELECT count(*) FROM event WHERE kind='reference.reply'").fetchone()[0]==1
+"#,
+    );
+    std::fs::remove_dir(&saved).unwrap();
+    std::fs::copy(root.join("ref.epub"), &saved).unwrap();
+    run(
+        &["reference", "1", "add", "references/volume-1.json"],
+        false,
+    );
+    assert_eq!(
+        std::fs::read(&saved).unwrap(),
+        std::fs::read(root.join("ref.epub")).unwrap()
+    );
+    std::fs::rename(&safe, &saved).unwrap();
+    python(
+        r#"
+from pathlib import Path
+from yomiflow.infra.store.db import open_db
+import sys
+with open_db(Path(sys.argv[1])/"yomiflow.db") as db:
+    db.execute("INSERT INTO event(volume_id,kind) VALUES(1,'reset.notebook')")
+    db.execute("UPDATE volume SET archived_at='2026-01-02' WHERE id=1")
+"#,
+    );
+    assert!(run(&["reference", "1"], true)["learned_at"].is_null());
+    run(&["reference", "1", "add", "ref.epub"], false);
+    assert_eq!(run(&["reference", "1", "remove"], true)["removed"], true);
+    assert_eq!(run(&["reference", "1", "remove"], true)["removed"], false);
+    assert!(!saved.exists());
+}

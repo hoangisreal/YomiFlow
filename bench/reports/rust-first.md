@@ -18,7 +18,9 @@ YF_REPLAY_TEST=1 uv run pytest -o addopts="" -q tests/tooling/test_run_bench.py
 ```
 
 The inventory contains 56 command entries and 141 HTTP operations, not a count of ports.
-Rust CLI currently exposes list, backup, import, offline translate, export; options,
+Rust CLI currently exposes list, backup, import, offline translate, export and
+local reference add/status/remove. Reference learning, examples and provider
+pricing are not ported; null price/quota is not a statement of free usage. Options,
 errors and output are not yet fully compatible. No Rust HTTP server or Desktop switch yet.
 Keep the original library untouched: use an isolated `--data-dir`. For release CLI
 book operations set `YOMIFLOW_BOOK_PYTHON` to the absolute path of the virtualenv's

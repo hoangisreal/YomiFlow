@@ -2,7 +2,7 @@
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 mod library;
-pub use library::Line;
+pub use library::{Line, SourceChapter};
 use std::{
     fs::{self, File, OpenOptions},
     io,
@@ -491,6 +491,45 @@ mod tests {
         writer.echo_turn(1, "ask", "snapshot").unwrap();
         assert_eq!(writer.turn(1).unwrap().unwrap().1, "original");
     }
+    #[test]
+    fn forgetting_reference_replies_cannot_reuse_the_last_event_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Store::open(&dir.path().join("test.db")).unwrap();
+        seed(&db);
+        db.0.execute_batch(
+            "INSERT INTO event(volume_id,kind,payload) VALUES
+            (1,'reference.reply','{}'),(1,'reference.reply','{\"text\":\"test\"}')",
+        )
+        .unwrap();
+        let last = db.0.last_insert_rowid();
+        assert!(
+            db.forget_reference_replies(1, || Err(io::ErrorKind::PermissionDenied.into()))
+                .is_err()
+        );
+        assert_eq!(
+            db.0.query_row(
+                "SELECT count(*) FROM event WHERE kind='reference.reply'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            2
+        );
+        db.forget_reference_replies(1, || Ok(true)).unwrap();
+        db.0.execute("INSERT INTO event(volume_id,kind) VALUES(1,'stop')", [])
+            .unwrap();
+        assert!(db.0.last_insert_rowid() > last);
+        assert_eq!(
+            db.0.query_row(
+                "SELECT count(*) FROM event WHERE kind='reference.reply' OR payload!='{}'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
+    }
+
     #[test]
     fn lock_blocks_an_already_open_writer_and_survives_restore() {
         let dir = tempfile::tempdir().unwrap();

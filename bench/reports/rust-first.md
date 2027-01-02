@@ -5,6 +5,19 @@ A is v0.7.0 (`a6d13fb`), B is Core v2 (`10c22d7`), C is the Rust parity
 work in progress. D has not been measured. [Core CI at 0a8ce5e](https://github.com/hoangisreal/YomiFlow/actions/runs/53215055350)
 tested Linux, Windows and macOS, not six installers or the native UI.
 
+## Prescan (partial)
+
+The offline differential includes 17 Phase 1 cases alongside 40 translation
+and 41 alignment cases. It checks English and Japanese prompt digests,
+chapter cuts and checkpoint keys, quote grounding, merged chapter facts,
+address shifts, Japanese dialogue cues, and both reduce prompt variants.
+Rust tests exercise the 8k/32k reasoning boundary, nested truncation,
+and stopping at the first failed half. On the five frozen inputs,
+the cast samples and 86 map parts (18 / 18 / 17 / 17 / 16) matched
+the Python planner with an empty roster. This is a planning comparison,
+not live inference or a comparison of generated notebooks. No prescan CLI,
+checkpoint persistence or notebook merge in Rust yet.
+
 ## Post-translation rules (partial)
 
 Fresh and cached writes apply global rules before series rules, starting

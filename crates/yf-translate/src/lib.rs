@@ -1,4 +1,5 @@
 pub mod align;
+pub mod prescan;
 pub mod prompt;
 mod templates;
 use yf_domain::Language;

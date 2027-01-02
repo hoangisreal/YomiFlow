@@ -17,6 +17,18 @@ use yf_translate::{
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum Input {
+    Facts {
+        cast: yf_translate::prescan::CastList,
+        chapters: Vec<(i64, Vec<yf_translate::prescan::ChapterFacts>)>,
+        lines: Vec<(i64, i64, String)>,
+    },
+    Scan {
+        lang: Language,
+        prescan: Vec<(i64, String, Vec<Vec<String>>)>,
+        people: Vec<yf_translate::prompt::Character>,
+        quotes: Vec<String>,
+        model: String,
+    },
     Alignment {
         lang: Language,
         source: Vec<align::Chapter>,
@@ -48,6 +60,79 @@ struct Case {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     for line in io::stdin().lock().lines() {
         let c = match serde_json::from_str::<Input>(&line?)? {
+            Input::Facts {
+                chapters,
+                lines,
+                cast,
+            } => {
+                use yf_translate::prescan::{ChapterFacts, address_shifts, japanese_address_cues};
+                let chapters: Vec<_> = chapters
+                    .into_iter()
+                    .map(|(n, parts)| (n, ChapterFacts::merge(parts)))
+                    .collect();
+                let lines = lines.into_iter().map(|(c, i, s)| ((c, i), s)).collect();
+                let cues = japanese_address_cues(chapters.iter().map(|(n, f)| (*n, f)), &lines);
+                let maps: BTreeMap<_, _> = chapters.into_iter().collect();
+                let mut reductions = vec![];
+                for lang in [Language::En, Language::Ja] {
+                    for compact in [false, true] {
+                        let digest = yf_translate::prescan::Digest {
+                            cast: &cast,
+                            maps: &maps,
+                            established: &[],
+                            known_terms: &[],
+                            cues: if lang == Language::Ja { &cues } else { &[] },
+                        };
+                        let r = yf_translate::prescan::Prescan::new(lang)
+                            .reduce("echo", compact, digest);
+                        reductions.push((r.stage, sha256(r.system), sha256(&r.user)));
+                    }
+                }
+                println!(
+                    "{}",
+                    json!({"maps":maps,"shifts":address_shifts(&maps),"cues":cues,"reduce":reductions})
+                );
+                continue;
+            }
+            Input::Scan {
+                lang,
+                prescan,
+                people,
+                quotes,
+                model,
+            } => {
+                let scan = yf_translate::prescan::Prescan::new(lang);
+                let members: Vec<_> = people
+                    .iter()
+                    .map(|c| yf_translate::prescan::CastMember {
+                        name: c.name.clone(),
+                        aliases: c.aliases.clone(),
+                        gender: c.gender.clone(),
+                        descriptor: c.descriptor.clone(),
+                    })
+                    .collect();
+                let mut texts = Vec::new();
+                let mut maps = Vec::new();
+                for (ordinal, title, scenes) in prescan {
+                    let ch = scan.chapter(&model, ordinal, &title, &scenes);
+                    let text = ch.text();
+                    let evidence = scan.evidence(&text);
+                    let verified: Vec<_> = quotes.iter().filter(|q| evidence.supports(q)).collect();
+                    let parts: Vec<_> = ch
+                        .requests(&members)
+                        .map(|r| (r.stage.clone(), sha256(&r.user())))
+                        .collect();
+                    maps.push(json!([ch.stage, parts, verified]));
+                    texts.push(text);
+                }
+                let cast = scan.cast(&model, &texts, &people);
+                println!(
+                    "{}",
+                    json!({"cast":[cast.stage,sha256(&cast.user)],"maps":maps,
+                    "systems":[sha256(scan.cast_system),sha256(scan.map_system)]})
+                );
+                continue;
+            }
             Input::Alignment {
                 lang,
                 source,

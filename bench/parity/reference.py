@@ -19,6 +19,17 @@ from typing import Any, Literal
 
 from yomiflow.content.bible.model import Bible
 from yomiflow.engines.align.aligner import align_chapters, align_paragraphs
+from yomiflow.engines.prescan.chapter_map import (
+    chapter_scenes,
+    merge_facts,
+    sample_text,
+    split_for_map,
+    verify_chapter_facts,
+)
+from yomiflow.engines.prescan.cues import address_shifts, japanese_address_cues
+from yomiflow.engines.prescan.prompts import prompts_for
+from yomiflow.engines.prescan.reduce import aggregate
+from yomiflow.engines.prescan.schema import CastList, ChapterFacts, Interaction
 from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.translate.answers import merge_notes
 from yomiflow.engines.translate.budget import estimate_output_tokens, estimate_source_tokens
@@ -322,6 +333,22 @@ def replay(source: Path, binary: Path) -> list[dict[str, int]]:
                 if not scenes or (scenes, segments) != (volume["scenes"], volume["segments"]):
                     raise ValueError("segmentation changed")
                 repo.save_bible_json(db, 1, notebook.canonical_json())
+                scan = dict(
+                    lang=repo.get_volume(db, 1).source_lang,
+                    model=MODEL,
+                    people=[],
+                    quotes=[],
+                    prescan=[
+                        [ch.ordinal, ch.title, chapter_scenes(db, ch.id)]
+                        for ch in repo.list_chapters(db, 1)
+                    ],
+                )
+            parity = binary.with_name("parity" + binary.suffix)
+            planned = json.loads(
+                subprocess.check_output([parity], input=(json.dumps(scan) + "\n").encode())
+            )
+            if planned != _scan_oracle(scan):
+                raise ValueError("prescan request mismatch")
             calls = _replay(folder, binary, segments)
             cli = binary.parents[1] / ("yomiflow.exe" if os.name == "nt" else "yomiflow")
             qa = _compare_qa(folder, cli)
@@ -330,6 +357,7 @@ def replay(source: Path, binary: Path) -> list[dict[str, int]]:
             results.append(
                 dict(
                     volume=n,
+                    map_parts=sum(len(entry[1]) for entry in planned["maps"]),
                     scenes=scenes,
                     segments=segments,
                     calls=calls,
@@ -341,7 +369,75 @@ def replay(source: Path, binary: Path) -> list[dict[str, int]]:
     return results
 
 
+def _scan_oracle(row: dict[str, Any]) -> dict[str, Any]:
+    ja = row["lang"] == "ja"
+    p = prompts_for(ja=ja)
+    suffix = f"@{p.version}@{row['model']}"
+    people = row["people"]
+    known = [f"- {c['name']} (aka {', '.join(c['aliases']) or '-'})" for c in people]
+    cast = "\n".join(f"{line}: {c['descriptor']}" for line, c in zip(known, people, strict=True))
+    facts = ChapterFacts(
+        interactions=[Interaction(speaker="a", addressee="b", quote=q) for q in row["quotes"]]
+    )
+
+    def digest(s: str) -> str:
+        return hashlib.sha256(s.encode()).hexdigest()
+
+    texts, maps = [], []
+    for ordinal, title, scenes in row["prescan"]:
+        units = split_for_map(scenes, p.map_max_chars)
+        count = len(units)
+        stage = "map" + suffix + (f"@{count}parts" if count > 1 else "")
+        parts = []
+        for i, unit in enumerate(units, 1):
+            key = stage + ("#" + digest(unit)[:16] if count > 1 else "")
+            heading = f"Chapter {ordinal}: {title}" + (f" (part {i}/{count})" if count > 1 else "")
+            parts.append([key, digest(f"# Cast\n{cast}\n\n# {heading}\n{unit}")])
+        text = "\n".join(units)
+        verified = verify_chapter_facts(facts, text, ja=ja)
+        maps.append([stage, parts, [item.quote for item in verified.interactions]])
+        texts.append(text)
+    sample = sample_text(texts, p.cast_max_chars)
+    if ja and known:
+        sample = "# Known characters\n" + "\n".join(known) + "\n\n# Text\n" + sample
+    return dict(
+        cast=["cast" + suffix, digest(sample)],
+        maps=maps,
+        systems=[digest(p.cast_system), digest(p.map_system)],
+    )
+
+
 def oracle(row: dict[str, Any]) -> dict[str, Any]:
+    if "chapters" in row:
+        maps = {
+            n: merge_facts([ChapterFacts.model_validate(p) for p in parts])
+            for n, parts in row["chapters"]
+        }
+        lines = {(c, i): text for c, i, text in row["lines"]}
+        cast = CastList.model_validate(row["cast"])
+        cues = japanese_address_cues(maps, lines)
+        reductions = []
+        for ja in (False, True):
+            for compact in (False, True):
+                prompts = prompts_for(ja=ja, compact_reduce=compact)
+                version = prompts.reduce_version
+                user = aggregate(cast, maps, ja_cues=cues if ja else [])
+                key = hashlib.sha256(f"{version}\x1fecho\x1f{user}".encode()).hexdigest()[:16]
+                reductions.append(
+                    [
+                        f"reduce@{version}@echo@{key}",
+                        hashlib.sha256(prompts.reduce_system.encode()).hexdigest(),
+                        hashlib.sha256(user.encode()).hexdigest(),
+                    ]
+                )
+        return dict(
+            maps={str(n): m.model_dump() for n, m in maps.items()},
+            shifts=address_shifts(maps),
+            cues=cues,
+            reduce=reductions,
+        )
+    if "prescan" in row:
+        return _scan_oracle(row)
     if "target" in row:
 
         def chapters(side: str) -> list[tuple[str, list[str]]]:
@@ -471,7 +567,124 @@ def _align_cases() -> list[dict[str, Any]]:
     return items
 
 
-def cases() -> list[dict[str, Any]]:
+def _scan_cases() -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    for item in (
+        dict(speaker="A", addressee="B", segment=1.0),
+        dict(speaker="A", addressee="B", segment="1.0"),
+        {"from": "X", "speaker": "A", "to": "B", "segment": 1},
+        dict(speaker="A", addressee="B", segment=1),
+    ):
+        result.append(
+            dict(
+                cast={},
+                chapters=[[i, [dict(interactions=[item])]] for i in (2, 1)],
+                lines=[[2, 1, "僕"], [1, 1, "俺"]],
+            )
+        )
+    result.append(dict(cast={}, chapters=[[1, [dict(narrator="A\u200bB")]]], lines=[]))
+    for names in [
+        ["Old", "joke", "OLD", "calls her ‘New’, softly", "new", "Final"],
+        ["one", "two", "three", "four words no call", "plain, tone", "three"],
+        [str(i) for i in range(44) for _ in range(2)],
+        [],
+    ]:
+        result.append(
+            dict(
+                cast=dict(characters=[dict(name="A", aliases="Z", gender=None), dict(name="B")]),
+                chapters=[
+                    [
+                        i,
+                        [
+                            dict(
+                                present="A",
+                                narrator="",
+                                interactions=[
+                                    dict(
+                                        src="A", listener="B", segment="1", address=name, tone=None
+                                    ),
+                                    dict(source="A", target="B", segment=1, address="tie"),
+                                ],
+                                changes=[dict(character_a="A", character_b="B", segment=None)],
+                            ),
+                            dict(
+                                present=["B", "A"],
+                                narrator="B's" if i % 2 else "A",
+                                facts=[dict(who="A", detail=str(i))],
+                                terms=[dict(term="X", context=str(i) + "天" * 81)],
+                                interactions=[dict(speaker="B", dst="A", segment=2, address=None)],
+                            ),
+                        ],
+                    ]
+                    for i, name in enumerate(names, 1)
+                ],
+                lines=[
+                    [1, 1, "私「俺と｜星《ほし》さん、先輩、お兄様、ミドリ先生、キミちゃん」僕"],
+                    [1, 2, "「僕と僕とわたし」「オレは私とあたし」"],
+                    [2, 2, "俺は先輩とアオ先輩、先生。"],
+                ],
+            )
+        )
+    for lang, limit in (("en", 120_000), ("ja", 30_000)):
+        for offset in (-1, 0, 1):
+            result.append(
+                dict(
+                    lang=lang,
+                    model="echo",
+                    people=[
+                        dict(name="A", aliases=["B", "C"], descriptor="pilot"),
+                        dict(name="D", aliases=[], descriptor=""),
+                    ]
+                    if offset
+                    else [],
+                    prescan=[
+                        [3, "", []],
+                        [4, "Test", [["  "]]],
+                        [
+                            5,
+                            "✨",
+                            [
+                                ["[1] Straße — a small lamp", "[2] waves at twilight"],
+                                ["[3] ｜月《つき》の光が静かな海の上に降り注いでいた。"],
+                            ],
+                        ],
+                        [6, "Part", [["天" * (limit - 5 + offset), "abc"], ["xyz", "end"]]],
+                        [7, "Long", [["a" * (limit + 1), "b"]]],
+                    ],
+                    quotes=[
+                        "x" * 15,
+                        "y" * 16,
+                        "STRASSE - a SMALL lamp",
+                        "A small lamp…at twilight",
+                        "a small lamp...invented",
+                        "short...short...abc",
+                        "「月の光が静かな海の上に降り注いでいた。」",
+                    ],
+                )
+            )
+        # Exactly half the length is sampled. Distinct edges expose wrong slice indices.
+        sizes = [338, 1198, 1200, 1202]
+        sizes.append(6 * limit - sum(sizes))
+        result.append(
+            dict(
+                lang=lang,
+                model=MODEL,
+                people=[],
+                quotes=[],
+                prescan=[
+                    [
+                        n,
+                        "",
+                        [["先" + "abc月✨" * ((size - 2) // 5) + "z" * ((size - 2) % 5) + "尾"]],
+                    ]
+                    for n, size in enumerate(sizes, 1)
+                ],
+            )
+        )
+    return result
+
+
+def _translation_cases() -> list[dict[str, Any]]:
     return [
         dict(
             notebook=dict(
@@ -531,7 +744,11 @@ def cases() -> list[dict[str, Any]]:
         for notes in (True, False)
         for compact in (True, False)
         for examples in (True, False)
-    ] + _align_cases()
+    ]
+
+
+def cases() -> list[dict[str, Any]]:
+    return _translation_cases() + _align_cases() + _scan_cases()
 
 
 if __name__ == "__main__":

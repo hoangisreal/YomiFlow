@@ -5,6 +5,18 @@ A is v0.7.0 (`a6d13fb`), B is Core v2 (`10c22d7`), C is the Rust parity
 work in progress. D has not been measured. [Core CI at 0a8ce5e](https://github.com/hoangisreal/YomiFlow/actions/runs/53215055350)
 tested Linux, Windows and macOS, not six installers or the native UI.
 
+## Post-translation rules (partial)
+
+Fresh and cached writes apply global rules before series rules, starting
+from the unmodified machine output. The CLI test changes a self-matching
+rule between a fresh write and a cache hit, checks the stored base text
+and verifies that the locked line and scene history remain unchanged.
+The Python differential covers entity escaping, a rejected placeholder
+change, regex captures, disabled rules and editor replay after replacement.
+The Rust regex grammar and legacy safety classifier are not Python parity:
+known unsupported constructs (including lookaround and possessive repeats)
+stop the translation before provider calls. No rule-management UI yet.
+
 ## Scene editing (partial)
 
 The 40 translation cases also compare the editor system digest, version,

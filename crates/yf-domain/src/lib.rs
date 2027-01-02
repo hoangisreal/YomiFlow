@@ -8,6 +8,7 @@ use unicode_normalization::UnicodeNormalization;
 use std::collections::BTreeMap;
 mod lines;
 pub mod notebook;
+pub mod rules;
 pub use lines::{export_text, leaked_code};
 static TAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>").unwrap());

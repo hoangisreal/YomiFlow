@@ -42,6 +42,22 @@ pub struct SourceChapter {
 }
 
 impl Store {
+    pub fn rules(&self, series: i64) -> Result<Vec<yf_domain::rules::Rule>> {
+        let mut q = self.0.prepare(
+            "SELECT pattern,replacement,is_regex,case_sensitive FROM replace_rule
+            WHERE enabled=1 AND (series_id IS NULL OR series_id=?)
+            ORDER BY series_id IS NOT NULL,ordinal,id",
+        )?;
+        Ok(q.query_map([series], |r| {
+            Ok(yf_domain::rules::Rule {
+                pattern: r.get(0)?,
+                replacement: r.get(1)?,
+                regex: r.get(2)?,
+                sensitive: r.get(3)?,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?)
+    }
     pub fn source_chapters(&self, vid: i64) -> Result<Vec<SourceChapter>> {
         let mut stmt = self.0.prepare(
             "SELECT c.ordinal,c.title,g.id,g.plain_text FROM chapter c

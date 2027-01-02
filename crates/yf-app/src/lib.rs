@@ -40,6 +40,8 @@ pub enum Error {
     Missing,
     #[error("invalid book data")]
     Invalid,
+    #[error("unsupported replacement rule")]
+    Rule,
     #[error("invalid input file")]
     BadInput,
     #[error("use --dry-run or --model agy:gemini-helium-low --budget USD (0 to 1)")]
@@ -506,6 +508,8 @@ impl App {
             .to_string()
         });
         let notebook: Notebook = serde_json::from_str(&data).map_err(|_| Error::Invalid)?;
+        let rules = yf_domain::rules::Rules::compile(self.store.rules(volume.series_id)?)
+            .ok_or(Error::Rule)?;
         if matches!(route, Route::Helium(_)) {
             self.store.prepare_live(id, model)?;
         }
@@ -688,11 +692,12 @@ impl App {
                                     notes = yf_translate::without_translator_note(&notes);
                                 }
                             }
+                            let ruled = rules.apply(&s.source, &text);
                             match self.store.machine(
                                 s.id,
                                 Machine {
-                                    text: &text,
-                                    raw: None,
+                                    text: &ruled,
+                                    raw: Some(&text),
                                     model,
                                     origin: Origin::Cache,
                                     key: Some(&keys[&s.id]),
@@ -765,11 +770,12 @@ impl App {
                             let notes = line.notes(s.ordinal);
                             turn.push(answer(s.ordinal, &line.text, &notes));
                             let text = yf_translate::export_text(&s.source, &line.text, false);
+                            let ruled = rules.apply(&s.source, &text);
                             match self.store.machine(
                                 s.id,
                                 Machine {
-                                    text: &text,
-                                    raw: None,
+                                    text: &ruled,
+                                    raw: Some(&text),
                                     model,
                                     origin: Origin::Model,
                                     key: Some(if soft { "" } else { &keys[&s.id] }),

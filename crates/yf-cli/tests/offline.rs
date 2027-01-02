@@ -65,6 +65,9 @@ with open_db(Path(sys.argv[1])/'yomiflow.db') as db:
     v,=repo.list_volumes(db)
     assert v.series_name=='Test' and v.ordinal==1
     repo.set_human_translation(db,segment_id=1,text='Mưa.')
+    from yomiflow.engines.translate.rules import add_rule
+    add_rule(db,series_id=None,pattern="Mưa",replacement="not locked")
+    add_rule(db,series_id=v.series_id,pattern="Again",replacement="Again once")
 "#,
     );
     cli(&["translate", "1"], false);
@@ -85,6 +88,8 @@ with open_db(Path(sys.argv[1])/'yomiflow.db') as db:
     turn=repo.get_scene_turns(db,[1])[1]
     assert turn.snapshot_hash == Bible(series="Test").digest()
     assert turn.response == "[1] Mưa.\n[2] Again."
+    assert db.execute("SELECT text,raw_text FROM translation WHERE segment_id=2").fetchone()[:] == ("Again once.","Again.")
+    db.execute("UPDATE replace_rule SET replacement='Again twice' WHERE pattern='Again'")
     assert repo.discard_dry_run(db, volume_id=1)==1
     assert not repo.get_scene_turns(db,[1])
     assert repo.get_translations(db,[1])[1].human_locked
@@ -125,6 +130,8 @@ from yomiflow.infra.store.db import open_db
 import sys
 with open_db(Path(sys.argv[1])/'yomiflow.db') as db:
     assert db.execute("SELECT notes FROM translation WHERE segment_id=2").fetchone()[0]=='⟦2#1|a>b⟧'
+    assert db.execute("SELECT text,raw_text FROM translation WHERE segment_id=2").fetchone()[:] == ("Again twice.","Again.")
+    assert db.execute("SELECT text FROM translation WHERE segment_id=1").fetchone()[0]=='Mưa.'
     assert db.execute("SELECT count(*) FROM translation_attempt WHERE valid=0").fetchone()[0]==1
     assert db.execute("SELECT status FROM volume WHERE id=2").fetchone()[0]=='translating'
     assert db.execute("SELECT text FROM translation WHERE segment_id=4").fetchone()[0]=='Later.'

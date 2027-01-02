@@ -145,7 +145,7 @@ def test_freeze_covers_every_scene_and_only_keeps_validated_fields(tmp_path: Pat
     assert len(json.loads((folder / "manifest.json").read_text())["volumes"]) == 5
 
 
-@pytest.mark.parametrize("scenario", ["locked", "batch", "ja", "resume", "empty"])
+@pytest.mark.parametrize("scenario", ["locked", "batch", "ja", "resume", "empty", "rules"])
 def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None:
     import os
     import sqlite3
@@ -166,6 +166,8 @@ def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None
         body = "<p>" + "あ" * 25 + "</p><p>雨。</p>"
     if scenario == "batch":
         body = "<p>EN: First.</p>" + ("<p>" + "Rain. " * 310 + "</p>") * 12
+    if scenario == "rules":
+        body = "<p><i>Rain</i> &amp; sun.</p><p>Moon.</p>"
     book = build_epub(
         tmp_path / "b.epub",
         [Chapter("c.xhtml", "C", body)],
@@ -189,6 +191,15 @@ def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None
             # Exercise the output cap independently from the importer's scene cap.
             db.execute("UPDATE segment SET scene_id=1")
             db.execute("DELETE FROM scene WHERE id<>1")
+        elif scenario == "rules":
+            from yomiflow.engines.translate.rules import add_rule
+
+            add_rule(db, series_id=1, pattern=r"(mưa) xanh", replacement=r"\1 nhẹ", is_regex=True)
+            add_rule(db, series_id=None, pattern="rain", replacement="mưa xanh")
+            add_rule(db, series_id=None, pattern="&", replacement="và")
+            add_rule(db, series_id=None, pattern="t1", replacement="bad")
+            add_rule(db, series_id=1, pattern="sun", replacement="sunset")
+            add_rule(db, series_id=1, pattern="Moon", replacement="off", enabled=False)
     count = 13 if scenario == "batch" else 2
     assert ref._replay(tmp_path, binary, count) == (2 if scenario == "batch" else 1)
     ref._compare_qa(
@@ -198,6 +209,13 @@ def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None
     with sqlite3.connect(tmp_path / "yomiflow.db") as db:
         assert not db.execute("SELECT 1 FROM event WHERE kind LIKE 'refine.%'").fetchone()
     with sqlite3.connect(tmp_path / "rust.db") as db:
+        if scenario == "rules":
+            result, raw, cached = db.execute(
+                "SELECT t.text,t.raw_text,c.text FROM translation t JOIN translation_cache c "
+                "ON t.cache_key=c.cache_key WHERE t.segment_id=1"
+            ).fetchone()
+            assert result == "<t1>mưa nhẹ</t1> và sunset."
+            assert raw == cached == "<t1>Rain</t1> &amp; sun."
         db.execute("DELETE FROM translation WHERE segment_id=2")
     with pytest.raises(ValueError, match="translation mismatch"):
         ref._compare(tmp_path, count)

@@ -71,6 +71,13 @@ class FakeAgent:
         self.conn = conn
 
     def _options(self) -> list[Any]:
+        if "--helium" in sys.argv:
+            if self.behaviour == "combined":
+                return [_select("model", [*MODELS, "gemini-helium-low"], self.values["model"])]
+            return [
+                _select("model", [*MODELS, "gemini-helium"], self.values["model"]),
+                _select("thought_level", LEVELS, self.values["thought_level"]),
+            ]
         if self.behaviour == "levels":
             model = self.values["model"]
             found = [_select("model", list(BY_MODEL), model)]
@@ -103,7 +110,8 @@ class FakeAgent:
         offered = {o.id: [v.value for v in o.options] for o in self._options()}
         if value not in offered.get(config_id, []):
             raise acp.RequestError.invalid_params({"option": config_id, "value": str(value)})
-        self.values[config_id] = str(value)
+        if self.behaviour != "ignored" or config_id != "thought_level":
+            self.values[config_id] = str(value)
         return SetSessionConfigOptionResponse(config_options=self._options())
 
     async def cancel(self, session_id: str, **kwargs: Any) -> None:
@@ -152,7 +160,7 @@ class FakeAgent:
             with (self.marks / "prompts.jsonl").open("a", encoding="utf-8") as out:
                 out.write(json.dumps([os.getpid(), session_id, text]) + "\n")
             await self._say(f"[1] Câu trả lời {text.count('?')}.")
-        elif b in ("echo", "levels"):
+        elif b in ("echo", "levels", "combined"):
             secret_vars = sorted(k for k in os.environ if k.endswith("_API_KEY"))
             info = {"prompt": text, "cwd": self.cwd, "env": secret_vars, **self.values}
             await self._say(json.dumps(info, ensure_ascii=False))
@@ -163,10 +171,15 @@ class FakeAgent:
             await self._tool("think", None)
             await self._say("[1] Xin ", "m2")
             await self._say("chào", "m2")
-        elif b == "late-tool":
+        elif b in ("late-tool", "idle-words", "idle-tool"):
             # A command that starts only after the answer, while nobody waits for anything.
             async def run_late() -> None:
                 await asyncio.sleep(0.2)
+                if b.startswith("idle-"):
+                    for _ in range(3):
+                        await self._say("[9] Stale")
+                    if b == "idle-words":
+                        return
                 await self._tool("execute", None, {"command": "echo hi > ~/x"})
 
             self.later.append(asyncio.create_task(run_late()))

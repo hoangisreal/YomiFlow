@@ -1,4 +1,6 @@
-//! Offline gateway. A replay miss is terminal, never a reason to call a live model.
+//! A replay miss is terminal, never a reason to call a live model.
+mod agy;
+pub use agy::{Agy, HELIUM_LOW};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, VecDeque},
@@ -79,6 +81,26 @@ pub enum Error {
     Missing,
     #[error("unexpected provider or model")]
     Route,
+    #[error("agent_not_found")]
+    Unavailable,
+    #[error("agent_disconnect")]
+    Disconnected,
+    #[error("llm_timeout")]
+    Timeout,
+    #[error("agent_cancelled")]
+    Cancelled,
+    #[error("agent_forbidden_tool")]
+    Forbidden,
+    #[error("agent_refused")]
+    Refused,
+    #[error("agent_quota")]
+    Quota,
+    #[error("agent_account")]
+    Account,
+    #[error("agent_no_model_call")]
+    Notice,
+    #[error("llm_truncated")]
+    Truncated,
 }
 pub trait Provider {
     fn complete(&mut self, request: &Request) -> Result<Response, Error>;

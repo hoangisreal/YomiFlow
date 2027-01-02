@@ -27,6 +27,16 @@ book operations set `YOMIFLOW_BOOK_PYTHON` to the absolute path of the virtualen
 Python executable. Roll back by returning to A and its original data directory;
 restore any test backup alongside the library, never on top of it.
 
+The AGY text gateway is tested against the local scripted ACP process, **not**
+the live service. It requires confirmed Helium Low (combined or split model
+and level), isolates the working directory, denies permission and executable
+tool requests, and drops the lane on failure. Unlike A it does not grant even
+in-folder file operations. The fixture covers prompt continuation, changed
+history, late text and tools, cancellation, refusal and quota notices. An
+unpriced subscription response is not a measurement of remaining quota.
+The gateway adds no new runtime to bundle; process groups and Windows jobs
+use libc and windows-sys already in the dependency graph (MIT/Apache-2.0).
+
 For the private run, first use `reference.py freeze --folder LIBRARY --series ID`
 (with optional `--books-dir BOOKS`) once. It requires a single verified snapshot
 covering every scene **within each volume**. Keep all inputs and tapes under

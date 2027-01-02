@@ -156,10 +156,14 @@ class FakeAgent:
             output_tokens=20,
             thought_tokens=5,
         )
-        if self.marks and b == "talk":
+        if self.marks and b in ("talk", "parity"):
             with (self.marks / "prompts.jsonl").open("a", encoding="utf-8") as out:
                 out.write(json.dumps([os.getpid(), session_id, text]) + "\n")
-            await self._say(f"[1] Câu trả lời {text.count('?')}.")
+            if b == "parity":
+                answers = ["[1] Xin chào.", "[2] Mây.", "[99] Sai.", "[3] Mưa."]
+                await self._say(answers[self.turns - 1])
+            else:
+                await self._say(f"[1] Câu trả lời {text.count('?')}.")
         elif b in ("echo", "levels", "combined"):
             secret_vars = sorted(k for k in os.environ if k.endswith("_API_KEY"))
             info = {"prompt": text, "cwd": self.cwd, "env": secret_vars, **self.values}

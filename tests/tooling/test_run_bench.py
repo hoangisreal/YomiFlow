@@ -240,3 +240,79 @@ def test_native_repair_preserves_valid_lines_and_ignores_extra_answers(tmp_path:
     assert stats.segments_written == 8
     subprocess.run([binary, tmp_path, "2"], check=True)
     ref._compare(tmp_path, 8)
+
+
+def test_helium_acp_prompts_and_checkpoints_match_through_cli(tmp_path: Path) -> None:
+    import json
+    import os
+    import shlex
+    import subprocess
+    import sys
+
+    from support.paths import load_script
+
+    from yomiflow.engines.translate.engine import Translator
+    from yomiflow.infra.llm.acp import ACPProvider
+    from yomiflow.infra.llm.profiles import PRESETS
+    from yomiflow.infra.llm.runtime import LLMRunner
+    from yomiflow.infra.store.db import backup_db, open_db
+    from yomiflow.usecases.library.importing import import_epub
+
+    if "YF_REPLAY_TEST" not in os.environ or os.name != "posix":
+        pytest.skip("requires the release CLI and isolated Unix PATH")
+    ref = load_script("bench/parity/reference.py")
+    body = "<p>Hello.</p><hr/><p>Clouds.</p><hr/><p>Rain.</p>"
+    book = build_epub(tmp_path / "b.epub", [Chapter("c.xhtml", "C", body)])
+    path = tmp_path / "python.db"
+    with open_db(path) as db:
+        import_epub(db, book, series="Test", volume=1, books_dir=tmp_path / "books")
+        backup_db(db, tmp_path / "yomiflow.db")
+    fake = REPO_ROOT / "tests/support/fake_acp_agent.py"
+    # Only the generated fixture is on PATH. No installed agent can be reached.
+    env = {"PATH": str(tmp_path)}
+    commands = {}
+    for name in ("python", "rust"):
+        marks = tmp_path / name
+        marks.mkdir()
+        commands[name] = [sys.executable, "-I", str(fake), "parity", str(marks), "--helium"]
+    profile = PRESETS["agy"].model_copy(
+        update={"binary": sys.executable, "args": commands["python"][1:]}
+    )
+    runner = LLMRunner(ACPProvider(profile, env=env, timeout=15))
+    stats = Translator(
+        path, runner=runner, model="gemini-helium-low", concurrency=1
+    ).translate_volume(1)
+    assert stats.segments_written == 3
+    with os.fdopen(
+        os.open(tmp_path / "agy", os.O_CREAT | os.O_WRONLY | os.O_EXCL, 0o700), "w"
+    ) as out:
+        out.write("#!/bin/sh\nexec " + shlex.join(commands["rust"]) + "\n")
+    subprocess.run(
+        [
+            REPO_ROOT / "target/release/yomiflow",
+            "--data-dir",
+            tmp_path,
+            "--json",
+            "--model",
+            "agy:gemini-helium-low",
+            "--budget",
+            "1",
+            "translate",
+            "1",
+        ],
+        check=True,
+        timeout=30,
+        env=env,
+        cwd=tmp_path,
+    )
+
+    def prompts(name: str) -> list[tuple[str, str]]:
+        lines = (tmp_path / name / "prompts.jsonl").read_text(encoding="utf8").splitlines()
+        return [(session, prompt) for _, session, prompt in map(json.loads, lines)]
+
+    expected = prompts("python")
+    assert len(expected) == 4
+    assert prompts("rust") == expected
+    with open_db(tmp_path / "yomiflow.db") as db:
+        backup_db(db, tmp_path / "rust.db")
+    ref._compare(tmp_path, 3)

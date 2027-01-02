@@ -7,11 +7,16 @@ use std::{
     fs::{self, File},
     io,
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
 };
 use thiserror::Error;
 use yf_domain::{ExportLine, Language, cache_key};
-use yf_provider::{Echo, Message, Provider, Replay, Request, Role};
-use yf_store::{Line, Machine, Origin, Scope, Store, Volume, lock};
+use yf_provider::{Agy, Echo, HELIUM_LOW, Message, Provider, Replay, Request, Response, Role};
+use yf_store::{Call, Line, Machine, Origin, Scope, Store, Volume, lock};
 use yf_translate::{
     LOST_NARRATION, LOST_SPEECH, ParsedLine, SHORT, check_line, has_translator_note,
     length_problem, lost_text, mend_line, parse,
@@ -34,8 +39,10 @@ pub enum Error {
     Invalid,
     #[error("invalid input file")]
     BadInput,
-    #[error("live translation unavailable")]
+    #[error("use --dry-run or --model agy:gemini-helium-low --budget USD (0 to 1)")]
     Offline,
+    #[error("budget_exceeded")]
+    Budget,
 }
 type Result<T> = std::result::Result<T, Error>;
 
@@ -79,9 +86,78 @@ fn exchange(history: &mut Vec<Message>, request: String, response: String) {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Route {
+    Echo,
+    Helium(f64),
+}
+impl Route {
+    fn model(self) -> &'static str {
+        match self {
+            Self::Echo => "echo",
+            Self::Helium(_) => HELIUM_LOW,
+        }
+    }
+    fn provider(self) -> &'static str {
+        match self {
+            Self::Echo => "echo",
+            Self::Helium(_) => "agy",
+        }
+    }
+    fn volume_budget(self, store: &Store, id: i64) -> Result<()> {
+        if let Self::Helium(limit) = self {
+            let spent = store.spent(id)?;
+            // Subscription-only route: no paid API fallback or USD reservation.
+            if !spent.is_finite() || spent < 0. || spent > limit {
+                return Err(Error::Budget);
+            }
+        }
+        Ok(())
+    }
+}
+
+struct Runner<'a> {
+    route: Route,
+    provider: &'a mut dyn Provider,
+    store: &'a Store,
+    volume: i64,
+    scene: i64,
+}
+impl Runner<'_> {
+    fn complete(&mut self, request: &Request, purpose: &str) -> Result<Response> {
+        self.route.volume_budget(self.store, self.volume)?;
+        let started = Instant::now();
+        let response = self.provider.complete(request).and_then(|r| {
+            if r.provider != self.route.provider() || r.model != self.route.model() {
+                Err(yf_provider::Error::Route)
+            } else {
+                Ok(r)
+            }
+        });
+        let failed = response.as_ref().err().map(|e| e.to_string());
+        let usage = match &response {
+            Ok(r) => &r.usage,
+            Err(_) => &self.provider.failed_usage(),
+        };
+        // Persist each call before any follow-up prompt, including rejected turns.
+        self.store.record_call(Call {
+            scene: self.scene,
+            purpose,
+            provider: self.route.provider(),
+            model: self.route.model(),
+            usage,
+            latency_ms: response
+                .as_ref()
+                .map(|r| r.latency_ms)
+                .unwrap_or_else(|_| started.elapsed().as_millis() as u64),
+            error: failed.as_deref(),
+        })?;
+        Ok(response?)
+    }
+}
+
 #[derive(Default)]
 struct Batch {
-    calls: Vec<(&'static str, u64, u64)>,
     problems: BTreeMap<usize, String>,
     accepted: BTreeMap<usize, ParsedLine>,
     soft: BTreeMap<usize, ParsedLine>,
@@ -89,7 +165,7 @@ struct Batch {
 }
 
 fn ask_notes(
-    provider: &mut impl Provider,
+    runner: &mut Runner<'_>,
     request: &mut Request,
     batch: &[&Line],
     result: &mut Batch,
@@ -121,15 +197,7 @@ fn ask_notes(
         role: Role::User,
         content: yf_translate::prompt::notes_request(&missing),
     });
-    let response = provider.complete(request)?;
-    if response.provider != "echo" || response.model != "echo" {
-        return Err(yf_provider::Error::Route.into());
-    }
-    result.calls.push((
-        "translate.notes",
-        response.usage.input_tokens,
-        response.usage.output_tokens,
-    ));
+    let response = runner.complete(request, "translate.notes")?;
     for note in yf_translate::speech_notes(&response.text) {
         let id = note.id();
         if let Some(index) = missing.iter().position(|wanted| *wanted == id)
@@ -149,7 +217,7 @@ fn ask_notes(
 }
 
 fn request_batch(
-    provider: &mut impl Provider,
+    runner: &mut Runner<'_>,
     history: &mut Vec<Message>,
     batch: &[&Line],
     lang: Language,
@@ -158,31 +226,22 @@ fn request_batch(
     let mut result = Batch::default();
     let start = history.len();
     // The caller's history retains the original request, not intermediate repairs.
-    let mut request = Request::text("echo", std::mem::take(history));
+    let mut request = Request::text(runner.route.model(), std::mem::take(history));
     request.temperature = Some(1.);
     request.max_output_tokens = Some(16000);
     for round in 0..=rounds {
-        let response = match provider.complete(&request) {
-            Ok(r) if r.provider == "echo" && r.model == "echo" => r,
-            Ok(_) => {
-                result.error = Some(yf_provider::Error::Route.into());
-                break;
-            }
-            Err(e) => {
-                result.error = Some(e.into());
-                break;
-            }
-        };
         let purpose = if round == 0 {
             "translate.scene"
         } else {
             "translate.repair"
         };
-        result.calls.push((
-            purpose,
-            response.usage.input_tokens,
-            response.usage.output_tokens,
-        ));
+        let response = match runner.complete(&request, purpose) {
+            Ok(r) => r,
+            Err(e) => {
+                result.error = Some(e);
+                break;
+            }
+        };
         let mut parsed = parse(&response.text);
         let mut problems = BTreeMap::new();
         for (i, s) in batch.iter().enumerate() {
@@ -226,7 +285,7 @@ fn request_batch(
         });
         if problems.is_empty() || round == rounds {
             if rounds > 0
-                && let Err(e) = ask_notes(provider, &mut request, batch, &mut result)
+                && let Err(e) = ask_notes(runner, &mut request, batch, &mut result)
             {
                 result.error = Some(e);
             }
@@ -384,17 +443,43 @@ impl App {
         if !dry_run {
             return Err(Error::Offline);
         }
-        self.offline(id, &mut Echo, 0)
+        self.run_translation(id, &mut Echo, 0, Route::Echo, &AtomicBool::new(false))
+    }
+
+    pub fn translate_helium(
+        &mut self,
+        id: i64,
+        budget: f64,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Value> {
+        if !(0.0..=1.0).contains(&budget) {
+            return Err(Error::Offline);
+        }
+        let _lane = lock(&self.dir, Scope::Agy)?;
+        let mut provider = Agy::new(Duration::from_secs(900), cancel.clone());
+        self.run_translation(id, &mut provider, 2, Route::Helium(budget), &cancel)
     }
 
     /// Replay v0.7 echo recordings only. All writes retain dry-run provenance.
     pub fn replay(&mut self, id: i64, tape: &mut Replay, rounds: u8) -> Result<Value> {
-        self.offline(id, tape, rounds)
+        self.run_translation(id, tape, rounds, Route::Echo, &AtomicBool::new(false))
     }
 
-    fn offline(&mut self, id: i64, provider: &mut impl Provider, rounds: u8) -> Result<Value> {
+    fn run_translation(
+        &mut self,
+        id: i64,
+        provider: &mut impl Provider,
+        rounds: u8,
+        route: Route,
+        cancel: &AtomicBool,
+    ) -> Result<Value> {
         let _lock = lock(&self.dir, Scope::Volume(id))?;
         let volume = self.active(id)?;
+        let model = route.model();
+        route.volume_budget(&self.store, id)?;
+        if cancel.load(Ordering::Acquire) {
+            return Err(yf_provider::Error::Cancelled.into());
+        }
         let lang = Language::normalize(&volume.source_lang).ok_or(Error::Invalid)?;
         let data = self.store.notebook(volume.series_id)?.unwrap_or_else(|| {
             json!({"series":volume.series_name,"characters":[],"edges":[],"glossary":[],
@@ -402,6 +487,9 @@ impl App {
             .to_string()
         });
         let notebook: Notebook = serde_json::from_str(&data).map_err(|_| Error::Invalid)?;
+        if matches!(route, Route::Helium(_)) {
+            self.store.prepare_live(id, model)?;
+        }
         let snapshot = self.store.snapshot(volume.series_id, &data)?;
         let ctx = notebook.context();
         let system = notebook.system(lang, false);
@@ -487,6 +575,11 @@ impl App {
                 let mut occurrences = std::collections::HashMap::<&str, usize>::new();
                 previous.clear();
                 for scene in part {
+                    if cancel.load(Ordering::Acquire) {
+                        return Err(yf_provider::Error::Cancelled.into());
+                    }
+                    let scene_id = scene[0].scene_id;
+                    let saved = self.store.turn(scene_id)?;
                     let mut need = Vec::new();
                     let mut keys = std::collections::HashMap::new();
                     for s in *scene {
@@ -497,14 +590,18 @@ impl App {
                             format!("{prefix}#{n}")
                         };
                         *n += 1;
-                        if s.translation.is_none() {
+                        if s.translation.is_none()
+                            || (matches!(route, Route::Helium(_))
+                                && !s.locked
+                                && (s.flag.as_deref() == Some("restart")
+                                    || (saved.is_none() && s.flag.as_deref() == Some("stale"))))
+                        {
                             need.push(s);
-                            keys.insert(s.id, cache_key(&s.source, &version, "echo", &context));
+                            keys.insert(s.id, cache_key(&s.source, &version, model, &context));
                         }
                     }
-                    let scene_id = scene[0].scene_id;
                     if need.is_empty()
-                        && let Some((request, response)) = self.store.turn(scene_id)?
+                        && let Some((request, response)) = saved
                     {
                         let sent = yf_translate::answer_lines(&response);
                         for s in *scene {
@@ -551,7 +648,11 @@ impl App {
                     // v0.7 reuses a scene only when every requested line is cached.
                     let mut hits = Vec::new();
                     for s in &need {
-                        let Some((text, notes)) = self.store.echo_cache(&keys[&s.id])? else {
+                        if s.flag.as_deref() == Some("restart") {
+                            break;
+                        }
+                        let Some((text, notes)) = self.store.model_cache(&keys[&s.id], model)?
+                        else {
                             break;
                         };
                         if !yf_translate::valid_line(&s.source, &text) {
@@ -573,7 +674,7 @@ impl App {
                                 Machine {
                                     text: &text,
                                     raw: None,
-                                    model: "echo",
+                                    model,
                                     origin: Origin::Cache,
                                     key: Some(&keys[&s.id]),
                                     notes: &notes,
@@ -609,10 +710,15 @@ impl App {
                             role: Role::User,
                             content,
                         });
-                        let mut result = request_batch(provider, &mut history, batch, lang, rounds);
-                        for (purpose, input, output) in result.calls {
-                            self.store.echo_call(scene_id, purpose, input, output)?;
-                        }
+                        let mut runner = Runner {
+                            route,
+                            provider,
+                            store: &self.store,
+                            volume: id,
+                            scene: scene_id,
+                        };
+                        let mut result =
+                            request_batch(&mut runner, &mut history, batch, lang, rounds);
                         let mut turn = Vec::new();
                         for s in batch {
                             let soft = result.soft.contains_key(&s.ordinal);
@@ -622,10 +728,11 @@ impl App {
                                 .or_else(|| result.soft.remove(&s.ordinal))
                             else {
                                 if let Some(reason) = result.problems.get(&s.ordinal) {
-                                    self.store.failed_echo(
+                                    self.store.failed_line(
                                         s.id,
                                         &keys[&s.id],
                                         &format!("[{}] {reason}", s.ordinal),
+                                        model,
                                     )?;
                                     failed += 1;
                                 }
@@ -644,7 +751,7 @@ impl App {
                                 Machine {
                                     text: &text,
                                     raw: None,
-                                    model: "echo",
+                                    model,
                                     origin: Origin::Model,
                                     key: Some(if soft { "" } else { &keys[&s.id] }),
                                     notes: &notes,
@@ -671,7 +778,7 @@ impl App {
                     }
                     // Provider batch turns are local. Subsequent scenes see one cleaned turn.
                     history.truncate(history_len);
-                    let response = self.store.echo_turn(scene_id, &whole, &snapshot)?;
+                    let response = self.store.save_turn(scene_id, &whole, &snapshot, model)?;
                     let sent = yf_translate::answer_lines(&response);
                     for s in *scene {
                         if let Some(text) = sent.get(&s.ordinal) {
@@ -687,7 +794,11 @@ impl App {
             "segments_locked":locked,"segments_cached":cached,"segments_failed":failed,
             "segments_rescued":0,"fallback_scenes":0,"model_switches":0,"skipped_locked":0,
             "skipped_untranslated":0,"skipped_missing":0,"segments_sent":0,"edits_accepted":0,"edits_rejected":0});
-        self.store.finish_echo(id, &stats)?;
-        Ok(json!({"stats":stats,"volume_cost":self.store.volume_cost(id)?}))
+        self.store.finish_translation(id, &stats, model)?;
+        let mut result = json!({"stats":stats,"volume_cost":self.store.volume_cost(id)?});
+        if matches!(route, Route::Helium(_)) {
+            result["subscription"] = json!({"provider":"agy","model":model,"remaining_quota":null});
+        }
+        Ok(result)
     }
 }

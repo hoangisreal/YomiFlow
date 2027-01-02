@@ -305,6 +305,7 @@ pub struct Agy {
     timeout: Duration,
     cancel: Arc<AtomicBool>,
     lane: Option<Lane>,
+    rejected: Usage,
     #[cfg(test)]
     fake: Option<Command>,
 }
@@ -314,6 +315,7 @@ impl Agy {
             timeout,
             cancel,
             lane: None,
+            rejected: Usage::default(),
             #[cfg(test)]
             fake: None,
         }
@@ -336,7 +338,11 @@ impl Agy {
     }
 }
 impl Provider for Agy {
+    fn failed_usage(&mut self) -> Usage {
+        std::mem::take(&mut self.rejected)
+    }
     fn complete(&mut self, request: &Request) -> Result<Response> {
+        self.rejected = Usage::default();
         if request.model != HELIUM_LOW || !matches!(request.thinking.as_str(), "off" | "low") {
             return Err(Error::Route);
         }
@@ -373,6 +379,7 @@ impl Provider for Agy {
             json!({"sessionId":session,"prompt":[{"type":"text","text":query}]}),
             &deadline,
         )?;
+        self.rejected = usage(&reply["usage"])?;
         match reply["stopReason"].as_str() {
             Some("end_turn") => {}
             Some("refusal") => return Err(Error::Refused),
@@ -380,8 +387,7 @@ impl Provider for Agy {
             Some("cancelled") => return Err(Error::Cancelled),
             _ => return Err(Error::Invalid),
         }
-        let usage = usage(&reply["usage"])?;
-        check(&text, &usage)?;
+        check(&text, &self.rejected)?;
         let mut turns = request.messages.clone();
         turns.push(Message {
             role: Role::Assistant,
@@ -394,7 +400,7 @@ impl Provider for Agy {
             provider: "agy".into(),
             model: HELIUM_LOW.into(),
             text,
-            usage,
+            usage: std::mem::take(&mut self.rejected),
             finish_reason: Some("stop".into()),
             latency_ms: started.elapsed().as_millis() as u64,
         })

@@ -2,6 +2,16 @@ use super::{Error, Result, Store};
 use rusqlite::{OptionalExtension, TransactionBehavior, params};
 use yf_domain::{Book, Language, nfc, source_hash};
 
+pub struct Call<'a> {
+    pub scene: i64,
+    pub purpose: &'a str,
+    pub provider: &'a str,
+    pub model: &'a str,
+    pub usage: &'a yf_domain::Usage,
+    pub latency_ms: u64,
+    pub error: Option<&'a str>,
+}
+
 pub struct Line {
     pub id: i64,
     pub chapter: i64,
@@ -19,6 +29,7 @@ pub struct Line {
     pub translation: Option<String>,
     pub locked: bool,
     pub echo: bool,
+    pub flag: Option<String>,
     pub notes: String,
     pub raw: Option<String>,
 }
@@ -277,12 +288,74 @@ impl Store {
             .optional()?)
     }
 
-    pub fn echo_turn(&mut self, scene: i64, request: &str, key: &str) -> Result<String> {
+    fn pending(db: &rusqlite::Connection, vid: i64) -> Result<bool> {
+        Ok(db
+            .prepare(
+                "SELECT 1 FROM segment g LEFT JOIN translation t ON t.segment_id=g.id
+            LEFT JOIN scene_turn st ON st.scene_id=g.scene_id
+            WHERE g.volume_id=?1 AND (t.segment_id IS NULL OR (t.human_locked=0 AND
+                (t.flag='restart' OR (t.flag='stale' AND st.scene_id IS NULL))))",
+            )?
+            .exists([vid])?)
+    }
+
+    pub fn prepare_live(&mut self, vid: i64, model: &str) -> Result<()> {
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // A controlled run must never continue on another model's output.
+        if tx.prepare("SELECT 1 FROM translation t JOIN segment g ON g.id=t.segment_id
+            WHERE g.volume_id=?1 AND t.human_locked=0 AND t.model IS NOT 'echo' AND t.model IS NOT ?2
+            UNION ALL SELECT 1 FROM scene_turn t JOIN scene s ON s.id=t.scene_id
+            JOIN chapter c ON c.id=s.chapter_id WHERE c.volume_id=?1 AND t.model IS NOT 'echo'
+            AND t.model IS NOT ?2")?.exists(params![vid,model])? {
+            return Err(Error::Invalid);
+        }
+        tx.execute(
+            "DELETE FROM scene_turn WHERE model='echo' AND scene_id IN
+            (SELECT s.id FROM scene s JOIN chapter c ON c.id=s.chapter_id WHERE c.volume_id=?)",
+            [vid],
+        )?;
+        tx.execute(
+            "DELETE FROM translation WHERE model='echo' AND human_locked=0
+            AND segment_id IN (SELECT id FROM segment WHERE volume_id=?)",
+            [vid],
+        )?;
+        if Self::pending(&tx, vid)? {
+            tx.execute(
+                "UPDATE volume SET status='translating' WHERE id=? AND archived_at IS NULL",
+                [vid],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn save_turn(
+        &mut self,
+        scene: i64,
+        request: &str,
+        key: &str,
+        model: &str,
+    ) -> Result<String> {
         // The editor does not take the volume lock. Read its latest committed text
         // under the same write transaction that publishes the checkpoint.
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // Never checkpoint an old line as a successful refresh, or let it
+        // re-enter the provider history after failed repairs.
+        if tx
+            .prepare(
+                "SELECT 1 FROM segment g JOIN translation t ON t.segment_id=g.id
+            LEFT JOIN scene_turn st ON st.scene_id=g.scene_id
+            WHERE g.scene_id=? AND t.human_locked=0 AND (t.flag='restart'
+                OR (t.flag='stale' AND st.scene_id IS NULL))",
+            )?
+            .exists([scene])?
+        {
+            return Ok(String::new());
+        }
         let response:String=tx.query_row(
             "SELECT coalesce(group_concat('[' || g.ordinal || '] ' || coalesce(t.raw_text,t.text)
              || CASE WHEN t.notes='' THEN '' ELSE ' ' || t.notes END, char(10) ORDER BY g.ordinal),'')
@@ -290,49 +363,71 @@ impl Store {
             [scene],|r|r.get(0))?;
         // A dry run cannot supersede a real turn, even if the scene is incomplete.
         tx.execute("INSERT INTO scene_turn(scene_id,request,response,snapshot_hash,model)
-            VALUES(?,?,?,?,'echo') ON CONFLICT(scene_id) DO UPDATE SET
+            VALUES(?,?,?,?,?) ON CONFLICT(scene_id) DO UPDATE SET
             request=excluded.request,response=excluded.response,snapshot_hash=excluded.snapshot_hash,
-            created_at=excluded.created_at WHERE scene_turn.model='echo'",
-            params![scene,request,response,key])?;
+            created_at=excluded.created_at,model=excluded.model WHERE scene_turn.model='echo' OR scene_turn.model=excluded.model",
+            params![scene,request,response,key,model])?;
         tx.commit()?;
         Ok(response)
     }
 
-    pub fn echo_cache(&self, key: &str) -> Result<Option<(String, String)>> {
+    pub fn model_cache(&self, key: &str, model: &str) -> Result<Option<(String, String)>> {
         Ok(self
             .0
             .prepare_cached(
                 "SELECT text,notes FROM translation_cache
-            WHERE cache_key=? AND model='echo'",
+            WHERE cache_key=? AND model=?",
             )?
-            .query_row([key], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row([key, model], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?)
     }
 
-    pub fn failed_echo(&self, segment: i64, key: &str, why: &str) -> Result<()> {
+    pub fn failed_line(&self, segment: i64, key: &str, why: &str, model: &str) -> Result<()> {
         self.0.execute(
             "INSERT INTO translation_attempt(segment_id,text,origin,model,cache_key,valid,error)
-            SELECT ?1,'','llm','echo',?2,0,substr(?3,1,500) WHERE NOT EXISTS
+            SELECT ?1,'','llm',?4,?2,0,substr(?3,1,500) WHERE NOT EXISTS
             (SELECT 1 FROM translation WHERE segment_id=?1)",
-            params![segment, key, why],
+            params![segment, key, why, model],
         )?;
         Ok(())
     }
 
-    pub fn echo_call(&self, scene: i64, purpose: &str, input: u64, output: u64) -> Result<()> {
-        self.0.execute(
+    pub fn record_call(&self, call: Call<'_>) -> Result<()> {
+        let u = call.usage;
+        let sql = |v: u64| i64::try_from(v).map_err(|_| Error::Invalid);
+        if self.0.execute(
             "INSERT INTO llm_call(volume_id,chapter_id,scene_id,purpose,provider,model,
-            input_tokens,cache_miss_tokens,output_tokens)
-            SELECT c.volume_id,c.id,s.id,?2,'echo','echo',?3,?3,?4
+            input_tokens,cache_hit_tokens,cache_miss_tokens,output_tokens,reasoning_tokens,
+            latency_ms,cost_usd,error,error_code)
+            SELECT c.volume_id,c.id,s.id,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12
             FROM scene s JOIN chapter c ON c.id=s.chapter_id WHERE s.id=?1",
             params![
-                scene,
-                purpose,
-                i64::try_from(input).map_err(|_| Error::Invalid)?,
-                i64::try_from(output).map_err(|_| Error::Invalid)?
+                call.scene,
+                call.purpose,
+                call.provider,
+                call.model,
+                sql(u.input_tokens)?,
+                sql(u.cache_hit_tokens)?,
+                sql(u.cache_miss_tokens)?,
+                sql(u.output_tokens)?,
+                sql(u.reasoning_tokens)?,
+                sql(call.latency_ms)?,
+                u.cost_usd.unwrap_or_default(),
+                call.error
             ],
-        )?;
+        )? != 1
+        {
+            return Err(Error::Invalid);
+        }
         Ok(())
+    }
+
+    pub fn spent(&self, vid: i64) -> Result<f64> {
+        Ok(self.0.query_row(
+            "SELECT coalesce(sum(cost_usd),0.0) FROM llm_call WHERE volume_id=?",
+            [vid],
+            |r| r.get(0),
+        )?)
     }
 
     pub fn volume_cost(&self, vid: i64) -> Result<serde_json::Value> {
@@ -346,16 +441,26 @@ impl Store {
             })?)
     }
 
-    pub fn finish_echo(&mut self, vid: i64, stats: &serde_json::Value) -> Result<()> {
+    pub fn finish_translation(
+        &mut self,
+        vid: i64,
+        stats: &serde_json::Value,
+        model: &str,
+    ) -> Result<()> {
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("UPDATE volume SET status=CASE WHEN EXISTS(
-            SELECT 1 FROM segment g LEFT JOIN translation t ON t.segment_id=g.id
-            WHERE g.volume_id=?1 AND (t.segment_id IS NULL OR (t.human_locked=0 AND t.flag='restart'))
-            ) THEN 'translating' ELSE 'translated' END WHERE id=?1 AND archived_at IS NULL
+        let status = if Self::pending(&tx, vid)? {
+            "translating"
+        } else {
+            "translated"
+        };
+        tx.execute(
+            "UPDATE volume SET status=?3 WHERE id=?1 AND archived_at IS NULL
             AND NOT EXISTS (SELECT 1 FROM segment g JOIN translation t ON g.id=t.segment_id
-            WHERE g.volume_id=?1 AND t.human_locked=0 AND t.model IS NOT 'echo')",[vid])?;
+            WHERE g.volume_id=?1 AND t.human_locked=0 AND t.model IS NOT ?2)",
+            params![vid, model, status],
+        )?;
         tx.execute(
             "INSERT INTO event(volume_id,kind,payload) VALUES(?,'translate.done',?)",
             params![vid, stats.to_string()],
@@ -371,7 +476,7 @@ impl Store {
             coalesce(t.model='echo' AND t.human_locked=0,0),g.plain_text,s.token_estimate,
             (SELECT group_concat(g.ordinal || '#' || u.idx ||
               CASE WHEN u.kind='thought' THEN '(nghĩ)' ELSE '' END,' ' ORDER BY u.idx)
-              FROM utterance u WHERE u.segment_id=g.id),coalesce(t.notes,''),t.raw_text,s.id FROM segment g
+              FROM utterance u WHERE u.segment_id=g.id),coalesce(t.notes,''),t.raw_text,s.id,t.flag FROM segment g
             JOIN chapter c ON c.id=g.chapter_id JOIN scene s ON s.id=g.scene_id
             LEFT JOIN translation t ON t.segment_id=g.id
             WHERE g.volume_id=? ORDER BY c.ordinal,g.ordinal",
@@ -384,6 +489,7 @@ impl Store {
                     title: r.get(2)?,
                     scene: r.get(3)?,
                     scene_id: r.get(17)?,
+                    flag: r.get(18)?,
                     ordinal: r.get::<_, u32>(4)? as usize,
                     source: r.get(5)?,
                     plain: r.get(12)?,

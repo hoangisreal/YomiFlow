@@ -18,7 +18,7 @@ YF_REPLAY_TEST=1 uv run pytest -o addopts="" -q tests/tooling/test_run_bench.py
 ```
 
 The inventory contains 56 command entries and 141 HTTP operations, not a count of ports.
-Rust CLI currently exposes list, backup, import, offline translate, export and
+Rust CLI currently exposes list, backup, import, echo or AGY translate, export and
 local reference add/status/remove. Reference learning, examples and provider
 pricing are not ported; null price/quota is not a statement of free usage. Options,
 errors and output are not yet fully compatible. No Rust HTTP server or Desktop switch yet.
@@ -36,6 +36,20 @@ history, late text and tools, cancellation, refusal and quota notices. An
 unpriced subscription response is not a measurement of remaining quota.
 The gateway adds no new runtime to bundle; process groups and Windows jobs
 use libc and windows-sys already in the dependency graph (MIT/Apache-2.0).
+
+The CLI requires explicit `--data-dir`, `--model agy:gemini-helium-low` and
+`--budget` (finite USD 0–1) for this subscription path. Use `--dry-run` for echo.
+Each call checks prior volume spend under lock. There is one AGY lane per
+library; runs on independent benchmark copies must be scheduled serially.
+On Linux the Python and Rust clients sent identical prompts and selected
+identical sessions for three generated scenes including one repair. Translation,
+cache, turn, notebook snapshot and status rows matched. Interruption, refusal
+and quota tests used the same local fake with the book worker disabled.
+These tests do not establish compatibility with the installed vendor binary.
+Per-provider timeouts, fallback routing for other providers, and full
+subscription metering remain open. The CLI uses Tokio for signal handling
+(MIT; signal dependencies MIT or Apache-2.0); Linux release size after this
+step: 8,264,592 bytes, not an installer or a comparable startup measurement.
 
 For the private run, first use `reference.py freeze --folder LIBRARY --series ID`
 (with optional `--books-dir BOOKS`) once. It requires a single verified snapshot

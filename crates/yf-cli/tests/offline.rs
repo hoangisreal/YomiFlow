@@ -304,3 +304,116 @@ with open_db(Path(sys.argv[1])/"yomiflow.db") as db:
     assert_eq!(run(&["reference", "1", "remove"], true)["removed"], false);
     assert!(!saved.exists());
 }
+
+// The executable search path contains only the scripted fixture. A missing
+// fixture can never select a subscription installed on a developer's machine.
+#[cfg(unix)]
+#[test]
+fn explicit_helium_cli_drops_only_echo_and_resumes_without_a_second_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let status = Command::new("uv")
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .env("PYTHONPATH","tests")
+        .args(["run","--locked","python","-c",r#"
+from pathlib import Path
+from support.epub_builder import Chapter,build_epub
+from yomiflow.infra.store import repo
+from yomiflow.infra.store.db import open_db
+import fcntl,os,json,shlex,subprocess,sys,signal,time
+
+folder=Path(sys.argv[1])
+exe=sys.argv[2]
+dbpath=folder/'yomiflow.db'
+build_epub(folder/'in.epub',[Chapter('p.xhtml','Example','<p>Hello.</p><p>No change.</p>')])
+env={**os.environ,'PATH':str(folder)}
+base=[exe,'--data-dir',str(folder),'--json']
+def cli(*args,code=0):
+    p=subprocess.run([*base,*args],cwd=folder,env=env,capture_output=True,timeout=30)
+    assert p.returncode==code,(p.returncode,p.stdout,p.stderr)
+    r=json.loads(p.stdout)
+    assert r['exit_code']==code
+    return r['data']
+cli('import','in.epub','--series','Sample')
+env['YOMIFLOW_BOOK_PYTHON']=str(folder/'missing-worker')
+with open_db(dbpath) as db:
+    repo.set_human_translation(db,segment_id=2,text='Giữ nguyên.')
+    db.execute("INSERT INTO llm_call(volume_id,purpose,provider,model,cost_usd) VALUES(1,'previous','other','other',0.25)")
+args=['--model','agy:gemini-helium-low','--budget','1','translate','1']
+cli('--dry-run',*args)
+cli('--model',args[1],'translate','1',code=2)
+cli('--model','agy:gemini-helium-high',*args[2:],code=2)
+for usd,code in [('nan',2),('1.01',2),('0.24',4)]:
+    cli(*args[:3],usd,*args[4:],code=code)
+for lock in ['volume-1.lock','agy.lock']:
+    with (folder/'locks'/lock).open('ab') as f:
+        fcntl.flock(f,fcntl.LOCK_EX)
+        cli(*args,code=1)
+assert cli('list')[0]['dry_run']==1
+fake=Path('tests/support/fake_acp_agent.py').resolve()
+with os.fdopen(os.open(folder/'agy',os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o700),'w') as script:
+    script.write('#!/bin/sh\n[ "$1" = acp ] || exit 2\n')
+    script.write('read mode < "$PATH/mode"\necho $$ > "$PATH/started"\n')
+    script.write('exec '+shlex.join([sys.executable,'-I',str(fake)])+' "$mode" "$PATH" --helium\n')
+def mode(b):
+    (folder/'mode').write_text(b+'\n')
+mode('hang')
+p=subprocess.Popen([*base,*args],cwd=folder,env=env,stdout=subprocess.PIPE)
+try:
+    for _ in range(200):
+        if (folder/'started').exists() and (folder/'started').read_text().strip().isdigit(): break
+        time.sleep(.025)
+    child=int((folder/'started').read_text())
+    p.send_signal(signal.SIGINT)
+    out,_=p.communicate(timeout=10)
+    assert p.returncode==130 and json.loads(out)['exit_code']==130
+    try: os.kill(child,0)
+    except ProcessLookupError: pass
+    else: raise AssertionError('child left running')
+finally:
+    if p.poll() is None: p.kill();p.wait()
+mode('quota')
+cli(*args,code=5)
+mode('blocked-midway')
+cli(*args,code=1)
+with open_db(dbpath) as db:
+    assert not repo.get_scene_turns(db,[1])
+    assert list(repo.get_translations(db,[1,2]))==[2]
+    assert db.execute("SELECT status FROM volume").fetchone()[0]=='translating'
+    assert db.execute("SELECT count(*) FROM llm_call WHERE error_code='agent_quota'").fetchone()[0]==1
+    assert db.execute("SELECT input_tokens FROM llm_call WHERE error_code='agent_refused'").fetchone()[0]==150
+mode('ok')
+r=cli(*args)
+assert r['stats']['segments_written']==1 and r['subscription']['remaining_quota'] is None
+mode('quota')
+r=cli(*args)
+assert r['stats']['scenes_reused']==1 and r['stats']['segments_written']==0
+with open_db(dbpath) as db:
+    lines=repo.get_translations(db,[1,2])
+    assert lines[2].human_locked and lines[2].text=='Giữ nguyên.'
+    assert lines[1].model=='gemini-helium-low' and lines[1].text=='Xin chào'
+    assert repo.get_scene_turns(db,[1])[1].model==lines[1].model
+    calls=db.execute("SELECT input_tokens,cache_hit_tokens,cache_miss_tokens,output_tokens,reasoning_tokens FROM llm_call WHERE provider='agy' AND error IS NULL").fetchall()
+    assert [tuple(row) for row in calls]==[(150,50,100,20,5)]
+    assert db.execute('SELECT count(DISTINCT model) FROM translation_cache').fetchone()[0]==2
+    db.execute("UPDATE translation SET flag='restart' WHERE segment_id=1")
+cli(*args,code=5)
+with open_db(dbpath) as db:
+    assert repo.get_translations(db,[1])[1].text=='Xin chào'
+    assert db.execute("SELECT status FROM volume").fetchone()[0]=='translating'
+    db.execute("UPDATE translation SET flag='stale' WHERE segment_id=1")
+    db.execute("DELETE FROM scene_turn WHERE scene_id=1")
+    db.execute("DELETE FROM translation_cache WHERE model='gemini-helium-low'")
+mode('unmetered-answer')
+# This answer has a valid number but is not for the requested segment.
+with open_db(dbpath) as db:
+    db.execute("UPDATE segment SET ordinal=3 WHERE id=1")
+cli(*args,code=1)
+with open_db(dbpath) as db:
+    assert not repo.get_scene_turns(db,[1])
+    assert db.execute("SELECT status FROM volume").fetchone()[0]=='translating'
+mode('quota')
+cli(*args,code=5)
+"#])
+        .arg(dir.path()).arg(env!("CARGO_BIN_EXE_yomiflow")).status().unwrap();
+    assert!(status.success());
+}

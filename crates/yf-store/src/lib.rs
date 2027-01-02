@@ -2,7 +2,7 @@
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 mod library;
-pub use library::{Line, SourceChapter};
+pub use library::{Call, Line, SourceChapter};
 use std::{
     fs::{self, File, OpenOptions},
     io,
@@ -62,12 +62,14 @@ fn private(path: &Path, fresh: bool) -> io::Result<File> {
 pub enum Scope {
     Volume(i64),
     Series(i64),
+    Agy,
 }
 
 pub fn lock(folder: &Path, scope: Scope) -> Result<File> {
     let dir = folder.join("locks");
     fs::create_dir_all(&dir)?;
     let name = match scope {
+        Scope::Agy => "agy.lock".to_owned(),
         Scope::Volume(id) => format!("volume-{id}.lock"),
         Scope::Series(id) => format!("series-{id}.lock"),
     };
@@ -379,7 +381,7 @@ impl Store {
         {
             tx.execute(
                 "INSERT INTO translation_cache(cache_key,text,notes,model) VALUES(?,?,?,?)
-               ON CONFLICT(cache_key) DO UPDATE SET text=excluded.text,notes=excluded.notes",
+               ON CONFLICT(cache_key) DO UPDATE SET text=excluded.text,notes=excluded.notes WHERE translation_cache.model=excluded.model",
                 params![key, raw.as_ref().unwrap_or(&text), line.notes, line.model],
             )?;
         }
@@ -482,13 +484,13 @@ mod tests {
         let mut writer = Store::open(&path).unwrap();
         assert!(writer.lines(1).unwrap()[0].translation.is_none());
         editor.edit(1, "new edit").unwrap();
-        writer.echo_turn(1, "ask", "snapshot").unwrap();
+        writer.save_turn(1, "ask", "snapshot", "echo").unwrap();
         assert_eq!(writer.turn(1).unwrap().unwrap().1, "[1] new edit");
         editor
             .0
             .execute("UPDATE scene_turn SET model='live',response='original'", [])
             .unwrap();
-        writer.echo_turn(1, "ask", "snapshot").unwrap();
+        writer.save_turn(1, "ask", "snapshot", "echo").unwrap();
         assert_eq!(writer.turn(1).unwrap().unwrap().1, "original");
     }
     #[test]

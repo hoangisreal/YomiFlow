@@ -1,15 +1,27 @@
 use clap::{Parser, Subcommand};
 use serde_json::json;
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 use yf_app::App;
 
 #[derive(Parser)]
-#[command(name = "yomiflow", about = "YomiFlow Rust-first experiment (offline)")]
+#[command(name = "yomiflow", about = "YomiFlow Rust-first experiment")]
 struct Cli {
     #[arg(long, global = true)]
     json: bool,
     #[arg(long, global = true)]
     dry_run: bool,
+    /// Explicit subscription route: agy:gemini-helium-low only. No fallback.
+    #[arg(long)]
+    model: Option<String>,
+    /// USD cap across volume runs, from 0 to 1. Does not cap subscription quota.
+    #[arg(long)]
+    budget: Option<f64>,
     #[arg(long)]
     data_dir: PathBuf,
     #[command(subcommand)]
@@ -52,6 +64,39 @@ enum Command {
     },
 }
 
+fn helium(mut app: App, id: i64, budget: f64) -> Result<serde_json::Value, yf_app::Error> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()?;
+    runtime.block_on(async move {
+        #[cfg(unix)]
+        let (mut interrupt, mut terminate) = {
+            use tokio::signal::unix::{SignalKind, signal};
+            (
+                signal(SignalKind::interrupt())?,
+                signal(SignalKind::terminate())?,
+            )
+        };
+        #[cfg(windows)]
+        let (mut interrupt, mut terminate) = (
+            tokio::signal::windows::ctrl_c()?,
+            tokio::signal::windows::ctrl_break()?,
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        let mut task =
+            tokio::task::spawn_blocking(move || app.translate_helium(id, budget, cancel));
+        let result = tokio::select! {
+            r=&mut task => r,
+            _=async { tokio::select!{_ = interrupt.recv() => (), _ = terminate.recv() => ()} } => {
+                stop.store(true,Ordering::Release);
+                task.await
+            }
+        };
+        result.map_err(|_| yf_app::Error::Invalid)?
+    })
+}
+
 fn main() {
     let args = Cli::try_parse().unwrap_or_else(|err|{
         if !std::env::args_os().any(|a|a=="--json"){err.exit()}
@@ -83,7 +128,15 @@ fn main() {
         ),
         Command::Translate { volume_id } => (
             "translate",
-            app.and_then(|mut a| a.translate(volume_id, args.dry_run)),
+            app.and_then(
+                |mut a| match (args.dry_run, args.model.as_deref(), args.budget) {
+                    (true, _, _) => a.translate(volume_id, true),
+                    (false, Some("agy:gemini-helium-low"), Some(limit)) => {
+                        helium(a, volume_id, limit)
+                    }
+                    _ => Err(yf_app::Error::Offline),
+                },
+            ),
         ),
         Command::Export { volume_id, output } => (
             "export",
@@ -102,6 +155,10 @@ fn main() {
         Ok(_) => 0,
         Err(yf_app::Error::BadInput) => 7,
         Err(yf_app::Error::Offline) => 2,
+        Err(yf_app::Error::Budget) => 4,
+        Err(yf_app::Error::Provider(yf_provider::Error::Quota)) => 5,
+        Err(yf_app::Error::Provider(yf_provider::Error::Account)) => 6,
+        Err(yf_app::Error::Provider(yf_provider::Error::Cancelled)) => 130,
         Err(_) => 1,
     };
     if args.json {

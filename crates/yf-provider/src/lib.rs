@@ -53,17 +53,7 @@ impl Request {
     }
 }
 
-#[derive(Default, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Usage {
-    pub input_tokens: u64,
-    pub cache_hit_tokens: u64,
-    pub cache_miss_tokens: u64,
-    pub cache_write_tokens: u64,
-    pub output_tokens: u64,
-    pub reasoning_tokens: u64,
-    pub cost_usd: Option<f64>,
-}
+pub use yf_domain::Usage;
 #[derive(Serialize, Deserialize)]
 pub struct Response {
     pub provider: String,
@@ -103,6 +93,11 @@ pub enum Error {
     Truncated,
 }
 pub trait Provider {
+    /// Metered refusals and truncated turns still consume subscription quota.
+    fn failed_usage(&mut self) -> Usage {
+        Usage::default()
+    }
+
     fn complete(&mut self, request: &Request) -> Result<Response, Error>;
 }
 
@@ -123,6 +118,9 @@ impl Replay {
                 .map_err(|_| Error::Invalid)?;
             if row.response.provider != provider {
                 return Err(Error::Route);
+            }
+            if provider == "echo" && row.response.usage.cost_usd.unwrap_or_default() != 0. {
+                return Err(Error::Invalid);
             }
             replies
                 .entry(row.request)
@@ -201,6 +199,19 @@ impl Provider for Echo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn echo_recording_cannot_be_used_to_charge_a_volume() {
+        let req = Request::text("echo", vec![]);
+        for price in [-0.5, 0.5] {
+            let wire = serde_json::json!({"request":req.key().unwrap(),"response":{
+                "provider":"echo","model":"echo","text":"reply","usage":{"cost_usd":price},"latency_ms":12
+            }}).to_string();
+            assert!(matches!(
+                Replay::read("echo", wire.as_bytes()),
+                Err(Error::Invalid)
+            ));
+        }
+    }
     #[test]
     fn replay_python_wire_order_and_refuse_route_changes() {
         let raw = r#"{"model":"m","messages":[{"role":"user","content":"Một"}],"thinking":"off","max_output_tokens":null,"temperature":null,"json_mode":false,"image":null}"#;

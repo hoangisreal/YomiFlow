@@ -135,6 +135,18 @@ pub struct ExportLine {
     pub hash: String,
     pub text: Option<String>,
 }
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Usage {
+    pub input_tokens: u64,
+    pub cache_hit_tokens: u64,
+    pub cache_miss_tokens: u64,
+    pub cache_write_tokens: u64,
+    pub output_tokens: u64,
+    pub reasoning_tokens: u64,
+    pub cost_usd: Option<f64>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

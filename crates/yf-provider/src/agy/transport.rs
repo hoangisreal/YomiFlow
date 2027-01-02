@@ -133,7 +133,10 @@ impl Drop for Tree {
 }
 type Owner = Arc<Mutex<Option<Tree>>>;
 fn stop(owner: &Owner) {
-    owner.lock().unwrap_or_else(|e| e.into_inner()).take();
+    // Keep the mutex through Tree::drop. A reader and the session owner
+    // can both start shutdown, but only the latter removes the directory.
+    let mut tree = owner.lock().unwrap_or_else(|e| e.into_inner());
+    drop(tree.take());
 }
 
 pub(super) struct Pipe {
@@ -141,11 +144,36 @@ pub(super) struct Pipe {
     configuring: Arc<Mutex<Option<String>>>,
     tx: SyncSender<Vec<u8>>,
     rx: Receiver<Result<Value>>,
-    pub work: tempfile::TempDir,
+    work: Option<tempfile::TempDir>,
 }
 impl Drop for Pipe {
     fn drop(&mut self) {
         stop(&self.owner);
+        #[cfg(windows)]
+        if let Some(work) = self.work.take() {
+            close_work(work);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn close_work(work: tempfile::TempDir) {
+    // Windows can still have a handle open after the job reports no active
+    // processes. TempDir::drop would silently discard the sharing violation.
+    let path = work.path().to_owned();
+    if work.close().is_ok() {
+        return;
+    }
+    // Never repeat a recursive removal by path after relinquishing ownership.
+    // Retry only the empty cwd, and only while the OS reports it busy.
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        match std::fs::remove_dir(&path) {
+            Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 145)) => {
+                thread::sleep(Duration::from_millis(10))
+            }
+            _ => break,
+        }
     }
 }
 
@@ -202,6 +230,12 @@ fn frame(input: &mut impl BufRead, configuring: &Mutex<Option<String>>) -> Resul
 }
 
 impl Pipe {
+    pub fn cwd(&self) -> Result<&str> {
+        self.work
+            .as_ref()
+            .and_then(|dir| dir.path().to_str())
+            .ok_or(Error::Invalid)
+    }
     #[cfg(test)]
     pub fn stopped(&self) -> bool {
         self.owner.lock().unwrap().is_none()
@@ -266,7 +300,7 @@ impl Pipe {
             configuring: configuring.clone(),
             tx,
             rx,
-            work,
+            work: Some(work),
         };
         let writer = owner.clone();
         let active = Arc::new(AtomicBool::new(false));
@@ -340,4 +374,27 @@ impl Pipe {
             }
         }
     }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn cleanup_waits_for_a_delayed_directory_handle() {
+    use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
+    let work = tempfile::tempdir().unwrap();
+    let path = work.path().to_owned();
+    // FILE_FLAG_BACKUP_SEMANTICS opens a directory; deny FILE_SHARE_DELETE.
+    let handle = OpenOptions::new()
+        .read(true)
+        .custom_flags(0x0200_0000)
+        .share_mode(3)
+        .open(&path)
+        .unwrap();
+    assert!(std::fs::remove_dir(&path).is_err());
+    let release = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(100));
+        drop(handle);
+    });
+    close_work(work);
+    assert!(!path.exists());
+    release.join().unwrap();
 }

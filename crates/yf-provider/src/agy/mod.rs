@@ -283,7 +283,7 @@ impl Lane {
             .0)
     }
     fn session(&mut self, deadline: &Deadline) -> Result<String> {
-        let cwd = self.pipe.work.path().to_str().ok_or(Error::Invalid)?;
+        let cwd = self.pipe.cwd()?;
         let (init, _) = self.rpc("session/new", json!({"cwd":cwd,"mcpServers":[]}), deadline)?;
         let id = init["sessionId"]
             .as_str()

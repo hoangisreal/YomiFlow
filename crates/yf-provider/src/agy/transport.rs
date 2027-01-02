@@ -100,6 +100,35 @@ impl Drop for Tree {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::System::JobObjects::{
+                JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JobObjectBasicAccountingInformation,
+                QueryInformationJobObject,
+            };
+            // A launcher may exit before its worker releases the cwd. Termination
+            // of the rest of the job is asynchronous; wait before TempDir drops.
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+            while Instant::now() < deadline {
+                // SAFETY: the job is owned through this drop; the output buffer
+                // and its exact size match the requested accounting class.
+                let ok = unsafe {
+                    QueryInformationJobObject(
+                        self.job.as_raw_handle(),
+                        JobObjectBasicAccountingInformation,
+                        (&raw mut info).cast(),
+                        size_of_val(&info) as u32,
+                        std::ptr::null_mut(),
+                    )
+                };
+                if ok == 0 || info.ActiveProcesses == 0 {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
     }
 }
 type Owner = Arc<Mutex<Option<Tree>>>;

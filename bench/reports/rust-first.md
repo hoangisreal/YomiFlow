@@ -26,8 +26,15 @@ merged annotations with A. The Rust guards cover the 12/40-character and
 line separators. On disposable copies after QA, A and C matched all 246
 standalone editor requests (60 / 52 / 51 / 39 / 44), reviewed-text keys
 and scene checkpoints. Reopening the store used zero more requests. This
-is echo replay with an unchanged draft (`OK`), not a paid editing pass,
-persistence of corrections or a session-mode AI review run.
+is echo replay with an unchanged draft (`OK`), not a paid editing pass.
+
+A separate generated replay checks accepted edits, missing tags, retained
+annotations, doubts and locks against A, including event payloads, stats,
+cache and original turns. The CLI fixture interrupts a two-batch scene
+with a quota error: the first edit and doubt persist, but no whole-scene
+checkpoint is published. A rejected edit leaves the draft intact and
+returns exit 1. Only standalone editor mode on matching-model drafts is
+implemented; session review and policy selection are not covered.
 
 ## QA coverage
 
@@ -65,7 +72,7 @@ YF_REPLAY_TEST=1 uv run pytest -o addopts="" -q tests/tooling/test_run_bench.py
 ```
 
 The inventory contains 56 command entries and 141 HTTP operations, not a count of ports.
-Rust CLI currently exposes list, backup, import, echo or AGY translate, QA, export and
+Rust CLI currently exposes list, backup, import, echo or AGY translate/refine, QA, export and
 local reference add/status/remove. Reference learning, examples and provider
 pricing are not ported; null price/quota is not a statement of free usage. Options,
 errors and output are not yet fully compatible. No Rust HTTP server or Desktop switch yet.
@@ -115,6 +122,13 @@ reused both turns with no additional calls.
 The subscription reported 123 reasoning tokens in total; remaining quota
 was unavailable. Zero API charges do not mean zero quota consumption. This
 is not a benchmark, a review of translation quality or part of the pilot.
+
+On a separate copy, `refine 1` with the same explicit route and budget
+made two calls (5,372 and 3,172 ms; 29,895 input, zero cache hit, 279
+output including 275 reasoning). Neither proposed an edit. A second run
+reused both scenes without another call. The exported EPUB passed EPUBCheck
+and native QA reported zero findings. Remaining subscription quota was
+unknown; these two calls are separate from translation timings.
 
 For the private run, first use `reference.py freeze --folder LIBRARY --series ID`
 (with optional `--books-dir BOOKS`) once. It requires a single verified snapshot

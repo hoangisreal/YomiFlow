@@ -59,6 +59,20 @@ pub fn refine_problem(
     None
 }
 
+pub fn check_edit(source: &str, old: &str, new: &str, lang: Language) -> Result<(), String> {
+    check_line(source, new)?;
+    if let Some(problem) = refine_problem(old, new, Some(source), lang) {
+        return Err(problem.into());
+    }
+    if let Some(problem) = length_problem(source, new, None, lang)
+        && (problem != SHORT
+            || (plain(new).chars().count() as f64) < 0.85 * plain(old).chars().count() as f64)
+    {
+        return Err(problem.into());
+    }
+    Ok(())
+}
+
 pub fn length_problem(
     source: &str,
     translated: &str,

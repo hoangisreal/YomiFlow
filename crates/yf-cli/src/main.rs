@@ -60,6 +60,9 @@ enum Command {
     Translate {
         volume_id: i64,
     },
+    Refine {
+        volume_id: i64,
+    },
     Export {
         volume_id: i64,
         #[arg(short, long)]
@@ -67,7 +70,12 @@ enum Command {
     },
 }
 
-fn helium(mut app: App, id: i64, budget: f64) -> Result<serde_json::Value, yf_app::Error> {
+fn helium(
+    mut app: App,
+    id: i64,
+    budget: f64,
+    editor: bool,
+) -> Result<serde_json::Value, yf_app::Error> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_io()
         .build()?;
@@ -88,7 +96,7 @@ fn helium(mut app: App, id: i64, budget: f64) -> Result<serde_json::Value, yf_ap
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
         let mut task =
-            tokio::task::spawn_blocking(move || app.translate_helium(id, budget, cancel));
+            tokio::task::spawn_blocking(move || app.run_helium(id, budget, cancel, editor));
         let result = tokio::select! {
             r=&mut task => r,
             _=async { tokio::select!{_ = interrupt.recv() => (), _ = terminate.recv() => ()} } => {
@@ -130,18 +138,22 @@ fn main() {
             "import",
             app.and_then(|mut a| a.import(&epub, &series, volume)),
         ),
-        Command::Translate { volume_id } => (
-            "translate",
-            app.and_then(
-                |mut a| match (args.dry_run, args.model.as_deref(), args.budget) {
-                    (true, _, _) => a.translate(volume_id, true),
-                    (false, Some("agy:gemini-helium-low"), Some(limit)) => {
-                        helium(a, volume_id, limit)
-                    }
-                    _ => Err(yf_app::Error::Offline),
-                },
-            ),
-        ),
+        Command::Translate { volume_id } | Command::Refine { volume_id } => {
+            let editor = matches!(args.command, Command::Refine { .. });
+            (
+                if editor { "refine" } else { "translate" },
+                app.and_then(
+                    |mut a| match (args.dry_run, args.model.as_deref(), args.budget) {
+                        (true, _, _) if editor => a.refine_echo(volume_id),
+                        (true, _, _) => a.translate(volume_id, true),
+                        (false, Some("agy:gemini-helium-low"), Some(limit)) => {
+                            helium(a, volume_id, limit, editor)
+                        }
+                        _ => Err(yf_app::Error::Offline),
+                    },
+                ),
+            )
+        }
         Command::Export { volume_id, output } => (
             "export",
             app.and_then(|a| a.export(volume_id, output.as_deref())),
@@ -153,7 +165,14 @@ fn main() {
         .and_then(|data| data.pointer("/stats/segments_failed"))
         .and_then(|n| n.as_u64())
         .unwrap_or(0);
-    let partial=(failed>0).then(||json!({"type":"SegmentsFailed","message":format!("{failed} đoạn bị lỗi; chạy lại đúng lệnh này để thử lại")}));
+    let partial = (failed > 0).then(|| {
+        let message = if name == "refine" {
+            format!("{failed} đề xuất bị từ chối; giữ nguyên bản nháp.")
+        } else {
+            format!("{failed} đoạn bị lỗi; chạy lại đúng lệnh này để thử lại")
+        };
+        json!({"type":"SegmentsFailed","message":message})
+    });
     let code = match &result {
         Ok(_) if failed > 0 => 1,
         Ok(_) => 0,

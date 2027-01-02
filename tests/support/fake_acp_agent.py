@@ -187,6 +187,16 @@ class FakeAgent:
                 session_id=session_id, update=ConfigOptionUpdate(config_options=self._options())
             )
             await self._say("[1] Xin chào")
+        elif b == "editor-partial":
+            if "[1] " not in text:
+                raise acp.RequestError(429, "You have exhausted your quota; resets in 3h")
+            await self._say("[1] Mưa rơi.\n? [2] Kiểm tra.")
+        elif b == "editor-reject":
+            await self._say("[1] <t1>Sai thẻ.</t1>")
+        elif b == "editor":
+            assert "TASK: refine" in text and "[1] Xin chào" in text
+            assert "Giữ nguyên." not in text
+            await self._say("[1] Chào bạn.\n[2] Không được sửa.")
         elif b == "ok":
             await self._say("Để tôi dịch cảnh này.", "m1")
             await self._tool("think", None)

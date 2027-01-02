@@ -339,6 +339,8 @@ def cli(*args,code=0):
     assert p.returncode==code,(p.returncode,p.stdout,p.stderr)
     r=json.loads(p.stdout)
     assert r['exit_code']==code
+    if code==1 and args[-2:] == ('refine','1') and r['data']:
+        assert 'giữ nguyên' in r['error']['message'] and 'chạy lại' not in r['error']['message']
     return r['data']
 cli('import','in.epub','--series','Sample')
 env['YOMIFLOW_BOOK_PYTHON']=str(folder/'missing-worker')
@@ -402,10 +404,33 @@ with open_db(dbpath) as db:
     calls=db.execute("SELECT input_tokens,cache_hit_tokens,cache_miss_tokens,output_tokens,reasoning_tokens FROM llm_call WHERE provider='agy' AND error IS NULL").fetchall()
     assert [tuple(row) for row in calls]==[(150,50,100,20,5)]
     assert db.execute('SELECT count(DISTINCT model) FROM translation_cache').fetchone()[0]==2
+edit=[*args[:4],'refine','1']
+cli('refine','1',code=2)
+cli('--dry-run','refine','1',code=2)
+cli(*edit[:3],'0.20',*edit[4:],code=4)
+cli(*edit,code=5)
+mode('editor')
+assert cli(*edit)['stats']['edits_accepted']==1
+mode('quota')
+assert cli(*edit)['stats']['scenes_reused']==1
+with open_db(dbpath) as db:
+    lines=repo.get_translations(db,[1,2])
+    assert lines[1].text=='Chào bạn.' and lines[1].cache_key==''
+    assert lines[2].human_locked and lines[2].text=='Giữ nguyên.'
+    assert 'Xin chào' in repo.get_scene_turns(db,[1])[1].response
+    assert db.execute("SELECT count(*) FROM event WHERE kind='refine.scene'").fetchone()[0]==1
+    assert db.execute("SELECT count(*) FROM event WHERE kind='qa.checked'").fetchone()[0]==1
+    db.execute("UPDATE translation SET notes='⟦1#1|A>B⟧' WHERE segment_id=1")
+mode('editor-reject')
+assert cli(*edit,code=1)['stats']['edits_rejected']==1
+mode('quota')
+assert cli(*edit)['stats']['scenes_reused']==1
+with open_db(dbpath) as db:
+    assert repo.get_translations(db,[1])[1].text=='Chào bạn.'
     db.execute("UPDATE translation SET flag='restart' WHERE segment_id=1")
 cli(*args,code=5)
 with open_db(dbpath) as db:
-    assert repo.get_translations(db,[1])[1].text=='Xin chào'
+    assert repo.get_translations(db,[1])[1].text=='Chào bạn.'
     assert db.execute("SELECT status FROM volume").fetchone()[0]=='translating'
     db.execute("UPDATE translation SET flag='stale' WHERE segment_id=1")
     db.execute("DELETE FROM scene_turn WHERE scene_id=1")
@@ -420,6 +445,21 @@ with open_db(dbpath) as db:
     assert db.execute("SELECT status FROM volume").fetchone()[0]=='translating'
 mode('quota')
 cli(*args,code=5)
+# A failed second batch must not undo work already paid for.
+del env['YOMIFLOW_BOOK_PYTHON']
+body='<p>Rain.</p>'+('<p>'+'Cloud. '*310+'</p>')*12
+build_epub(folder/'long.epub',[Chapter('long.xhtml','Long',body)])
+cli('import','long.epub','--series','Long')
+with open_db(dbpath) as db:
+    scene=db.execute('SELECT min(scene_id) FROM segment WHERE volume_id=2').fetchone()[0]
+    db.execute('UPDATE segment SET scene_id=? WHERE volume_id=2',(scene,))
+    db.execute("INSERT INTO translation(segment_id,text,origin,model) SELECT id,'Mưa.','llm','gemini-helium-low' FROM segment WHERE volume_id=2")
+mode('editor-partial')
+cli(*edit[:-1],'2',code=5)
+with open_db(dbpath) as db:
+    assert db.execute("SELECT t.text FROM translation t JOIN segment s ON t.segment_id=s.id WHERE s.volume_id=2 AND s.ordinal=1").fetchone()[0]=='Mưa rơi.'
+    assert db.execute("SELECT count(*) FROM event WHERE volume_id=2 AND kind='refine.scene'").fetchone()[0]==0
+    assert db.execute("SELECT count(*) FROM event WHERE volume_id=2 AND kind='refine.unresolved'").fetchone()[0]==1
 "#])
         .arg(dir.path()).arg(env!("CARGO_BIN_EXE_yomiflow")).status().unwrap();
     assert!(status.success());

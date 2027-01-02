@@ -467,17 +467,21 @@ impl App {
         self.run_translation(id, &mut Echo, 0, Route::Echo, &AtomicBool::new(false))
     }
 
-    pub fn translate_helium(
+    pub fn run_helium(
         &mut self,
         id: i64,
         budget: f64,
         cancel: Arc<AtomicBool>,
+        editor: bool,
     ) -> Result<Value> {
         if !(0.0..=1.0).contains(&budget) {
             return Err(Error::Offline);
         }
         let _lane = lock(&self.dir, Scope::Agy)?;
         let mut provider = Agy::new(Duration::from_secs(900), cancel.clone());
+        if editor {
+            return self.run_editor(id, &mut provider, Route::Helium(budget), &cancel);
+        }
         self.run_translation(id, &mut provider, 2, Route::Helium(budget), &cancel)
     }
 
@@ -820,6 +824,10 @@ impl App {
             "segments_rescued":0,"fallback_scenes":0,"model_switches":0,"skipped_locked":0,
             "skipped_untranslated":0,"skipped_missing":0,"segments_sent":0,"edits_accepted":0,"edits_rejected":0});
         self.store.finish_translation(id, &stats, model)?;
+        self.run_report(id, stats, route)
+    }
+    fn run_report(&self, id: i64, stats: Value, route: Route) -> Result<Value> {
+        let model = route.model();
         let mut result = json!({"stats":stats,"volume_cost":self.store.volume_cost(id)?});
         if matches!(route, Route::Helium(_)) {
             result["subscription"] = json!({"provider":"agy","model":model,"remaining_quota":null});

@@ -264,6 +264,33 @@ def test_native_repair_preserves_valid_lines_and_ignores_extra_answers(tmp_path:
     assert stats.segments_written == 8
     subprocess.run([binary, tmp_path, "2"], check=True)
     ref._compare(tmp_path, 8)
+    for name in ("python.db", "rust.db"):
+        with open_db(tmp_path / name) as db:
+            repo.set_human_translation(db, segment_id=4, text="Tự sửa.")
+    ref._compare_qa(
+        tmp_path, binary.parents[1] / ("yomiflow.exe" if os.name == "nt" else "yomiflow")
+    )
+    answers = iter(
+        [
+            "[1] Mưa to. ⟦1#tn|Đừng ghi⟧\n[2] Trời đỏ.\n? [3] xem lại\n[4] Sai.",
+            "[5] “Tuyết rơi!”\n? [6] nghi vấn",
+        ]
+    )
+    assert ref._compare_editor(tmp_path, binary, EchoProvider(lambda _: next(answers))) == 2
+    with open_db(tmp_path / "editor.db") as db:
+        rows = repo.get_translations(db, [1, 2, 3, 4, 5])
+        assert rows[1].text == "Mưa to." and "Mưa rào." in rows[1].notes
+        assert rows[2].text == "Trời <t1>đỏ</t1>."
+        assert rows[3].text == "Mây."
+        assert rows[4].human_locked and rows[4].text == "Tự sửa."
+        assert rows[5].text == "“Tuyết rơi!”" and "5#1|a>b" in rows[5].notes
+        assert (
+            db.execute(
+                "SELECT count(*) FROM translation_attempt WHERE segment_id=2 AND valid=0 "
+                "AND error LIKE 'refine:%'"
+            ).fetchone()[0]
+            == 1
+        )
 
 
 def test_helium_acp_prompts_and_checkpoints_match_through_cli(tmp_path: Path) -> None:

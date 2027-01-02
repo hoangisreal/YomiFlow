@@ -39,6 +39,7 @@ fn structure(text: &str) -> Option<BTreeMap<usize, (usize, bool)>> {
 }
 
 mod validate;
+pub use validate::check_edit;
 pub use validate::{
     LOST_NARRATION, LOST_SPEECH, SHORT, check_format, check_line, length_problem, lost_text,
     mend_line, refine_problem, speaker_count, spoken,

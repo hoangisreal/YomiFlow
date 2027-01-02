@@ -12,7 +12,11 @@ pub struct Call<'a> {
     pub error: Option<&'a str>,
 }
 
+#[derive(Clone)]
 pub struct Line {
+    pub model: Option<String>,
+    pub speech: Vec<String>,
+    pub origin: String,
     pub id: i64,
     pub chapter: i64,
     pub title: String,
@@ -492,7 +496,9 @@ impl Store {
             coalesce(t.model='echo' AND t.human_locked=0,0),g.plain_text,s.token_estimate,
             (SELECT group_concat(g.ordinal || '#' || u.idx ||
               CASE WHEN u.kind='thought' THEN '(nghĩ)' ELSE '' END,' ' ORDER BY u.idx)
-              FROM utterance u WHERE u.segment_id=g.id),coalesce(t.notes,''),t.raw_text,s.id,t.flag FROM segment g
+              FROM utterance u WHERE u.segment_id=g.id),coalesce(t.notes,''),t.raw_text,s.id,t.flag,t.model,coalesce(t.origin,''),
+            (SELECT json_group_array(u.text ORDER BY u.idx) FROM utterance u
+             WHERE u.segment_id=g.id AND u.kind='speech') FROM segment g
             JOIN chapter c ON c.id=g.chapter_id JOIN scene s ON s.id=g.scene_id
             LEFT JOIN translation t ON t.segment_id=g.id
             WHERE g.volume_id=? ORDER BY c.ordinal,g.ordinal",
@@ -506,6 +512,15 @@ impl Store {
                     scene: r.get(3)?,
                     scene_id: r.get(17)?,
                     flag: r.get(18)?,
+                    model: r.get(19)?,
+                    origin: r.get(20)?,
+                    speech: serde_json::from_str(&r.get::<_, String>(21)?).map_err(|e| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            21,
+                            rusqlite::types::Type::Text,
+                            Box::new(e),
+                        )
+                    })?,
                     ordinal: r.get::<_, u32>(4)? as usize,
                     source: r.get(5)?,
                     plain: r.get(12)?,
@@ -604,22 +619,58 @@ impl Store {
     }
 }
 
+pub enum Correction {
+    Accept {
+        raw: String,
+        text: String,
+        notes: String,
+    },
+    Reject {
+        text: String,
+        error: String,
+    },
+}
+
+#[derive(Default)]
+pub struct EditorBatch {
+    pub range: std::ops::Range<usize>,
+    pub doubts: std::collections::HashMap<i64, String>,
+    pub edits: std::collections::HashMap<i64, Correction>,
+}
+
+// The cursor advances only after commit. Persist completed batches even if
+// the next call fails, but never checkpoint a partially reviewed scene.
+pub struct EditorProgress {
+    scene: Vec<Line>,
+    next: usize,
+}
+impl EditorProgress {
+    pub fn new(scene: &[Line]) -> Self {
+        Self {
+            scene: scene.to_vec(),
+            next: 0,
+        }
+    }
+}
 impl Store {
-    // Only mark an unchanged scene. A manual edit while the provider was running
-    // must not be treated as text the editor has already read.
-    pub fn checkpoint_unchanged(
+    pub fn checkpoint_editor(
         &mut self,
         vid: i64,
-        scene: &[Line],
+        progress: &mut EditorProgress,
         tag: &str,
-        batches: &[std::ops::Range<usize>],
+        model: &str,
+        batch: &EditorBatch,
     ) -> Result<()> {
+        if batch.range.start != progress.next || batch.range.is_empty() {
+            return Err(Error::Invalid);
+        }
+        let scene = &progress.scene;
         let sid = scene.first().ok_or(Error::Invalid)?.scene_id;
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         {
-            let mut q=tx.prepare("SELECT s.id,t.text,coalesce(t.notes,''),coalesce(t.human_locked,0),t.flag,t.raw_text,s.source_hash FROM segment s LEFT JOIN translation t ON t.segment_id=s.id WHERE s.volume_id=? AND s.scene_id=? ORDER BY s.ordinal")?;
+            let mut q=tx.prepare("SELECT s.id,t.text,coalesce(t.notes,''),coalesce(t.human_locked,0),t.flag,t.raw_text,s.source_hash,t.model FROM segment s LEFT JOIN translation t ON t.segment_id=s.id WHERE s.volume_id=? AND s.scene_id=? ORDER BY s.ordinal")?;
             let mut rows = q.query([vid, sid])?;
             for line in scene {
                 let r = rows.next()?.ok_or(Error::Busy)?;
@@ -630,6 +681,7 @@ impl Store {
                     || line.flag != r.get::<_, Option<String>>(4)?
                     || line.raw != r.get::<_, Option<String>>(5)?
                     || line.hash != r.get::<_, String>(6)?
+                    || line.model != r.get::<_, Option<String>>(7)?
                 {
                     return Err(Error::Busy);
                 }
@@ -638,37 +690,81 @@ impl Store {
                 return Err(Error::Busy);
             }
         }
-        let targets = scene.iter().filter(|l| l.editable()).collect::<Vec<_>>();
-        let mut offset = 0;
-        for batch in batches {
-            if batch.start != offset || batch.is_empty() {
+        let mut result = scene.clone();
+        let mut targets = result
+            .iter_mut()
+            .filter(|l| l.editable())
+            .collect::<Vec<_>>();
+        let mut reviewed = serde_json::Map::new();
+        let mut doubts = serde_json::Map::new();
+        for s in targets.get_mut(batch.range.clone()).ok_or(Error::Invalid)? {
+            if s.model.as_deref() != Some(model) {
                 return Err(Error::Invalid);
             }
-            let mut reviewed = serde_json::Map::new();
-            for s in targets.get(batch.clone()).ok_or(Error::Invalid)? {
-                let key = yf_domain::sha256(s.translation.as_deref().ok_or(Error::Invalid)?);
-                reviewed.insert(s.id.to_string(), serde_json::json!(&key[..16]));
+            if let Some(reason) = batch.doubts.get(&s.id) {
+                doubts.insert(
+                    s.id.to_string(),
+                    serde_json::json!(reason.chars().take(300).collect::<String>()),
+                );
             }
-            tx.execute(
-                "INSERT INTO event(volume_id,kind,payload) VALUES(?,'refine.unresolved',?)",
-                params![
-                    vid,
-                    serde_json::json!({"reviewed":reviewed,"doubts":{}}).to_string()
-                ],
-            )?;
-            offset = batch.end;
-        }
-        if offset == 0 || offset != targets.len() {
-            return Err(Error::Invalid);
+            let key = yf_domain::sha256(s.translation.as_deref().ok_or(Error::Invalid)?);
+            reviewed.insert(s.id.to_string(), serde_json::json!(&key[..16]));
+            match batch.edits.get(&s.id) {
+                Some(Correction::Accept { raw, text, notes }) => {
+                    yf_domain::check_line(&s.source, text).map_err(|_| Error::Invalid)?;
+                    if !Self::write_machine(
+                        &tx,
+                        s.id,
+                        super::Machine {
+                            text,
+                            raw: Some(raw),
+                            model,
+                            origin: super::Origin::Model,
+                            key: Some(""),
+                            notes,
+                            flag: None,
+                        },
+                    )? {
+                        return Err(Error::Invalid);
+                    }
+                    let (stored, base) = super::machine_text(text, Some(raw));
+                    s.translation = Some(stored);
+                    s.notes = notes.clone();
+                    s.raw = base;
+                    s.origin = "llm".into();
+                    s.flag = None;
+                }
+                Some(Correction::Reject { text, error }) => {
+                    tx.execute(
+                        "INSERT INTO translation_attempt(segment_id,text,origin,model,valid,error)
+                            VALUES(?,substr(?,1,2000),'llm',?,0,substr(?,1,500))",
+                        params![s.id, text, model, format!("refine: {error}")],
+                    )?;
+                }
+                None => (),
+            }
         }
         tx.execute(
-            "INSERT INTO event(volume_id,kind,payload) VALUES(?,'refine.scene',?)",
+            "INSERT INTO event(volume_id,kind,payload) VALUES(?,'refine.unresolved',?)",
             params![
                 vid,
-                serde_json::json!({"scene_id":sid,"tag":tag,"draft":draft_hash(scene)}).to_string()
+                serde_json::json!({"reviewed":reviewed,"doubts":doubts}).to_string()
             ],
         )?;
+        if batch.range.end == targets.len() {
+            tx.execute(
+                "INSERT INTO event(volume_id,kind,payload) VALUES(?,'refine.scene',?)",
+                params![
+                    vid,
+                    serde_json::json!({"scene_id":sid,"tag":tag,"draft":draft_hash(&result)})
+                        .to_string()
+                ],
+            )?;
+        }
         tx.commit()?;
+        progress.next = batch.range.end;
+        progress.scene = result;
+
         Ok(())
     }
 }

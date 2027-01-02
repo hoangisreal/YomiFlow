@@ -3,7 +3,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 use serde::Serialize;
 mod library;
 mod qa;
-pub use library::{Call, Line, SourceChapter, draft_hash};
+pub use library::{Call, Correction, EditorBatch, EditorProgress, Line, SourceChapter, draft_hash};
 use std::{
     fs::{self, File, OpenOptions},
     io,
@@ -341,6 +341,11 @@ impl Store {
         let tx = self
             .0
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let wrote = Self::write_machine(&tx, id, line)?;
+        tx.commit()?;
+        Ok(wrote)
+    }
+    fn write_machine(tx: &rusqlite::Transaction<'_>, id: i64, line: Machine<'_>) -> Result<bool> {
         let current = tx
             .query_row(
                 "SELECT human_locked,model FROM translation WHERE segment_id=?",
@@ -356,8 +361,7 @@ impl Store {
                 return Ok(false);
             }
         }
-        let text = nfc(line.text);
-        let raw = line.raw.map(nfc).filter(|raw| raw != &text);
+        let (text, raw) = machine_text(line.text, line.raw);
         let origin = match line.origin {
             Origin::Model => "llm",
             Origin::Fallback => "fallback",
@@ -386,7 +390,7 @@ impl Store {
                 params![key, raw.as_ref().unwrap_or(&text), line.notes, line.model],
             )?;
         }
-        tx.commit()?;
+
         Ok(true)
     }
 
@@ -424,6 +428,12 @@ pub enum Origin {
     Fallback,
     Cache,
 }
+fn machine_text(text: &str, raw: Option<&str>) -> (String, Option<String>) {
+    let text = nfc(text);
+    let raw = raw.map(nfc).filter(|raw| raw != &text);
+    (text, raw)
+}
+
 pub struct Machine<'a> {
     pub text: &'a str,
     pub raw: Option<&'a str>,
@@ -477,6 +487,47 @@ mod tests {
     }
 
     #[test]
+    fn editor_next_batch_uses_normalized_sqlite_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut db = Store::open(&dir.path().join("test.db")).unwrap();
+        seed(&db);
+        db.0.execute("INSERT INTO segment(volume_id,chapter_id,scene_id,ordinal,doc_path,doc_index,kind,source_text,plain_text,source_hash)
+        VALUES(1,1,1,2,'x',1,'text','More','More','y')",[]).unwrap();
+        for id in [1, 2] {
+            db.machine(id, machine("echo")).unwrap();
+        }
+        let mut progress = EditorProgress::new(&db.lines(1).unwrap());
+        let first = EditorBatch {
+            range: 0..1,
+            edits: std::collections::HashMap::from([(
+                1,
+                Correction::Accept {
+                    text: "a\u{301}".into(),
+                    raw: "á".into(),
+                    notes: String::new(),
+                },
+            )]),
+            ..Default::default()
+        };
+        db.checkpoint_editor(1, &mut progress, "pass", "echo", &first)
+            .unwrap();
+        assert!(db.reviewed_drafts(1, "pass").unwrap().is_empty());
+        let next = EditorBatch {
+            range: 1..2,
+            ..Default::default()
+        };
+        db.checkpoint_editor(1, &mut progress, "pass", "echo", &next)
+            .unwrap();
+        let lines = db.lines(1).unwrap();
+        assert_eq!(lines[0].translation.as_deref(), Some("á"));
+        assert!(lines[0].raw.is_none());
+        assert!(
+            db.reviewed_drafts(1, "pass")
+                .unwrap()
+                .contains(&(1, draft_hash(&lines)))
+        );
+    }
+    #[test]
     fn editor_checkpoint_rejects_changed_drafts_and_partial_coverage() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("test.db");
@@ -484,12 +535,19 @@ mod tests {
         seed(&db);
         db.machine(1, machine("echo")).unwrap();
         let scene = db.lines(1).unwrap();
-        let batches = std::iter::once(0..1).collect::<Vec<_>>();
-        assert!(db.checkpoint_unchanged(1, &scene, "pass", &[]).is_err());
+        let mut progress = EditorProgress::new(&scene);
+        let batch = EditorBatch {
+            range: 0..1,
+            ..Default::default()
+        };
+        assert!(
+            db.checkpoint_editor(1, &mut progress, "pass", "echo", &EditorBatch::default())
+                .is_err()
+        );
         let mut user = Store::open(&path).unwrap();
         user.edit(1, "Tự sửa.").unwrap();
         assert!(matches!(
-            db.checkpoint_unchanged(1, &scene, "pass", &batches),
+            db.checkpoint_editor(1, &mut progress, "pass", "echo", &batch),
             Err(Error::Busy)
         ));
         assert_eq!(

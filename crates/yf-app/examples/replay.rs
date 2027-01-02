@@ -9,12 +9,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "echo",
             BufReader::new(File::open(folder.join("editor.jsonl"))?),
         )?;
-        yf_app::App::open(tmp.path())?.replay_editor(1, &mut tape)?;
+        let first = yf_app::App::open(tmp.path())?.replay_editor(1, &mut tape)?;
         if !tape.exhausted() {
             return Err("unused editor responses".into());
         }
         // A new process must resume with no replies left to spend.
-        yf_app::App::open(tmp.path())?.replay_editor(1, &mut tape)?;
+        let second = yf_app::App::open(tmp.path())?.replay_editor(1, &mut tape)?;
+        println!("{}", serde_json::json!([first["stats"], second["stats"]]));
         yf_app::App::open(tmp.path())?.backup(Some(&folder.join("editor.db")))?;
         return Ok(());
     }

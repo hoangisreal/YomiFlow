@@ -173,7 +173,16 @@ impl Provider for Echo {
                 answers.push(format!("[{n}] {line}"));
             }
         }
-        let text = answers.join("\n");
+        let text = if request
+            .messages
+            .first()
+            .and_then(|m| m.content.lines().next())
+            == Some("TASK: refine")
+        {
+            "OK".to_owned()
+        } else {
+            answers.join("\n")
+        };
         let input = request
             .messages
             .iter()

@@ -330,6 +330,15 @@ impl PromptContext for Notebook {
 }
 impl<'a> Context<'a> {
     pub fn select(&self, text: &str, start: yf_domain::Position, last: i64) -> Selected<'a> {
+        self.select_with_notes(text, start, last, std::iter::empty())
+    }
+    pub fn select_with_notes<'b>(
+        &self,
+        text: &str,
+        start: yf_domain::Position,
+        last: i64,
+        notes: impl Iterator<Item = &'b str>,
+    ) -> Selected<'a> {
         let narrator = self
             .book
             .pov
@@ -338,7 +347,7 @@ impl<'a> Context<'a> {
             .min_by_key(|p| p.status != "confirmed")
             .and_then(|p| self.book.characters.iter().find(|c| c.id == p.character));
         let low = text.to_lowercase().replace('’', "'");
-        let (mut ids, edges, _) = self.index.lookup(
+        let (mut ids, mut edges, _) = self.index.lookup(
             &low,
             &yf_domain::strip_ruby(&low),
             narrator.map(|c| c.id.clone()),
@@ -347,6 +356,19 @@ impl<'a> Context<'a> {
         );
         if let Some(c) = narrator {
             ids.insert(c.id.clone());
+        }
+        let named = ids.len();
+        for note in notes.flat_map(yf_domain::speech_notes) {
+            for code in [note.speaker, note.addressee] {
+                if let Some(c) = self.book.character(&code) {
+                    ids.insert(c.id.clone());
+                }
+            }
+        }
+        if ids.len() != named {
+            edges = self
+                .index
+                .edges_for(|id| ids.contains(id), start, (start.0, start.1, last));
         }
         let narrators = self
             .book

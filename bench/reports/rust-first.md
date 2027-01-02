@@ -11,8 +11,11 @@ The 40 translation cases also compare the editor system digest, version,
 scene request, QA hint order, refusal reasons, unresolved questions and
 merged annotations with A. The Rust guards cover the 12/40-character and
 55%/75% boundaries. Tests include full-width annotation IDs and non-LF
-line separators. This checks the prompt and reply primitives, not an
-editor session, persistence of corrections or an AI review run.
+line separators. On disposable copies after QA, A and C matched all 246
+standalone editor requests (60 / 52 / 51 / 39 / 44), reviewed-text keys
+and scene checkpoints. Reopening the store used zero more requests. This
+is echo replay with an unchanged draft (`OK`), not a paid editing pass,
+persistence of corrections or a session-mode AI review run.
 
 ## QA coverage
 

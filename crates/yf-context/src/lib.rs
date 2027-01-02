@@ -90,9 +90,21 @@ impl Index {
             .enumerate()
             .filter_map(|(i, names)| occurs(text, bare, names).then_some(i))
             .collect();
-        // The narrator is present for pronouns but not necessarily named for dynamic context.
+        let edges = self.edges_for(
+            |id| ids.contains(id) || narrator.as_ref() == Some(id),
+            start,
+            end,
+        );
+        (ids, edges, terms)
+    }
+
+    pub fn edges_for(
+        &self,
+        present: impl Fn(&String) -> bool,
+        start: Position,
+        end: Position,
+    ) -> Vec<usize> {
         let mut edges = Vec::new();
-        let present = |id: &String| ids.contains(id) || narrator.as_ref() == Some(id);
         for ((src, dst), entries) in &self.pairs {
             if present(src) && (dst == "*group" || present(dst)) {
                 // Last equal anchor wins. Changes inside the scene retain notebook order.
@@ -107,7 +119,7 @@ impl Index {
                 );
             }
         }
-        (ids, edges, terms)
+        edges
     }
 }
 

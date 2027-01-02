@@ -3,7 +3,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, pa
 use serde::Serialize;
 mod library;
 mod qa;
-pub use library::{Call, Line, SourceChapter};
+pub use library::{Call, Line, SourceChapter, draft_hash};
 use std::{
     fs::{self, File, OpenOptions},
     io,
@@ -474,6 +474,38 @@ mod tests {
             notes: "",
             flag: None,
         }
+    }
+
+    #[test]
+    fn editor_checkpoint_rejects_changed_drafts_and_partial_coverage() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("test.db");
+        let mut db = Store::open(&path).unwrap();
+        seed(&db);
+        db.machine(1, machine("echo")).unwrap();
+        let scene = db.lines(1).unwrap();
+        let batches = std::iter::once(0..1).collect::<Vec<_>>();
+        assert!(db.checkpoint_unchanged(1, &scene, "pass", &[]).is_err());
+        let mut user = Store::open(&path).unwrap();
+        user.edit(1, "Tự sửa.").unwrap();
+        assert!(matches!(
+            db.checkpoint_unchanged(1, &scene, "pass", &batches),
+            Err(Error::Busy)
+        ));
+        assert_eq!(
+            db.lines(1).unwrap()[0].translation.as_deref(),
+            Some("Tự sửa.")
+        );
+        assert!(db.reviewed_drafts(1, "pass").unwrap().is_empty());
+        assert_eq!(
+            db.0.query_row(
+                "SELECT count(*) FROM event WHERE kind='refine.unresolved'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            0
+        );
     }
 
     #[test]

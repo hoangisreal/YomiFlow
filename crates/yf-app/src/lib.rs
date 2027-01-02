@@ -1,4 +1,5 @@
 //! Application services shared by native entry points.
+mod editor;
 mod reference;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -126,6 +127,12 @@ struct Runner<'a> {
     scene: i64,
 }
 impl Runner<'_> {
+    fn request(&self, messages: Vec<Message>) -> Request {
+        let mut request = Request::text(self.route.model(), messages);
+        request.temperature = Some(1.);
+        request.max_output_tokens = Some(16000);
+        request
+    }
     fn complete(&mut self, request: &Request, purpose: &str) -> Result<Response> {
         self.route.volume_budget(self.store, self.volume)?;
         let started = Instant::now();
@@ -228,9 +235,7 @@ fn request_batch(
     let mut result = Batch::default();
     let start = history.len();
     // The caller's history retains the original request, not intermediate repairs.
-    let mut request = Request::text(runner.route.model(), std::mem::take(history));
-    request.temperature = Some(1.);
-    request.max_output_tokens = Some(16000);
+    let mut request = runner.request(std::mem::take(history));
     for round in 0..=rounds {
         let purpose = if round == 0 {
             "translate.scene"

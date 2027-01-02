@@ -191,6 +191,12 @@ def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None
             db.execute("DELETE FROM scene WHERE id<>1")
     count = 13 if scenario == "batch" else 2
     assert ref._replay(tmp_path, binary, count) == (2 if scenario == "batch" else 1)
+    ref._compare_qa(
+        tmp_path, binary.parents[1] / ("yomiflow.exe" if os.name == "nt" else "yomiflow")
+    )
+    assert ref._compare_editor(tmp_path, binary) == (2 if scenario == "batch" else 1)
+    with sqlite3.connect(tmp_path / "yomiflow.db") as db:
+        assert not db.execute("SELECT 1 FROM event WHERE kind LIKE 'refine.%'").fetchone()
     with sqlite3.connect(tmp_path / "rust.db") as db:
         db.execute("DELETE FROM translation WHERE segment_id=2")
     with pytest.raises(ValueError, match="translation mismatch"):

@@ -513,3 +513,146 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?)
     }
 }
+
+impl Line {
+    pub fn editable(&self) -> bool {
+        self.translation.is_some()
+            && !self.locked
+            && !matches!(self.flag.as_deref(), Some("stale" | "restart"))
+    }
+}
+
+// The checkpoint describes the draft last seen, not the glossary. Keep empty slots
+// for untranslated lines. A translator's footnote alone never warrants another call.
+pub fn draft_hash(scene: &[Line]) -> String {
+    let parts = scene
+        .iter()
+        .map(|s| {
+            let Some(text) = s.translation.as_ref() else {
+                return String::new();
+            };
+            let notes = if yf_domain::has_translator_note(&s.notes) {
+                yf_domain::without_translator_note(&s.notes)
+            } else {
+                s.notes.clone()
+            };
+            let old = if !s.locked && !s.editable() {
+                "\x1fold"
+            } else {
+                ""
+            };
+            format!(
+                "{}\x1f{text}\x1f{notes}\x1f{}{old}",
+                s.id,
+                u8::from(s.locked)
+            )
+        })
+        .collect::<Vec<_>>();
+    yf_domain::sha256(&parts.join("\x1e"))[..24].to_owned()
+}
+
+impl Store {
+    pub fn editor_hints(&self, id: i64) -> Result<std::collections::HashMap<i64, Vec<String>>> {
+        let mut q=self.0.prepare("SELECT segment_id,code,message FROM qa_issue WHERE volume_id=? AND resolved=0 AND segment_id IS NOT NULL AND code NOT IN ('untranslated','override') ORDER BY CASE severity WHEN 'error' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,segment_id")?;
+        let mut hints = std::collections::HashMap::<i64, Vec<String>>::new();
+        let mut rows = q.query([id])?;
+        while let Some(r) = rows.next()? {
+            hints.entry(r.get(0)?).or_default().push(format!(
+                "[{}] {}",
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?
+            ));
+        }
+        Ok(hints)
+    }
+    pub fn reviewed_drafts(
+        &self,
+        id: i64,
+        tag: &str,
+    ) -> Result<std::collections::HashSet<(i64, String)>> {
+        let mut q = self
+            .0
+            .prepare("SELECT payload FROM event WHERE volume_id=? AND kind='refine.scene'")?;
+        let mut done = std::collections::HashSet::new();
+        let mut rows = q.query([id])?;
+        while let Some(r) = rows.next()? {
+            let e: serde_json::Value =
+                serde_json::from_str(&r.get::<_, String>(0)?).map_err(|_| Error::Invalid)?;
+            if e["tag"] == tag
+                && let (Some(scene), Some(draft)) = (e["scene_id"].as_i64(), e["draft"].as_str())
+            {
+                done.insert((scene, draft.to_owned()));
+            }
+        }
+        Ok(done)
+    }
+}
+
+impl Store {
+    // Only mark an unchanged scene. A manual edit while the provider was running
+    // must not be treated as text the editor has already read.
+    pub fn checkpoint_unchanged(
+        &mut self,
+        vid: i64,
+        scene: &[Line],
+        tag: &str,
+        batches: &[std::ops::Range<usize>],
+    ) -> Result<()> {
+        let sid = scene.first().ok_or(Error::Invalid)?.scene_id;
+        let tx = self
+            .0
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        {
+            let mut q=tx.prepare("SELECT s.id,t.text,coalesce(t.notes,''),coalesce(t.human_locked,0),t.flag,t.raw_text,s.source_hash FROM segment s LEFT JOIN translation t ON t.segment_id=s.id WHERE s.volume_id=? AND s.scene_id=? ORDER BY s.ordinal")?;
+            let mut rows = q.query([vid, sid])?;
+            for line in scene {
+                let r = rows.next()?.ok_or(Error::Busy)?;
+                if line.id != r.get::<_, i64>(0)?
+                    || line.translation != r.get::<_, Option<String>>(1)?
+                    || line.notes != r.get::<_, String>(2)?
+                    || line.locked != r.get::<_, bool>(3)?
+                    || line.flag != r.get::<_, Option<String>>(4)?
+                    || line.raw != r.get::<_, Option<String>>(5)?
+                    || line.hash != r.get::<_, String>(6)?
+                {
+                    return Err(Error::Busy);
+                }
+            }
+            if rows.next()?.is_some() {
+                return Err(Error::Busy);
+            }
+        }
+        let targets = scene.iter().filter(|l| l.editable()).collect::<Vec<_>>();
+        let mut offset = 0;
+        for batch in batches {
+            if batch.start != offset || batch.is_empty() {
+                return Err(Error::Invalid);
+            }
+            let mut reviewed = serde_json::Map::new();
+            for s in targets.get(batch.clone()).ok_or(Error::Invalid)? {
+                let key = yf_domain::sha256(s.translation.as_deref().ok_or(Error::Invalid)?);
+                reviewed.insert(s.id.to_string(), serde_json::json!(&key[..16]));
+            }
+            tx.execute(
+                "INSERT INTO event(volume_id,kind,payload) VALUES(?,'refine.unresolved',?)",
+                params![
+                    vid,
+                    serde_json::json!({"reviewed":reviewed,"doubts":{}}).to_string()
+                ],
+            )?;
+            offset = batch.end;
+        }
+        if offset == 0 || offset != targets.len() {
+            return Err(Error::Invalid);
+        }
+        tx.execute(
+            "INSERT INTO event(volume_id,kind,payload) VALUES(?,'refine.scene',?)",
+            params![
+                vid,
+                serde_json::json!({"scene_id":sid,"tag":tag,"draft":draft_hash(scene)}).to_string()
+            ],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+}

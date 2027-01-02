@@ -251,6 +251,33 @@ def _compare_qa(folder: Path, cli: Path) -> int:
     return len(expected)
 
 
+def _compare_editor(folder: Path, binary: Path) -> int:
+    tape = Tape(folder / "editor.jsonl", EchoProvider(echo_reply))
+    path = folder / "python.db"
+    engine = Translator(path, runner=LLMRunner(tape), model="echo", concurrency=1)
+    engine.refine_volume(1)
+    size = tape.path.stat().st_size
+    engine.refine_volume(1)
+    if tape.path.stat().st_size != size:
+        raise ValueError("reference editor repeated a completed scene")
+    subprocess.run([binary, folder, "editor"], check=True, timeout=300, capture_output=True)
+
+    def events(db_path: Path) -> list[tuple[str, Any]]:
+        with open_db(db_path) as db:
+            return [
+                (kind, json.loads(payload))
+                for kind, payload in db.execute(
+                    "SELECT kind,payload FROM event WHERE kind IN "
+                    "('refine.scene','refine.unresolved') ORDER BY id"
+                )
+            ]
+
+    if events(path) != events(folder / "editor.db"):
+        raise ValueError("editor checkpoint mismatch")
+    with tape.path.open(encoding="utf8") as stream:
+        return sum(1 for _ in stream)
+
+
 def replay(source: Path, binary: Path) -> list[dict[str, int]]:
     volumes = json.loads((source / "manifest.json").read_bytes())["volumes"]
     if [v["ordinal"] for v in volumes] != [1, 2, 3, 4, 5]:
@@ -276,7 +303,10 @@ def replay(source: Path, binary: Path) -> list[dict[str, int]]:
             calls = _replay(folder, binary, segments)
             cli = binary.parents[1] / ("yomiflow.exe" if os.name == "nt" else "yomiflow")
             qa = _compare_qa(folder, cli)
-            results.append(dict(volume=n, scenes=scenes, segments=segments, calls=calls, qa=qa))
+            editor = _compare_editor(folder, binary)
+            results.append(
+                dict(volume=n, scenes=scenes, segments=segments, calls=calls, qa=qa, editor=editor)
+            )
     return results
 
 

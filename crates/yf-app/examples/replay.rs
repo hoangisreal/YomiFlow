@@ -3,6 +3,21 @@ use std::{fs::File, io::BufReader, path::PathBuf};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let folder = PathBuf::from(std::env::args_os().nth(1).ok_or("missing folder")?);
     let tmp = tempfile::tempdir_in(&folder)?;
+    if std::env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("editor")) {
+        yf_store::Store::restore(&folder.join("yomiflow.db"), &tmp.path().join("yomiflow.db"))?;
+        let mut tape = yf_provider::Replay::read(
+            "echo",
+            BufReader::new(File::open(folder.join("editor.jsonl"))?),
+        )?;
+        yf_app::App::open(tmp.path())?.replay_editor(1, &mut tape)?;
+        if !tape.exhausted() {
+            return Err("unused editor responses".into());
+        }
+        // A new process must resume with no replies left to spend.
+        yf_app::App::open(tmp.path())?.replay_editor(1, &mut tape)?;
+        yf_app::App::open(tmp.path())?.backup(Some(&folder.join("editor.db")))?;
+        return Ok(());
+    }
     yf_store::Store::restore(&folder.join("input.db"), &tmp.path().join("yomiflow.db"))?;
     let mut app = yf_app::App::open(tmp.path())?;
     let mut tape = yf_provider::Replay::read(

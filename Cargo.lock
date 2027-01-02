@@ -671,6 +671,7 @@ dependencies = [
  "yf-book",
  "yf-domain",
  "yf-provider",
+ "yf-qa",
  "yf-store",
  "yf-translate",
 ]
@@ -737,12 +738,15 @@ version = "0.1.0"
 dependencies = [
  "regex",
  "serde_json",
+ "yf-context",
+ "yf-domain",
 ]
 
 [[package]]
 name = "yf-store"
 version = "0.1.0"
 dependencies = [
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

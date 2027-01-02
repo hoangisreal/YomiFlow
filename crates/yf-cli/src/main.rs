@@ -34,6 +34,9 @@ enum Reference {
 }
 #[derive(Subcommand)]
 enum Command {
+    Qa {
+        volume_id: i64,
+    },
     Reference {
         volume_id: i64,
         #[command(subcommand)]
@@ -108,6 +111,7 @@ fn main() {
     });
     let app = App::open(&args.data_dir);
     let (name, result) = match args.command {
+        Command::Qa { volume_id } => ("qa", app.and_then(|mut a| a.qa(volume_id, None))),
         Command::Reference { volume_id, action } => (
             "reference",
             app.and_then(|mut a| match action {
@@ -176,6 +180,23 @@ fn main() {
             eprintln!("{}", error["message"].as_str().unwrap_or_default());
         }
         match result {
+            Ok(data) if name == "qa" => {
+                if let Some(issues) = data.as_array() {
+                    for issue in issues {
+                        let location = issue["segment_id"]
+                            .as_i64()
+                            .map_or_else(|| "vol".to_owned(), |id| format!("seg {id}"));
+                        println!(
+                            "[{}] {} {}: {}",
+                            issue["severity"].as_str().unwrap_or_default(),
+                            location,
+                            issue["code"].as_str().unwrap_or_default(),
+                            issue["message"].as_str().unwrap_or_default()
+                        );
+                    }
+                    println!("{} issues", issues.len());
+                }
+            }
             Ok(data) => println!("{data:#}"),
             Err(e) => eprintln!("{e}"),
         };

@@ -1,10 +1,6 @@
 pub mod align;
-mod lines;
-pub use lines::export_text;
 pub mod prompt;
 mod templates;
-use regex::Regex;
-use std::{collections::BTreeMap, sync::LazyLock};
 use yf_domain::Language;
 
 pub fn estimate_source(text: &str, lang: Language) -> usize {
@@ -59,46 +55,15 @@ pub fn group_parts(costs: &[usize], cap: usize) -> Vec<std::ops::Range<usize>> {
     parts
 }
 
-static TAG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>").unwrap());
-
-fn structure(text: &str) -> Option<BTreeMap<usize, (usize, bool)>> {
-    let mut tags = BTreeMap::new();
-    let mut stack = vec![0];
-    for cap in TAG.captures_iter(text) {
-        let id = cap[2].parse().ok()?;
-        let atom = !cap[3].is_empty();
-        if id == 0 {
-            return None;
-        }
-        if !cap[1].is_empty() {
-            if atom || stack.pop() != Some(id) {
-                return None;
-            }
-        } else {
-            if tags.insert(id, (*stack.last()?, atom)).is_some() {
-                return None;
-            }
-            if !atom {
-                stack.push(id)
-            }
-        }
-    }
-    (stack.len() == 1).then_some(tags)
-}
-
 pub fn valid_line(source: &str, translated: &str) -> bool {
     check_line(source, translated).is_ok()
 }
 
-mod validate;
-pub use validate::{
-    LOST_NARRATION, LOST_SPEECH, SHORT, check_line, length_problem, lost_text, mend_line,
+pub use yf_domain::{
+    LOST_NARRATION, LOST_SPEECH, Parsed, ParsedLine, SHORT, SpeechNote, answer_lines, check_line,
+    export_text, has_translator_note, length_problem, lost_text, mend_line, parse, speech_notes,
+    without_translator_note,
 };
-mod parse;
-pub use parse::{Parsed, ParsedLine, SpeechNote, has_translator_note, parse, speech_notes};
-pub use parse::{answer_lines, without_translator_note};
-
 #[cfg(test)]
 mod tests {
     use super::*;

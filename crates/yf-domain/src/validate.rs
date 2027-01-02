@@ -1,7 +1,7 @@
+use crate::Language;
 use crate::{TAG, structure};
 use regex::{Captures, Regex};
 use std::{collections::BTreeSet, sync::LazyLock};
-use yf_domain::Language;
 
 pub const SHORT: &str = "quá ngắn so với nguồn, có thể thiếu ý";
 pub const MERGED: &str = "dài bất thường và đoạn kế bị thiếu, có thể đã gộp đoạn kế vào đây";
@@ -24,7 +24,7 @@ pub fn length_problem(
 ) -> Option<&'static str> {
     let measure = |text: &str| {
         if lang == Language::Ja {
-            plain(&yf_domain::strip_ruby(text)).chars().count() as f64 * 3.2
+            plain(&crate::strip_ruby(text)).chars().count() as f64 * 3.2
         } else {
             plain(text).chars().count() as f64
         }
@@ -44,7 +44,16 @@ pub fn length_problem(
 }
 
 pub fn check_line(source: &str, text: &str) -> Result<(), String> {
-    if text.trim().is_empty() || (plain(text).is_empty() && !plain(source).is_empty()) {
+    if plain(text).is_empty() && !plain(source).is_empty() {
+        return Err("trống".into());
+    }
+    check_format(source, text)
+}
+
+/// Historical QA diagnostics are part of the reader's dismissal fingerprint.
+/// Machine writes must use check_line, which also rejects an empty wrapper.
+pub fn check_format(source: &str, text: &str) -> Result<(), String> {
+    if text.trim().is_empty() {
         return Err("trống".into());
     }
     let tags = structure(source).ok_or("invalid source")?;
@@ -179,10 +188,62 @@ fn letters(text: &str) -> usize {
 }
 
 // The English dialogue thresholds are not calibrated for Japanese.
-pub fn lost_text(source: &str, translated: &str, lang: Language) -> Option<&'static str> {
-    static QUOTE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"“[^”]*”?|"[^"]*"?|「[^」]*」?|『[^』]*』?|‘(?:[^’]|’\w)*’?"#).unwrap()
+static QUOTE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"“[^”]*”?|"[^"]*"?|「[^」]*」?|『[^』]*』?|‘(?:[^’]|’\w)*’?"#).unwrap()
+});
+static SPEECH_TAG: LazyLock<Regex> = LazyLock::new(|| {
+    let verb = concat!(
+        "(?:said|says|asked|asks|told|replied|answered|added|muttered|mumbled|whispered|shouted|",
+        "yelled|called|continued|went on|murmured|exclaimed|responded|repeated|corrected|explained|",
+        "agreed|insisted|admitted|began|finished)"
+    );
+    Regex::new(&format!(r"(?i)\b[\w’'-]{{1,40}}\s+{verb}\b(?:\s+(?:me|him|her|them|us)\b)?|\b{verb}\s+[\w’'-]{{1,40}}")).unwrap()
+});
+
+fn quotes(text: &str) -> impl Iterator<Item = regex::Match<'_>> {
+    static ELISION: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(
+        r"^‘(?i:cause|em|til|till|tis|twas|twere|bout|round|fore|kay|nuff|cept|nother|course|sup|fraid|neath|gainst)\b"
+    ).unwrap()
     });
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        loop {
+            let hit = QUOTE.find_at(text, at)?;
+            let s = hit.as_str();
+            if s.starts_with("‘n’")
+                || (ELISION.is_match(s) && (!s.ends_with('’') || s['‘'.len_utf8()..].contains('‘')))
+            {
+                // A clipped word can precede a real quotation in the same line.
+                at = hit.start() + '‘'.len_utf8();
+                continue;
+            }
+            at = hit.end();
+            return Some(hit);
+        }
+    })
+}
+fn narration(text: &str) -> String {
+    let mut result = String::new();
+    let mut at = 0;
+    for m in quotes(text) {
+        result.push_str(&text[at..m.start()]);
+        result.push(' ');
+        at = m.end();
+    }
+    result.push_str(&text[at..]);
+    result
+}
+pub fn spoken(text: &str) -> Vec<&str> {
+    quotes(text)
+        .map(|m| m.as_str())
+        .filter(|q| letters(q) > 0)
+        .collect()
+}
+pub fn speaker_count(source: &str) -> usize {
+    SPEECH_TAG.find_iter(&narration(source)).count()
+}
+pub fn lost_text(source: &str, translated: &str, lang: Language) -> Option<&'static str> {
     static COMMENT: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(concat!(
             r"(?i)(?:không|chưa)\s+(?:có|thấy|xuất hiện)\s+(?:ở\s+|trong\s+)*",
@@ -197,30 +258,17 @@ pub fn lost_text(source: &str, translated: &str, lang: Language) -> Option<&'sta
         r"(?i)\b(?:originals?|translat\w+|sources?|manuscripts?|scripts?|novels?|books?|stor(?:y|ies)|",
         r"texts?|records?|recordings?|lines?|sentences?|passages?|AI)\b|原文|原作|原本|翻訳|訳|台本|脚本")).unwrap()
     });
-    static SPEECH_TAG: LazyLock<Regex> = LazyLock::new(|| {
-        let verb = concat!(
-            "(?:said|says|asked|asks|told|replied|answered|added|muttered|mumbled|whispered|shouted|",
-            "yelled|called|continued|went on|murmured|exclaimed|responded|repeated|corrected|explained|",
-            "agreed|insisted|admitted|began|finished)"
-        );
-        Regex::new(&format!(r"(?i)\b[\w’'-]{{1,40}}\s+{verb}\b(?:\s+(?:me|him|her|them|us)\b)?|\b{verb}\s+[\w’'-]{{1,40}}")).unwrap()
-    });
     let source = plain(source);
     let out = plain(translated);
     let dashed = out.starts_with(['—', '–', '-']);
-    let told_text = if dashed {
-        "".into()
-    } else {
-        QUOTE.replace_all(&out, " ")
-    };
+    let told_text = if dashed { "".into() } else { narration(&out) };
     if COMMENT.is_match(&told_text) && !ABOUT.is_match(&source) {
         return Some(REMARK);
     }
     if lang == Language::Ja {
         return None;
     }
-    let said = QUOTE
-        .find_iter(&source)
+    let said = quotes(&source)
         .filter_map(|q| {
             let inside = q
                 .as_str()
@@ -236,8 +284,7 @@ pub fn lost_text(source: &str, translated: &str, lang: Language) -> Option<&'sta
     let kept = if dashed {
         vec![letters(&out)]
     } else {
-        QUOTE
-            .find_iter(&out)
+        quotes(&out)
             .map(|q| letters(q.as_str()))
             .filter(|n| *n > 0)
             .collect()
@@ -257,7 +304,7 @@ pub fn lost_text(source: &str, translated: &str, lang: Language) -> Option<&'sta
     if dashed || kept.is_empty() {
         return None;
     }
-    let narration = letters(&SPEECH_TAG.replace_all(&QUOTE.replace_all(&source, " "), " "));
+    let narration = letters(&SPEECH_TAG.replace_all(&narration(&source), " "));
     let told = letters(&told_text);
     ((told == 0 && narration >= 10) || (narration >= 25 && (told as f64) < 0.3 * narration as f64))
         .then_some(LOST_NARRATION)

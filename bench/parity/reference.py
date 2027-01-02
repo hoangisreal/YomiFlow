@@ -19,6 +19,7 @@ from typing import Any
 
 from yomiflow.content.bible.model import Bible
 from yomiflow.engines.align.aligner import align_chapters, align_paragraphs
+from yomiflow.engines.qa.checks import run_qa
 from yomiflow.engines.translate.budget import estimate_output_tokens, estimate_source_tokens
 from yomiflow.engines.translate.dryrun import echo_reply
 from yomiflow.engines.translate.engine import Translator
@@ -223,6 +224,29 @@ def _replay(folder: Path, binary: Path, count: int) -> int:
         return sum(1 for _ in stream)
 
 
+def _compare_qa(folder: Path, cli: Path) -> int:
+    columns = "segment_id,severity,code,message,resolved,fingerprint"
+    sql = f"SELECT {columns} FROM qa_issue ORDER BY id"
+    with open_db(folder / "python.db") as db:
+        run_qa(db, 1)
+        expected = [tuple(r) for r in db.execute(sql)]
+    with open_db(folder / "rust.db") as db:
+        backup_db(db, folder / "yomiflow.db")
+    # CLI output includes quoted book text; compare privately, never log it.
+    subprocess.run(
+        [cli, "--json", "--data-dir", folder, "qa", "1"],
+        timeout=300,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    with open_db(folder / "yomiflow.db") as db:
+        actual = [tuple(r) for r in db.execute(sql)]
+    if expected != actual:
+        raise ValueError(f"QA mismatch: Python {len(expected)}, Rust {len(actual)}")
+    return len(expected)
+
+
 def replay(source: Path, binary: Path) -> list[dict[str, int]]:
     volumes = json.loads((source / "manifest.json").read_bytes())["volumes"]
     if [v["ordinal"] for v in volumes] != [1, 2, 3, 4, 5]:
@@ -246,7 +270,9 @@ def replay(source: Path, binary: Path) -> list[dict[str, int]]:
                     raise ValueError("segmentation changed")
                 repo.save_bible_json(db, 1, notebook.canonical_json())
             calls = _replay(folder, binary, segments)
-            results.append(dict(volume=n, scenes=scenes, segments=segments, calls=calls))
+            cli = binary.parents[1] / ("yomiflow.exe" if os.name == "nt" else "yomiflow")
+            qa = _compare_qa(folder, cli)
+            results.append(dict(volume=n, scenes=scenes, segments=segments, calls=calls, qa=qa))
     return results
 
 

@@ -20,7 +20,9 @@ use yf_store::{Call, Line, Machine, Origin, Scope, Store, Volume, lock};
 use yf_translate::{
     LOST_NARRATION, LOST_SPEECH, ParsedLine, SHORT, check_line, has_translator_note,
     length_problem, lost_text, mend_line, parse,
-    prompt::{Chapter, Notebook, context_hash, repair_request, scene_request},
+    prompt::{
+        Chapter, Notebook, Prompt, PromptContext, context_hash, repair_request, scene_request,
+    },
 };
 
 #[derive(Debug, Error)]
@@ -437,6 +439,18 @@ impl App {
         result["dry_run"] = json!(dry);
         result["untranslated"] = json!(missing);
         Ok(result)
+    }
+
+    pub fn qa(&mut self, id: i64, only: Option<&std::collections::HashSet<i64>>) -> Result<Value> {
+        self.active(id)?;
+        let issues = self
+            .store
+            .check_volume(id, only, |data, lang, lines, history| {
+                let book: Notebook = serde_json::from_str(data.unwrap_or("{}"))
+                    .map_err(|_| yf_store::Error::Invalid)?;
+                Ok(yf_qa::Checker::new(&book, lang).run(lines, history, only))
+            })?;
+        Ok(json!(issues))
     }
 
     pub fn translate(&mut self, id: i64, dry_run: bool) -> Result<Value> {

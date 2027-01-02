@@ -17,7 +17,14 @@ impl ParsedLine {
     pub fn notes(&self, ordinal: usize) -> String {
         self.speech
             .iter()
-            .map(|note| note.rendered.clone())
+            .map(|note| {
+                let dev = note
+                    .deviation
+                    .as_ref()
+                    .map(|s| format!("|p={s}"))
+                    .unwrap_or_default();
+                format!("⟦{}|{}>{}{dev}⟧", note.id(), note.speaker, note.addressee)
+            })
             .chain(
                 self.translator_note
                     .iter()
@@ -78,14 +85,22 @@ pub fn without_translator_note(notes: &str) -> String {
 }
 
 pub fn has_translator_note(notes: &str) -> bool {
-    TN.captures_iter(notes)
-        .any(|m| m.get(1).is_some() && note_text(&m[2]).is_some())
+    translator_note(notes).is_some()
 }
 
+pub fn translator_note(notes: &str) -> Option<String> {
+    TN.captures_iter(notes)
+        .filter(|m| m.get(1).is_some())
+        .find_map(|m| note_text(&m[2]))
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct SpeechNote {
     pub segment: usize,
     pub utterance: usize,
-    rendered: String,
+    pub speaker: String,
+    pub addressee: String,
+    pub deviation: Option<String>,
 }
 impl SpeechNote {
     pub fn id(&self) -> String {
@@ -107,16 +122,14 @@ pub fn speech_notes(body: &str) -> Vec<SpeechNote> {
     NOTE.captures_iter(body)
         .filter_map(|raw| {
             let m = SPEECH.captures(raw.get(1)?.as_str().trim())?;
-            let dev = m
-                .get(5)
-                .map(|s| format!("|p={}", s.as_str()))
-                .unwrap_or_default();
             let n = m[1].parse::<usize>().ok()?;
             let utterance = m[2].parse::<usize>().ok()?;
             Some(SpeechNote {
                 segment: n,
                 utterance,
-                rendered: format!("⟦{n}#{utterance}|{}>{}{dev}⟧", &m[3], &m[4]),
+                speaker: m[3].into(),
+                addressee: m[4].into(),
+                deviation: m.get(5).map(|s| s.as_str().to_owned()),
             })
         })
         .collect()

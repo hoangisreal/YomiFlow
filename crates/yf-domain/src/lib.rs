@@ -5,6 +5,47 @@ use sha2::{Digest, Sha256};
 use std::{borrow::Cow, sync::LazyLock};
 use unicode_normalization::UnicodeNormalization;
 
+use std::collections::BTreeMap;
+mod lines;
+pub mod notebook;
+pub use lines::{export_text, leaked_code};
+static TAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"<\s*(/?)\s*t(\d+)\s*(/?)\s*>").unwrap());
+
+fn structure(text: &str) -> Option<BTreeMap<usize, (usize, bool)>> {
+    let mut tags = BTreeMap::new();
+    let mut stack = vec![0];
+    for cap in TAG.captures_iter(text) {
+        let id = cap[2].parse().ok()?;
+        let atom = !cap[3].is_empty();
+        if id == 0 {
+            return None;
+        }
+        if !cap[1].is_empty() {
+            if atom || stack.pop() != Some(id) {
+                return None;
+            }
+        } else {
+            if tags.insert(id, (*stack.last()?, atom)).is_some() {
+                return None;
+            }
+            if !atom {
+                stack.push(id)
+            }
+        }
+    }
+    (stack.len() == 1).then_some(tags)
+}
+
+mod validate;
+pub use validate::{
+    LOST_NARRATION, LOST_SPEECH, SHORT, check_format, check_line, length_problem, lost_text,
+    mend_line, speaker_count, spoken,
+};
+mod parse;
+pub use parse::{Parsed, ParsedLine, SpeechNote, has_translator_note, parse, speech_notes};
+pub use parse::{answer_lines, translator_note, without_translator_note};
+
 /// Reading order: volume, chapter, segment (ordinals, not database ids).
 pub type Position = (i64, i64, i64);
 
@@ -145,6 +186,34 @@ pub struct Usage {
     pub output_tokens: u64,
     pub reasoning_tokens: u64,
     pub cost_usd: Option<f64>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Issue {
+    pub segment_id: Option<i64>,
+    pub severity: &'static str,
+    pub code: &'static str,
+    pub message: String,
+}
+
+pub struct QaLine {
+    pub id: i64,
+    pub at: Position,
+    pub source: String,
+    pub plain: String,
+    pub speech: Vec<String>,
+    pub text: Option<String>,
+    pub origin: String,
+    pub notes: String,
+    pub flag: Option<String>,
+    pub locked: bool,
+    pub failure: Option<String>,
+}
+#[derive(Default)]
+pub struct QaHistory {
+    pub off: std::collections::HashSet<String>,
+    pub doubts: std::collections::BTreeMap<i64, (String, String)>,
+    pub rejected: Vec<(i64, String)>,
 }
 
 #[cfg(test)]

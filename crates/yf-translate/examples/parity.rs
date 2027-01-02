@@ -8,7 +8,7 @@ use std::{
 use yf_domain::{Language, cache_key, sha256, strip_ruby};
 use yf_translate::{
     align, estimate_output, estimate_source,
-    prompt::{Chapter, Notebook, context_hash, repair_request, scene_request},
+    prompt::{Chapter, Notebook, Prompt, context_hash, repair_request, scene_request},
 };
 
 #[derive(Deserialize)]

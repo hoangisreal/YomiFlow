@@ -9,6 +9,7 @@ publish.workspace = true
 yf-domain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+regex.workspace = true
 thiserror.workspace = true
 rusqlite = { version = "0.44", features = ["backup", "bundled"] }
 tempfile = "3"

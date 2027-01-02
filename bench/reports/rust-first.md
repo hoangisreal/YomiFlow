@@ -13,6 +13,21 @@ corpus test compares 416 cases from the original tests and paired punctuation
 variants against A. This is a per-utterance check, not an end-to-end QA count
 or a precision/recall result on translated books.
 
+`reference.py replay` now compares the QA inbox after each echo replay,
+including message, severity, resolution and fingerprint in insertion order.
+The five volumes matched A (1,921 / 1,740 / 1,555 / 1,544 / 1,448 findings,
+8,208 total). Echo deliberately leaves source text; these numbers do **not**
+measure translation quality. Generated CLI differentials cover English and
+Japanese, dismissals, manual edits, anchor changes, deliberate deviations,
+missing lines, glossary drift, repeated notes, and unresolved review events.
+The synthetic live smoke output had zero findings on both implementations.
+
+Separate Linux stress check: one synthetic chapter, every 1,000th line
+missing, every other multiple of 100 containing two English stopwords,
+remaining translations clean. Two consecutive QA runs each reported the
+expected 100 findings on 10,000 lines and 1,000 on 100,000 lines, with no
+duplicate open rows. No claim about throughput on real books.
+
 ## Reproducible comparison
 
 Run from the experiment root after `uv sync --locked`:
@@ -26,7 +41,7 @@ YF_REPLAY_TEST=1 uv run pytest -o addopts="" -q tests/tooling/test_run_bench.py
 ```
 
 The inventory contains 56 command entries and 141 HTTP operations, not a count of ports.
-Rust CLI currently exposes list, backup, import, echo or AGY translate, export and
+Rust CLI currently exposes list, backup, import, echo or AGY translate, QA, export and
 local reference add/status/remove. Reference learning, examples and provider
 pricing are not ported; null price/quota is not a statement of free usage. Options,
 errors and output are not yet fully compatible. No Rust HTTP server or Desktop switch yet.

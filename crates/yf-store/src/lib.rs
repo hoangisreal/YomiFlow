@@ -2,6 +2,7 @@
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::Serialize;
 mod library;
+mod qa;
 pub use library::{Call, Line, SourceChapter};
 use std::{
     fs::{self, File, OpenOptions},

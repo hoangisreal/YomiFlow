@@ -1,82 +1,40 @@
 use crate::templates::*;
-use serde::Deserialize;
 use std::collections::BTreeMap;
 use yf_domain::Language;
 
-/// Projection only. Never persist this in place of a complete notebook.
-#[derive(Default, Deserialize)]
-#[serde(default)]
-pub struct Notebook {
-    pub edges: Vec<Edge>,
-    pub pov: Vec<Pov>,
-    pub characters: Vec<Character>,
-    pub glossary: Vec<Term>,
-    pub style_notes: String,
-    pub style_examples: Vec<Example>,
-    pub translator_notes: bool,
-}
-#[derive(Default, Deserialize)]
-#[serde(default)]
-pub struct Character {
-    pub id: String,
-    pub code: String,
-    pub name: String,
-    pub name_vi: String,
-    pub aliases: Vec<String>,
-    pub gender: String,
-    pub descriptor: String,
-    pub narrator_self: Option<String>,
-    pub ref_in_narration: Option<String>,
-}
-#[derive(Default, Deserialize)]
-#[serde(default)]
-pub struct Term {
-    pub source: String,
-    pub target: String,
-    pub aliases: Vec<String>,
-    pub status: String,
-    pub note: String,
-}
-#[derive(Deserialize)]
-pub struct Example {
-    pub source: String,
-    pub target: String,
-}
+pub use yf_domain::notebook::{Anchor, Character, Edge, Example, Notebook, Pov, Term};
 
 fn single(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-impl Character {
-    fn render(&self) -> String {
-        let mut name = self.name.clone();
-        if !self.name_vi.is_empty() && self.name_vi != name {
-            name.push_str(&format!(" → {}", self.name_vi))
-        }
-        if !self.aliases.is_empty() {
-            name.push_str(&format!(" (còn gọi: {})", self.aliases.join(", ")))
-        }
-        let gender = if self.gender.is_empty() {
-            "unknown"
-        } else {
-            &self.gender
-        };
-        let mut line = format!("- {} | {name} | {gender}", self.code);
-        if !self.descriptor.is_empty() {
-            line.push_str(&format!(" | {}", self.descriptor))
-        }
-        for (label, term) in [
-            ("khi kể chuyện xưng", &self.narrator_self),
-            ("lời kể gọi là", &self.ref_in_narration),
-        ] {
-            if let Some(value) = term.as_ref().filter(|s| !s.is_empty()) {
-                line.push_str(&format!(" | {label}: {value}"));
-            }
-        }
-        line
+fn render(person: &Character) -> String {
+    let mut name = person.name.clone();
+    if !person.name_vi.is_empty() && person.name_vi != name {
+        name.push_str(&format!(" → {}", person.name_vi))
     }
+    if !person.aliases.is_empty() {
+        name.push_str(&format!(" (còn gọi: {})", person.aliases.join(", ")))
+    }
+    let gender = if person.gender.is_empty() {
+        "unknown"
+    } else {
+        &person.gender
+    };
+    let mut line = format!("- {} | {name} | {gender}", person.code);
+    if !person.descriptor.is_empty() {
+        line.push_str(&format!(" | {}", person.descriptor))
+    }
+    for (label, term) in [
+        ("khi kể chuyện xưng", &person.narrator_self),
+        ("lời kể gọi là", &person.ref_in_narration),
+    ] {
+        if let Some(value) = term.as_ref().filter(|s| !s.is_empty()) {
+            line.push_str(&format!(" | {label}: {value}"));
+        }
+    }
+    line
 }
-
 fn block(lines: Vec<String>) -> String {
     if lines.is_empty() {
         "- (chưa có)".into()
@@ -85,7 +43,15 @@ fn block(lines: Vec<String>) -> String {
     }
 }
 
-impl Notebook {
+pub trait PromptContext {
+    fn context(&self) -> Context<'_>;
+}
+pub trait Prompt {
+    fn terms(&self) -> String;
+    fn version(&self, lang: Language, compact: bool) -> String;
+    fn system(&self, lang: Language, compact: bool) -> String;
+}
+impl Prompt for Notebook {
     fn terms(&self) -> String {
         let mut fixed = Vec::new();
         let mut hints = Vec::new();
@@ -119,7 +85,7 @@ impl Notebook {
         block(fixed)
     }
 
-    pub fn version(&self, lang: Language, compact: bool) -> String {
+    fn version(&self, lang: Language, compact: bool) -> String {
         let base = match (self.translator_notes, self.style_examples.is_empty()) {
             (false, true) => "p2-v5",
             (true, true) => "p2-v6",
@@ -132,7 +98,7 @@ impl Notebook {
             if lang == Language::Ja { "-ja-v1" } else { "" }
         )
     }
-    pub fn system(&self, lang: Language, compact: bool) -> String {
+    fn system(&self, lang: Language, compact: bool) -> String {
         let mut parts = vec![
             "TASK: translate".to_string(),
             if lang == Language::Ja {
@@ -153,7 +119,7 @@ impl Notebook {
         }
         parts.extend([
             "## Nhân vật (mã | tên | giới tính | đặc điểm | cách xưng trong lời kể)".into(),
-            block(self.characters.iter().map(Character::render).collect()),
+            block(self.characters.iter().map(render).collect()),
             "## Thuật ngữ".into(),
             self.terms(),
         ]);
@@ -316,44 +282,6 @@ pub fn context_hash(system: &str, chapter: &str, dynamic: &str, repeat: usize) -
     key
 }
 
-#[derive(Deserialize)]
-pub struct Pov {
-    volume: i64,
-    chapter: i64,
-    scene: i64,
-    character: String,
-    #[serde(default)]
-    status: String,
-}
-#[derive(Deserialize)]
-#[serde(default)]
-pub struct Anchor {
-    volume: i64,
-    chapter: i64,
-    segment: i64,
-}
-impl Default for Anchor {
-    fn default() -> Self {
-        Self {
-            volume: 1,
-            chapter: 1,
-            segment: 1,
-        }
-    }
-}
-#[derive(Deserialize)]
-pub struct Edge {
-    src: String,
-    dst: String,
-    self_term: String,
-    other_term: String,
-    #[serde(default)]
-    call_name: String,
-    anchor: Option<Anchor>,
-    #[serde(default)]
-    trigger: String,
-}
-
 pub struct Context<'a> {
     book: &'a Notebook,
     index: yf_context::Index,
@@ -364,8 +292,8 @@ pub struct Selected<'a> {
     pub narrator: Option<&'a Character>,
     pub narrators: Vec<String>,
 }
-impl Notebook {
-    pub fn context(&self) -> Context<'_> {
+impl PromptContext for Notebook {
+    fn context(&self) -> Context<'_> {
         use std::sync::LazyLock;
         static JA: LazyLock<regex::Regex> = LazyLock::new(|| {
             regex::Regex::new("[々〆〻ぁ-ゟァ-ヺー-ヿㇰ-ㇿ㐀-䶿一-鿿豈-﫿ｦ-ﾟ]").unwrap()

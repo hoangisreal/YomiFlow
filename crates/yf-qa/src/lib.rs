@@ -12,6 +12,11 @@ fn words() -> &'static Regex {
     re!(r"[\p{L}\p{Nl}\p{No}]+(?:'[\p{L}\p{Nl}\p{No}]+)?")
 }
 
+mod language;
+pub use language::{english_leftovers, is_echo, japanese, japanese_leftovers, without_kept};
+mod segment;
+mod volume;
+pub use segment::{Checker, Issue, Segment, Translation};
 mod pronouns;
 pub use pronouns::{AddressCheck, Turned, address_check, forbidden_pronouns, sentences};
 

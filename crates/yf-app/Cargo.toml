@@ -10,6 +10,7 @@ yf-book.workspace = true
 yf-store.workspace = true
 yf-provider.workspace = true
 yf-translate.workspace = true
+yf-qa.workspace = true
 yf-domain.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

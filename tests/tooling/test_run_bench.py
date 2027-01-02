@@ -316,3 +316,133 @@ def test_helium_acp_prompts_and_checkpoints_match_through_cli(tmp_path: Path) ->
     with open_db(tmp_path / "yomiflow.db") as db:
         backup_db(db, tmp_path / "rust.db")
     ref._compare(tmp_path, 3)
+
+
+@pytest.mark.parametrize("mode", ["pronoun", "deviation", "refine", "flip", "ja"])
+def test_rust_qa_cli_preserves_dismissals_and_matches_volume(tmp_path: Path, mode: str) -> None:
+    import dataclasses
+    import json
+    import os
+    import subprocess
+
+    from yomiflow.content.bible.model import Anchor, Bible, Character, Edge, GlossaryEntry
+    from yomiflow.engines.qa.checks import run_qa
+    from yomiflow.engines.qa.volume_checks import text_key
+    from yomiflow.infra.store import repo
+    from yomiflow.infra.store.db import backup_db, open_db
+    from yomiflow.usecases.library.importing import import_epub
+
+    if "YF_REPLAY_TEST" not in os.environ:
+        pytest.skip("requires the release CLI")
+    cli = REPO_ROOT / "target/release" / ("yomiflow.exe" if os.name == "nt" else "yomiflow")
+    path = tmp_path / "ref.db"
+    body = "".join(f"<p>“I will see you at the station {i}.”</p>" for i in range(8))
+    book = build_epub(tmp_path / "input.epub", [Chapter("p.xhtml", "Sample", body)])
+    bible = Bible(
+        series="Test",
+        translator_notes=True,
+        characters=[
+            Character(id="one", name="First", code="A", old_codes=["former"]),
+            Character(id="two", name="Second", code="B"),
+        ],
+        edges=[]
+        if mode == "flip"
+        else [
+            Edge(src="one", dst="two", self_term="tớ", other_term="cậu", status="confirmed"),
+            Edge(
+                src="one",
+                dst="two",
+                self_term="anh",
+                other_term="em",
+                anchor=Anchor(segment=6),
+                status="confirmed",
+            ),
+        ],
+        glossary=[GlossaryEntry(source="station", target="nhà ga", status="confirmed")],
+    )
+    with open_db(path) as db:
+        import_epub(db, book, series="Test", volume=1, books_dir=tmp_path / "books")
+        repo.save_bible_json(db, 1, bible.canonical_json())
+        if mode == "ja":
+            repo.replace_event(db, volume_id=1, kind="source.lang", payload={"lang": "ja"})
+        for i in range(1, 7):
+            text = "“Anh sẽ gặp em.”"
+            if mode == "flip" and i % 2 == 0:
+                text = "“Tớ gặp cậu.”"
+            if mode == "refine":
+                text = "“Tớ sẽ gặp cậu.”"
+                db.execute(
+                    "INSERT INTO translation_attempt(segment_id,text,origin,valid,error) "
+                    "VALUES(?, '', 'llm',0,?)",
+                    (i, "refine: QA kém hơn A→B: dùng “anh, em” nhưng bảng xưng hô là tớ/cậu"),
+                )
+            if mode == "ja":
+                text = "“朝です。”" if i % 2 else "“Trời nắng 朝.”"
+            mark = "|p=anh/em" if mode == "deviation" else ""
+            notes = f"⟦{i}#1|former>B{mark}⟧ ⟦{i}#tn|Ví dụ.⟧"
+            db.execute(
+                "INSERT INTO translation(segment_id,text,origin,model,notes) "
+                "VALUES(?,?,'llm','test',?)",
+                (i, text, notes),
+            )
+        repo.add_event(
+            db,
+            volume_id=1,
+            kind="refine.unresolved",
+            payload={"reviewed": {"6": text_key(text)}, "doubts": {"6": "Giữ lại?"}},
+        )
+        repo.set_human_translation(db, segment_id=7, text="the the the the")
+        repo.set_qa_rule(db, 1, "length", on=False)
+        db.execute(
+            "INSERT INTO translation_attempt(segment_id,text,origin,valid,error) "
+            "VALUES(8,'','llm',0,'[8] missing')"
+        )
+        run_qa(db, 1)
+        db.execute("UPDATE qa_issue SET resolved=1 WHERE segment_id IS NULL OR segment_id IN (1,8)")
+        backup_db(db, tmp_path / "yomiflow.db")
+
+    def snapshot(p: Path) -> list[tuple[Any, ...]]:
+        with open_db(p) as db:
+            assert (
+                db.execute("SELECT count(*) FROM event WHERE kind='qa.checked'").fetchone()[0] == 1
+            )
+            return [
+                tuple(r)
+                for r in db.execute(
+                    "SELECT segment_id,severity,code,message,resolved,fingerprint "
+                    "FROM qa_issue ORDER BY id"
+                )
+            ]
+
+    for step in range(2):
+        if step:
+            for f in (path, tmp_path / "yomiflow.db"):
+                with open_db(f) as db:
+                    db.execute(
+                        "UPDATE translation SET text='“Anh sẽ gặp em ở đây.”' WHERE segment_id=1"
+                    )
+        with open_db(path) as db:
+            expected = [dataclasses.asdict(i) for i in run_qa(db, 1)]
+        codes = {x["code"] for x in expected}
+        assert {
+            "glossary_drift",
+            "refine_unresolved",
+            "translator_note_dup",
+            "untranslated",
+        } <= codes
+        if not step:
+            assert {
+                "pronoun": "bible_suspect",
+                "deviation": "bible_suspect",
+                "refine": "bible_suspect",
+                "flip": "pronoun_flip",
+                "ja": "japanese",
+            }[mode] in codes
+        result = subprocess.run(
+            [cli, "--data-dir", tmp_path, "--json", "qa", "1"],
+            capture_output=True,
+            check=True,
+            env={**os.environ, "YOMIFLOW_BOOK_PYTHON": str(tmp_path / "missing")},
+        )
+        assert json.loads(result.stdout)["data"] == expected
+        assert snapshot(path) == snapshot(tmp_path / "yomiflow.db")

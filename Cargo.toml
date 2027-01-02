@@ -20,4 +20,5 @@ yf-store = { path = "crates/yf-store" }
 yf-book = { path = "crates/yf-book" }
 yf-provider = { path = "crates/yf-provider" }
 yf-translate = { path = "crates/yf-translate" }
+yf-qa = { path = "crates/yf-qa" }
 yf-app = { path = "crates/yf-app" }

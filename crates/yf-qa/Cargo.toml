@@ -7,6 +7,8 @@ publish.workspace = true
 
 [dependencies]
 regex.workspace = true
+yf-domain.workspace = true
+yf-context.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

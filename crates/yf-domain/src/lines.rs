@@ -1,8 +1,8 @@
 //! Text persisted by old versions can still contain inline note codes.
 use crate::TAG;
+use crate::nfc;
 use regex::{Captures, Regex};
 use std::sync::LazyLock;
-use yf_domain::nfc;
 
 fn plain(text: &str) -> String {
     text.replace("&lt;", "<")
@@ -14,9 +14,18 @@ pub(crate) static CODE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r#"(?i)\s*⟦\s*(?:(?:\d+\s*#\s*)?tn\s*[|:][^⟧]*(?:⟧|$)|\d+\s*#\s*\d+\s*\|(?:[^⟦⟧]*⟧|[^\s⟦⟧“”"<.,!?…]*))"#).unwrap()
 });
+static OWN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)⟦\s*tn\s*[|:][^⟧\n]*⟧").unwrap());
+pub fn leaked_code<'a>(source: &str, line: &'a str) -> Option<&'a str> {
+    if !line.contains('⟦') {
+        return None;
+    }
+    let original = plain(source);
+    let own = OWN.is_match(&original);
+    CODE.find_iter(line)
+        .map(|m| m.as_str().trim())
+        .find(|c| !(original.contains(&plain(c)) || own && OWN.is_match(c)))
+}
 fn strip_codes(source: &str, line: &str) -> String {
-    static OWN: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)⟦\s*tn\s*[|:][^⟧\n]*⟧").unwrap());
     if !line.contains('⟦') {
         return line.into();
     }

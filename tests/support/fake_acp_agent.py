@@ -187,6 +187,13 @@ class FakeAgent:
                 session_id=session_id, update=ConfigOptionUpdate(config_options=self._options())
             )
             await self._say("[1] Xin chào")
+        elif b == "review-both":
+            if "TASK: refine" in text:
+                assert "[refine_unresolved]" in text
+                await self._say("[1] Xin chào bạn.")
+            else:
+                assert "Soát lại cảnh: [1]" in text
+                await self._say("? [1] Xem lại.")
         elif b == "editor-partial":
             if "[1] " not in text:
                 raise acp.RequestError(429, "You have exhausted your quota; resets in 3h")

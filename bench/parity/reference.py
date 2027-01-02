@@ -15,7 +15,7 @@ import threading
 from collections import defaultdict, deque
 from contextlib import closing
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from yomiflow.content.bible.model import Bible
 from yomiflow.engines.align.aligner import align_chapters, align_paragraphs
@@ -190,7 +190,10 @@ def _checked_bible(data: str | bytes, digest: str) -> Bible:
 def _compare(folder: Path, count: int, rust: str = "rust") -> None:
     with closing(sqlite3.connect(":memory:", uri=True)) as db:
         for schema in ("python", "rust"):
-            path = (folder / f"{rust if schema == 'rust' else schema}.db").resolve()
+            name = (
+                rust if schema == "rust" else "session-reference" if rust == "session" else schema
+            )
+            path = (folder / f"{name}.db").resolve()
             db.execute(f"ATTACH DATABASE ? AS {schema}", (path.as_uri() + "?mode=ro",))
         tables = {
             "translation": "segment_id,text,cache_key,notes,model,origin,human_locked,raw_text",
@@ -251,22 +254,30 @@ def _compare_qa(folder: Path, cli: Path) -> int:
     return len(expected)
 
 
-def _compare_editor(folder: Path, binary: Path, provider: Provider | None = None) -> int:
-    tape = Tape(folder / "editor.jsonl", provider or EchoProvider(echo_reply))
+def _compare_editor(
+    folder: Path,
+    binary: Path,
+    provider: Provider | None = None,
+    mode: Literal["editor", "session"] = "editor",
+) -> int:
+    tape = Tape(folder / f"{mode}.jsonl", provider or EchoProvider(echo_reply))
     path = folder / "python.db"
+    # Run the two modes from identical snapshots, never from each other's edits.
+    if mode == "session":
+        with open_db(path) as db:
+            backup_db(db, folder / "session-reference.db")
+        path = folder / "session-reference.db"
     engine = Translator(path, runner=LLMRunner(tape), model="echo", concurrency=1)
-    first = engine.refine_volume(1).model_dump()
+    first = engine.refine_volume(1, mode=mode).model_dump()
     size = tape.path.stat().st_size
     second = (
         Translator(path, runner=LLMRunner(tape), model="echo", concurrency=1)
-        .refine_volume(1)
+        .refine_volume(1, mode=mode)
         .model_dump()
     )
     if tape.path.stat().st_size != size:
         raise ValueError("reference editor repeated a completed scene")
-    result = subprocess.run(
-        [binary, folder, "editor"], check=True, timeout=300, capture_output=True
-    )
+    result = subprocess.run([binary, folder, mode], check=True, timeout=300, capture_output=True)
     if json.loads(result.stdout) != [first, second]:
         raise ValueError("editor statistics mismatch")
 
@@ -280,11 +291,11 @@ def _compare_editor(folder: Path, binary: Path, provider: Provider | None = None
                 )
             ]
 
-    if events(path) != events(folder / "editor.db"):
+    if events(path) != events(folder / f"{mode}.db"):
         raise ValueError("editor checkpoint mismatch")
     with open_db(path) as db:
         count = db.execute("SELECT count(*) FROM translation").fetchone()[0]
-    _compare(folder, count, "editor")
+    _compare(folder, count, mode)
     with tape.path.open(encoding="utf8") as stream:
         return sum(1 for _ in stream)
 
@@ -314,9 +325,18 @@ def replay(source: Path, binary: Path) -> list[dict[str, int]]:
             calls = _replay(folder, binary, segments)
             cli = binary.parents[1] / ("yomiflow.exe" if os.name == "nt" else "yomiflow")
             qa = _compare_qa(folder, cli)
+            session = _compare_editor(folder, binary, EchoProvider(lambda _: "OK"), mode="session")
             editor = _compare_editor(folder, binary)
             results.append(
-                dict(volume=n, scenes=scenes, segments=segments, calls=calls, qa=qa, editor=editor)
+                dict(
+                    volume=n,
+                    scenes=scenes,
+                    segments=segments,
+                    calls=calls,
+                    qa=qa,
+                    editor=editor,
+                    session=session,
+                )
             )
     return results
 

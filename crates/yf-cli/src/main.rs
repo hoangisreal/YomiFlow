@@ -7,7 +7,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
-use yf_app::App;
+use yf_app::{App, Mode, Policy, Refine};
 
 #[derive(Parser)]
 #[command(name = "yomiflow", about = "YomiFlow Rust-first experiment")]
@@ -62,6 +62,14 @@ enum Command {
     },
     Refine {
         volume_id: i64,
+        #[arg(long, default_value = "session")]
+        mode: Mode,
+        #[arg(long, default_value = "all")]
+        policy: Policy,
+        #[arg(long)]
+        force: bool,
+        #[arg(long,num_args=1..)]
+        chapters: Vec<i64>,
     },
     Export {
         volume_id: i64,
@@ -74,7 +82,7 @@ fn helium(
     mut app: App,
     id: i64,
     budget: f64,
-    editor: bool,
+    editor: Option<Refine>,
 ) -> Result<serde_json::Value, yf_app::Error> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_io()
@@ -138,14 +146,34 @@ fn main() {
             "import",
             app.and_then(|mut a| a.import(&epub, &series, volume)),
         ),
-        Command::Translate { volume_id } | Command::Refine { volume_id } => {
-            let editor = matches!(args.command, Command::Refine { .. });
+        Command::Translate { volume_id } | Command::Refine { volume_id, .. } => {
+            let editor = match args.command {
+                Command::Refine {
+                    mode,
+                    policy,
+                    force,
+                    chapters,
+                    ..
+                } => Some(Refine {
+                    mode,
+                    policy,
+                    force,
+                    chapters,
+                }),
+                _ => None,
+            };
             (
-                if editor { "refine" } else { "translate" },
+                if editor.is_some() {
+                    "refine"
+                } else {
+                    "translate"
+                },
                 app.and_then(
                     |mut a| match (args.dry_run, args.model.as_deref(), args.budget) {
-                        (true, _, _) if editor => a.refine_echo(volume_id),
-                        (true, _, _) => a.translate(volume_id, true),
+                        (true, _, _) => match editor {
+                            Some(opts) => a.refine_echo(volume_id, &opts),
+                            None => a.translate(volume_id, true),
+                        },
                         (false, Some("agy:gemini-helium-low"), Some(limit)) => {
                             helium(a, volume_id, limit, editor)
                         }
@@ -177,7 +205,9 @@ fn main() {
         Ok(_) if failed > 0 => 1,
         Ok(_) => 0,
         Err(yf_app::Error::BadInput) => 7,
-        Err(yf_app::Error::Offline) => 2,
+        Err(yf_app::Error::Offline | yf_app::Error::UnknownChapter | yf_app::Error::DraftModel) => {
+            2
+        }
         Err(yf_app::Error::Budget) => 4,
         Err(yf_app::Error::Provider(yf_provider::Error::Quota)) => 5,
         Err(yf_app::Error::Provider(yf_provider::Error::Account)) => 6,

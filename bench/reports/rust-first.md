@@ -24,8 +24,9 @@ scene request, QA hint order, refusal reasons, unresolved questions and
 merged annotations with A. The Rust guards cover the 12/40-character and
 55%/75% boundaries. Tests include full-width annotation IDs and non-LF
 line separators. On disposable copies after QA, A and C matched all 246
-standalone editor requests (60 / 52 / 51 / 39 / 44), reviewed-text keys
-and scene checkpoints. Reopening the store used zero more requests. This
+standalone editor requests (60 / 52 / 51 / 39 / 44) and all 243 session
+requests (60 / 52 / 51 / 38 / 42), reviewed-text keys, statistics and scene
+checkpoints. Reopening the store used zero more requests. This
 is echo replay with an unchanged draft (`OK`), not a paid editing pass.
 
 A separate generated replay checks accepted edits, missing tags, retained
@@ -33,8 +34,12 @@ annotations, doubts and locks against A, including event payloads, stats,
 cache and original turns. The CLI fixture interrupts a two-batch scene
 with a quota error: the first edit and doubt persist, but no whole-scene
 checkpoint is published. A rejected edit leaves the draft intact and
-returns exit 1. Only standalone editor mode on matching-model drafts is
-implemented; session review and policy selection are not covered.
+returns exit 1. The CLI defaults to session review; `--mode editor` runs
+standalone and `--mode both` refreshes QA between passes and targets
+remaining editable findings. The fake ACP test exercises a doubt, its
+correction and a restart without an extra request. Chapter selection,
+force and scene policy are available. Native review requires matching-model
+drafts in the selected chapters. This does not cover autonomous AI review.
 
 ## QA coverage
 
@@ -129,6 +134,12 @@ output including 275 reasoning). Neither proposed an edit. A second run
 reused both scenes without another call. The exported EPUB passed EPUBCheck
 and native QA reported zero findings. Remaining subscription quota was
 unknown; these two calls are separate from translation timings.
+
+Another clean copy with `--mode both` sent two Helium Low session requests
+(11,218 ms combined; 32,124 input, 13,959 cache hit, 239 output, 235
+reasoning). There were no editable findings for the standalone pass.
+Resume made zero additional calls. The exported EPUB passed EPUBCheck.
+This tests routing and resumption, not literary quality or remaining quota.
 
 For the private run, first use `reference.py freeze --folder LIBRARY --series ID`
 (with optional `--books-dir BOOKS`) once. It requires a single verified snapshot

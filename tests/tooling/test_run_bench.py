@@ -205,6 +205,9 @@ def test_native_history_matches_reference(tmp_path: Path, scenario: str) -> None
     ref._compare_qa(
         tmp_path, binary.parents[1] / ("yomiflow.exe" if os.name == "nt" else "yomiflow")
     )
+    from yomiflow.infra.llm.mock import EchoProvider
+
+    assert ref._compare_editor(tmp_path, binary, EchoProvider(lambda _: "OK"), mode="session") == 1
     assert ref._compare_editor(tmp_path, binary) == (2 if scenario == "batch" else 1)
     with sqlite3.connect(tmp_path / "yomiflow.db") as db:
         assert not db.execute("SELECT 1 FROM event WHERE kind LIKE 'refine.%'").fetchone()
@@ -275,6 +278,11 @@ def test_native_repair_preserves_valid_lines_and_ignores_extra_answers(tmp_path:
             "[1] Mưa to. ⟦1#tn|Đừng ghi⟧\n[2] Trời đỏ.\n? [3] xem lại\n[4] Sai.",
             "[5] “Tuyết rơi!”\n? [6] nghi vấn",
         ]
+    )
+    session = iter(["[1] Mưa to.\n[2] Mất thẻ.\n[4] Bỏ qua.", "? [7] kiểm tra"])
+    assert (
+        ref._compare_editor(tmp_path, binary, EchoProvider(lambda _: next(session)), mode="session")
+        == 2
     )
     assert ref._compare_editor(tmp_path, binary, EchoProvider(lambda _: next(answers))) == 2
     with open_db(tmp_path / "editor.db") as db:

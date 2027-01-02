@@ -1,5 +1,6 @@
 //! Application services shared by native entry points.
 mod editor;
+pub use editor::{Mode, Policy, Refine};
 mod reference;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -38,6 +39,10 @@ pub enum Error {
     Io(#[from] io::Error),
     #[error("volume_not_found")]
     Missing,
+    #[error("chapter_not_found")]
+    UnknownChapter,
+    #[error("draft model does not match the selected review route")]
+    DraftModel,
     #[error("invalid book data")]
     Invalid,
     #[error("unsupported replacement rule")]
@@ -472,15 +477,15 @@ impl App {
         id: i64,
         budget: f64,
         cancel: Arc<AtomicBool>,
-        editor: bool,
+        editor: Option<Refine>,
     ) -> Result<Value> {
         if !(0.0..=1.0).contains(&budget) {
             return Err(Error::Offline);
         }
         let _lane = lock(&self.dir, Scope::Agy)?;
         let mut provider = Agy::new(Duration::from_secs(900), cancel.clone());
-        if editor {
-            return self.run_editor(id, &mut provider, Route::Helium(budget), &cancel);
+        if let Some(options) = editor {
+            return self.run_editor(id, &mut provider, Route::Helium(budget), &cancel, &options);
         }
         self.run_translation(id, &mut provider, 2, Route::Helium(budget), &cancel)
     }
@@ -561,44 +566,9 @@ impl App {
                 let part = &chunks[range.clone()];
                 let rows = part.iter().flat_map(|sc| sc.iter()).collect::<Vec<_>>();
                 let selected = select(&rows);
-                let input = rows
-                    .iter()
-                    .enumerate()
-                    .map(|(i, s)| {
-                        (
-                            s.ordinal,
-                            s.source.as_str(),
-                            i > 0 && rows[i - 1].scene != s.scene,
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                let message = Chapter {
-                    title: &chapter[0].title,
-                    part: i + 1,
-                    parts: parts.len(),
-                    lang,
-                    edges: &selected.edges,
-                    narrator: selected.narrator,
-                    narrators: &selected.narrators,
-                    previous: &previous,
-                    lines: &input,
-                }
-                .message();
+                let message = chapter_prompt(&rows, &selected, lang, i + 1, parts.len(), &previous);
                 let prefix = context_hash(&system, &message, "", 0);
-                let mut history = vec![
-                    Message {
-                        role: Role::System,
-                        content: system.clone(),
-                    },
-                    Message {
-                        role: Role::User,
-                        content: message,
-                    },
-                    Message {
-                        role: Role::Assistant,
-                        content: "Đã đọc.".into(),
-                    },
-                ];
+                let mut history = start_history(&system, message);
                 let mut occurrences = std::collections::HashMap::<&str, usize>::new();
                 previous.clear();
                 for scene in part {
@@ -834,4 +804,53 @@ impl App {
         }
         Ok(result)
     }
+}
+fn chapter_prompt(
+    rows: &[&Line],
+    selected: &yf_translate::prompt::Selected<'_>,
+    lang: Language,
+    part: usize,
+    parts: usize,
+    previous: &[(usize, String, String)],
+) -> String {
+    let input = rows
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            (
+                s.ordinal,
+                s.source.as_str(),
+                i > 0 && rows[i - 1].scene != s.scene,
+            )
+        })
+        .collect::<Vec<_>>();
+    Chapter {
+        title: &rows[0].title,
+        part,
+        parts,
+        lang,
+        edges: &selected.edges,
+        narrator: selected.narrator,
+        narrators: &selected.narrators,
+        previous,
+        lines: &input,
+    }
+    .message()
+}
+
+fn start_history(system: &str, message: String) -> Vec<Message> {
+    vec![
+        Message {
+            role: Role::System,
+            content: system.to_string(),
+        },
+        Message {
+            role: Role::User,
+            content: message,
+        },
+        Message {
+            role: Role::Assistant,
+            content: "Đã đọc.".into(),
+        },
+    ]
 }

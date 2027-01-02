@@ -447,6 +447,63 @@ fn narration(c: &Character) -> String {
         .unwrap_or_default();
     format!("Người kể chương này: {} ({}){term}.", c.code, c.name)
 }
+pub fn review_version(lang: Language) -> &'static str {
+    if lang == Language::Ja {
+        "rev-v5-ja-v1"
+    } else {
+        "rev-v5"
+    }
+}
+
+fn hint_lines(hints: &BTreeMap<usize, Vec<String>>) -> String {
+    hints
+        .iter()
+        .filter(|(_, msgs)| !msgs.is_empty())
+        .map(|(n, msgs)| format!("- [{n}]: {}", msgs.join("; ")))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub fn review_request(
+    ids: &[usize],
+    lang: Language,
+    draft: String,
+    pairs: &str,
+    passed: &[String],
+    hints: &BTreeMap<usize, Vec<String>>,
+) -> String {
+    let mut lines = vec![format!("Soát lại cảnh: {}", numbers(ids.iter()))];
+    if !passed.is_empty() {
+        lines.push("## Bản dịch các cảnh trước (đã duyệt, KHÔNG sửa)".into());
+        lines.extend_from_slice(passed);
+    }
+    if !pairs.is_empty() {
+        lines.extend([
+            "## Xưng hô trong cảnh (A→B: A tự xưng / A gọi B)".into(),
+            pairs.to_owned(),
+        ]);
+    }
+    lines.extend([
+        "## Bản dịch của cảnh cần soát".into(),
+        draft,
+        "## Việc cần làm".into(),
+        if lang == Language::Ja {
+            REVIEW_JA
+        } else {
+            REVIEW_EN
+        }
+        .into(),
+    ]);
+    let hints = hint_lines(hints);
+    if !hints.is_empty() {
+        lines.extend([
+            "Gợi ý từ Auto QA (kiểm tra, bỏ qua nếu báo nhầm):".into(),
+            hints,
+        ]);
+    }
+    lines.join("\n")
+}
+
 pub fn editor_version(lang: Language) -> &'static str {
     if lang == Language::Ja {
         "ref-v5-ja-v1"
@@ -487,12 +544,7 @@ pub fn editor_request(
         .collect::<Vec<_>>()
         .join("\n\n");
     out.extend(["## Các đoạn cần rà soát".into(), body]);
-    let hints = hints
-        .iter()
-        .filter(|(_, msgs)| !msgs.is_empty())
-        .map(|(n, msgs)| format!("- [{n}]: {}", msgs.join("; ")))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let hints = hint_lines(hints);
     if !hints.is_empty() {
         out.extend([
             "## Gợi ý từ Auto QA (kiểm tra thêm, bỏ qua nếu là báo nhầm)".into(),

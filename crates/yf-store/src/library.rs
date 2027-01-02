@@ -633,6 +633,7 @@ pub enum Correction {
 
 #[derive(Default)]
 pub struct EditorBatch {
+    pub previous_tag: Option<String>,
     pub range: std::ops::Range<usize>,
     pub doubts: std::collections::HashMap<i64, String>,
     pub edits: std::collections::HashMap<i64, Correction>,
@@ -645,6 +646,10 @@ pub struct EditorProgress {
     next: usize,
 }
 impl EditorProgress {
+    pub fn lines(&self) -> &[Line] {
+        &self.scene
+    }
+
     pub fn new(scene: &[Line]) -> Self {
         Self {
             scene: scene.to_vec(),
@@ -751,13 +756,20 @@ impl Store {
                 serde_json::json!({"reviewed":reviewed,"doubts":doubts}).to_string()
             ],
         )?;
-        if batch.range.end == targets.len() {
+        let complete = batch.range.end == targets.len();
+        let draft = draft_hash(&result);
+        // In both mode, a later edit must not invalidate the just-completed
+        // session pass, even if the next editor batch is interrupted.
+        let carry = batch
+            .previous_tag
+            .as_deref()
+            .filter(|_| draft != draft_hash(scene));
+        for tag in carry.into_iter().chain(complete.then_some(tag)) {
             tx.execute(
                 "INSERT INTO event(volume_id,kind,payload) VALUES(?,'refine.scene',?)",
                 params![
                     vid,
-                    serde_json::json!({"scene_id":sid,"tag":tag,"draft":draft_hash(&result)})
-                        .to_string()
+                    serde_json::json!({"scene_id":sid,"tag":tag,"draft":draft}).to_string()
                 ],
             )?;
         }

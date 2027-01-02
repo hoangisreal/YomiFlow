@@ -22,6 +22,7 @@ import sys
 build_epub(Path(sys.argv[1])/'in.epub',[Chapter('doc.xhtml','One','<p>Rain.</p><p>Again.</p>')])
 build_epub(Path(sys.argv[1])/'bad.epub',[Chapter('b.xhtml','Test','<p>VI:</p><hr/><p>Later.</p>')])
 build_epub(Path(sys.argv[1])/'extra.epub',[Chapter('doc.xhtml','Other','<p>Sun.</p>')])
+build_epub(Path(sys.argv[1])/'scope.epub',[Chapter('one.xhtml','One','<p>A.</p>'),Chapter('two.xhtml','Two','<p>B.</p>')])
 "#,
     );
     let cli = |args: &[&str], success: bool| {
@@ -103,6 +104,41 @@ with open_db(Path(sys.argv[1])/'yomiflow.db') as db:
     assert_eq!(cache["volume_cost"]["cost_usd"], 0.);
     assert_eq!(run["volume_cost"], cache["volume_cost"]);
     assert_eq!(cli(&["list"], true)[0]["dry_run"], 1);
+    cli(&["--dry-run", "refine", "1", "--chapters", "999"], false);
+    let session = cli(
+        &[
+            "--dry-run",
+            "refine",
+            "1",
+            "--mode",
+            "session",
+            "--chapters",
+            "1",
+        ],
+        true,
+    );
+    assert_eq!(session["stats"]["scenes"], 1);
+    assert_eq!(
+        cli(&["--dry-run", "refine", "1"], true)["stats"]["scenes_reused"],
+        1
+    );
+    assert_eq!(
+        cli(&["--dry-run", "refine", "1", "--force"], true)["stats"]["scenes"],
+        1
+    );
+    let both = cli(
+        &[
+            "--dry-run",
+            "refine",
+            "1",
+            "--mode",
+            "both",
+            "--policy",
+            "dialogue",
+        ],
+        true,
+    );
+    assert_eq!(both["stats"]["scenes_reused"], 1);
     cli(&["backup", "-o", "saved.db"], true);
     cli(&["backup", "-o", "saved.db"], false);
     assert_eq!(cli(&["export", "1", "-o", "out.epub"], true)["applied"], 1);
@@ -136,6 +172,23 @@ with open_db(Path(sys.argv[1])/'yomiflow.db') as db:
     assert db.execute("SELECT status FROM volume WHERE id=2").fetchone()[0]=='translating'
     assert db.execute("SELECT text FROM translation WHERE segment_id=4").fetchone()[0]=='Later.'
 "#,
+    );
+    cli(&["import", "scope.epub", "--series", "Scope"], true);
+    cli(&["--dry-run", "translate", "3"], true);
+    python(
+        r#"
+from pathlib import Path
+from yomiflow.infra.store.db import open_db
+import sys
+with open_db(Path(sys.argv[1])/'yomiflow.db') as db:
+    db.execute("UPDATE translation SET model='other' WHERE segment_id IN (SELECT s.id FROM segment s JOIN chapter c ON c.id=s.chapter_id WHERE c.volume_id=3 AND c.ordinal=2)")
+"#,
+    );
+    cli(&["--dry-run", "refine", "3"], false);
+    cli(&["--dry-run", "refine", "3", "--chapters", "2"], false);
+    assert_eq!(
+        cli(&["--dry-run", "refine", "3", "--chapters", "1"], true)["stats"]["scenes"],
+        1
     );
 }
 
@@ -339,7 +392,7 @@ def cli(*args,code=0):
     assert p.returncode==code,(p.returncode,p.stdout,p.stderr)
     r=json.loads(p.stdout)
     assert r['exit_code']==code
-    if code==1 and args[-2:] == ('refine','1') and r['data']:
+    if code==1 and 'refine' in args and r['data']:
         assert 'giữ nguyên' in r['error']['message'] and 'chạy lại' not in r['error']['message']
     return r['data']
 cli('import','in.epub','--series','Sample')
@@ -404,7 +457,7 @@ with open_db(dbpath) as db:
     calls=db.execute("SELECT input_tokens,cache_hit_tokens,cache_miss_tokens,output_tokens,reasoning_tokens FROM llm_call WHERE provider='agy' AND error IS NULL").fetchall()
     assert [tuple(row) for row in calls]==[(150,50,100,20,5)]
     assert db.execute('SELECT count(DISTINCT model) FROM translation_cache').fetchone()[0]==2
-edit=[*args[:4],'refine','1']
+edit=[*args[:4],'refine','--mode','editor','1']
 cli('refine','1',code=2)
 cli('--dry-run','refine','1',code=2)
 cli(*edit[:3],'0.20',*edit[4:],code=4)
@@ -427,10 +480,18 @@ mode('quota')
 assert cli(*edit)['stats']['scenes_reused']==1
 with open_db(dbpath) as db:
     assert repo.get_translations(db,[1])[1].text=='Chào bạn.'
+both=[*args[:4],'refine','1','--mode','both']
+mode('review-both')
+result=cli(*both)
+assert result['stats']['scenes']==2 and result['stats']['edits_accepted']==1
+mode('quota')
+assert cli(*both)['stats']['scenes_reused']==1
+with open_db(dbpath) as db:
+    assert repo.get_translations(db,[1])[1].text=='Xin chào bạn.'
     db.execute("UPDATE translation SET flag='restart' WHERE segment_id=1")
 cli(*args,code=5)
 with open_db(dbpath) as db:
-    assert repo.get_translations(db,[1])[1].text=='Chào bạn.'
+    assert repo.get_translations(db,[1])[1].text=='Xin chào bạn.'
     assert db.execute("SELECT status FROM volume").fetchone()[0]=='translating'
     db.execute("UPDATE translation SET flag='stale' WHERE segment_id=1")
     db.execute("DELETE FROM scene_turn WHERE scene_id=1")

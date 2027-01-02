@@ -732,6 +732,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "yf-qa"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde_json",
+]
+
+[[package]]
 name = "yf-store"
 version = "0.1.0"
 dependencies = [

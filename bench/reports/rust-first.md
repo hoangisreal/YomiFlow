@@ -5,6 +5,14 @@ A is v0.7.0 (`a6d13fb`), B is Core v2 (`10c22d7`), C is the Rust parity
 work in progress. D has not been measured. [Core CI at 0a8ce5e](https://github.com/hoangisreal/YomiFlow/actions/runs/53215055350)
 tested Linux, Windows and macOS, not six installers or the native UI.
 
+## QA coverage
+
+The native address checks cover role reversal, deliberate deviations, compounds,
+quoted speech, context-sensitive pronouns and third-person references. The
+corpus test compares 416 cases from the original tests and paired punctuation
+variants against A. This is a per-utterance check, not an end-to-end QA count
+or a precision/recall result on translated books.
+
 ## Reproducible comparison
 
 Run from the experiment root after `uv sync --locked`:

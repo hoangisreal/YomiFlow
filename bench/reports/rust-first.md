@@ -1,4 +1,4 @@
-# Rust-first: partial offline results
+# Rust-first: partial results
 
 **Decision: keep v0.7.0.** This is an experiment, not a replacement candidate.
 A is v0.7.0 (`a6d13fb`), B is Core v2 (`10c22d7`), C is the Rust parity
@@ -27,8 +27,7 @@ book operations set `YOMIFLOW_BOOK_PYTHON` to the absolute path of the virtualen
 Python executable. Roll back by returning to A and its original data directory;
 restore any test backup alongside the library, never on top of it.
 
-The AGY text gateway is tested against the local scripted ACP process, **not**
-the live service. It requires confirmed Helium Low (combined or split model
+The AGY text gateway requires confirmed Helium Low (combined or split model
 and level), isolates the working directory, denies permission and executable
 tool requests, and drops the lane on failure. Unlike A it does not grant even
 in-folder file operations. The fixture covers prompt continuation, changed
@@ -45,11 +44,30 @@ On Linux the Python and Rust clients sent identical prompts and selected
 identical sessions for three generated scenes including one repair. Translation,
 cache, turn, notebook snapshot and status rows matched. Interruption, refusal
 and quota tests used the same local fake with the book worker disabled.
-These tests do not establish compatibility with the installed vendor binary.
-Per-provider timeouts, fallback routing for other providers, and full
+Per-provider timeout settings, fallback routing for other providers, and full
 subscription metering remain open. The CLI uses Tokio for signal handling
 (MIT; signal dependencies MIT or Apache-2.0); Linux release size after this
 step: 8,264,592 bytes, not an installer or a comparable startup measurement.
+
+### Live AGY smoke, generated English EPUB only
+
+The installed official `agy acp` sent a delayed high-effort notification
+while selecting the model. The initial preflight rejected it **before** any
+prompt (one zero-token attempt in the ledger). With setup notifications
+handled, both prompts ran only after confirmation of Gemini Helium + low.
+The isolated Rust CLI used a USD 1 cap and a nonexistent book worker during
+translation. Two scenes / three lines were written, no fallback, no failures.
+Both source and export passed EPUBCheck; translated italics survived. Resume
+reused both turns with no additional calls.
+
+| Scene | Latency ms | Input | Cache hit | Output |
+|---|---:|---:|---:|---:|
+| 1 | 88,916 | 19,431 | 0 | 110 |
+| 2 | 79,641 | 19,675 | 17,384 | 73 |
+
+The subscription reported 123 reasoning tokens in total; remaining quota
+was unavailable. Zero API charges do not mean zero quota consumption. This
+is not a benchmark, a review of translation quality or part of the pilot.
 
 For the private run, first use `reference.py freeze --folder LIBRARY --series ID`
 (with optional `--books-dir BOOKS`) once. It requires a single verified snapshot
@@ -101,7 +119,7 @@ C release executable: 7,015,976 bytes, excluding Python worker and Desktop.
 Not Desktop readiness, sustained throughput or proof of the application targets.
 No claim on RSS for short processes: sampling can miss peaks and the child can
 inherit a high-water mark. Full engine, provider, QA, job, API, installer, fault
-and quality gates remain open. No AGY quota used, no blind scores or live speed
+and quality gates remain open. No AGY quota used for the frozen series, no blind scores or live speed
 estimates. The 30-scene pilot must precede the controlled and end-to-end runs.
 
 ## Blind scoring protocol (tested on generated fixtures only)

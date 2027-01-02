@@ -166,6 +166,20 @@ fn option<'a>(reply: &'a Value, name: &str) -> Result<Option<&'a Value>> {
     }
     Ok(found)
 }
+fn matches_helium(reply: &Value, configuring: bool) -> Result<bool> {
+    let model = option(reply, "model")?.ok_or(Error::Route)?["currentValue"]
+        .as_str()
+        .ok_or(Error::Route)?;
+    let level = option(reply, "thought_level")?;
+    Ok(match level {
+        Some(opt) => {
+            (matches!(model, HELIUM | HELIUM_LOW) && opt["currentValue"] == "low")
+                || (configuring && model == HELIUM && opt["currentValue"] == "high")
+        }
+        None => model == HELIUM_LOW,
+    })
+}
+
 fn offers(opt: &Value, value: &str) -> bool {
     opt["options"].as_array().is_some_and(|list| {
         list.iter().any(|o| {
@@ -475,6 +489,20 @@ mod tests {
             assert!(matches!(agy.complete(&request()), Err(Error::Route)));
             assert!(agy.lane.is_none());
         }
+    }
+    #[test]
+    fn accept_setup_notifications_but_reject_drift_during_a_prompt() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            agent("other-model", dir.path()).complete(&request()),
+            Err(Error::Route)
+        ));
+        let response = agent("notify", dir.path()).complete(&request()).unwrap();
+        assert_eq!(response.text, "[1] Xin chào");
+        assert!(matches!(
+            agent("drift", dir.path()).complete(&request()),
+            Err(Error::Route)
+        ));
     }
     #[test]
     fn match_only_a_real_history_and_ignore_other_sessions() {

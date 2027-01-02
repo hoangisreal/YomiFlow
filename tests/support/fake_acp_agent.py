@@ -15,6 +15,7 @@ from typing import Any
 import acp
 from acp.schema import (
     AgentMessageChunk,
+    ConfigOptionUpdate,
     InitializeResponse,
     NewSessionResponse,
     PermissionOption,
@@ -110,6 +111,15 @@ class FakeAgent:
         offered = {o.id: [v.value for v in o.options] for o in self._options()}
         if value not in offered.get(config_id, []):
             raise acp.RequestError.invalid_params({"option": config_id, "value": str(value)})
+        if self.behaviour == "other-model" and config_id == "thought_level":
+            await self.conn.session_update(
+                session_id=session_id,
+                update=ConfigOptionUpdate(config_options=[_select("model", MODELS, MODELS[0])]),
+            )
+        if self.behaviour in {"notify", "drift"} and config_id == "thought_level":
+            await self.conn.session_update(
+                session_id=session_id, update=ConfigOptionUpdate(config_options=self._options())
+            )
         if self.behaviour != "ignored" or config_id != "thought_level":
             self.values[config_id] = str(value)
         return SetSessionConfigOptionResponse(config_options=self._options())
@@ -170,6 +180,13 @@ class FakeAgent:
             await self._say(json.dumps(info, ensure_ascii=False))
         elif b == "image":
             await self._say(f"{prompt[1].mime_type}:{prompt[1].data}")
+        elif b in {"notify", "drift", "other-model"}:
+            if b == "drift":
+                self.values["thought_level"] = "high"
+            await self.conn.session_update(
+                session_id=session_id, update=ConfigOptionUpdate(config_options=self._options())
+            )
+            await self._say("[1] Xin chào")
         elif b == "ok":
             await self._say("Để tôi dịch cảnh này.", "m1")
             await self._tool("think", None)

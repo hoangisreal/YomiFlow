@@ -109,6 +109,7 @@ fn stop(owner: &Owner) {
 
 pub(super) struct Pipe {
     owner: Owner,
+    configuring: Arc<Mutex<Option<String>>>,
     tx: SyncSender<Vec<u8>>,
     rx: Receiver<Result<Value>>,
     pub work: tempfile::TempDir,
@@ -119,7 +120,7 @@ impl Drop for Pipe {
     }
 }
 
-fn frame(input: &mut impl BufRead) -> Result<Value> {
+fn frame(input: &mut impl BufRead, configuring: &Mutex<Option<String>>) -> Result<Value> {
     let mut line = Vec::new();
     input
         .take(MAX_BYTES as u64)
@@ -152,9 +153,21 @@ fn frame(input: &mut impl BufRead) -> Result<Value> {
             {
                 return Err(Error::Forbidden);
             }
-            Some("current_mode_update" | "config_option_update") => return Err(Error::Route),
+            Some("current_mode_update") => return Err(Error::Route),
+            Some("config_option_update") => {
+                // AGY notifies the initial high level asynchronously after
+                // selecting the model. Only that new session may be in flux.
+                let id = v["params"]["sessionId"].as_str().ok_or(Error::Route)?;
+                let setup = configuring.lock().map_err(|_| Error::Route)?.as_deref() == Some(id);
+                if !matches_helium(update, setup)? {
+                    return Err(Error::Route);
+                }
+            }
             _ => {}
         }
+    } else if v["result"].get("configOptions").is_some() && matches_helium(&v["result"], false)? {
+        // Close the window in wire order, before reading the next event.
+        configuring.lock().map_err(|_| Error::Route)?.take();
     }
     Ok(v)
 }
@@ -218,8 +231,10 @@ impl Pipe {
         })));
         let (tx, writes) = mpsc::sync_channel::<Vec<u8>>(1);
         let (reads, rx) = mpsc::sync_channel(2);
+        let configuring = Arc::new(Mutex::new(None));
         let pipe = Self {
             owner: owner.clone(),
+            configuring: configuring.clone(),
             tx,
             rx,
             work,
@@ -241,7 +256,7 @@ impl Pipe {
         thread::Builder::new()
             .spawn(move || {
                 loop {
-                    let item = frame(&mut stdout);
+                    let item = frame(&mut stdout, &configuring);
                     if let Ok(packet) = &item {
                         if packet.get("method").is_none() {
                             active.store(false, Ordering::Release);
@@ -264,6 +279,19 @@ impl Pipe {
         Ok(pipe)
     }
     pub fn send(&self, packet: &Value) -> Result<()> {
+        if packet["method"] == "session/set_config_option"
+            && matches!(
+                packet["params"]["value"].as_str(),
+                Some(HELIUM | HELIUM_LOW)
+            )
+        {
+            *self.configuring.lock().map_err(|_| Error::Route)? = Some(
+                packet["params"]["sessionId"]
+                    .as_str()
+                    .ok_or(Error::Route)?
+                    .to_owned(),
+            );
+        }
         let mut bytes = serde_json::to_vec(packet).map_err(|_| Error::Invalid)?;
         bytes.push(b'\n');
         if bytes.len() > MAX_BYTES {

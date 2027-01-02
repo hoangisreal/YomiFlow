@@ -47,11 +47,26 @@ pub trait PromptContext {
     fn context(&self) -> Context<'_>;
 }
 pub trait Prompt {
+    fn editor(&self, lang: Language) -> String;
     fn terms(&self) -> String;
     fn version(&self, lang: Language, compact: bool) -> String;
     fn system(&self, lang: Language, compact: bool) -> String;
 }
 impl Prompt for Notebook {
+    fn editor(&self, lang: Language) -> String {
+        let mut parts = vec![
+            "TASK: refine".into(),
+            if lang == Language::Ja {
+                REFINE_GUIDE_JA
+            } else {
+                REFINE_GUIDE
+            }
+            .into(),
+        ];
+        append_notebook(self, &mut parts);
+        parts.join("\n\n")
+    }
+
     fn terms(&self) -> String {
         let mut fixed = Vec::new();
         let mut hints = Vec::new();
@@ -117,18 +132,7 @@ impl Prompt for Notebook {
         if self.translator_notes {
             parts.push(TRANSLATOR_NOTES_RULES.into())
         }
-        parts.extend([
-            "## Nhân vật (mã | tên | giới tính | đặc điểm | cách xưng trong lời kể)".into(),
-            block(self.characters.iter().map(render).collect()),
-            "## Thuật ngữ".into(),
-            self.terms(),
-        ]);
-        if !self.style_notes.trim().is_empty() {
-            parts.extend([
-                "## Ghi chú của biên tập".into(),
-                self.style_notes.trim().into(),
-            ])
-        }
+        append_notebook(self, &mut parts);
         if !self.style_examples.is_empty() {
             parts.push("## Văn mẫu của bộ truyện".into());
             parts.push("Trích bản dịch tiếng Việt các tập trước mà người đọc đã quen. Bắt chước giọng văn, nhịp câu, cách xưng hô và cách gọi tên; KHÔNG chép lại câu nào.".into());
@@ -216,19 +220,14 @@ impl Chapter<'_> {
             .into(),
         ];
         if let Some(c) = self.narrator {
-            let term = c
-                .narrator_self
-                .as_ref()
-                .filter(|s| !s.is_empty())
-                .map(|s| format!(", xưng “{s}” trong lời kể"))
-                .unwrap_or_default();
+            let speaker = narration(c);
             let first = if self.lang == Language::Ja {
                 "俺/僕/私"
             } else {
                 "I"
             };
             out.push("## Người kể".into());
-            out.push(format!("Người kể chương này: {} ({}){term}. Lời kể ngôi thứ nhất (“{first}”) là của nhân vật này, trừ khi một cảnh cho thấy rõ người kể khác (đổi góc nhìn).",c.code,c.name));
+            out.push(format!("{speaker} Lời kể ngôi thứ nhất (“{first}”) là của nhân vật này, trừ khi một cảnh cho thấy rõ người kể khác (đổi góc nhìn)."));
         } else if !self.narrators.is_empty() {
             out.push("## Người kể ngôi thứ nhất".into());
             out.push(
@@ -402,6 +401,85 @@ impl<'a> Context<'a> {
     }
 }
 
+fn append_notebook(book: &Notebook, parts: &mut Vec<String>) {
+    parts.extend([
+        "## Nhân vật (mã | tên | giới tính | đặc điểm | cách xưng trong lời kể)".into(),
+        block(book.characters.iter().map(render).collect()),
+        "## Thuật ngữ".into(),
+        book.terms(),
+    ]);
+    if !book.style_notes.trim().is_empty() {
+        parts.extend([
+            "## Ghi chú của biên tập".into(),
+            book.style_notes.trim().into(),
+        ])
+    }
+}
+
+fn narration(c: &Character) -> String {
+    let term = c
+        .narrator_self
+        .as_ref()
+        .filter(|s| !s.is_empty())
+        .map(|s| format!(", xưng “{s}” trong lời kể"))
+        .unwrap_or_default();
+    format!("Người kể chương này: {} ({}){term}.", c.code, c.name)
+}
+pub fn editor_version(lang: Language) -> &'static str {
+    if lang == Language::Ja {
+        "ref-v5-ja-v1"
+    } else {
+        "ref-v5"
+    }
+}
+
+pub fn editor_request(
+    title: &str,
+    scene: usize,
+    lang: Language,
+    edges: &str,
+    narrator: Option<&Character>,
+    items: &[(usize, &str, &str, &str)],
+    hints: &BTreeMap<usize, Vec<String>>,
+) -> String {
+    let label = if lang == Language::Ja { "JA" } else { "EN" };
+    let mut out = vec![
+        format!("# {title} — Cảnh {scene}"),
+        "## Xưng hô đang hiệu lực (A→B: A tự xưng / A gọi B)".into(),
+        if edges.is_empty() {
+            "- (chưa có)"
+        } else {
+            edges
+        }
+        .into(),
+    ];
+    if let Some(c) = narrator {
+        out.extend(["## Người kể".into(), narration(c)]);
+    }
+    let body = items
+        .iter()
+        .map(|(n, src, draft, notes)| {
+            let sep = if notes.is_empty() { "" } else { " " };
+            format!("{label} {n}: {src}\n[{n}] {draft}{sep}{notes}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    out.extend(["## Các đoạn cần rà soát".into(), body]);
+    let hints = hints
+        .iter()
+        .filter(|(_, msgs)| !msgs.is_empty())
+        .map(|(n, msgs)| format!("- [{n}]: {}", msgs.join("; ")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    if !hints.is_empty() {
+        out.extend([
+            "## Gợi ý từ Auto QA (kiểm tra thêm, bỏ qua nếu là báo nhầm)".into(),
+            hints,
+        ]);
+    }
+    out.push("Chỉ trả các dòng `[n] bản đã sửa` cho những đoạn cần chỉnh (và `? [n] lý do` cho lỗi không chắc sửa đúng), hoặc `OK` nếu cả cảnh đã ổn.".into());
+    out.join("\n\n")
+}
 #[cfg(test)]
 mod tests {
     use super::*;

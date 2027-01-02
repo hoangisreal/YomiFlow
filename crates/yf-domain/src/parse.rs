@@ -61,11 +61,13 @@ static LINE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*\[([0-9０-９]+)\]\s?(?:(?:VI|EN)\s*:\s*)?(.*)$").unwrap());
 static NOTE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"⟦\s*([^⟧]*?)\s*⟧").unwrap());
 static SPEECH: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^([0-9]+)#([0-9]+)\s*\|\s*([^>|]+?)\s*>\s*([^|]+?)\s*(?:\|\s*p\s*=\s*(.+))?$")
-        .unwrap()
+    Regex::new(
+        r"^([0-9０-９]+)#([0-9０-９]+)\s*\|\s*([^>|]+?)\s*>\s*([^|]+?)\s*(?:\|\s*p\s*=\s*(.+))?$",
+    )
+    .unwrap()
 });
 static TN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)⟦\s*(?:([0-9]+)\s*#\s*)?tn\s*[|:]\s*([^⟧\n]*?)\s*⟧").unwrap()
+    Regex::new(r"(?i)⟦\s*(?:([0-9０-９]+)\s*#\s*)?tn\s*[|:]\s*([^⟧\n]*?)\s*⟧").unwrap()
 });
 
 fn note_text(raw: &str) -> Option<String> {
@@ -122,8 +124,8 @@ pub fn speech_notes(body: &str) -> Vec<SpeechNote> {
     NOTE.captures_iter(body)
         .filter_map(|raw| {
             let m = SPEECH.captures(raw.get(1)?.as_str().trim())?;
-            let n = m[1].parse::<usize>().ok()?;
-            let utterance = m[2].parse::<usize>().ok()?;
+            let n = number(&m[1])?;
+            let utterance = number(&m[2])?;
             Some(SpeechNote {
                 segment: n,
                 utterance,
@@ -174,12 +176,59 @@ pub fn answer_lines(response: &str) -> BTreeMap<usize, String> {
     lines
 }
 
+const BREAKS: [char; 10] = [
+    '\n', '\r', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}', '\u{2029}',
+];
+
+static DOUBT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^\s*(?:[-*•]\s*)?\**\s*[?？]\s*\**\s*\[(\d+)\]\**\s*:?\s*(.*?)\s*$").unwrap()
+});
+
+pub fn unresolved(reply: &str) -> BTreeMap<usize, String> {
+    let mut out = BTreeMap::new();
+    for line in reply.split(BREAKS) {
+        if let Some(m) = DOUBT.captures(line.trim().trim_matches('`'))
+            && !m[2].is_empty()
+            && let Some(n) = number(&m[1])
+        {
+            out.entry(n).or_insert_with(|| m[2].to_owned());
+        }
+    }
+    out
+}
+
+impl ParsedLine {
+    // A correction may update speaker notes, never the translator's annotation.
+    pub fn merge_notes(&self, old: &str) -> String {
+        let mut speech = self.speech.clone();
+        speech.extend(speech_notes(old).into_iter().filter(|n| {
+            !self
+                .speech
+                .iter()
+                .any(|m| (m.segment, m.utterance) == (n.segment, n.utterance))
+        }));
+        speech.sort_by_key(|n| n.utterance);
+        let mut merged = Self {
+            speech,
+            ..Self::default()
+        }
+        .notes(0);
+        if let Some((id, note)) = TN
+            .captures_iter(old)
+            .find_map(|m| Some((number(m.get(1)?.as_str())?, note_text(&m[2])?)))
+        {
+            if !merged.is_empty() {
+                merged.push(' ');
+            }
+            merged.push_str(&format!("⟦{id}#tn|{note}⟧"));
+        }
+        merged
+    }
+}
 pub fn parse(text: &str) -> Parsed {
     static WRAPPED: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟦⟧]*⟧").unwrap());
     static NUMBERED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n[\s`]*\[\d+\]").unwrap());
-    static DOUBT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^\s*(?:[-*•]\s*)?\**\s*[?？]\s*\**\s*\[\d+\]").unwrap());
     static UNCLOSED: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)\s*⟦\s*(?:\d+\s*#\s*)?tn\s*[|:][^⟧]*$").unwrap());
     let text = WRAPPED.replace_all(text, |m: &Captures| {
@@ -190,9 +239,7 @@ pub fn parse(text: &str) -> Parsed {
         }
     });
     let rows = text
-        .split([
-            '\n', '\r', '\x0b', '\x0c', '\x1c', '\x1d', '\x1e', '\u{85}', '\u{2028}', '\u{2029}',
-        ])
+        .split(BREAKS)
         .map(|s| s.trim().trim_matches('`'))
         .filter(|s| !s.is_empty())
         .collect::<Vec<_>>();
@@ -259,7 +306,7 @@ pub fn parse(text: &str) -> Parsed {
     }
     let mut named = BTreeSet::new();
     for m in TN.captures_iter(&text) {
-        if let Some(n) = m.get(1).and_then(|n| n.as_str().parse::<usize>().ok())
+        if let Some(n) = m.get(1).and_then(|n| number(n.as_str()))
             && let Some(line) = out.lines.get_mut(&n)
             && let Some(value) = note_text(&m[2])
             && named.insert(n)

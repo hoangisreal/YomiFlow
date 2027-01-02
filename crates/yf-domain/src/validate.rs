@@ -16,19 +16,56 @@ fn plain(text: &str) -> String {
         .join(" ")
 }
 
+fn source_len(text: &str, lang: Language) -> f64 {
+    if lang == Language::Ja {
+        plain(&crate::strip_ruby(text)).chars().count() as f64 * 3.2
+    } else {
+        plain(text).chars().count() as f64
+    }
+}
+
+pub fn refine_problem(
+    old: &str,
+    new: &str,
+    source: Option<&str>,
+    lang: Language,
+) -> Option<&'static str> {
+    let draft = plain(old).chars().count();
+    let text = plain(new);
+    let size = text.chars().count() as f64;
+    if draft >= 12
+        && matches!(
+            text.to_lowercase().trim_end_matches(['.', '!']),
+            "ok" | "no change"
+                | "no changes"
+                | "unchanged"
+                | "looks good"
+                | "n/a"
+                | "null"
+                | "none"
+                | "không cần sửa"
+                | "giữ nguyên"
+                | "ổn"
+        )
+    {
+        return Some("trả về câu meta thay vì bản dịch");
+    }
+    if draft >= 40
+        && size < 0.55 * draft as f64
+        && source.is_none_or(|src| size < 0.75 * source_len(src, lang))
+    {
+        return Some("bản sửa bị cắt cụt so với bản nháp");
+    }
+    None
+}
+
 pub fn length_problem(
     source: &str,
     translated: &str,
     missing_next: Option<&str>,
     lang: Language,
 ) -> Option<&'static str> {
-    let measure = |text: &str| {
-        if lang == Language::Ja {
-            plain(&crate::strip_ruby(text)).chars().count() as f64 * 3.2
-        } else {
-            plain(text).chars().count() as f64
-        }
-    };
+    let measure = |text: &str| source_len(text, lang);
     let src = measure(source);
     if src == 0. {
         return None;
@@ -313,6 +350,24 @@ pub fn lost_text(source: &str, translated: &str, lang: Language) -> Option<&'sta
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn editor_rejects_meta_and_only_collapses_below_both_limits() {
+        let problem = |draft: usize, edited: &str, source: usize| {
+            refine_problem(
+                &"á".repeat(draft),
+                edited,
+                Some(&"x".repeat(source)),
+                Language::En,
+            )
+        };
+        assert_eq!(problem(11, "OK", 40), None);
+        assert!(problem(12, "<t1>Giữ nguyên!</t1>", 40).is_some());
+        assert_eq!(problem(39, "a", 40), None);
+        assert!(problem(40, &"b".repeat(21), 29).is_some());
+        assert_eq!(problem(40, &"b".repeat(21), 28), None);
+        assert_eq!(problem(40, &"b".repeat(22), 40), None);
+    }
+
     #[test]
     fn only_repair_when_location_is_known() {
         assert_eq!(

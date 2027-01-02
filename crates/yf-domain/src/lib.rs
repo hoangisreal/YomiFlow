@@ -40,11 +40,11 @@ fn structure(text: &str) -> Option<BTreeMap<usize, (usize, bool)>> {
 mod validate;
 pub use validate::{
     LOST_NARRATION, LOST_SPEECH, SHORT, check_format, check_line, length_problem, lost_text,
-    mend_line, speaker_count, spoken,
+    mend_line, refine_problem, speaker_count, spoken,
 };
 mod parse;
 pub use parse::{Parsed, ParsedLine, SpeechNote, has_translator_note, parse, speech_notes};
-pub use parse::{answer_lines, translator_note, without_translator_note};
+pub use parse::{answer_lines, translator_note, unresolved, without_translator_note};
 
 /// Reading order: volume, chapter, segment (ordinals, not database ids).
 pub type Position = (i64, i64, i64);

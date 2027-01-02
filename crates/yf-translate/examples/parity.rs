@@ -8,7 +8,10 @@ use std::{
 use yf_domain::{Language, cache_key, sha256, strip_ruby};
 use yf_translate::{
     align, estimate_output, estimate_source,
-    prompt::{Chapter, Notebook, Prompt, context_hash, repair_request, scene_request},
+    prompt::{
+        Chapter, Notebook, Prompt, context_hash, editor_request, editor_version, repair_request,
+        scene_request,
+    },
 };
 
 #[derive(Deserialize)]
@@ -83,7 +86,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .iter()
             .map(|(n, line)| (*n, [line.text.clone(), line.notes(*n)]))
             .collect::<BTreeMap<_, _>>();
+        let hints = if c.notes == 0 {
+            BTreeMap::new()
+        } else {
+            BTreeMap::from([
+                (10, vec!["tag".into(), "name".into()]),
+                (8, vec![]),
+                (9, vec!["quote".into()]),
+            ])
+        };
+        let merged = parsed
+            .lines
+            .iter()
+            .map(|(n, v)| {
+                (
+                    *n,
+                    v.merge_notes(&format!("⟦{n}#1|A>B⟧ ⟦{n}#2|C>D⟧ ⟦{n}#tn|cũ⟧")),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        let problems = ["ỔN!!".into(), "x".repeat(21), "x".repeat(22), "x".repeat(6)]
+            .map(|new| yf_domain::refine_problem(&"x".repeat(40), &new, Some(&c.text), c.lang));
         let result = json!({
+            "editor":sha256(&c.notebook.editor(c.lang)),
+            "editor_version":editor_version(c.lang),
+            "editing":editor_request("## Test",c.scene,c.lang,"",c.notebook.characters.first().filter(|_|c.compact),&[(9,&c.text,"Trời","⟦9#1|A>B⟧"),(10,"…","…","")],&hints),
+            "merged":merged,
+            "problems":problems,
+            "doubts":yf_domain::unresolved(&c.reply),
             "parsed":rows,
             "chapter":chapter,
             "repeated":context_hash(&system,&chapter,&c.dynamic,1),

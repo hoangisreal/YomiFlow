@@ -5,6 +5,15 @@ A is v0.7.0 (`a6d13fb`), B is Core v2 (`10c22d7`), C is the Rust parity
 work in progress. D has not been measured. [Core CI at 0a8ce5e](https://github.com/hoangisreal/YomiFlow/actions/runs/53215055350)
 tested Linux, Windows and macOS, not six installers or the native UI.
 
+## Scene editing (partial)
+
+The 40 translation cases also compare the editor system digest, version,
+scene request, QA hint order, refusal reasons, unresolved questions and
+merged annotations with A. The Rust guards cover the 12/40-character and
+55%/75% boundaries. Tests include full-width annotation IDs and non-LF
+line separators. This checks the prompt and reply primitives, not an
+editor session, persistence of corrections or an AI review run.
+
 ## QA coverage
 
 The native address checks cover role reversal, deliberate deviations, compounds,

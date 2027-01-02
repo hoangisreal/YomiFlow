@@ -20,13 +20,17 @@ from typing import Any
 from yomiflow.content.bible.model import Bible
 from yomiflow.engines.align.aligner import align_chapters, align_paragraphs
 from yomiflow.engines.qa.checks import run_qa
+from yomiflow.engines.translate.answers import merge_notes
 from yomiflow.engines.translate.budget import estimate_output_tokens, estimate_source_tokens
 from yomiflow.engines.translate.dryrun import echo_reply
 from yomiflow.engines.translate.engine import Translator
-from yomiflow.engines.translate.parse import parse_output
+from yomiflow.engines.translate.parse import parse_output, parse_unresolved, refine_problem
 from yomiflow.engines.translate.prompt import (
+    REFINE_PROMPT_VERSION,
     chapter_message,
     prompt_version,
+    refine_scene_request,
+    refine_system_prompt,
     repair_request,
     scene_request,
     system_prompt,
@@ -313,6 +317,27 @@ def oracle(row: dict[str, Any]) -> dict[str, Any]:
     if row["dynamic"]:
         context = hashlib.sha256((context + "\x1e" + row["dynamic"]).encode()).hexdigest()[:24]
     return dict(
+        editor=hashlib.sha256(refine_system_prompt(book, lang).encode()).hexdigest(),
+        editor_version=version_for(REFINE_PROMPT_VERSION, lang),
+        editing=refine_scene_request(
+            title="## Test",
+            scene_no=row["scene"],
+            bible=book,
+            edges=[],
+            narrator=book.characters[0] if compact else None,
+            lang=lang,
+            items=[(9, text, "Trời", "⟦9#1|A>B⟧"), (10, "…", "…", "")],
+            qa_hints={10: ["tag", "name"], 8: [], 9: ["quote"]} if row["notes"] else None,
+        ),
+        doubts={str(k): v for k, v in parse_unresolved(row["reply"]).items()},
+        merged={
+            str(n): merge_notes(f"⟦{n}#1|A>B⟧ ⟦{n}#2|C>D⟧ ⟦{n}#tn|cũ⟧", v)
+            for n, v in parse_output(row["reply"]).items()
+        },
+        problems=[
+            refine_problem("x" * 40, new, source_text=text, lang=lang)
+            for new in ["ỔN!!", "x" * 21, "x" * 22, "x" * 6]
+        ],
         parsed={str(n): [v.text, v.notes_text()] for n, v in parse_output(row["reply"]).items()},
         system=hashlib.sha256(system.encode()).hexdigest(),
         chapter=chapter,
@@ -416,7 +441,8 @@ def cases() -> list[dict[str, Any]]:
                 "[3] <t1>một\nhai</t1>\n# remark\n[3] Hai.\n[1] EN: One.",
                 "[2] Câu ⟦tn| hai\n dòng ⟧\n[3] ba ⟦3#tn|dài <t1>hơn</t1>⟧",
                 "[4] Bốn ⟦tn: hỏng\n“không in”\n[5] Năm. ⟦5#1|a>b",
-                "[6] Sáu\n“Chào”\n[7] Bảy\n? [7] uncertain\n⟦6#tn|sáu⟧",
+                "[6] Sáu\n“Chào”\n[7] Bảy\n? [7] uncertain\n• **？ [7]**: later\n"
+                "`? [6] reason`\n? [8]\n⟦6#tn|sáu⟧\r? [9] check\u2028? [10] why",
             ][i],
             compact=compact,
             text=text,

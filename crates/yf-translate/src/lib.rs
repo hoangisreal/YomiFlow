@@ -92,6 +92,16 @@ mod tests {
         );
     }
     #[test]
+    fn editor_keeps_annotations_and_ignores_ok() {
+        assert!(parse("OK").lines.is_empty());
+        assert!(yf_domain::unresolved("OK").is_empty());
+        let edited = parse("[2] Hai. ⟦2#tn|mới⟧");
+        assert_eq!(
+            edited.lines[&2].merge_notes("⟦２#１|A>B⟧ ⟦２#tn|cũ⟧"),
+            "⟦2#1|A>B⟧ ⟦2#tn|cũ⟧"
+        );
+    }
+    #[test]
     fn unicode_breaks_and_full_width_line_numbers() {
         let result = parse("[１] Một\r[2] Hai\u{2028}[3] Ba ⟦3#tn|<t１>ba</t１>⟧");
         assert_eq!(result.lines[&1].text, "Một");
